@@ -24,6 +24,7 @@ import {
   type ComprehensiveRules,
   excerptSegments,
   normalizeRuleNumber,
+  RULE_PREVIEW_LINES,
   ruleContext,
   rulePreviewText,
   ruleReferences,
@@ -151,7 +152,7 @@ export function BoardSearch({
     5,
   )
   const cardQuery = hasCards && wants("cards") ? searched.trim() : ""
-  const magic = useMagicCards(system ?? "", needsMagicText(cardQuery, names))
+  const magic = useMagicCards(needsMagicText(cardQuery, names) ? (system ?? "") : "")
   const cardMatches = useMemo(
     () =>
       boardCardMatches(names, magic, cardQuery, 5, (keys) =>
@@ -523,7 +524,7 @@ function ResultRow({
         {row.detailSegments?.length ? (
           <Text
             size="meta"
-            numberOfLines={row.tag === "rule" || row.tag === "ruling" ? 3 : 1}
+            numberOfLines={row.tag === "rule" || row.tag === "ruling" ? RULE_PREVIEW_LINES : 1}
             style={themed($muted)}
           >
             {row.detailSegments.map((segment, index) => (
@@ -540,7 +541,10 @@ function ResultRow({
           <Text
             text={row.detail}
             size="meta"
-            numberOfLines={row.detailLines ?? (row.tag === "rule" || row.tag === "ruling" ? 3 : 1)}
+            numberOfLines={
+              row.detailLines ??
+              (row.tag === "rule" || row.tag === "ruling" ? RULE_PREVIEW_LINES : 1)
+            }
             style={themed($muted)}
           />
         ) : null}

@@ -666,7 +666,8 @@ export function adjacentSections(rules: ComprehensiveRules, id: string) {
 }
 
 export type ExcerptSegment = { text: string; matched: boolean }
-// why: sized to the three preview lines of `PREVIEW_LINES` in RulesScreen.tsx and the rule rows in BoardSearch.tsx; change them together.
+/** why: rule previews in RulesScreen and BoardSearch show this many lines; `RULE_PREVIEW_CHARS` and RulesScreen's row height assume it. */
+export const RULE_PREVIEW_LINES = 3
 export const RULE_PREVIEW_CHARS = 135
 const MATCH_LEAD = 60
 

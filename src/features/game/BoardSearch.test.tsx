@@ -29,11 +29,9 @@ const doublingCards = [
 const mockMagic = parseMagicCards(
   JSON.stringify({ version: "1", cards: doublingCards, textIndex: magicTextIndex(doublingCards) }),
 )
-const mockUseMagicCards = jest.fn((_game: string, enabled = true) =>
-  enabled ? mockMagic : undefined,
-)
+const mockUseMagicCards = jest.fn((game: string) => (game ? mockMagic : undefined))
 jest.mock("@/features/decks/useMagicCards", () => ({
-  useMagicCards: (game: string, enabled?: boolean) => mockUseMagicCards(game, enabled),
+  useMagicCards: (game: string) => mockUseMagicCards(game),
 }))
 
 const mockEvents = jest.fn()
@@ -310,7 +308,7 @@ describe("BoardSearch", () => {
     renderSearch()
     fireEvent.press(screen.getByTestId(`board-search-tab-${tab}`))
     type("sol")
-    expect(mockUseMagicCards).toHaveBeenLastCalledWith("mtg", false)
+    expect(mockUseMagicCards).toHaveBeenLastCalledWith("")
     for (const query of ["double t", "double tok", "double tokens", "double counters"]) {
       type(query)
       expect(screen.getByTestId("board-search-row-card:doubling")).toHaveTextContent(/twice/)

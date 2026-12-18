@@ -261,7 +261,7 @@ export function DeckView({
                 tx="decks:deckView.removed"
                 txOptions={{ card: undo.name }}
               />
-              <TextAction tx="common:undo" style={$touch} onPress={undo.restore} />
+              <TextAction tx="common:undo" onPress={undo.restore} />
             </View>
           ) : null}
           {changes > 0 ? (
@@ -332,12 +332,6 @@ export function DeckView({
 }
 const $flex: ViewStyle = { flex: 1 }
 const $row: ViewStyle = { flexDirection: "row", alignItems: "center" }
-const $touch: ViewStyle = {
-  minWidth: 44,
-  minHeight: 44,
-  alignItems: "center",
-  justifyContent: "center",
-}
 const $noteInput: TextStyle = { minHeight: 120, textAlignVertical: "top" }
 const $barButton: ViewStyle = { minHeight: 44 }
 const $matchLine: ThemedStyle<ViewStyle> = ({ spacing }) => ({

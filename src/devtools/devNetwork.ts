@@ -99,7 +99,7 @@ const subscribeOffline = (listener: () => void) => {
   }
 }
 
-export function isDevNetworkOffline(): boolean {
+function isDevNetworkOffline(): boolean {
   return devNetworkEnabled() && config.offline
 }
 
@@ -704,7 +704,7 @@ export function createDevNetworkWebSocket(BaseSocket: WebSocketCtor): WebSocketC
   } as unknown as WebSocketCtor
 }
 
-export function publishGlobalController() {
+function publishGlobalController() {
   if (!devNetworkEnabled()) return
   ;(globalThis as Record<string, unknown>).__SCRYVE_DEV_NET__ = {
     apply: (queryOrParams: string | Record<string, string>) =>

@@ -7,7 +7,6 @@ export default {
   importProblemLine: '"{{line}}"',
   cardQuantity: "{{quantity}}× {{card}}",
   saving: "सेव हो रहा है…",
-  deleting: "हट रहा है…",
   hiddenNameWarning: 'दूसरे खिलाड़ियों को इसकी जगह "{{hiddenName}}" दिखेगा।',
   numberedVersion: "वर्शन {{number}}",
   currentVersion: "मौजूदा",
@@ -16,7 +15,6 @@ export default {
     winRate: "{{games}} में से {{rate, percent}}",
   },
   stats: {
-    title: "डेक स्टैट्स",
     compare: "तुलना करें",
     syncDeckLabel: "{{name}} को अपने खाते में सिंक करें",
     smallSample: "{{count}} से कम नतीजों का सैंपल छोटा होता है।",
@@ -216,7 +214,6 @@ export default {
     loadFailed: "कार्ड का विवरण लोड नहीं हो सका",
   },
   actions: {
-    close: "डेक एक्शन बंद करें",
     nameAndFormat: "नाम और फ़ॉर्मैट",
     moveToDevice: "इस डिवाइस पर ले जाएँ",
     sync: "खाते में सिंक करें",
@@ -227,14 +224,12 @@ export default {
     editsSyncing: "आपके बदलाव सिंक होने का इंतज़ार है।",
   },
   settings: {
-    close: "नाम और फ़ॉर्मैट बंद करें",
     title: "नाम और फ़ॉर्मैट",
     name: "डेक का नाम",
     format: "फ़ॉर्मैट",
     save: "बदलाव सेव करें",
   },
   versionDialog: {
-    close: "वर्शन एडिटर बंद करें",
     name: "वर्शन का नाम",
     nameHelper: 'ऐसा कुछ जो आपको बाद में याद रहे, जैसे "vs Control" या "Budget swap"।',
     notes: "नोट",
@@ -362,7 +357,6 @@ export default {
     remove: "{{card}} हटाएँ",
     decrease: "{{card}} घटाएँ",
     increase: "{{card}} बढ़ाएँ",
-    move: "{{card}} की एक कॉपी {{section}} में ले जाएँ",
     changeCommander: "कमांडर बदलें",
     chooseCommander: "कमांडर चुनें",
     change: "बदलें",
@@ -501,20 +495,16 @@ export default {
   collection: {
     pickPrinting: "प्रिंटिंग चुनें",
     filterPrintings: "सेट या नंबर से फ़िल्टर करें",
-    finishLabel: "फ़िनिश",
     conditionLabel: "कंडीशन",
     noPrintings: "अभी तक कोई प्रिंटिंग कैश नहीं हुई।",
     noMatchingPrintings: "मेल खाने वाली कोई प्रिंटिंग नहीं।",
-    retailTotal: "रिटेल {{total}}",
     buylistTotal: "बायलिस्ट {{total}}",
     sortRecent: "सबसे नया",
     sortValue: "सबसे ज़्यादा वैल्यू",
     sortValueLow: "सबसे कम वैल्यू",
     sortName: "नाम",
-    sortBy: "सॉर्ट: {{sort}}",
     actions: "कलेक्शन एक्शन",
     catalog: "कैटलॉग",
-    pricesUpdated: "कीमतें सिंक हो गईं",
     syncingPrices: "कीमतें सिंक हो रही हैं…",
     syncingCollection: "कलेक्शन सिंक हो रहा है…",
     collectionSyncFailed: "कलेक्शन सिंक नहीं हो पाया, दोबारा कोशिश हो रही है",
@@ -766,8 +756,6 @@ export default {
   },
   deckView: {
     title: "डेक",
-    editTitle: "डेक एडिट करें",
-    guestTitle: "लोकल डेक",
     details: "डेक का विवरण",
     cardCountWithSide: "{{main}} + {{side}}",
     version: "वर्शन {{number}} · {{name}}",
@@ -788,7 +776,6 @@ export default {
     noCards: "अभी कोई कार्ड नहीं है। नीचे से अपना पहला कार्ड जोड़ें।",
     removed: "{{card}} हट गया",
     savedOnDevice: "डिवाइस पर सेव हो गया",
-    addCards: "+ कार्ड जोड़ें",
   },
   issues: {
     sizeUnder: "{{sections}}: {{target}} में से {{have}}। {{diff}} जोड़ें।",
@@ -807,7 +794,6 @@ export default {
     signatureChampion: "{{card}} किसी और चैंपियन का सिग्नेचर कार्ड है। इसे हटाएँ।",
     banned: "{{card}} {{format}} में बैन है। इसे हटाएँ।",
     notLegal: "{{card}} {{format}} में लीगल नहीं है। इसे हटाएँ।",
-    notLegalGroup: "{{cards}}, {{format}} में लीगल नहीं हैं। इन्हें हटाएँ।",
     colorIdentity:
       "{{card}} {{colors}} है, जो आपके कमांडर की कलर आइडेंटिटी ({{identity}}) से बाहर है। इसे हटाएँ।",
     colorless: "कलरलेस",
@@ -856,7 +842,6 @@ export default {
   sideboard: {
     open: "साइडबोर्ड",
     title: "इस मैच का साइडबोर्ड",
-    close: "साइडबोर्ड बंद करें",
     inFromSide: "साइडबोर्ड से अंदर",
     outOfMain: "मेन से बाहर",
     leftInSide: "साइड में {{total}} में से {{left}}",
@@ -1296,6 +1281,5 @@ export default {
     dismiss: "खारिज करें",
     applyFailed: "यह सुझाव लागू नहीं हो सका",
     dismissFailed: "यह सुझाव खारिज नहीं हो सका",
-    current: "मौजूदा डेक",
   },
 } satisfies LocaleNamespace

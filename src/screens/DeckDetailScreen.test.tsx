@@ -1742,7 +1742,6 @@ describe("DeckDetailScreen", () => {
   it("saves combined card and note edits once after a rapid double submit", async () => {
     const view = renderDetail()
     expect(view.queryByTestId("card-search-input")).toBeNull()
-    expect(view.queryByTestId("add-match-result")).toBeNull()
     changeCopies(view, "Sol Ring", "increment")
     fireEvent.changeText(view.getByTestId("deck-note-input"), "Updated note")
     const save = view.getByTestId("save-version-button")
@@ -2529,7 +2528,6 @@ describe("DeckDetailScreen", () => {
     const view = renderDetail(offlineAccess)
     fireEvent.press(view.getByTestId("deck-settings-button"))
     expect(view.queryByTestId("deck-action-sideboard")).toBeNull()
-    expect(view.queryByTestId("play-sideboard")).toBeNull()
   })
 
   describe("offline deck actions", () => {

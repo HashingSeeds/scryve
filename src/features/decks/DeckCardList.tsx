@@ -41,7 +41,7 @@ import { searchCardEntry, type SearchCard } from "./searchCardEntry"
 import { useCatalogSuggestions } from "./useCatalogSuggestions"
 import { identitySection, systemDefinition } from "../../../convex/lib/systems"
 
-export type DeckPageAction = {
+type DeckPageAction = {
   label: string
   testID: string
   onPress?: () => void
@@ -491,7 +491,7 @@ const NATIVE_LIST_PROPS = Platform.select({
 const $flex: ViewStyle = { flex: 1 }
 const $action: ViewStyle = { flex: 1, minHeight: 44 }
 // why: Legend List's web build styles a plain div, so RN-only keys like paddingHorizontal and alignSelf do nothing there.
-export const $deckListContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+const $deckListContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingLeft: spacing.md,
   paddingRight: spacing.md,
   paddingBottom: spacing.lg,

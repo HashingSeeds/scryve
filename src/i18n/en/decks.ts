@@ -6,7 +6,6 @@ const decks = {
   // A deck list row read aloud, as in "4× Lightning Bolt".
   cardQuantity: "{{quantity}}× {{card}}",
   saving: "Saving…",
-  deleting: "Deleting…",
   hiddenNameWarning: 'Other players will see "{{hiddenName}}" instead.',
   numberedVersion: "Version {{number}}",
   // The name of a deck's newest version until the player renames it.
@@ -17,7 +16,6 @@ const decks = {
     winRate: "{{rate, percent}} of {{games}}",
   },
   stats: {
-    title: "Deck stats",
     compare: "Compare",
     // Accessibility label for the on-device glyph tap that copies a device deck into the account.
     syncDeckLabel: "Sync {{name}} to your account",
@@ -243,7 +241,6 @@ const decks = {
     loadFailed: "Could not load card details",
   },
   actions: {
-    close: "Close deck actions",
     nameAndFormat: "Name and format",
     moveToDevice: "Move to this device",
     sync: "Sync to account",
@@ -256,14 +253,12 @@ const decks = {
     editsSyncing: "Waiting for your changes to sync.",
   },
   settings: {
-    close: "Close name and format",
     title: "Name and format",
     name: "Deck name",
     format: "Format",
     save: "Save changes",
   },
   versionDialog: {
-    close: "Close version editor",
     name: "Version name",
     nameHelper: 'Something you will recognise later, like "vs Control" or "Budget swap".',
     notes: "Notes",
@@ -450,8 +445,6 @@ const decks = {
     remove: "Remove {{card}}",
     decrease: "Decrease {{card}}",
     increase: "Increase {{card}}",
-    // ⇄ on a deck row: moves one copy between the main deck and the sideboard.
-    move: "Move one {{card}} to {{section}}",
     changeCommander: "Change commander",
     chooseCommander: "Choose commander",
     change: "Change",
@@ -641,14 +634,12 @@ const decks = {
     pickPrinting: "Choose printing",
     // Placeholder for the field that filters a long printing list by set name, set code, or collector number.
     filterPrintings: "Filter by set or number",
-    finishLabel: "Finish",
     conditionLabel: "Condition",
     noPrintings: "No printings cached yet.",
     // Shown in the printing picker when the user's filter matches no printings. Use the same word for "printings" as noPrintings and pickPrinting.
     // es: Use "ediciones" to match noPrintings.
     // ko: Use "인쇄본" to match noPrintings.
     noMatchingPrintings: "No matching printings.",
-    retailTotal: "Retail {{total}}",
     buylistTotal: "Buylist {{total}}",
     sortRecent: "Recent",
     // Sort option: most valuable cards first.
@@ -656,13 +647,10 @@ const decks = {
     // Sort option: least valuable cards first.
     sortValueLow: "Lowest value",
     sortName: "Name",
-    // Accessibility label for the button that opens the sort menu. {{sort}} is the current order, such as Highest value.
-    sortBy: "Sort by {{sort}}",
     // Accessibility label for the ⋯ button on the Cards screen: import, export, trade, rename, delete.
     actions: "Collection actions",
     // Heading over search results the player doesn't own yet in the open binder or box.
     catalog: "Catalog",
-    pricesUpdated: "Prices synced",
     syncingPrices: "Syncing prices…",
     // A Pro player's cards and places are uploading to or downloading from their account.
     syncingCollection: "Syncing collection…",
@@ -1057,8 +1045,6 @@ const decks = {
   },
   deckView: {
     title: "Deck",
-    editTitle: "Edit deck",
-    guestTitle: "Local deck",
     details: "Deck details",
     // Card count under the deck name when it has a sideboard: main deck count, then sideboard count, as bare numbers, e.g. "60 + 15".
     cardCountWithSide: "{{main}} + {{side}}",
@@ -1089,7 +1075,6 @@ const decks = {
     noCards: "No cards yet. Add your first card below.",
     removed: "Removed {{card}}",
     savedOnDevice: "Saved on device",
-    addCards: "+ Add cards",
   },
   // Deck building warnings shown above the card list. They never stop a save. Each says what is wrong, then how to fix it. Riftbound terms (Legend, Champion unit, Signature) and domain names (Fury, Calm, Mind, Body, Chaos, Order) follow the publisher's official wording.
   issues: {
@@ -1125,8 +1110,6 @@ const decks = {
     // {{format}} is a format name, e.g. "Mana Crypt is banned in Commander. Remove it."
     banned: "{{card}} is banned in {{format}}. Remove it.",
     notLegal: "{{card}} isn't legal in {{format}}. Remove it.",
-    // Several cards share one not-legal reason, shown as one line, e.g. "Tactical Officer, Free Borg Revolutionaries aren't legal in Commander. Remove them." Only shown for two or more cards, so the plural always holds.
-    notLegalGroup: "{{cards}} aren't legal in {{format}}. Remove them.",
     // Magic color identity as color letters (W, U, B, R, G), e.g. "Lightning Bolt is R, outside your commander's WU. Remove it."
     colorIdentity: "{{card}} is {{colors}}, outside your commander's {{identity}}. Remove it.",
     // Stands in for {{identity}} when the commander has no colors.
@@ -1203,7 +1186,6 @@ const decks = {
     // Opens the swap sheet. Also the name of the deck action.
     open: "Sideboard",
     title: "Sideboard for this match",
-    close: "Close sideboard",
     inFromSide: "In from sideboard",
     outOfMain: "Out of main",
     // Under a sideboard card, e.g. "1 of 2 in side".
@@ -1723,8 +1705,6 @@ const decks = {
     dismiss: "Dismiss",
     applyFailed: "Could not apply this suggestion",
     dismissFailed: "Could not dismiss this suggestion",
-    // Header over the shared deck's current cards in the review diff.
-    current: "Current deck",
   },
 }
 

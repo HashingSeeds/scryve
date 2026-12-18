@@ -92,6 +92,7 @@ import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useChangePrinting } from "@/features/decks/useChangePrinting"
 import { useDeckKeyStats } from "@/features/decks/useDeckKeyStats"
 import { useMagicCards } from "@/features/decks/useMagicCards"
+import { useTimedNotice } from "@/features/decks/useTimedNotice"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { openSetupWithDeck } from "@/features/game/gameSetup"
 import { LocalGameRepository } from "@/features/game/localPersistence"
@@ -147,8 +148,6 @@ const SHEET_DIALOGS: ReadonlySet<DeckDialog> = new Set([
   "gather",
 ])
 const isSheetDialog = (dialog: DeckDialog) => SHEET_DIALOGS.has(dialog)
-
-const NEW_LIST_NOTICE_MS = 8_000
 
 function keepDraft(
   ownerId: string | undefined,
@@ -370,10 +369,10 @@ function DeckDetailContent({
   const dialogs = useSheetPresence(dialog === "none" ? undefined : dialog, isSheetDialog)
   const [settingsMetadataRevision, setSettingsMetadataRevision] = useState<number>()
   const [error, setError] = useState<string>()
-  const [linkCopied, setLinkCopied] = useState(false)
-  const [listCopied, setListCopied] = useState(false)
-  const [newListNotice, setNewListNotice] = useState(false)
-  const [addedToCollection, setAddedToCollection] = useState<number>()
+  const [linkCopied, setLinkCopied] = useTimedNotice<true>()
+  const [listCopied, setListCopied] = useTimedNotice<true>()
+  const [newListNotice, setNewListNotice] = useTimedNotice<true>()
+  const [addedToCollection, setAddedToCollection] = useTimedNotice<number>()
   const [busy, setBusy] = useState(false)
   const [bringingPending, setBringingPending] = useState<Id<"deckVersions">>()
   const [focusedKey, setFocusedKey] = useState<string>()
@@ -444,16 +443,6 @@ function DeckDetailContent({
     ...versionWrites.pending.map((write) => write.deckId),
     ...versionWrites.failures.map((failure) => failure.action.deckId),
   ].includes(deckId as Id<"decks">)
-  useEffect(() => {
-    if (!newListNotice) return
-    const timeout = setTimeout(() => setNewListNotice(false), NEW_LIST_NOTICE_MS)
-    return () => clearTimeout(timeout)
-  }, [newListNotice])
-  useEffect(() => {
-    if (addedToCollection === undefined) return
-    const timeout = setTimeout(() => setAddedToCollection(undefined), NEW_LIST_NOTICE_MS)
-    return () => clearTimeout(timeout)
-  }, [addedToCollection])
   const lastWriteMotion = useRef(-1)
   const refreshVersionCache = versionCache.refresh
   useEffect(() => {
@@ -649,6 +638,7 @@ function DeckDetailContent({
   }
 
   function reprintCard(previous: DeckCard, next: DeckCard) {
+    if (busy) return translate("decks:saving")
     return replaceCard(previous, next, "reprint")
   }
 
@@ -1020,9 +1010,8 @@ function DeckDetailContent({
       detailQueryActive ? { deckId: deckId as Id<"decks"> } : "skip",
     ) ?? 0
   const queuedOrOnline = view.canQueueMetadata ? undefined : needsConnection
-  const shownCards = cards
   const canOpenCollection = prereleaseBuild() && !knownDeleted && !cardsUnavailable
-  const canAddToCollection = canOpenCollection && shownCards.length > 0
+  const canAddToCollection = canOpenCollection && cards.length > 0
   const openAddToCollection = () => {
     setAddedToCollection(undefined)
     setDialog("addToCollection")
@@ -1036,7 +1025,7 @@ function DeckDetailContent({
   )
   const copyDeckList = () => {
     setLinkCopied(false)
-    void Clipboard.setStringAsync(exportDeckText(game, shownCards)).then(
+    void Clipboard.setStringAsync(exportDeckText(game, cards)).then(
       (copied) => {
         if (!copied) return
         setDialog("none")
@@ -1098,7 +1087,7 @@ function DeckDetailContent({
           },
         ]
       : []),
-    ...(statsDeckKey && prereleaseBuild() && canOpenCollection
+    ...(statsDeckKey && canOpenCollection
       ? [
           {
             id: "built",
@@ -1158,7 +1147,7 @@ function DeckDetailContent({
           },
         ]
       : []),
-    ...(shownCards.length > 0
+    ...(cards.length > 0
       ? [
           {
             id: "copyList",
@@ -1622,11 +1611,11 @@ function DeckDetailContent({
             )
           }
           onSetCommander={
-            view.singleCommander && !cardsUnavailable && !editableCached && !knownDeleted
+            view.singleCommander && !busy && !cardsUnavailable && !editableCached && !knownDeleted
               ? chooseCommander
               : undefined
           }
-          {...(cardsUnavailable || editableCached || knownDeleted
+          {...(busy || cardsUnavailable || editableCached || knownDeleted
             ? {}
             : {
                 onIncrement: isCommanderPick(deck, focusedCard)
@@ -1643,7 +1632,11 @@ function DeckDetailContent({
             })
           }
           onChangePrinting={
-            changePrinting.available
+            changePrinting.available &&
+            !busy &&
+            !cardsUnavailable &&
+            !editableCached &&
+            !knownDeleted
               ? () => changePrinting.start(focusedCard, () => setFocusedKey(undefined))
               : undefined
           }
@@ -1685,7 +1678,7 @@ function DeckDetailContent({
         <AddDeckToCollectionSheet
           visible={dialogs.visible}
           deck={{ deckKey: statsDeckKey, name: deck.name, game: deck.game }}
-          cards={shownCards}
+          cards={cards}
           onAdded={setAddedToCollection}
           onClose={() => setDialog("none")}
           onDismissed={dialogs.onDismissed}

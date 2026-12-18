@@ -88,7 +88,6 @@ it("shows name, game, format and size under one header, with no view tabs", () =
 
   expect(view.getByText("Deck")).toBeTruthy()
   expect(view.getByTestId("deck-meta")).toHaveTextContent("Magic · Commander · 3/100")
-  expect(view.queryByTestId("deck-mode")).toBeNull()
   expect(view.queryByTestId("deck-version-button")).toBeNull()
 })
 

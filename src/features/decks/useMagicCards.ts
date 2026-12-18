@@ -105,9 +105,9 @@ function loadMagicCards() {
   return pending
 }
 
-export function useMagicCards(game: string, enabled = true) {
+export function useMagicCards(game: string) {
   const scryfallCatalog =
-    enabled && systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
+    systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
   const cards = useSyncExternalStore(subscribeMagicCards, () =>
     scryfallCatalog ? loaded : undefined,
   )
@@ -118,5 +118,5 @@ export function useMagicCards(game: string, enabled = true) {
     void loadMagicCards().catch(() => {})
   }, [cards, scryfallCatalog, clears])
 
-  return scryfallCatalog ? cards : undefined
+  return cards
 }

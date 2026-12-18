@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useFocusEffect } from "expo-router"
 import { useConvexConnectionState, useQuery } from "convex/react"
@@ -12,6 +11,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
 import { DeckSettingsDialog } from "@/components/DeckSettingsDialog"
 import type { DeckVersionDraft } from "@/components/DeckVersionDialog"
+import { EmptyState } from "@/components/EmptyState"
 import { Header, HeaderBack } from "@/components/Header"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
@@ -71,6 +71,7 @@ import { useChangePrinting } from "@/features/decks/useChangePrinting"
 import { useDeckKeyStats } from "@/features/decks/useDeckKeyStats"
 import { useLocalDeckSyncAction } from "@/features/decks/useLocalDeckSyncAction"
 import { useMagicCards } from "@/features/decks/useMagicCards"
+import { useTimedNotice } from "@/features/decks/useTimedNotice"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { openSetupWithDeck } from "@/features/game/gameSetup"
 import { LocalGameRepository } from "@/features/game/localPersistence"
@@ -177,13 +178,8 @@ export function GuestDeckDetailScreen({
     | "gather"
   >()
   const sheets = useSheetPresence(sheet, (open) => open !== "deleteVersion")
-  const [addedToCollection, setAddedToCollection] = useState<number>()
-  const [listCopied, setListCopied] = useState(false)
-  useEffect(() => {
-    if (addedToCollection === undefined) return
-    const timeout = setTimeout(() => setAddedToCollection(undefined), 8_000)
-    return () => clearTimeout(timeout)
-  }, [addedToCollection])
+  const [addedToCollection, setAddedToCollection] = useTimedNotice<number>()
+  const [listCopied, setListCopied] = useTimedNotice<true>()
   const [deleting, setDeleting] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const syncingElsewhere = useLocalDeckSyncing(localId)
@@ -285,18 +281,22 @@ export function GuestDeckDetailScreen({
     return (
       <Screen
         preset="fixed"
+        safeAreaEdges={["bottom"]}
         backgroundColor={theme.colors.surface}
         contentContainerStyle={themed($screen)}
       >
         <Header
-          titleTx="decks:deckView.guestTitle"
+          title=""
+          backgroundColor={theme.colors.surface}
           LeftActionComponent={<HeaderBack fallback="connected/decks/index" onPress={onBack} />}
         />
-        <View style={themed($empty)}>
-          <Text preset="subheading" tx="decks:guestDetail.unavailable" />
-          <Text tx="decks:guestDetail.unavailableDetail" />
-          <Button tx="common:back" onPress={onBack} />
-        </View>
+        <EmptyState
+          style={themed($empty)}
+          headingTx="decks:guestDetail.unavailable"
+          contentTx="decks:guestDetail.unavailableDetail"
+          buttonTx="common:back"
+          buttonOnPress={onBack}
+        />
       </Screen>
     )
   }
@@ -420,16 +420,20 @@ export function GuestDeckDetailScreen({
       )
     : 0
   const savedDeck = saved ?? current
-  const shown = current
   const canOpenCollection = prereleaseBuild()
-  const canAddToCollection = canOpenCollection && shown.cards.length > 0
+  const canAddToCollection = canOpenCollection && current.cards.length > 0
   const openAddToCollection = () => {
     setAddedToCollection(undefined)
     setSheet("addToCollection")
   }
   const focusedTarget = focusedCard && moveTarget(rules, focusedCard)
+  const moveFocused = () => {
+    if (!focusedCard) return
+    setError(edit({ type: "move", card: focusedCard }, rules))
+    setFocusedKey(undefined)
+  }
   const copyDeckList = () => {
-    void Clipboard.setStringAsync(exportDeckText(game, shown.cards)).then(
+    void Clipboard.setStringAsync(exportDeckText(game, current.cards)).then(
       (copied) => {
         if (!copied) return
         setSheet(undefined)
@@ -524,7 +528,7 @@ export function GuestDeckDetailScreen({
           },
         ]
       : []),
-    ...(shown.cards.length > 0
+    ...(current.cards.length > 0
       ? [
           {
             id: "copyList",
@@ -553,10 +557,10 @@ export function GuestDeckDetailScreen({
       contentContainerStyle={themed($screen)}
     >
       <DeckView
-        name={shown.name}
+        name={current.name}
         deckKey={deckKey}
         game={game}
-        format={shown.format}
+        format={current.format}
         cards={current.cards}
         note={current.note ?? ""}
         changes={changes}
@@ -678,7 +682,7 @@ export function GuestDeckDetailScreen({
       {sheets.shown === "addToCollection" ? (
         <AddDeckToCollectionSheet
           visible={sheets.visible}
-          deck={{ deckKey, name: shown.name, game }}
+          deck={{ deckKey, name: current.name, game }}
           cards={current.cards}
           onAdded={setAddedToCollection}
           onClose={() => setSheet(undefined)}
@@ -856,34 +860,32 @@ export function GuestDeckDetailScreen({
             focus.onDismissed()
             changePrinting.focusDismissed()
           }}
-          onChangePrinting={
-            changePrinting.available
-              ? () => changePrinting.start(focusedCard, () => setFocusedKey(undefined))
-              : undefined
-          }
-          onSetCommander={singleCommander ? chooseCommander : undefined}
-          onIncrement={
-            isCommanderPick(rules, focusedCard) ? undefined : () => setError(addCard(focusedCard))
-          }
-          onDecrement={() => {
-            if (focusedCard.quantity <= 1) setFocusedKey(undefined)
-            setError(removeCard(focusedCard))
-          }}
-          move={
-            focusedTarget
-              ? {
-                  label: translate("decks:cardFocus.moveTo", {
-                    section:
-                      sections.find((section) => section.id === focusedTarget)?.label ??
-                      focusedTarget,
-                  }),
-                  onPress: () => {
-                    setError(edit({ type: "move", card: focusedCard }, rules))
-                    setFocusedKey(undefined)
-                  },
-                }
-              : undefined
-          }
+          // why: an edit made mid-sync is lost when the sync lands, so the card's edit controls wait for it.
+          {...(syncInFlight
+            ? {}
+            : {
+                onChangePrinting: changePrinting.available
+                  ? () => changePrinting.start(focusedCard, () => setFocusedKey(undefined))
+                  : undefined,
+                onSetCommander: singleCommander ? chooseCommander : undefined,
+                onIncrement: isCommanderPick(rules, focusedCard)
+                  ? undefined
+                  : () => setError(addCard(focusedCard)),
+                onDecrement: () => {
+                  if (focusedCard.quantity <= 1) setFocusedKey(undefined)
+                  setError(removeCard(focusedCard))
+                },
+                move: focusedTarget
+                  ? {
+                      label: translate("decks:cardFocus.moveTo", {
+                        section:
+                          sections.find((section) => section.id === focusedTarget)?.label ??
+                          focusedTarget,
+                      }),
+                      onPress: moveFocused,
+                    }
+                  : undefined,
+              })}
           onMarkOwned={
             markFocusedOwned &&
             (() => {
@@ -893,7 +895,9 @@ export function GuestDeckDetailScreen({
           }
         />
       ) : null}
-      {changePrinting.sheet(reprintCard)}
+      {changePrinting.sheet((previous, next) =>
+        syncInFlight ? translate("decks:localSync.syncing") : reprintCard(previous, next),
+      )}
       <ConfirmDialog
         visible={deleting && !sheets.shown}
         title={translate("decks:guestDetail.deleteTitle")}
@@ -940,9 +944,8 @@ const $screen: ThemedStyle<ViewStyle> = ({ colors }) => ({
   backgroundColor: colors.surface,
 })
 const $empty: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  alignItems: "center",
-  gap: spacing.sm,
-  paddingVertical: spacing.lg,
+  flex: 1,
+  justifyContent: "center",
   paddingHorizontal: spacing.md,
 })
 const $error: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.error })

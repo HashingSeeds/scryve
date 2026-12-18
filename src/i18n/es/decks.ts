@@ -8,7 +8,6 @@ export default {
   importProblemLine: "«{{line}}»",
   cardQuantity: "{{quantity}}× {{card}}",
   saving: "Guardando…",
-  deleting: "Eliminando…",
   hiddenNameWarning: "Otros jugadores verán «{{hiddenName}}» en su lugar.",
   numberedVersion: "Versión {{number}}",
   currentVersion: "Actual",
@@ -17,7 +16,6 @@ export default {
     winRate: "{{rate, percent}} de {{games}}",
   },
   stats: {
-    title: "Estadísticas del mazo",
     compare: "Comparar",
     syncDeckLabel: "Sincronizar {{name}} con tu cuenta",
     smallSample: "Menos de {{count}} resultados es una muestra pequeña.",
@@ -234,7 +232,6 @@ export default {
     loadFailed: "No se pudieron cargar los detalles de la carta",
   },
   actions: {
-    close: "Cerrar acciones del mazo",
     nameAndFormat: "Nombre y formato",
     moveToDevice: "Mover a este dispositivo",
     sync: "Sincronizar con la cuenta",
@@ -245,14 +242,12 @@ export default {
     editsSyncing: "Esperando a que se sincronicen tus cambios.",
   },
   settings: {
-    close: "Cerrar nombre y formato",
     title: "Nombre y formato",
     name: "Nombre del mazo",
     format: "Formato",
     save: "Guardar cambios",
   },
   versionDialog: {
-    close: "Cerrar editor de versión",
     name: "Nombre de la versión",
     nameHelper: 'Algo que reconozcas después, como "vs Control" o "Cambio económico".',
     notes: "Notas",
@@ -382,7 +377,6 @@ export default {
     remove: "Quitar {{card}}",
     decrease: "Reducir {{card}}",
     increase: "Aumentar {{card}}",
-    move: "Mover una copia de {{card}} a {{section}}",
     changeCommander: "Cambiar comandante",
     chooseCommander: "Elegir comandante",
     change: "Cambiar",
@@ -525,20 +519,16 @@ export default {
   collection: {
     pickPrinting: "Elegir edición",
     filterPrintings: "Filtrar por colección o número",
-    finishLabel: "Acabado",
     conditionLabel: "Estado",
     noPrintings: "Aún no hay ediciones en caché.",
     noMatchingPrintings: "No hay ediciones que coincidan.",
-    retailTotal: "Venta: {{total}}",
     buylistTotal: "Recompra: {{total}}",
     sortRecent: "Recientes",
     sortValue: "Mayor valor",
     sortValueLow: "Menor valor",
     sortName: "Nombre",
-    sortBy: "Ordenar por: {{sort}}",
     actions: "Acciones de la colección",
     catalog: "Catálogo",
-    pricesUpdated: "Precios sincronizados",
     syncingPrices: "Sincronizando precios…",
     syncingCollection: "Sincronizando colección…",
     collectionSyncFailed: "Error al sincronizar la colección, reintentando",
@@ -818,8 +808,6 @@ export default {
   },
   deckView: {
     title: "Mazo",
-    editTitle: "Editar mazo",
-    guestTitle: "Mazo local",
     details: "Detalles del mazo",
     cardCountWithSide: "{{main}} + {{side}}",
     version: "Versión {{number}} · {{name}}",
@@ -841,7 +829,6 @@ export default {
     noCards: "Aún no hay cartas. Agrega tu primera carta abajo.",
     removed: "Se quitó {{card}}",
     savedOnDevice: "Guardado en el dispositivo",
-    addCards: "+ Agregar cartas",
   },
   issues: {
     sizeUnder: "{{sections}}: {{have}} de {{target}}. Agrega {{diff}}.",
@@ -857,7 +844,6 @@ export default {
     signatureChampion: "{{card}} es una carta Signature de otro campeón. Quítala.",
     banned: "{{card}} está prohibida en {{format}}. Quítala.",
     notLegal: "{{card}} no es legal en {{format}}. Quítala.",
-    notLegalGroup: "{{cards}} no están permitidas en {{format}}. Elimínalas.",
     colorIdentity:
       "{{card}}: {{colors}}, fuera de la identidad de color de tu comandante ({{identity}}). Quítala.",
     colorless: "incolora",
@@ -908,7 +894,6 @@ export default {
   sideboard: {
     open: "Sideboard",
     title: "Sideboard para este encuentro",
-    close: "Cerrar sideboard",
     inFromSide: "Entran del sideboard",
     outOfMain: "Salen del mazo principal",
     leftInSide: "{{left}} de {{total}} en el sideboard",
@@ -1364,6 +1349,5 @@ export default {
     dismiss: "Descartar",
     applyFailed: "No se pudo aplicar esta sugerencia",
     dismissFailed: "No se pudo descartar esta sugerencia",
-    current: "Mazo actual",
   },
 } satisfies LocaleNamespace
