@@ -732,7 +732,14 @@ export function CardScanner({
       (wantsPrintingRefine || visuallySelected),
     )
     const signatureOverride = signatureSelected && !last.signatureSelected
-    if (last.artSelected && visuallySelected && printingChanged && !signatureOverride) return
+    if (
+      (last.artSelected || last.signatureSelected) &&
+      visuallySelected &&
+      printingChanged &&
+      !signatureOverride
+    ) {
+      return
+    }
     const committed = printingChanged
       ? nextPrinting
       : last.printingId

@@ -1740,6 +1740,54 @@ test("a later signature match overrides an earlier art-hash selection of a sibli
   catalogDb.clearAll()
 })
 
+test("an art-hash-only frame cannot replace a printing accepted by signature", async () => {
+  const liveSignature = Array.from(
+    { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
+    () => "64",
+  ).join("")
+  solRingPrintings(
+    {
+      id: "tmc-base",
+      set: "tmc",
+      number: "100",
+      artHash: "0000000000000000",
+      tcgplayerId: 1,
+      finishes: ["nonfoil"],
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [15, 15, 15, 15]),
+    },
+    {
+      id: "tmc-stamp",
+      set: "tmc",
+      number: "100",
+      artHash: "0000000000000003",
+      tcgplayerId: 2,
+      finishes: ["nonfoil"],
+      variant: "Stamp",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [8, 8, 8, 8]),
+    },
+  )
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("100/350 U TMC • EN", {
+    artHash: "0000000000000000",
+    signature: liveSignature,
+    signatureCols: FACE_SIGNATURE_COLS,
+    signatureRows: FACE_SIGNATURE_ROWS,
+  })
+  collectorFrame("100/350 U TMC • EN", {
+    artHash: "0000000000000000",
+    signature: liveSignature,
+    signatureCols: FACE_SIGNATURE_COLS,
+    signatureRows: FACE_SIGNATURE_ROWS,
+  })
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "tmc-stamp" }),
+  )
+  collectorFrame("100/350 U TMC • EN", { artHash: "0000000000000000" })
+  await act(async () => {})
+  expect(onUpdatePrinting).not.toHaveBeenCalled()
+  catalogDb.clearAll()
+})
+
 test("a later art hash replaces the same-code printing accepted first", async () => {
   solRingPrintings(
     {
