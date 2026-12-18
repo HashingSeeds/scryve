@@ -16,10 +16,8 @@ import { deckSizeText } from "./deckCopy"
 import { deckCoverFromCards } from "./DeckCoverThumb"
 
 const BANNER_HEIGHT = 132
-// why: a whole card has its name across the top, so the banner looks lower, at the art.
 const WHOLE_CARD_ART = { top: "30%" } as const
 
-/** why: Scryfall serves the art alone at the same path, which crops far better than a whole card. */
 function bannerSource(source: string | undefined) {
   return source?.replace(/^(https:\/\/cards\.scryfall\.io\/)(small|normal|large)\//, "$1art_crop/")
 }

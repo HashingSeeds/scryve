@@ -38,6 +38,7 @@ describe("DeckBuildTools", () => {
       "Forest": "Basic Land — Forest",
     })
     expect(view.getByLabelText("Lands, 1")).toBeTruthy()
+    expect(view.getByTestId("open-deck-analysis").props.accessibilityLabel).toContain("Lands, 1")
   })
 
   it("renders non-Magic ratio summaries for Pokémon decks", () => {

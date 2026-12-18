@@ -308,6 +308,51 @@ it("sums deck rule problems on one line whose Show filters to the cards at fault
   expect(view.getByTestId("save-version-button")).toBeEnabled()
 })
 
+it("opens the full issue sheet when the compact line hides a deck-level problem", () => {
+  const poro = { name: "Pouty Poro", quantity: 4, section: "main", cardId: "pouty-poro" }
+  const yasuo = { name: "Yasuo, Remorseful", quantity: 1, section: "main", cardId: "yasuo" }
+  const view = renderDeckView({
+    game: "riftbound",
+    format: "constructed",
+    cards: [poro, yasuo],
+    changes: 1,
+  })
+
+  fireEvent.press(view.getByTestId("deck-issues-view-all"))
+  expect(view.getByTestId("deck-issues-sheet")).toBeTruthy()
+})
+
+it("clears the issue filter once the last card problem is fixed", () => {
+  const poro = { name: "Pouty Poro", quantity: 4, section: "main", cardId: "pouty-poro" }
+  const yasuo = { name: "Yasuo, Remorseful", quantity: 1, section: "main", cardId: "yasuo" }
+  const view = renderDeckView({
+    game: "riftbound",
+    format: "constructed",
+    cards: [poro, yasuo],
+    changes: 1,
+  })
+
+  fireEvent.press(view.getByTestId("deck-issues-show"))
+  expect(view.queryByText("Yasuo, Remorseful")).toBeNull()
+  view.rerender(
+    deckView({
+      game: "riftbound",
+      format: "constructed",
+      cards: [{ ...poro, quantity: 3 }, yasuo],
+      changes: 1,
+    }),
+  )
+  view.rerender(
+    deckView({
+      game: "riftbound",
+      format: "constructed",
+      cards: [poro, yasuo],
+      changes: 1,
+    }),
+  )
+  expect(view.getByText("Yasuo, Remorseful")).toBeTruthy()
+})
+
 it("offers Mark owned on the ownership line even before catalog prices load", () => {
   const onMarkOwned = jest.fn()
   const view = renderDeckView({ deckKey: "deck-1", onMarkOwned })

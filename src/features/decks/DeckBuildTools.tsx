@@ -77,6 +77,10 @@ export function DeckBuildTools({
         { label: translate("decks:analysis.ramp"), value: undefined },
       ])
   const visual: StripVisual = ready ? ready.strip.visual : { kind: "bars", bars: PENDING_BARS }
+  const analysisLabel = formatList([
+    translate("decks:build.analysis"),
+    ...stats.map(({ label, value }) => formatList([label, value === undefined ? "–" : value])),
+  ])
 
   return (
     <View style={themed($tools)}>
@@ -84,7 +88,7 @@ export function DeckBuildTools({
         <TouchableOpacity
           testID="open-deck-analysis"
           accessibilityRole="button"
-          accessibilityLabel={translate("decks:build.analysis")}
+          accessibilityLabel={analysisLabel}
           accessibilityState={{ disabled: !analysis }}
           disabled={!analysis}
           style={themed($summary)}

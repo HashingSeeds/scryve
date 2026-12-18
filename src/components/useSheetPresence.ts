@@ -28,5 +28,10 @@ export function useSheetPresence<T>(
       setLeaving(false)
       setShown(latest.current)
     },
+    reset: () => {
+      setLeaving(false)
+      setGone(false)
+      setShown(undefined)
+    },
   }
 }

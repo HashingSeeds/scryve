@@ -155,7 +155,21 @@ describe("deckIssueLine", () => {
       text: "sideboard 16 of 15",
       cards: [],
       reasons: new Map(),
+      hasHiddenDeckLevel: false,
     })
+  })
+
+  it("flags when the compact line hides a deck-level problem", () => {
+    const line = deckIssueLine(
+      [
+        size,
+        { ...size, sections: ["sideboard"], count: 16, target: 15, exact: false },
+        { code: "inkColors", inks: ["Amber", "Ruby", "Steel"], max: 2 },
+      ],
+      labels,
+    )
+    expect(line?.hasHiddenDeckLevel).toBe(true)
+    expect(line?.text).toContain("+1 more")
   })
 
   it("is undefined for a legal deck", () => {

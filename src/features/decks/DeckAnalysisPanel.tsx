@@ -57,7 +57,6 @@ export function DeckAnalysisSheet({
   onChooseCommander,
 }: {
   visible: boolean
-  /** why: the deck page's Hand button opens straight to a dealt hand. */
   initialTab?: SheetTab
   analysis: DeckAnalysisReport
   cards?: readonly DeckCard[]

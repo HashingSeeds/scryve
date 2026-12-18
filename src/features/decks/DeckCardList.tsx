@@ -28,7 +28,7 @@ import { DeckBuildTools } from "./DeckBuildTools"
 import { CatalogResultRow, DeckCardRow, DeckCardSectionHeader } from "./DeckCardRow"
 import { cardSection, printingKey, totalQuantity, type DeckCard } from "./deckCards"
 import { sideboardSection } from "./deckDraft"
-import { deckIssueLine, useDeckIssues } from "./DeckIssues"
+import { DeckIssuesSheet, deckIssueLine, useDeckIssues } from "./DeckIssues"
 import { searchCardEntry, type SearchCard } from "./searchCardEntry"
 import { useCatalogSuggestions } from "./useCatalogSuggestions"
 import { identitySection } from "../../../convex/lib/systems"
@@ -40,7 +40,6 @@ export type DeckPageAction = {
   disabled?: boolean
 }
 
-/** why: the owner's deck page and a shared deck draw one list, so a viewer sees the same analysis, filter, ownership and issues; each screen brings its own header and actions. */
 export function DeckCardList({
   header,
   actions,
@@ -96,6 +95,7 @@ export function DeckCardList({
   const [query, setQuery] = useState("")
   const [searchFocused, setSearchFocused] = useState(false)
   const [showingIssues, setShowingIssues] = useState(false)
+  const [issuesOpen, setIssuesOpen] = useState(false)
   // why: the ownership chain is hundreds of sqlite reads, so it settles one commit after the list mounts; rows paint first and show placeholders until then.
   const [settled, setSettled] = useState(false)
   useEffect(() => setSettled(true), [])
@@ -109,7 +109,10 @@ export function DeckCardList({
     () => deckIssueLine(issues, { section: sectionLabel, format: (id) => formatName(game, id) }),
     [game, issues, sectionLabel],
   )
-  // why: the filter ends on its own once the last card at fault is fixed.
+  useEffect(() => {
+    if (!issueLine?.cards.length) setShowingIssues(false)
+    if (!issueLine?.hasHiddenDeckLevel) setIssuesOpen(false)
+  }, [issueLine?.cards.length, issueLine?.hasHiddenDeckLevel])
   const issueFilter = showingIssues && issueLine?.cards.length ? issueLine : undefined
   // why: matching folds case and accents, so "elesh" finds "Elesh Norn" and "jace" the Planeswalker.
   const queryKey = query.trim().length >= 2 ? matchKey(query) : ""
@@ -341,6 +344,14 @@ export function DeckCardList({
             {!searching && hasCards && issueLine ? (
               <View testID="deck-issues" style={themed($line)}>
                 <Text size="xs" style={[$flex, themed($issueText)]} text={issueLine.text} />
+                {issueLine.hasHiddenDeckLevel ? (
+                  <TextAction
+                    testID="deck-issues-view-all"
+                    size="xs"
+                    text={translate("decks:issues.viewAll", { count: issues.length })}
+                    onPress={() => setIssuesOpen(true)}
+                  />
+                ) : null}
                 {issueLine.cards.length > 0 ? (
                   <TextAction
                     testID="deck-issues-show"
@@ -381,7 +392,6 @@ export function DeckCardList({
             )
           }
           const meta = rowMeta?.get(item)
-          // why: the Missing tag points at Mark owned, so a viewer who can't mark owned sees no tag.
           const tagsMissing = onMarkOwned !== undefined || (meta?.owned ?? 0) > 0
           return (
             <DeckCardRow
@@ -427,6 +437,13 @@ export function DeckCardList({
           onChooseCommander={onChooseCommander}
         />
       ) : null}
+      <DeckIssuesSheet
+        visible={issuesOpen}
+        game={game}
+        issues={issues}
+        sectionLabel={sectionLabel}
+        onClose={() => setIssuesOpen(false)}
+      />
     </>
   )
 }

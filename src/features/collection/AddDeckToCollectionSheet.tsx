@@ -33,7 +33,7 @@ type PlaceChoice = "deck" | "unsorted" | (string & {})
 
 // why: a stalled printings download must never leave Confirm permanently disabled; after this, Confirm falls back to the card's own metadata.
 const PRINTINGS_WAIT_MS = 3_000
-const NONE: ReadonlySet<number> = new Set()
+const NONE: ReadonlySet<string> = new Set()
 
 export function AddDeckToCollectionSheet({
   visible,
@@ -57,7 +57,7 @@ export function AddDeckToCollectionSheet({
   const [pickedMode, setPickedMode] = useState<AddDeckMode>()
   const [pickedPlace, setPickedPlace] = useState<PlaceChoice>()
   const [waitExpired, setWaitExpired] = useState(false)
-  const [unchecked, setUnchecked] = useState<ReadonlySet<number>>(NONE)
+  const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(NONE)
 
   if (
     !visible &&
@@ -158,9 +158,29 @@ export function AddDeckToCollectionSheet({
       ? pickedPlace
       : defaultPlace
 
-  const listedInputs = plan ? (effectiveMode === "all" ? plan.allInputs : plan.missingInputs) : []
-  const selectedInputs = listedInputs.filter((_, index) => !unchecked.has(index))
+  const listedInputs = useMemo(
+    () => (plan ? (effectiveMode === "all" ? plan.allInputs : plan.missingInputs) : []),
+    [plan, effectiveMode],
+  )
+  const listedKeys = useMemo(() => {
+    const seen = new Map<string, number>()
+    return listedInputs.map((input) => {
+      const base = [
+        input.printingId,
+        input.cardId,
+        input.name,
+        input.setCode,
+        input.collectorNumber,
+      ].join("\0")
+      const occurrence = seen.get(base) ?? 0
+      seen.set(base, occurrence + 1)
+      return `${base}\0${occurrence}`
+    })
+  }, [listedInputs])
+  const selectedInputs = listedInputs.filter((_, index) => !unchecked.has(listedKeys[index]))
   const selectedCount = selectedInputs.reduce((sum, input) => sum + (input.quantity ?? 1), 0)
+  const allChecked = listedKeys.every((key) => !unchecked.has(key))
+  const showCardChoices = listedInputs.length > 1 || (listedInputs.length > 0 && !allChecked)
   const pickMode = (mode: AddDeckMode) => {
     setPickedMode(mode)
     setUnchecked(NONE)
@@ -217,7 +237,7 @@ export function AddDeckToCollectionSheet({
               </View>
             </View>
           ) : null}
-          {listedInputs.length > 1 ? (
+          {showCardChoices ? (
             <View style={themed($section)}>
               <SectionHeader
                 label={translate("decks:addToCollection.cards")}
@@ -227,32 +247,27 @@ export function AddDeckToCollectionSheet({
                     testID="deck-add-collection-toggle-all"
                     size="xs"
                     tx={
-                      unchecked.size === 0
+                      allChecked
                         ? "decks:addToCollection.selectNone"
                         : "decks:addToCollection.selectAll"
                     }
-                    onPress={() =>
-                      setUnchecked(
-                        unchecked.size === 0
-                          ? new Set(listedInputs.map((_, index) => index))
-                          : NONE,
-                      )
-                    }
+                    onPress={() => setUnchecked(allChecked ? new Set(listedKeys) : NONE)}
                   />
                 }
               />
               {listedInputs.map((input, index) => {
-                const checked = !unchecked.has(index)
+                const key = listedKeys[index]
+                const checked = !unchecked.has(key)
                 return (
                   <TouchableOpacity
-                    key={`${input.printingId}:${index}`}
+                    key={key}
                     testID={`deck-add-collection-card-${index}`}
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked }}
                     style={themed($cardRow)}
                     onPress={() => {
                       const next = new Set(unchecked)
-                      if (!next.delete(index)) next.add(index)
+                      if (!next.delete(key)) next.add(key)
                       setUnchecked(next)
                     }}
                   >

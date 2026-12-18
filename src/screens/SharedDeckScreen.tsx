@@ -195,12 +195,13 @@ function SharedDeckList({
   const signIn = access && !access.ready && !access.loading ? access : undefined
   const busy = saving || Boolean(access?.loading)
   const focus = useSheetPresence(focusedKey)
-  // why: the card sheet edits the draft, so it reads the live row to keep its count current.
   const focusedCard = listCards.find((card) => printingKey(card) === focus.shown)
-  // why: a details sheet whose card vanished can't animate out, so its request goes with it.
   useEffect(() => {
-    if (focus.shown && !focusedCard) setFocusedKey(undefined)
-  }, [focus.shown, focusedCard])
+    if (focus.shown && !focusedCard) {
+      setFocusedKey(undefined)
+      focus.reset()
+    }
+  }, [focus, focus.shown, focusedCard])
   const sectionLabel = (id: string) =>
     deckSections.find((section) => section.id === id)?.label ?? id
   const focusedTarget =
@@ -347,7 +348,9 @@ function SharedDeckList({
         addDisabled={sending}
         onFind={suggesting ? () => setSearchOpen(true) : undefined}
         onAdd={addCard}
-        onFocus={(card) => setFocusedKey(printingKey(card))}
+        onFocus={(card) => {
+          if (!sending) setFocusedKey(printingKey(card))
+        }}
       />
       {error || editError || sent || suggesting || signIn || access?.loading ? (
         <BottomActionBar style={themed($bar)}>
@@ -383,7 +386,6 @@ function SharedDeckList({
               />
             </>
           ) : access?.loading ? (
-            // why: reserves the action's height so it resolving cannot shift the list.
             <View testID="shared-deck-bar-reserved" style={$reservedAction} />
           ) : null}
         </BottomActionBar>
@@ -427,22 +429,25 @@ function SharedDeckList({
           details={loadCardDetails()[cardDetailsKey(focusedCard, game)]}
           {...(suggesting
             ? {
-                onIncrement: () => addCard(focusedCard),
-                onDecrement: () => {
-                  if (focusedCard.quantity <= 1) setFocusedKey(undefined)
-                  removeCard(focusedCard)
-                },
-                move: focusedTarget
-                  ? {
-                      label: translate("decks:cardFocus.moveTo", {
-                        section: sectionLabel(focusedTarget),
-                      }),
-                      onPress: () => {
-                        moveCard(focusedCard)
-                        setFocusedKey(undefined)
-                      },
-                    }
-                  : undefined,
+                onIncrement: sending ? undefined : () => addCard(focusedCard),
+                onDecrement: sending
+                  ? undefined
+                  : () => {
+                      if (focusedCard.quantity <= 1) setFocusedKey(undefined)
+                      removeCard(focusedCard)
+                    },
+                move:
+                  !sending && focusedTarget
+                    ? {
+                        label: translate("decks:cardFocus.moveTo", {
+                          section: sectionLabel(focusedTarget),
+                        }),
+                        onPress: () => {
+                          moveCard(focusedCard)
+                          setFocusedKey(undefined)
+                        },
+                      }
+                    : undefined,
               }
             : { showQuantity: false })}
         />

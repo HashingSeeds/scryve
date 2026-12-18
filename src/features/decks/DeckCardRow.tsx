@@ -6,7 +6,7 @@ import { CardImage } from "@/components/CardImage"
 import { NUMBER_LANE_WIDTH, SectionHeader, TrailingNumber } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
-import { formatCopies, joinParts } from "@/i18n/format"
+import { formatCopies, formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -48,24 +48,24 @@ export function DeckCardRow({
   onIncrement?: (card: DeckCard) => void
   onDecrement?: (card: DeckCard) => void
   move?: { label: string; onPress: () => void }
-  /** why: while the deck page shows only cards at fault, each row says what is wrong in place of its type line. */
   issue?: string
   testID?: string
   imageTestID?: string
   imageSource?: string
 }) {
   const { themed, theme } = useAppTheme()
+  const rowLabel = withCardMetaLabel(
+    translate("decks:cardQuantity", {
+      quantity: card.quantity,
+      card: card.name,
+    }),
+    { priceCents, owned, needed },
+  )
   return (
     <View style={themed($card)}>
       <TouchableOpacity
         accessibilityRole="button"
-        accessibilityLabel={withCardMetaLabel(
-          translate("decks:cardQuantity", {
-            quantity: card.quantity,
-            card: card.name,
-          }),
-          { priceCents, owned, needed },
-        )}
+        accessibilityLabel={issue ? formatList([rowLabel, issue]) : rowLabel}
         testID={testID ?? `deck-card-row-${printingKey(card)}`}
         style={themed($cardLink)}
         onPress={() => onFocus(card)}
@@ -279,7 +279,6 @@ const $touch: ViewStyle = {
 }
 // why: a fixed width keeps the − button still when a count gains a digit.
 const $quantity: TextStyle = { width: 32, textAlign: "center", fontVariant: ["tabular-nums"] }
-// why: a 44pt action made the Commander header taller than every other section, so the touch target grows by slop instead.
 const $lane: ViewStyle = { minWidth: NUMBER_LANE_WIDTH, minHeight: 32, alignItems: "flex-end" }
 const LANE_SLOP = { top: 6, bottom: 6 }
 const $image: ImageStyle & ViewStyle = { width: 40, height: 56 }

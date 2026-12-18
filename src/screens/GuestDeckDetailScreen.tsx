@@ -464,7 +464,7 @@ export function GuestDeckDetailScreen({
           },
         ]
       : []),
-    ...(deckKey && canAddToCollection
+    ...(deckKey && canOpenCollection
       ? [
           {
             id: "built",

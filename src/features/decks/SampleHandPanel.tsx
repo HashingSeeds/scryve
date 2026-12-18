@@ -257,11 +257,16 @@ export function SampleHandPanel({
                 accessibilityRole="button"
                 accessibilityState={{ expanded: previewId === card.id }}
                 style={themed($row)}
-                onPress={() => setPreviewId(previewId === card.id ? undefined : card.id)}
+                onPress={() => {
+                  interactedRef.current = true
+                  setPreviewId(previewId === card.id ? undefined : card.id)
+                }}
               >
                 {rowContent}
               </TouchableOpacity>
-              {previewId === card.id ? <SamplePreview game={game} card={card} /> : null}
+              {previewId === card.id ? (
+                <SamplePreview game={game} card={card} details={detailsFor(card.source)} />
+              ) : null}
             </View>
           )
         })}
@@ -312,14 +317,24 @@ function SampleCost({ game, cost }: { game: string; cost?: string }) {
   )
 }
 
-function SamplePreview({ game, card }: { game: string; card: SampleCard }) {
+function SamplePreview({
+  game,
+  card,
+  details,
+}: {
+  game: string
+  card: SampleCard
+  details?: FocusedCardDetails
+}) {
   const { source } = card
   return (
     <CardImage
       testID="sample-hand-preview"
       game={game}
       cardId={source.scryfallId ?? source.cardId ?? source.printingId ?? source.providerCardId}
-      source={source.imageUrl ?? source.smallImageUrl}
+      source={
+        source.imageUrl ?? source.smallImageUrl ?? details?.imageUrl ?? details?.smallImageUrl
+      }
       accessibilityLabel={card.name}
       style={$preview}
     />

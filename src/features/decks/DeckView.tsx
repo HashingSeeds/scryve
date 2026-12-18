@@ -102,7 +102,6 @@ export function DeckView({
   const { deckId, ...search } = cardSearch
   const addsCards = !cardsUnavailable && !editingDisabled && !addUnavailable
   useHostDeckSearch(deckId, addsCards ? { ...search, game, format, deckKey } : undefined)
-  // why: the catalog pack (~20 MB JSON) is fetched, decoded and inserted on the JS thread, so starting it at deck open keeps it out of the way of the first search.
   useCatalogSync(game, prereleaseBuild() && !cardsUnavailable && cards.length > 0)
   const cardsMessage = cardsUnavailable ? (
     <Text

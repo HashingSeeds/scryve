@@ -442,6 +442,7 @@ export type DeckIssueLine = {
   text: string
   cards: readonly string[]
   reasons: ReadonlyMap<string, string>
+  hasHiddenDeckLevel: boolean
 }
 
 export function deckIssueLine(
@@ -476,7 +477,8 @@ export function deckIssueLine(
         : issue.name,
     )
   }
-  const parts = [...sizeParts, ...otherDeckParts, ...cardParts]
+  const deckLevelParts = [...sizeParts, ...otherDeckParts]
+  const parts = [...deckLevelParts, ...cardParts]
   return {
     text: joinParts([
       ...parts.slice(0, 2),
@@ -484,7 +486,60 @@ export function deckIssueLine(
     ]),
     cards: [...reasons.keys()],
     reasons,
+    hasHiddenDeckLevel: deckLevelParts.length > 2,
   }
+}
+
+export function DeckIssuesSheet({
+  visible,
+  game,
+  issues,
+  sectionLabel,
+  onClose,
+}: {
+  visible: boolean
+  game: string
+  issues: readonly DeckIssue[]
+  sectionLabel: (id: string) => string
+  onClose: () => void
+}) {
+  const { themed } = useAppTheme()
+  const summary = useMemo(() => {
+    if (issues.length === 0) return undefined
+    const labels: IssueLabels = {
+      section: sectionLabel,
+      format: (format) => formatName(game, format),
+    }
+    return summarizeDeckIssues(issues, labels)
+  }, [game, issues, sectionLabel])
+  if (!summary) return null
+  return (
+    <Sheet visible={visible} onClose={onClose} testID="deck-issues-sheet">
+      <View style={themed($sheetHeader)}>
+        <Text preset="subheading" tx="decks:issues.sheetTitle" />
+        <TextAction testID="close-deck-issues" tx="common:close" onPress={onClose} />
+      </View>
+      <ScrollView
+        nestedScrollEnabled
+        style={themed($sheetScroll)}
+        contentContainerStyle={themed([$sheetScrollContent, $sheetContent])}
+      >
+        {summary.groups.map((group) => (
+          <View key={group.key} style={themed($sheetGroup)}>
+            <SectionHeader label={group.title} count={formatNumber(group.count)} />
+            {group.items.map((item) => (
+              <View key={item.key} style={themed($sheetRow)}>
+                <Text size="sm" text={item.primary} style={$flex} />
+                {item.detail ? (
+                  <Text size="xs" tone="dim" text={item.detail} style={$detail} />
+                ) : null}
+              </View>
+            ))}
+          </View>
+        ))}
+      </ScrollView>
+    </Sheet>
+  )
 }
 
 export function DeckIssues({
@@ -529,35 +584,13 @@ export function DeckIssues({
         </View>
       ) : null}
       {summary.hasMore ? (
-        <Sheet visible={sheetOpen} onClose={() => setSheetOpen(false)} testID="deck-issues-sheet">
-          <View style={themed($sheetHeader)}>
-            <Text preset="subheading" tx="decks:issues.sheetTitle" />
-            <TextAction
-              testID="close-deck-issues"
-              tx="common:close"
-              onPress={() => setSheetOpen(false)}
-            />
-          </View>
-          <ScrollView
-            nestedScrollEnabled
-            style={themed($sheetScroll)}
-            contentContainerStyle={themed([$sheetScrollContent, $sheetContent])}
-          >
-            {summary.groups.map((group) => (
-              <View key={group.key} style={themed($sheetGroup)}>
-                <SectionHeader label={group.title} count={formatNumber(group.count)} />
-                {group.items.map((item) => (
-                  <View key={item.key} style={themed($sheetRow)}>
-                    <Text size="sm" text={item.primary} style={$flex} />
-                    {item.detail ? (
-                      <Text size="xs" tone="dim" text={item.detail} style={$detail} />
-                    ) : null}
-                  </View>
-                ))}
-              </View>
-            ))}
-          </ScrollView>
-        </Sheet>
+        <DeckIssuesSheet
+          visible={sheetOpen}
+          game={game}
+          issues={issues}
+          sectionLabel={sectionLabel}
+          onClose={() => setSheetOpen(false)}
+        />
       ) : null}
     </View>
   )

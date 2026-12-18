@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor, within } from "@testing-library/react-
 
 import CardsRoute from "@/app/cards"
 import { DialogCard } from "@/components/DialogCard"
+import { buildDeck } from "@/features/collection/collectionStore"
 import { clearCardDetails, saveCardDetails } from "@/features/decks/cardDetailsCache"
 import type { GuestDeck } from "@/features/decks/guestDeck"
 import { loadMatchSwaps } from "@/features/decks/matchSideboard"
@@ -839,4 +840,15 @@ test("sideboards a device deck between games of its local match", () => {
     out: [expect.objectContaining({ name: "Bolt" })],
   })
   expect(mockSaveGuestDeck).not.toHaveBeenCalled()
+})
+
+test("keeps the built action for an empty deck parked in the collection", () => {
+  mockCurrent = {
+    ...mockStored,
+    deck: { ...mockStored.deck, cards: [] },
+  }
+  buildDeck({ deckKey: mockStored.localId, name: "Offline Commander", game: "mtg" }, [])
+  const view = renderScreen()
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  expect(view.getByTestId("deck-action-built")).toBeTruthy()
 })

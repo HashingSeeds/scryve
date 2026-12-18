@@ -458,4 +458,118 @@ describe("AddDeckToCollectionSheet", () => {
       jest.useRealTimers()
     }
   })
+
+  it("keeps an unticked card unticked when a collection sync supplies an earlier row", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "cmm-410",
+          cardId: "ora-sol",
+          name: "Sol Ring",
+          nameNormalized: "sol ring",
+          setCode: "cmm",
+          collectorNumber: "410",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "mtg",
+          printingId: "fdn-281",
+          cardId: "ora-forest",
+          name: "Forest",
+          nameNormalized: "forest",
+          setCode: "fdn",
+          collectorNumber: "281",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "mtg",
+          printingId: "fdn-282",
+          cardId: "ora-island",
+          name: "Island",
+          nameNormalized: "island",
+          setCode: "fdn",
+          collectorNumber: "282",
+          finishes: ["nonfoil"],
+        },
+      ],
+      "v1",
+    )
+    const island = {
+      name: "Island",
+      quantity: 1,
+      oracleId: "ora-island",
+      scryfallId: "fdn-282",
+    }
+    const onAdded = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <AddDeckToCollectionSheet
+          visible
+          deck={{ deckKey: "precon-sync-keys", name: "Sync Keys", game: "mtg" }}
+          cards={[solRing, forest, island]}
+          onAdded={onAdded}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    fireEvent.press(view.getByTestId("deck-add-collection-card-1"))
+    act(() => {
+      addCollectionCard({
+        game: "mtg",
+        cardId: "ora-sol",
+        printingId: "cmm-410",
+        name: "Sol Ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        quantity: 1,
+      })
+    })
+    expect(view.getByTestId("deck-add-collection-card-0")).not.toBeChecked()
+    expect(view.getByTestId("deck-add-collection-confirm")).toBeEnabled()
+    expect(view.getByTestId("deck-add-collection-confirm")).toHaveTextContent("Add 1 card")
+    fireEvent.press(view.getByTestId("deck-add-collection-confirm"))
+
+    expect(onAdded).toHaveBeenCalledWith(1)
+    expect(listCollectionEntries({ game: "mtg" }).map((entry) => entry.printingId)).toContain(
+      "fdn-282",
+    )
+  })
+
+  it("keeps the checkbox controls when an excluded card is the only one left", () => {
+    const onAdded = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <AddDeckToCollectionSheet
+          visible
+          deck={{ deckKey: "precon-only-excluded", name: "Leftover", game: "mtg" }}
+          cards={[solRing, forest]}
+          onAdded={onAdded}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    fireEvent.press(view.getByTestId("deck-add-collection-card-0"))
+    act(() => {
+      addCollectionCard({
+        game: "mtg",
+        cardId: "ora-forest",
+        printingId: "fdn-281",
+        name: "Forest",
+        setCode: "fdn",
+        collectorNumber: "281",
+        quantity: 3,
+      })
+    })
+
+    expect(view.getByTestId("deck-add-collection-card-0")).not.toBeChecked()
+    expect(view.getByTestId("deck-add-collection-toggle-all")).toBeTruthy()
+    fireEvent.press(view.getByTestId("deck-add-collection-toggle-all"))
+    expect(view.getByTestId("deck-add-collection-confirm")).toBeEnabled()
+    fireEvent.press(view.getByTestId("deck-add-collection-confirm"))
+    expect(onAdded).toHaveBeenCalledWith(1)
+  })
 })
