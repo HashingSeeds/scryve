@@ -85,6 +85,7 @@ function renderScanner(props: {
   inDeck?: Record<string, number>
   addCards?: (names: string[]) => Promise<ScannedCardAdd[]>
   onGameChange?: (game: string) => void
+  onUpdatePrinting?: () => boolean
 }) {
   const addCards = jest.fn(
     props.addCards ?? (async (names: string[]): Promise<ScannedCardAdd[]> => names.map(() => ({}))),
@@ -100,6 +101,7 @@ function renderScanner(props: {
         copiesInDeck={(name) => props.inDeck?.[name] ?? 0}
         addCards={adding}
         removeCard={removeCard}
+        onUpdatePrinting={props.onUpdatePrinting}
         onGameChange={props.onGameChange}
         onClose={onClose}
       />
@@ -2778,5 +2780,229 @@ describe("printing certainty counts on Done", () => {
     expect(completed()).toEqual(
       expect.objectContaining({ fixed_count: 1, camera_add_count: 0, printing_prompt_count: 0 }),
     )
+  })
+})
+
+describe("printing review offered in development builds", () => {
+  const reviews = () =>
+    jest
+      .mocked(captureAnalytics)
+      .mock.calls.filter(([event]) => event === "card_scan_printing_review")
+      .map(([, properties]) => properties)
+  const picker = (view: ReturnType<typeof render>) => view.queryByTestId("printing-picker-sheet")
+  const stampedSiblings = () =>
+    solRingPrintings(
+      { id: "tmc-sol", set: "tmc", number: "100" },
+      {
+        id: "tmc-sol-pre",
+        set: "tmc",
+        number: "100",
+        finishes: ["nonfoil"],
+        variant: "Prerelease",
+      },
+      { id: "m10-sol", set: "m10", number: "216" },
+    )
+  const addAmbiguous = () => {
+    for (let frame = 0; frame < 3; frame++) collectorFrame("100/350 U TMC • EN")
+  }
+  const waitOutRefinement = async () => {
+    act(() => jest.advanceTimersByTime(2_500))
+    await act(async () => {})
+  }
+
+  beforeEach(() => {
+    jest.mocked(captureAnalytics).mockClear()
+    jest.useFakeTimers()
+  })
+  afterEach(() => {
+    jest.useRealTimers()
+    catalogDb.clearAll()
+    delete process.env.EXPO_PUBLIC_SCAN_PRINTING_REVIEW
+  })
+
+  test("opens once the refinement window passes, pauses the camera, ranks the scan's printings first, and edits the scanned card", async () => {
+    stampedSiblings()
+    const { view, onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+    addAmbiguous()
+    const scanId = onScanPrinting.mock.calls[0][0].id
+    act(() => jest.advanceTimersByTime(2_499))
+    await act(async () => {})
+    expect(picker(view)).toBeNull()
+    act(() => jest.advanceTimersByTime(1))
+    await act(async () => {})
+    expect(picker(view)).toBeTruthy()
+    expect(mockCameraProps.active).toBe(false)
+    const rows = view
+      .getAllByTestId(/^printing-option-/)
+      .map((row) => row.props.testID.replace("printing-option-", ""))
+    expect(rows).toEqual(["tmc-sol", "tmc-sol-pre", "m10-sol"])
+
+    jest.useRealTimers()
+    await act(async () => fireEvent.press(view.getByTestId("printing-option-tmc-sol-pre")))
+    expect(picker(view)).toBeNull()
+    expect(mockCameraProps.active).toBe(true)
+    expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+      scanId,
+      expect.objectContaining({ printingId: "tmc-sol-pre" }),
+    )
+    expect(reviews()).toEqual([{ system: "mtg", review: "changed", candidate_count: 2, rank: 2 }])
+  })
+
+  test("a frame already queued when the picker opens does not add a card", async () => {
+    stampedSiblings()
+    const { view, onScanPrinting } = renderPrintingScanner()
+    addAmbiguous()
+    const line = { x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }
+    const signet = { width: 960, height: 1280, lines: [{ ...line, text: "Arcane Signet" }] }
+    await act(async () => {
+      jest.advanceTimersByTime(2_500)
+      for (let tick = 0; tick < 5; tick++) await Promise.resolve()
+      for (let frame = 0; frame < 2; frame++) {
+        mockQueueText?.({ nativeEvent: signet })
+        jest.advanceTimersByTime(0)
+      }
+    })
+    expect(picker(view)).toBeTruthy()
+    expect(onScanPrinting).toHaveBeenCalledTimes(1)
+  })
+
+  test("dismissing reports it, keeps the printing, and does not ask again for that card", async () => {
+    stampedSiblings()
+    const { view, onUpdatePrinting } = renderPrintingScanner()
+    addAmbiguous()
+    await waitOutRefinement()
+    act(() => fireEvent(view.getByTestId("printing-picker-sheet"), "close"))
+    expect(picker(view)).toBeNull()
+    addAmbiguous()
+    await waitOutRefinement()
+    expect(picker(view)).toBeNull()
+    expect(onUpdatePrinting).not.toHaveBeenCalled()
+    expect(reviews()).toEqual([{ system: "mtg", review: "dismissed", candidate_count: 2 }])
+  })
+
+  test("picking the scanned printing reports a confirmation at rank 1", async () => {
+    stampedSiblings()
+    const { view } = renderPrintingScanner()
+    addAmbiguous()
+    await waitOutRefinement()
+    jest.useRealTimers()
+    await act(async () => fireEvent.press(view.getByTestId("printing-option-tmc-sol")))
+    expect(reviews()).toEqual([{ system: "mtg", review: "confirmed", candidate_count: 2, rank: 1 }])
+  })
+
+  test("ranks only the printings a later frame left possible", async () => {
+    stampedSiblings()
+    const { view } = renderPrintingScanner()
+    collectorFrame("EN")
+    collectorFrame("EN")
+    addAmbiguous()
+    await waitOutRefinement()
+    jest.useRealTimers()
+    await act(async () => fireEvent.press(view.getByTestId("printing-option-tmc-sol")))
+    expect(reviews()).toEqual([{ system: "mtg", review: "confirmed", candidate_count: 2, rank: 1 }])
+  })
+
+  test.each([
+    [
+      "the dev opt-out is set",
+      () => {
+        process.env.EXPO_PUBLIC_SCAN_PRINTING_REVIEW = "off"
+        return renderPrintingScanner()
+      },
+      addAmbiguous,
+    ],
+    [
+      "a later frame pins the printing",
+      () => {
+        solRingPrintings(
+          { id: "tmc-sol", set: "tmc", number: "100" },
+          { id: "tmc-sol-ext", set: "tmc", number: "200" },
+        )
+        return renderPrintingScanner()
+      },
+      () => {
+        collectorFrame("TMC • EN")
+        collectorFrame("TMC • EN")
+        for (let frame = 0; frame < 3; frame++) collectorFrame("200/350 U TMC • EN")
+      },
+    ],
+    [
+      "a newer card was added first",
+      renderPrintingScanner,
+      () => {
+        addAmbiguous()
+        show()
+        show("Arcane Signet")
+        show("Arcane Signet")
+      },
+    ],
+    [
+      "the finish was edited on the bar first",
+      renderPrintingScanner,
+      (view: ReturnType<typeof render>) => {
+        addAmbiguous()
+        fireEvent.press(view.getByTestId("card-scan-bar-finish"))
+      },
+    ],
+    [
+      "another sheet is open",
+      renderPrintingScanner,
+      (view: ReturnType<typeof render>) => {
+        addAmbiguous()
+        fireEvent.press(view.getByTestId("card-scan-settings"))
+      },
+    ],
+  ])("does not open when %s", async (_case, renderIt, act_) => {
+    stampedSiblings()
+    const { view } = renderIt()
+    act_(view)
+    await act(async () => {})
+    act(() => jest.advanceTimersByTime(10_000))
+    await act(async () => {})
+    expect(picker(view)).toBeNull()
+    expect(reviews()).toEqual([])
+  })
+
+  test("waits for a deck add still settling, so a refinement it then confirms is not asked about", async () => {
+    solRingPrintings(
+      { id: "tmc-sol", set: "tmc", number: "100" },
+      { id: "tmc-sol-ext", set: "tmc", number: "200" },
+    )
+    let settle: (adds: ScannedCardAdd[]) => void = () => undefined
+    const { view, addCards } = renderScanner({
+      singleton: false,
+      onUpdatePrinting: () => true,
+      addCards: () => new Promise((resolve) => (settle = resolve)),
+    })
+    collectorFrame("TMC • EN")
+    collectorFrame("TMC • EN")
+    act(() => jest.advanceTimersByTime(1_600))
+    expect(addCards).toHaveBeenCalledTimes(1)
+    for (let frame = 0; frame < 3; frame++) collectorFrame("200/350 U TMC • EN")
+    act(() => jest.advanceTimersByTime(1_000))
+    await act(async () => {})
+    expect(picker(view)).toBeNull()
+    await act(async () => settle([{}]))
+    await act(async () => {})
+    expect(picker(view)).toBeNull()
+    expect(reviews()).toEqual([])
+  })
+
+  test("does not open after Done, nor in a deck flow that keeps only names", async () => {
+    stampedSiblings()
+    const scanner = renderPrintingScanner()
+    addAmbiguous()
+    await finish(scanner.view)
+    act(() => jest.advanceTimersByTime(10_000))
+    await act(async () => {})
+    expect(picker(scanner.view)).toBeNull()
+    scanner.view.unmount()
+
+    const { view } = renderScanner({ singleton: false })
+    addAmbiguous()
+    act(() => jest.advanceTimersByTime(10_000))
+    await act(async () => {})
+    expect(picker(view)).toBeNull()
+    expect(reviews()).toEqual([])
   })
 })

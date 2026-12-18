@@ -17,6 +17,7 @@ import { useCatalogSync } from "./catalogSync"
 import {
   groupPrintingsByFinish,
   isFoilTreatmentVariant,
+  likelyPrintingsFirst,
   pickerFinishOptions,
   sortPrintingsForPicker,
 } from "./printingFinishes"
@@ -61,6 +62,7 @@ export function PrintingPickerSheet({
   cardName,
   cardId,
   selectedPrintingId,
+  likelyPrintingIds,
   initialFinish = "nonfoil",
   initialCondition = "NM",
   choosesCopy = true,
@@ -75,6 +77,7 @@ export function PrintingPickerSheet({
   cardName: string
   cardId?: string
   selectedPrintingId?: string
+  likelyPrintingIds?: readonly string[]
   initialFinish?: CardFinish
   initialCondition?: CardCondition
   // why: a deck picks only the printing; finish and condition describe a collection copy.
@@ -140,16 +143,24 @@ export function PrintingPickerSheet({
               matchesExactCollectorQuery(item.collectorNumber, query),
         )
       : printings
-    return sortPrintingsForPicker(game, rows, selectedPrintingId)
-  }, [game, printings, filter, selectedPrintingId])
+    const sorted = sortPrintingsForPicker(game, rows, selectedPrintingId)
+    return likelyPrintingIds ? likelyPrintingsFirst(sorted, likelyPrintingIds) : sorted
+  }, [game, printings, filter, selectedPrintingId, likelyPrintingIds])
 
-  const finishGroups = useMemo(
-    () =>
-      choosesCopy
-        ? groupPrintingsByFinish(shownPrintings, finish, selectedVariant, finishes)
-        : undefined,
-    [choosesCopy, shownPrintings, finish, selectedVariant, finishes],
-  )
+  const finishGroups = useMemo(() => {
+    if (!choosesCopy) return undefined
+    const group = (rows: CatalogPrinting[]) =>
+      groupPrintingsByFinish(rows, finish, selectedVariant, finishes)
+    if (!likelyPrintingIds) return group(shownPrintings)
+    const likely = new Set(likelyPrintingIds)
+    return [
+      ...group(shownPrintings.filter((item) => likely.has(item.printingId))).map((likelyGroup) => ({
+        ...likelyGroup,
+        key: `likely:${likelyGroup.key}`,
+      })),
+      ...group(shownPrintings.filter((item) => !likely.has(item.printingId))),
+    ]
+  }, [choosesCopy, shownPrintings, likelyPrintingIds, finish, selectedVariant, finishes])
 
   const finishByPrintingId = useMemo(() => {
     const map = new Map<string, CardFinish>()

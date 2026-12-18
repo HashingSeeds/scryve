@@ -43,7 +43,10 @@ import {
 import { resolveScannedPrinting, useCatalogSync } from "@/features/collection/catalogSync"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
 import { finishChoicesForPrinting } from "@/features/collection/printingFinishes"
-import { PrintingPickerSheet } from "@/features/collection/PrintingPickerSheet"
+import {
+  PrintingPickerSheet,
+  type PrintingPickResult,
+} from "@/features/collection/PrintingPickerSheet"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
 import {
   supportsCardScanning,
@@ -232,6 +235,10 @@ const BASIC_LANDS = new Set([
 
 const HEAT = ["nominal", "fair", "serious", "critical"] as const
 
+function offersPrintingReview() {
+  return __DEV__ && process.env.EXPO_PUBLIC_SCAN_PRINTING_REVIEW !== "off"
+}
+
 function statusText(status: ScanStatus) {
   if (typeof status === "object")
     return "error" in status
@@ -341,7 +348,10 @@ function ScanSession({
   const [status, setStatus] = useState<ScanStatus>("looking")
   const [fixing, setFixing] = useState<ScannedCard>()
   const [previewing, setPreviewing] = useState<ScannedCard>()
-  const [pickingPrinting, setPickingPrinting] = useState<ScannedCard>()
+  const [pickingPrinting, setPickingPrinting] = useState<{
+    card: ScannedCard
+    likely?: string[]
+  }>()
   const [reviewing, setReviewing] = useState(false)
   const [torchLevel, setTorchLevel] = useState(0)
   const [zoom, setZoom] = useState(1)
@@ -416,11 +426,14 @@ function ScanSession({
       {
         card: CardCertainty
         printing: PrintingCertainty
+        viablePrintings: readonly string[]
         ambiguousAtAdd: boolean
         printingEdited: boolean
       }
     >(),
   )
+  const reviewTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const scanningRef = useRef(false)
   const printingEditRevision = useRef(new Map<number, number>())
   const pendingEdits = useRef(new Map<number, Partial<ScannedCard>>())
   const corrections = useRef(new Set<Promise<void>>())
@@ -489,6 +502,7 @@ function ScanSession({
     const timers = retryTimers.current
     return () => {
       clearTimeout(batchTimer.current)
+      clearTimeout(reviewTimer.current)
       for (const timer of timers.values()) clearTimeout(timer)
     }
   }, [])
@@ -767,15 +781,17 @@ function ScanSession({
         ? printingEvidence(game, hint, lockedSet, nextPrinting)
         : last.evidence
     const visualPick = pick === "signature" ? pick : (last.visualPick ?? pick)
-    const printingConfirmed =
-      Boolean(pick) ||
-      (wantsPrintingRefine &&
-        !frameContradicted &&
-        printingCertainty({ game, hint, lockedSet, evidence: nextEvidence, resolved: refined })
-          .printing === "confirmed")
+    const refinedCertainty =
+      wantsPrintingRefine && !frameContradicted
+        ? printingCertainty({ game, hint, lockedSet, evidence: nextEvidence, resolved: refined })
+        : undefined
+    const printingConfirmed = Boolean(pick) || refinedCertainty?.printing === "confirmed"
     const noteRefined = () => {
       const tally = cameraAdds.current.get(last.id)
-      if (tally && printingConfirmed) tally.printing = "confirmed"
+      if (!tally) return
+      if (printingConfirmed) tally.printing = "confirmed"
+      else if (refinedCertainty?.printing === "ambiguous")
+        tally.viablePrintings = refinedCertainty.viablePrintings
     }
     if (!finishChanged && !printingChanged) {
       lastAcceptedCard.current = { ...last, visualPick, evidence: nextEvidence }
@@ -901,7 +917,7 @@ function ScanSession({
   }
 
   function readText(photo: CardPhotoText) {
-    if (closingRef.current || !view.current || !frame) return
+    if (closingRef.current || !scanningRef.current || !view.current || !frame) return
     const upsideDown = cardIsUpsideDown(photo)
     // why: a scene change resets an unreadable frame to upright, but a confident reading on that frame still describes the new card's orientation.
     const nextUpsideDown = photo.sceneChanged
@@ -1160,9 +1176,67 @@ function ScanSession({
     cameraAdds.current.set(scanId, {
       card: judgment.card,
       printing: judgment.printing,
+      viablePrintings: judgment.viablePrintings,
       ambiguousAtAdd: judgment.printing === "ambiguous",
       printingEdited: false,
     })
+    clearTimeout(reviewTimer.current)
+    if (offersPrintingReview() && onUpdatePrinting)
+      reviewTimer.current = setTimeout(
+        () => void offerPrintingReview(scanId),
+        IN_FRAME_UPGRADE_WINDOW_MS,
+      )
+  }
+
+  async function offerPrintingReview(id: number) {
+    // why: a refinement waits for the deck add to settle before it counts, so the tally can still say ambiguous until then.
+    await Promise.all(corrections.current)
+    const tally = cameraAdds.current.get(id)
+    const card = addedRef.current.find((item) => item.id === id)
+    if (!tally || !card?.printingId || card.state === "failed") return
+    if (closingRef.current || !scanningRef.current) return
+    // why: a newer add, a manual edit, a +1 copy, or a set lock change all clear or replace the last accepted card.
+    const last = lastAcceptedCard.current
+    if (last?.id !== id || !last.printingId) return
+    if (tally.card !== "confirmed" || tally.printing !== "ambiguous" || tally.printingEdited) return
+    // why: addedRef catches up in an effect, so a refinement just before the deadline is only in lastAcceptedCard yet.
+    const current = last.printingId
+    // why: frames already queued behind this one run before the render that pauses the camera, and one could add a card the player never saw.
+    scanningRef.current = false
+    setPickingPrinting({
+      card,
+      likely: [current, ...tally.viablePrintings.filter((printingId) => printingId !== current)],
+    })
+  }
+
+  function pickPrinting(pick: PrintingPickResult) {
+    if (!pickingPrinting) return
+    const { card, likely } = pickingPrinting
+    setPickingPrinting(undefined)
+    // why: a refinement that settled after the picker opened changed the row, so the edit compares against what is shown now.
+    const target = addedRef.current.find((item) => item.id === card.id)
+    if (!target) return
+    const picked = pick.printing.printingId
+    if (likely) {
+      const rank = likely.indexOf(picked) + 1
+      captureAnalytics("card_scan_printing_review", {
+        system: game,
+        review: picked === target.printingId ? "confirmed" : "changed",
+        candidate_count: likely.length,
+        ...(rank > 0 && { rank }),
+      })
+    }
+    editCard(target, { ...pick, language: target.language })
+  }
+
+  function closePrintingPicker() {
+    if (pickingPrinting?.likely)
+      captureAnalytics("card_scan_printing_review", {
+        system: game,
+        review: "dismissed",
+        candidate_count: pickingPrinting.likely.length,
+      })
+    setPickingPrinting(undefined)
   }
 
   function inDeckAlready(name: string) {
@@ -1421,6 +1495,7 @@ function ScanSession({
   async function close() {
     if (closingRef.current) return
     closingRef.current = true
+    clearTimeout(reviewTimer.current)
     setClosing(true)
     await Promise.all(corrections.current)
     await addWaitingCards()
@@ -1486,6 +1561,9 @@ function ScanSession({
     !choosingGame &&
     !closing &&
     !reviewing
+  useEffect(() => {
+    scanningRef.current = scanning
+  }, [scanning])
 
   const lastPrinting = useMemo(
     () =>
@@ -1589,7 +1667,7 @@ function ScanSession({
           ? `#${card.collectorNumber}`
           : translate("decks:cardScan.changePrinting"),
         accessibilityLabel: translate("decks:cardScan.changePrinting"),
-        onPress: () => setPickingPrinting(card),
+        onPress: () => setPickingPrinting({ card }),
       })
     if (editsCopy && editsLanguage)
       items.push({
@@ -1968,7 +2046,7 @@ function ScanSession({
                   tx="decks:cardScan.changePrinting"
                   onPress={() => {
                     const target = previewing
-                    afterSheet.current = () => setPickingPrinting(target)
+                    afterSheet.current = () => setPickingPrinting({ card: target })
                     setPreviewing(undefined)
                   }}
                 />
@@ -2083,17 +2161,14 @@ function ScanSession({
         <PrintingPickerSheet
           visible
           game={game}
-          cardName={pickingPrinting.name}
-          cardId={pickingPrinting.cardId}
-          selectedPrintingId={pickingPrinting.printingId}
-          initialFinish={pickingPrinting.finish}
-          initialCondition={pickingPrinting.condition}
-          onPick={(pick) => {
-            const target = pickingPrinting
-            setPickingPrinting(undefined)
-            editCard(target, { ...pick, language: target.language })
-          }}
-          onClose={() => setPickingPrinting(undefined)}
+          cardName={pickingPrinting.card.name}
+          cardId={pickingPrinting.card.cardId}
+          selectedPrintingId={pickingPrinting.card.printingId}
+          likelyPrintingIds={pickingPrinting.likely}
+          initialFinish={pickingPrinting.card.finish}
+          initialCondition={pickingPrinting.card.condition}
+          onPick={pickPrinting}
+          onClose={closePrintingPicker}
         />
       ) : null}
       {onGameChange && scannableSystems.length > 1 ? (

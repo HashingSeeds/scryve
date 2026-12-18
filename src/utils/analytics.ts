@@ -47,6 +47,7 @@ const values = {
   store: ["tcgplayer", "manapool", "cardkingdom"],
   step: ["shown", "opened", "rate", "feedback", "later"],
   search_surface: ["board", "rules", "cards"],
+  review: ["confirmed", "changed", "dismissed"],
 } as const
 
 const LATENCY_KEYS = [
@@ -118,6 +119,7 @@ const NUMBER_KEYS = new Set<string>([
   "card_count",
   "problem_count",
   "estimate_cents",
+  "candidate_count",
 ])
 
 export type GameEndSource = (typeof values.end_source)[number]
@@ -173,6 +175,12 @@ type Events = {
       read_count: number
       outlined_read_count: number
     }
+  card_scan_printing_review: {
+    system: string
+    review: (typeof values.review)[number]
+    candidate_count: number
+    rank?: number
+  }
   rules_search: {
     system: string
     result_count: number
@@ -264,6 +272,7 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
     ...SCAN_COUNT_KEYS,
     ...SCAN_BOOLEAN_KEYS,
   ],
+  card_scan_printing_review: ["system", "review", "candidate_count", "rank"],
   rules_search: ["system", "result_count", "top_results", "query", "mid_game", "search_surface"],
   rules_opened: ["system", "rank", "open_count", "rule", "query", "mid_game", "search_surface"],
   rules_closed: [

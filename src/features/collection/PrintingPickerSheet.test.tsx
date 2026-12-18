@@ -119,6 +119,30 @@ describe("PrintingPickerSheet", () => {
     expect(view.getByText("No matching printings.")).toBeTruthy()
   })
 
+  it("lists a scan's likely printings first in the scan's order and can still filter to the rest", () => {
+    const { view } = renderPicker({ likelyPrintingIds: ["sol-war-1", "sol-dom-1", "sol-missing"] })
+    expect(rowIds(view).slice(0, 2)).toEqual(["sol-war-1", "sol-dom-1"])
+
+    fireEvent.changeText(screen.getByTestId("printing-filter-input"), "commander neo")
+    expect(rowIds(view)).toEqual(["sol-neo-1"])
+  })
+
+  it("lists likely printings before the rest in copy mode even when one lacks the current finish", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        ...SET_CODES.map(printingRow),
+        { ...printingRow(SET_CODES[11]), printingId: "sol-foil-only", finishes: ["foil"] },
+      ],
+      "v1",
+    )
+    const { view } = renderPicker({
+      choosesCopy: true,
+      likelyPrintingIds: ["sol-foil-only", "sol-dom-1"],
+    })
+    expect(rowIds(view).slice(0, 2).sort()).toEqual(["sol-dom-1", "sol-foil-only"])
+  })
+
   it("resets the filter between opens and keeps the pinned row first", () => {
     const { view } = renderPicker()
     fireEvent.changeText(screen.getByTestId("printing-filter-input"), "dmu")

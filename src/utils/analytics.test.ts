@@ -236,6 +236,26 @@ it("keeps scan counts and heat but nothing else from a finished scan", () => {
   )
 })
 
+it("keeps a printing review's outcome, candidate count, and rank but no card or printing", () => {
+  const { analyticsProperties }: typeof import("./analytics") = require("./analytics")
+  const properties = analyticsProperties("card_scan_printing_review", {
+    system: "mtg",
+    review: "changed",
+    candidate_count: 3,
+    rank: 2,
+    name: "Sol Ring",
+    printingId: "tcg:1",
+  })
+  expect(properties).toEqual(
+    expect.objectContaining({ system: "mtg", review: "changed", candidate_count: 3, rank: 2 }),
+  )
+  expect(properties).not.toHaveProperty("name")
+  expect(properties).not.toHaveProperty("printingId")
+  expect(analyticsProperties("card_scan_printing_review", { review: "maybe" })).not.toHaveProperty(
+    "review",
+  )
+})
+
 it("keeps a store checkout's store and counts, and drops an unknown store", () => {
   const { analyticsProperties }: typeof import("./analytics") = require("./analytics")
   expect(
