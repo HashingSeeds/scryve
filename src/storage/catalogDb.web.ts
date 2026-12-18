@@ -293,6 +293,7 @@ export const catalogDb: CatalogDb = {
   async replaceLocalCardsAsync() {},
   getLocalCard: () => undefined,
   findLocalCardByName: () => undefined,
+  listLocalCardNames: () => [],
   findLocalCardsByNames: () => [],
   findLocalCardsByNamePrefix: () => [],
   searchLocalCards: () => [],

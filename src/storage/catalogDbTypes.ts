@@ -113,6 +113,7 @@ export interface CatalogDb {
   ): Promise<void>
   getLocalCard(game: string, cardId: string): LocalCard | undefined
   findLocalCardByName(game: string, nameKey: string): LocalCard | undefined
+  listLocalCardNames(game: string): string[]
   findLocalCardsByNames(game: string, nameKeys: readonly string[]): LocalCard[]
   findLocalCardsByNamePrefix(game: string, prefix: string, limit: number): LocalCard[]
   searchLocalCards(game: string, nameKey: string, limit: number): LocalCard[]

@@ -60,7 +60,10 @@ import {
   removeScannedCopy,
 } from "@/features/collection/scannedCopies"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
-import { supportsCardScanning } from "@/features/collection/systemCapabilities"
+import {
+  supportsDeckScanning,
+  systemCommerceCapabilities,
+} from "@/features/collection/systemCapabilities"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
 import { useLastingOffline } from "@/features/connected/useLastingOffline"
 import { LocalGameRepository } from "@/features/game/localPersistence"
@@ -73,7 +76,7 @@ import {
 } from "@/features/game/playSystems"
 import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
-import { useLocalCatalogSearch } from "@/features/rules/localCards"
+import { findLocalCardByName, useLocalCatalogSearch } from "@/features/rules/localCards"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
@@ -162,6 +165,7 @@ import { useMagicCards } from "./useMagicCards"
 import { api } from "../../../convex/_generated/api"
 import type { CatalogCard } from "../../../convex/lib/games/cards"
 import { cardTypeSection, type SectionCard } from "../../../convex/lib/games/deckSections"
+import { isLocalCardGame, localCardToCatalogCard } from "../../../convex/lib/localCards"
 import {
   isSystemId,
   MAGIC_CARD_FILTERS,
@@ -453,6 +457,9 @@ export function CardSearch({
     choosingCommander,
   )
   const [scanning, setScanning] = useState(false)
+  const scanCapabilities = systemCommerceCapabilities(game)
+  // why: a deck-only scan system has no printings pack, so a scan adds the card by its name alone and never touches a collection.
+  const scansByName = !scanCapabilities.scanning && Boolean(scanCapabilities.deckNameScanning)
   const scannedEntries = useRef(new Map<string, ListEntry>())
   const scannedEntriesById = useRef(new Map<number, ListEntry>())
   // why: the deck is a place only once it is built; the extras choice lasts for one scan session.
@@ -573,7 +580,7 @@ export function CardSearch({
         filterOptions(magicCards, cardFilters, id, picked.format),
       )
     : []
-  const nameIndex = useCardNameIndex(game, deviceId, scanning || text.length > 0)
+  const nameIndex = useCardNameIndex(game, deviceId, scanning || (text.length > 0 && !scansByName))
   /** why: the sheet edits the search bar's text, which holds every filter. */
   function changeQuery(change: Partial<CardQuery>, match = colorMatch) {
     if (!source) return
@@ -1035,7 +1042,7 @@ export function CardSearch({
         if (!convex) throw new Error("Card search unavailable")
         // why: a price search shows only Scryfall's results, so a name lookup would be thrown away.
         const names =
-          nameIndex && !SCRYFALL_SYNTAX.test(text) && !picked.price?.length
+          nameIndex && !scansByName && !SCRYFALL_SYNTAX.test(text) && !picked.price?.length
             ? searchCardNames(
                 nameIndex,
                 choosingCommander ? text.slice(0, 80).replace(/[()"]/g, " ") : text,
@@ -1113,6 +1120,7 @@ export function CardSearch({
     deviceId,
     priceOrder,
     nameIndex,
+    scansByName,
     magicCards,
     catalogReleased,
     imagesReleased,
@@ -1318,6 +1326,29 @@ export function CardSearch({
     names: string[],
     overrides?: readonly (ScannedPrintingOverride | undefined)[],
   ): Promise<ScannedCardAdd[]> {
+    if (scansByName && isLocalCardGame(game)) {
+      return names.map((name) => {
+        const local = findLocalCardByName(game, name)
+        if (!local) return { error: translate("decks:cardScan.notFound", { card: name }) }
+        // why: a name scan reads no set or number, so the card goes in without a guessed printing.
+        const card: CatalogCard = {
+          ...localCardToCatalogCard(game, local),
+          printingId: undefined,
+          setCode: undefined,
+          collectorNumber: undefined,
+          rarity: undefined,
+        }
+        try {
+          return addScanned(name, imagesReleased ? card : withoutCardImages(card), undefined)
+        } catch (cause) {
+          return {
+            error: convexErrorMessage(cause, translate("decks:cardScan.addFailed")),
+            retryable: false,
+          }
+        }
+      })
+    }
+
     const resolved: (ScannedCardAdd | undefined)[] = new Array(names.length)
     const missingIndexes: number[] = []
     const missingNames: string[] = []
@@ -1468,12 +1499,14 @@ export function CardSearch({
     if (!entry || !onRemove) return
     onRemove(entry)
     if (scanId !== undefined) scannedEntriesById.current.delete(scanId)
-    if (scannedEntries.current.get(name) === entry) scannedEntries.current.delete(name)
+    // why: a name scan sends no scan ID, so every copy of a name shares one entry and each Wrong card removes one copy.
+    if (!scansByName && scannedEntries.current.get(name) === entry)
+      scannedEntries.current.delete(name)
     if (__DEV__) console.log(`SCANREMOVE ${JSON.stringify({ removed: name })}`)
   }
 
   function startScanning() {
-    const place = deckKey ? deckPlace(deckKey)?.id : undefined
+    const place = deckKey && !scansByName ? deckPlace(deckKey)?.id : undefined
     // why: scanning into a deck with no cards yet builds its list, so extras go to the main deck.
     const extra = deckCards?.length
       ? undefined
@@ -1795,7 +1828,8 @@ export function CardSearch({
   const scans =
     CAN_READ_CARDS &&
     prereleaseBuild() &&
-    supportsCardScanning(game) &&
+    supportsDeckScanning(game) &&
+    (!scansByName || (!collection && catalogReleased && localCatalog.ready)) &&
     !choosingCommander &&
     !lookup
 
@@ -2450,7 +2484,7 @@ export function CardSearch({
       {scanning ? (
         <CardScanner
           game={game}
-          onGameChange={onGameChange}
+          onGameChange={scansByName ? undefined : onGameChange}
           nameIndex={nameIndex}
           singleton={picksCommander(game, format)}
           copiesInDeck={(name) =>
@@ -2465,7 +2499,7 @@ export function CardSearch({
           addCards={addScannedCards}
           instantLocalLookup={Boolean(magicCards) || !filtersCards}
           removeCard={onRemove ? removeScannedCard : undefined}
-          onUpdatePrinting={onRemove ? updateScannedPrinting : undefined}
+          onUpdatePrinting={onRemove && !scansByName ? updateScannedPrinting : undefined}
           onRead={__DEV__ ? recordScanRead : undefined}
           editsLanguage={Boolean(scanDeck)}
           deck={

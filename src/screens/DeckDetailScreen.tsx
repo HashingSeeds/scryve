@@ -679,19 +679,17 @@ function DeckDetailContent({
    * lands in a Yugioh deck.
    */
   function offlineCardEntry(card: DeckCard): KnownCardEntry | undefined {
-    const entry = versionCache.knownCards[cachedCardIdentity(card)]
-    if (entry !== undefined && entry.game === game) return entry
-    if (
+    const localCard =
       catalogReleased &&
       hasRichLocalCatalog(game) &&
       card.game === game &&
       card.cardId &&
-      card.printingId &&
       card.identityNamespace
-    ) {
-      return { card, game }
-    }
-    return undefined
+    // why: a card scanned by name has no printing, and a cached printing of it must not fill one in.
+    if (localCard && !card.printingId) return { card, game }
+    const entry = versionCache.knownCards[cachedCardIdentity(card)]
+    if (entry !== undefined && entry.game === game) return entry
+    return localCard ? { card, game } : undefined
   }
 
   function removeCard(card: DeckCard) {
