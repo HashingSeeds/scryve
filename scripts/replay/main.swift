@@ -78,6 +78,7 @@ struct ReplayRecord: Codable {
   var lines: [ReplayLine]
   var bottomLines: [ReplayLine]
   var artHash: String?
+  var signature: String?
 }
 
 func sha256Hex(_ data: Data) -> String {
@@ -225,7 +226,8 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
       ],
       lines: [],
       bottomLines: [],
-      artHash: nil
+      artHash: nil,
+      signature: nil
     )
     let bands = parseReplayBands(spec.bands)
     let gray = imageGray(image)
@@ -270,6 +272,15 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
         lumaAt: lumaSampler(gray)
       )
     }
+    if spec.profile == "pokemon_tcg", let gray {
+      crop.signature = faceSignature(
+        topLeft: CGPoint(x: 0, y: 1),
+        topRight: CGPoint(x: 1, y: 1),
+        bottomLeft: CGPoint(x: 0, y: 0),
+        bottomRight: CGPoint(x: 1, y: 0),
+        lumaAt: lumaSampler(gray)
+      )
+    }
     return crop
   }
 
@@ -285,22 +296,19 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
     }
   }
   var bestFit: (card: VNRectangleObservation, score: CGFloat, accepted: Int, detections: [ReplayDetection], name: String, image: CGImage)?
-  var fallbackDetections: [ReplayDetection] = []
-  var fallbackAccepted = 0
-  var fallbackName = "up"
-  var fallbackImage = image
+  var upDetections: [ReplayDetection] = []
+  var upAccepted = 0
   for (name, upright) in uprights {
     let (found, described, accepted) = try detectCard(upright, orientation: .up, aspect: aspect)
+    if name == "up" {
+      upDetections = described
+      upAccepted = accepted
+    }
     if let found {
       let score = abs(widthOverHeight(found, width: upright.width, height: upright.height) - aspect)
       if bestFit == nil || score < bestFit!.score {
         bestFit = (found, score, accepted, described, name, upright)
       }
-    } else if fallbackDetections.isEmpty {
-      fallbackDetections = described
-      fallbackAccepted = accepted
-      fallbackName = name
-      fallbackImage = upright
     }
   }
   var workingImage = image
@@ -311,12 +319,17 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
     orientationName = bestFit.name
     workingImage = bestFit.image
   } else {
-    detections = fallbackDetections
-    acceptedCount = fallbackAccepted
-    orientationName = fallbackName
-    workingImage = fallbackImage
+    detections = upDetections
+    acceptedCount = upAccepted
+    orientationName = "up"
   }
   guard let card else {
+    let fallbackLines = try recognize(
+      workingImage,
+      orientation: .up,
+      region: CGRect(x: 0, y: 0, width: 1, height: 1),
+      level: .fast
+    )
     return ReplayRecord(
       profile: spec.profile,
       image: sha256Hex(data),
@@ -327,9 +340,10 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
       detections: detections,
       acceptedDetections: acceptedCount,
       cardCorners: nil,
-      lines: [],
+      lines: fallbackLines,
       bottomLines: [],
-      artHash: nil
+      artHash: nil,
+      signature: nil
     )
   }
 
@@ -338,7 +352,17 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
   var lines: [ReplayLine] = []
   var bottomLines: [ReplayLine] = []
   var hashedArt: String?
+  var signature: String?
   var rescue: String?
+  if spec.profile == "pokemon_tcg", let gray {
+    signature = faceSignature(
+      topLeft: card.topLeft,
+      topRight: card.topRight,
+      bottomLeft: card.bottomLeft,
+      bottomRight: card.bottomRight,
+      lumaAt: lumaSampler(gray)
+    )
+  }
   func readBands(
     _ image: CGImage,
     _ corners: (topLeft: CGPoint, topRight: CGPoint, bottomLeft: CGPoint, bottomRight: CGPoint),
@@ -416,7 +440,18 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
           lumaAt: lumaSampler(rotatedGray)
         )
       }
-      if !lines.isEmpty || !bottomLines.isEmpty { rescue = "flip" }
+      if !lines.isEmpty || !bottomLines.isEmpty {
+        rescue = "flip"
+        if spec.profile == "pokemon_tcg", let rotatedGray {
+          signature = faceSignature(
+            topLeft: rotatedCard.topLeft,
+            topRight: rotatedCard.topRight,
+            bottomLeft: rotatedCard.bottomLeft,
+            bottomRight: rotatedCard.bottomRight,
+            lumaAt: lumaSampler(rotatedGray)
+          )
+        }
+      }
     }
   }
   if hashedArt == nil, let artBand = parseArtBand(spec.artBand), let gray {
@@ -443,7 +478,8 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
     },
     lines: lines,
     bottomLines: bottomLines,
-    artHash: hashedArt
+    artHash: hashedArt,
+    signature: signature
   )
 }
 
