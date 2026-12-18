@@ -93,6 +93,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   @Volatile var cardAspect = CARD_ASPECT
   @Volatile var configuredOcrBands: List<ScanBand> = DEFAULT_SCAN_BANDS
   @Volatile var artBand: ScanBand? = null
+  @Volatile var faceSignatures = true
 
   /** why: in view points, as React Native lays it out, not pixels. */
   @Volatile var guide: Box? = null
@@ -402,14 +403,16 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
           band,
         )
       }
-      val faceSignature = faceSignatureForCard(
-        plane,
-        planeRowStride,
-        frame.width,
-        frame.height,
-        rotation,
-        card.corners,
-      )
+      val faceSignatureFields = faceSignaturePayload(faceSignatures) {
+        faceSignatureForCard(
+          plane,
+          planeRowStride,
+          frame.width,
+          frame.height,
+          rotation,
+          card.corners,
+        )
+      }
       Tasks.whenAllComplete(jobs.map { it.third })
         .addOnCompleteListener {
           try {
@@ -440,11 +443,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
               "cardCorners" to card.corners.map { mapOf("x" to it.x, "y" to it.y) },
             )
             if (artHash != null) photo["artHash"] = artHash
-            if (faceSignature != null) {
-              photo["signature"] = faceSignature
-              photo["signatureCols"] = FACE_SIGNATURE_COLS
-              photo["signatureRows"] = FACE_SIGNATURE_ROWS
-            }
+            if (faceSignatureFields != null) photo.putAll(faceSignatureFields)
             if (pendingSceneChanged) {
               photo["sceneChanged"] = true
               pendingSceneChanged = false

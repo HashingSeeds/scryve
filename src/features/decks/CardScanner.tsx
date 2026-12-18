@@ -1684,6 +1684,7 @@ function ScanSession({
                 ocrBands={scanBands}
                 cardAspect={scanSpec.cardAspect}
                 artBand={scanSpec.artBand}
+                faceSignatures={Boolean(systemCaps.faceSignatures)}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}
                 onText={(event) => {
                   const photo = event.nativeEvent

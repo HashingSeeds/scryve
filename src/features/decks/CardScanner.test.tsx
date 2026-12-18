@@ -2169,6 +2169,16 @@ test("fixing an older row to the name in frame leaves the card in frame its own 
   expect([...addCards.mock.calls.flat(2)].sort()).toEqual(["Arcane Signet", "Forest", "Sol Ring"])
 })
 
+test("tells native to skip face signatures for systems without them", () => {
+  renderScanner({ singleton: false })
+  expect(mockCameraProps.faceSignatures).toBe(false)
+})
+
+test("tells native to compute face signatures for systems with them", () => {
+  renderScanner({ singleton: false, game: "pokemon" })
+  expect(mockCameraProps.faceSignatures).toBe(true)
+})
+
 test("passes collector languages to native camera and cycles multi-level torch", () => {
   const { view } = renderScanner({ singleton: false })
   expect(mockCameraProps.foilLanguages).toContain("PH")

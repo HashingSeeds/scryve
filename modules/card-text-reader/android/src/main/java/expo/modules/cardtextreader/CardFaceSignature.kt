@@ -7,6 +7,17 @@ internal const val FACE_SIGNATURE_ROWS = 32
 
 private const val HEX_DIGITS = "0123456789abcdef"
 
+/** Face-signature event fields, or null when disabled so neither hashing nor serialization runs. */
+internal fun faceSignaturePayload(enabled: Boolean, compute: () -> String?): Map<String, Any>? {
+  if (!enabled) return null
+  val signature = compute() ?: return null
+  return mapOf(
+    "signature" to signature,
+    "signatureCols" to FACE_SIGNATURE_COLS,
+    "signatureRows" to FACE_SIGNATURE_ROWS,
+  )
+}
+
 /**
  * Row-major luma bytes of the full detected card quad as lowercase hex, sampled at cell centers
  * in corner order TL, TR, BR, BL. JS owns regions and rotation hypotheses.
