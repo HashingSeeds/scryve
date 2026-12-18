@@ -120,7 +120,7 @@ export function judgeScanFrame(input: {
   lockedSet: string
   resolved: Pick<
     ResolvedScanPrinting,
-    "printing" | "alternates" | "artHashSelected" | "signatureSelected"
+    "printing" | "alternates" | "artHashSelected" | "signatureSelected" | "setYears"
   >
   detected: boolean
 }) {
@@ -171,8 +171,6 @@ export function judgeScanFrame(input: {
     ambiguousIdentity,
     confirmedCode,
   })
-  const card: "confirmed" | "ambiguous" =
-    !voteSafe || artRefuted || (ambiguousIdentity && !confirmedCode) ? "ambiguous" : "confirmed"
   const certainty = printingCertainty({
     game,
     hint: bottomHint,
@@ -180,6 +178,15 @@ export function judgeScanFrame(input: {
     evidence,
     resolved,
   })
+  const viableCards = new Set(
+    resolved.alternates
+      .filter((row) => certainty.viablePrintings.includes(row.printingId))
+      .map((row) => row.cardId ?? row.printingId),
+  )
+  const card: "confirmed" | "ambiguous" =
+    !voteSafe || artRefuted || (ambiguousIdentity && viableCards.size > 1)
+      ? "ambiguous"
+      : "confirmed"
   return {
     evidence,
     confirmedCode,
@@ -201,19 +208,21 @@ export function printingCertainty(input: {
   evidence: PrintingEvidence
   resolved: Pick<
     ResolvedScanPrinting,
-    "printing" | "alternates" | "artHashSelected" | "signatureSelected"
+    "printing" | "alternates" | "artHashSelected" | "signatureSelected" | "setYears"
   >
 }) {
   const { game, resolved } = input
   const printing = resolved.printing
-  if (!printing) return { printing: "none" as const, viablePrintings: [] }
+  if (!printing) return { printing: "none" as const, viablePrintings: [] as string[] }
   if (resolved.signatureSelected || resolved.artHashSelected)
     return { printing: "confirmed" as const, viablePrintings: [printing.printingId] }
   const floor = PRINTING_EVIDENCE_RANK[input.evidence]
-  // why: printingEvidence queries set years on each call, so rows read them once, and only when a year is what narrowed the printing.
+  // why: printingEvidence queries set years on each call, so rows reuse the years resolution already read.
   const { copyrightYear, ...read } = input.hint
   const setYears =
-    copyrightYear && floor === PRINTING_EVIDENCE_RANK.artist ? catalogSetYears(game) : undefined
+    copyrightYear && floor === PRINTING_EVIDENCE_RANK.artist
+      ? (resolved.setYears ?? catalogSetYears(game))
+      : undefined
   const rank = (row: CatalogPrinting) => {
     const evidence = PRINTING_EVIDENCE_RANK[printingEvidence(game, read, input.lockedSet, row)]
     return evidence === 0 && setYears && setYears.get(row.setCode) === copyrightYear

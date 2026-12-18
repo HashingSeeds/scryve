@@ -221,6 +221,12 @@ describe("decideScan", () => {
         read: { name: "Trafalgar Law", similarity: 1 },
       }).reason,
     ).toBe("no catalog printing matched the read")
+    const unpriced = decideScan({
+      detected: true,
+      read: { name: "Trafalgar Law", similarity: 1 },
+      judgment: judge("Trafalgar Law", { setCode: "op01", collectorNumber: "OP01-002" }).judgment,
+    })
+    expect(unpriced).toMatchObject({ identity: "confirmed", printing: "none" })
     expect(
       decideScan({
         detected: true,

@@ -69,7 +69,7 @@ export function decideScan(input: {
   if (!resolved?.printing || !judgment) {
     return {
       decision: "candidate",
-      identity: "none",
+      identity: judgment?.card ?? "none",
       printing: "none",
       ...base,
       reason: "no catalog printing matched the read",

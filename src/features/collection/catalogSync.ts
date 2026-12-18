@@ -61,6 +61,7 @@ export interface ResolvedScanPrinting {
   price: PrintingPriceSummary
   artHashSelected: boolean
   signatureSelected: boolean
+  setYears?: Map<string, number>
 }
 
 export function pricingDatasetOrigins(): string[] {
@@ -796,6 +797,7 @@ export function resolveScannedPrinting(
     price,
     artHashSelected,
     signatureSelected,
+    setYears,
   }
 }
 

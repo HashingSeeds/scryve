@@ -183,6 +183,21 @@ describe("shared frame judgment", () => {
     })
   })
 
+  it("does not confirm a card whose read code two card IDs share", () => {
+    catalogDb.replacePrintings(
+      "onepiece",
+      [
+        printing("tcg:a", "Rocks.D.Xebec", "OP17-039", { cardId: "A" }),
+        printing("tcg:b", "Rocks.D.Xebec", "OP17-039", { cardId: "B" }),
+      ],
+      "v1",
+    )
+    expect(judgeFrame(photo(["Rocks.D.Xebec"], ["OP17-039"])).judgment).toMatchObject({
+      confirmedCode: true,
+      card: "ambiguous",
+    })
+  })
+
   it("passes a face signature only for games that match by it", () => {
     const signed = photo(["Trafalgar Law"], ["OP01-002"], { signature: "ab" })
     expect(judgeFrame(signed).read.faceSignature).toBeUndefined()

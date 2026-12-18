@@ -2719,6 +2719,21 @@ describe("printing certainty counts on Done", () => {
     )
   })
 
+  test("a held frame whose art refutes its code does not clear a would-prompt", async () => {
+    solRingPrintings(
+      { id: "tmc-sol", set: "tmc", number: "100", artHash: "0000000000000000" },
+      { id: "tmc-sol-ext", set: "tmc", number: "200", artHash: "0000000000000000" },
+    )
+    const { view } = renderPrintingScanner()
+    collectorFrame("TMC • EN")
+    collectorFrame("TMC • EN")
+    collectorFrame("200/350 U TMC • EN", { artHash: "ffffffffffffffff" })
+    await finish(view)
+    expect(completed()).toEqual(
+      expect.objectContaining({ printing_prompt_count: 1, printing_auto_refined_count: 0 }),
+    )
+  })
+
   test("a +1 copy is not a camera add", async () => {
     solRingPrintings(
       { id: "tmc-sol", set: "tmc", number: "100" },

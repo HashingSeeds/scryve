@@ -700,6 +700,7 @@ function ScanSession({
     bottomHint: CollectorHint,
     frameHasFoilStar: boolean,
     lockedSet: string,
+    frameContradicted = false,
   ) {
     const last = lastAcceptedCard.current
     if (!last || last.name !== matchName) return
@@ -769,6 +770,7 @@ function ScanSession({
     const printingConfirmed =
       Boolean(pick) ||
       (wantsPrintingRefine &&
+        !frameContradicted &&
         printingCertainty({ game, hint, lockedSet, evidence: nextEvidence, resolved: refined })
           .printing === "confirmed")
     const noteRefined = () => {
@@ -1041,7 +1043,13 @@ function ScanSession({
       }
       // why: the cooldown counts from the last sighting, so a card that stays peeking behind the next one never re-adds.
       recentSeenAtByName.current.set(refinedFrameKey, Date.now())
-      maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
+      maybeUpgradeLastAccepted(
+        match.name,
+        bottomHint,
+        frameHasFoilStar,
+        lockedSet,
+        judgment.artRefuted || judgment.codeInTitleBand,
+      )
       candidateName.current = undefined
       candidateBottomLines.current = []
       candidateFoilStar.current = false
@@ -1059,7 +1067,13 @@ function ScanSession({
       nameInFrame.current !== frameKey
     if (withinCooldown && !outlinedNewCard) {
       recentSeenAtByName.current.set(frameKey, Date.now())
-      maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
+      maybeUpgradeLastAccepted(
+        match.name,
+        bottomHint,
+        frameHasFoilStar,
+        lockedSet,
+        judgment.artRefuted || judgment.codeInTitleBand,
+      )
       candidateName.current = undefined
       candidateBottomLines.current = []
       candidateFoilStar.current = false
