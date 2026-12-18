@@ -1,3 +1,4 @@
+import { cardNameIndex, nameFromCardTop } from "./cardNameMatch"
 import {
   cardScanSpec,
   cardTextLinesTopFirst,
@@ -520,5 +521,142 @@ describe("recoverCollectorCandidates", () => {
       (identity) => identity.collectorNumber,
     )
     expect(candidates).toEqual(["OP01-002"])
+  })
+})
+
+describe("Lorcana scan profile", () => {
+  it("uses the calibrated title and collector bands", () => {
+    const spec = cardScanSpec("lorcana")
+    expect(spec.ocrBands).toEqual([
+      { top: 0.48, bottom: 0.68 },
+      { top: 0.9, bottom: 1 },
+    ])
+    expect(scanOcrBands(spec, "ios")).toEqual([
+      { top: 0.48, bottom: 0.68, level: "fast", fallback: true },
+      { top: 0.9, bottom: 1, level: "accurate" },
+    ])
+  })
+
+  it("reads the standard collector strip with set number, language, and separators", () => {
+    expect(collectorHintFromCardBottom(["78/204 • EN • 14"], "lorcana")).toEqual({
+      setCode: "14",
+      collectorNumber: "78",
+      collectorDenominator: "204",
+      language: "en",
+    })
+    expect(collectorHintFromCardBottom(["32/204 - EN - 14"], "lorcana")).toEqual({
+      setCode: "14",
+      collectorNumber: "32",
+      collectorDenominator: "204",
+      language: "en",
+    })
+    expect(
+      collectorHintFromCardBottom(["• Grzegorz Krysiński", "166/204. EN. 14"], "lorcana"),
+    ).toMatchObject({
+      setCode: "14",
+      collectorNumber: "166",
+      collectorDenominator: "204",
+      language: "en",
+    })
+  })
+
+  it("keeps a promo denominator for name matching without a standalone resolving set code", () => {
+    const judyPromo = collectorHintFromCardBottom(["13/PD1 - EN - 14|"], "lorcana")
+    expect(judyPromo).toEqual({
+      collectorNumber: "13",
+      collectorDenominator: "pd1",
+      language: "en",
+    })
+    expect(judyPromo.setCode).toBeUndefined()
+    expect(collectorHintFromCardBottom(["13/D23 • EN • 14"], "lorcana")).toEqual({
+      collectorNumber: "13",
+      collectorDenominator: "d23",
+      language: "en",
+    })
+  })
+
+  it("does not read rules text or fractions as collector codes", () => {
+    expect(
+      collectorHintFromCardBottom(
+        ["Storyborn • Hero • Detective", "2/3", "Support (Whenever this character quests)"],
+        "lorcana",
+      ),
+    ).toEqual({})
+    expect(collectorHintFromCardBottom(["EN • 14"], "lorcana")).toEqual({})
+  })
+
+  it("matches separate character and subtitle rows before the type line", () => {
+    const index = cardNameIndex([
+      "The Queen - Devious Disguise",
+      "Judy Hopps - Day Camp Instructor",
+      "Judy Hopps - Helpful Officer",
+      "Olaf - Helping Hand",
+      "Helping Hand",
+      "Belle's House - Maurice's Workshop",
+      "Maurice's Workshop",
+    ])
+    expect(
+      nameFromCardTop(
+        index,
+        [["THE QUEEN"], ["Devious Disguise"], ["Storyborn • Villain • Queen • Sorcerer"]],
+        "lorcana",
+      )?.name,
+    ).toBe("The Queen - Devious Disguise")
+    expect(
+      nameFromCardTop(
+        index,
+        [["JUDY HOPPS"], ["Day Camp Instructor"], ["Storyborn • Hero • Detective"]],
+        "lorcana",
+      )?.name,
+    ).toBe("Judy Hopps - Day Camp Instructor")
+    expect(
+      nameFromCardTop(index, [["OLAF"], ["Helping Hand"], ["Storyborn • Hero • Ally"]], "lorcana")
+        ?.name,
+    ).toBe("Olaf - Helping Hand")
+    expect(
+      nameFromCardTop(index, [["BELLE'S HOUSE"], ["Maurice's Workshop"], ["Location"]], "lorcana")
+        ?.name,
+    ).toBe("Belle's House - Maurice's Workshop")
+  })
+
+  it("matches single-row item and action titles", () => {
+    const index = cardNameIndex(["Speaker Stack", "Swing into Action", "The Mob Song"])
+    expect(nameFromCardTop(index, [["Speaker Stack"], ["Item"]], "lorcana")?.name).toBe(
+      "Speaker Stack",
+    )
+    expect(nameFromCardTop(index, [["Swing into Action"], ["Action"]], "lorcana")?.name).toBe(
+      "Swing into Action",
+    )
+    expect(nameFromCardTop(index, [["The Mob Song"], ["Action"]], "lorcana")?.name).toBe(
+      "The Mob Song",
+    )
+  })
+
+  it("refuses to guess a character version from a bare title or a lone subtitle", () => {
+    const index = cardNameIndex([
+      "Judy Hopps - Day Camp Instructor",
+      "Judy Hopps - Helpful Officer",
+      "Ed - Hysterical Partygoer",
+      "Magical Maid - Feather Duster",
+      "Magical Aid",
+      "Helping Hand",
+    ])
+    expect(
+      nameFromCardTop(index, [["JUDY HOPPS"], ["Storyborn • Hero • Detective"]], "lorcana"),
+    ).toBeUndefined()
+    expect(nameFromCardTop(index, [["JUDY HOPPS"]], "lorcana")).toBeUndefined()
+    expect(
+      nameFromCardTop(index, [["Hysterical Partygoer"], ["Storyborn • Hero"]], "lorcana"),
+    ).toBeUndefined()
+    expect(
+      nameFromCardTop(index, [["MAGICAL MAID"], ["Storyborn • Hero"]], "lorcana"),
+    ).toBeUndefined()
+    expect(
+      nameFromCardTop(
+        index,
+        [["MAGICAL MAID"], ["Feather Duster"], ["Storyborn • Hero"]],
+        "lorcana",
+      )?.name,
+    ).toBe("Magical Maid - Feather Duster")
   })
 })
