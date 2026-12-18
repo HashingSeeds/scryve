@@ -154,6 +154,7 @@ export function DeckView({
   const [choosingCommander, setChoosingCommander] = useState(false)
   const [discarding, setDiscarding] = useState(false)
   const [addError, setAddError] = useState<string>()
+  const [replaceCompleted, setReplaceCompleted] = useState(0)
   if (discarding && changes === 0) setDiscarding(false)
   const building = mode === "build"
   const analysis = useDeckAnalysis(game, format, building ? cards : savedCards)
@@ -161,7 +162,26 @@ export function DeckView({
   const chooseCommander = canChooseCommander ? () => setChoosingCommander(true) : undefined
   const { deckId, ...search } = cardSearch
   const addsCards = building && !cardsUnavailable && !editingDisabled && !addUnavailable
-  useHostDeckSearch(deckId, addsCards ? { ...search, game, format, deckKey } : undefined)
+  useHostDeckSearch(
+    deckId,
+    addsCards
+      ? {
+          ...search,
+          game,
+          format,
+          deckKey,
+          ...(search.onReplace
+            ? {
+                onReplace: (previous, next) => {
+                  const error = search.onReplace?.(previous, next)
+                  if (!error) setReplaceCompleted((count) => count + 1)
+                  return error
+                },
+              }
+            : {}),
+        }
+      : undefined,
+  )
   const shownCards = building ? cards : savedCards
   const side = sideboardSection({ game, format })
   const sideCount = totalQuantity(shownCards.filter((card) => cardSection(card) === side?.id))
@@ -318,6 +338,7 @@ export function DeckView({
                     },
                   })
           }
+          replaceCompleted={replaceCompleted}
         />
       ) : (
         <ScrollView style={$flex} contentContainerStyle={themed($deckListContent)}>

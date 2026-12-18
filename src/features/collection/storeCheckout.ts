@@ -716,33 +716,39 @@ export function compareStoreCheckouts(
   }
 }
 
-// why: the chosen store can't fill some cards, or (TCGplayer) has no price for them, so the player decides each one in the sheet.
 export function needsDecision(line: CheckoutLine) {
   return line.problem !== undefined || line.unitCents === undefined
 }
 
 export type StoreOffer = { store: Store; line: CheckoutLine }
 
-// why: one other store to buy a card at, the cheapest that lists it; a priced listing beats an unpriced one.
 export function otherStoreOffer(
   plans: readonly StoreCheckout[],
   store: Store,
   cardId: string,
+  stale = false,
 ): StoreOffer | undefined {
-  let best: StoreOffer | undefined
+  let best: { offer: StoreOffer; warningCount: number; cents: number } | undefined
   for (const plan of plans) {
     if (plan.store === store) continue
     const line = plan.lines.find((entry) => entry.item.cardId === cardId)
     if (!line || line.problem) continue
+    const shortStock =
+      !stale && line.availableQty !== undefined && line.availableQty < line.item.missing
+    const warningCount =
+      (shortStock ? 1 : 0) + (line.belowCondition ? 1 : 0) + (line.unitCents === undefined ? 1 : 0)
     const cents = line.unitCents ?? Number.POSITIVE_INFINITY
-    if (!best || cents < (best.line.unitCents ?? Number.POSITIVE_INFINITY)) {
-      best = { store: plan.store, line }
+    if (
+      !best ||
+      warningCount < best.warningCount ||
+      (warningCount === best.warningCount && cents < best.cents)
+    ) {
+      best = { offer: { store: plan.store, line }, warningCount, cents }
     }
   }
-  return best
+  return best?.offer
 }
 
-// why: cards moved to another store make one cart link per store, the chosen store first, skipping a store left with nothing to fill. Card id to store.
 export function splitStoreCheckout(
   catalog: CheckoutCatalog,
   store: Store,

@@ -6,6 +6,7 @@ import { cardSection, printingKey } from "@/features/decks/deckCards"
 import { useDeckSearchHost, type DeckSearchHost } from "@/features/decks/deckSearchHost"
 import { useBackToBoard } from "@/features/game/useBackToBoard"
 import { LibraryTabs } from "@/features/library/LibraryTabs"
+import { translate } from "@/i18n/translate"
 
 const leave = () => (router.canGoBack() ? router.back() : router.replace("/"))
 
@@ -38,7 +39,6 @@ function DeckCardsRoute({
   query,
 }: {
   host: DeckSearchHost
-  /** why: Buy's Change card names the deck card the first pick swaps one copy of, then search closes. */
   replace?: string
   query?: string
 }) {
@@ -60,7 +60,7 @@ function DeckCardsRoute({
         replace && onReplace
           ? (next) => {
               const previous = host.cards().find((card) => printingKey(card) === replace)
-              if (!previous) return host.onAdd(next)
+              if (!previous) return translate("decks:importBuild.useFailed", { card: next.name })
               const error = onReplace(previous, next)
               if (!error) leave()
               return error

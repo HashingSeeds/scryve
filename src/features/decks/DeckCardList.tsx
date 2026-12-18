@@ -64,6 +64,7 @@ export function DeckCardList({
   onDecrement,
   onMove,
   onReplace,
+  replaceCompleted = 0,
 }: {
   /** why: hidden while the player searches, so results stay above the keyboard. */
   header: ReactNode
@@ -91,22 +92,18 @@ export function DeckCardList({
   onIncrement: (card: DeckCard) => void
   onDecrement: (card: DeckCard) => void
   onMove?: (card: DeckCard) => void
-  /** why: Buy's Change card searches for a card to swap in; `query` starts the search on the card's type. */
   onReplace?: (card: DeckCard, query: string | undefined) => void
+  replaceCompleted?: number
 }) {
   const { themed } = useAppTheme()
   const [analysisOpen, setAnalysisOpen] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
-  // why: Buy reopens with a refreshed cart once search has swapped out a copy of the card it sent there.
-  const replacing = useRef<{ key: string; quantity: number }>(undefined)
+  const completedReplace = useRef(replaceCompleted)
   useEffect(() => {
-    const sent = replacing.current
-    if (!sent) return
-    const left = cards.find((card) => printingKey(card) === sent.key)?.quantity ?? 0
-    if (left >= sent.quantity) return
-    replacing.current = undefined
+    if (replaceCompleted === completedReplace.current) return
+    completedReplace.current = replaceCompleted
     setCheckoutOpen(true)
-  }, [cards])
+  }, [replaceCompleted])
   const [includeSideboard, setIncludeSideboard] = useState(false)
   const [printingPicks, setPrintingPicks] = useState<StorePicks>(NO_STORE_PICKS)
   const [query, setQuery] = useState("")
@@ -334,7 +331,6 @@ export function DeckCardList({
                         ) {
                           setIncludeSideboard(true)
                         }
-                        replacing.current = undefined
                         setCheckoutOpen(true)
                       }}
                     />
@@ -442,10 +438,8 @@ export function DeckCardList({
           }
           onChangeCard={
             onReplace &&
-            ((card) => {
-              replacing.current = { key: printingKey(card), quantity: card.quantity }
-              onReplace(card, replacementQuery(game, analysis?.detailsFor(card)?.typeLine))
-            })
+            ((card) =>
+              onReplace(card, replacementQuery(game, analysis?.detailsFor(card)?.typeLine)))
           }
           onClose={() => setCheckoutOpen(false)}
         />
@@ -464,7 +458,6 @@ export function DeckCardList({
   )
 }
 
-// why: a game whose search has a Type filter starts Change card's search on the card's type, the first of the filter's listed types the card has.
 function replacementQuery(game: string, typeLine: string | undefined) {
   if (!typeLine) return undefined
   const filter = systemDefinition(game)?.cardFilters?.find((entry) => entry.id === "type")

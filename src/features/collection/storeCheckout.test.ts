@@ -18,6 +18,7 @@ import {
   splitStoreCheckout,
   toBuyConditionForCheckout,
   type PrintingPicks,
+  type StoreCheckout,
 } from "./storeCheckout"
 
 function printing(
@@ -639,4 +640,46 @@ describe("planStoreCheckout", () => {
       `https://www.tcgplayer.com/massentry?productline=YuGiOh&c=${encodeURIComponent("3-522101")}`,
     )
   })
+})
+
+it("prefers an alternate store that meets the requested quantity and condition", () => {
+  const item = {
+    name: "Lightning Bolt",
+    cardId: "ora-bolt",
+    card: { name: "Lightning Bolt", quantity: 4 },
+    needed: 4,
+    owned: 0,
+    missing: 4,
+  }
+  const plan = (
+    store: StoreCheckout["store"],
+    line: Partial<StoreCheckout["lines"][number]>,
+  ): StoreCheckout => ({
+    store,
+    condition: "LP+",
+    lines: [{ item, unitCents: 100, ...line }],
+    cardCount: 4,
+    totalMissingCount: 4,
+    totalCents: 400,
+    unpricedCount: 0,
+    outOfStockCount: 0,
+    notSoldCount: 0,
+    unknownCount: 0,
+    lowStockCount: 0,
+    belowConditionCount: 0,
+  })
+
+  const shortCheap = plan("tcgplayer", { unitCents: 100, availableQty: 2 })
+  const fullPricey = plan("manapool", { unitCents: 150 })
+  expect(otherStoreOffer([shortCheap, fullPricey], "cardkingdom", "ora-bolt")?.store).toBe(
+    "manapool",
+  )
+  expect(otherStoreOffer([shortCheap, fullPricey], "cardkingdom", "ora-bolt", true)?.store).toBe(
+    "tcgplayer",
+  )
+
+  const belowCheap = plan("tcgplayer", { unitCents: 100, belowCondition: true })
+  expect(otherStoreOffer([belowCheap, fullPricey], "cardkingdom", "ora-bolt")?.store).toBe(
+    "manapool",
+  )
 })

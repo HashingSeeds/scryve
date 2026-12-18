@@ -1,7 +1,8 @@
 import { useState } from "react"
-import { Linking } from "react-native"
+import { Linking, Pressable } from "react-native"
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 
+import { Text } from "@/components/Text"
 import type { DeckCard } from "@/features/decks/deckCards"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
@@ -10,7 +11,7 @@ import { ThemeProvider } from "@/theme/context"
 import { storage } from "@/utils/storage"
 
 import { computeDeckOwnership, type DeckOwnershipItem } from "./deckOwnership"
-import { NO_STORE_PICKS } from "./storeCheckout"
+import { NO_STORE_PICKS, type StorePicks } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
 import { listToBuy } from "./toBuyStore"
 
@@ -451,4 +452,158 @@ test("the minimum condition reprices every store and is saved with To buy entrie
   expect(screen.queryByText(/LP or lower only/)).toBeNull()
   expect(screen.getByTestId("store-checkout-cardkingdom")).toHaveTextContent(/\$1\.50/)
   expect(screen.getByTestId("store-checkout-manapool")).toHaveTextContent(/\$1\.30/)
+})
+
+function LiveCheckout({ items, onClose }: { items: DeckOwnershipItem[]; onClose?: () => void }) {
+  const [visible, setVisible] = useState(true)
+  const [picks, setPicks] = useState<StorePicks>(NO_STORE_PICKS)
+  const [closeCalls, setCloseCalls] = useState(0)
+  const picked = Object.entries(picks)
+    .flatMap(([store, map]) => [...(map?.values() ?? [])].map((id) => `${store}:${id}`))
+    .join(",")
+  return (
+    <ThemeProvider>
+      <Pressable testID="hide-live-sheet" onPress={() => setVisible(false)} />
+      <Pressable testID="reopen-live-sheet" onPress={() => setVisible(true)} />
+      <Text testID="live-picks" text={picked} />
+      <Text testID="live-close-calls" text={String(closeCalls)} />
+      <StoreCheckoutSheet
+        visible={visible}
+        game="mtg"
+        items={items}
+        picks={picks}
+        onPicksChange={setPicks}
+        onClose={() => {
+          setCloseCalls((count) => count + 1)
+          setVisible(false)
+          onClose?.()
+        }}
+      />
+    </ThemeProvider>
+  )
+}
+
+test("does not call a known short-stocked cart in stock", () => {
+  catalogDb.replacePrintings("mtg", [printing("sol-cmm", "ora-sol", "Sol Ring", "cmm")], "v1")
+  catalogDb.replacePrices("mtg", [price("sol-cmm", "cardkingdom", 100, 2)])
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 4 },
+  ])
+  const screen = render(<Checkout items={items} />)
+
+  expect(screen.getByTestId("store-checkout-cardkingdom")).toHaveTextContent(
+    /All 4 cards · 1 low stock/,
+  )
+  expect(screen.getByTestId("store-checkout-cardkingdom")).not.toHaveTextContent("in stock")
+})
+
+test("warns beside Buy elsewhere when the other store has a known shortage", () => {
+  catalogDb.setMeta("mtg:mana_pool_priced", "1")
+  catalogDb.replacePrintings(
+    "mtg",
+    [printing("bolt-fdn", "ora-bolt", "Lightning Bolt", "fdn", 102)],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    price("bolt-fdn", "cardkingdom", 120),
+    price("bolt-fdn", "manapool", 100, 2),
+  ])
+  catalogDb.setMeta("mtg:ck_out_of_stock", JSON.stringify(["bolt-fdn"]))
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Lightning Bolt", oracleId: "ora-bolt", scryfallId: "bolt-fdn", quantity: 4 },
+  ])
+  const screen = render(<Checkout items={items} />)
+
+  fireEvent.press(screen.getByTestId("store-checkout-decision-ora-bolt"))
+  expect(screen.getByTestId("store-checkout-buy-elsewhere")).toHaveTextContent(
+    "Buy at Mana Pool · $4.00 · Up to 2 left",
+  )
+})
+
+test("saves a moved card with the destination store's printing and estimate", () => {
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      { ...printing("sol-cmm", "ora-sol", "Sol Ring", "cmm", 101), collectorNumber: "410" },
+      { ...printing("bolt-fdn", "ora-bolt", "Lightning Bolt", "fdn", 102), collectorNumber: "7" },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    price("sol-cmm", "cardkingdom", 250),
+    price("bolt-fdn", "cardkingdom", 120),
+    price("bolt-fdn", "tcgplayer", 100),
+  ])
+  catalogDb.setMeta("mtg:ck_out_of_stock", JSON.stringify(["bolt-fdn"]))
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 1 },
+    { name: "Lightning Bolt", oracleId: "ora-bolt", scryfallId: "bolt-fdn", quantity: 1 },
+  ])
+  const screen = render(<Checkout items={items} />)
+
+  fireEvent.press(screen.getByTestId("store-checkout-decision-ora-bolt"))
+  fireEvent.press(screen.getByTestId("store-checkout-buy-elsewhere"))
+  fireEvent.press(screen.getByText("Save for later"))
+
+  expect(listToBuy("mtg").find((entry) => entry.cardId === "ora-bolt")).toMatchObject({
+    printingId: "bolt-fdn",
+    setCode: "fdn",
+    collectorNumber: "7",
+    priceCents: 100,
+  })
+})
+
+test("ignores a cart launch that resolves after dismissal and reopening", async () => {
+  catalogDb.replacePrintings("mtg", [printing("sol-cmm", "ora-sol", "Sol Ring", "cmm")], "v1")
+  catalogDb.replacePrices("mtg", [price("sol-cmm", "cardkingdom", 250)])
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 1 },
+  ])
+  let resolveLaunch: (value: boolean) => void = () => {}
+  const openURL = jest
+    .spyOn(Linking, "openURL")
+    .mockImplementation(() => new Promise((resolve) => (resolveLaunch = resolve)))
+  const screen = render(<LiveCheckout items={items} />)
+
+  fireEvent.press(screen.getByTestId("store-checkout-open"))
+  fireEvent.press(screen.getByTestId("hide-live-sheet"))
+  fireEvent.press(screen.getByTestId("reopen-live-sheet"))
+  await act(async () => resolveLaunch(true))
+
+  expect(screen.getByTestId("live-close-calls")).toHaveTextContent("0")
+  expect(screen.getByTestId("store-checkout-open")).toBeTruthy()
+  openURL.mockRestore()
+})
+
+test("keeps printing picks made while a cart launch is pending", async () => {
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      printing("sol-cmm", "ora-sol", "Sol Ring", "cmm", 101),
+      printing("sol-c21", "ora-sol", "Sol Ring", "c21", 102),
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    price("sol-cmm", "tcgplayer", 300),
+    price("sol-c21", "tcgplayer", 150),
+  ])
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 1 },
+  ])
+  let resolveLaunch: (value: boolean) => void = () => {}
+  const openURL = jest
+    .spyOn(Linking, "openURL")
+    .mockImplementation(() => new Promise((resolve) => (resolveLaunch = resolve)))
+  const screen = render(<LiveCheckout items={items} />)
+
+  fireEvent.press(screen.getByTestId("store-checkout-tcgplayer"))
+  fireEvent.press(screen.getByTestId("store-checkout-open"))
+  fireEvent.press(screen.getByTestId("store-checkout-options"))
+  fireEvent.press(screen.getByTestId("store-checkout-all-cheapest"))
+  expect(screen.getByTestId("live-picks")).toHaveTextContent("tcgplayer:sol-c21")
+  await act(async () => resolveLaunch(true))
+
+  expect(screen.getByTestId("live-picks")).toHaveTextContent("tcgplayer:sol-c21")
+  openURL.mockRestore()
 })

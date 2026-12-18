@@ -66,7 +66,7 @@ const HOUR_MS = 3_600_000
 const DAY_MS = 86_400_000
 const TOAST_MS = 2500
 const NO_MOVES: ReadonlyMap<string, Store> = new Map()
-const NO_OPENED: ReadonlySet<Store> = new Set()
+const NO_OPENED: ReadonlyMap<Store, string> = new Map()
 const CARET_DOWN = "▾"
 const CARET_UP = "▴"
 
@@ -129,7 +129,21 @@ function belowConditionCountLabel(condition: CheckoutCondition, count: number) {
   )
 }
 
-// why: one dim line for what the store's cart holds, and the counts that need attention in warning color.
+function offerWarning(offer: StoreOffer, stale: boolean, condition: CheckoutCondition) {
+  const { line } = offer
+  return (
+    joinParts([
+      !stale && line.availableQty !== undefined && line.availableQty < line.item.missing
+        ? translate(
+            offer.store === "manapool" ? "decks:checkout.upToLeft" : "decks:checkout.onlyLeft",
+            { count: line.availableQty },
+          )
+        : undefined,
+      line.belowCondition ? belowConditionLabel(condition) : undefined,
+    ]) || undefined
+  )
+}
+
 function storeRowSummary(plan: StoreCheckout, stale: boolean) {
   const base = joinParts([
     plan.cardCount < plan.totalMissingCount
@@ -138,7 +152,7 @@ function storeRowSummary(plan: StoreCheckout, stale: boolean) {
           total: plan.totalMissingCount,
         })
       : translate(
-          plan.store === "tcgplayer" || stale
+          plan.store === "tcgplayer" || stale || plan.lowStockCount > 0
             ? "decks:checkout.allCardsCount"
             : "decks:checkout.allInStock",
           { count: plan.totalMissingCount },
@@ -209,6 +223,7 @@ export function StoreCheckoutSheet({
   onIncludeSideboardChange,
   titleTx = "decks:collection.buyMissing",
   showAddToBuy = true,
+  changeCardLabel,
   onChangeCard,
   onClose,
 }: {
@@ -222,7 +237,7 @@ export function StoreCheckoutSheet({
   onIncludeSideboardChange?: (include: boolean) => void
   titleTx?: TxKeyPath
   showAddToBuy?: boolean
-  /** why: runs once the sheet is gone, so the deck's card search can open; without it, cards a store lacks can only move or stay out. */
+  changeCardLabel?: (card: DeckCard) => string
   onChangeCard?: (card: DeckCard) => void
   onClose: () => void
 }) {
@@ -236,16 +251,18 @@ export function StoreCheckoutSheet({
   const [compareFilter, setCompareFilter] = useState<CompareFilter>("all")
   const [picking, setPicking] = useState<{ line: CheckoutLine; store: Store }>()
   const [expanded, setExpanded] = useState<string>()
-  // why: card id to the other store the player chose for it; the chosen store keeps the rest.
   const [moves, setMoves] = useState(NO_MOVES)
   const [opened, setOpened] = useState(NO_OPENED)
   const [saved, setSaved] = useState<number>()
   // why: iOS can't present another screen while this sheet is still dismissing, so the change waits until it is gone.
   const afterClose = useRef<() => void>(undefined)
+  const session = useRef(0)
+  useEffect(() => {
+    session.current += 1
+  }, [visible])
 
   // why: a player may want a fresh copy of every card rather than pulling theirs out of binders or other decks.
   const ownsSome = items.some((item) => item.owned > 0)
-  // why: with nothing missing, the only order left is fresh copies of every card.
   const ownsAll = items.every((item) => item.missing === 0)
   const showsScope = ownsSome && !ownsAll
   const buyAll = ownsSome && (ownsAll || scope === "all")
@@ -285,7 +302,6 @@ export function StoreCheckoutSheet({
     )
   }, [checkoutCatalog, stores, picks, condition])
 
-  // why: a prices sync can drop Mana Pool while it's chosen, so the sheet falls back to the first store shown.
   const plan = plans.find((candidate) => candidate.store === preferredStore) ?? plans[0]
   const store = plan?.store ?? preferredStore
 
@@ -321,11 +337,10 @@ export function StoreCheckoutSheet({
   const decisionLines = plan?.lines.filter(needsDecision) ?? []
   const offers = new Map<string, StoreOffer>(
     decisionLines.flatMap((line) => {
-      const offer = otherStoreOffer(plans, store, line.item.cardId)
+      const offer = otherStoreOffer(plans, store, line.item.cardId, stale)
       return offer ? [[line.item.cardId, offer] as const] : []
     }),
   )
-  // why: a move applies only while the card still needs a decision and that store is still its offer; switching back to the store shows it again.
   const activeMoves = new Map([...moves].filter(([cardId, to]) => offers.get(cardId)?.store === to))
   const carts =
     plan && checkoutCatalog
@@ -333,10 +348,12 @@ export function StoreCheckoutSheet({
         ? splitStoreCheckout(checkoutCatalog, store, activeMoves, picks, condition)
         : [plan]
       : []
-  // why: the chosen store's cart can empty out once its only fillable cards move elsewhere.
   const soleCart = carts.length === 1 ? carts[0] : plan
+  const cartsRef = useRef(carts)
+  cartsRef.current = carts
+  const openedRef = useRef(opened)
+  openedRef.current = opened
 
-  // why: only cards not already at their cheapest printing at each store, so the choice optimizes every store for an apples-to-apples comparison.
   const cheapestPicksByStore = new Map(
     plans.flatMap((candidate) => {
       if (!choosesPrinting(candidate.store)) return []
@@ -382,7 +399,8 @@ export function StoreCheckoutSheet({
   }
 
   function openCart(cart: StoreCheckout) {
-    if (!cart.url) return
+    const url = cart.url
+    if (!url) return
     captureAnalytics("store_checkout_opened", {
       store: cart.store,
       card_count: cart.cardCount,
@@ -390,13 +408,25 @@ export function StoreCheckoutSheet({
       estimate_cents: cart.totalCents,
       picked_count: picks[cart.store]?.size ?? 0,
     })
-    const left = carts.filter((entry) => entry.store !== cart.store && !opened.has(entry.store))
-    // why: a launch that fails keeps the picks and the step for the next try.
-    void Linking.openURL(cart.url).then(
+    const launchSession = session.current
+    const launchedPicks = picks[cart.store]
+    void Linking.openURL(url).then(
       () => {
-        onPicksChange((current) => ({ ...current, [cart.store]: NO_PICKS }))
-        if (left.length === 0) onClose()
-        else setOpened((current) => new Set(current).add(cart.store))
+        if (launchSession !== session.current) return
+        onPicksChange((current) =>
+          current[cart.store] === launchedPicks ? { ...current, [cart.store]: NO_PICKS } : current,
+        )
+        const nextOpened = new Map(openedRef.current).set(cart.store, url)
+        setOpened(nextOpened)
+        const liveCarts = cartsRef.current
+        if (
+          liveCarts.length > 0 &&
+          liveCarts.every(
+            (entry) => entry.url !== undefined && nextOpened.get(entry.store) === entry.url,
+          )
+        ) {
+          onClose()
+        }
       },
       () => undefined,
     )
@@ -408,16 +438,25 @@ export function StoreCheckoutSheet({
     setSaved(
       addMissingToToBuy(
         game,
-        plan.lines.map(({ item, printing, unitCents }) => ({
-          name: item.name,
-          cardId: item.cardId,
-          printingId: printing?.printingId ?? item.printingId,
-          setCode: printing?.setCode,
-          collectorNumber: printing?.collectorNumber,
-          quantity: item.missing,
-          ...(desiredCondition ? { condition: desiredCondition } : {}),
-          priceCents: unitCents && unitCents > 0 ? unitCents : undefined,
-        })),
+        plan.lines.map((line) => {
+          const movedTo = activeMoves.get(line.item.cardId)
+          const destination = movedTo
+            ? plans
+                .find((candidate) => candidate.store === movedTo)
+                ?.lines.find((entry) => entry.item.cardId === line.item.cardId)
+            : undefined
+          const { item, printing, unitCents } = destination ?? line
+          return {
+            name: item.name,
+            cardId: item.cardId,
+            printingId: printing?.printingId ?? item.printingId,
+            setCode: printing?.setCode,
+            collectorNumber: printing?.collectorNumber,
+            quantity: item.missing,
+            ...(desiredCondition ? { condition: desiredCondition } : {}),
+            priceCents: unitCents && unitCents > 0 ? unitCents : undefined,
+          }
+        }),
       ),
     )
   }
@@ -448,7 +487,9 @@ export function StoreCheckoutSheet({
       : translate("decks:checkout.storePicks", { store: STORES[store] }),
   ])
 
-  const nextCart = carts.find((cart) => !opened.has(cart.store))
+  const isOpened = (cart: StoreCheckout) =>
+    cart.url !== undefined && opened.get(cart.store) === cart.url
+  const nextCart = carts.find((cart) => !isOpened(cart))
   const saveButton = canSave ? (
     <Button
       testID="store-checkout-add-to-buy"
@@ -463,6 +504,7 @@ export function StoreCheckoutSheet({
       visible={visible}
       onClose={onClose}
       onDismissed={() => {
+        session.current += 1
         setPicking(undefined)
         setView("cart")
         setScope("missing")
@@ -674,6 +716,7 @@ export function StoreCheckoutSheet({
                       const offer = offers.get(item.cardId)
                       const movedTo = activeMoves.get(item.cardId)
                       const kept = !line.problem
+                      const warning = offer ? offerWarning(offer, stale, condition) : undefined
                       return (
                         <View key={item.cardId}>
                           <TouchableOpacity
@@ -711,7 +754,8 @@ export function StoreCheckoutSheet({
                                   <Button
                                     testID="store-checkout-change-card"
                                     preset="primary"
-                                    tx="decks:checkout.changeCard"
+                                    tx={changeCardLabel ? undefined : "decks:checkout.changeCard"}
+                                    text={changeCardLabel?.(item.card)}
                                     style={themed($smallButton)}
                                     onPress={() => changeCard(item.card)}
                                   />
@@ -719,7 +763,7 @@ export function StoreCheckoutSheet({
                                 {offer ? (
                                   <Button
                                     testID="store-checkout-buy-elsewhere"
-                                    text={
+                                    text={joinParts([
                                       offer.line.unitCents === undefined
                                         ? translate("decks:checkout.buyAtUnpriced", {
                                             store: STORES[offer.store],
@@ -730,8 +774,9 @@ export function StoreCheckoutSheet({
                                               offer.line.unitCents * item.missing,
                                               "USD",
                                             ),
-                                          })
-                                    }
+                                          }),
+                                      warning,
+                                    ])}
                                     style={themed($smallButton)}
                                     onPress={() => moveCard(item.cardId, offer.store)}
                                   />
@@ -1058,7 +1103,7 @@ export function StoreCheckoutSheet({
             {carts.length > 1 ? (
               <View style={themed($actions)}>
                 {carts.map((cart, index) => {
-                  const done = opened.has(cart.store)
+                  const done = isOpened(cart)
                   return (
                     <Button
                       key={cart.store}
@@ -1118,7 +1163,6 @@ export function StoreCheckoutSheet({
   )
 }
 
-// why: options and filters are plain text choices, the picked one in the brand color, and each closes the options it sits in.
 function Choice({
   testID,
   label,

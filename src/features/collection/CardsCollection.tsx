@@ -1152,12 +1152,11 @@ export function CardsCollection({
           onPicksChange={setBuyPicks}
           titleTx="decks:collection.buyCards"
           showAddToBuy={false}
+          changeCardLabel={(card) => translate("decks:cardSearch.showCard", { card: card.name })}
           onChangeCard={(card) => {
-            const found = toBuyRemaining.find(
-              (entry) =>
-                (entry.printingId && entry.printingId === card.printingId) ||
-                entry.name === card.name,
-            )
+            const found = card.printingId
+              ? toBuyRemaining.find((entry) => entry.printingId === card.printingId)
+              : toBuyRemaining.find((entry) => entry.name === card.name)
             if (found) setBuyFocus(found)
           }}
           onClose={() => setBuyCheckoutOpen(false)}

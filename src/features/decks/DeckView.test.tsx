@@ -291,6 +291,70 @@ it("adds a catalog suggestion into its type's section", async () => {
   jest.useRealTimers()
 })
 
+it("reopens Buy missing only after Change card's replacement succeeds", () => {
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        finishes: ["nonfoil"],
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 200,
+      updatedAt: "2026-12-17T00:00:00Z",
+    },
+  ])
+  catalogDb.setMeta("mtg:prices_as_of", String(Date.now()))
+  const sol = { name: "Sol Ring", quantity: 1, scryfallId: "sol-cmm" }
+  let host: ReturnType<typeof useDeckSearchHost>
+  const onReplace = jest.fn(() => undefined)
+  function Host() {
+    host = useDeckSearchHost("deck-1")
+    return (
+      <ThemeProvider initialContext="dark">
+        {deckView({
+          deckKey: "deck-1",
+          cards: [sol],
+          savedCards: [sol],
+          cardSearch: {
+            deckId: "deck-1",
+            onAdd: () => undefined,
+            onRemove: jest.fn(),
+            onReplace,
+            cards: () => [sol],
+            subscribe: () => jest.fn(),
+          },
+        })}
+      </ThemeProvider>
+    )
+  }
+  const view = render(<Host />)
+  expect(view.queryByTestId("store-checkout-sheet")).toBeNull()
+
+  act(() => {
+    host?.onReplace?.(sol, sol)
+  })
+  expect(onReplace).toHaveBeenCalledWith(sol, sol)
+  expect(view.getByTestId("store-checkout-sheet")).toBeTruthy()
+  catalogDb.clearAll()
+  localCardDb.clearAll()
+})
+
 it("opens /cards for this deck from All cards", () => {
   const view = renderDeckView()
 
