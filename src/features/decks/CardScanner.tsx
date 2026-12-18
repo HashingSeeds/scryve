@@ -937,7 +937,7 @@ export function CardScanner({
         ? { ...read, name: corrected.name, printedName: undefined }
         : read
     const readLastFrame = lastFrameName.current
-    lastFrameName.current = undefined
+    lastFrameName.current = match && scanFrameKey(scanProfile, match.name, frameBottomHint)
     const frameHasFoilStar = !nextUpsideDown && primaryFoilStar(frameBottomLineObjects)
     const lockedSet = setLock.trim().toUpperCase()
     if (frameHasFoilStar) noteFoilStar(frameBottomLineObjects, lockedSet)
@@ -975,9 +975,7 @@ export function CardScanner({
       return
     }
     const observedKey = scanFrameKey(scanProfile, match.name, frameBottomHint)
-    // why: a candidate keeps only a confirmed code, so a name-only candidate still matches a frame carrying an unconfirmed one; a coded candidate never lends its code to a name-only frame.
-    const sameCandidate =
-      candidateName.current === observedKey || candidateName.current === match.name
+    const sameCandidate = candidateName.current === observedKey
     const combinedBottomLines = sameCandidate
       ? [...candidateBottomLines.current, ...frameBottomLines]
       : frameBottomLines
@@ -1019,7 +1017,6 @@ export function CardScanner({
       bottomHint.collectorNumber?.trim().toUpperCase() ===
         resolved.printing?.collectorNumber?.trim().toUpperCase()
     const frameKey = scanFrameKey(scanProfile, match.name, confirmedCode ? bottomHint : {})
-    lastFrameName.current = frameKey
     if (__DEV__) {
       const named = cardRead.current
       cardRead.current =
@@ -1107,7 +1104,8 @@ export function CardScanner({
         evidence,
       })
     if (!fastExact) {
-      recentVotes.current = [...recentVotes.current.slice(-2), frameKey]
+      // why: a frame whose art contradicts its code can't vouch for that code, so it never counts toward the next frame's vote.
+      recentVotes.current = artRefuted ? [] : [...recentVotes.current.slice(-2), frameKey]
       const votes = recentVotes.current.filter((entry) => entry === frameKey).length
       if (votes < 2) {
         candidateName.current = frameKey
@@ -1699,7 +1697,7 @@ export function CardScanner({
                 foilLanguages={usesMtgFoilStar ? COLLECTOR_LANGUAGES : undefined}
                 ocrBands={scanBands}
                 cardAspect={scanSpec.cardAspect}
-                artBand={cardUpsideDown ? undefined : scanSpec.artBand}
+                artBand={scanSpec.artBand}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}
                 onText={(event) => {
                   const photo = event.nativeEvent
