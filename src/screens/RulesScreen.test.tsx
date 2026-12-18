@@ -219,7 +219,7 @@ it("opens the rule a glossary entry cites from anywhere on its row", () => {
   const view = renderRules({ onOpenRule })
   fireEvent.changeText(view.getByTestId("rules-search"), "Illegal")
   fireEvent.press(view.getByTestId("rules-term-Illegal Action"))
-  expect(onOpenRule).toHaveBeenCalledWith("733.2")
+  expect(onOpenRule).toHaveBeenCalledWith("733.2", "Illegal")
   expect(view.queryByTestId("rules-term-Illegal Target")).toBeNull()
 })
 

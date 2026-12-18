@@ -13,6 +13,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated"
 
+import { Icon } from "@/components/Icon"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -67,7 +68,7 @@ export function RulesSheet({
   onPopped,
   onDismiss,
 }: RulesSheetProps) {
-  const { themeContext, themed } = useAppTheme()
+  const { theme, themeContext, themed } = useAppTheme()
   const { width: windowWidth, height: windowHeight } = useWindowDimensions()
   const reducedMotion = useReducedMotion()
   const sheetHeight = Math.round(windowHeight * SHEET_HEIGHT_RATIO)
@@ -193,6 +194,16 @@ export function RulesSheet({
         <GestureDetector gesture={grabberPan}>
           <View style={$grabberRow}>
             <View style={[$grabber, dark ? $grabberDark : $grabberLight]} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={translate("common:close")}
+              hitSlop={12}
+              onPress={dismiss}
+              style={$closeButton}
+              testID="rules-sheet-close"
+            >
+              <Icon icon="x" size={18} color={theme.colors.textDim} />
+            </Pressable>
           </View>
         </GestureDetector>
         <View style={$layerStack}>
@@ -375,8 +386,19 @@ const $sheetRimDark: ViewStyle = { borderColor: "rgba(255, 255, 255, 0.14)" }
 const $sheetRimLight: ViewStyle = { borderColor: "rgba(0, 0, 0, 0.08)" }
 const $grabberRow: ViewStyle = {
   alignItems: "center",
+  justifyContent: "center",
+  minHeight: 44,
   paddingTop: 6,
   paddingBottom: 10,
+}
+const $closeButton: ViewStyle = {
+  position: "absolute",
+  end: 4,
+  top: 0,
+  bottom: 0,
+  width: 44,
+  alignItems: "center",
+  justifyContent: "center",
 }
 const $grabber: ViewStyle = {
   width: 36,

@@ -485,6 +485,34 @@ it("keeps rule ids and shortened search text from rules lookups", () => {
   expect(
     analyticsProperties("rules_opened", { rank: 2, open_count: 1, rule: "509.1a", query: "Block" }),
   ).toEqual(expect.objectContaining({ rank: 2, open_count: 1, rule: "509.1a", query: "block" }))
+  expect(
+    analyticsProperties("rules_closed", {
+      open_count: 3,
+      rule: "704.5",
+      rule_path: "702.19,702.19a,704.5",
+      query: "Death",
+      dwell_ms: 4200.4,
+      last_rule_ms: 800,
+    }),
+  ).toEqual(
+    expect.objectContaining({
+      open_count: 3,
+      rule: "704.5",
+      rule_path: "702.19,702.19a,704.5",
+      query: "death",
+      dwell_ms: 4200,
+      last_rule_ms: 800,
+    }),
+  )
+  expect(analyticsProperties("rules_closed", { rule_path: "702.19,private" })).not.toHaveProperty(
+    "rule_path",
+  )
+  expect(
+    analyticsProperties("rules_opened", { rank: 1, open_count: 1, rule: "6-4-1", query: "don" }),
+  ).toEqual(expect.objectContaining({ rule: "6-4-1" }))
+  expect(analyticsProperties("keyword_viewed", { system: "onepiece", rule: "6-4" })).toEqual(
+    expect.objectContaining({ rule: "6-4" }),
+  )
 })
 
 it("keeps card results in top results, and the mid-game split on search events", () => {
@@ -495,7 +523,13 @@ it("keeps card results in top results, and the mid-game split on search events",
       top_results: "glossary,702.19,card",
     }),
   ).toEqual(expect.objectContaining({ top_results: "glossary,702.19,card" }))
-  for (const event of ["rules_search", "rules_opened", "card_search", "card_picked"]) {
+  for (const event of [
+    "rules_search",
+    "rules_opened",
+    "rules_closed",
+    "card_search",
+    "card_picked",
+  ]) {
     expect(analyticsProperties(event, { mid_game: true, search_surface: "board" })).toEqual(
       expect.objectContaining({ mid_game: true, search_surface: "board" }),
     )
