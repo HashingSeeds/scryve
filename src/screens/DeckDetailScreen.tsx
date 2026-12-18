@@ -1027,7 +1027,7 @@ function DeckDetailContent({
     setAddedToCollection(undefined)
     setDialog("addToCollection")
   }
-  const place = useDeckPlace(prereleaseBuild() ? statsDeckKey : undefined, deck?.name ?? "")
+  const place = useDeckPlace(prereleaseBuild() && deck ? statsDeckKey : undefined, deck?.name ?? "")
   const deckStats = useDeckKeyStats(statsDeckKey, tracksResults(game) && (access?.ready ?? false))
   const deckRecord = deckStats && allRecord(deckStats)
   const markFocusedOwned = useMarkCardOwned(

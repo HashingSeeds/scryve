@@ -1,4 +1,4 @@
-import { View } from "react-native"
+import { TouchableOpacity, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 import { Image } from "expo-image"
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg"
@@ -69,34 +69,54 @@ export function DeckPageHeader({
       ) : null}
       <View style={[themed($title), art ? themed($titleOverArt) : undefined]}>
         <Text testID="deck-name" text={name} preset="heading" size="xl" />
-        <Text size="xs" tone="dim" testID="deck-meta">
-          {joinParts([gameName(game), formatName(game, format), deckSizeText(game, format, cards)])}
-          {version ? dot : null}
+        <View style={themed($metaRow)}>
+          <Text size="xs" tone="dim" testID="deck-meta">
+            {joinParts([
+              gameName(game),
+              formatName(game, format),
+              deckSizeText(game, format, cards),
+            ])}
+          </Text>
           {version ? (
-            <Text
-              testID="deck-version-button"
-              size="xs"
-              weight="medium"
-              accessibilityRole={version.onPress ? "button" : undefined}
-              style={version.onPress ? themed($link) : undefined}
-              text={version.label}
-              onPress={version.onPress}
-            />
+            <>
+              <Text size="xs" tone="dim">
+                {dot}
+              </Text>
+              {version.onPress ? (
+                <TouchableOpacity
+                  testID="deck-version-button"
+                  accessible
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  style={themed($metaControl)}
+                  onPress={version.onPress}
+                >
+                  <Text size="xs" weight="medium" style={themed($link)} text={version.label} />
+                </TouchableOpacity>
+              ) : (
+                <Text testID="deck-version-button" size="xs" weight="medium" text={version.label} />
+              )}
+            </>
           ) : null}
-          {record ? dot : null}
           {record ? (
-            <Text
-              testID="deck-record"
-              size="xs"
-              weight="medium"
-              accessibilityRole="button"
-              accessibilityLabel={translate("decks:deckView.openStats", { record: record.text })}
-              style={themed($link)}
-              text={record.text}
-              onPress={record.onPress}
-            />
+            <>
+              <Text size="xs" tone="dim">
+                {dot}
+              </Text>
+              <TouchableOpacity
+                testID="deck-record"
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={translate("decks:deckView.openStats", { record: record.text })}
+                hitSlop={8}
+                style={themed($metaControl)}
+                onPress={record.onPress}
+              >
+                <Text size="xs" weight="medium" style={themed($link)} text={record.text} />
+              </TouchableOpacity>
+            </>
           ) : null}
-        </Text>
+        </View>
       </View>
     </View>
   )
@@ -117,4 +137,11 @@ const $titleOverArt: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   marginTop: -spacing.xl,
   paddingTop: 0,
 })
+const $metaRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: spacing.xxs,
+})
+const $metaControl: ViewStyle = { justifyContent: "center" }
 const $link: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.brandText })

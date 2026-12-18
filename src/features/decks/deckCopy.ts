@@ -109,7 +109,7 @@ export function deckSizeText(game: string, format: string, cards: readonly DeckC
     })
   const side = sideboardSection({ game, format })
   const sideCount = side ? count([side.id]) : 0
-  const mainCount = totalQuantity(cards) - sideCount
+  const mainCount = count(["main"])
   return sideCount
     ? translate("decks:deckView.cardCountWithSide", { main: mainCount, side: sideCount })
     : cardCountLabel(mainCount)

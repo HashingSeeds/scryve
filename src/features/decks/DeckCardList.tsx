@@ -109,13 +109,14 @@ export function DeckCardList({
     () => deckIssueLine(issues, { section: sectionLabel, format: (id) => formatName(game, id) }),
     [game, issues, sectionLabel],
   )
-  useEffect(() => {
-    if (!issueLine?.cards.length) setShowingIssues(false)
-    if (!issueLine?.hasHiddenDeckLevel) setIssuesOpen(false)
-  }, [issueLine?.cards.length, issueLine?.hasHiddenDeckLevel])
-  const issueFilter = showingIssues && issueLine?.cards.length ? issueLine : undefined
   // why: matching folds case and accents, so "elesh" finds "Elesh Norn" and "jace" the Planeswalker.
   const queryKey = query.trim().length >= 2 ? matchKey(query) : ""
+  const searching = searchFocused || queryKey !== ""
+  useEffect(() => {
+    if (searching || !issueLine?.cards.length) setShowingIssues(false)
+    if (!issueLine?.hasHiddenDeckLevel) setIssuesOpen(false)
+  }, [searching, issueLine?.cards.length, issueLine?.hasHiddenDeckLevel])
+  const issueFilter = !searching && showingIssues && issueLine?.cards.length ? issueLine : undefined
   const queriedCards = useMemo(
     () =>
       cards.filter(
@@ -132,7 +133,6 @@ export function DeckCardList({
   )
   const catalogOffers =
     queryKey !== "" && queriedCards.length === 0 && catalogSearch.suggestions.length > 0
-  const searching = searchFocused || queryKey !== ""
   const sections = buildSections(
     queriedCards,
     deckSections,
