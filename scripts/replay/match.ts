@@ -188,6 +188,8 @@ export async function decide(
     }
   }
   const photo = toPhoto(record)
+  // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
+  const upsideDown = record.rescue !== "flip" && (cardIsUpsideDown(photo) ?? false)
   const frame = readScanFrame({
     game,
     profile,
@@ -197,14 +199,13 @@ export async function decide(
       view: { width: record.width, height: record.height },
       frame: { x: 0, y: 0, width: record.width, height: record.height },
     },
-    // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
-    upsideDown: record.rescue !== "flip" && (cardIsUpsideDown(photo) ?? false),
+    upsideDown,
   })
   const { read } = frame
   const bottomHint = scanBottomHint(game, profile, read?.name ?? "", frame.bottomLines, frame)
   const resolved = read
     ? resolveScannedPrinting(game, read.name, bottomHint, {
-        finish: frame.frameHint.isFoilStar ? "foil" : "nonfoil",
+        finish: frame.frameHint.isFoilStar && !upsideDown ? "foil" : "nonfoil",
         condition: "NM",
         artHash: frame.artHash,
         faceSignature: frame.faceSignature,

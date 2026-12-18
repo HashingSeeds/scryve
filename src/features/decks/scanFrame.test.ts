@@ -72,7 +72,6 @@ const framing = {
   frame: { x: 0, y: 0, width: WIDTH, height: HEIGHT },
 }
 
-// why: drives one frame through the same read, hint and judgment the live scanner runs.
 function judgeFrame(frame: CardPhotoText, options: { upsideDown?: boolean } = {}) {
   const game = "onepiece"
   const read = readScanFrame({
@@ -154,7 +153,6 @@ describe("shared frame judgment", () => {
       fastEligible: false,
       voteSafe: false,
     })
-    // why: an upside-down card hashes the wrong end, so its art is no evidence either way.
     const flipped = judgeFrame(refuted, { upsideDown: true })
     expect(flipped.read.artHash).toBeUndefined()
     expect(flipped.judgment).toMatchObject({ artRefuted: false, fastEligible: true })

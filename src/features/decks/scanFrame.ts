@@ -32,7 +32,6 @@ import type { CardPhotoText } from "../../../modules/card-text-reader"
 export type ScanFrameRead = ReturnType<typeof readScanFrame>
 export type ScanFrameJudgment = ReturnType<typeof judgeScanFrame>
 
-// why: the live scanner and photo replay both read frames here; a copy in replay drifted and scored a scanner that does not ship.
 export function readScanFrame(input: {
   game: string
   profile: CollectorScanProfile
@@ -85,7 +84,6 @@ export function readScanFrame(input: {
   }
 }
 
-// why: the live caller passes the candidate's earlier bottom lines too, so a strip read across frames still resolves the printing.
 export function scanBottomHint(
   game: string,
   profile: CollectorScanProfile,

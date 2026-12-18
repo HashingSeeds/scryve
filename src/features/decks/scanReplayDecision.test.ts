@@ -241,7 +241,6 @@ describe("decideScan", () => {
     const empty = decideScan({ detected: false })
     expect(empty.decision).toBe("no_detection")
     expect(empty.identity).toBe("none")
-    // why: live has no fast path without corners, but two steady outline-less frames still add the card.
     const voteOnly = decideScan({
       detected: false,
       read: { name: "Trafalgar Law", similarity: 1 },

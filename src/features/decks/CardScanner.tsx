@@ -1044,7 +1044,6 @@ function ScanSession({
       }
       return
     }
-    // why: a repeat within cooldown needs 2 steady frames even when one frame could add it alone.
     const fastExact = judgment.fastEligible && !withinCooldown
     if (!fastExact) {
       recentVotes.current = judgment.artRefuted ? [] : [...recentVotes.current.slice(-2), frameKey]
