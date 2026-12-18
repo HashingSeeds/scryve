@@ -76,4 +76,4 @@ only one printing; `none`), the resolved `printingId`, the basis (`code` / `art`
   ambiguous same-code printings, art-hash confirmation, abstentions, and One Piece scan-spec
   regression through the production resolver.
 - `pnpm test src/features/decks/cardScan.test.ts src/features/decks/CardScanner.test.tsx
-  src/features/collection/catalogSync.test.ts` remain the existing-game regression suites.
+src/features/collection/catalogSync.test.ts` remain the existing-game regression suites.
