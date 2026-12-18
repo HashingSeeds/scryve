@@ -308,6 +308,12 @@ type CardScannerProps = {
 // why: a game switch remounts only the session inside, so the Modal stays presented instead of sliding away and back.
 export function CardScanner(props: CardScannerProps) {
   const requestCloseRef = useRef<() => void>(undefined)
+  useEffect(() => {
+    void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(
+      () => undefined,
+    )
+    return () => void ScreenOrientation.unlockAsync().catch(() => undefined)
+  }, [])
   return (
     <Modal visible animationType="slide" onRequestClose={() => requestCloseRef.current?.()}>
       <ScanSession key={props.game} {...props} requestCloseRef={requestCloseRef} />
@@ -487,14 +493,10 @@ function ScanSession({
   }, [added])
 
   useEffect(() => {
-    void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(
-      () => undefined,
-    )
     const timers = retryTimers.current
     return () => {
       clearTimeout(batchTimer.current)
       for (const timer of timers.values()) clearTimeout(timer)
-      void ScreenOrientation.unlockAsync().catch(() => undefined)
     }
   }, [])
 
