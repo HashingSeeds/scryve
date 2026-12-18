@@ -209,6 +209,7 @@ export function DeckCardList({
     if (!rowOwnership) return undefined
     return resolveDeckCardRowMeta(game, cards, rowOwnership)
   }, [catalogSync.version, game, rowOwnership, cards])
+  const extraData = useMemo(() => ({ rowMeta, issueFilter }), [rowMeta, issueFilter])
   const checkoutSupported = supportsStoreCheckout(game)
   const catalogReady = useMemo(() => {
     void catalogSync.version
@@ -272,7 +273,7 @@ export function DeckCardList({
         }
         stickySectionHeadersEnabled={false}
         estimatedItemSize={DECK_ROW_HEIGHT}
-        extraData={rowMeta}
+        extraData={extraData}
         recycleItems
         ListHeaderComponent={
           <>

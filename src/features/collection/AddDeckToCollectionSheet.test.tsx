@@ -538,6 +538,43 @@ describe("AddDeckToCollectionSheet", () => {
     )
   })
 
+  it("keeps an excluded duplicate printing unticked when an earlier copy becomes owned", () => {
+    const onAdded = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <AddDeckToCollectionSheet
+          visible
+          deck={{ deckKey: "precon-dupe", name: "Duplicate Rows", game: "mtg" }}
+          cards={[
+            { ...solRing, section: "main" },
+            { ...solRing, section: "sideboard" },
+          ]}
+          onAdded={onAdded}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    fireEvent.press(view.getByTestId("deck-add-collection-card-1"))
+    act(() => {
+      addCollectionCard({
+        game: "mtg",
+        cardId: "ora-sol",
+        printingId: "cmm-410",
+        name: "Sol Ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        quantity: 1,
+      })
+    })
+    expect(view.getByTestId("deck-add-collection-confirm")).toBeDisabled()
+    expect(view.getByTestId("deck-add-collection-card-0")).not.toBeChecked()
+
+    fireEvent.press(view.getByTestId("deck-add-collection-toggle-all"))
+    fireEvent.press(view.getByTestId("deck-add-collection-confirm"))
+    expect(onAdded).toHaveBeenCalledWith(1)
+  })
+
   it("keeps the checkbox controls when an excluded card is the only one left", () => {
     const onAdded = jest.fn()
     const view = render(

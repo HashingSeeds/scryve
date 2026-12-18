@@ -1082,7 +1082,6 @@ function DeckDetailContent({
     view.versionRows.find((row) => row.versionNumber === latestVersionNumber)?._id
   const playVersionId = matchVersionId && detail && bringingId ? bringingId : matchVersionId
   function openVersions() {
-    // why: a clean draft keeps the version it opened on pinned, so a version created, chosen, or deleted next would send the following save to the old one.
     if (latestDraft.current.editing) discardEdits()
     setDialog("versions")
   }

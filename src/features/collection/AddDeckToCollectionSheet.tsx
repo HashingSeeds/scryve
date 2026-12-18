@@ -158,29 +158,15 @@ export function AddDeckToCollectionSheet({
       ? pickedPlace
       : defaultPlace
 
-  const listedInputs = useMemo(
-    () => (plan ? (effectiveMode === "all" ? plan.allInputs : plan.missingInputs) : []),
+  const listedRows = useMemo(
+    () => (plan ? (effectiveMode === "all" ? plan.allRows : plan.missingRows) : []),
     [plan, effectiveMode],
   )
-  const listedKeys = useMemo(() => {
-    const seen = new Map<string, number>()
-    return listedInputs.map((input) => {
-      const base = [
-        input.printingId,
-        input.cardId,
-        input.name,
-        input.setCode,
-        input.collectorNumber,
-      ].join("\0")
-      const occurrence = seen.get(base) ?? 0
-      seen.set(base, occurrence + 1)
-      return `${base}\0${occurrence}`
-    })
-  }, [listedInputs])
-  const selectedInputs = listedInputs.filter((_, index) => !unchecked.has(listedKeys[index]))
+  const listedKeys = useMemo(() => listedRows.map((row) => row.key), [listedRows])
+  const selectedInputs = listedRows.flatMap((row) => (unchecked.has(row.key) ? [] : [row.input]))
   const selectedCount = selectedInputs.reduce((sum, input) => sum + (input.quantity ?? 1), 0)
   const allChecked = listedKeys.every((key) => !unchecked.has(key))
-  const showCardChoices = listedInputs.length > 1 || (listedInputs.length > 0 && !allChecked)
+  const showCardChoices = listedRows.length > 1 || (listedRows.length > 0 && !allChecked)
   const pickMode = (mode: AddDeckMode) => {
     setPickedMode(mode)
     setUnchecked(NONE)
@@ -255,8 +241,7 @@ export function AddDeckToCollectionSheet({
                   />
                 }
               />
-              {listedInputs.map((input, index) => {
-                const key = listedKeys[index]
+              {listedRows.map(({ key, input }, index) => {
                 const checked = !unchecked.has(key)
                 return (
                   <TouchableOpacity

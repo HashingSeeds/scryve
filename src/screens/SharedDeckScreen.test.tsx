@@ -418,7 +418,6 @@ it("stops card edits while a suggestion send is pending", async () => {
   fireEvent.press(view.getByTestId("shared-deck-send"))
   expect(view.queryByTestId("card-focus-increment")).toBeNull()
 
-  await act(async () => resolveSubmit({ suggestionId: "s-1" }))
   await waitFor(() =>
     expect(mockSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -426,4 +425,6 @@ it("stops card edits while a suggestion send is pending", async () => {
       }),
     ),
   )
+  await act(async () => resolveSubmit({ suggestionId: "s-1" }))
+  await waitFor(() => expect(view.getByTestId("shared-deck-suggest")).toBeTruthy())
 })

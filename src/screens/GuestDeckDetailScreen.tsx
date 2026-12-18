@@ -275,7 +275,7 @@ export function GuestDeckDetailScreen({
   )
   const deckName = (draft ?? stored?.deck)?.name ?? ""
   const deckStats = useDeckKeyStats(deckKey, tracksResults(focusedGame) && Boolean(access?.ready))
-  const place = useDeckPlace(prereleaseBuild() ? deckKey : undefined, deckName)
+  const place = useDeckPlace(prereleaseBuild() ? deckKey : undefined, stored?.deck.name ?? "")
   const markFocusedOwned = useMarkCardOwned(
     { deckKey, name: deckName, game: focusedGame },
     prereleaseBuild() ? focusedCard : undefined,
@@ -862,10 +862,12 @@ export function GuestDeckDetailScreen({
               : undefined
           }
           onSetCommander={singleCommander ? chooseCommander : undefined}
-          onIncrement={isCommanderPick(rules, focusedCard) ? undefined : () => addCard(focusedCard)}
+          onIncrement={
+            isCommanderPick(rules, focusedCard) ? undefined : () => setError(addCard(focusedCard))
+          }
           onDecrement={() => {
             if (focusedCard.quantity <= 1) setFocusedKey(undefined)
-            removeCard(focusedCard)
+            setError(removeCard(focusedCard))
           }}
           move={
             focusedTarget

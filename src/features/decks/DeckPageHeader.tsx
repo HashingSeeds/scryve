@@ -77,7 +77,7 @@ export function DeckPageHeader({
               testID="deck-version-button"
               size="xs"
               weight="medium"
-              accessibilityRole="button"
+              accessibilityRole={version.onPress ? "button" : undefined}
               style={version.onPress ? themed($link) : undefined}
               text={version.label}
               onPress={version.onPress}
