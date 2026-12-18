@@ -569,11 +569,14 @@ export function StoreCheckoutSheet({
     </TouchableOpacity>
   )
 
+  const footerStore = carts.length > 1 ? undefined : (soleCart?.store ?? store)
   const footerNote = joinParts([
     freshness?.label,
-    choosesPrinting(store)
-      ? translate("decks:checkout.optimize", { store: STORES[store] })
-      : translate("decks:checkout.storePicks", { store: STORES[store] }),
+    footerStore
+      ? choosesPrinting(footerStore)
+        ? translate("decks:checkout.optimize", { store: STORES[footerStore] })
+        : translate("decks:checkout.storePicks", { store: STORES[footerStore] })
+      : undefined,
   ])
 
   const isOpened = (cart: StoreCheckout) =>
