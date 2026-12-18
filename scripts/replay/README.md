@@ -47,9 +47,12 @@ The local pack builder uses ImageMagick `convert` to hash reference images for p
 ## Decision shape
 
 Per photo and profile: `decision` (`accept` / `candidate` / `no_detection`), `identity`
-(confirmed / none), `printing` (`confirmed` = art hash or unique code, `ambiguous` = distinct card IDs share a code,
-`default` = unresolved variant or default printing, `none`), the resolved
-`printingId`, the basis (`code` / `art` / `name` / `fallback`), and an abstention `reason`.
+(`confirmed`, `ambiguous` when the name spans distinct cards, the vote is blocked, or the art
+refutes the code, or `none`), `printing` (`confirmed` = an art or face-signature pick, or a read
+code, set, artist, or year that leaves one printing; `ambiguous` = what was read leaves several
+printings, listed in `ambiguousPrintings`; `default` = nothing narrowed it, but the catalog knows
+only one printing; `none`), the resolved `printingId`, the basis (`code` / `art` / `name` /
+`fallback`), and an abstention `reason`. The live scanner judges each frame with the same code.
 
 ## Limitations vs the live camera
 
@@ -73,4 +76,4 @@ Per photo and profile: `decision` (`accept` / `candidate` / `no_detection`), `id
   ambiguous same-code printings, art-hash confirmation, abstentions, and One Piece scan-spec
   regression through the production resolver.
 - `pnpm test src/features/decks/cardScan.test.ts src/features/decks/CardScanner.test.tsx
-  src/features/collection/catalogSync.test.ts` remain the existing-game regression suites.
+src/features/collection/catalogSync.test.ts` remain the existing-game regression suites.

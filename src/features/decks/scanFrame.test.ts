@@ -11,7 +11,8 @@ import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { cardNameIndex } from "./cardNameMatch"
 import type { CollectorScanProfile } from "./cardScan"
 import { encodeFaceSignature, FACE_SIGNATURE_COLS, FACE_SIGNATURE_ROWS } from "./faceSignature"
-import { judgeScanFrame, readScanFrame, scanBottomHint } from "./scanFrame"
+import { judgeScanFrame, printingCertainty, readScanFrame, scanBottomHint } from "./scanFrame"
+import { printingEvidence } from "./scanReconcile"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
 import type { CardPhotoText } from "../../../modules/card-text-reader"
 import { decide, hydrateCatalog } from "../../../scripts/replay/match"
@@ -125,6 +126,8 @@ describe("shared frame judgment", () => {
       evidence: "setAndNumber",
       fastEligible: true,
       voteSafe: true,
+      card: "confirmed",
+      printing: "confirmed",
     })
   })
 
@@ -138,7 +141,12 @@ describe("shared frame judgment", () => {
   it("blocks a name-only read while another name also matched", () => {
     const { read, judgment } = judgeFrame(photo(["Trafalgar Law", "Monkey.D.Luffy"], []))
     expect(read.peeking.length).toBeGreaterThan(0)
-    expect(judgment).toMatchObject({ confirmedCode: false, fastEligible: false, voteSafe: false })
+    expect(judgment).toMatchObject({
+      confirmedCode: false,
+      fastEligible: false,
+      voteSafe: false,
+      card: "ambiguous",
+    })
   })
 
   it("blocks a code read only in the title band", () => {
@@ -152,6 +160,7 @@ describe("shared frame judgment", () => {
       artRefuted: true,
       fastEligible: false,
       voteSafe: false,
+      card: "ambiguous",
     })
     const flipped = judgeFrame(refuted, { upsideDown: true })
     expect(flipped.read.artHash).toBeUndefined()
@@ -160,9 +169,33 @@ describe("shared frame judgment", () => {
 
   it("blocks a name shared by distinct cards until the code confirms one", () => {
     const unconfirmed = judgeFrame(photo(["Rocks.D.Xebec"], []))
-    expect(unconfirmed.judgment).toMatchObject({ ambiguousIdentity: true, voteSafe: false })
+    expect(unconfirmed.judgment).toMatchObject({
+      ambiguousIdentity: true,
+      voteSafe: false,
+      card: "ambiguous",
+    })
     const confirmed = judgeFrame(photo(["Rocks.D.Xebec"], ["OP17-039"]))
-    expect(confirmed.judgment).toMatchObject({ confirmedCode: true, fastEligible: true })
+    expect(confirmed.judgment).toMatchObject({
+      confirmedCode: true,
+      fastEligible: true,
+      card: "confirmed",
+      printing: "confirmed",
+    })
+  })
+
+  it("does not confirm a card whose read code two card IDs share", () => {
+    catalogDb.replacePrintings(
+      "onepiece",
+      [
+        printing("tcg:a", "Rocks.D.Xebec", "OP17-039", { cardId: "A" }),
+        printing("tcg:b", "Rocks.D.Xebec", "OP17-039", { cardId: "B" }),
+      ],
+      "v1",
+    )
+    expect(judgeFrame(photo(["Rocks.D.Xebec"], ["OP17-039"])).judgment).toMatchObject({
+      confirmedCode: true,
+      card: "ambiguous",
+    })
   })
 
   it("passes a face signature only for games that match by it", () => {
@@ -218,6 +251,99 @@ function pack(
     ]),
   }
 }
+
+describe("printing certainty", () => {
+  const certainty = (
+    hint: Parameters<typeof printingCertainty>[0]["hint"],
+    alternates: CatalogPrinting[],
+    options: { lockedSet?: string; signatureSelected?: boolean } = {},
+  ) =>
+    printingCertainty({
+      game: "pokemon",
+      hint,
+      lockedSet: options.lockedSet ?? "",
+      evidence: printingEvidence("pokemon", hint, options.lockedSet ?? "", alternates[0]),
+      resolved: {
+        printing: alternates[0],
+        alternates,
+        artHashSelected: false,
+        signatureSelected: options.signatureSelected ?? false,
+      },
+    })
+  const pikachu = (printingId: string, setCode: string, collectorNumber: string) =>
+    printing(printingId, "Pikachu", collectorNumber, { game: "pokemon", setCode })
+
+  it("keeps a bare number and denominator ambiguous when two sets share the ratio", () => {
+    const rows = [pikachu("base", "base1", "58/102"), pikachu("legend", "base4", "58/102")]
+    const hint = { collectorNumber: "58", collectorDenominator: "102" }
+    expect(certainty(hint, rows)).toEqual({
+      printing: "ambiguous",
+      viablePrintings: ["base", "legend"],
+    })
+    expect(certainty(hint, rows.slice(0, 1)).printing).toBe("confirmed")
+    expect(certainty(hint, rows, { lockedSet: "BASE1" }).printing).toBe("confirmed")
+  })
+
+  it("leaves stamped siblings ambiguous until a face signature picks one", () => {
+    const rows = [
+      pikachu("plain", "sv1", "58/198"),
+      pikachu("stamped", "sv1", "58/198"),
+      pikachu("other", "sv2", "12/193"),
+    ]
+    const hint = { setCode: "sv1", collectorNumber: "58" }
+    expect(certainty(hint, rows)).toEqual({
+      printing: "ambiguous",
+      viablePrintings: ["plain", "stamped"],
+    })
+    expect(certainty(hint, rows, { signatureSelected: true }).printing).toBe("confirmed")
+  })
+
+  it("does not confirm a Pokémon name that two sets print as different cards until one is read", () => {
+    catalogDb.replacePrintings(
+      "pokemon",
+      [
+        printing("sv1-58", "Pikachu", "58/198", {
+          game: "pokemon",
+          setCode: "sv1",
+          cardId: "sv1-58",
+        }),
+        printing("sv2-12", "Pikachu", "12/193", {
+          game: "pokemon",
+          setCode: "sv2",
+          cardId: "sv2-12",
+        }),
+      ],
+      "v1",
+    )
+    const judge = (hint: Parameters<typeof judgeScanFrame>[0]["bottomHint"]) =>
+      judgeScanFrame({
+        game: "pokemon",
+        profile: "pokemon_tcg",
+        frame: {
+          frameHint: hint,
+          rowsFromCardTop: [["Pikachu"]],
+          hasBottomLines: true,
+          artHash: undefined,
+          peeking: [],
+          sublineSuspect: false,
+        },
+        match: { similarity: 1 },
+        bottomHint: hint,
+        lockedSet: "",
+        resolved: catalogSync.resolveScannedPrinting("pokemon", "Pikachu", hint),
+        detected: true,
+      })
+    expect(judge({}).card).toBe("ambiguous")
+    expect(judge({ collectorNumber: "58", collectorDenominator: "198" }).card).toBe("confirmed")
+  })
+
+  it("calls a catalog pick default only when no other printing is known", () => {
+    const rows = [pikachu("plain", "sv1", "58/198"), pikachu("other", "sv2", "12/193")]
+    expect(certainty({}, rows).printing).toBe("ambiguous")
+    expect(certainty({}, rows.slice(0, 1)).printing).toBe("default")
+    expect(certainty({ setCode: "sv9", collectorNumber: "1" }, rows).printing).toBe("ambiguous")
+  })
+})
 
 describe("replay decide", () => {
   const record = (extra: Record<string, unknown> = {}) => ({

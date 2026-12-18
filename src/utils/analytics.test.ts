@@ -183,6 +183,7 @@ it("drops a die it doesn't know from a roll", () => {
 it("keeps scan counts and heat but nothing else from a finished scan", () => {
   const { analyticsProperties }: typeof import("./analytics") = require("./analytics")
   const properties = analyticsProperties("card_scan_completed", {
+    system: "pokemon",
     duration_ms: 61_000.4,
     added_count: 88,
     read_count: 900,
@@ -191,13 +192,22 @@ it("keeps scan counts and heat but nothing else from a finished scan", () => {
     collector_fallback_count: 1,
     token_skipped_count: 4,
     size_rejected_count: 12,
+    camera_add_count: 80,
+    card_confirmed_count: 78,
+    printing_prompt_count: 9,
+    printing_auto_refined_count: 4,
+    printing_prompt_edited_count: 3,
+    printing_unprompted_edited_count: 1,
     used_zoom: true,
     used_torch: false,
     peak_heat: "serious",
     name: "Sol Ring",
+    printingId: "tcg:1",
+    ambiguousPrintings: "tcg:1,tcg:2",
   })
   expect(properties).toEqual(
     expect.objectContaining({
+      system: "pokemon",
       duration_ms: 61_000,
       added_count: 88,
       read_count: 900,
@@ -206,12 +216,21 @@ it("keeps scan counts and heat but nothing else from a finished scan", () => {
       collector_fallback_count: 1,
       token_skipped_count: 4,
       size_rejected_count: 12,
+      camera_add_count: 80,
+      card_confirmed_count: 78,
+      printing_prompt_count: 9,
+      printing_auto_refined_count: 4,
+      printing_prompt_edited_count: 3,
+      printing_unprompted_edited_count: 1,
       used_zoom: true,
       used_torch: false,
       peak_heat: "serious",
     }),
   )
   expect(properties).not.toHaveProperty("name")
+  expect(properties).not.toHaveProperty("printingId")
+  expect(properties).not.toHaveProperty("ambiguousPrintings")
+  expect(analyticsProperties("card_scan_completed", { system: "Sol Ring" })?.system).toBe("none")
   expect(analyticsProperties("card_scan_completed", { peak_heat: "melting" })).not.toHaveProperty(
     "peak_heat",
   )

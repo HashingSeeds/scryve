@@ -14,7 +14,7 @@ export type ScanDecisionKind = "accept" | "candidate" | "no_detection"
 export type ScanDecision = {
   vote?: "eligible" | "blocked"
   decision: ScanDecisionKind
-  identity: "confirmed" | "none"
+  identity: "confirmed" | "ambiguous" | "none"
   printing: "confirmed" | "ambiguous" | "default" | "none"
   printingId?: string
   basis?: "code" | "art" | "name" | "fallback"
@@ -37,8 +37,15 @@ export function decideScan(input: {
   }
   judgment?: Pick<
     ScanFrameJudgment,
-    "fastEligible" | "voteSafe" | "ambiguousIdentity" | "confirmedCode"
+    | "fastEligible"
+    | "voteSafe"
+    | "artRefuted"
+    | "ambiguousIdentity"
+    | "card"
+    | "printing"
+    | "viablePrintings"
   >
+  /** why: ignored since judgment.viablePrintings replaced it; scripts/replay/match.ts still passes it until the benchmark drops it. */
   sameCodePrintings?: { printingId: string; cardId?: string }[]
 }): ScanDecision {
   const base = {
@@ -62,19 +69,16 @@ export function decideScan(input: {
   if (!resolved?.printing || !judgment) {
     return {
       decision: "candidate",
-      identity: "none",
+      identity: judgment?.card ?? "none",
       printing: "none",
       ...base,
       reason: "no catalog printing matched the read",
     }
   }
   const accepted = judgment.fastEligible
-  const voteSafe = judgment.voteSafe
-  const vote: "eligible" | "blocked" = voteSafe ? "eligible" : "blocked"
-  const siblings = (input.sameCodePrintings ?? []).length
-  const variantOnly =
-    siblings > 1 &&
-    new Set((input.sameCodePrintings ?? []).map((row) => row.cardId ?? row.printingId)).size === 1
+  // why: a live session clears its votes on a frame whose art refutes the code, so that frame never reaches a second vote.
+  const vote: "eligible" | "blocked" =
+    judgment.voteSafe && !judgment.artRefuted ? "eligible" : "blocked"
   const basis: ScanDecision["basis"] = input.usedCollectorFallback
     ? "fallback"
     : resolved.artHashSelected
@@ -82,23 +86,20 @@ export function decideScan(input: {
       : input.hintCollectorNumber
         ? "code"
         : "name"
-  const printingState: ScanDecision["printing"] = resolved.artHashSelected
-    ? "confirmed"
-    : siblings > 1 && !variantOnly
-      ? "ambiguous"
-      : input.hintCollectorNumber && judgment.confirmedCode && !variantOnly
-        ? "confirmed"
-        : "default"
+  const printingState = judgment.printing
+  const ambiguousPrintings =
+    printingState === "ambiguous" && judgment.viablePrintings.length > 1
+      ? judgment.viablePrintings
+      : undefined
   if (!accepted) {
     return {
       decision: "candidate",
       vote,
-      identity: "confirmed",
+      identity: judgment.card,
       printing: printingState,
       printingId: resolved.printing.printingId,
       basis,
-      ambiguousPrintings:
-        siblings > 1 ? (input.sameCodePrintings ?? []).map((row) => row.printingId) : undefined,
+      ambiguousPrintings,
       ...base,
       reason:
         vote === "blocked"
@@ -116,14 +117,11 @@ export function decideScan(input: {
   }
   return {
     decision: "accept",
-    identity: "confirmed",
+    identity: judgment.card,
     printing: printingState,
     printingId: resolved.printing.printingId,
     basis,
-    ambiguousPrintings:
-      printingState === "ambiguous"
-        ? (input.sameCodePrintings ?? []).map((row) => row.printingId)
-        : undefined,
+    ambiguousPrintings,
     ...base,
   }
 }

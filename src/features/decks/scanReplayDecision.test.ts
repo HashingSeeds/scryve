@@ -95,9 +95,15 @@ it("keeps a valid code when two parallel prints tie on art", () => {
 function judge(
   name: string,
   hint: CollectorHint,
-  options: { similarity?: number; detected?: boolean } = {},
+  options: {
+    similarity?: number
+    detected?: boolean
+    peeking?: string[]
+    pick?: "artHashSelected" | "signatureSelected"
+  } = {},
 ) {
-  const resolved = resolveScannedPrinting("onepiece", name, hint)
+  const found = resolveScannedPrinting("onepiece", name, hint)
+  const resolved = options.pick ? { ...found, [options.pick]: true } : found
   const judgment = judgeScanFrame({
     game: "onepiece",
     profile: "onepiece",
@@ -106,7 +112,7 @@ function judge(
       rowsFromCardTop: [[name]],
       hasBottomLines: true,
       artHash: undefined,
-      peeking: [],
+      peeking: options.peeking ?? [],
       sublineSuspect: false,
     },
     match: { similarity: options.similarity ?? 1 },
@@ -151,20 +157,27 @@ describe("decideScan", () => {
     expect(decision.basis).toBe("code")
   })
 
-  it("reports a default variant when parallel printings share a card ID", () => {
-    const decision = decideScan({
+  it("leaves parallel printings that share a code ambiguous until art or a face signature picks one", () => {
+    const parallel = decideScan({
       detected: true,
       read: { name: "Monkey.D.Luffy", similarity: 1 },
       hintCollectorNumber: "OP01-024",
       ...judge("Monkey.D.Luffy", { setCode: "op01", collectorNumber: "OP01-024" }),
-      sameCodePrintings: [
-        { printingId: "tcg:2", cardId: "OP01-024" },
-        { printingId: "tcg:3", cardId: "OP01-024" },
-      ],
     })
-    expect(decision.decision).toBe("accept")
-    expect(decision.printing).toBe("default")
-    expect(decision.ambiguousPrintings).toBeUndefined()
+    expect(parallel.decision).toBe("accept")
+    expect(parallel.identity).toBe("confirmed")
+    expect(parallel.printing).toBe("ambiguous")
+    expect(parallel.ambiguousPrintings).toEqual(["tcg:2", "tcg:3"])
+    for (const pick of ["artHashSelected", "signatureSelected"] as const) {
+      const picked = decideScan({
+        detected: true,
+        read: { name: "Monkey.D.Luffy", similarity: 1 },
+        hintCollectorNumber: "OP01-024",
+        ...judge("Monkey.D.Luffy", { setCode: "op01", collectorNumber: "OP01-024" }, { pick }),
+      })
+      expect(picked.printing).toBe("confirmed")
+      expect(picked.ambiguousPrintings).toBeUndefined()
+    }
   })
 
   it("keeps collector fallback and exact-name-only reads as candidates, like the two-frame vote", () => {
@@ -191,28 +204,13 @@ describe("decideScan", () => {
     })
     expect(nameOnly.decision).toBe("candidate")
     expect(nameOnly.printing).toBe("default")
-  })
-
-  it("confirms a printing by art hash when the reference image matches", () => {
-    const decision = decideScan({
+    const luffy = decideScan({
       detected: true,
       read: { name: "Monkey.D.Luffy", similarity: 1 },
-      hintCollectorNumber: "OP01-024",
-      resolved: {
-        printing: { printingId: "tcg:3", setCode: "op01", collectorNumber: "OP01-024" },
-        artHashSelected: true,
-      },
-      judgment: {
-        fastEligible: false,
-        voteSafe: true,
-        ambiguousIdentity: false,
-        confirmedCode: false,
-      },
-      sameCodePrintings: [{ printingId: "tcg:2" }, { printingId: "tcg:3" }],
+      ...judge("Monkey.D.Luffy", {}),
     })
-    expect(decision.printing).toBe("confirmed")
-    expect(decision.basis).toBe("art")
-    expect(decision.printingId).toBe("tcg:3")
+    expect(luffy.identity).toBe("confirmed")
+    expect(luffy.printing).toBe("ambiguous")
   })
 
   it("stays a candidate when nothing was read, when the printing is unknown, and on approximate single-frame reads", () => {
@@ -223,6 +221,12 @@ describe("decideScan", () => {
         read: { name: "Trafalgar Law", similarity: 1 },
       }).reason,
     ).toBe("no catalog printing matched the read")
+    const unpriced = decideScan({
+      detected: true,
+      read: { name: "Trafalgar Law", similarity: 1 },
+      judgment: judge("Trafalgar Law", { setCode: "op01", collectorNumber: "OP01-002" }).judgment,
+    })
+    expect(unpriced).toMatchObject({ identity: "confirmed", printing: "none" })
     expect(
       decideScan({
         detected: true,
@@ -256,44 +260,52 @@ describe("decideScan", () => {
     expect(voteOnly.reason).toContain("vote-only")
   })
 
-  it("blocks an ambiguous name whose code the catalog cannot confirm, and labels same-card variants as default", () => {
+  it("does not confirm a card whose vote is blocked by another name in the band", () => {
     const blocked = decideScan({
       detected: true,
-      read: { name: "Rocks.D.Xebec", similarity: 1 },
-      hintCollectorNumber: "OP17-999",
-      resolved: {
-        printing: { printingId: "tcg:op17-039", setCode: "op17", collectorNumber: "OP17-039" },
-      },
-      judgment: {
-        fastEligible: false,
-        voteSafe: false,
-        ambiguousIdentity: true,
-        confirmedCode: false,
-      },
+      read: { name: "Monkey.D.Luffy", similarity: 1 },
+      conflictingNames: 1,
+      ...judge("Monkey.D.Luffy", {}, { peeking: ["Trafalgar Law"] }),
     })
     expect(blocked.decision).toBe("candidate")
     expect(blocked.vote).toBe("blocked")
-    expect(blocked.reason).toContain("distinct cards")
-    const variant = decideScan({
+    expect(blocked.identity).toBe("ambiguous")
+    expect(blocked.printing).toBe("ambiguous")
+    expect(blocked.reason).toContain("another name")
+  })
+
+  it("does not confirm a name that spans several distinct cards until a code is read", () => {
+    catalogDb.replacePrintings(
+      "onepiece",
+      ["OP17-118", "OP17-039"].map((code) => ({
+        game: "onepiece",
+        printingId: `tcg:${code}`,
+        cardId: code,
+        name: "Rocks.D.Xebec",
+        nameNormalized: "rocks d xebec",
+        setCode: "op17",
+        setName: "OP17",
+        collectorNumber: code,
+        rarity: "L",
+        finishes: ["nonfoil"],
+        tcgplayerId: 1,
+      })),
+      "v1",
+    )
+    const read = { name: "Rocks.D.Xebec", similarity: 1 }
+    const nameOnly = decideScan({ detected: true, read, ...judge(read.name, {}) })
+    expect(nameOnly.vote).toBe("blocked")
+    expect(nameOnly.identity).toBe("ambiguous")
+    expect(nameOnly.reason).toContain("distinct cards")
+    const coded = decideScan({
       detected: true,
-      read: { name: "Monkey.D.Luffy", similarity: 1 },
-      hintCollectorNumber: "ST01-012",
-      resolved: {
-        printing: { printingId: "tcg:454515", setCode: "st01", collectorNumber: "ST01-012" },
-      },
-      judgment: {
-        fastEligible: true,
-        voteSafe: true,
-        ambiguousIdentity: true,
-        confirmedCode: true,
-      },
-      sameCodePrintings: [
-        { printingId: "tcg:454515", cardId: "st01-012" },
-        { printingId: "tcg:454516", cardId: "st01-012" },
-      ],
+      read,
+      hintCollectorNumber: "OP17-039",
+      ...judge(read.name, { setCode: "op17", collectorNumber: "OP17-039" }),
     })
-    expect(variant.decision).toBe("accept")
-    expect(variant.printing).toBe("default")
+    expect(coded.decision).toBe("accept")
+    expect(coded.identity).toBe("confirmed")
+    expect(coded.printing).toBe("confirmed")
   })
 })
 

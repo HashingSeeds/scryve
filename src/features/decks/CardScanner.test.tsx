@@ -574,6 +574,7 @@ test("Done reports how the scan went without naming any card", async () => {
   scan("Arcane Signet")
   await finish(view)
   expect(captureAnalytics).toHaveBeenCalledWith("card_scan_completed", {
+    system: "mtg",
     duration_ms: expect.any(Number),
     added_count: 1,
     failed_count: 0,
@@ -586,6 +587,12 @@ test("Done reports how the scan went without naming any card", async () => {
     collector_fallback_count: 0,
     token_skipped_count: 0,
     size_rejected_count: 0,
+    camera_add_count: 1,
+    card_confirmed_count: 1,
+    printing_prompt_count: 0,
+    printing_auto_refined_count: 0,
+    printing_prompt_edited_count: 0,
+    printing_unprompted_edited_count: 0,
     used_zoom: false,
     used_torch: false,
     peak_heat: "fair",
@@ -2650,4 +2657,116 @@ test("switching the scan system keeps the scanner modal presented", () => {
   expect(within(view.getByTestId("card-scan-system")).getByText("One Piece")).toBeTruthy()
   expect(scannerModal()).toBe(before)
   expect(scannerModal()?.props.visible).toBe(true)
+})
+
+describe("printing certainty counts on Done", () => {
+  const completed = () =>
+    jest
+      .mocked(captureAnalytics)
+      .mock.calls.findLast(([event]) => event === "card_scan_completed")?.[1]
+
+  beforeEach(() => jest.mocked(captureAnalytics).mockClear())
+  afterEach(() => catalogDb.clearAll())
+
+  test("a stamped sibling read by its code would prompt, and picking it on the bar counts as a prompted edit", async () => {
+    solRingPrintings(
+      { id: "tmc-sol", set: "tmc", number: "100" },
+      {
+        id: "tmc-sol-pre",
+        set: "tmc",
+        number: "100",
+        finishes: ["nonfoil"],
+        variant: "Prerelease",
+      },
+    )
+    const { view } = renderPrintingScanner()
+    collectorFrame("100/350 U TMC • EN")
+    collectorFrame("100/350 U TMC • EN")
+    collectorFrame("100/350 U TMC • EN")
+    await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
+    await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
+    await finish(view)
+    expect(completed()).toEqual(
+      expect.objectContaining({
+        system: "mtg",
+        camera_add_count: 1,
+        card_confirmed_count: 1,
+        printing_prompt_count: 1,
+        printing_auto_refined_count: 0,
+        printing_prompt_edited_count: 1,
+        printing_unprompted_edited_count: 0,
+      }),
+    )
+  })
+
+  test("a set-only read that a later collector number pins counts once as auto-refined", async () => {
+    solRingPrintings(
+      { id: "tmc-sol", set: "tmc", number: "100" },
+      { id: "tmc-sol-ext", set: "tmc", number: "200" },
+    )
+    const { view } = renderPrintingScanner()
+    collectorFrame("TMC • EN")
+    collectorFrame("TMC • EN")
+    for (let frame = 0; frame < 3; frame++) collectorFrame("200/350 U TMC • EN")
+    await finish(view)
+    expect(completed()).toEqual(
+      expect.objectContaining({
+        camera_add_count: 1,
+        card_confirmed_count: 1,
+        printing_prompt_count: 0,
+        printing_auto_refined_count: 1,
+      }),
+    )
+  })
+
+  test("a held frame whose art refutes its code does not clear a would-prompt", async () => {
+    solRingPrintings(
+      { id: "tmc-sol", set: "tmc", number: "100", artHash: "0000000000000000" },
+      { id: "tmc-sol-ext", set: "tmc", number: "200", artHash: "0000000000000000" },
+    )
+    const { view } = renderPrintingScanner()
+    collectorFrame("TMC • EN")
+    collectorFrame("TMC • EN")
+    collectorFrame("200/350 U TMC • EN", { artHash: "ffffffffffffffff" })
+    await finish(view)
+    expect(completed()).toEqual(
+      expect.objectContaining({ printing_prompt_count: 1, printing_auto_refined_count: 0 }),
+    )
+  })
+
+  test("a +1 copy is not a camera add", async () => {
+    solRingPrintings(
+      { id: "tmc-sol", set: "tmc", number: "100" },
+      { id: "m10-sol", set: "m10", number: "216" },
+    )
+    const { view } = renderScanner({ singleton: false })
+    jest.useFakeTimers()
+    try {
+      scan("Sol Ring")
+      act(() => jest.advanceTimersByTime(400))
+      fireEvent.press(view.getByTestId("card-scan-bar-add"))
+    } finally {
+      jest.useRealTimers()
+    }
+    await finish(view)
+    expect(completed()).toEqual(
+      expect.objectContaining({ added_count: 2, camera_add_count: 1, printing_prompt_count: 1 }),
+    )
+  })
+
+  test("a card fixed with Wrong card leaves the printing counts", async () => {
+    solRingPrintings(
+      { id: "tmc-sol", set: "tmc", number: "100" },
+      { id: "m10-sol", set: "m10", number: "216" },
+    )
+    const { view } = renderScanner({ singleton: false })
+    show("Arcane Signet", "Sol Ring")
+    show("Arcane Signet", "Sol Ring")
+    fireEvent.press(view.getByText("Wrong card"))
+    await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+    await finish(view)
+    expect(completed()).toEqual(
+      expect.objectContaining({ fixed_count: 1, camera_add_count: 0, printing_prompt_count: 0 }),
+    )
+  })
 })
