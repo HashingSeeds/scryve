@@ -1,4 +1,4 @@
-import type { DeckCard } from "@/features/decks/deckCards"
+import { printingKey, type DeckCard } from "@/features/decks/deckCards"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
@@ -243,11 +243,18 @@ export function planDeckPull(game: string, cards: readonly DeckCard[]): DeckPull
 
 export type AddDeckMode = "missing" | "all"
 
+export interface DeckCollectionAddRow {
+  key: string
+  input: AddCollectionCardInput
+}
+
 export interface DeckCollectionAddPlan {
   totalCards: number
   ownedCards: number
   missingCards: number
   hasUnresolvedPrinting: boolean
+  allRows: DeckCollectionAddRow[]
+  missingRows: DeckCollectionAddRow[]
   allInputs: AddCollectionCardInput[]
   missingInputs: AddCollectionCardInput[]
 }
@@ -292,16 +299,21 @@ export function planDeckCollectionAdd(
   game: string,
   cards: readonly DeckCard[],
 ): DeckCollectionAddPlan {
-  const rows: { cardId: string; nameKey: string; input: AddCollectionCardInput; left: number }[] =
-    []
+  const rows: {
+    cardId: string
+    nameKey: string
+    input: AddCollectionCardInput
+    left: number
+    key: string
+  }[] = []
   const groups = new Map<string, { rows: typeof rows; nameKeys: Set<string> }>()
   let hasUnresolvedPrinting = false
 
-  for (const card of cards) {
+  for (const [index, card] of cards.entries()) {
     if (card.quantity <= 0) continue
     const resolved = resolveDeckCollectionRow(game, card)
     if (!resolved.hasPrinting) hasUnresolvedPrinting = true
-    const row = { ...resolved, left: card.quantity }
+    const row = { ...resolved, left: card.quantity, key: `${index}:${printingKey(card)}` }
     rows.push(row)
     const group = groups.get(resolved.cardId)
     if (group) {
@@ -364,14 +376,18 @@ export function planDeckCollectionAdd(
     missingCards += Math.max(0, needed - owned)
   }
 
+  const allRows = rows.map((row) => ({ key: row.key, input: row.input }))
+  const missingRows = rows
+    .filter((row) => row.left > 0)
+    .map((row) => ({ key: row.key, input: { ...row.input, quantity: row.left } }))
   return {
     totalCards,
     ownedCards,
     missingCards,
     hasUnresolvedPrinting,
-    allInputs: rows.map((row) => row.input),
-    missingInputs: rows
-      .filter((row) => row.left > 0)
-      .map((row) => ({ ...row.input, quantity: row.left })),
+    allRows,
+    missingRows,
+    allInputs: allRows.map((row) => row.input),
+    missingInputs: missingRows.map((row) => row.input),
   }
 }

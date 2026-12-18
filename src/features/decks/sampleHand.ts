@@ -38,6 +38,8 @@ function resolveSampleHandDefinition(
 export type SampleCard = {
   id: string
   name: string
+  source: DeckCard
+  cost?: string
   meta?: string
   tone: AnalysisTone
   flags: {
@@ -78,7 +80,11 @@ function shuffle<T>(items: readonly T[], rng: () => number): T[] {
   return copy
 }
 
-type CardBuilder = (id: string, name: string, info: FocusedCardDetails) => SampleCard
+type CardBuilder = (
+  id: string,
+  name: string,
+  info: FocusedCardDetails,
+) => Omit<SampleCard, "source">
 
 const CARD_BUILDERS = {
   mtg: (id, name, info) => {
@@ -86,7 +92,10 @@ const CARD_BUILDERS = {
     const primary = magicPrimaryCardType(info)
     const mv = land ? undefined : manaValue(info)
     const typeText = primary ? translate(`decks:analysis.type.${primary}`) : undefined
-    const meta = joinParts([mv !== undefined ? formatNumber(mv) : undefined, typeText])
+    const meta = joinParts([
+      mv !== undefined && !info.manaCost ? formatNumber(mv) : undefined,
+      typeText,
+    ])
     const tone: AnalysisTone = land
       ? "green"
       : primary === "creature"
@@ -98,7 +107,14 @@ const CARD_BUILDERS = {
             : primary === "enchantment"
               ? "rose"
               : "blue"
-    return { id, name, meta: meta || undefined, tone, flags: { land } }
+    return {
+      id,
+      name,
+      cost: info.manaCost || undefined,
+      meta: meta || undefined,
+      tone,
+      flags: { land },
+    }
   },
   pokemon: (id, name, info) => {
     const parsed = classifyPokemonCard(info, parseCardFacets(info.facets))
@@ -135,7 +151,6 @@ const CARD_BUILDERS = {
     const formattedCost =
       cost !== undefined && Number.isFinite(Number(cost)) ? formatNumber(Number(cost)) : undefined
     const meta = joinParts([
-      formattedCost,
       inkable === true
         ? translate("decks:analysis.lorcana.inkable")
         : inkable === false
@@ -145,6 +160,7 @@ const CARD_BUILDERS = {
     return {
       id,
       name,
+      cost: formattedCost,
       meta: meta || info.typeLine,
       tone: inkable === true ? "green" : inkable === false ? "accent" : "neutral",
       flags: inkable === undefined ? {} : { inkable },
@@ -184,8 +200,8 @@ const CARD_BUILDERS = {
     return {
       id,
       name,
+      cost: formattedCost,
       meta: joinParts([
-        formattedCost,
         validCounter > 0
           ? translate("decks:analysis.onepiece.counterPlus", { value: validCounter })
           : translate("decks:analysis.onepiece.noCounter"),
@@ -209,7 +225,9 @@ function buildMainPool(
     for (let copy = 0; copy < card.quantity; copy++) {
       const id = `${rowIndex}:${card.name}:${copy}`
       pool.push(
-        info ? builder(id, card.name, info) : { id, name: card.name, tone: "neutral", flags: {} },
+        info
+          ? { ...builder(id, card.name, info), source: card }
+          : { id, name: card.name, source: card, tone: "neutral", flags: {} },
       )
     }
   })

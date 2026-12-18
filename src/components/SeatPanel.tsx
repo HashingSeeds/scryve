@@ -6,6 +6,8 @@ import Svg, { Path } from "react-native-svg"
 
 import { InviteCard } from "@/features/connected/InviteCard"
 import { DeckOption } from "@/features/connected/LobbySeatList"
+import { DeckCoverThumb } from "@/features/decks/DeckCoverThumb"
+import type { AttachedDeck } from "@/features/game/attachedDeck"
 import { MAX_PLAYER_NAME_LENGTH } from "@/features/game/domain"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -37,8 +39,9 @@ export interface SeatPanelContent {
     disabled?: boolean
     onChange: (partners: boolean) => string | undefined
   }
-  deck?:
+  deck?: (
     | { kind: "setup"; name?: string; onPress: () => void }
+    | { kind: "view" }
     | {
         kind: "pick"
         decks: readonly { id: string; name: string }[] | "loading"
@@ -47,6 +50,9 @@ export interface SeatPanelContent {
         onViewAll?: () => void
         onAddDeck?: () => void
       }
+  ) & {
+    open?: AttachedDeck & { onPress: () => void }
+  }
   phone?:
     | { kind: "connect"; onConnect: () => void }
     | { kind: "invite"; qrPayload: string | null; manualCode: string; onWatch?: () => void }
@@ -405,14 +411,26 @@ export function SeatPanel({
                         />
                       </View>
                     ) : null}
-                    {deck?.kind === "pick" ? (
+                    {deck?.open ? (
+                      <OpenDeckRow
+                        testID={`seat-panel-deck-${seatNumber}`}
+                        deck={deck.open}
+                        onChange={
+                          deck.kind === "pick"
+                            ? () => setStep("deck")
+                            : deck.kind === "setup"
+                              ? deck.onPress
+                              : undefined
+                        }
+                      />
+                    ) : deck?.kind === "pick" ? (
                       <NavRow
                         testID={`seat-panel-deck-${seatNumber}`}
                         label={translate("board:seat.deck")}
                         value={deckName ?? translate("play:newGame.noDeck")}
                         onPress={() => setStep("deck")}
                       />
-                    ) : deck ? (
+                    ) : deck?.kind === "setup" ? (
                       <View style={themed($row)}>
                         <Text tx="board:seat.deck" size="xs" tone="dim" style={$label} />
                         <BoardPressable
@@ -506,6 +524,43 @@ function NavRow({
   )
 }
 
+function OpenDeckRow({
+  testID,
+  deck,
+  onChange,
+}: {
+  testID: string
+  deck: NonNullable<NonNullable<SeatPanelContent["deck"]>["open"]>
+  onChange?: () => void
+}) {
+  const { themed } = useAppTheme()
+  return (
+    <View style={themed($nav)}>
+      <BoardPressable
+        testID={testID}
+        accessibilityRole="button"
+        onPress={deck.onPress}
+        style={({ pressed }) => [themed($deckOpen), pressed && $pressed]}
+      >
+        <DeckCoverThumb
+          game={deck.game}
+          source={deck.cover?.source}
+          cardId={deck.cover?.cardId}
+          label={deck.name}
+        />
+        <View style={$grow}>
+          <Text tx="board:seat.deck" size="xs" tone="dim" />
+          <Text text={deck.name} weight="medium" numberOfLines={1} />
+          {deck.meta ? <Text text={deck.meta} size="xs" tone="dim" numberOfLines={1} /> : null}
+        </View>
+      </BoardPressable>
+      {onChange ? (
+        <TextAction testID={`${testID}-change`} tx="board:seat.changeDeck" onPress={onChange} />
+      ) : null}
+    </View>
+  )
+}
+
 function Glyph({ id, size, color }: { id: string; size: number; color: string }) {
   return (
     <Svg
@@ -572,6 +627,16 @@ const $nav: ThemedStyle<ViewStyle> = ({ colors, spacing, radius }) => ({
   borderRadius: radius.md,
   backgroundColor: colors.background,
 })
+
+const $deckOpen: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flex: 1,
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xs,
+  paddingVertical: spacing.xs,
+})
+
+const $pressed: ViewStyle = { opacity: 0.72 }
 
 const $nameInput: ThemedStyle<ViewStyle> = () => ({
   backgroundColor: "transparent",

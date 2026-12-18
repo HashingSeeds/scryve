@@ -148,6 +148,44 @@ describe("DeckAnalysisSheet", () => {
     expect(view.getAllByTestId(/^sample-hand-card-/)).toHaveLength(7)
   })
 
+  it("previews a sample hand card's image from loaded details when the deck row has none", () => {
+    const cards: DeckCard[] = [
+      { name: "Island", quantity: 10, section: "main" },
+      { name: "Delver", quantity: 10, section: "main" },
+    ]
+    const detailsFor = (card: DeckCard): FocusedCardDetails => ({
+      typeLine: card.name === "Island" ? "Basic Land — Island" : "Creature — Human Wizard",
+      imageUrl:
+        card.name === "Island"
+          ? "https://example.com/island.jpg"
+          : "https://example.com/delver.jpg",
+    })
+    const analysis = analyzeSystemDeck({
+      game: "mtg",
+      format: "pauper",
+      cards,
+      details: detailsFor,
+    })
+    if (!analysis) throw new Error("expected Magic analysis")
+
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <DeckAnalysisSheet
+          visible
+          analysis={analysis}
+          cards={cards}
+          detailsFor={detailsFor}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByText("Sample hand"))
+    fireEvent.press(view.getByTestId("sample-hand-card-0"))
+    expect(view.getByTestId("sample-hand-preview").props.source).toEqual([
+      expect.objectContaining({ uri: expect.stringMatching(/^https:\/\/example\.com\//) }),
+    ])
+  })
+
   it("shows Pokémon prize toggle in Sample hand", () => {
     const cards: DeckCard[] = [
       { name: "Dreepy", quantity: 10, section: "main" },

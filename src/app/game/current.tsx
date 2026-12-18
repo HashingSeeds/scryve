@@ -45,6 +45,9 @@ export default function CurrentLocalGameRoute() {
         onDeckDetails={(gameId) =>
           router.push({ pathname: "/connected/decks/add", params: { gameId } })
         }
+        onOpenDeck={(deckId) =>
+          router.push({ pathname: "/connected/decks/[deckId]", params: { deckId } })
+        }
         onSettings={(item) => router.push(settingsHref(item))}
         onSupport={() => router.push("/support")}
         onAccount={account.onAccount}

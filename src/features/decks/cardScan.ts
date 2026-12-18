@@ -135,6 +135,8 @@ export type CollectorScanProfile = "magic" | "pokemon_tcg" | "yugioh" | "onepiec
 export interface CardScanOcrBand {
   readonly top: number
   readonly bottom: number
+  readonly level?: "fast" | "accurate"
+  readonly fallback?: boolean
 }
 
 export interface CardScanSpec {
@@ -734,9 +736,16 @@ export function codeInTitleBand(
   })
 }
 
+const TITLE_BAND_OCR = { level: "fast", fallback: true } as const
+const SMALL_PRINT_OCR = { level: "accurate" } as const
+
 export function scanOcrBands(spec: CardScanSpec, platform: string): readonly CardScanOcrBand[] {
-  if (platform === "android" && spec.androidOcrBands) return spec.androidOcrBands
-  return spec.ocrBands
+  const bands =
+    platform === "android" && spec.androidOcrBands ? spec.androidOcrBands : spec.ocrBands
+  return bands.map((band, index) => ({
+    ...(index === 0 ? TITLE_BAND_OCR : SMALL_PRINT_OCR),
+    ...band,
+  }))
 }
 
 /**
@@ -750,6 +759,31 @@ export function collectorHintLines(
 ): string[] {
   if (!usesCardCodes(profile)) return [...bottomLines]
   return [...new Set([...bottomLines, ...titleRows.flat()])]
+}
+
+/** why: bands are measured from the card's geometric top, so an upside-down card needs them mirrored. */
+export function mirrorScanBands(bands: readonly CardScanOcrBand[]): CardScanOcrBand[] {
+  return bands.map(({ top, bottom, ...rest }) => ({ ...rest, top: 1 - bottom, bottom: 1 - top }))
+}
+
+const NATIVE_MAX_SCAN_BANDS = 16
+
+/**
+ * why: a flipped card is read with mirrored bands, and profiles whose bands sit at one card end
+ * (One Piece, Gundam) keep the other end's text only when that end is read too.
+ */
+export function flippedScanBands(bands: readonly CardScanOcrBand[]): CardScanOcrBand[] {
+  const chosen: CardScanOcrBand[] = []
+  for (const band of [...mirrorScanBands(bands), ...bands]) {
+    if (chosen.length >= NATIVE_MAX_SCAN_BANDS) break
+    const height = band.bottom - band.top
+    const covered = chosen.some((other) => {
+      const overlap = Math.min(band.bottom, other.bottom) - Math.max(band.top, other.top)
+      return overlap >= height / 2
+    })
+    if (!covered) chosen.push(band)
+  }
+  return chosen
 }
 
 export function collectorHintFromCardBottom(

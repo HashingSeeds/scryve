@@ -23,6 +23,7 @@ import {
 } from "../../../convex/lib/cardPricing"
 import { pickClosestArtHash } from "../decks/artHash"
 import { collectorHintFromCardBottom, type CollectorHint } from "../decks/cardScan"
+import { pickClosestFaceSignature } from "../decks/faceSignature"
 
 const PROD_DATASET_ORIGIN = "https://ygo-images.scryve.sow.care"
 const PREVIEW_DATASET_ORIGIN =
@@ -54,6 +55,7 @@ export interface ResolvedScanPrinting {
   finish: CardFinish
   price: PrintingPriceSummary
   artHashSelected?: boolean
+  signatureSelected?: boolean
 }
 
 export function pricingDatasetOrigins(): string[] {
@@ -296,6 +298,7 @@ async function fetchStaleCatalog(
           artist: item.artist,
           variant: item.variant,
           artHash: item.artHash,
+          faceSignature: item.faceSignature,
         }))
         pack.printings.length = 0
         if (rows.length === 0) throw new Error("Catalog printings pack is empty")
@@ -647,7 +650,13 @@ export function resolveScannedPrinting(
   game: string,
   name: string,
   hint: CollectorHint = {},
-  options: { setLock?: string; finish?: string; condition?: string; artHash?: string } = {},
+  options: {
+    setLock?: string
+    finish?: string
+    condition?: string
+    artHash?: string
+    faceSignature?: string
+  } = {},
 ): ResolvedScanPrinting {
   const normalized = normalizePrintingName(name)
   const allCandidates = catalogDb.findPrintingsByName(game, normalized)
@@ -697,9 +706,53 @@ export function resolveScannedPrinting(
     (candidate.tcgplayerId ? 0 : 2) +
     (supportsFinish(candidate, requestedFinish) ? 0 : 1)
   let artHashSelected = false
+  let signatureSelected = false
   const pickFrom = (pool: readonly CatalogPrinting[]) => {
     let found: CatalogPrinting | undefined
-    if (preferredSet && collector) {
+    const setPool = preferredSet
+      ? pool.filter((candidate) => candidate.setCode === preferredSet)
+      : pool
+    const siblingKey = (candidate: CatalogPrinting) =>
+      `${candidate.setCode.toLowerCase()}\u0000${candidate.collectorNumber.toLowerCase()}`
+    const singleGroup = (group: readonly CatalogPrinting[]) => {
+      const first = group[0]
+      if (!first || group.length < 2) return undefined
+      const key = siblingKey(first)
+      return group.every((candidate) => siblingKey(candidate) === key) ? group : undefined
+    }
+    let signaturePool: readonly CatalogPrinting[] | undefined
+    let collectorMatched = false
+    if (collector) {
+      const ratioCandidates = hintDenominator ? setPool.filter(sameRatio) : []
+      if (ratioCandidates.length === 1) found = ratioCandidates[0]
+      else if (ratioCandidates.length >= 2) signaturePool = singleGroup(ratioCandidates)
+      if (ratioCandidates.length > 0) collectorMatched = true
+      if (!ratioCandidates.length) {
+        const numberCandidates = setPool.filter(sameNumber)
+        if (numberCandidates.length === 1) found = numberCandidates[0]
+        else if (numberCandidates.length >= 2) signaturePool = singleGroup(numberCandidates)
+        if (numberCandidates.length > 0) collectorMatched = true
+      }
+    }
+    if (!found && !signaturePool && !collectorMatched) {
+      const yearCandidates =
+        hint.copyrightYear && setYears
+          ? setPool.filter((candidate) => setYears.get(candidate.setCode) === hint.copyrightYear)
+          : []
+      const artistCandidates = hint.artist
+        ? setPool.filter((candidate) => candidate.artist === hint.artist)
+        : []
+      signaturePool =
+        singleGroup(yearCandidates) ??
+        singleGroup(artistCandidates) ??
+        singleGroup(preferredSet ? setPool : pool)
+    }
+    const bySignature = pickClosestFaceSignature(signaturePool ?? [], options.faceSignature)
+    if (bySignature) {
+      found = bySignature.printing
+      signatureSelected = true
+    }
+    if (!found && preferredSet && collector) {
       const numbered = pool.filter(
         (candidate) => candidate.setCode === preferredSet && sameNumber(candidate),
       )
@@ -735,7 +788,14 @@ export function resolveScannedPrinting(
   const price = printing
     ? lookupPrintingPrice(game, printing.printingId, finish, options.condition ?? "NM")
     : {}
-  return { printing, alternates: allCandidates, finish, price, artHashSelected }
+  return {
+    printing,
+    alternates: allCandidates,
+    finish,
+    price,
+    artHashSelected,
+    ...(signatureSelected ? { signatureSelected } : {}),
+  }
 }
 
 const inFlightGeneralSyncs = new Map<

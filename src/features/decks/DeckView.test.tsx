@@ -1,5 +1,5 @@
-import type { ComponentProps, ReactNode } from "react"
-import { act, fireEvent, render, within } from "@testing-library/react-native"
+import type { ComponentProps } from "react"
+import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { Text } from "@/components/Text"
 import { addCollectionCard } from "@/features/collection/collectionStore"
@@ -26,18 +26,6 @@ jest.mock("./CardSearchScreen", () => ({
   },
 }))
 
-jest.mock("@/features/stats/DeckStats", () => ({
-  DeckStats: ({ deckKey, header }: { deckKey: string; header?: ReactNode }) => {
-    const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native")
-    return (
-      <>
-        {header}
-        <MockText testID="deck-stats-body">{deckKey}</MockText>
-      </>
-    )
-  },
-}))
-
 const forest = { name: "Forest", quantity: 1, scryfallId: "forest" }
 const island = { name: "Island", quantity: 2, scryfallId: "island" }
 
@@ -46,15 +34,11 @@ function deckView(overrides: Partial<ComponentProps<typeof DeckView>> = {}) {
   return (
     <ThemeProvider initialContext="dark">
       <DeckView
-        mode="build"
-        onModeChange={noop}
         name="Deck"
         game="mtg"
         format="commander"
         cards={[forest]}
-        savedCards={[forest]}
         note=""
-        play={null}
         changes={0}
         onBack={noop}
         onSave={noop}
@@ -69,8 +53,6 @@ function deckView(overrides: Partial<ComponentProps<typeof DeckView>> = {}) {
         }}
         onNoteChange={noop}
         onFocus={noop}
-        onIncrement={noop}
-        onDecrement={noop}
         {...overrides}
       />
     </ThemeProvider>
@@ -89,126 +71,65 @@ it("keeps the back action available", () => {
   expect(onBack).toHaveBeenCalledTimes(1)
 })
 
-it.each(["cardsCached", "cardsUnavailable", "editingDisabled", "busy"] as const)(
-  "keeps Build card controls disabled for %s while previews remain available",
-  (disabledState) => {
-    const onIncrement = jest.fn()
-    const onDecrement = jest.fn()
-    const onFocus = jest.fn()
-    const view = renderDeckView({ [disabledState]: true, onFocus, onIncrement, onDecrement })
-    expect(view.getByLabelText("Remove Forest")).toBeDisabled()
-    expect(view.getByLabelText("Increase Forest")).toBeDisabled()
-    fireEvent.press(view.getByLabelText("Remove Forest"))
-    fireEvent.press(view.getByLabelText("Increase Forest"))
-    expect(onIncrement).not.toHaveBeenCalled()
-    expect(onDecrement).not.toHaveBeenCalled()
-    fireEvent.press(view.getByLabelText("1× Forest"))
-    expect(onFocus).toHaveBeenCalledWith(expect.objectContaining({ scryfallId: "forest" }))
-  },
-)
+it("opens a card's details from its row and shows its count only above one", () => {
+  const onFocus = jest.fn()
+  const view = renderDeckView({ cards: [forest, island], onFocus })
 
-it("shows the Play body and no card list in Play", () => {
-  const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native")
-  const view = renderDeckView({
-    mode: "play",
-    cards: [forest],
-    savedCards: [island],
-    play: <MockText testID="play-body" />,
-  })
-
-  expect(view.getByTestId("play-body")).toBeTruthy()
-  expect(view.getByText("Magic · Commander · 2 cards")).toBeTruthy()
-  expect(view.queryByLabelText("2× Island")).toBeNull()
-  expect(view.queryByLabelText("1× Forest")).toBeNull()
-  expect(view.queryByTestId("deck-note-input")).toBeNull()
+  expect(view.queryByLabelText("Remove Forest")).toBeNull()
+  expect(view.queryByLabelText("Increase Island")).toBeNull()
+  expect(view.queryByText("1×")).toBeNull()
+  expect(view.getByText("2×")).toBeTruthy()
+  fireEvent.press(view.getByLabelText(/^1× Forest/))
+  expect(onFocus).toHaveBeenCalledWith(expect.objectContaining({ scryfallId: "forest" }))
 })
 
-describe("Stats tab", () => {
-  it("sits beside Play and Build and shows the deck's stats in place of its list", () => {
-    const onModeChange = jest.fn()
-    const view = renderDeckView({
-      mode: "stats",
-      deckKey: "deck-key",
-      onModeChange,
-      cards: [forest],
-      savedCards: [island],
-      onStartGame: jest.fn(),
-    })
+it("shows name, game, format and size under one header, with no view tabs", () => {
+  const view = renderDeckView({ cards: [forest, island] })
 
-    expect(view.getByTestId("deck-mode-stats").props.accessibilityState).toMatchObject({
-      selected: true,
-    })
-    expect(view.getByTestId("deck-stats-body")).toHaveTextContent("deck-key")
-    expect(view.getByText("Magic · Commander · 2 cards")).toBeTruthy()
-    expect(view.queryByLabelText("2× Island")).toBeNull()
-    expect(view.getByText("Start a game")).toBeTruthy()
-
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    expect(onModeChange).toHaveBeenCalledWith("build")
-  })
-
-  it("is absent for a game that keeps no results", () => {
-    const view = renderDeckView({ mode: "play", game: "riftbound", format: "constructed" })
-
-    expect(view.getByTestId("deck-mode-build")).toBeTruthy()
-    expect(view.queryByTestId("deck-mode-stats")).toBeNull()
-  })
-
-  it("does not mount Stats in Play or Build", () => {
-    expect(
-      renderDeckView({ mode: "play", deckKey: "deck-key" }).queryByTestId("deck-stats-body"),
-    ).toBeNull()
-    expect(
-      renderDeckView({ mode: "build", deckKey: "deck-key" }).queryByTestId("deck-stats-body"),
-    ).toBeNull()
-  })
+  expect(view.getByText("Deck")).toBeTruthy()
+  expect(view.getByTestId("deck-meta")).toHaveTextContent("Magic · Commander · 3/100")
+  expect(view.queryByTestId("deck-mode")).toBeNull()
+  expect(view.queryByTestId("deck-version-button")).toBeNull()
 })
 
-describe("Play bar", () => {
-  it("records a match or starts a game", () => {
-    const onAddMatch = jest.fn()
-    const onStartGame = jest.fn()
-    const view = renderDeckView({ mode: "play", onAddMatch, onStartGame })
+it("opens the version picker from the meta line when there are versions to pick", () => {
+  const onPress = jest.fn()
+  const view = renderDeckView({ version: { label: "v2", onPress } })
 
-    fireEvent.press(view.getByText("Add result"))
-    fireEvent.press(view.getByText("Start a game"))
-    expect(onAddMatch).toHaveBeenCalledTimes(1)
-    expect(onStartGame).toHaveBeenCalledTimes(1)
-  })
-
-  it("has no match entry for a game without results", () => {
-    const view = renderDeckView({
-      mode: "play",
-      game: "riftbound",
-      format: "constructed",
-      onAddMatch: jest.fn(),
-    })
-
-    expect(view.queryByText("Add result")).toBeNull()
-    expect(view.getByText("Start a game")).toBeTruthy()
-  })
-
-  it("gives way to the draft bar while Build has unsaved changes", () => {
-    const view = renderDeckView({ mode: "play", changes: 1, onStartGame: jest.fn() })
-
-    expect(view.getByTestId("deck-draft-bar")).toBeTruthy()
-    expect(view.queryByTestId("deck-play-bar")).toBeNull()
-  })
+  fireEvent.press(view.getByTestId("deck-version-button"))
+  expect(onPress).toHaveBeenCalledTimes(1)
 })
 
-it("switches views from the toggle", () => {
-  const onModeChange = jest.fn()
-  const view = renderDeckView({ mode: "play", onModeChange })
+it("starts a game from Play and deals a hand from Hand", () => {
+  const { holdSheetDismissals, releaseSheetDismissals } = jest.requireMock<{
+    holdSheetDismissals: () => void
+    releaseSheetDismissals: () => void
+  }>("@expo/ui/swift-ui")
+  holdSheetDismissals()
+  const onStartGame = jest.fn()
+  const view = renderDeckView({ onStartGame })
 
-  fireEvent.press(view.getByTestId("deck-mode-build"))
-  expect(onModeChange).toHaveBeenCalledWith("build")
+  fireEvent.press(view.getByTestId("start-game"))
+  expect(onStartGame).toHaveBeenCalledTimes(1)
+  fireEvent.press(view.getByTestId("deck-sample-hand"))
+  expect(view.getByTestId("sample-hand")).toBeTruthy()
+  releaseSheetDismissals()
+})
+
+it("shows a match in progress on one line that opens the sideboard", () => {
+  const onPress = jest.fn()
+  const view = renderDeckView({ match: { swaps: 2, onPress } })
+
+  expect(view.getByText("This match · 2 swaps")).toBeTruthy()
+  fireEvent.press(view.getByTestId("deck-match-sideboard"))
+  expect(onPress).toHaveBeenCalledTimes(1)
+  expect(renderDeckView().queryByTestId("deck-match-sideboard")).toBeNull()
 })
 
 describe("draft bar", () => {
-  it("shows the save status when nothing changed", () => {
-    const view = renderDeckView({ saveStatus: "Synced" })
+  it("stays hidden when nothing changed", () => {
+    const view = renderDeckView()
 
-    expect(view.getByText("Synced")).toBeTruthy()
     expect(view.queryByTestId("deck-draft-bar")).toBeNull()
   })
 
@@ -330,7 +251,6 @@ it("reopens Buy missing only after Change card's replacement succeeds", () => {
         {deckView({
           deckKey: "deck-1",
           cards: [sol],
-          savedCards: [sol],
           cardSearch: {
             deckId: "deck-1",
             onAdd: () => undefined,
@@ -367,7 +287,7 @@ it("opens /cards for this deck from All cards", () => {
   expect(view.queryByTestId("card-search")).toBeNull()
 })
 
-it("lends /cards its search only while Build can add cards", () => {
+it("lends /cards its search only while the deck can add cards", () => {
   function Host(props: Partial<ComponentProps<typeof DeckView>>) {
     const host = useDeckSearchHost("deck-1")
     return (
@@ -380,40 +300,22 @@ it("lends /cards its search only while Build can add cards", () => {
   const view = render(<Host />)
   expect(view.getByTestId("host")).toHaveTextContent("mtg:commander")
 
-  view.rerender(<Host mode="play" />)
-  expect(view.getByTestId("host")).toHaveTextContent("none")
   view.rerender(<Host editingDisabled />)
   expect(view.getByTestId("host")).toHaveTextContent("none")
   view.rerender(<Host />)
+  expect(view.getByTestId("host")).toHaveTextContent("mtg:commander")
   view.unmount()
-  expect(render(<Host mode="play" />).getByTestId("host")).toHaveTextContent("none")
 })
 
 describe("sideboard", () => {
   const bolt = { name: "Bolt", quantity: 4, scryfallId: "bolt" }
   const path = { name: "Path", quantity: 2, scryfallId: "path", section: "sideboard" }
 
-  it("counts main and side apart and moves a copy either way with ⇄", () => {
-    const onMove = jest.fn()
-    const view = renderDeckView({ format: "modern", cards: [bolt, path], onMove })
+  it("counts main and side apart", () => {
+    const view = renderDeckView({ format: "modern", cards: [bolt, path] })
 
-    expect(view.getByText("Magic · Modern · 4 + 2")).toBeTruthy()
+    expect(view.getByTestId("deck-meta")).toHaveTextContent("Magic · Modern · 4 + 2")
     expect(view.getByText("Sideboard")).toBeTruthy()
-    fireEvent.press(view.getByLabelText("Move one Bolt to Sideboard"))
-    fireEvent.press(view.getByLabelText("Move one Path to Main deck"))
-    expect(onMove.mock.calls).toEqual([[bolt], [path]])
-  })
-
-  it("has no ⇄ where the format has no sideboard", () => {
-    const onMove = jest.fn()
-    expect(
-      renderDeckView({
-        game: "pokemon",
-        format: "standard",
-        cards: [bolt],
-        onMove,
-      }).queryByLabelText(/Move one/),
-    ).toBeNull()
   })
 })
 
@@ -450,35 +352,80 @@ describe("analysis sheet", () => {
   })
 })
 
-it("lists deck rule warnings with their fix while building, never blocking the save", () => {
+it("sums deck rule problems on one line whose Show filters to the cards at fault, never blocking the save", () => {
   const poro = { name: "Pouty Poro", quantity: 4, section: "main", cardId: "pouty-poro" }
+  const yasuo = { name: "Yasuo, Remorseful", quantity: 1, section: "main", cardId: "yasuo" }
   const view = renderDeckView({
     game: "riftbound",
     format: "constructed",
-    cards: [poro],
+    cards: [poro, yasuo],
     changes: 1,
   })
 
-  expect(view.getByText("Chosen Champion + Main deck: 4 of 40. Add 36.")).toBeTruthy()
-  fireEvent.press(view.getByTestId("deck-issues-view-all"))
-  const sheet = view.getByTestId("deck-issues-sheet")
-  expect(within(sheet).getByText("Pouty Poro")).toBeTruthy()
-  expect(within(sheet).getByText("4 → 3")).toBeTruthy()
-  expect(view.queryByTestId("deck-curve-strip")).toBeNull()
+  expect(view.getByText("5 of 40 · Legend 0 of 1 · +4 more")).toBeTruthy()
+  expect(view.getByText("Yasuo, Remorseful")).toBeTruthy()
+  fireEvent.press(view.getByTestId("deck-issues-show"))
+  expect(view.queryByText("Yasuo, Remorseful")).toBeNull()
+  expect(view.getByText("Pouty Poro has 4 copies. Remove 1 to get to 3.")).toBeTruthy()
+  fireEvent.press(view.getByTestId("deck-issues-show"))
+  expect(view.getByText("Yasuo, Remorseful")).toBeTruthy()
   expect(view.getByTestId("save-version-button")).toBeEnabled()
 })
 
-it("offers Add to collection from the ownership bar even before catalog prices load", () => {
-  const onAddToCollection = jest.fn()
-  const view = renderDeckView({ deckKey: "deck-1", onAddToCollection })
+it("opens the full issue sheet when the compact line hides a deck-level problem", () => {
+  const poro = { name: "Pouty Poro", quantity: 4, section: "main", cardId: "pouty-poro" }
+  const yasuo = { name: "Yasuo, Remorseful", quantity: 1, section: "main", cardId: "yasuo" }
+  const view = renderDeckView({
+    game: "riftbound",
+    format: "constructed",
+    cards: [poro, yasuo],
+    changes: 1,
+  })
+
+  fireEvent.press(view.getByTestId("deck-issues-view-all"))
+  expect(view.getByTestId("deck-issues-sheet")).toBeTruthy()
+})
+
+it("clears the issue filter once the last card problem is fixed", () => {
+  const poro = { name: "Pouty Poro", quantity: 4, section: "main", cardId: "pouty-poro" }
+  const yasuo = { name: "Yasuo, Remorseful", quantity: 1, section: "main", cardId: "yasuo" }
+  const view = renderDeckView({
+    game: "riftbound",
+    format: "constructed",
+    cards: [poro, yasuo],
+    changes: 1,
+  })
+
+  fireEvent.press(view.getByTestId("deck-issues-show"))
+  expect(view.queryByText("Yasuo, Remorseful")).toBeNull()
+  view.rerender(
+    deckView({
+      game: "riftbound",
+      format: "constructed",
+      cards: [{ ...poro, quantity: 3 }, yasuo],
+      changes: 1,
+    }),
+  )
+  view.rerender(
+    deckView({
+      game: "riftbound",
+      format: "constructed",
+      cards: [poro, yasuo],
+      changes: 1,
+    }),
+  )
+  expect(view.getByText("Yasuo, Remorseful")).toBeTruthy()
+})
+
+it("offers Mark owned on the ownership line even before catalog prices load", () => {
+  const onMarkOwned = jest.fn()
+  const view = renderDeckView({ deckKey: "deck-1", onMarkOwned })
 
   expect(view.queryByTestId("deck-buy-missing")).toBeNull()
+  expect(view.getByText("Owned 0/1 · 1 missing")).toBeTruthy()
   fireEvent.press(view.getByTestId("deck-add-to-collection"))
-  expect(onAddToCollection).toHaveBeenCalledWith("shown")
-
-  fireEvent(view.getByTestId("deck-built-switch"), "valueChange", true)
-  fireEvent.press(view.getByTestId("deck-pull-add-missing"))
-  expect(onAddToCollection).toHaveBeenCalledWith("saved")
+  expect(onMarkOwned).toHaveBeenCalledTimes(1)
+  expect(renderDeckView({ built: true }).getByText("In its box · 1 missing")).toBeTruthy()
 })
 
 it("excludes Commander sideboard cards from ownership and Buy missing by default, with a toggle to include them", () => {
@@ -542,19 +489,16 @@ it("excludes Commander sideboard cards from ownership and Buy missing by default
   }
 
   const commander = renderDeckView({ format: "commander", cards: [sol, considering] })
-  expect(commander.getByText("Owned 0 of 1")).toBeTruthy()
-  expect(commander.getByText("1 missing · $2.00")).toBeTruthy()
+  expect(commander.getByText("Owned 0/1 · 1 missing")).toBeTruthy()
 
   fireEvent.press(commander.getByTestId("deck-buy-missing"))
   expect(commander.getByText("Open Card Kingdom · 1")).toBeTruthy()
   fireEvent(commander.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
-  expect(commander.getByText("Owned 0 of 2")).toBeTruthy()
-  expect(commander.getByText("2 missing · $42.00")).toBeTruthy()
+  expect(commander.getByText("Owned 0/2 · 2 missing")).toBeTruthy()
   expect(commander.getByText("Open Card Kingdom · 2")).toBeTruthy()
 
   const modern = renderDeckView({ format: "modern", cards: [sol, considering] })
-  expect(modern.getByText("Owned 0 of 2")).toBeTruthy()
-  expect(modern.getByText("2 missing · $42.00")).toBeTruthy()
+  expect(modern.getByText("Owned 0/2 · 2 missing")).toBeTruthy()
   fireEvent.press(modern.getByTestId("deck-buy-missing"))
   expect(modern.queryByTestId("store-checkout-include-sideboard")).toBeNull()
 
@@ -568,25 +512,25 @@ it("excludes Commander sideboard cards from ownership and Buy missing by default
     quantity: 1,
   })
   const ownedMain = renderDeckView({ format: "commander", cards: [sol, considering] })
-  expect(ownedMain.getByText("Owned 1 of 1")).toBeTruthy()
+  expect(ownedMain.getByText("Owned 1/1")).toBeTruthy()
   fireEvent.press(ownedMain.getByTestId("deck-buy-missing"))
   expect(ownedMain.getByText("Open Card Kingdom · 1")).toBeTruthy()
   expect(
     ownedMain.getByTestId("store-checkout-include-sideboard").props.accessibilityState,
   ).toEqual(expect.objectContaining({ checked: true }))
-  expect(ownedMain.getByText("1 missing · $40.00")).toBeTruthy()
+  expect(ownedMain.getByText("Owned 1/2 · 1 missing")).toBeTruthy()
 
-  const onAddToCollection = jest.fn()
+  const onMarkOwned = jest.fn()
   const ownedMainActions = renderDeckView({
     format: "commander",
     cards: [sol, considering],
-    onAddToCollection,
+    onMarkOwned,
   })
   expect(ownedMainActions.queryByTestId("deck-add-to-collection")).toBeNull()
   expect(ownedMainActions.getByTestId("deck-buy-missing")).toBeTruthy()
 
   const sideOnly = renderDeckView({ format: "commander", cards: [considering] })
-  expect(sideOnly.getByText("Owned 0 of 1")).toBeTruthy()
+  expect(sideOnly.getByText("Owned 0/1 · 1 missing")).toBeTruthy()
   fireEvent.press(sideOnly.getByTestId("deck-buy-missing"))
   expect(sideOnly.getByText("Open Card Kingdom · 1")).toBeTruthy()
   fireEvent(sideOnly.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
@@ -747,118 +691,10 @@ it("keeps owned badges and prices on sideboard rows while checkout totals stay s
   const view = renderDeckView({ format: "commander", cards: [sol, considering] })
   expect(view.getAllByText("Owned")).toHaveLength(2)
   expect(view.getByText("$40.00")).toBeTruthy()
-  expect(view.getByText("Owned 1 of 1")).toBeTruthy()
+  expect(view.getByText("Owned 1/1")).toBeTruthy()
 })
 
-describe("missing-cost line coverage", () => {
-  const printings = [
-    {
-      game: "mtg",
-      printingId: "sol-cmm",
-      cardId: "ora-sol",
-      name: "Sol Ring",
-      nameNormalized: "sol ring",
-      setCode: "cmm",
-      collectorNumber: "410",
-      finishes: ["nonfoil"],
-    },
-    {
-      game: "mtg",
-      printingId: "bolt-fdn",
-      cardId: "ora-bolt",
-      name: "Lightning Bolt",
-      nameNormalized: "lightning bolt",
-      setCode: "fdn",
-      collectorNumber: "100",
-      finishes: ["nonfoil"],
-    },
-    {
-      game: "mtg",
-      printingId: "rift-cmm",
-      cardId: "ora-rift",
-      name: "Cyclonic Rift",
-      nameNormalized: "cyclonic rift",
-      setCode: "cmm",
-      collectorNumber: "84",
-      finishes: ["nonfoil"],
-    },
-  ]
-  const cards = [
-    { name: "Sol Ring", quantity: 1, oracleId: "ora-sol", scryfallId: "sol-cmm" },
-    { name: "Lightning Bolt", quantity: 1, oracleId: "ora-bolt", scryfallId: "bolt-fdn" },
-    { name: "Cyclonic Rift", quantity: 1, oracleId: "ora-rift", scryfallId: "rift-cmm" },
-  ]
-  const priced = (cents: number, printingId: string) =>
-    ({
-      game: "mtg",
-      printingId,
-      finish: "nonfoil",
-      source: "cardkingdom",
-      currency: "USD",
-      retailCents: cents,
-      updatedAt: "2026-11-28T00:00:00Z",
-    }) as const
-
-  beforeEach(() => {
-    localCardDb.clearAll()
-    catalogDb.clearAll()
-    catalogDb.replacePrintings("mtg", [...printings], "v1")
-  })
-
-  afterEach(() => {
-    localCardDb.clearAll()
-    catalogDb.clearAll()
-  })
-
-  it("names the priced copies when the preferred store cannot cover every missing copy", () => {
-    catalogDb.replacePrices("mtg", [priced(200, "sol-cmm"), priced(300, "bolt-fdn")])
-
-    const view = renderDeckView({ format: "modern", cards, savedCards: cards })
-
-    expect(view.getByText("Owned 0 of 3")).toBeTruthy()
-    expect(view.getByText("3 missing · $5.00 for 2 at Card Kingdom")).toBeTruthy()
-  })
-
-  it("shows no cost when no missing copy has a usable price, including zero-cent rows", () => {
-    catalogDb.replacePrices("mtg", [{ ...priced(0, "sol-cmm") }])
-
-    const view = renderDeckView({ format: "modern", cards, savedCards: cards })
-
-    expect(view.getByText("Owned 0 of 3")).toBeTruthy()
-    expect(view.getByText("3 missing")).toBeTruthy()
-    expect(view.queryByText("$0.00")).toBeNull()
-  })
-
-  it("keeps the complete line when nothing is missing", () => {
-    catalogDb.replacePrices("mtg", [
-      priced(200, "sol-cmm"),
-      priced(300, "bolt-fdn"),
-      priced(400, "rift-cmm"),
-    ])
-    for (const entry of [
-      { cardId: "ora-sol", printingId: "sol-cmm", name: "Sol Ring" },
-      { cardId: "ora-bolt", printingId: "bolt-fdn", name: "Lightning Bolt" },
-      { cardId: "ora-rift", printingId: "rift-cmm", name: "Cyclonic Rift" },
-    ]) {
-      addCollectionCard({
-        game: "mtg",
-        cardId: entry.cardId,
-        printingId: entry.printingId,
-        name: entry.name,
-        setCode: "cmm",
-        collectorNumber: "1",
-        quantity: 1,
-      })
-    }
-
-    const view = renderDeckView({ format: "modern", cards, savedCards: cards })
-
-    expect(view.getByText("Owned 3 of 3")).toBeTruthy()
-    expect(view.getByText("You own every card in this deck")).toBeTruthy()
-  })
-})
-
-describe("per-card prices and owned badges in Build list", () => {
+describe("per-card prices and owned badges in the list", () => {
   beforeEach(() => {
     localCardDb.clearAll()
     catalogDb.clearAll()
@@ -961,7 +797,7 @@ describe("per-card prices and owned badges in Build list", () => {
     ]
     const perRowSpy = jest.spyOn(catalogDb, "getPricesForPrinting")
     try {
-      const view = renderDeckView({ format: "modern", cards, savedCards: cards })
+      const view = renderDeckView({ format: "modern", cards, onMarkOwned: jest.fn() })
       expect(view.getByText("$2.50")).toBeTruthy()
       expect(view.getByText("Owned")).toBeTruthy()
       expect(view.getByLabelText("1× Sol Ring, $2.50, Owned")).toBeTruthy()
@@ -969,7 +805,8 @@ describe("per-card prices and owned badges in Build list", () => {
       expect(view.getByText("Owned 2/4")).toBeTruthy()
       expect(view.getByLabelText("4× Lightning Bolt, $1.50, Owned 2/4")).toBeTruthy()
       expect(view.getByText("$34.99")).toBeTruthy()
-      expect(view.getByLabelText("1× Cyclonic Rift, $34.99")).toBeTruthy()
+      expect(view.getByLabelText("1× Cyclonic Rift, $34.99, Missing")).toBeTruthy()
+      expect(view.getByText("Missing")).toBeTruthy()
       expect(perRowSpy).not.toHaveBeenCalled()
 
       act(() => {
@@ -987,21 +824,5 @@ describe("per-card prices and owned badges in Build list", () => {
     } finally {
       perRowSpy.mockRestore()
     }
-  })
-
-  it("does not show Build row prices or owned badges in Play mode", () => {
-    addCollectionCard({
-      game: "mtg",
-      cardId: "ora-sol",
-      printingId: "sol-cmm",
-      name: "Sol Ring",
-      setCode: "cmm",
-      collectorNumber: "410",
-      quantity: 1,
-    })
-    const cards = [{ name: "Sol Ring", quantity: 1, oracleId: "ora-sol", scryfallId: "sol-cmm" }]
-    const view = renderDeckView({ mode: "play", cards, savedCards: cards })
-    expect(view.queryByText("$2.50")).toBeNull()
-    expect(view.queryByText("Owned")).toBeNull()
   })
 })

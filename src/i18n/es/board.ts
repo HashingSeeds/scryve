@@ -465,6 +465,7 @@ export default {
     name: "Nombre",
     color: "Color",
     deck: "Mazo",
+    changeDeck: "Cambiar",
     partners: "Compañeros",
     ownership: {
       owned: "Tu asiento",

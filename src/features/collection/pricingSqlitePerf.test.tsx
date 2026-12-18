@@ -269,15 +269,11 @@ describe("100-card Commander deck with basic lands SQLite query-count stress tes
       render(
         <ThemeProvider initialContext="dark">
           <DeckView
-            mode="build"
-            onModeChange={noop}
             name="Commander Stress"
             game="mtg"
             format="commander"
             cards={deck}
-            savedCards={deck}
             note=""
-            play={null}
             changes={0}
             onBack={noop}
             onSave={noop}
@@ -292,14 +288,12 @@ describe("100-card Commander deck with basic lands SQLite query-count stress tes
             }}
             onNoteChange={noop}
             onFocus={noop}
-            onIncrement={noop}
-            onDecrement={noop}
           />
         </ThemeProvider>,
       )
 
       expect(spies.ownedQuantitiesByCardId).toHaveBeenCalledTimes(1)
-      expect(spies.findPrintingsByCardIdsBatch).toHaveBeenCalledTimes(1)
+      expect(spies.findPrintingsByCardIdsBatch).not.toHaveBeenCalled()
       expect(spies.getPricesBatch.mock.calls.length).toBeLessThanOrEqual(2)
       expect(spies.getPrinting).not.toHaveBeenCalled()
       expect(spies.findPrintingsByCardId).not.toHaveBeenCalled()

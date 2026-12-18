@@ -10,6 +10,12 @@ import { resetReducedMotionCacheForTests } from "@/utils/useReducedMotion"
 import { cardNameIndex } from "./cardNameMatch"
 import { cardScanSpec, scanOcrBands } from "./cardScan"
 import { CardScanner, type ScannedCardAdd } from "./CardScanner"
+import {
+  buildFaceSignatureDescriptors,
+  encodeFaceSignature,
+  FACE_SIGNATURE_COLS,
+  FACE_SIGNATURE_ROWS,
+} from "./faceSignature"
 import { SCAN_FLIGHT_MS } from "./ScanFlight"
 import { reconcileReadWithHint } from "./scanReconcile"
 import {
@@ -47,6 +53,7 @@ jest.mock("../../../modules/card-text-reader", () => ({
   prepareScanHaptics: jest.fn(),
 }))
 jest.mock("./cardTextLayout", () => ({
+  cardIsUpsideDown: () => false,
   framedRowsFromCardTop: (photo: CardPhotoText) => photo.lines.map((line) => [line.text]),
   outlinedCardInView: () => undefined,
   framedLineObjectsFromCardBottom: (photo: CardPhotoText) => photo.lines.slice(1),
@@ -1093,6 +1100,7 @@ function solRingPrintings(
     artHash?: string
     tcgplayerId?: number
     variant?: string
+    faceSignature?: string
   }[]
 ) {
   catalogDb.clearAll()
@@ -1108,6 +1116,7 @@ function solRingPrintings(
         artHash,
         tcgplayerId,
         variant,
+        faceSignature,
       }) => ({
         game: "mtg",
         printingId: id,
@@ -1122,6 +1131,7 @@ function solRingPrintings(
         artist,
         artHash,
         tcgplayerId,
+        faceSignature,
         ...(variant ? { variant } : {}),
       }),
     ),
@@ -1147,14 +1157,17 @@ function collectorFrame(collector: string, extra: Partial<CardPhotoText> = {}) {
   )
 }
 
-function renderPrintingScanner(initialSetLock?: string) {
+function renderPrintingScanner(
+  initialSetLock?: string,
+  options?: { game?: string; nameIndex?: ReturnType<typeof cardNameIndex> },
+) {
   const onScanPrinting = jest.fn()
   const onUpdatePrinting = jest.fn((_id: number, _update: object): boolean => true)
   const view = render(
     <ThemeProvider initialContext="dark">
       <CardScanner
-        game="mtg"
-        nameIndex={nameIndex}
+        game={options?.game ?? "mtg"}
+        nameIndex={options?.nameIndex ?? nameIndex}
         singleton={false}
         copiesInDeck={() => 0}
         addCards={async (names) => names.map(() => ({}))}
@@ -1588,6 +1601,190 @@ test("a foil star seen while the name is out of frame upgrades the card its coll
     expect.any(Number),
     expect.objectContaining({ printingId: "tmc-sol", finish: "foil" }),
   )
+  catalogDb.clearAll()
+})
+
+test("an upside-down face signature refines the base printing when the art hash is absent", async () => {
+  const cells = Array.from({ length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS }, (_, i) => {
+    const row = Math.floor(i / FACE_SIGNATURE_COLS)
+    const col = i % FACE_SIGNATURE_COLS
+    return 64 + col * 4 + row * 2
+  })
+  const stampedCells = cells.map((value, i) => {
+    const row = Math.floor(i / FACE_SIGNATURE_COLS)
+    const col = i % FACE_SIGNATURE_COLS
+    return row >= 13 && row <= 18 && col >= 16 && col <= 21 ? Math.max(0, value - 80) : value
+  })
+  const descriptors = buildFaceSignatureDescriptors([cells, stampedCells])
+  const liveCells = new Array<number>(stampedCells.length)
+  for (let row = 0; row < FACE_SIGNATURE_ROWS; row += 1) {
+    for (let col = 0; col < FACE_SIGNATURE_COLS; col += 1) {
+      liveCells[row * FACE_SIGNATURE_COLS + col] =
+        stampedCells[
+          (FACE_SIGNATURE_ROWS - 1 - row) * FACE_SIGNATURE_COLS + (FACE_SIGNATURE_COLS - 1 - col)
+        ] ?? 0
+    }
+  }
+  const liveSignature = liveCells.map((value) => value.toString(16).padStart(2, "0")).join("")
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "pokemon",
+    [
+      {
+        game: "pokemon",
+        printingId: "sv06-012",
+        cardId: "sv06-012",
+        name: "Phantump",
+        nameNormalized: "phantump",
+        setCode: "twm",
+        collectorNumber: "012/167",
+        finishes: ["nonfoil"],
+        faceSignature: descriptors[0],
+      },
+      {
+        game: "pokemon",
+        printingId: "tcg:570363",
+        cardId: "tcg:570363",
+        name: "Phantump",
+        nameNormalized: "phantump",
+        setCode: "twm",
+        collectorNumber: "012/167",
+        finishes: ["nonfoil"],
+        variant: "Trick or Trade 2024",
+        faceSignature: descriptors[1],
+      },
+    ],
+    "v1",
+  )
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner(undefined, {
+    game: "pokemon",
+    nameIndex: cardNameIndex(["Phantump"]),
+  })
+  const frame = (extra: Partial<CardPhotoText> = {}) =>
+    act(() =>
+      mockOnText?.({
+        nativeEvent: {
+          width: 960,
+          height: 1280,
+          lines: [
+            { text: "Phantump", x: 0, y: 100, width: 100, height: 20, angle: 0, confidence: 1 },
+          ],
+          bottomLines: [
+            { text: "012/167", x: 0, y: 1100, width: 100, height: 20, angle: 0, confidence: 1 },
+          ],
+          ...extra,
+        },
+      }),
+    )
+  frame()
+  frame()
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "sv06-012" }),
+  )
+  frame({
+    signature: liveSignature,
+    signatureCols: FACE_SIGNATURE_COLS,
+    signatureRows: FACE_SIGNATURE_ROWS,
+  })
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tcg:570363" }),
+  )
+  catalogDb.clearAll()
+})
+
+test("a later signature match overrides an earlier art-hash selection of a sibling", async () => {
+  const liveSignature = Array.from(
+    { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
+    () => "64",
+  ).join("")
+  solRingPrintings(
+    {
+      id: "tmc-base",
+      set: "tmc",
+      number: "100",
+      artHash: "0000000000000000",
+      tcgplayerId: 1,
+      finishes: ["nonfoil"],
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [15, 15, 15, 15]),
+    },
+    {
+      id: "tmc-stamp",
+      set: "tmc",
+      number: "100",
+      artHash: "0000000000000003",
+      tcgplayerId: 2,
+      finishes: ["nonfoil"],
+      variant: "Stamp",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [8, 8, 8, 8]),
+    },
+  )
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("100/350 U TMC • EN", { artHash: "0000000000000000" })
+  collectorFrame("100/350 U TMC • EN", { artHash: "0000000000000000" })
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "tmc-base" }),
+  )
+  collectorFrame("100/350 U TMC • EN", {
+    artHash: "0000000000000000",
+    signature: liveSignature,
+    signatureCols: FACE_SIGNATURE_COLS,
+    signatureRows: FACE_SIGNATURE_ROWS,
+  })
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-stamp" }),
+  )
+  catalogDb.clearAll()
+})
+
+test("an art-hash-only frame cannot replace a printing accepted by signature", async () => {
+  const liveSignature = Array.from(
+    { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
+    () => "64",
+  ).join("")
+  solRingPrintings(
+    {
+      id: "tmc-base",
+      set: "tmc",
+      number: "100",
+      artHash: "0000000000000000",
+      tcgplayerId: 1,
+      finishes: ["nonfoil"],
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [15, 15, 15, 15]),
+    },
+    {
+      id: "tmc-stamp",
+      set: "tmc",
+      number: "100",
+      artHash: "0000000000000003",
+      tcgplayerId: 2,
+      finishes: ["nonfoil"],
+      variant: "Stamp",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [8, 8, 8, 8]),
+    },
+  )
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("100/350 U TMC • EN", {
+    artHash: "0000000000000000",
+    signature: liveSignature,
+    signatureCols: FACE_SIGNATURE_COLS,
+    signatureRows: FACE_SIGNATURE_ROWS,
+  })
+  collectorFrame("100/350 U TMC • EN", {
+    artHash: "0000000000000000",
+    signature: liveSignature,
+    signatureCols: FACE_SIGNATURE_COLS,
+    signatureRows: FACE_SIGNATURE_ROWS,
+  })
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "tmc-stamp" }),
+  )
+  collectorFrame("100/350 U TMC • EN", { artHash: "0000000000000000" })
+  await act(async () => {})
+  expect(onUpdatePrinting).not.toHaveBeenCalled()
   catalogDb.clearAll()
 })
 

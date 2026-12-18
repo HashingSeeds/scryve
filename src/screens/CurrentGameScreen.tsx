@@ -14,10 +14,12 @@ import { Text } from "@/components/Text"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { openHost, openJoin } from "@/features/connected/openConnectedPlay"
+import { useGuestDecks } from "@/features/decks/guestDeck"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
 import { useSeatCommanders } from "@/features/decks/seatCommander"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
 import { RatingAskSheet } from "@/features/feedback/RatingAsk"
+import { attachedDeck } from "@/features/game/attachedDeck"
 import type { CommanderChange } from "@/features/game/commanderWho"
 import { CLAIM_CHIP, type DiceSeatChip } from "@/features/game/dice"
 import {
@@ -104,6 +106,7 @@ export interface CurrentGameScreenProps {
   onSetup?: () => void
   onAddDeck?: () => void
   onDeckDetails?: (gameId: string) => void
+  onOpenDeck?: (routeId: string) => void
   onPhoneSeat?: (game: LocalGame, playerId: PlayerId) => void
   onSettings?: OpenSettings
   onSupport?: () => void
@@ -126,6 +129,7 @@ export function CurrentGameScreen({
   onSetup,
   onAddDeck,
   onDeckDetails,
+  onOpenDeck,
   onPhoneSeat,
   onSettings,
   onSupport,
@@ -248,6 +252,22 @@ export function CurrentGameScreen({
     attachDeck: runtime.attachDeck,
     onAddDeck,
   })
+  const gameAccount = runtime.game.account
+  const guestDecks = useGuestDecks(Boolean(gameAccount?.deckKey))
+  const shownDeck = useMemo(
+    () => attachedDeck(gameAccount, guestDecks),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [gameAccount, guestDecks, boardReturns],
+  )
+  const seatDeckRow =
+    seatDecks.deck ??
+    (onSetup && !isMatchInProgress(runtime.game)
+      ? ({ kind: "setup", name: gameAccount?.deckName, onPress: onSetup } as const)
+      : undefined)
+  const openDeck =
+    shownDeck && onOpenDeck
+      ? { ...shownDeck, onPress: () => onOpenDeck(shownDeck.routeId) }
+      : undefined
   const seatPanelFor = (player: GamePlayer): SeatPanelContent => ({
     edit: {
       name: player.name,
@@ -267,13 +287,9 @@ export function CurrentGameScreen({
           },
         }
       : {}),
-    ...(deckSeatId !== player.id
-      ? {}
-      : seatDecks.deck
-        ? { deck: seatDecks.deck }
-        : onSetup && !isMatchInProgress(runtime.game)
-          ? { deck: { kind: "setup", name: runtime.game.account?.deckName, onPress: onSetup } }
-          : {}),
+    ...(deckSeatId === player.id && (seatDeckRow || openDeck)
+      ? { deck: { ...(seatDeckRow ?? { kind: "view" }), ...(openDeck ? { open: openDeck } : {}) } }
+      : {}),
     // why: the server takes a local game mid-play, so any seat can move to a phone, not only on a fresh board.
     ...(onPhoneSeat
       ? { phone: { kind: "connect", onConnect: () => onPhoneSeat(runtime.game, player.id) } }

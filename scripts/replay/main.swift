@@ -21,12 +21,28 @@ let replayCardAspectTolerance: CGFloat = 0.07
 let replayFastConfidenceFloor: Float = 0.65
 let replayReadMargin: CGFloat = 0.03
 
+struct ReplayBand: Decodable {
+  let top: Double
+  let bottom: Double
+  let level: String?
+  let fallback: Bool?
+}
+
 struct ReplaySpec: Decodable {
   let mode: String
   let profile: String?
-  let bands: [[String: Double]]
+  let bands: [ReplayBand]
   let artBand: [String: Double]?
   let cardAspect: Double
+}
+
+func parseReplayBands(_ bands: [ReplayBand]) -> [OcrBand] {
+  parseOcrBands(bands.map { band in
+    var item: [String: Any] = ["top": band.top, "bottom": band.bottom]
+    if let level = band.level { item["level"] = level }
+    if let fallback = band.fallback { item["fallback"] = fallback }
+    return item
+  }) ?? []
 }
 
 struct ReplayPoint: Codable {
@@ -211,37 +227,33 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
       bottomLines: [],
       artHash: nil
     )
-    let bands = parseOcrBands(spec.bands) ?? []
+    let bands = parseReplayBands(spec.bands)
     let gray = imageGray(image)
     for (index, band) in bands.enumerated() {
+      let fastByDefault = index == 0
+      let useFast = (band.level ?? (fastByDefault ? .fast : .accurate)) == .fast
+      let allowAccurateFallback = band.fallback ?? fastByDefault
+      let region = ocrBandRegion(
+        topLeft: CGPoint(x: 0, y: 1),
+        topRight: CGPoint(x: 1, y: 1),
+        bottomLeft: CGPoint(x: 0, y: 0),
+        bottomRight: CGPoint(x: 1, y: 0),
+        band: band,
+        margin: replayReadMargin
+      )
       var lines = try recognize(
         image,
         orientation: .up,
-        region: ocrBandRegion(
-          topLeft: CGPoint(x: 0, y: 1),
-          topRight: CGPoint(x: 1, y: 1),
-          bottomLeft: CGPoint(x: 0, y: 0),
-          bottomRight: CGPoint(x: 1, y: 0),
-          band: band,
-          margin: replayReadMargin
-        ),
-        level: index == 0 ? .fast : .accurate
+        region: region,
+        level: useFast ? .fast : .accurate
       )
-      // why: the first band runs fast and falls back to accurate when it reads nothing or reads poorly, like raw mode.
-      if index == 0 {
+      if useFast && allowAccurateFallback {
         let bestConfidence = lines.map(\.confidence).max() ?? 0
         if lines.isEmpty || bestConfidence < Double(replayFastConfidenceFloor) {
           lines = try recognize(
             image,
             orientation: .up,
-            region: ocrBandRegion(
-              topLeft: CGPoint(x: 0, y: 1),
-              topRight: CGPoint(x: 1, y: 1),
-              bottomLeft: CGPoint(x: 0, y: 0),
-              bottomRight: CGPoint(x: 1, y: 0),
-              band: band,
-              margin: replayReadMargin
-            ),
+            region: region,
             level: .accurate
           )
         }
@@ -322,7 +334,7 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
   }
 
   let gray = imageGray(workingImage)
-  let bands = parseOcrBands(spec.bands) ?? []
+  let bands = parseReplayBands(spec.bands)
   var lines: [ReplayLine] = []
   var bottomLines: [ReplayLine] = []
   var hashedArt: String?
@@ -343,9 +355,16 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
         band: band,
         margin: replayReadMargin
       )
-      var bandLines = try recognize(image, orientation: orientation, region: region, level: index == 0 ? .fast : .accurate)
-      // why: the first band runs fast and falls back to accurate when it reads nothing or reads poorly.
-      if index == 0 {
+      let fastByDefault = index == 0
+      let useFast = (band.level ?? (fastByDefault ? .fast : .accurate)) == .fast
+      let allowAccurateFallback = band.fallback ?? fastByDefault
+      var bandLines = try recognize(
+        image,
+        orientation: orientation,
+        region: region,
+        level: useFast ? .fast : .accurate
+      )
+      if useFast && allowAccurateFallback {
         let bestConfidence = bandLines.map(\.confidence).max() ?? 0
         if bandLines.isEmpty || bestConfidence < Double(replayFastConfidenceFloor) {
           bandLines = try recognize(image, orientation: orientation, region: region, level: .accurate)

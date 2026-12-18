@@ -23,7 +23,11 @@ import { useSheetPresence } from "@/components/useSheetPresence"
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { readPublicCloudConfig } from "@/features/auth/config"
-import { AddDeckToCollectionSheet } from "@/features/collection/AddDeckToCollectionSheet"
+import {
+  AddDeckToCollectionSheet,
+  useMarkCardOwned,
+} from "@/features/collection/AddDeckToCollectionSheet"
+import { DeckPullSheet, TakeApartSheet, useDeckPlace } from "@/features/collection/BuiltDeck"
 import { useCatalogSync } from "@/features/collection/catalogSync"
 import { deleteBinderKeepingCards } from "@/features/collection/collectionStore"
 import { loadCardDetails, prefetchCardDetails } from "@/features/decks/cardDetailsCache"
@@ -36,6 +40,7 @@ import {
   recordText,
   versionTitle,
 } from "@/features/decks/deckCopy"
+import { moveTarget } from "@/features/decks/deckDraft"
 import {
   closeDeckDraft,
   closedDeckDraft,
@@ -48,7 +53,6 @@ import {
 } from "@/features/decks/deckDraft"
 import { useAccountDeckDraft } from "@/features/decks/deckDraftStore"
 import { exportDeckText } from "@/features/decks/deckExport"
-import { DeckPlay } from "@/features/decks/DeckPlay"
 import { isDeckSyncEnabled, useDeckSync } from "@/features/decks/decksSync"
 import { useDeckMetadataWrites } from "@/features/decks/decksSyncWrites"
 import { allRecord } from "@/features/decks/deckStatLines"
@@ -62,9 +66,10 @@ import {
   type KnownCardEntry,
 } from "@/features/decks/deckVersionsCache"
 import { type DeckVersionRename, DeckVersionsDialogs } from "@/features/decks/DeckVersionsDialogs"
-import { DeckModeTabs, DeckView, type DeckMode } from "@/features/decks/DeckView"
+import { DeckView } from "@/features/decks/DeckView"
 import { useLocalDeckSync } from "@/features/decks/localDeckSync"
-import { useMatchSideboard } from "@/features/decks/matchSideboard"
+import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
+import { PlayingNextSheet } from "@/features/decks/PlayingNextSheet"
 import {
   deckCardsFromRows,
   isDeckKnownDeleted,
@@ -85,6 +90,7 @@ import { cardHasUncommonPrinting } from "@/features/decks/uncommonPrinting"
 import { useCapabilityReleased } from "@/features/decks/useCapabilityReleased"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useChangePrinting } from "@/features/decks/useChangePrinting"
+import { useDeckKeyStats } from "@/features/decks/useDeckKeyStats"
 import { useMagicCards } from "@/features/decks/useMagicCards"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { openSetupWithDeck } from "@/features/game/gameSetup"
@@ -121,6 +127,9 @@ type DeckDialog =
   | "sideboard"
   | "addToCollection"
   | "shareDeck"
+  | "playingNext"
+  | "takeApart"
+  | "gather"
 
 const SHEET_DIALOGS: ReadonlySet<DeckDialog> = new Set([
   "actions",
@@ -133,6 +142,9 @@ const SHEET_DIALOGS: ReadonlySet<DeckDialog> = new Set([
   "compareVersions",
   "renameVersion",
   "shareDeck",
+  "playingNext",
+  "takeApart",
+  "gather",
 ])
 const isSheetDialog = (dialog: DeckDialog) => SHEET_DIALOGS.has(dialog)
 
@@ -161,7 +173,6 @@ export type DeckDetailSummary = {
 
 type DeckDetailScreenProps = {
   reviewChanges?: boolean
-  initialMode?: DeckMode
   access?: CloudAccess
   deckId: string
   summary?: DeckDetailSummary
@@ -173,13 +184,11 @@ type DeckDetailScreenProps = {
 
 function DeckDetailPlaceholder({
   summary,
-  initialMode,
   onBack,
   failure,
   access,
 }: {
   summary?: DeckDetailSummary
-  initialMode?: DeckMode
   onBack: () => void
   access?: CloudAccess
   failure?: { kind: "missing" | "unavailable"; retry: () => void }
@@ -233,7 +242,6 @@ function DeckDetailPlaceholder({
               accessibilityText={failure ? statusText : translate("decks:detail.loading")}
             />
           </View>
-          <DeckModeTabs mode={initialMode ?? "play"} disabled game={summary?.game} />
           {access?.message ? (
             <Button text={access.actionLabel ?? access.message} onPress={access.request} />
           ) : null}
@@ -268,7 +276,6 @@ export function DeckDetailScreen(props: DeckDetailScreenProps) {
       fallback={({ error, retry }) => (
         <DeckDetailPlaceholder
           summary={props.summary}
-          initialMode={props.initialMode}
           onBack={props.onBack}
           failure={{
             kind:
@@ -288,7 +295,6 @@ export function DeckDetailScreen(props: DeckDetailScreenProps) {
 function DeckDetailContent({
   deckId,
   summary,
-  initialMode,
   onBack,
   onAddMatch,
   onMovedToDevice,
@@ -360,8 +366,6 @@ function DeckDetailContent({
     edit,
     subscribe: subscribeDraft,
   } = useAccountDeckDraft({ ownerId: access?.ownerId, deckId })
-  const [mode, setMode] = useState<DeckMode>(draft.editing ? "build" : (initialMode ?? "play"))
-  const building = mode === "build"
   const [dialog, setDialog] = useState<DeckDialog>("none")
   const dialogs = useSheetPresence(dialog === "none" ? undefined : dialog, isSheetDialog)
   const [settingsMetadataRevision, setSettingsMetadataRevision] = useState<number>()
@@ -370,7 +374,6 @@ function DeckDetailContent({
   const [listCopied, setListCopied] = useState(false)
   const [newListNotice, setNewListNotice] = useState(false)
   const [addedToCollection, setAddedToCollection] = useState<number>()
-  const [addCollectionSource, setAddCollectionSource] = useState<"shown" | "saved">("shown")
   const [busy, setBusy] = useState(false)
   const [bringingPending, setBringingPending] = useState<Id<"deckVersions">>()
   const [focusedKey, setFocusedKey] = useState<string>()
@@ -458,13 +461,26 @@ function DeckDetailContent({
     lastWriteMotion.current = writeMotion
     refreshVersionCache()
   }, [refreshVersionCache, writeMotion])
-  const focusedCard = (building ? cards : view.displayCards).find(
-    (card) => printingKey(card) === focus.shown,
-  )
+  const focusedCard = cards.find((card) => printingKey(card) === focus.shown)
   // why: a details sheet whose card vanished can't animate out, so its request goes with it.
   useEffect(() => {
     if (focus.shown && !focusedCard) setFocusedKey(undefined)
   }, [focus.shown, focusedCard])
+  const focusedTarget = focusedCard && deck && moveTarget(deck, focusedCard)
+  const focusedMove =
+    focusedCard && focusedTarget
+      ? {
+          label: translate("decks:cardFocus.moveTo", {
+            section: boardLabel(localizedDeckSections(game, deck?.format ?? ""), focusedTarget),
+          }),
+          onPress: () => {
+            if (knownDeleted || !deck) return
+            ensureDraft()
+            setError(edit({ type: "move", card: focusedCard }, { game, format: deck.format }))
+            setFocusedKey(undefined)
+          },
+        }
+      : undefined
   const { details, detailsError, detailsRetryAfterMs, retryDetails } = useCardDetails(
     focusedCard
       ? {
@@ -479,9 +495,7 @@ function DeckDetailContent({
   const pauperCommander = deck?.format === "paupercommander"
   const magicCards = useMagicCards(pauperCommander ? game : "")
   useCatalogSync(game, pauperCommander)
-  const currentCommander = building
-    ? cards.find((card) => cardSection(card) === "commander")
-    : undefined
+  const currentCommander = cards.find((card) => cardSection(card) === "commander")
   const { details: currentCommanderDetails } = useCardDetails(
     currentCommander
       ? {
@@ -606,11 +620,6 @@ function DeckDetailContent({
   function discardEdits() {
     setDraft(closedDeckDraft)
     setError(undefined)
-  }
-
-  function changeMode(next: DeckMode) {
-    if (next !== "build" && latestDraft.current.editing && !view.changes.any) discardEdits()
-    setMode(next)
   }
 
   function addCard(card: DeckCard): string | undefined {
@@ -1011,14 +1020,20 @@ function DeckDetailContent({
       detailQueryActive ? { deckId: deckId as Id<"decks"> } : "skip",
     ) ?? 0
   const queuedOrOnline = view.canQueueMetadata ? undefined : needsConnection
-  const shownCards = building ? cards : view.displayCards
+  const shownCards = cards
   const canOpenCollection = prereleaseBuild() && !knownDeleted && !cardsUnavailable
   const canAddToCollection = canOpenCollection && shownCards.length > 0
-  const openAddToCollection = (source: "shown" | "saved" = "shown") => {
+  const openAddToCollection = () => {
     setAddedToCollection(undefined)
-    setAddCollectionSource(source)
     setDialog("addToCollection")
   }
+  const place = useDeckPlace(prereleaseBuild() && deck ? statsDeckKey : undefined, deck?.name ?? "")
+  const deckStats = useDeckKeyStats(statsDeckKey, tracksResults(game) && (access?.ready ?? false))
+  const deckRecord = deckStats && allRecord(deckStats)
+  const markFocusedOwned = useMarkCardOwned(
+    { deckKey: statsDeckKey, name: deck?.name ?? "", game },
+    canOpenCollection ? focusedCard : undefined,
+  )
   const copyDeckList = () => {
     setLinkCopied(false)
     void Clipboard.setStringAsync(exportDeckText(game, shownCards)).then(
@@ -1054,7 +1069,55 @@ function DeckDetailContent({
       })
     }, translate("decks:shared.shareFailed"))
   }
+  const latestVersionNumber = Math.max(...view.versionRows.map((row) => row.versionNumber))
+  const shelfDeck = synced.decks.find((candidate) => candidate._id === deckId)
+  const savedBringingId = detail
+    ? detail.deck.bringingVersionId
+    : shelfDeck && "bringingVersionId" in shelfDeck
+      ? shelfDeck.bringingVersionId
+      : undefined
+  const bringingId =
+    bringingPending ??
+    view.versionRows.find((row) => row._id === savedBringingId)?._id ??
+    view.versionRows.find((row) => row.versionNumber === latestVersionNumber)?._id
+  const playVersionId = matchVersionId && detail && bringingId ? bringingId : matchVersionId
+  function openVersions() {
+    if (latestDraft.current.editing) discardEdits()
+    setDialog("versions")
+  }
   const deckActions: DeckAction[] = [
+    ...(onAddMatch && playVersionId
+      ? [
+          {
+            id: "addResult",
+            label: translate("decks:deckView.addMatch"),
+            onPress: () => {
+              setDialog("none")
+              onAddMatch(playVersionId, deck?.name ?? "")
+            },
+          },
+        ]
+      : []),
+    ...(statsDeckKey && prereleaseBuild() && canOpenCollection
+      ? [
+          {
+            id: "built",
+            label: translate("decks:built.label"),
+            detail: translate(place ? "decks:built.on" : "decks:built.off"),
+            selected: Boolean(place),
+            onPress: () => setDialog(place ? "takeApart" : "gather"),
+          },
+        ]
+      : []),
+    ...(view.hasVersionRows
+      ? [
+          {
+            id: "versions",
+            label: translate("decks:detail.versions"),
+            onPress: openVersions,
+          },
+        ]
+      : []),
     {
       id: "details",
       label: translate("decks:actions.nameAndFormat"),
@@ -1070,7 +1133,7 @@ function DeckDetailContent({
           {
             id: "addToCollection",
             label: translate("decks:collection.addToCollection"),
-            onPress: () => openAddToCollection("shown"),
+            onPress: openAddToCollection,
           },
         ]
       : []),
@@ -1181,7 +1244,6 @@ function DeckDetailContent({
     return (
       <DeckDetailPlaceholder
         summary={summary}
-        initialMode={initialMode}
         onBack={onBack}
         access={access}
         failure={knownDeleted ? { kind: "missing", retry: onBack } : undefined}
@@ -1191,18 +1253,6 @@ function DeckDetailContent({
   const configuredSections = localizedDeckSections(deck.game, deck.format)
   const { accountMetadata, versionConflict, versionCardConflict, failureMessage } = view
   const copyFromVersion = activeVersionSummary ?? version
-  const latestVersionNumber = Math.max(...view.versionRows.map((row) => row.versionNumber))
-  const shelfDeck = synced.decks.find((candidate) => candidate._id === deckId)
-  const savedBringingId = detail
-    ? detail.deck.bringingVersionId
-    : shelfDeck && "bringingVersionId" in shelfDeck
-      ? shelfDeck.bringingVersionId
-      : undefined
-  const bringingId =
-    bringingPending ??
-    view.versionRows.find((row) => row._id === savedBringingId)?._id ??
-    view.versionRows.find((row) => row.versionNumber === latestVersionNumber)?._id
-  const playVersionId = matchVersionId && detail && bringingId ? bringingId : matchVersionId
   const syncError =
     failedEdit || failedCardEdit ? (
       <Button tx="decks:detail.reviewChanges" onPress={() => setDialog("syncConflict")} />
@@ -1216,21 +1266,16 @@ function DeckDetailContent({
       contentContainerStyle={themed($screen)}
     >
       <DeckView
-        mode={mode}
-        onModeChange={changeMode}
-        access={access}
         name={deck.name}
         deckKey={statsDeckKey}
         game={deck.game}
         format={deck.format}
         cards={cards}
-        savedCards={view.displayCards}
         note={view.note}
         changes={changes}
         busy={busy}
         cardsUnavailable={cardsUnavailable}
         cardsLoading={detailQueryActive ? !offline || firstConnectionPending : access?.loading}
-        cardsCached={editableCached}
         addUnavailable={
           offline && !detail && offlineCandidates.length === 0 && !localCatalogReady
             ? translate("decks:detail.noOfflineCards")
@@ -1238,74 +1283,39 @@ function DeckDetailContent({
         }
         editingDisabled={knownDeleted}
         detailsDisabled={view.changes.any}
-        saveStatus={view.saveStatus}
         version={
-          !view.hasVersionRows
-            ? undefined
-            : activeVersionSummary
-              ? {
-                  label: versionTitle(activeVersionSummary, latestVersionNumber),
-                  latest: activeVersionSummary.versionNumber >= latestVersionNumber,
-                }
-              : { label: translate("decks:detail.versions"), latest: true }
+          view.versionRows.length >= 2 && activeVersionSummary
+            ? {
+                label: translate("decks:deckView.versionShort", {
+                  number: activeVersionSummary.versionNumber,
+                }),
+                onPress: view.changes.any ? undefined : () => setDialog("playingNext"),
+              }
+            : undefined
         }
-        onVersions={() => {
-          // why: a clean draft keeps the version it opened on pinned, so a version created, chosen, or deleted next would send the following save to the old one.
-          if (latestDraft.current.editing) discardEdits()
-          setDialog("versions")
-        }}
+        record={deckRecord}
+        built={Boolean(place)}
+        match={
+          sideboard && {
+            swaps: swapCount(sideboard.swaps.in),
+            onPress: sideboard.canSwap ? () => setDialog("sideboard") : undefined,
+          }
+        }
         onBack={onBack}
         onSave={save}
         onDiscard={discardEdits}
-        play={
-          <DeckPlay
-            versions={view.versionRows.map((row) => ({
-              id: row._id,
-              label: versionTitle(row, latestVersionNumber),
-              detail: joinParts([
-                "updatedAt" in row ? statsDate(row.updatedAt) : undefined,
-                cardCountLabel(row.cardQuantity),
-              ]),
-              record: row.record && allRecord(row.record),
-            }))}
-            bringingId={bringingId}
-            bringDisabled={!detail || busy || knownDeleted}
-            onBring={bringVersion}
-            onCompareVersions={
-              view.versionRows.length >= 2 ? () => setDialog("compareVersions") : undefined
-            }
-            tracked={tracksResults(deck.game)}
-            deckKey={statsDeckKey}
-            ready={access?.ready ?? true}
-            match={
-              sideboard && {
-                pool: sideboard.pool,
-                swaps: sideboard.swaps,
-                ...(sideboard.canSwap
-                  ? {
-                      onSideboard: () => setDialog("sideboard"),
-                      onReset: () => sideboard.apply({ in: [], out: [] }),
-                    }
-                  : {}),
-              }
-            }
-          />
-        }
         onStartGame={
           knownDeleted
             ? undefined
             : () =>
                 finishCurrent.finishCurrentThen((previous) => openSetupWithDeck(deckId, previous))
         }
-        onAddMatch={
-          onAddMatch && playVersionId ? () => onAddMatch(playVersionId, deck.name) : undefined
-        }
         onDetails={() => {
           if (knownDeleted) return
           setError(undefined)
           setDialog("actions")
         }}
-        onAddToCollection={canOpenCollection ? openAddToCollection : undefined}
+        onMarkOwned={canOpenCollection ? openAddToCollection : undefined}
         cardSearch={{
           deckId,
           offlineCandidates,
@@ -1322,13 +1332,6 @@ function DeckDetailContent({
           edit({ type: "note", note }, { game, format: deck.format })
         }}
         onFocus={focusCard}
-        onIncrement={addCard}
-        onDecrement={removeCard}
-        onMove={(card) => {
-          if (knownDeleted) return
-          ensureDraft()
-          setError(edit({ type: "move", card }, { game, format: deck.format }))
-        }}
         undo={
           draft.undo
             ? {
@@ -1619,24 +1622,28 @@ function DeckDetailContent({
             )
           }
           onSetCommander={
-            building &&
-            view.singleCommander &&
-            !cardsUnavailable &&
-            !editableCached &&
-            !knownDeleted
+            view.singleCommander && !cardsUnavailable && !editableCached && !knownDeleted
               ? chooseCommander
               : undefined
           }
-          {...(building
-            ? {
+          {...(cardsUnavailable || editableCached || knownDeleted
+            ? {}
+            : {
                 onIncrement: isCommanderPick(deck, focusedCard)
                   ? undefined
                   : () => addCard(focusedCard),
                 onDecrement: () => decrementFocusedCard(focusedCard),
-              }
-            : {})}
+                move: focusedMove,
+              })}
+          onMarkOwned={
+            markFocusedOwned &&
+            (() => {
+              setAddedToCollection(markFocusedOwned())
+              setFocusedKey(undefined)
+            })
+          }
           onChangePrinting={
-            building && changePrinting.available
+            changePrinting.available
               ? () => changePrinting.start(focusedCard, () => setFocusedKey(undefined))
               : undefined
           }
@@ -1653,6 +1660,11 @@ function DeckDetailContent({
       {dialogs.shown === "actions" ? (
         <DeckActionsSheet
           visible={dialogs.visible}
+          header={
+            view.saveStatus ? (
+              <Text testID="deck-save-status" size="xs" tone="dim" text={view.saveStatus} />
+            ) : undefined
+          }
           actions={deckActions}
           onClose={() => setDialog("none")}
           onDismissed={dialogs.onDismissed}
@@ -1673,8 +1685,55 @@ function DeckDetailContent({
         <AddDeckToCollectionSheet
           visible={dialogs.visible}
           deck={{ deckKey: statsDeckKey, name: deck.name, game: deck.game }}
-          cards={addCollectionSource === "saved" ? view.displayCards : shownCards}
+          cards={shownCards}
           onAdded={setAddedToCollection}
+          onClose={() => setDialog("none")}
+          onDismissed={dialogs.onDismissed}
+        />
+      ) : null}
+
+      {dialogs.shown === "playingNext" ? (
+        <PlayingNextSheet
+          visible={dialogs.visible}
+          onDismissed={dialogs.onDismissed}
+          onClose={() => setDialog("none")}
+          versions={view.versionRows.map((row) => ({
+            id: row._id,
+            label: versionTitle(row, latestVersionNumber),
+            detail: joinParts([
+              "updatedAt" in row ? statsDate(row.updatedAt) : undefined,
+              cardCountLabel(row.cardQuantity),
+            ]),
+            record: row.record && allRecord(row.record),
+          }))}
+          bringingId={bringingId}
+          bringDisabled={!detail || busy || knownDeleted}
+          onBring={(versionId) => {
+            void bringVersion(versionId)
+            if (latestDraft.current.editing) discardEdits()
+            chooseVersion(versionId)
+          }}
+          onCompare={() => setDialog("compareVersions")}
+          onManage={openVersions}
+          tracked={tracksResults(deck.game)}
+        />
+      ) : null}
+
+      {dialogs.shown === "takeApart" && statsDeckKey ? (
+        <TakeApartSheet
+          deck={{ deckKey: statsDeckKey, name: deck.name, game: deck.game }}
+          visible={dialogs.visible}
+          onClose={() => setDialog("none")}
+          onDismissed={dialogs.onDismissed}
+        />
+      ) : null}
+
+      {dialogs.shown === "gather" && statsDeckKey ? (
+        <DeckPullSheet
+          deck={{ deckKey: statsDeckKey, name: deck.name, game: deck.game }}
+          cards={view.displayCards}
+          visible={dialogs.visible}
+          onAddToCollection={view.displayCards.length > 0 ? openAddToCollection : undefined}
           onClose={() => setDialog("none")}
           onDismissed={dialogs.onDismissed}
         />

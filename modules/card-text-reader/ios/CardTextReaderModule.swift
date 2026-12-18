@@ -80,7 +80,7 @@ public class CardTextReaderModule: Module {
         view.setAcceptedToken(token ?? 0)
       }
 
-      Prop("ocrBands") { (view: CardTextCameraView, bands: [[String: Double]]?) in
+      Prop("ocrBands") { (view: CardTextCameraView, bands: [[String: Any]]?) in
         view.setOcrBands(bands)
       }
 

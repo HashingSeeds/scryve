@@ -435,6 +435,7 @@ export default {
     name: "名前",
     color: "カラー",
     deck: "デッキ",
+    changeDeck: "変更",
     partners: "パートナー",
     ownership: {
       owned: "自分の席",

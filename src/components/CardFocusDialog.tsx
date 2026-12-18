@@ -105,6 +105,8 @@ export interface CardFocusDialogProps {
   showQuantity?: boolean
   onIncrement?: () => void
   onDecrement?: () => void
+  move?: { label: string; onPress: () => void }
+  onMarkOwned?: () => void
   onSetCommander?: (color?: CommanderColor) => void
   format?: string
   allowBackground?: boolean
@@ -193,6 +195,8 @@ export function CardFocusDialog({
   showQuantity = true,
   onIncrement,
   onDecrement,
+  move,
+  onMarkOwned,
   onSetCommander,
   format = "commander",
   allowBackground = false,
@@ -789,6 +793,20 @@ export function CardFocusDialog({
           />
         </View>
       ) : null}
+      {move || onMarkOwned ? (
+        <View style={themed($cardActions)}>
+          {onMarkOwned ? (
+            <TextAction
+              testID="card-focus-mark-owned"
+              tx="decks:collection.markOwned"
+              onPress={onMarkOwned}
+            />
+          ) : null}
+          {move ? (
+            <TextAction testID="card-focus-move" text={move.label} onPress={move.onPress} />
+          ) : null}
+        </View>
+      ) : null}
       {showQuantity ? (
         <View testID="card-focus-quantity" style={themed($quantityRow)}>
           <Text
@@ -861,6 +879,11 @@ const $quantityRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   paddingTop: spacing.sm,
   borderTopWidth: 1,
   borderTopColor: colors.separator,
+})
+const $cardActions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  flexWrap: "wrap",
+  columnGap: spacing.lg,
 })
 const $quantityLabel: ThemedStyle<TextStyle> = ({ colors }) => ({
   flexGrow: 1,

@@ -342,6 +342,22 @@ jest.mock("../../convex/_generated/api", () => ({
   },
 }))
 
+function openVersions(view: ReturnType<typeof render>) {
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  fireEvent.press(view.getByTestId("deck-action-versions"))
+}
+
+function changeCopies(
+  view: ReturnType<typeof render>,
+  card: string,
+  step: "increment" | "decrement",
+) {
+  fireEvent.press(view.getByLabelText(new RegExp(`^\\d+× ${card}`)))
+  fireEvent.press(view.getByTestId(`card-focus-${step}`))
+  const close = view.queryAllByTestId("card-focus-close")
+  if (close[0]) fireEvent.press(close[0])
+}
+
 function renderDetail(access?: Parameters<typeof DeckDetailScreen>[0]["access"]) {
   return render(
     <ThemeProvider initialContext="light">
@@ -443,7 +459,6 @@ describe("DeckDetailScreen", () => {
       talrand: { commanderEligibility: "eligible", commanderLegality: "legal", colorIdentity: "U" },
     })
     const view = renderDetail(offlineAccess)
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     fireEvent.press(view.getByTestId("choose-commander"))
     fireEvent.press(view.getByLabelText("Preview Talrand as commander"))
     await waitFor(() => expect(view.getByTestId("set-commander")).toBeEnabled())
@@ -482,8 +497,7 @@ describe("DeckDetailScreen", () => {
       },
     })
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByLabelText("1× The Prismatic Piper"))
+    fireEvent.press(view.getByLabelText(/^1× The Prismatic Piper/))
     await waitFor(() => expect(view.getByTestId("set-commander")).toBeEnabled())
     fireEvent.press(view.getByTestId("commander-color"))
     fireEvent.press(view.getByTestId("commander-color-option-G"))
@@ -540,17 +554,14 @@ describe("DeckDetailScreen", () => {
         />
       </ThemeProvider>,
     )
-    fireEvent.press(view.getByTestId("deck-mode-build"))
 
-    expect(view.getByLabelText("1× Sol Ring")).toBeTruthy()
+    expect(view.getByLabelText(/^1× Sol Ring/)).toBeTruthy()
     expect(view.queryByText("Card list unavailable offline.")).toBeNull()
     expect(view.getByTestId("deck-add-cards")).toBeDisabled()
     expect(
       view.getByText("No offline cards yet. Open cards online and they'll be available here."),
     ).toBeTruthy()
-    expect(view.getByLabelText("Increase Sol Ring")).toBeEnabled()
-    expect(view.getByLabelText("Remove Sol Ring")).toBeEnabled()
-    fireEvent.press(view.getByLabelText("Increase Sol Ring"))
+    changeCopies(view, "Sol Ring", "increment")
     fireEvent.press(view.getByTestId("save-version-button"))
     expect(mockVersionCardUpdate).toHaveBeenCalledWith(
       "deck-1",
@@ -583,7 +594,6 @@ describe("DeckDetailScreen", () => {
     mockVersionCacheState.versions = [mockVersionCacheState.version]
     mockVersionCacheState.cards = [solRing]
     const view = renderDetail(offlineAccess)
-    fireEvent.press(view.getByTestId("deck-mode-build"))
 
     expect(view.queryByTestId("card-focus-dialog")).toBeNull()
     fireEvent.press(view.getByTestId("deck-card-row-main:22222222-2222-2222-2222-222222222222"))
@@ -649,10 +659,9 @@ describe("DeckDetailScreen", () => {
       </ThemeProvider>
     )
     const view = render(screen())
-    fireEvent.press(view.getByTestId("deck-mode-build"))
 
-    expect(view.getByLabelText("2× Sol Ring")).toBeTruthy()
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    expect(view.getByLabelText(/^2× Sol Ring/)).toBeTruthy()
+    openVersions(view)
     fireEvent.press(view.getByTestId("version-picker-version-sideboard"))
 
     mockVersionCacheState.version = cachedVersions[1]
@@ -664,7 +673,7 @@ describe("DeckDetailScreen", () => {
     expect(view.getByText("Counterspell")).toBeTruthy()
     expect(view.queryByText("Sol Ring")).toBeNull()
 
-    fireEvent.press(view.getByLabelText("Increase Counterspell"))
+    changeCopies(view, "Counterspell", "increment")
     fireEvent.press(view.getByTestId("save-version-button"))
     expect(mockVersionCardUpdate).toHaveBeenCalledWith(
       "deck-1",
@@ -697,7 +706,6 @@ describe("DeckDetailScreen", () => {
         />
       </ThemeProvider>,
     )
-    fireEvent.press(uncached.getByTestId("deck-mode-build"))
     expect(uncached.getByText("Card list unavailable offline.")).toBeTruthy()
     uncached.unmount()
 
@@ -731,7 +739,6 @@ describe("DeckDetailScreen", () => {
         />
       </ThemeProvider>,
     )
-    fireEvent.press(empty.getByTestId("deck-mode-build"))
     expect(empty.getByText("No cards yet. Add your first card below.")).toBeTruthy()
     expect(empty.queryByText("Card list unavailable offline.")).toBeNull()
   })
@@ -770,7 +777,6 @@ describe("DeckDetailScreen", () => {
           />
         </ThemeProvider>,
       )
-      fireEvent.press(view.getByTestId("deck-mode-build"))
       expect(view.getByText(expected)).toBeTruthy()
       expect(view.getByTestId("deck-add-cards")).toBeDisabled()
     },
@@ -813,13 +819,12 @@ describe("DeckDetailScreen", () => {
       </ThemeProvider>
     )
     const view = render(screen())
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("version-picker-version-main"))
     mockVersionCacheState.version = main
     mockVersionCacheState.cards = [solRing]
     view.rerender(screen())
-    fireEvent.press(view.getAllByText("+")[0])
+    changeCopies(view, "Sol Ring", "increment")
     view.unmount()
 
     expect(loadAccountDraft("owner-a", "deck-1")).toMatchObject({
@@ -857,19 +862,16 @@ describe("DeckDetailScreen", () => {
       </ThemeProvider>
     )
     const view = render(screen(false))
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     expect(view.queryByTestId("deck-draft-bar")).toBeNull()
-    fireEvent.press(view.getByLabelText("Increase Stale Snapshot"))
+    changeCopies(view, "Stale Snapshot", "increment")
 
     mockDetail.value = loadedDetail
     view.rerender(screen(true))
 
-    expect(view.getByLabelText("2× Stale Snapshot")).toBeTruthy()
+    expect(view.getByLabelText(/^2× Stale Snapshot/)).toBeTruthy()
     expect(view.getByText("1 change")).toBeTruthy()
     expect(mockSaveVersion).not.toHaveBeenCalled()
     expect(mockVersionCardUpdate).not.toHaveBeenCalled()
-    expect(view.getByLabelText("Increase Stale Snapshot")).not.toBeDisabled()
-    expect(view.getByLabelText("Decrease Stale Snapshot")).not.toBeDisabled()
   })
 
   it("re-seeds an uncached offline edit on reconnect without auto-dirtying or empty-saving, then adds on top", () => {
@@ -890,13 +892,12 @@ describe("DeckDetailScreen", () => {
       </ThemeProvider>
     )
     const view = render(screen(false))
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     expect(view.queryByTestId("deck-draft-bar")).toBeNull()
 
     mockDetail.value = loadedDetail
     view.rerender(screen(true))
 
-    expect(view.getByLabelText("1× Sol Ring")).toBeTruthy()
+    expect(view.getByLabelText(/^1× Sol Ring/)).toBeTruthy()
     expect(view.queryByTestId("deck-draft-bar")).toBeNull()
     expect(mockSaveVersion).not.toHaveBeenCalled()
 
@@ -953,7 +954,6 @@ describe("DeckDetailScreen", () => {
     }
     const view = renderDetailWithCards(offlineAccess)
 
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     expect(view.getByTestId("deck-add-cards")).toBeEnabled()
     expect(
       view.queryByText("No offline cards yet. Open cards online and they'll be available here."),
@@ -1018,7 +1018,6 @@ describe("DeckDetailScreen", () => {
     }
     const view = renderDetail(offlineAccess)
 
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     expect(view.getByTestId("deck-add-cards")).toBeDisabled()
     expect(
       view.getByText("No offline cards yet. Open cards online and they'll be available here."),
@@ -1056,7 +1055,6 @@ describe("DeckDetailScreen", () => {
       }
       const view = renderDetailWithCards(offlineAccess)
 
-      fireEvent.press(view.getByTestId("deck-mode-build"))
       fireEvent.press(view.getByTestId("deck-add-cards"))
       act(() => jest.advanceTimersByTime(OFFLINE_AFTER_MS))
       expect(view.getByText("You’re offline. Searching cards already in your decks.")).toBeTruthy()
@@ -1078,7 +1076,6 @@ describe("DeckDetailScreen", () => {
       cards: [expect.objectContaining({ name: "Sol Ring", quantity })],
     })
     const view = renderDetailWithCards()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     fireEvent.changeText(view.getByTestId("card-search-input"), "Sol")
     fireEvent.press(view.getByLabelText("Add another Sol Ring"))
     expect(view.getByText("1 change")).toBeTruthy()
@@ -1114,7 +1111,7 @@ describe("DeckDetailScreen", () => {
     expect(mockCaptureAnalytics).toHaveBeenLastCalledWith("stats_viewed", { surface: "deck" })
   })
 
-  it("keeps the deck shell and selected tab through auth refresh without querying private data", () => {
+  it("keeps the deck shell through auth refresh without querying private data", () => {
     const request = jest.fn()
     const detail = (ready: boolean) => (
       <ThemeProvider initialContext="light">
@@ -1129,15 +1126,15 @@ describe("DeckDetailScreen", () => {
     const view = render(detail(false))
     expect(view.getByText("Existing Deck")).toBeTruthy()
     expect(queryArgs).toHaveLength(0)
-    expect(view.queryByTestId("deck-play")).toBeNull()
+    expect(view.queryByTestId("start-game")).toBeNull()
     view.rerender(detail(true))
-    expect(view.getByTestId("deck-play")).toBeTruthy()
+    expect(view.getByTestId("start-game")).toBeTruthy()
     queryArgs.length = 0
     view.rerender(detail(false))
     expect(queryArgs).toHaveLength(0)
-    expect(view.queryByTestId("deck-play")).toBeNull()
+    expect(view.queryByTestId("start-game")).toBeNull()
     view.rerender(detail(true))
-    expect(view.getByTestId("deck-play")).toBeTruthy()
+    expect(view.getByTestId("start-game")).toBeTruthy()
     expect(request).not.toHaveBeenCalled()
   })
 
@@ -1155,7 +1152,6 @@ describe("DeckDetailScreen", () => {
         />
       </ThemeProvider>,
     )
-    fireEvent.press(view.getByTestId("deck-mode-build"))
 
     expect(view.getByText("Card list unavailable offline.")).toBeTruthy()
     expect(view.queryByText(/0 cards/)).toBeNull()
@@ -1212,9 +1208,11 @@ describe("DeckDetailScreen", () => {
         />
       </ThemeProvider>,
     )
-    fireEvent.press(view.getByTestId("deck-mode-build"))
 
-    expect(view.getByText("Sync paused. Resolve a saved local edit to continue.")).toBeTruthy()
+    fireEvent.press(view.getByTestId("deck-settings-button"))
+    expect(view.getByTestId("deck-save-status")).toHaveTextContent(
+      "Sync paused. Resolve a saved local edit to continue.",
+    )
   })
 
   it("shows the latest failed metadata snapshot with explicit recovery actions", () => {
@@ -1239,7 +1237,6 @@ describe("DeckDetailScreen", () => {
     )
     const view = render(screen())
 
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     fireEvent.changeText(view.getByTestId("deck-note-input"), "Unsent draft")
     mockMetadataWriteState.failures = [
       {
@@ -1343,7 +1340,6 @@ describe("DeckDetailScreen", () => {
       </ThemeProvider>
     )
     const view = render(screen())
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     mockVersionCardWriteState.failures = [
       {
         failedAt: 2,
@@ -1360,7 +1356,6 @@ describe("DeckDetailScreen", () => {
     ]
     view.rerender(screen())
 
-    expect(view.getByText("Local edit not synced")).toBeTruthy()
     fireEvent.press(view.getByText("Review changes"))
     expect(view.getByTestId("version-sync-conflict")).toBeTruthy()
     expect(view.getByText("Keep which card list?")).toBeTruthy()
@@ -1413,7 +1408,6 @@ describe("DeckDetailScreen", () => {
       </ThemeProvider>
     )
     const view = render(screen())
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     mockVersionCardWriteState.failures = []
     mockVersionCacheState.version = { ...mockVersionCacheState.version!, revision: 4 }
     mockVersionCacheState.cards = undefined
@@ -1481,13 +1475,11 @@ describe("DeckDetailScreen", () => {
         />
       </ThemeProvider>,
     )
-    fireEvent.press(view.getByTestId("deck-mode-build"))
 
     expect(queryArgs).toHaveLength(0)
     fireEvent.press(view.getByText("Review changes"))
     expect(view.getByText("Name: Private draft")).toBeTruthy()
     expect(view.getByText("Note: Still recoverable")).toBeTruthy()
-    expect(view.getByText("Local edit not synced")).toBeTruthy()
     expect(view.getByText("Retry sync")).toBeDisabled()
     expect(view.getByTestId("deck-settings-button")).toBeDisabled()
     expect(view.getByTestId("deck-add-cards")).toBeDisabled()
@@ -1516,7 +1508,7 @@ describe("DeckDetailScreen", () => {
     )
 
     expect(view.getByText("This deck may have been deleted.")).toBeTruthy()
-    expect(view.getByTestId("deck-mode-build")).toBeDisabled()
+    expect(view.queryByTestId("start-game")).toBeNull()
   })
 
   it("keeps same-name Pokemon reprints distinct when only original references identify them", () => {
@@ -1536,8 +1528,7 @@ describe("DeckDetailScreen", () => {
   describe("Play", () => {
     it("lists versions to bring with their records, latest picked until one is chosen", async () => {
       const view = renderDetail()
-      expect(view.getByText("Magic · Commander · 1 card")).toBeTruthy()
-      expect(view.queryByText("Sol Ring")).toBeNull()
+      fireEvent.press(view.getByTestId("deck-version-button"))
       const main = view.getByTestId("bring-version-version-main")
       const side = view.getByTestId("bring-version-version-sideboard")
       expect(within(main).getByText("Version 1")).toBeTruthy()
@@ -1572,45 +1563,27 @@ describe("DeckDetailScreen", () => {
         ],
       }
       const view = renderDetail()
+      fireEvent.press(view.getByTestId("deck-version-button"))
       expect(view.getByTestId("bring-version-version-main")).toBeChecked()
       const side = view.getByTestId("bring-version-version-sideboard")
       expect(side).not.toBeChecked()
       expect(within(side).getByText("1-0")).toBeTruthy()
     })
 
-    it("names opponents by commander, then deck, under the deck's record", () => {
-      mockGames = {
-        page: [
-          {
-            resultId: "r1",
-            outcome: "win",
-            source: "connected",
-            finishedAt: 0,
-            opponents: [
-              {
-                name: "Ana",
-                deckName: "Superfriends",
-                identity: [{ cardId: "a", name: "Atraxa, Praetors' Voice" }],
-              },
-              { name: "Ben", deckName: "Goblins" },
-            ],
-          },
-          { resultId: "r2", outcome: "loss", source: "manual", finishedAt: 0, opponents: [] },
-        ],
-      }
-      const view = renderDetail()
-      expect(view.getByTestId("deck-play-record")).toHaveTextContent("4-4")
-      expect(
-        within(view.getByTestId("play-result-r1")).getByText("vs Atraxa, Praetors' Voice, Goblins"),
-      ).toBeTruthy()
-      expect(
-        within(view.getByTestId("play-result-r2")).getByText("Opponents not tracked"),
-      ).toBeTruthy()
+    it("shows the deck's record, which opens its stats without reading them here", () => {
+      const view = renderDetail(offlineAccess)
+      expect(view.getByTestId("deck-record")).toHaveTextContent("4-4")
+      expect(mockStatsSummaryCalls.every((args) => args === "skip")).toBe(true)
+      fireEvent.press(view.getByTestId("deck-record"))
+      expect(mockStatsPush).toHaveBeenCalledWith({
+        pathname: "/connected/decks/stats",
+        params: expect.objectContaining({ deckKey: "deck-key", deckName: "Existing Deck" }),
+      })
     })
 
     it("starts a game with this deck", () => {
       const view = renderDetail()
-      fireEvent.press(view.getByText("Start a game"))
+      fireEvent.press(view.getByTestId("start-game"))
       expect(mockStatsPush).toHaveBeenCalledWith({
         pathname: "/game/new",
         params: { deckId: "deck-1" },
@@ -1636,7 +1609,7 @@ describe("DeckDetailScreen", () => {
       repository.archiveGame(finished)
       repository.saveActiveGame(createNextMatchGame(finished))
       const view = renderDetail()
-      fireEvent.press(view.getByText("Start a game"))
+      fireEvent.press(view.getByTestId("start-game"))
       expect(view.queryByText("End current match?")).toBeNull()
       expect(mockStatsPush).toHaveBeenCalledWith({
         pathname: "/game/new",
@@ -1658,7 +1631,7 @@ describe("DeckDetailScreen", () => {
         players: fresh.players.map((player, seat) => (seat ? player : { ...player, life: 39 })),
       })
       const view = renderDetail()
-      fireEvent.press(view.getByText("Start a game"))
+      fireEvent.press(view.getByTestId("start-game"))
       expect(view.getByText("Finish current game?")).toBeTruthy()
       expect(mockStatsPush).not.toHaveBeenCalled()
 
@@ -1691,10 +1664,8 @@ describe("DeckDetailScreen", () => {
 
     expect(view.getAllByText(name)).toHaveLength(1)
     expect(view.getByText("Magic · Commander · 100 cards")).toBeTruthy()
-    expect(view.getByTestId("deck-mode-play")).toBeTruthy()
     expect(view.getByText("Commander")).toBeTruthy()
     expect(view.getByText("Main deck")).toBeTruthy()
-    expect(view.getByTestId("deck-mode-build")).toBeDisabled()
   })
 
   describe("new list notice", () => {
@@ -1721,8 +1692,7 @@ describe("DeckDetailScreen", () => {
       mockVersionCacheState.versions = [mockVersionCacheState.version]
       mockVersionCacheState.cards = [solRing]
       const view = renderDetail(offlineAccess)
-      fireEvent.press(view.getByTestId("deck-mode-build"))
-      fireEvent.press(view.getByLabelText("Increase Sol Ring"))
+      changeCopies(view, "Sol Ring", "increment")
       fireEvent.press(view.getByTestId("save-version-button"))
       return view
     }
@@ -1749,12 +1719,11 @@ describe("DeckDetailScreen", () => {
 
     it("clears when another version is chosen", async () => {
       const view = renderDetail()
-      fireEvent.press(view.getByTestId("deck-mode-build"))
-      fireEvent.press(view.getAllByText("+")[0])
+      changeCopies(view, "Sol Ring", "increment")
       fireEvent.press(view.getByTestId("save-version-button"))
       expect(await view.findByText(notice)).toBeTruthy()
 
-      fireEvent.press(view.getByTestId("deck-version-button"))
+      openVersions(view)
       fireEvent.press(view.getByTestId("version-picker-version-sideboard"))
       expect(view.queryByText(notice)).toBeNull()
     })
@@ -1762,7 +1731,6 @@ describe("DeckDetailScreen", () => {
 
   it("stays quiet after a save that only changes the note", async () => {
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     fireEvent.changeText(view.getByTestId("deck-note-input"), "Updated note")
     fireEvent.press(view.getByTestId("save-version-button"))
     await waitFor(() => expect(mockUpdateDeck).toHaveBeenCalledTimes(1))
@@ -1773,10 +1741,9 @@ describe("DeckDetailScreen", () => {
 
   it("saves combined card and note edits once after a rapid double submit", async () => {
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     expect(view.queryByTestId("card-search-input")).toBeNull()
     expect(view.queryByTestId("add-match-result")).toBeNull()
-    fireEvent.press(view.getAllByText("+")[0])
+    changeCopies(view, "Sol Ring", "increment")
     fireEvent.changeText(view.getByTestId("deck-note-input"), "Updated note")
     const save = view.getByTestId("save-version-button")
     act(() => {
@@ -1822,8 +1789,7 @@ describe("DeckDetailScreen", () => {
       ],
     }
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByLabelText("4× Sol Ring"))
+    fireEvent.press(view.getByLabelText(/^4× Sol Ring/))
     fireEvent.press(view.getByTestId("card-focus-change-printing"))
     fireEvent.press(await view.findByTestId("printing-option-sol-c21"))
     fireEvent.press(view.getByTestId("save-version-button"))
@@ -1905,8 +1871,7 @@ describe("DeckDetailScreen", () => {
       },
     }
     const view = renderDetail(offlineAccess)
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByLabelText("3× Sol Ring"))
+    fireEvent.press(view.getByLabelText(/^3× Sol Ring/))
     fireEvent.press(view.getByTestId("card-focus-change-printing"))
     fireEvent.press(view.getByTestId("printing-option-sol-c21"))
     fireEvent.press(view.getByTestId("save-version-button"))
@@ -1921,47 +1886,27 @@ describe("DeckDetailScreen", () => {
     expect(queued[0].commanderColor).toBeUndefined()
   })
 
-  it("counts Build changes in the draft bar and discards them", () => {
+  it("counts changes in the draft bar and discards them", () => {
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     expect(view.queryByTestId("deck-draft-bar")).toBeNull()
-    fireEvent.press(view.getAllByText("+")[0])
+    changeCopies(view, "Sol Ring", "increment")
     fireEvent.changeText(view.getByTestId("deck-note-input"), "Updated note")
-    expect(view.getByLabelText("2× Sol Ring")).toBeTruthy()
+    expect(view.getByLabelText(/^2× Sol Ring/)).toBeTruthy()
     expect(view.getByText("2 changes")).toBeTruthy()
     fireEvent.press(view.getByTestId("deck-draft-discard"))
-    expect(view.getByLabelText("2× Sol Ring")).toBeTruthy()
+    expect(view.getByLabelText(/^2× Sol Ring/)).toBeTruthy()
     fireEvent.press(view.getByTestId("deck-discard-confirm"))
-    expect(view.getByLabelText("1× Sol Ring")).toBeTruthy()
+    expect(view.getByLabelText(/^1× Sol Ring/)).toBeTruthy()
     expect(view.queryByTestId("deck-draft-bar")).toBeNull()
     expect(mockSaveVersion).not.toHaveBeenCalled()
-    view.unmount()
-    expect(renderDetail().getByTestId("deck-mode-play").props.accessibilityState).toMatchObject({
-      selected: true,
-    })
-  })
-
-  it("opens on the Build tab when initialMode is build", () => {
-    const view = render(
-      <ThemeProvider>
-        <DeckDetailScreen deckId="deck-1" initialMode="build" onBack={jest.fn()} />
-      </ThemeProvider>,
-    )
-    expect(view.getByTestId("deck-mode-build").props.accessibilityState).toMatchObject({
-      selected: true,
-    })
   })
 
   it("keeps an unsaved edit after leaving and saves it from the reopened deck", async () => {
     const first = renderDetail()
-    fireEvent.press(first.getByTestId("deck-mode-build"))
-    fireEvent.press(first.getAllByText("+")[0])
+    changeCopies(first, "Sol Ring", "increment")
     first.unmount()
 
     const reopened = renderDetail()
-    expect(reopened.getByTestId("deck-mode-build").props.accessibilityState).toMatchObject({
-      selected: true,
-    })
     expect(reopened.getByText("1 change")).toBeTruthy()
     fireEvent.press(reopened.getByTestId("save-version-button"))
     await waitFor(() =>
@@ -1995,9 +1940,8 @@ describe("DeckDetailScreen", () => {
       ],
     }
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
 
-    fireEvent.press(view.getByLabelText("3× Ash Blossom & Joyous Spring"))
+    fireEvent.press(view.getByLabelText(/^3× Ash Blossom & Joyous Spring/))
 
     await waitFor(() => expect(view.getByTestId("card-focus-dialog")).toBeTruthy())
     expect(mockCatalogCardById).toHaveBeenCalledWith({
@@ -2026,9 +1970,8 @@ describe("DeckDetailScreen", () => {
       ],
     }
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
 
-    fireEvent.press(view.getByLabelText("3× Riolu"))
+    fireEvent.press(view.getByLabelText(/^3× Riolu/))
 
     await waitFor(() =>
       expect(
@@ -2044,30 +1987,24 @@ describe("DeckDetailScreen", () => {
 
   it("switches the version being viewed", () => {
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("version-picker-version-sideboard"))
     expect(queryArgs.at(-1)).toEqual({ deckId: "deck-1", versionId: "version-sideboard" })
   })
 
-  it("names the version on screen and flags it when a newer one exists", () => {
+  it("names the version on screen in the meta line", () => {
     const older = renderDetail()
-    fireEvent.press(older.getByTestId("deck-mode-build"))
-    expect(older.getByTestId("deck-version-button")).toHaveTextContent(/^Version 1$/)
-    expect(older.getByText("Not the latest")).toBeTruthy()
+    expect(older.getByTestId("deck-version-button")).toHaveTextContent(/^v1$/)
     older.unmount()
 
     mockDetail.value = { ...loadedDetail, version: sideboardVersion }
     const latest = renderDetail()
-    fireEvent.press(latest.getByTestId("deck-mode-build"))
-    expect(latest.getByTestId("deck-version-button")).toHaveTextContent("Version 2 · vs Control")
-    expect(latest.queryByText("Not the latest")).toBeNull()
+    expect(latest.getByTestId("deck-version-button")).toHaveTextContent(/^v2$/)
   })
 
   it("creates a version seeded from the one on screen", async () => {
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("version-picker-__new__"))
     fireEvent.changeText(view.getByTestId("version-name-input"), "Budget swap")
     fireEvent.changeText(view.getByTestId("version-note-input"), "Cut the fast mana")
@@ -2105,10 +2042,9 @@ describe("DeckDetailScreen", () => {
     mockVersionCacheState.capacity = { limit: 5, premium: true }
     mockVersionCreate.mockReturnValueOnce("version-new")
     const view = renderDetail(offlineAccess)
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByLabelText("Increase Sol Ring"))
-    fireEvent.press(view.getByLabelText("Decrease Sol Ring"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    changeCopies(view, "Sol Ring", "increment")
+    changeCopies(view, "Sol Ring", "decrement")
+    openVersions(view)
     fireEvent.press(view.getByTestId("version-picker-__new__"))
     fireEvent.changeText(view.getByTestId("version-name-input"), "Budget swap")
     fireEvent.press(view.getByTestId("version-submit"))
@@ -2122,7 +2058,7 @@ describe("DeckDetailScreen", () => {
         <DeckDetailScreen deckId="deck-1" onBack={jest.fn()} access={offlineAccess} />
       </ThemeProvider>,
     )
-    fireEvent.press(view.getByLabelText("Increase Sol Ring"))
+    changeCopies(view, "Sol Ring", "increment")
     fireEvent.press(view.getByTestId("save-version-button"))
     expect(mockVersionCardUpdate).toHaveBeenCalledWith(
       "deck-1",
@@ -2138,8 +2074,7 @@ describe("DeckDetailScreen", () => {
       capacity: { used: 1, limit: 1, premium: false, canCreate: false },
     }
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("version-picker-__new__"))
     expect(view.queryByTestId("deck-version-dialog")).toBeNull()
     expect(
@@ -2150,8 +2085,7 @@ describe("DeckDetailScreen", () => {
 
   it("keeps the rename button beside the version row so web has no nested buttons", () => {
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     expect(
       within(view.getByTestId("version-picker-version-main")).queryByTestId(
         "rename-version-button",
@@ -2162,8 +2096,7 @@ describe("DeckDetailScreen", () => {
 
   it("leaves the name alone when only a version's note is saved", async () => {
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("rename-version-button"))
     fireEvent.changeText(view.getByTestId("version-note-input"), "New note")
     fireEvent.press(view.getByTestId("version-submit"))
@@ -2177,8 +2110,7 @@ describe("DeckDetailScreen", () => {
 
   it("deletes the selected version from the version editor behind a confirmation", async () => {
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("rename-version-button"))
     fireEvent.press(view.getByTestId("delete-version-button"))
     fireEvent.press(view.getByTestId("delete-version-confirm"))
@@ -2199,8 +2131,7 @@ describe("DeckDetailScreen", () => {
     })
     mockConvexClient = { query: mockQuery }
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("rename-version-button"))
     fireEvent.press(view.getByTestId("version-details-compare-button"))
 
@@ -2223,8 +2154,7 @@ describe("DeckDetailScreen", () => {
       request: jest.fn(),
     }
     const view = renderDetail(access)
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("rename-version-button"))
     fireEvent.changeText(view.getByTestId("version-name-input"), "Queued rename")
     fireEvent.press(view.getByTestId("version-submit"))
@@ -2281,9 +2211,8 @@ describe("DeckDetailScreen", () => {
       </ThemeProvider>
     )
     const view = render(screen)
-    fireEvent.press(view.getByTestId("deck-mode-build"))
 
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("rename-version-button"))
     expect(view.getByTestId("deck-version-dialog")).toBeTruthy()
     fireEvent.changeText(view.getByTestId("version-name-input"), "Offline renamed")
@@ -2299,7 +2228,7 @@ describe("DeckDetailScreen", () => {
     )
     expect(mockUpdateVersion).not.toHaveBeenCalled()
 
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("rename-version-button"))
     fireEvent.press(view.getByTestId("delete-version-button"))
     fireEvent.press(view.getByTestId("delete-version-confirm"))
@@ -2310,7 +2239,7 @@ describe("DeckDetailScreen", () => {
     mockVersionCacheState.versions = [cachedMain]
     mockVersionCacheState.version = cachedMain
     view.rerender(screen)
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("rename-version-button"))
     expect(view.queryByTestId("delete-version-button")).toBeNull()
   })
@@ -2325,8 +2254,7 @@ describe("DeckDetailScreen", () => {
       request: jest.fn(),
     }
     const view = renderDetail(access)
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("rename-version-button"))
     fireEvent.press(view.getByTestId("delete-version-button"))
     fireEvent.press(view.getByTestId("delete-version-confirm"))
@@ -2343,7 +2271,6 @@ describe("DeckDetailScreen", () => {
       ownerId: "owner-a",
       request: jest.fn(),
     })
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     mockVersionCardWriteState.pending = [
       {
         schemaVersion: 1,
@@ -2358,7 +2285,7 @@ describe("DeckDetailScreen", () => {
         op: "cards",
       },
     ]
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("version-picker-__new__"))
     fireEvent.changeText(view.getByTestId("version-name-input"), "Budget swap")
     fireEvent.press(view.getByTestId("version-submit"))
@@ -2411,9 +2338,8 @@ describe("DeckDetailScreen", () => {
       ownerId: "owner-a",
       request: jest.fn(),
     })
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     expect(view.getByText("Sol Ring")).toBeTruthy()
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("version-picker-__new__"))
     fireEvent.changeText(view.getByTestId("version-name-input"), "Copy offline")
     fireEvent.press(view.getByTestId("version-submit"))
@@ -2429,8 +2355,7 @@ describe("DeckDetailScreen", () => {
       versions: [mainVersion],
     }
     const view = renderDetail()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("rename-version-button"))
     expect(view.queryByTestId("delete-version-button")).toBeNull()
   })
@@ -2444,6 +2369,8 @@ describe("DeckDetailScreen", () => {
     fireEvent.press(view.getByTestId("deck-settings-button"))
     const sheet = within(view.getByTestId("deck-actions-sheet"))
     expect(sheet.getAllByRole("button").map((row) => row.props.testID)).toEqual([
+      "deck-action-built",
+      "deck-action-versions",
       "deck-action-details",
       "deck-action-addToCollection",
       "deck-action-move",
@@ -2547,13 +2474,15 @@ describe("DeckDetailScreen", () => {
         />
       </ThemeProvider>,
     )
-    expect(
-      within(view.getByTestId("deck-play-match")).getByText("1 card · 1 in sideboard"),
-    ).toBeTruthy()
+    expect(view.getByTestId("deck-match-sideboard")).toHaveTextContent(
+      "This match · Main deck as built",
+    )
 
     fireEvent.press(view.getByTestId("deck-settings-button"))
     const sheet = within(view.getByTestId("deck-actions-sheet"))
     expect(sheet.getAllByRole("button").map((row) => row.props.testID)).toEqual([
+      "deck-action-built",
+      "deck-action-versions",
       "deck-action-details",
       "deck-action-addToCollection",
       "deck-action-move",
@@ -2567,15 +2496,13 @@ describe("DeckDetailScreen", () => {
     fireEvent.press(view.getByLabelText("Swap one more Sol Ring"))
     fireEvent.press(view.getByTestId("sideboard-apply"))
 
-    const match = within(view.getByTestId("deck-play-match"))
-    expect(match.getByText("+1 Swords to Plowshares")).toBeTruthy()
-    expect(match.getByText("−1 Sol Ring")).toBeTruthy()
+    expect(view.getByTestId("deck-match-sideboard")).toHaveTextContent("This match · 1 swap")
+    expect(loadMatchSwaps(first.match?.id)).toEqual({
+      in: [expect.objectContaining({ name: "Swords to Plowshares" })],
+      out: [expect.objectContaining({ name: "Sol Ring" })],
+    })
     expect(mockSaveVersion).not.toHaveBeenCalled()
     expect(loadAccountDraft("owner-a", "deck-1")).toBeUndefined()
-
-    fireEvent.press(view.getByTestId("sideboard-reset"))
-    expect(loadMatchSwaps(first.match?.id)).toEqual({ in: [], out: [] })
-    expect(view.getByText("Main deck as built")).toBeTruthy()
   })
 
   it("leaves Sideboard out of deck actions once the next game has started", () => {
@@ -2679,13 +2606,10 @@ describe("DeckDetailScreen", () => {
 
     expect(view.getByText("Deck unavailable")).toBeTruthy()
     expect(view.getByText("Magic · Commander · 100 cards")).toBeTruthy()
-    expect(view.getByTestId("deck-mode-play")).toBeTruthy()
-    expect(view.getByTestId("deck-mode-build")).toBeDisabled()
 
     mockDetail.error = undefined
     fireEvent.press(view.getByTestId("retry-deck-detail"))
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    expect(view.getByLabelText("1× Sol Ring")).toBeTruthy()
+    expect(view.getByLabelText(/^1× Sol Ring/)).toBeTruthy()
     consoleError.mockRestore()
   })
 
@@ -2720,8 +2644,7 @@ describe("DeckDetailScreen", () => {
       cards: [solRing],
     }
     const view = render(screen())
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByLabelText("Increase Sol Ring"))
+    changeCopies(view, "Sol Ring", "increment")
 
     mockDetail.value = {
       ...loadedDetail,
@@ -2792,10 +2715,9 @@ describe("DeckDetailScreen", () => {
       </ThemeProvider>
     )
     const view = render(screen())
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     expect(queryArgs.at(-1)).toEqual({ deckId: "deck-1" })
 
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("version-picker-__new__"))
     fireEvent.changeText(view.getByTestId("version-name-input"), "Offline draft")
     fireEvent.press(view.getByTestId("version-submit"))
@@ -2835,7 +2757,7 @@ describe("DeckDetailScreen", () => {
     expect(view.getByText("Sol Ring")).toBeTruthy()
   })
 
-  it("opens match entry for the version brought, and disables it without a live version", () => {
+  it("opens match entry for the version brought, and hides it without a live version", () => {
     const onAddMatch = jest.fn()
     const screen = () => (
       <ThemeProvider initialContext="light">
@@ -2847,8 +2769,12 @@ describe("DeckDetailScreen", () => {
         />
       </ThemeProvider>
     )
+    const addResult = () => {
+      fireEvent.press(view.getByTestId("deck-settings-button"))
+      fireEvent.press(view.getByTestId("deck-action-addResult"))
+    }
     const view = render(screen())
-    fireEvent.press(view.getByTestId("add-match-result"))
+    addResult()
     expect(onAddMatch).toHaveBeenLastCalledWith("version-sideboard", "Existing Deck")
 
     mockDetail.value = {
@@ -2856,35 +2782,14 @@ describe("DeckDetailScreen", () => {
       deck: { ...loadedDetail.deck, bringingVersionId: "version-main" },
     }
     view.rerender(screen())
-    fireEvent.press(view.getByTestId("add-match-result"))
+    addResult()
     expect(onAddMatch).toHaveBeenLastCalledWith("version-main", "Existing Deck")
 
     mockDetail.value = { ...loadedDetail, version: null, cards: [] }
     view.rerender(screen())
-    expect(view.getByTestId("add-match-result")).toBeDisabled()
+    fireEvent.press(view.getByTestId("deck-settings-button"))
+    expect(view.queryByTestId("deck-action-addResult")).toBeNull()
   })
-  it("has no stats link in Play and reads stats only once the Stats tab opens", () => {
-    const view = renderDetail(offlineAccess)
-    expect(view.queryByTestId("open-deck-stats")).toBeNull()
-    expect(mockStatsSummaryCalls.every((args) => args === "skip")).toBe(true)
-
-    fireEvent.press(view.getByTestId("deck-mode-stats"))
-    expect(mockStatsSummaryCalls).toContainEqual({ deckKey: "deck-key" })
-    expect(view.getByTestId("stats-headline")).toHaveTextContent("60%")
-    expect(view.getByText("Existing Deck")).toBeTruthy()
-    expect(view.queryByTestId("deck-play")).toBeNull()
-  })
-
-  it("opens Compare from the Stats tab with the deck's key", () => {
-    const view = renderDetail(offlineAccess)
-    fireEvent.press(view.getByTestId("deck-mode-stats"))
-    fireEvent.press(view.getByTestId("stats-compare"))
-    expect(mockStatsPush).toHaveBeenCalledWith({
-      pathname: "/connected/decks/compare",
-      params: expect.objectContaining({ deckKey: "deck-key", deckName: "Existing Deck" }),
-    })
-  })
-
   it("allows offline adds from a rich local card pack even with no cached deck cards", async () => {
     catalogDb.clearAll()
     const pack = encodeLocalCards("1796991181 v1", [
@@ -2948,7 +2853,6 @@ describe("DeckDetailScreen", () => {
     mockVersionCacheState.knownCards = {}
 
     const view = renderDetailWithCards(offlineAccess)
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     expect(view.getByTestId("deck-add-cards")).toBeEnabled()
     expect(
       view.queryByText("No offline cards yet. Open cards online and they'll be available here."),

@@ -4,6 +4,8 @@ import {
   cardTitleVariants,
   collectorHintFromCardBottom,
   collectorHintLines,
+  flippedScanBands,
+  mirrorScanBands,
   recoverCollectorCandidates,
   sameScanFrame,
   scanFrameKey,
@@ -385,17 +387,56 @@ describe("scanOcrBands", () => {
   it("keeps Android's wider Magic crop and sends Yu-Gi-Oh!'s three bands to both platforms", () => {
     const magic = cardScanSpec("magic")
     expect(scanOcrBands(magic, "ios")).toEqual([
-      { top: 0, bottom: 0.24 },
-      { top: 0.8, bottom: 1 },
+      { top: 0, bottom: 0.24, level: "fast", fallback: true },
+      { top: 0.8, bottom: 1, level: "accurate" },
     ])
     expect(scanOcrBands(magic, "android")).toEqual([
-      { top: 0, bottom: 0.3 },
-      { top: 0.78, bottom: 1 },
+      { top: 0, bottom: 0.3, level: "fast", fallback: true },
+      { top: 0.78, bottom: 1, level: "accurate" },
     ])
     expect(scanOcrBands(cardScanSpec("yugioh"), "android")).toHaveLength(3)
     expect(scanOcrBands(cardScanSpec("yugioh"), "ios")).toEqual(
       scanOcrBands(cardScanSpec("yugioh"), "android"),
     )
+  })
+
+  it("mirrors bands around the card's middle so the same printed regions are read upside down", () => {
+    const [mirrored] = mirrorScanBands([{ top: 0.82, bottom: 0.93 }])
+    expect(mirrored?.top).toBeCloseTo(0.07)
+    expect(mirrored?.bottom).toBeCloseTo(0.18)
+    expect(mirrorScanBands(mirrorScanBands([{ top: 0, bottom: 0.25 }]))).toEqual([
+      { top: 0, bottom: 0.25 },
+    ])
+    expect(
+      mirrorScanBands([{ top: 0, bottom: 0.24, level: "fast", fallback: true }])[0],
+    ).toMatchObject({ level: "fast", fallback: true })
+  })
+
+  it("adds the other card end when a flipped profile's bands sit at one end", () => {
+    const bands = flippedScanBands([
+      { top: 0.82, bottom: 0.93 },
+      { top: 0.93, bottom: 1 },
+    ])
+    expect(bands).toHaveLength(4)
+    expect(bands[0]?.top).toBeCloseTo(0.07)
+    expect(bands[0]?.bottom).toBeCloseTo(0.18)
+    expect(bands[2]).toEqual({ top: 0.82, bottom: 0.93 })
+    expect(bands[3]).toEqual({ top: 0.93, bottom: 1 })
+    // why: Magic's bands already reach both ends, so the mirrored pair alone covers them.
+    expect(
+      flippedScanBands([
+        { top: 0, bottom: 0.24 },
+        { top: 0.8, bottom: 1 },
+      ]),
+    ).toHaveLength(2)
+    expect(
+      flippedScanBands([
+        { top: 0, bottom: 0.1 },
+        { top: 0.2, bottom: 0.3 },
+        { top: 0.4, bottom: 0.5 },
+        { top: 0.6, bottom: 0.7 },
+      ]),
+    ).toHaveLength(8)
   })
 
   it("reads an One Piece card code from the bottom and hashes the art", () => {

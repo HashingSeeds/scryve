@@ -1,17 +1,22 @@
 import { useEffect, useMemo, useState } from "react"
-import { ScrollView, View } from "react-native"
+import { ScrollView, TouchableOpacity, View } from "react-native"
 import type { ViewStyle } from "react-native"
 
 import { Button } from "@/components/Button"
 import { ChoiceButton } from "@/components/ChoiceButton"
+import { Icon } from "@/components/Icon"
 import { SectionHeader } from "@/components/NumberLane"
 import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
+import { TextAction } from "@/components/TextAction"
 import type { DeckCard } from "@/features/decks/deckCards"
+import { prereleaseBuild } from "@/features/updates/appUpdate"
+import { formatCopies } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
+import { accessibleForeground } from "@/utils/colorContrast"
 
 import { useCatalogSync } from "./catalogSync"
 import {
@@ -28,6 +33,7 @@ type PlaceChoice = "deck" | "unsorted" | (string & {})
 
 // why: a stalled printings download must never leave Confirm permanently disabled; after this, Confirm falls back to the card's own metadata.
 const PRINTINGS_WAIT_MS = 3_000
+const NONE: ReadonlySet<string> = new Set()
 
 export function AddDeckToCollectionSheet({
   visible,
@@ -44,25 +50,28 @@ export function AddDeckToCollectionSheet({
   onDismissed?: () => void
   onAdded?: (count: number) => void
 }) {
-  const { themed } = useAppTheme()
+  const { themed, theme } = useAppTheme()
   const revision = useCollectionRevision()
   const catalogSync = useCatalogSync(deck.game, visible)
   const [openedMode, setOpenedMode] = useState<AddDeckMode>()
   const [pickedMode, setPickedMode] = useState<AddDeckMode>()
   const [pickedPlace, setPickedPlace] = useState<PlaceChoice>()
   const [waitExpired, setWaitExpired] = useState(false)
+  const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(NONE)
 
   if (
     !visible &&
     (openedMode !== undefined ||
       pickedMode !== undefined ||
       pickedPlace !== undefined ||
-      waitExpired)
+      waitExpired ||
+      unchecked.size > 0)
   ) {
     setOpenedMode(undefined)
     setPickedMode(undefined)
     setPickedPlace(undefined)
     setWaitExpired(false)
+    setUnchecked(NONE)
   }
 
   const state = useMemo(() => {
@@ -149,8 +158,19 @@ export function AddDeckToCollectionSheet({
       ? pickedPlace
       : defaultPlace
 
-  const selectedInputs = plan ? (effectiveMode === "all" ? plan.allInputs : plan.missingInputs) : []
-  const selectedCount = plan ? (effectiveMode === "all" ? plan.totalCards : plan.missingCards) : 0
+  const listedRows = useMemo(
+    () => (plan ? (effectiveMode === "all" ? plan.allRows : plan.missingRows) : []),
+    [plan, effectiveMode],
+  )
+  const listedKeys = useMemo(() => listedRows.map((row) => row.key), [listedRows])
+  const selectedInputs = listedRows.flatMap((row) => (unchecked.has(row.key) ? [] : [row.input]))
+  const selectedCount = selectedInputs.reduce((sum, input) => sum + (input.quantity ?? 1), 0)
+  const allChecked = listedKeys.every((key) => !unchecked.has(key))
+  const showCardChoices = listedRows.length > 1 || (listedRows.length > 0 && !allChecked)
+  const pickMode = (mode: AddDeckMode) => {
+    setPickedMode(mode)
+    setUnchecked(NONE)
+  }
 
   const subtitle = !plan
     ? undefined
@@ -191,16 +211,67 @@ export function AddDeckToCollectionSheet({
                   tx="decks:addToCollection.missingOnly"
                   detail={translate("decks:cardCount", { count: plan.missingCards })}
                   selected={effectiveMode === "missing"}
-                  onPress={() => setPickedMode("missing")}
+                  onPress={() => pickMode("missing")}
                 />
                 <ChoiceButton
                   testID="deck-add-collection-mode-all"
                   tx="decks:addToCollection.allCards"
                   detail={translate("decks:cardCount", { count: plan.totalCards })}
                   selected={effectiveMode === "all"}
-                  onPress={() => setPickedMode("all")}
+                  onPress={() => pickMode("all")}
                 />
               </View>
+            </View>
+          ) : null}
+          {showCardChoices ? (
+            <View style={themed($section)}>
+              <SectionHeader
+                label={translate("decks:addToCollection.cards")}
+                count={selectedCount}
+                action={
+                  <TextAction
+                    testID="deck-add-collection-toggle-all"
+                    size="xs"
+                    tx={
+                      allChecked
+                        ? "decks:addToCollection.selectNone"
+                        : "decks:addToCollection.selectAll"
+                    }
+                    onPress={() => setUnchecked(allChecked ? new Set(listedKeys) : NONE)}
+                  />
+                }
+              />
+              {listedRows.map(({ key, input }, index) => {
+                const checked = !unchecked.has(key)
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    testID={`deck-add-collection-card-${index}`}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked }}
+                    style={themed($cardRow)}
+                    onPress={() => {
+                      const next = new Set(unchecked)
+                      if (!next.delete(key)) next.add(key)
+                      setUnchecked(next)
+                    }}
+                  >
+                    <View style={[themed($check), checked && themed($checkOn)]}>
+                      {checked ? (
+                        <Icon
+                          icon="check"
+                          size={16}
+                          color={accessibleForeground(theme.colors.tint)}
+                        />
+                      ) : null}
+                    </View>
+                    <Text size="sm" numberOfLines={1} style={$flex} text={input.name} />
+                    {(input.quantity ?? 1) > 1 ? (
+                      <Text size="sm" tone="dim" text={formatCopies(input.quantity ?? 1)} />
+                    ) : null}
+                  </TouchableOpacity>
+                )
+              })}
             </View>
           ) : null}
           <View style={themed($section)}>
@@ -257,3 +328,47 @@ const $section: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingBottom: spacing.sm,
 })
 const $choices: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
+const $flex: ViewStyle = { flex: 1, minWidth: 0 }
+const $cardRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.sm,
+  minHeight: 44,
+  borderBottomWidth: 1,
+  borderBottomColor: colors.separator,
+})
+const $check: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
+  width: 20,
+  height: 20,
+  borderRadius: radius.xxs,
+  borderWidth: 1.5,
+  borderColor: colors.border,
+  alignItems: "center",
+  justifyContent: "center",
+})
+const $checkOn: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  backgroundColor: colors.tint,
+  borderColor: colors.tint,
+})
+
+export function useMarkCardOwned(
+  deck: { deckKey?: string; name: string; game: string },
+  card: DeckCard | undefined,
+) {
+  const enabled = card !== undefined && prereleaseBuild()
+  const revision = useCollectionRevision(enabled)
+  const plan = useMemo(() => {
+    void revision
+    return enabled ? planDeckCollectionAdd(deck.game, [card]) : undefined
+  }, [card, deck.game, enabled, revision])
+  if (!plan?.missingCards) return undefined
+  return () => {
+    if (deck.deckKey && deckPlace(deck.deckKey))
+      addCardsToDeck(
+        { deckKey: deck.deckKey, name: deck.name, game: deck.game },
+        plan.missingInputs,
+      )
+    else addCollectionCards(plan.missingInputs)
+    return plan.missingCards
+  }
+}

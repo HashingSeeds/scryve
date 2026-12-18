@@ -18,6 +18,7 @@ export interface CatalogPrinting {
   artist?: string
   variant?: string
   artHash?: string
+  faceSignature?: string
 }
 
 export interface CatalogPrice {

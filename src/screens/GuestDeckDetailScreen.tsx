@@ -17,7 +17,11 @@ import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
-import { AddDeckToCollectionSheet } from "@/features/collection/AddDeckToCollectionSheet"
+import {
+  AddDeckToCollectionSheet,
+  useMarkCardOwned,
+} from "@/features/collection/AddDeckToCollectionSheet"
+import { DeckPullSheet, TakeApartSheet, useDeckPlace } from "@/features/collection/BuiltDeck"
 import { useCatalogSync } from "@/features/collection/catalogSync"
 import { deleteBinderKeepingCards } from "@/features/collection/collectionStore"
 import { loadCardDetails } from "@/features/decks/cardDetailsCache"
@@ -25,16 +29,16 @@ import { choosesBackground, getCommanderWarnings } from "@/features/decks/comman
 import { countCardChanges } from "@/features/decks/deckBuild"
 import { cardDetailsKey, cardSection, printingKey } from "@/features/decks/deckCards"
 import { cardCountLabel, deckVersionLabel, versionTitle } from "@/features/decks/deckCopy"
-import { canChooseCommander, isCommanderPick } from "@/features/decks/deckDraft"
+import { canChooseCommander, isCommanderPick, moveTarget } from "@/features/decks/deckDraft"
 import {
   useLocalDeckDraft,
   type LocalDeckDraft as GuestDraft,
 } from "@/features/decks/deckDraftStore"
 import { exportDeckText } from "@/features/decks/deckExport"
-import { DeckPlay } from "@/features/decks/DeckPlay"
+import { allRecord } from "@/features/decks/deckStatLines"
 import { DeckVersionCompareSheet } from "@/features/decks/DeckVersionCompareSheet"
 import { type DeckVersionRename, DeckVersionsDialogs } from "@/features/decks/DeckVersionsDialogs"
-import { DeckView, type DeckMode } from "@/features/decks/DeckView"
+import { DeckView } from "@/features/decks/DeckView"
 import { deviceDeckSyncReadiness } from "@/features/decks/deviceDeckSyncReadiness"
 import {
   addGuestDeckVersion,
@@ -52,7 +56,8 @@ import {
   type GuestDeckPayload,
 } from "@/features/decks/guestDeck"
 import { useLocalDeckSyncing } from "@/features/decks/localDeckSync"
-import { useMatchSideboard } from "@/features/decks/matchSideboard"
+import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
+import { PlayingNextSheet } from "@/features/decks/PlayingNextSheet"
 import {
   forgetLocalDraft,
   keepLocalDraft,
@@ -63,6 +68,7 @@ import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
 import { cardHasUncommonPrinting } from "@/features/decks/uncommonPrinting"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useChangePrinting } from "@/features/decks/useChangePrinting"
+import { useDeckKeyStats } from "@/features/decks/useDeckKeyStats"
 import { useLocalDeckSyncAction } from "@/features/decks/useLocalDeckSyncAction"
 import { useMagicCards } from "@/features/decks/useMagicCards"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
@@ -85,7 +91,6 @@ import { picksCommander, tracksResults } from "../../convex/lib/systems"
 
 type GuestDeckDetailScreenProps = {
   localId: string
-  initialMode?: DeckMode
   access?: CloudAccess
   onBack: () => void
   onSynced?: (deckId: Id<"decks">) => void
@@ -126,7 +131,6 @@ function sameDraft(a: GuestDraft | undefined, b: GuestDraft | undefined) {
 
 export function GuestDeckDetailScreen({
   localId,
-  initialMode,
   access,
   onBack,
   onSynced,
@@ -158,8 +162,6 @@ export function GuestDeckDetailScreen({
   const baseRef = useRef(restored?.base ?? saved)
   const [error, setError] = useState<string>()
   const [conflict, setConflict] = useState(false)
-  const [mode, setMode] = useState<DeckMode>(restored ? "build" : (initialMode ?? "play"))
-  const building = mode === "build"
   const [sheet, setSheet] = useState<
     | "actions"
     | "settings"
@@ -170,10 +172,12 @@ export function GuestDeckDetailScreen({
     | "newVersion"
     | "renameVersion"
     | "deleteVersion"
+    | "playingNext"
+    | "takeApart"
+    | "gather"
   >()
   const sheets = useSheetPresence(sheet, (open) => open !== "deleteVersion")
   const [addedToCollection, setAddedToCollection] = useState<number>()
-  const [addCollectionSource, setAddCollectionSource] = useState<"shown" | "saved">("shown")
   const [listCopied, setListCopied] = useState(false)
   useEffect(() => {
     if (addedToCollection === undefined) return
@@ -225,9 +229,9 @@ export function GuestDeckDetailScreen({
       : undefined,
     picksCommander(focusedGame, (draft ?? stored?.deck)?.format),
   )
-  const currentCommander = building
-    ? (draft ?? stored?.deck)?.cards.find((card) => cardSection(card) === "commander")
-    : undefined
+  const currentCommander = (draft ?? stored?.deck)?.cards.find(
+    (card) => cardSection(card) === "commander",
+  )
   const { details: currentCommanderDetails } = useCardDetails(
     currentCommander
       ? {
@@ -268,6 +272,13 @@ export function GuestDeckDetailScreen({
 
   const changePrinting = useChangePrinting<GuestCard>(
     (draft ?? stored?.deck)?.game ?? DEFAULT_DECK_GAME,
+  )
+  const deckName = (draft ?? stored?.deck)?.name ?? ""
+  const deckStats = useDeckKeyStats(deckKey, tracksResults(focusedGame) && Boolean(access?.ready))
+  const place = useDeckPlace(prereleaseBuild() ? deckKey : undefined, stored?.deck.name ?? "")
+  const markFocusedOwned = useMarkCardOwned(
+    { deckKey, name: deckName, game: focusedGame },
+    prereleaseBuild() ? focusedCard : undefined,
   )
 
   if (!stored && !draft) {
@@ -409,14 +420,14 @@ export function GuestDeckDetailScreen({
       )
     : 0
   const savedDeck = saved ?? current
-  const shown = building ? current : savedDeck
+  const shown = current
   const canOpenCollection = prereleaseBuild()
   const canAddToCollection = canOpenCollection && shown.cards.length > 0
-  const openAddToCollection = (source: "shown" | "saved" = "shown") => {
+  const openAddToCollection = () => {
     setAddedToCollection(undefined)
-    setAddCollectionSource(source)
     setSheet("addToCollection")
   }
+  const focusedTarget = focusedCard && moveTarget(rules, focusedCard)
   const copyDeckList = () => {
     void Clipboard.setStringAsync(exportDeckText(game, shown.cards)).then(
       (copied) => {
@@ -441,6 +452,37 @@ export function GuestDeckDetailScreen({
   const syncBlocked =
     syncReadiness && syncReadiness.reason !== "accountFull" ? syncReadiness.message : undefined
   const deckActions: DeckAction[] = [
+    ...(onAddMatch && access?.ready && stored
+      ? [
+          {
+            id: "addResult",
+            label: translate("decks:deckView.addMatch"),
+            onPress: () => {
+              setSheet(undefined)
+              onAddMatch(savedDeck.name)
+            },
+          },
+        ]
+      : []),
+    ...(deckKey && canOpenCollection
+      ? [
+          {
+            id: "built",
+            label: translate("decks:built.label"),
+            detail: translate(place ? "decks:built.on" : "decks:built.off"),
+            selected: Boolean(place),
+            onPress: () => setSheet(place ? "takeApart" : "gather"),
+          },
+        ]
+      : []),
+    {
+      id: "versions",
+      label: translate("decks:detail.versions"),
+      onPress: () => {
+        setError(undefined)
+        setSheet("versions")
+      },
+    },
     {
       id: "details",
       label: translate("decks:actions.nameAndFormat"),
@@ -451,7 +493,7 @@ export function GuestDeckDetailScreen({
           {
             id: "addToCollection",
             label: translate("decks:collection.addToCollection"),
-            onPress: () => openAddToCollection("shown"),
+            onPress: openAddToCollection,
           },
         ]
       : []),
@@ -511,67 +553,30 @@ export function GuestDeckDetailScreen({
       contentContainerStyle={themed($screen)}
     >
       <DeckView
-        mode={mode}
-        onModeChange={setMode}
-        guest
-        access={access}
         name={shown.name}
         deckKey={deckKey}
         game={game}
         format={shown.format}
         cards={current.cards}
-        savedCards={savedDeck.cards}
         note={current.note ?? ""}
         changes={changes}
         editingDisabled={syncing || syncingElsewhere}
+        detailsDisabled={dirty}
         version={
-          active && {
-            label: versionTitle({ ...active, versionNumber: active.number }, latestNumber),
-            latest: active.number === latestNumber,
-          }
+          versions.length >= 2 && active
+            ? {
+                label: translate("decks:deckView.versionShort", { number: active.number }),
+                onPress: dirty ? undefined : () => setSheet("playingNext"),
+              }
+            : undefined
         }
-        onVersions={() => {
-          setError(undefined)
-          setSheet("versions")
-        }}
-        play={
-          <DeckPlay
-            versions={versions.map((version) => ({
-              id: String(version.number),
-              label: versionTitle({ ...version, versionNumber: version.number }, latestNumber),
-              detail: joinParts([
-                statsDate(version.updatedAt),
-                cardCountLabel(cardQuantity(version.cards)),
-              ]),
-            }))}
-            bringingId={stored ? String(guestDeckBringing(stored)) : undefined}
-            bringDisabled={syncing || syncingElsewhere}
-            onBring={(number) => {
-              try {
-                setGuestDeckBringing(localId, Number(number))
-              } catch (cause) {
-                setError(
-                  cause instanceof Error ? cause.message : translate("decks:play.bringFailed"),
-                )
-              }
-            }}
-            onCompareVersions={versions.length >= 2 ? () => setSheet("compareVersions") : undefined}
-            match={
-              sideboard && {
-                pool: sideboard.pool,
-                swaps: sideboard.swaps,
-                ...(sideboard.canSwap
-                  ? {
-                      onSideboard: () => setSheet("sideboard"),
-                      onReset: () => sideboard.apply({ in: [], out: [] }),
-                    }
-                  : {}),
-              }
-            }
-            tracked={tracksResults(game)}
-            deckKey={stored && (stored.deckKey ?? stored.localId)}
-            ready={Boolean(access?.ready)}
-          />
+        record={deckStats && allRecord(deckStats)}
+        built={Boolean(place)}
+        match={
+          sideboard && {
+            swaps: swapCount(sideboard.swaps.in),
+            onPress: sideboard.canSwap ? () => setSheet("sideboard") : undefined,
+          }
         }
         onStartGame={
           stored
@@ -581,14 +586,11 @@ export function GuestDeckDetailScreen({
                 )
             : undefined
         }
-        onAddMatch={
-          onAddMatch && access?.ready && stored ? () => onAddMatch(savedDeck.name) : undefined
-        }
         onBack={onBack}
         onSave={save}
         onDiscard={discard}
         onDetails={() => setSheet("actions")}
-        onAddToCollection={canOpenCollection ? openAddToCollection : undefined}
+        onMarkOwned={canOpenCollection ? openAddToCollection : undefined}
         cardSearch={{
           deckId: guestDeckRouteId(localId),
           onAdd: (card) => keepSearchEdit(addCard(card)),
@@ -601,59 +603,73 @@ export function GuestDeckDetailScreen({
         commanderWarnings={commanderWarnings}
         onNoteChange={(note) => edit({ type: "note", note }, rules)}
         onFocus={(card) => setFocusedKey(printingKey(card))}
-        onIncrement={addCard}
-        onDecrement={removeCard}
-        onMove={(card) => setError(edit({ type: "move", card }, rules))}
         undo={
           current.undo
             ? { name: current.undo.name, restore: () => edit({ type: "undo" }, rules) }
             : undefined
         }
         error={
-          <>
-            {deckSync.busy ? <Text size="xs" tone="dim" tx="decks:localSync.syncing" /> : null}
-            {deckSync.error ? (
-              <Text
-                testID="guest-deck-sync-error"
-                accessibilityRole="alert"
-                size="xs"
-                style={themed($error)}
-                text={deckSync.error}
-              />
-            ) : null}
-            {addedToCollection !== undefined ? (
-              <AlertNote
-                tone="info"
-                testID="deck-added-to-collection-notice"
-                text={translate("decks:addToCollection.added", { count: addedToCollection })}
-              />
-            ) : null}
-            {listCopied ? (
-              <AlertNote tone="info" text={translate("account:settings.copied")} />
-            ) : null}
-            {error ? <Text testID="guest-deck-error" style={themed($error)} text={error} /> : null}
-            {conflict ? (
-              <Button
-                testID="guest-deck-reload"
-                tx="decks:guestDetail.reload"
-                onPress={() => {
-                  const latest = loadGuestDeck(localId)
-                  if (!latest) return
-                  const list = versionList(latest, activeNumber)
-                  setDraft(list)
-                  baseRef.current = list
-                  revisionRef.current = { localId: latest.localId, updatedAt: latest.updatedAt }
-                  setError(undefined)
-                  setConflict(false)
-                }}
-              />
-            ) : null}
-          </>
+          deckSync.busy ||
+          deckSync.error ||
+          addedToCollection !== undefined ||
+          listCopied ||
+          error ||
+          conflict ? (
+            <>
+              {deckSync.busy ? <Text size="xs" tone="dim" tx="decks:localSync.syncing" /> : null}
+              {deckSync.error ? (
+                <Text
+                  testID="guest-deck-sync-error"
+                  accessibilityRole="alert"
+                  size="xs"
+                  style={themed($error)}
+                  text={deckSync.error}
+                />
+              ) : null}
+              {addedToCollection !== undefined ? (
+                <AlertNote
+                  tone="info"
+                  testID="deck-added-to-collection-notice"
+                  text={translate("decks:addToCollection.added", { count: addedToCollection })}
+                />
+              ) : null}
+              {listCopied ? (
+                <AlertNote tone="info" text={translate("account:settings.copied")} />
+              ) : null}
+              {error ? (
+                <Text testID="guest-deck-error" style={themed($error)} text={error} />
+              ) : null}
+              {conflict ? (
+                <Button
+                  testID="guest-deck-reload"
+                  tx="decks:guestDetail.reload"
+                  onPress={() => {
+                    const latest = loadGuestDeck(localId)
+                    if (!latest) return
+                    const list = versionList(latest, activeNumber)
+                    setDraft(list)
+                    baseRef.current = list
+                    revisionRef.current = { localId: latest.localId, updatedAt: latest.updatedAt }
+                    setError(undefined)
+                    setConflict(false)
+                  }}
+                />
+              ) : null}
+            </>
+          ) : undefined
         }
       />
       {sheets.shown === "actions" ? (
         <DeckActionsSheet
           visible={sheets.visible}
+          header={
+            <Text
+              testID="deck-save-status"
+              size="xs"
+              tone="dim"
+              tx="decks:deckView.savedOnDevice"
+            />
+          }
           actions={deckActions}
           onClose={() => setSheet(undefined)}
           onDismissed={sheets.onDismissed}
@@ -663,8 +679,54 @@ export function GuestDeckDetailScreen({
         <AddDeckToCollectionSheet
           visible={sheets.visible}
           deck={{ deckKey, name: shown.name, game }}
-          cards={addCollectionSource === "saved" ? savedDeck.cards : shown.cards}
+          cards={current.cards}
           onAdded={setAddedToCollection}
+          onClose={() => setSheet(undefined)}
+          onDismissed={sheets.onDismissed}
+        />
+      ) : null}
+      {sheets.shown === "playingNext" ? (
+        <PlayingNextSheet
+          visible={sheets.visible}
+          onDismissed={sheets.onDismissed}
+          onClose={() => setSheet(undefined)}
+          versions={versions.map((version) => ({
+            id: String(version.number),
+            label: versionTitle({ ...version, versionNumber: version.number }, latestNumber),
+            detail: joinParts([
+              statsDate(version.updatedAt),
+              cardCountLabel(cardQuantity(version.cards)),
+            ]),
+          }))}
+          bringingId={stored ? String(guestDeckBringing(stored)) : undefined}
+          bringDisabled={syncing || syncingElsewhere}
+          onBring={(number) => {
+            try {
+              setGuestDeckBringing(localId, Number(number))
+              setChosen(Number(number))
+            } catch (cause) {
+              setError(cause instanceof Error ? cause.message : translate("decks:play.bringFailed"))
+            }
+          }}
+          onCompare={() => setSheet("compareVersions")}
+          onManage={() => setSheet("versions")}
+          tracked={tracksResults(game)}
+        />
+      ) : null}
+      {sheets.shown === "takeApart" && deckKey ? (
+        <TakeApartSheet
+          deck={{ deckKey, name: savedDeck.name, game }}
+          visible={sheets.visible}
+          onClose={() => setSheet(undefined)}
+          onDismissed={sheets.onDismissed}
+        />
+      ) : null}
+      {sheets.shown === "gather" && deckKey ? (
+        <DeckPullSheet
+          deck={{ deckKey, name: savedDeck.name, game }}
+          cards={savedDeck.cards}
+          visible={sheets.visible}
+          onAddToCollection={savedDeck.cards.length > 0 ? openAddToCollection : undefined}
           onClose={() => setSheet(undefined)}
           onDismissed={sheets.onDismissed}
         />
@@ -756,7 +818,6 @@ export function GuestDeckDetailScreen({
           onSubmit={(settingsChange) => {
             update(settingsChange)
             setSheet(undefined)
-            setMode("build")
           }}
         />
       ) : null}
@@ -796,22 +857,40 @@ export function GuestDeckDetailScreen({
             changePrinting.focusDismissed()
           }}
           onChangePrinting={
-            building && changePrinting.available
+            changePrinting.available
               ? () => changePrinting.start(focusedCard, () => setFocusedKey(undefined))
               : undefined
           }
-          onSetCommander={building && singleCommander ? chooseCommander : undefined}
-          {...(building
-            ? {
-                onIncrement: isCommanderPick(rules, focusedCard)
-                  ? undefined
-                  : () => addCard(focusedCard),
-                onDecrement: () => {
-                  if (focusedCard.quantity <= 1) setFocusedKey(undefined)
-                  removeCard(focusedCard)
-                },
-              }
-            : {})}
+          onSetCommander={singleCommander ? chooseCommander : undefined}
+          onIncrement={
+            isCommanderPick(rules, focusedCard) ? undefined : () => setError(addCard(focusedCard))
+          }
+          onDecrement={() => {
+            if (focusedCard.quantity <= 1) setFocusedKey(undefined)
+            setError(removeCard(focusedCard))
+          }}
+          move={
+            focusedTarget
+              ? {
+                  label: translate("decks:cardFocus.moveTo", {
+                    section:
+                      sections.find((section) => section.id === focusedTarget)?.label ??
+                      focusedTarget,
+                  }),
+                  onPress: () => {
+                    setError(edit({ type: "move", card: focusedCard }, rules))
+                    setFocusedKey(undefined)
+                  },
+                }
+              : undefined
+          }
+          onMarkOwned={
+            markFocusedOwned &&
+            (() => {
+              setAddedToCollection(markFocusedOwned())
+              setFocusedKey(undefined)
+            })
+          }
         />
       ) : null}
       {changePrinting.sheet(reprintCard)}
