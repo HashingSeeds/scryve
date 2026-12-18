@@ -895,7 +895,7 @@ export function GuestDeckDetailScreen({
         />
       ) : null}
       {changePrinting.sheet((previous, next) =>
-        syncInFlight ? undefined : reprintCard(previous, next),
+        syncInFlight ? translate("decks:localSync.syncing") : reprintCard(previous, next),
       )}
       <ConfirmDialog
         visible={deleting && !sheets.shown}
