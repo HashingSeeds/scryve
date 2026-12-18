@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react"
 
 const NOTICE_MS = 8_000
 
-/** why: deck screens show short confirmations (copied, added, new list) that clear themselves; each show restarts the clock, and `false` or `undefined` clears it. */
 export function useTimedNotice<T>() {
   const [notice, setNotice] = useState<{ value: T }>()
   useEffect(() => {

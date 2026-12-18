@@ -638,6 +638,7 @@ function DeckDetailContent({
   }
 
   function reprintCard(previous: DeckCard, next: DeckCard) {
+    if (busy) return translate("decks:saving")
     return replaceCard(previous, next, "reprint")
   }
 
@@ -1631,7 +1632,11 @@ function DeckDetailContent({
             })
           }
           onChangePrinting={
-            changePrinting.available
+            changePrinting.available &&
+            !busy &&
+            !cardsUnavailable &&
+            !editableCached &&
+            !knownDeleted
               ? () => changePrinting.start(focusedCard, () => setFocusedKey(undefined))
               : undefined
           }
