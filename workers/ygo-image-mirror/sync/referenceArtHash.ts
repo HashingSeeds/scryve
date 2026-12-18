@@ -9,7 +9,6 @@ export const REFERENCE_HEIGHT = 352
 const WIDTH = REFERENCE_WIDTH
 const HEIGHT = REFERENCE_HEIGHT
 
-/** why: art hashes and face signatures sample the same 8-bit grayscale card, resized by ImageMagick. */
 export function referenceGrayscale(image: Buffer): Buffer {
   const grayscale = execFileSync(
     "convert",

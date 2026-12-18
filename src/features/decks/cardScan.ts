@@ -474,7 +474,6 @@ export const collectorDenominatorKey = (collectorNumber: string) => {
   return parts.length > 1 ? parts[1].replace(/^0+/, "") || undefined : undefined
 }
 
-/** why: One Piece and Gundam print their art in the same band, so one band hashes both. */
 export const CODE_CARD_ART_BAND = { top: 0.12, bottom: 0.45 } as const
 
 export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec>> = {
@@ -714,7 +713,6 @@ function numberRepairCandidates(number: string, codeNumberLength: number | undef
   return [number]
 }
 
-/** why: a code read in the title band with no bottom band read is likely a layout slip, so it is not trusted to confirm the card. */
 export function codeInTitleBand(
   hint: CollectorHint,
   titleRows: readonly (readonly string[])[],

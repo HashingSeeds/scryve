@@ -1695,7 +1695,6 @@ test("an upside-down face signature refines the base printing when the art hash 
   catalogDb.clearAll()
 })
 
-// why: only Pokémon ships face signatures, and these cases pit a signature against Magic's art hashes.
 function withMagicFaceSignatures() {
   jest.spyOn(capabilities, "systemCommerceCapabilities").mockImplementation((game) => ({
     ...capabilities.SYSTEM_COMMERCE_CAPABILITIES[game as capabilities.CollectionGame],

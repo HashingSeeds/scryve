@@ -25,7 +25,6 @@ export interface SystemCommerceCapabilities {
   readonly scanProfile?: ScanProfile
   readonly foilStarDetection?: boolean
   readonly printingLevelIdentity?: boolean
-  /** why: only these catalogs carry face signatures, so other games skip the per-frame signature lookup. */
   readonly faceSignatures?: boolean
   readonly finishes: readonly CardFinish[]
   readonly stores: readonly Store[]

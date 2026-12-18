@@ -207,7 +207,6 @@ type ScanStatus =
   | { error: string }
   | { alreadyInDeck: string }
 
-/** why: the printing a later frame may not replace, unless a signature replaces an art hash. */
 type VisualPick = "art" | "signature"
 type AcceptOptions = {
   evidence?: PrintingEvidence
@@ -263,7 +262,6 @@ function statusText(status: ScanStatus) {
 const FRAME_WIDTH = 0.72
 const FRAME_FLASH_MS = 400
 const READOUT_PADDING = 8
-// why: the on-camera pills draw about 32pt tall, so slop brings each to a 44pt target.
 const PILL_HIT_SLOP = { top: spacing.xs, bottom: spacing.xs }
 const READOUT_IMAGE = { width: 32, height: 44 }
 const REVIEW_ROW_HEIGHT = 72
@@ -743,7 +741,6 @@ export function CardScanner({
       nextPrinting.printingId !== last.printingId &&
       (wantsPrintingRefine || pick),
     )
-    // why: a visual pick holds against a later one, except a signature replacing an art hash.
     if (
       last.visualPick &&
       pick &&
@@ -892,7 +889,6 @@ export function CardScanner({
     if (nextUpsideDown !== cardUpsideDown) setCardUpsideDown(nextUpsideDown)
     // why: the art hash samples from the card's printed top, and the foil star from its set/language gap.
     frameArtHash.current = nextUpsideDown ? undefined : photo.artHash
-    // why: only games whose catalog carries face signatures can pick a printing by one.
     frameSignature.current = systemCaps.faceSignatures ? photo.signature : undefined
     const framing = { view: view.current, frame }
     outlinedCard.current = outlinedCardInView(photo, view.current)
@@ -1104,7 +1100,6 @@ export function CardScanner({
         evidence,
       })
     if (!fastExact) {
-      // why: a frame whose art contradicts its code can't vouch for that code, so it never counts toward the next frame's vote.
       recentVotes.current = artRefuted ? [] : [...recentVotes.current.slice(-2), frameKey]
       const votes = recentVotes.current.filter((entry) => entry === frameKey).length
       if (votes < 2) {

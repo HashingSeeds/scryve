@@ -15,7 +15,6 @@ writeFileSync(
     mode,
     profile,
     cardAspect: spec.cardAspect,
-    // why: the app passes these resolved bands to the camera, so replay reads with the same levels.
     bands: scanOcrBands(spec, "ios"),
     artBand: spec.artBand,
   }),
