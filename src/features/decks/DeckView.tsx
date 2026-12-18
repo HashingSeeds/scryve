@@ -170,15 +170,7 @@ export function DeckView({
           game,
           format,
           deckKey,
-          ...(search.onReplace
-            ? {
-                onReplace: (previous, next) => {
-                  const error = search.onReplace?.(previous, next)
-                  if (!error) setReplaceCompleted((count) => count + 1)
-                  return error
-                },
-              }
-            : {}),
+          onReplaceCompleted: () => setReplaceCompleted((count) => count + 1),
         }
       : undefined,
   )

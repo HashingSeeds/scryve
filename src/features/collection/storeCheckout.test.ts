@@ -137,9 +137,10 @@ describe("planStoreCheckout", () => {
       store: "tcgplayer",
       line: { unitCents: 100 },
     })
-    expect(
-      otherStoreOffer(lookup, "cardkingdom", rowKey("ora-tower"))?.line.unitCents,
-    ).toBeUndefined()
+    expect(otherStoreOffer(lookup, "cardkingdom", rowKey("ora-tower"))).toMatchObject({
+      store: "tcgplayer",
+      line: { unitCents: undefined },
+    })
     expect(otherStoreOffer(lookup, "tcgplayer", rowKey("ora-alchemy"))?.store).toBe("cardkingdom")
     expect(otherStoreOffer(lookup, "cardkingdom", rowKey("name:sol rnig"))).toBeUndefined()
 

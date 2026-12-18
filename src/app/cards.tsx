@@ -44,6 +44,7 @@ function DeckCardsRoute({
 }) {
   const cards = useSyncExternalStore(host.subscribe, host.cards, host.cards)
   const onReplace = host.onReplace
+  const onReplaceCompleted = host.onReplaceCompleted
   const replacing = replace ? cards.find((card) => printingKey(card) === replace) : undefined
   return (
     <CardSearch
@@ -57,12 +58,16 @@ function DeckCardsRoute({
       initialQuery={query}
       initialSection={replacing ? cardSection(replacing) : undefined}
       onAdd={
-        replace && onReplace
+        replace
           ? (next) => {
               const previous = host.cards().find((card) => printingKey(card) === replace)
-              if (!previous) return translate("decks:importBuild.useFailed", { card: next.name })
+              if (!previous || !onReplace)
+                return translate("decks:importBuild.useFailed", { card: next.name })
               const error = onReplace(previous, next)
-              if (!error) leave()
+              if (!error) {
+                onReplaceCompleted?.()
+                leave()
+              }
               return error
             }
           : host.onAdd

@@ -263,6 +263,7 @@ export function StoreCheckoutSheet({
   const afterClose = useRef<() => void>(undefined)
   const session = useRef(0)
   const pendingPicksRef = useRef(new Map<Store, StorePicks[Store]>())
+  const launchSeqRef = useRef(new Map<Store, number>())
   useEffect(() => {
     session.current += 1
     if (!visible) pendingPicksRef.current = new Map()
@@ -369,25 +370,27 @@ export function StoreCheckoutSheet({
       return offer ? [[rowKey, offer] as const] : []
     }),
   )
-  const activeMoves = new Map(
-    [...moves].filter(([rowKey, to]) => {
-      const line = findStoreLine(offerLookup, to, rowKey)
-      return line !== undefined && !line.problem
-    }),
+  const activeMoves = useMemo(
+    () =>
+      new Map(
+        [...moves].filter(([rowKey, to]) => {
+          const line = findStoreLine(offerLookup, to, rowKey)
+          return line !== undefined && !line.problem
+        }),
+      ),
+    [moves, offerLookup],
   )
   const decisionLines =
     plan?.lines.filter((line) => {
       const rowKey = checkoutRowKey(line.item)
-      return needsDecision(line) || activeMoves.has(rowKey)
+      return needsDecision(line) || activeMoves.has(rowKey) || leftOut.has(rowKey)
     }) ?? []
-  const carts =
-    cartCatalog && plan
-      ? activeMoves.size > 0
-        ? splitStoreCheckout(cartCatalog, store, activeMoves, picks, condition)
-        : cartPlan
-          ? [cartPlan]
-          : []
-      : []
+  const carts = useMemo(() => {
+    if (!cartCatalog || !plan) return []
+    if (activeMoves.size > 0)
+      return splitStoreCheckout(cartCatalog, store, activeMoves, picks, condition)
+    return cartPlan ? [cartPlan] : []
+  }, [cartCatalog, plan, activeMoves, store, picks, condition, cartPlan])
   const soleCart = carts.length === 1 ? carts[0] : cartPlan
   const cartsRef = useRef(carts)
   const openedRef = useRef(opened)
@@ -491,10 +494,17 @@ export function StoreCheckoutSheet({
       picked_count: picks[cart.store]?.size ?? 0,
     })
     const launchSession = session.current
+    const launchSeq = (launchSeqRef.current.get(cart.store) ?? 0) + 1
+    launchSeqRef.current.set(cart.store, launchSeq)
     const launchedPicks = picks[cart.store]
     void Linking.openURL(url).then(
       () => {
-        if (launchSession !== session.current) return
+        if (
+          launchSession !== session.current ||
+          launchSeqRef.current.get(cart.store) !== launchSeq
+        ) {
+          return
+        }
         const nextOpened = new Map(openedRef.current).set(cart.store, url)
         openedRef.current = nextOpened
         setOpened(nextOpened)
@@ -524,7 +534,7 @@ export function StoreCheckoutSheet({
           const rowKey = checkoutRowKey(line.item)
           const movedTo = activeMoves.get(rowKey)
           const destination = movedTo ? findStoreLine(offerLookup, movedTo, rowKey) : undefined
-          const { item, printing, unitCents } = destination ?? line
+          const { item, printing, unitCents, belowCondition } = destination ?? line
           return {
             name: item.name,
             cardId: item.cardId,
@@ -533,7 +543,7 @@ export function StoreCheckoutSheet({
             collectorNumber: printing?.collectorNumber,
             quantity: item.missing,
             ...(desiredCondition ? { condition: desiredCondition } : {}),
-            priceCents: unitCents && unitCents > 0 ? unitCents : undefined,
+            priceCents: !belowCondition && unitCents && unitCents > 0 ? unitCents : undefined,
           }
         }),
       ),
@@ -849,7 +859,9 @@ export function StoreCheckoutSheet({
                           </TouchableOpacity>
                           {open ? (
                             <View style={themed($decision)}>
-                              <Text size="xs" tone="dim" text={problemText(line, store)} />
+                              {line.problem || line.unitCents === undefined ? (
+                                <Text size="xs" tone="dim" text={problemText(line, store)} />
+                              ) : null}
                               <View style={themed($decisionActions)}>
                                 {onChangeCard ? (
                                   <Button

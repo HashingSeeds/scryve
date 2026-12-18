@@ -613,9 +613,11 @@ test("keeps a picked printing after the first cart in a split checkout opens", a
   fireEvent.press(screen.getByTestId("store-checkout-open-tcgplayer"))
   await act(async () => {})
 
+  expect(lastCart(openURL).split("c=")[1]).toBe("1-302")
   expect(screen.getByTestId("store-checkout-open-tcgplayer")).toHaveTextContent(
     "✓ Opened TCGplayer",
   )
+  expect(screen.getByTestId("store-checkout-open-cardkingdom")).toBeEnabled()
   openURL.mockRestore()
 })
 

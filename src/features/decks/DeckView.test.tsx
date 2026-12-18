@@ -348,6 +348,7 @@ it("reopens Buy missing only after Change card's replacement succeeds", () => {
 
   act(() => {
     host?.onReplace?.(sol, sol)
+    host?.onReplaceCompleted?.()
   })
   expect(onReplace).toHaveBeenCalledWith(sol, sol)
   expect(view.getByTestId("store-checkout-sheet")).toBeTruthy()
