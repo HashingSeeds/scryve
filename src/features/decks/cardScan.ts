@@ -453,16 +453,25 @@ function parseLorcanaCollectorRow(line: string): LorcanaCollectorRow {
 
 function extractLorcanaHint(raw: readonly string[]): CollectorHint {
   const rows = raw.map(parseLorcanaCollectorRow)
+  let ratioRow: LorcanaCollectorRow | undefined
+  let languageRow: LorcanaCollectorRow | undefined
   const completeIndex = rows.findIndex((row) => row.collectorNumber && row.language && row.setCode)
-  const ratioIndex =
-    completeIndex >= 0 ? completeIndex : rows.findIndex((row) => row.collectorNumber)
-  const ratioRow = ratioIndex >= 0 ? rows[ratioIndex] : undefined
-  const adjacent = ratioRow
-    ? [ratioRow, rows[ratioIndex - 1], rows[ratioIndex + 1]].filter(
-        (row): row is LorcanaCollectorRow => Boolean(row),
+  if (completeIndex >= 0) {
+    ratioRow = rows[completeIndex]
+    languageRow = ratioRow
+  } else {
+    for (const [index, row] of rows.entries()) {
+      if (!row.collectorNumber) continue
+      const adjacent = [row, rows[index - 1], rows[index + 1]].find(
+        (candidate) => candidate?.language && candidate.setCode,
       )
-    : []
-  const languageRow = adjacent.find((row) => row.language && row.setCode)
+      if (!adjacent) continue
+      ratioRow = row
+      languageRow = adjacent
+      break
+    }
+    ratioRow ??= rows.find((row) => row.collectorNumber)
+  }
   const collectorNumber = ratioRow?.collectorNumber
   const collectorDenominator = ratioRow?.collectorDenominator
   const language = languageRow?.language

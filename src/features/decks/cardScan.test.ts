@@ -578,6 +578,17 @@ describe("Lorcana scan profile", () => {
       collectorDenominator: "204",
       language: "en",
     })
+    expect(collectorHintFromCardBottom(["2/10", "13/PD1", "EN • 14"], "lorcana")).toEqual({
+      collectorNumber: "13",
+      collectorDenominator: "pd1",
+      language: "en",
+    })
+    expect(collectorHintFromCardBottom(["2/10", "13/204", "EN • 14"], "lorcana")).toEqual({
+      setCode: "14",
+      collectorNumber: "13",
+      collectorDenominator: "204",
+      language: "en",
+    })
   })
 
   it("keeps a promo denominator for name matching without a standalone resolving set code", () => {
