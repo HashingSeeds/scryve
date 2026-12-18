@@ -88,6 +88,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   private var cardAspect: CGFloat = defaultCardAspect
   private var ocrBands: [OcrBand] = defaultOcrBands
   private var artBand: OcrBand?
+  private var faceSignatures = true
   private var accurateFallback = false
   private var foilMatcher = FoilMatcher.make(languages: defaultFoilLanguages)
   private var bulkMode = false
@@ -191,6 +192,12 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let band = parseArtBand(raw)
     frames.async { [weak self] in
       self?.artBand = band
+    }
+  }
+
+  func setFaceSignatures(_ enabled: Bool) {
+    frames.async { [weak self] in
+      self?.faceSignatures = enabled
     }
   }
 
@@ -474,6 +481,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let aspect = cardAspect
     let bands = ocrBands
     let hashedBand = artBand
+    let includeFaceSignatures = faceSignatures
     // why: looking for the card only on the frames that are read keeps the phone from heating up.
     let (card, rectangles) = detect(buffer, aspect: aspect)
     show(card)
@@ -493,7 +501,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         foilMatcher: matcher,
         accurateFallback: useAccurateFallback,
         bands: bands,
-        artBand: hashedBand
+        artBand: hashedBand,
+        faceSignatures: includeFaceSignatures
       )
       self?.frames.async { self?.reading = false }
     }
@@ -835,7 +844,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     foilMatcher: FoilMatcher,
     accurateFallback: Bool,
     bands: [OcrBand],
-    artBand: OcrBand?
+    artBand: OcrBand?,
+    faceSignatures: Bool
   ) {
     let width = Double(size.width)
     let height = Double(size.height)
@@ -900,10 +910,10 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       if let artBand, let hash = hashArt(buffer, card: card, band: artBand) {
         photo["artHash"] = hash
       }
-      if let signature = hashFaceSignature(buffer, card: card) {
-        photo["signature"] = signature
-        photo["signatureCols"] = faceSignatureCols
-        photo["signatureRows"] = faceSignatureRows
+      if let fields = faceSignaturePayload(enabled: faceSignatures, compute: {
+        hashFaceSignature(buffer, card: card)
+      }) {
+        for (key, value) in fields { photo[key] = value }
       }
     }
     onText(photo)

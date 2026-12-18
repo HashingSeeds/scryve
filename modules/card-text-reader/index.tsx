@@ -67,6 +67,7 @@ type CardTextCameraProps = ViewProps & {
   ocrBands?: readonly CardScanBand[]
   cardAspect?: number
   artBand?: CardScanBand
+  faceSignatures?: boolean
   onText: (event: { nativeEvent: CardPhotoText }) => void
   onCapabilities?: (event: { nativeEvent: CardCameraCapabilities }) => void
 }

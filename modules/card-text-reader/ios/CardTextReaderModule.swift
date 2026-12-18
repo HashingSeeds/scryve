@@ -91,6 +91,10 @@ public class CardTextReaderModule: Module {
       Prop("artBand") { (view: CardTextCameraView, band: [String: Double]?) in
         view.setArtBand(band)
       }
+
+      Prop("faceSignatures") { (view: CardTextCameraView, enabled: Bool?) in
+        view.setFaceSignatures(enabled ?? true)
+      }
     }
   }
 }

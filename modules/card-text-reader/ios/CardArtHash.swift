@@ -138,6 +138,16 @@ func faceSignature(
   return String(decoding: out, as: UTF8.self)
 }
 
+/// Face-signature event fields, or nil when disabled so neither hashing nor serialization runs.
+func faceSignaturePayload(enabled: Bool, compute: () -> String?) -> [String: Any]? {
+  guard enabled, let signature = compute() else { return nil }
+  return [
+    "signature": signature,
+    "signatureCols": faceSignatureCols,
+    "signatureRows": faceSignatureRows,
+  ]
+}
+
 /// 64-bit difference hash. Bit 0 is the high bit. Same order as `src/features/decks/artHash.ts`.
 func differenceHash(_ cells: [Int]) -> String {
   guard cells.count == 72 else { return "0000000000000000" }

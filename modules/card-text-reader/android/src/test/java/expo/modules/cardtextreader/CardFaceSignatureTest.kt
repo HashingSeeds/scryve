@@ -3,6 +3,7 @@ package expo.modules.cardtextreader
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 private const val TEST_WIDTH = 200
@@ -101,6 +102,44 @@ class CardFaceSignatureTest {
     )
 
     assertEquals(uprightSignature, rotatedSignature)
+  }
+
+  @Test
+  fun skipsBothHashingAndSerializationWhenDisabled() {
+    var calls = 0
+    val fields = faceSignaturePayload(enabled = false) {
+      calls += 1
+      "00"
+    }
+
+    assertNull(fields)
+    assertEquals(0, calls)
+  }
+
+  @Test
+  fun serializesTheSignatureBytesAndGridWhenEnabled() {
+    val fields = faceSignaturePayload(enabled = true) { "abcd" }
+
+    assertEquals(
+      mapOf(
+        "signature" to "abcd",
+        "signatureCols" to FACE_SIGNATURE_COLS,
+        "signatureRows" to FACE_SIGNATURE_ROWS,
+      ),
+      fields,
+    )
+  }
+
+  @Test
+  fun omitsSignatureFieldsWhenACardHasNoSignature() {
+    var calls = 0
+    val fields = faceSignaturePayload(enabled = true) {
+      calls += 1
+      null
+    }
+
+    assertNull(fields)
+    assertEquals(1, calls)
   }
 }
 

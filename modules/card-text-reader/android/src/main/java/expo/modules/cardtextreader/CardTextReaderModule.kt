@@ -66,6 +66,10 @@ class CardTextReaderModule : Module() {
         view.setArtBand(band)
       }
 
+      Prop("faceSignatures") { view: CardTextCameraView, enabled: Boolean? ->
+        view.faceSignatures = enabled ?: true
+      }
+
       OnViewDestroys { view -> view.release() }
     }
   }
