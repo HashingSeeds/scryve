@@ -2848,6 +2848,24 @@ describe("printing review offered in development builds", () => {
     expect(reviews()).toEqual([{ system: "mtg", review: "changed", candidate_count: 2, rank: 2 }])
   })
 
+  test("a frame already queued when the picker opens does not add a card", async () => {
+    stampedSiblings()
+    const { view, onScanPrinting } = renderPrintingScanner()
+    addAmbiguous()
+    const line = { x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }
+    const signet = { width: 960, height: 1280, lines: [{ ...line, text: "Arcane Signet" }] }
+    await act(async () => {
+      jest.advanceTimersByTime(2_500)
+      for (let tick = 0; tick < 5; tick++) await Promise.resolve()
+      for (let frame = 0; frame < 2; frame++) {
+        mockQueueText?.({ nativeEvent: signet })
+        jest.advanceTimersByTime(0)
+      }
+    })
+    expect(picker(view)).toBeTruthy()
+    expect(onScanPrinting).toHaveBeenCalledTimes(1)
+  })
+
   test("dismissing reports it, keeps the printing, and does not ask again for that card", async () => {
     stampedSiblings()
     const { view, onUpdatePrinting } = renderPrintingScanner()

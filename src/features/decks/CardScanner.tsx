@@ -235,7 +235,6 @@ const BASIC_LANDS = new Set([
 
 const HEAT = ["nominal", "fair", "serious", "critical"] as const
 
-// why: only development builds act on a still-ambiguous printing; beta and release only count it. EXPO_PUBLIC_SCAN_PRINTING_REVIEW=off observes without prompting.
 function offersPrintingReview() {
   return __DEV__ && process.env.EXPO_PUBLIC_SCAN_PRINTING_REVIEW !== "off"
 }
@@ -349,7 +348,6 @@ function ScanSession({
   const [status, setStatus] = useState<ScanStatus>("looking")
   const [fixing, setFixing] = useState<ScannedCard>()
   const [previewing, setPreviewing] = useState<ScannedCard>()
-  // why: likely is set only when the scanner offered the picker itself, so its outcome is reported.
   const [pickingPrinting, setPickingPrinting] = useState<{
     card: ScannedCard
     likely?: string[]
@@ -917,7 +915,7 @@ function ScanSession({
   }
 
   function readText(photo: CardPhotoText) {
-    if (closingRef.current || !view.current || !frame) return
+    if (closingRef.current || !scanningRef.current || !view.current || !frame) return
     const upsideDown = cardIsUpsideDown(photo)
     // why: a scene change resets an unreadable frame to upright, but a confident reading on that frame still describes the new card's orientation.
     const nextUpsideDown = photo.sceneChanged
@@ -1188,7 +1186,6 @@ function ScanSession({
       )
   }
 
-  // why: runs once the refinement window has passed, so only a printing later frames could not settle is asked about.
   async function offerPrintingReview(id: number) {
     // why: a refinement waits for the deck add to settle before it counts, so the tally can still say ambiguous until then.
     await Promise.all(corrections.current)
@@ -1200,6 +1197,8 @@ function ScanSession({
     if (lastAcceptedCard.current?.id !== id) return
     if (tally.card !== "confirmed" || tally.printing !== "ambiguous" || tally.printingEdited) return
     const current = card.printingId
+    // why: frames already queued behind this one run before the render that pauses the camera, and one could add a card the player never saw.
+    scanningRef.current = false
     setPickingPrinting({
       card,
       likely: [current, ...tally.viablePrintings.filter((printingId) => printingId !== current)],

@@ -77,7 +77,6 @@ export function PrintingPickerSheet({
   cardName: string
   cardId?: string
   selectedPrintingId?: string
-  // why: a scan that narrowed the card to a few printings lists those first, without hiding the rest.
   likelyPrintingIds?: readonly string[]
   initialFinish?: CardFinish
   initialCondition?: CardCondition
@@ -153,7 +152,6 @@ export function PrintingPickerSheet({
     const group = (rows: CatalogPrinting[]) =>
       groupPrintingsByFinish(rows, finish, selectedVariant, finishes)
     if (!likelyPrintingIds) return group(shownPrintings)
-    // why: grouping all rows by finish would sink a likely printing that lacks the current finish below unrelated ones.
     const likely = new Set(likelyPrintingIds)
     return [
       ...group(shownPrintings.filter((item) => likely.has(item.printingId))).map((likelyGroup) => ({
