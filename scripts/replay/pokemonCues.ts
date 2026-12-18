@@ -15,7 +15,7 @@ export type RawUpperRight = CueRegionBox & {
 }
 export type RawCenter = CueRegionBox & {
   saturatedShare: number
-  dominantHueDegrees?: number | null
+  meanHueDegrees?: number | null
   hueConcentration: number
   darkShare: number
   edgeShare: number

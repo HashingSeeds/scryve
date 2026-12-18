@@ -50,7 +50,7 @@ struct CueCenter: Encodable {
   let u: [Double]
   let v: [Double]
   let saturatedShare: Double
-  let dominantHueDegrees: Double?
+  let meanHueDegrees: Double?
   let hueConcentration: Double
   let darkShare: Double
   let edgeShare: Double
@@ -83,6 +83,8 @@ let cueCenterCols = 84
 let cueCenterRows = 84
 // why: matches the live card-text confidence floor, so low-confidence upside-down garbage does not pick rotation.
 let cueConfidenceFloor = 0.75
+// why: conflicting text directions must not leave floating-point residue to pick a card rotation.
+let cueMinRotationAgreement = 0.5
 let cueRedHueWindow = 20.0
 let cueRedMinSaturation = 0.5
 let cueRedMinValue = 0.3
@@ -107,7 +109,7 @@ func loadCueImage(_ url: URL) -> (CGImage, Data)? {
 
 // Mirrors scripts/replay/main.swift: the replay's corners belong to the oriented working image.
 func cueWorkingImage(_ image: CGImage, orientation: String) -> CGImage? {
-  if orientation == "up" { return image }
+  if orientation == "up" || orientation == "crop" { return image }
   let value: CGImagePropertyOrientation
   switch orientation {
   case "down": value = .down
@@ -139,22 +141,53 @@ func cueRGBBytes(_ image: CGImage) -> (bytes: [UInt8], width: Int, height: Int)?
   return ok ? (bytes, width, height) : nil
 }
 
-func cueLerp(_ a: CuePoint, _ b: CuePoint, _ t: Double) -> (x: Double, y: Double) {
-  (a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
-}
-
 // corners follow replay order: topLeft, topRight, bottomRight, bottomLeft in working-image pixels.
-func cueCardPoint(
-  _ corners: [CuePoint],
-  _ u: Double,
-  _ v: Double,
-  upsideDown: Bool
-) -> (x: Double, y: Double) {
-  let pu = upsideDown ? 1 - u : u
-  let pv = upsideDown ? 1 - v : v
-  let top = cueLerp(corners[0], corners[1], pu)
-  let bottom = cueLerp(corners[3], corners[2], pu)
-  return (top.x + (bottom.x - top.x) * pv, top.y + (bottom.y - top.y) * pv)
+// Maps the card's printed unit square through a projective transform so angled photos stay aligned.
+struct CueHomography {
+  let a: Double
+  let b: Double
+  let c: Double
+  let d: Double
+  let e: Double
+  let f: Double
+  let g: Double
+  let h: Double
+
+  init?(_ corners: [CuePoint]) {
+    let x0 = corners[0].x
+    let y0 = corners[0].y
+    let x1 = corners[1].x
+    let y1 = corners[1].y
+    let x2 = corners[2].x
+    let y2 = corners[2].y
+    let x3 = corners[3].x
+    let y3 = corners[3].y
+    let dx1 = x1 - x2
+    let dx2 = x3 - x2
+    let dx3 = x0 - x1 + x2 - x3
+    let dy1 = y1 - y2
+    let dy2 = y3 - y2
+    let dy3 = y0 - y1 + y2 - y3
+    let denom = dx1 * dy2 - dx2 * dy1
+    guard abs(denom) > 1e-9 else { return nil }
+    let g = (dx3 * dy2 - dx2 * dy3) / denom
+    let h = (dx1 * dy3 - dx3 * dy1) / denom
+    self.g = g
+    self.h = h
+    a = x1 - x0 + g * x1
+    b = x3 - x0 + h * x3
+    c = x0
+    d = y1 - y0 + g * y1
+    e = y3 - y0 + h * y3
+    f = y0
+  }
+
+  func point(_ u: Double, _ v: Double, upsideDown: Bool) -> (x: Double, y: Double) {
+    let pu = upsideDown ? 1 - u : u
+    let pv = upsideDown ? 1 - v : v
+    let den = g * pu + h * pv + 1
+    return ((a * pu + b * pv + c) / den, (d * pu + e * pv + f) / den)
+  }
 }
 
 func cueBilinear(
@@ -237,8 +270,11 @@ func cueTextOrientation(_ lines: [CueLine]) -> CueTextOrientation {
   let mean = atan2(sinSum, cosSum) * 180 / .pi
   let cosMean = cosSum / weightSum
   let sinMean = sinSum / weightSum
+  let agreement = hypot(cosMean, sinMean)
   let rotation: String
-  if abs(cosMean) >= abs(sinMean) {
+  if agreement < cueMinRotationAgreement {
+    rotation = "unknown"
+  } else if abs(cosMean) >= abs(sinMean) {
     rotation = cosMean > 0 ? "upright" : "upsideDown"
   } else {
     rotation = "sideways"
@@ -257,7 +293,7 @@ func cueSampleGrid(
   rows: Int,
   u: [Double],
   v: [Double],
-  corners: [CuePoint],
+  homography: CueHomography,
   upsideDown: Bool,
   rgb: (bytes: [UInt8], width: Int, height: Int)
 ) -> [CueSample] {
@@ -267,7 +303,7 @@ func cueSampleGrid(
     let vv = v[0] + (v[1] - v[0]) * ((Double(row) + 0.5) / Double(rows))
     for col in 0..<cols {
       let uu = u[0] + (u[1] - u[0]) * ((Double(col) + 0.5) / Double(cols))
-      let point = cueCardPoint(corners, uu, vv, upsideDown: upsideDown)
+      let point = homography.point(uu, vv, upsideDown: upsideDown)
       let color = cueBilinear(rgb, point.x, point.y)
       let hsv = cueHSV(color.r, color.g, color.b)
       samples.append((hsv.hue, hsv.saturation, hsv.value, cueLuma(color.r, color.g, color.b)))
@@ -286,7 +322,7 @@ func cueWashed(_ hsv: CueSample) -> Bool {
 }
 
 func cueUpperRight(
-  corners: [CuePoint],
+  homography: CueHomography,
   upsideDown: Bool,
   rgb: (bytes: [UInt8], width: Int, height: Int)
 ) -> CueUpperRight {
@@ -295,7 +331,7 @@ func cueUpperRight(
     rows: cueUpperRightRows,
     u: cueUpperRightU,
     v: cueUpperRightV,
-    corners: corners,
+    homography: homography,
     upsideDown: upsideDown,
     rgb: rgb
   )
@@ -349,7 +385,7 @@ func cueUpperRight(
 }
 
 func cueCenter(
-  corners: [CuePoint],
+  homography: CueHomography,
   upsideDown: Bool,
   rgb: (bytes: [UInt8], width: Int, height: Int)
 ) -> CueCenter {
@@ -358,7 +394,7 @@ func cueCenter(
     rows: cueCenterRows,
     u: cueCenterU,
     v: cueCenterV,
-    corners: corners,
+    homography: homography,
     upsideDown: upsideDown,
     rgb: rgb
   )
@@ -398,7 +434,7 @@ func cueCenter(
     u: cueCenterU,
     v: cueCenterV,
     saturatedShare: cueRound(Double(saturatedCount) / Double(total)),
-    dominantHueDegrees: hue,
+    meanHueDegrees: hue,
     hueConcentration: cueRound(concentration),
     darkShare: cueRound(Double(darkCount) / Double(total)),
     edgeShare: cueRound(Double(edgeCount) / Double(interior)),
@@ -456,9 +492,10 @@ func measureCueRecord(_ record: CueRecord, photoURL: URL) -> RawPokemonCues {
   }
   guard text.rotation == "upright" || text.rotation == "upsideDown" else { return outlined(nil, nil) }
   guard let rgb = cueRGBBytes(working) else { return outlined(nil, nil, error: "bitmap_unreadable") }
+  guard let homography = CueHomography(corners) else { return outlined(nil, nil, error: "degenerate_outline") }
   let upsideDown = text.rotation == "upsideDown"
-  let upperRight = cueUpperRight(corners: corners, upsideDown: upsideDown, rgb: rgb)
-  let center = cueCenter(corners: corners, upsideDown: upsideDown, rgb: rgb)
+  let upperRight = cueUpperRight(homography: homography, upsideDown: upsideDown, rgb: rgb)
+  let center = cueCenter(homography: homography, upsideDown: upsideDown, rgb: rgb)
   return outlined(upperRight, center)
 }
 

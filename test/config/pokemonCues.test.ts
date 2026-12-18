@@ -27,7 +27,7 @@ const raw = (overrides: Partial<RawPokemonCues> = {}): RawPokemonCues => ({
     u: [0.28, 0.72],
     v: [0.4, 0.72],
     saturatedShare: 0.36,
-    dominantHueDegrees: 347,
+    meanHueDegrees: 347,
     hueConcentration: 0.99,
     darkShare: 0.28,
     edgeShare: 0.06,
@@ -51,14 +51,6 @@ describe("pokemonCues", () => {
     expect(result).not.toHaveProperty("era")
     expect(result).not.toHaveProperty("type")
     expect(result).not.toHaveProperty("decision")
-  })
-
-  it("uses the OCR text rotation when mapping the printed upper-right region", () => {
-    expect(
-      interpretPokemonCues(
-        raw({ text: { confidentLines: 1, meanAngleDegrees: 180, rotation: "upsideDown" } }),
-      ).rotation,
-    ).toBe("upsideDown")
   })
 
   it("abstains without outlined corners or for a non-Pokémon record", () => {

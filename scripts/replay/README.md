@@ -62,7 +62,7 @@ default replay JSONL stays unchanged):
 
 - `upperRight` (u 0.60-0.86, v 0.04-0.13 from the card top): red ink share, connected red
   component count, largest red component share, and washed-out share in the printed HP band.
-- `center` (u 0.28-0.72, v 0.40-0.72): saturated share, dominant hue and hue concentration,
+- `center` (u 0.28-0.72, v 0.40-0.72): saturated share, mean hue and hue concentration,
   dark share, edge share, and washed-out share in the central emblem-sized box.
 
 The sampler needs the existing replay JSONL and the photos, matched by SHA-256 rather than
