@@ -1,5 +1,10 @@
-import { scanHintForCard, type ResolvedScanPrinting } from "@/features/collection/catalogSync"
+import {
+  catalogSetYears,
+  scanHintForCard,
+  type ResolvedScanPrinting,
+} from "@/features/collection/catalogSync"
 import { systemCommerceCapabilities } from "@/features/collection/systemCapabilities"
+import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import {
   nameFromYugiohEffect,
@@ -23,14 +28,18 @@ import {
 import {
   artRefutesCode,
   fastExactGate,
+  PRINTING_EVIDENCE_RANK,
   printingEvidence,
   reconcileReadWithHint,
   safeVoteAdd,
+  type PrintingEvidence,
 } from "./scanReconcile"
 import type { CardPhotoText } from "../../../modules/card-text-reader"
 
 export type ScanFrameRead = ReturnType<typeof readScanFrame>
 export type ScanFrameJudgment = ReturnType<typeof judgeScanFrame>
+export type CardCertainty = ScanFrameJudgment["card"]
+export type PrintingCertainty = ReturnType<typeof printingCertainty>["printing"]
 
 export function readScanFrame(input: {
   game: string
@@ -109,7 +118,10 @@ export function judgeScanFrame(input: {
   match: Pick<CardNameMatch, "similarity" | "matchedOneFace">
   bottomHint: CollectorHint
   lockedSet: string
-  resolved: Pick<ResolvedScanPrinting, "printing" | "alternates">
+  resolved: Pick<
+    ResolvedScanPrinting,
+    "printing" | "alternates" | "artHashSelected" | "signatureSelected"
+  >
   detected: boolean
 }) {
   const { game, profile, frame, bottomHint, resolved } = input
@@ -159,13 +171,59 @@ export function judgeScanFrame(input: {
     ambiguousIdentity,
     confirmedCode,
   })
+  const card: "confirmed" | "ambiguous" =
+    !voteSafe || artRefuted || (ambiguousIdentity && !confirmedCode) ? "ambiguous" : "confirmed"
+  const certainty = printingCertainty({
+    game,
+    hint: bottomHint,
+    lockedSet: input.lockedSet,
+    evidence,
+    resolved,
+  })
   return {
     evidence,
     confirmedCode,
+    card,
+    printing: card === "ambiguous" && resolved.printing ? "ambiguous" : certainty.printing,
+    viablePrintings: certainty.viablePrintings,
     codeInTitleBand: layoutSuspect,
     artRefuted,
     ambiguousIdentity,
     fastEligible,
     voteSafe,
   }
+}
+
+export function printingCertainty(input: {
+  game: string
+  hint: CollectorHint
+  lockedSet: string
+  evidence: PrintingEvidence
+  resolved: Pick<
+    ResolvedScanPrinting,
+    "printing" | "alternates" | "artHashSelected" | "signatureSelected"
+  >
+}) {
+  const { game, resolved } = input
+  const printing = resolved.printing
+  if (!printing) return { printing: "none" as const, viablePrintings: [] }
+  if (resolved.signatureSelected || resolved.artHashSelected)
+    return { printing: "confirmed" as const, viablePrintings: [printing.printingId] }
+  const floor = PRINTING_EVIDENCE_RANK[input.evidence]
+  // why: printingEvidence queries set years on each call, so rows read them once, and only when a year is what narrowed the printing.
+  const { copyrightYear, ...read } = input.hint
+  const setYears =
+    copyrightYear && floor === PRINTING_EVIDENCE_RANK.artist ? catalogSetYears(game) : undefined
+  const rank = (row: CatalogPrinting) => {
+    const evidence = PRINTING_EVIDENCE_RANK[printingEvidence(game, read, input.lockedSet, row)]
+    return evidence === 0 && setYears && setYears.get(row.setCode) === copyrightYear
+      ? PRINTING_EVIDENCE_RANK.artist
+      : evidence
+  }
+  const lockedSet = input.lockedSet.toLowerCase()
+  const viablePrintings = resolved.alternates
+    .filter((row) => (!lockedSet || row.setCode === lockedSet) && rank(row) >= floor)
+    .map((row) => row.printingId)
+  if (viablePrintings.length > 1) return { printing: "ambiguous" as const, viablePrintings }
+  return { printing: floor > 0 ? ("confirmed" as const) : ("default" as const), viablePrintings }
 }

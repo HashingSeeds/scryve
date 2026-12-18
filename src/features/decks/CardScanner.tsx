@@ -97,7 +97,14 @@ import {
   type ScanDeck,
 } from "./ScanControls"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
-import { judgeScanFrame, readScanFrame, scanBottomHint } from "./scanFrame"
+import {
+  judgeScanFrame,
+  printingCertainty,
+  readScanFrame,
+  scanBottomHint,
+  type CardCertainty,
+  type PrintingCertainty,
+} from "./scanFrame"
 import { printingEvidence, PRINTING_EVIDENCE_RANK, type PrintingEvidence } from "./scanReconcile"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import {
@@ -402,6 +409,18 @@ function ScanSession({
   const settleLookup = useRef(new Map<number, (result: ScannedCardAdd) => void>())
   const retries = useRef(new Map<number, number>())
   const retryTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>())
+  // why: one entry per camera add, so the held card's repeat frames update it instead of counting again.
+  const cameraAdds = useRef(
+    new Map<
+      number,
+      {
+        card: CardCertainty
+        printing: PrintingCertainty
+        ambiguousAtAdd: boolean
+        printingEdited: boolean
+      }
+    >(),
+  )
   const printingEditRevision = useRef(new Map<number, number>())
   const pendingEdits = useRef(new Map<number, Partial<ScannedCard>>())
   const corrections = useRef(new Set<Promise<void>>())
@@ -747,8 +766,18 @@ function ScanSession({
         ? printingEvidence(game, hint, lockedSet, nextPrinting)
         : last.evidence
     const visualPick = pick === "signature" ? pick : (last.visualPick ?? pick)
+    const printingConfirmed =
+      Boolean(pick) ||
+      (wantsPrintingRefine &&
+        printingCertainty({ game, hint, lockedSet, evidence: nextEvidence, resolved: refined })
+          .printing === "confirmed")
+    const noteRefined = () => {
+      const tally = cameraAdds.current.get(last.id)
+      if (tally && printingConfirmed) tally.printing = "confirmed"
+    }
     if (!finishChanged && !printingChanged) {
       lastAcceptedCard.current = { ...last, visualPick, evidence: nextEvidence }
+      noteRefined()
       return
     }
     const committedPrice = committed
@@ -796,6 +825,7 @@ function ScanSession({
       Object.assign(queued, scannerUpdate)
       updateCard(last.id, scannerUpdate)
       lastAcceptedCard.current = next
+      noteRefined()
       return
     }
     if (!onUpdatePrinting || !committed) return
@@ -817,7 +847,10 @@ function ScanSession({
         retailCents: committedPrice.retailCents,
         buylistCents: committedPrice.buylistCents,
       })
-      if (accepted !== false) return updateCard(last.id, scannerUpdate)
+      if (accepted !== false) {
+        noteRefined()
+        return updateCard(last.id, scannerUpdate)
+      }
       if (lastAcceptedCard.current?.id !== last.id) return
       // why: the row only changes once the deck accepts, so it holds what the deck has; reset evidence so a later frame can retry.
       const shown = addedRef.current.find((card) => card.id === last.id)
@@ -1108,7 +1141,14 @@ function ScanSession({
       { evidence, bottomLines: combinedBottomLines, visualPick: visualPickOf(resolved) },
     )
     heldScanId.current = scanId
-    if (scanId !== undefined) cameraScanIdByName.current.set(frameKey, scanId)
+    if (scanId === undefined) return
+    cameraScanIdByName.current.set(frameKey, scanId)
+    cameraAdds.current.set(scanId, {
+      card: judgment.card,
+      printing: judgment.printing,
+      ambiguousAtAdd: judgment.printing === "ambiguous",
+      printingEdited: false,
+    })
   }
 
   function inDeckAlready(name: string) {
@@ -1167,7 +1207,11 @@ function ScanSession({
     },
   ) {
     const { printing } = edit
-    if (printing.printingId !== target.printingId) session.current.printingEdited += 1
+    if (printing.printingId !== target.printingId) {
+      session.current.printingEdited += 1
+      const tally = cameraAdds.current.get(target.id)
+      if (tally) tally.printingEdited = true
+    }
     if (edit.finish !== target.finish) session.current.finishEdited += 1
     if (lastAcceptedCard.current?.id === target.id) lastAcceptedCard.current = undefined
     const revision = (printingEditRevision.current.get(target.id) ?? 0) + 1
@@ -1276,6 +1320,8 @@ function ScanSession({
 
   function correct(wrong: ScannedCard, name?: string) {
     session.current.fixed += 1
+    // why: a wrong card's printing was never the question, and fixed_count already counts it.
+    cameraAdds.current.delete(wrong.id)
     const correction = replace(wrong, name).finally(() => corrections.current.delete(correction))
     corrections.current.add(correction)
   }
@@ -1366,7 +1412,11 @@ function ScanSession({
     await addWaitingCards()
     const results = await Promise.all(lookups.current.values())
     const failed = results.filter((result) => "error" in result).length
+    const cameraTallies = [...cameraAdds.current.values()]
+    const confirmedCards = cameraTallies.filter((tally) => tally.card === "confirmed")
+    const prompts = confirmedCards.filter((tally) => tally.printing === "ambiguous")
     captureAnalytics("card_scan_completed", {
+      system: game,
       duration_ms: Date.now() - session.current.startedAt,
       added_count: results.length - failed,
       failed_count: failed,
@@ -1379,6 +1429,16 @@ function ScanSession({
       collector_fallback_count: session.current.collectorFallbacks,
       token_skipped_count: session.current.tokenSkipped,
       size_rejected_count: session.current.sizeRejected,
+      camera_add_count: cameraTallies.length,
+      card_confirmed_count: confirmedCards.length,
+      printing_prompt_count: prompts.length,
+      printing_auto_refined_count: confirmedCards.filter(
+        (tally) => tally.ambiguousAtAdd && tally.printing === "confirmed",
+      ).length,
+      printing_prompt_edited_count: prompts.filter((tally) => tally.printingEdited).length,
+      printing_unprompted_edited_count: cameraTallies.filter(
+        (tally) => tally.printingEdited && !prompts.includes(tally),
+      ).length,
       used_zoom: session.current.usedZoom,
       used_torch: session.current.usedTorch,
       ...(session.current.peakHeat && { peak_heat: session.current.peakHeat }),

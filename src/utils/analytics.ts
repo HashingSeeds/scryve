@@ -74,6 +74,12 @@ const SCAN_COUNT_KEYS = [
   "collector_fallback_count",
   "token_skipped_count",
   "size_rejected_count",
+  "camera_add_count",
+  "card_confirmed_count",
+  "printing_prompt_count",
+  "printing_auto_refined_count",
+  "printing_prompt_edited_count",
+  "printing_unprompted_edited_count",
 ] as const
 const SCAN_BOOLEAN_KEYS = ["used_zoom", "used_torch"] as const
 const GAME_SHAPE_NUMBER_KEYS = ["idle_ms", "change_count", "undo_count", "lowest_life_pct"] as const
@@ -153,6 +159,7 @@ type Events = {
     scope?: (typeof values.scope)[number]
   } & Partial<Record<(typeof LATENCY_KEYS)[number], number>>
   card_scan_completed: {
+    system: string
     duration_ms: number
     peak_heat?: (typeof values.peak_heat)[number]
   } & Partial<Record<(typeof SCAN_COUNT_KEYS)[number], number>> &
@@ -237,7 +244,13 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
   dice_rolled: ["tool", "system"],
   deck_browse_empty: ["system", "format", "status"],
   sync_latency: ["transport", "role", "scope", ...LATENCY_KEYS],
-  card_scan_completed: ["duration_ms", "peak_heat", ...SCAN_COUNT_KEYS, ...SCAN_BOOLEAN_KEYS],
+  card_scan_completed: [
+    "system",
+    "duration_ms",
+    "peak_heat",
+    ...SCAN_COUNT_KEYS,
+    ...SCAN_BOOLEAN_KEYS,
+  ],
   rules_search: ["system", "result_count", "top_results", "query", "mid_game", "search_surface"],
   rules_opened: ["system", "rank", "open_count", "rule", "query", "mid_game", "search_surface"],
   keyword_viewed: ["system", "rule"],
