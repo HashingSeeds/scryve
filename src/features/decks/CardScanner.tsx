@@ -907,7 +907,6 @@ function ScanSession({
         : read
     const readLastFrame = lastFrameName.current
     lastFrameName.current = match && scanFrameKey(scanProfile, match.name, frameBottomHint)
-    // why: the foil star sits in the set/language gap, which an upside-down card puts elsewhere.
     const frameHasFoilStar = !nextUpsideDown && primaryFoilStar(frameBottomLineObjects)
     const lockedSet = setLock.trim().toUpperCase()
     if (frameHasFoilStar) noteFoilStar(frameBottomLineObjects, lockedSet)
