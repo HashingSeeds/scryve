@@ -518,7 +518,7 @@ export function planStoreCheckoutFromCatalog(
     const wanted =
       picks === "cheapest"
         ? (cheapest?.printingId ?? item.printingId)
-        : (picks.get(item.cardId) ?? item.printingId)
+        : (picks.get(checkoutRowKey(item)) ?? picks.get(item.cardId) ?? item.printingId)
     const printing = picksPrinting
       ? (listed.find((entry) => entry.printingId === wanted) ?? cheapest ?? listed[0])
       : undefined
@@ -612,7 +612,7 @@ export function planStoreCheckout(
 export function cheapestPicksForPlan(plan: StoreCheckout): PrintingPicks {
   return new Map(
     plan.lines.flatMap(({ item, cheapestPrintingId }) =>
-      cheapestPrintingId ? [[item.cardId, cheapestPrintingId] as const] : [],
+      cheapestPrintingId ? [[checkoutRowKey(item), cheapestPrintingId] as const] : [],
     ),
   )
 }
@@ -625,7 +625,10 @@ export function compareStoreCheckouts(
   const stores = plans.map((plan) => plan.store)
   const firstLines = plans[0]?.lines ?? []
   const byStoreLine = new Map<Store, Map<string, CheckoutLine>>(
-    plans.map((plan) => [plan.store, new Map(plan.lines.map((line) => [line.item.cardId, line]))]),
+    plans.map((plan) => [
+      plan.store,
+      new Map(plan.lines.map((line) => [checkoutRowKey(line.item), line])),
+    ]),
   )
 
   const sharedTotals: Partial<Record<Store, number>> = Object.fromEntries(
@@ -641,8 +644,9 @@ export function compareStoreCheckouts(
     let allPriced = stores.length > 0
     let hasGapOrWarning = false
 
+    const rowKey = checkoutRowKey(item)
     for (const store of stores) {
-      const line = byStoreLine.get(store)?.get(item.cardId)
+      const line = byStoreLine.get(store)?.get(rowKey)
       if (!line) {
         allPriced = false
         hasGapOrWarning = true

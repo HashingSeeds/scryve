@@ -218,7 +218,15 @@ test("keeps an unpriced TCGplayer card in its cart until the player decides othe
   )
   fireEvent.press(screen.getByTestId("store-checkout-decision-ora-sol"))
   expect(screen.getByText("No price")).toBeTruthy()
+  expect(screen.getByTestId("store-checkout-leave")).toHaveTextContent("Leave out")
+  expect(screen.getByText("Open TCGplayer · 1")).toBeTruthy()
+
+  fireEvent.press(screen.getByTestId("store-checkout-leave"))
+  expect(screen.getByTestId("store-checkout-decision-ora-sol")).toHaveTextContent(/Left out/)
+  expect(screen.getByTestId("store-checkout-open")).toBeDisabled()
+  fireEvent.press(screen.getByTestId("store-checkout-decision-ora-sol"))
   expect(screen.getByTestId("store-checkout-leave")).toHaveTextContent("Keep")
+  fireEvent.press(screen.getByTestId("store-checkout-leave"))
   expect(screen.getByText("Open TCGplayer · 1")).toBeTruthy()
 })
 

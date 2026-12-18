@@ -141,7 +141,7 @@ describe("planStoreCheckout", () => {
       otherStoreOffer(lookup, "cardkingdom", rowKey("ora-tower"))?.line.unitCents,
     ).toBeUndefined()
     expect(otherStoreOffer(lookup, "tcgplayer", rowKey("ora-alchemy"))?.store).toBe("cardkingdom")
-    expect(otherStoreOffer(lookup, "cardkingdom", "name:sol rnig")).toBeUndefined()
+    expect(otherStoreOffer(lookup, "cardkingdom", rowKey("name:sol rnig"))).toBeUndefined()
 
     const carts = splitStoreCheckout(
       catalog,

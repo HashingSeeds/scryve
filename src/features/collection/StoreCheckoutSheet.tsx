@@ -70,6 +70,7 @@ const DAY_MS = 86_400_000
 const TOAST_MS = 2500
 const NO_MOVES: ReadonlyMap<string, Store> = new Map()
 const NO_OPENED: ReadonlyMap<Store, string> = new Map()
+const NO_LEFT_OUT: ReadonlySet<string> = new Set()
 const CARET_DOWN = "▾"
 const CARET_UP = "▴"
 
@@ -255,6 +256,7 @@ export function StoreCheckoutSheet({
   const [picking, setPicking] = useState<{ line: CheckoutLine; store: Store }>()
   const [expanded, setExpanded] = useState<string>()
   const [moves, setMoves] = useState(NO_MOVES)
+  const [leftOut, setLeftOut] = useState(NO_LEFT_OUT)
   const [opened, setOpened] = useState(NO_OPENED)
   const [saved, setSaved] = useState<number>()
   // why: iOS can't present another screen while this sheet is still dismissing, so the change waits until it is gone.
@@ -300,6 +302,19 @@ export function StoreCheckoutSheet({
     })
   }, [visible, game, orderItems, stores, catalogSync.version])
 
+  const cartCatalog = useMemo(() => {
+    if (!checkoutCatalog || leftOut.size === 0) return checkoutCatalog
+    const kept = checkoutCatalog.missing.flatMap((item, index) =>
+      leftOut.has(checkoutRowKey(item)) ? [] : [index],
+    )
+    if (kept.length === checkoutCatalog.missing.length) return checkoutCatalog
+    return {
+      ...checkoutCatalog,
+      missing: kept.map((index) => checkoutCatalog.missing[index]),
+      candidates: kept.map((index) => checkoutCatalog.candidates[index]),
+    }
+  }, [checkoutCatalog, leftOut])
+
   const plans = useMemo(() => {
     if (!checkoutCatalog) return []
     return stores.map((id) =>
@@ -307,7 +322,13 @@ export function StoreCheckoutSheet({
     )
   }, [checkoutCatalog, stores, picks, condition])
 
+  const cartPlans = useMemo(() => {
+    if (!cartCatalog) return []
+    return stores.map((id) => planStoreCheckoutFromCatalog(cartCatalog, id, picks[id], condition))
+  }, [cartCatalog, stores, picks, condition])
+
   const plan = plans.find((candidate) => candidate.store === preferredStore) ?? plans[0]
+  const cartPlan = cartPlans.find((candidate) => candidate.store === preferredStore) ?? cartPlans[0]
   const store = plan?.store ?? preferredStore
 
   const pickingLine = picking?.store === store ? picking.line : undefined
@@ -340,9 +361,9 @@ export function StoreCheckoutSheet({
   )
 
   const offerLookup = useMemo(() => indexStoreOffers(plans), [plans])
-  const decisionLines = plan?.lines.filter(needsDecision) ?? []
+  const baseDecisionLines = plan?.lines.filter(needsDecision) ?? []
   const offers = new Map<string, StoreOffer>(
-    decisionLines.flatMap((line) => {
+    baseDecisionLines.flatMap((line) => {
       const rowKey = checkoutRowKey(line.item)
       const offer = otherStoreOffer(offerLookup, store, rowKey, stale)
       return offer ? [[rowKey, offer] as const] : []
@@ -354,17 +375,26 @@ export function StoreCheckoutSheet({
       return line !== undefined && !line.problem
     }),
   )
+  const decisionLines =
+    plan?.lines.filter((line) => {
+      const rowKey = checkoutRowKey(line.item)
+      return needsDecision(line) || activeMoves.has(rowKey)
+    }) ?? []
   const carts =
-    plan && checkoutCatalog
+    cartCatalog && plan
       ? activeMoves.size > 0
-        ? splitStoreCheckout(checkoutCatalog, store, activeMoves, picks, condition)
-        : [plan]
+        ? splitStoreCheckout(cartCatalog, store, activeMoves, picks, condition)
+        : cartPlan
+          ? [cartPlan]
+          : []
       : []
-  const soleCart = carts.length === 1 ? carts[0] : plan
+  const soleCart = carts.length === 1 ? carts[0] : cartPlan
   const cartsRef = useRef(carts)
-  cartsRef.current = carts
   const openedRef = useRef(opened)
-  openedRef.current = opened
+  useEffect(() => {
+    cartsRef.current = carts
+    openedRef.current = opened
+  })
 
   const cheapestPicksByStore = new Map(
     plans.flatMap((candidate) => {
@@ -372,7 +402,7 @@ export function StoreCheckoutSheet({
       const cheapest = new Map(
         candidate.lines.flatMap(({ item, printing, cheapestPrintingId }) =>
           printing && cheapestPrintingId && printing.printingId !== cheapestPrintingId
-            ? [[item.cardId, cheapestPrintingId] as const]
+            ? [[checkoutRowKey(item), cheapestPrintingId] as const]
             : [],
         ),
       )
@@ -400,11 +430,35 @@ export function StoreCheckoutSheet({
     onClose()
   }
 
-  function moveCard(cardId: string, to: Store | undefined) {
+  function moveCard(rowKey: string, to: Store | undefined) {
     setMoves((current) => {
       const next = new Map(current)
-      if (to) next.set(cardId, to)
-      else next.delete(cardId)
+      if (to) next.set(rowKey, to)
+      else next.delete(rowKey)
+      return next
+    })
+    if (to) {
+      setLeftOut((current) => {
+        if (!current.has(rowKey)) return current
+        const next = new Set(current)
+        next.delete(rowKey)
+        return next
+      })
+    }
+    setExpanded(undefined)
+  }
+
+  function setCardLeftOut(rowKey: string, out: boolean) {
+    setMoves((current) => {
+      if (!current.has(rowKey)) return current
+      const next = new Map(current)
+      next.delete(rowKey)
+      return next
+    })
+    setLeftOut((current) => {
+      const next = new Set(current)
+      if (out) next.add(rowKey)
+      else next.delete(rowKey)
       return next
     })
     setExpanded(undefined)
@@ -536,6 +590,7 @@ export function StoreCheckoutSheet({
         setOptionsOpen(false)
         setExpanded(undefined)
         setMoves(NO_MOVES)
+        setLeftOut(NO_LEFT_OUT)
         setOpened(NO_OPENED)
         setSaved(undefined)
         const next = afterClose.current
@@ -566,7 +621,7 @@ export function StoreCheckoutSheet({
               onPicksChange((current) => ({
                 ...current,
                 [store]: new Map(current[store] ?? NO_PICKS).set(
-                  pickingLine.item.cardId,
+                  checkoutRowKey(pickingLine.item),
                   printing.printingId,
                 ),
               }))
@@ -685,7 +740,9 @@ export function StoreCheckoutSheet({
                     const rowPlan =
                       (activeMoves.size > 0
                         ? carts.find((cart) => cart.store === candidate.store)
-                        : undefined) ?? candidate
+                        : undefined) ??
+                      cartPlans.find((cart) => cart.store === candidate.store) ??
+                      candidate
                     const { base, warning } = storeRowSummary(rowPlan, stale)
                     const hasPricedLine = rowPlan.lines.some(
                       (line) => !line.problem && line.unitCents !== undefined,
@@ -746,7 +803,19 @@ export function StoreCheckoutSheet({
                       const offer = offers.get(rowKey)
                       const movedTo = activeMoves.get(rowKey)
                       const kept = !line.problem
+                      const leftOutCard = leftOut.has(rowKey)
                       const warning = offer ? offerWarning(offer, stale, condition) : undefined
+                      const keptOut = !movedTo && leftOutCard
+                      const keepAction = kept && (movedTo || leftOutCard)
+                      const leaveOrKeep = () => {
+                        if (kept) {
+                          if (!movedTo && !leftOutCard) setCardLeftOut(rowKey, true)
+                          else if (!movedTo && leftOutCard) setCardLeftOut(rowKey, false)
+                          else moveCard(rowKey, undefined)
+                        } else {
+                          moveCard(rowKey, undefined)
+                        }
+                      }
                       return (
                         <View key={rowKey}>
                           <TouchableOpacity
@@ -771,7 +840,9 @@ export function StoreCheckoutSheet({
                                 movedTo
                                   ? translate("decks:checkout.movedTo", { store: STORES[movedTo] })
                                   : translate(
-                                      kept ? "decks:checkout.keptInCart" : "decks:checkout.leftOut",
+                                      kept && !keptOut
+                                        ? "decks:checkout.keptInCart"
+                                        : "decks:checkout.leftOut",
                                     )
                               }
                             />
@@ -813,9 +884,11 @@ export function StoreCheckoutSheet({
                                 ) : null}
                                 <Button
                                   testID="store-checkout-leave"
-                                  tx={kept ? "decks:checkout.keep" : "decks:checkout.leaveOut"}
+                                  tx={
+                                    keepAction ? "decks:checkout.keep" : "decks:checkout.leaveOut"
+                                  }
                                   style={themed($smallButton)}
-                                  onPress={() => moveCard(rowKey, undefined)}
+                                  onPress={leaveOrKeep}
                                 />
                               </View>
                             </View>
@@ -934,7 +1007,7 @@ export function StoreCheckoutSheet({
                 <View>
                   {compareRows.map((row) => (
                     <View
-                      key={row.item.cardId}
+                      key={checkoutRowKey(row.item)}
                       testID={`store-checkout-compare-row-${row.item.cardId}`}
                       style={themed($matrixRow)}
                     >
