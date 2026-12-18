@@ -107,6 +107,9 @@ describe("pokemonCues", () => {
           ...raw().upperRight!,
           washedShare: MAX_WASHED_SHARE + 0.01,
           lumaContrast: MIN_LUMA_CONTRAST - 1,
+          redInkShare: 0,
+          redInkComponents: 0,
+          redInkLargestComponentShare: 0,
         },
         center: {
           ...raw().center!,
@@ -125,6 +128,9 @@ describe("pokemonCues", () => {
           ...raw().upperRight!,
           washedShare: MAX_WASHED_SHARE + 0.01,
           lumaContrast: MIN_LUMA_CONTRAST - 1,
+          redInkShare: 0,
+          redInkComponents: 0,
+          redInkLargestComponentShare: 0,
         },
       }),
     )
@@ -132,21 +138,23 @@ describe("pokemonCues", () => {
     expect(oneRegion.center.status).toBe("measured")
   })
 
-  it("keeps red glyphs on a white background measurable despite a high washed share", () => {
-    const whiteBand = interpretPokemonCues(
+  it("keeps sparse red glyphs on white measurable even when luma percentiles see only white", () => {
+    const sparseGlyphs = interpretPokemonCues(
       raw({
         upperRight: {
           ...raw().upperRight!,
-          washedShare: 0.8,
-          lumaContrast: 150,
-          redInkShare: 0.09,
+          washedShare: 0.96,
+          lumaContrast: 0,
+          redInkShare: 0.04,
+          redInkComponents: 1,
+          redInkLargestComponentShare: 0.5,
         },
       }),
     )
-    expect(whiteBand.upperRight).toMatchObject({
+    expect(sparseGlyphs.upperRight).toMatchObject({
       status: "measured",
-      washedShare: 0.8,
-      redInkShare: 0.09,
+      washedShare: 0.96,
+      redInkShare: 0.04,
     })
   })
 })

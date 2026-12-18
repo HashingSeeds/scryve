@@ -68,8 +68,13 @@ export const MIN_CARD_PX = 160
 export const MAX_WASHED_SHARE = 0.5
 export const MIN_LUMA_CONTRAST = 30
 
-const isOverexposed = (region: { washedShare: number; lumaContrast: number }) =>
-  region.washedShare > MAX_WASHED_SHARE && region.lumaContrast < MIN_LUMA_CONTRAST
+const isOverexposed = (
+  region: { washedShare: number; lumaContrast: number },
+  retainedDetail = false,
+) =>
+  region.washedShare > MAX_WASHED_SHARE &&
+  region.lumaContrast < MIN_LUMA_CONTRAST &&
+  !retainedDetail
 
 const abstainedUpperRight = (reason: CueAbstainReason): UpperRightCue => ({
   status: "abstained",
@@ -106,7 +111,10 @@ export function interpretPokemonCues(raw: RawPokemonCues): PokemonCues {
   }
   const upperRight: UpperRightCue = !raw.upperRight
     ? abstainedUpperRight("measurement_failed")
-    : isOverexposed(raw.upperRight)
+    : isOverexposed(
+          raw.upperRight,
+          raw.upperRight.redInkComponents > 0 && raw.upperRight.redInkShare > 0,
+        )
       ? abstainedUpperRight("overexposed")
       : { status: "measured", ...raw.upperRight }
   const center: CenterCue = !raw.center
