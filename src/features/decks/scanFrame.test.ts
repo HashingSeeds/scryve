@@ -298,6 +298,45 @@ describe("printing certainty", () => {
     expect(certainty(hint, rows, { signatureSelected: true }).printing).toBe("confirmed")
   })
 
+  it("does not confirm a Pokémon name that two sets print as different cards until one is read", () => {
+    catalogDb.replacePrintings(
+      "pokemon",
+      [
+        printing("sv1-58", "Pikachu", "58/198", {
+          game: "pokemon",
+          setCode: "sv1",
+          cardId: "sv1-58",
+        }),
+        printing("sv2-12", "Pikachu", "12/193", {
+          game: "pokemon",
+          setCode: "sv2",
+          cardId: "sv2-12",
+        }),
+      ],
+      "v1",
+    )
+    const judge = (hint: Parameters<typeof judgeScanFrame>[0]["bottomHint"]) =>
+      judgeScanFrame({
+        game: "pokemon",
+        profile: "pokemon_tcg",
+        frame: {
+          frameHint: hint,
+          rowsFromCardTop: [["Pikachu"]],
+          hasBottomLines: true,
+          artHash: undefined,
+          peeking: [],
+          sublineSuspect: false,
+        },
+        match: { similarity: 1 },
+        bottomHint: hint,
+        lockedSet: "",
+        resolved: catalogSync.resolveScannedPrinting("pokemon", "Pikachu", hint),
+        detected: true,
+      })
+    expect(judge({}).card).toBe("ambiguous")
+    expect(judge({ collectorNumber: "58", collectorDenominator: "198" }).card).toBe("confirmed")
+  })
+
   it("calls a catalog pick default only when no other printing is known", () => {
     const rows = [pikachu("plain", "sv1", "58/198"), pikachu("other", "sv2", "12/193")]
     expect(certainty({}, rows).printing).toBe("ambiguous")

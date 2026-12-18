@@ -184,9 +184,7 @@ export function judgeScanFrame(input: {
       .map((row) => row.cardId ?? row.printingId),
   )
   const card: "confirmed" | "ambiguous" =
-    !voteSafe || artRefuted || (ambiguousIdentity && viableCards.size > 1)
-      ? "ambiguous"
-      : "confirmed"
+    !voteSafe || artRefuted || viableCards.size > 1 ? "ambiguous" : "confirmed"
   return {
     evidence,
     confirmedCode,
