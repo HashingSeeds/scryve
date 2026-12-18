@@ -1183,13 +1183,15 @@ function ScanSession({
     clearTimeout(reviewTimer.current)
     if (offersPrintingReview() && onUpdatePrinting)
       reviewTimer.current = setTimeout(
-        () => offerPrintingReview(scanId),
+        () => void offerPrintingReview(scanId),
         IN_FRAME_UPGRADE_WINDOW_MS,
       )
   }
 
   // why: runs once the refinement window has passed, so only a printing later frames could not settle is asked about.
-  function offerPrintingReview(id: number) {
+  async function offerPrintingReview(id: number) {
+    // why: a refinement waits for the deck add to settle before it counts, so the tally can still say ambiguous until then.
+    await Promise.all(corrections.current)
     const tally = cameraAdds.current.get(id)
     const card = addedRef.current.find((item) => item.id === id)
     if (!tally || !card?.printingId || card.state === "failed") return

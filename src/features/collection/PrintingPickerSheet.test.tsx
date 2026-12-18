@@ -127,6 +127,22 @@ describe("PrintingPickerSheet", () => {
     expect(rowIds(view)).toEqual(["sol-neo-1"])
   })
 
+  it("lists likely printings before the rest in copy mode even when one lacks the current finish", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        ...SET_CODES.map(printingRow),
+        { ...printingRow(SET_CODES[11]), printingId: "sol-foil-only", finishes: ["foil"] },
+      ],
+      "v1",
+    )
+    const { view } = renderPicker({
+      choosesCopy: true,
+      likelyPrintingIds: ["sol-foil-only", "sol-dom-1"],
+    })
+    expect(rowIds(view).slice(0, 2).sort()).toEqual(["sol-dom-1", "sol-foil-only"])
+  })
+
   it("resets the filter between opens and keeps the pinned row first", () => {
     const { view } = renderPicker()
     fireEvent.changeText(screen.getByTestId("printing-filter-input"), "dmu")

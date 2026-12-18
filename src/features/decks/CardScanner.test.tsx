@@ -85,6 +85,7 @@ function renderScanner(props: {
   inDeck?: Record<string, number>
   addCards?: (names: string[]) => Promise<ScannedCardAdd[]>
   onGameChange?: (game: string) => void
+  onUpdatePrinting?: () => boolean
 }) {
   const addCards = jest.fn(
     props.addCards ?? (async (names: string[]): Promise<ScannedCardAdd[]> => names.map(() => ({}))),
@@ -100,6 +101,7 @@ function renderScanner(props: {
         copiesInDeck={(name) => props.inDeck?.[name] ?? 0}
         addCards={adding}
         removeCard={removeCard}
+        onUpdatePrinting={props.onUpdatePrinting}
         onGameChange={props.onGameChange}
         onClose={onClose}
       />
@@ -2803,7 +2805,10 @@ describe("printing review offered in development builds", () => {
   const addAmbiguous = () => {
     for (let frame = 0; frame < 3; frame++) collectorFrame("100/350 U TMC • EN")
   }
-  const waitOutRefinement = () => act(() => jest.advanceTimersByTime(2_500))
+  const waitOutRefinement = async () => {
+    act(() => jest.advanceTimersByTime(2_500))
+    await act(async () => {})
+  }
 
   beforeEach(() => {
     jest.mocked(captureAnalytics).mockClear()
@@ -2821,8 +2826,10 @@ describe("printing review offered in development builds", () => {
     addAmbiguous()
     const scanId = onScanPrinting.mock.calls[0][0].id
     act(() => jest.advanceTimersByTime(2_499))
+    await act(async () => {})
     expect(picker(view)).toBeNull()
     act(() => jest.advanceTimersByTime(1))
+    await act(async () => {})
     expect(picker(view)).toBeTruthy()
     expect(mockCameraProps.active).toBe(false)
     const rows = view
@@ -2841,15 +2848,15 @@ describe("printing review offered in development builds", () => {
     expect(reviews()).toEqual([{ system: "mtg", review: "changed", candidate_count: 2, rank: 2 }])
   })
 
-  test("dismissing reports it, keeps the printing, and does not ask again for that card", () => {
+  test("dismissing reports it, keeps the printing, and does not ask again for that card", async () => {
     stampedSiblings()
     const { view, onUpdatePrinting } = renderPrintingScanner()
     addAmbiguous()
-    waitOutRefinement()
+    await waitOutRefinement()
     act(() => fireEvent(view.getByTestId("printing-picker-sheet"), "close"))
     expect(picker(view)).toBeNull()
     addAmbiguous()
-    act(() => jest.advanceTimersByTime(10_000))
+    await waitOutRefinement()
     expect(picker(view)).toBeNull()
     expect(onUpdatePrinting).not.toHaveBeenCalled()
     expect(reviews()).toEqual([{ system: "mtg", review: "dismissed", candidate_count: 2 }])
@@ -2859,7 +2866,7 @@ describe("printing review offered in development builds", () => {
     stampedSiblings()
     const { view } = renderPrintingScanner()
     addAmbiguous()
-    waitOutRefinement()
+    await waitOutRefinement()
     jest.useRealTimers()
     await act(async () => fireEvent.press(view.getByTestId("printing-option-tmc-sol")))
     expect(reviews()).toEqual([{ system: "mtg", review: "confirmed", candidate_count: 2, rank: 1 }])
@@ -2907,12 +2914,46 @@ describe("printing review offered in development builds", () => {
         fireEvent.press(view.getByTestId("card-scan-bar-finish"))
       },
     ],
+    [
+      "another sheet is open",
+      renderPrintingScanner,
+      (view: ReturnType<typeof render>) => {
+        addAmbiguous()
+        fireEvent.press(view.getByTestId("card-scan-settings"))
+      },
+    ],
   ])("does not open when %s", async (_case, renderIt, act_) => {
     stampedSiblings()
     const { view } = renderIt()
     act_(view)
     await act(async () => {})
     act(() => jest.advanceTimersByTime(10_000))
+    await act(async () => {})
+    expect(picker(view)).toBeNull()
+    expect(reviews()).toEqual([])
+  })
+
+  test("waits for a deck add still settling, so a refinement it then confirms is not asked about", async () => {
+    solRingPrintings(
+      { id: "tmc-sol", set: "tmc", number: "100" },
+      { id: "tmc-sol-ext", set: "tmc", number: "200" },
+    )
+    let settle: (adds: ScannedCardAdd[]) => void = () => undefined
+    const { view, addCards } = renderScanner({
+      singleton: false,
+      onUpdatePrinting: () => true,
+      addCards: () => new Promise((resolve) => (settle = resolve)),
+    })
+    collectorFrame("TMC • EN")
+    collectorFrame("TMC • EN")
+    act(() => jest.advanceTimersByTime(1_600))
+    expect(addCards).toHaveBeenCalledTimes(1)
+    for (let frame = 0; frame < 3; frame++) collectorFrame("200/350 U TMC • EN")
+    act(() => jest.advanceTimersByTime(1_000))
+    await act(async () => {})
+    expect(picker(view)).toBeNull()
+    await act(async () => settle([{}]))
+    await act(async () => {})
     expect(picker(view)).toBeNull()
     expect(reviews()).toEqual([])
   })
@@ -2925,12 +2966,14 @@ describe("printing review offered in development builds", () => {
     await finish(scanner.view)
     jest.useFakeTimers()
     act(() => jest.advanceTimersByTime(10_000))
+    await act(async () => {})
     expect(picker(scanner.view)).toBeNull()
     scanner.view.unmount()
 
     const { view } = renderScanner({ singleton: false })
     addAmbiguous()
     act(() => jest.advanceTimersByTime(10_000))
+    await act(async () => {})
     expect(picker(view)).toBeNull()
     expect(reviews()).toEqual([])
   })

@@ -148,13 +148,21 @@ export function PrintingPickerSheet({
     return likelyPrintingIds ? likelyPrintingsFirst(sorted, likelyPrintingIds) : sorted
   }, [game, printings, filter, selectedPrintingId, likelyPrintingIds])
 
-  const finishGroups = useMemo(
-    () =>
-      choosesCopy
-        ? groupPrintingsByFinish(shownPrintings, finish, selectedVariant, finishes)
-        : undefined,
-    [choosesCopy, shownPrintings, finish, selectedVariant, finishes],
-  )
+  const finishGroups = useMemo(() => {
+    if (!choosesCopy) return undefined
+    const group = (rows: CatalogPrinting[]) =>
+      groupPrintingsByFinish(rows, finish, selectedVariant, finishes)
+    if (!likelyPrintingIds) return group(shownPrintings)
+    // why: grouping all rows by finish would sink a likely printing that lacks the current finish below unrelated ones.
+    const likely = new Set(likelyPrintingIds)
+    return [
+      ...group(shownPrintings.filter((item) => likely.has(item.printingId))).map((likelyGroup) => ({
+        ...likelyGroup,
+        key: `likely:${likelyGroup.key}`,
+      })),
+      ...group(shownPrintings.filter((item) => !likely.has(item.printingId))),
+    ]
+  }, [choosesCopy, shownPrintings, likelyPrintingIds, finish, selectedVariant, finishes])
 
   const finishByPrintingId = useMemo(() => {
     const map = new Map<string, CardFinish>()
