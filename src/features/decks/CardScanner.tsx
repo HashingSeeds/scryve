@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react"
 import {
   Linking,
   Modal,
@@ -282,25 +282,7 @@ function cardLabel(card: CardNameMatch) {
   return card.printedName ? `${card.printedName} (${card.name})` : card.name
 }
 
-export function CardScanner({
-  game,
-  onGameChange,
-  nameIndex,
-  singleton,
-  copiesInDeck,
-  addCards,
-  removeCard,
-  onRead,
-  onScanPrinting,
-  onUpdatePrinting,
-  editsLanguage = false,
-  instantLocalLookup = false,
-  sessionTotalCents,
-  initialSetLock,
-  into,
-  deck,
-  onClose,
-}: {
+type CardScannerProps = {
   game: string
   onGameChange?: (game: CollectionGame) => void
   nameIndex: CardNameIndex | undefined
@@ -321,7 +303,38 @@ export function CardScanner({
   into?: { title: string; options: readonly DeckAction[] }
   deck?: ScanDeck
   onClose: () => void
-}) {
+}
+
+// why: a game switch remounts only the session inside, so the Modal stays presented instead of sliding away and back.
+export function CardScanner(props: CardScannerProps) {
+  const requestCloseRef = useRef<() => void>(undefined)
+  return (
+    <Modal visible animationType="slide" onRequestClose={() => requestCloseRef.current?.()}>
+      <ScanSession key={props.game} {...props} requestCloseRef={requestCloseRef} />
+    </Modal>
+  )
+}
+
+function ScanSession({
+  game,
+  onGameChange,
+  nameIndex,
+  singleton,
+  copiesInDeck,
+  addCards,
+  removeCard,
+  onRead,
+  onScanPrinting,
+  onUpdatePrinting,
+  editsLanguage = false,
+  instantLocalLookup = false,
+  sessionTotalCents,
+  initialSetLock,
+  into,
+  deck,
+  onClose,
+  requestCloseRef,
+}: CardScannerProps & { requestCloseRef: RefObject<(() => void) | undefined> }) {
   const [permission, requestPermission] = useCameraPermissions()
   const [settings] = useMMKVString(LOCAL_KEYS.settings, storage)
   const showStats = syncStatsEnabled(settings)
@@ -414,9 +427,6 @@ export function CardScanner({
   const corrections = useRef(new Set<Promise<void>>())
   const [closing, setClosing] = useState(false)
   const closingRef = useRef(false)
-  // why: iOS wedges the app when a modal presents before the last one finishes dismissing, so a game switch hides the scanner and waits for its dismissal.
-  const [switching, setSwitching] = useState(false)
-  const pendingSwitchGame = useRef<CollectionGame>(undefined)
   // why: native emits frames on its own clock; when JS falls behind, only the newest frame is worth reading.
   const pendingPhoto = useRef<CardPhotoText>(undefined)
   const nextId = useRef(0)
@@ -1419,15 +1429,9 @@ export function CardScanner({
     }
   }
 
-  // why: the new scanner must open after this Modal's dismissal, not on a timer, or the two presentations can wedge iOS.
   function switchGame(next: CollectionGame) {
     if (closingRef.current) return
     closingRef.current = true
-    setSwitching(true)
-    if (Platform.OS === "ios") {
-      pendingSwitchGame.current = next
-      return
-    }
     onGameChange?.(next)
   }
 
@@ -1458,6 +1462,7 @@ export function CardScanner({
     })
     onClose()
   }
+  requestCloseRef.current = () => void close()
 
   const canAsk = permission?.canAskAgain !== false
   const last = added[0]
@@ -1483,7 +1488,6 @@ export function CardScanner({
     !choosingInto &&
     !choosingGame &&
     !closing &&
-    !switching &&
     !reviewing
 
   const lastPrinting = useMemo(
@@ -1651,17 +1655,7 @@ export function CardScanner({
       : undefined
 
   return (
-    <Modal
-      visible={!switching}
-      animationType="slide"
-      onDismiss={() => {
-        const next = pendingSwitchGame.current
-        if (!next) return
-        pendingSwitchGame.current = undefined
-        onGameChange?.(next)
-      }}
-      onRequestClose={() => void close()}
-    >
+    <>
       <GestureHandlerRootView style={$screen}>
         <Screen
           preset="fixed"
@@ -2200,7 +2194,7 @@ export function CardScanner({
           onClose={() => setPickingLanguage(undefined)}
         />
       ) : null}
-    </Modal>
+    </>
   )
 }
 

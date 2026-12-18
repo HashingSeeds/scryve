@@ -1,3 +1,4 @@
+import { useState } from "react"
 import * as Clipboard from "expo-clipboard"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 
@@ -19,6 +20,7 @@ import {
   LOCAL_COLLECTION_SCOPE,
   setCollectionScope,
 } from "./collectionStore"
+import type { CollectionGame } from "./systemCapabilities"
 import { addToToBuy, listToBuy } from "./toBuyStore"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
 
@@ -36,15 +38,20 @@ jest.mock("expo-clipboard", () => ({
 jest.mock("@/features/decks/useCardNameIndex", () => ({ useCardNameIndex: () => undefined }))
 let mockMagicCards: MagicCards | undefined
 jest.mock("@/features/decks/useMagicCards", () => ({ useMagicCards: () => mockMagicCards }))
+const mockScannerMounted = jest.fn()
 jest.mock("@/features/decks/CardScanner", () => {
   const { Pressable, Text } = jest.requireActual("react-native")
-  return {
-    CardScanner: ({
-      onClose,
-      onScanPrinting,
-      into,
-    }: Pick<CardScannerProps, "onClose" | "onScanPrinting" | "into">) => (
+  const { useEffect } = jest.requireActual("react")
+  function CardScanner({
+    onClose,
+    onScanPrinting,
+    onGameChange,
+    into,
+  }: Pick<CardScannerProps, "onClose" | "onScanPrinting" | "onGameChange" | "into">) {
+    useEffect(() => mockScannerMounted(), [])
+    return (
       <>
+        <Pressable testID="card-scanner-switch" onPress={() => onGameChange?.("pokemon")} />
         <Text testID="card-scanner-title">{into?.title}</Text>
         {into?.options.map((option) => (
           <Pressable
@@ -68,8 +75,9 @@ jest.mock("@/features/decks/CardScanner", () => {
         />
         <Pressable testID="card-scanner-close" onPress={onClose} />
       </>
-    ),
+    )
   }
+  return { CardScanner }
 })
 type CardScannerProps = Parameters<typeof import("@/features/decks/CardScanner").CardScanner>[0]
 
@@ -496,6 +504,32 @@ it("revalues the list when a price sync keeps the same row count", async () => {
   await act(() => syncCatalogPrintingsAndPrices("mtg", { fetcher, force: true }))
 
   expect(view.getByText("CMM · #410 · $3.00")).toBeTruthy()
+})
+
+it("keeps the scanner mounted when it switches games", () => {
+  function Collection() {
+    const [game, setGame] = useState<CollectionGame>("mtg")
+    return (
+      <ThemeProvider initialContext="dark">
+        <CardsCollection
+          active
+          game={game}
+          format="commander"
+          back={{ label: "Play", onPress: jest.fn() }}
+          onGameChange={setGame}
+          scan
+        />
+      </ThemeProvider>
+    )
+  }
+  mockScannerMounted.mockClear()
+  const view = render(<Collection />)
+  const pokemonBinder = createBinder({ kind: "binder", name: "Pikachu box", game: "pokemon" })
+
+  fireEvent.press(view.getByTestId("card-scanner-switch"))
+
+  expect(view.getByTestId(`card-scanner-into-${pokemonBinder.id}`)).toBeTruthy()
+  expect(mockScannerMounted).toHaveBeenCalledTimes(1)
 })
 
 it("holds the list while scanning and refreshes it once when the scanner closes", () => {

@@ -120,24 +120,171 @@ type Menu = { kind: "actions" } | { kind: "move"; ids: readonly string[] }
 type Dialog =
   { kind: "name"; binder?: StoredBinder; moveIds?: readonly string[] } | { kind: "importExport" }
 
-export function CardsCollection({
+function listPlaces(game: CollectionGame) {
+  const here = (kind: "binder" | "deck") =>
+    listBinders(kind)
+      .filter((binder) => !binder.game || binder.game === game)
+      .sort((a, b) => a.createdAt - b.createdAt)
+  return [...here("binder"), ...here("deck")]
+}
+
+function placeActions(
+  places: readonly StoredBinder[],
+  cardsIn: (binderId: string | undefined) => number,
+  id: string,
+  pick: (binderId: string | undefined) => void,
+): DeckAction[] {
+  return [undefined, ...places.map((binder) => binder.id)].map((binderId) => {
+    const place = places.find((binder) => binder.id === binderId)
+    return {
+      id: `${id}-${binderId ?? "unsorted"}`,
+      label: place?.name ?? translate("decks:collection.unsorted"),
+      detail: translate("decks:cardCount", { count: cardsIn(binderId) }),
+      section: place?.kind === "deck" ? translate("decks:collection.builtDecks") : undefined,
+      onPress: () => pick(binderId),
+    }
+  })
+}
+
+type CollectionProps = {
+  game: CollectionGame
+  format: string
+  back: BackAction
+  onGameChange: (game: CollectionGame) => void
+  /** why: the Cards tab stays mounted behind Decks and other screens, and the collection prompt is a native modal that would show over them. */
+  active: boolean
+}
+
+// why: switching games inside the scanner keeps its Modal presented; only the collection view behind it remounts per game.
+export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: boolean }) {
+  const { game, onGameChange } = props
+  const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
+  const liveRevision = useCollectionRevision()
+  const sync = useCatalogSync(game, true)
+  const [scanning, setScanning] = useState(
+    Boolean(scan && systemCommerceCapabilities(game).scanning),
+  )
+  const collectionScope = currentCollectionScope()
+  const scanIntoKey =
+    collectionScope === LOCAL_COLLECTION_SCOPE
+      ? SCAN_INTO_KEY
+      : `${SCAN_INTO_KEY}.${collectionScope}`
+  const [savedInto, setSavedInto] = useMMKVString(scanIntoKey, storage)
+  const scanEntryIdByScanId = useRef(new Map<number, string>())
+  const nameIndex = useCardNameIndex(game, deviceId, scanning)
+
+  // why: another device can delete the place being scanned into; scans then go to Unsorted.
+  const into = useMemo(() => {
+    void liveRevision
+    return listBinders().find(
+      (binder) => binder.id === savedInto && (!binder.game || binder.game === game),
+    )
+  }, [liveRevision, savedInto, game])
+
+  const intoPlaces = useMemo(() => {
+    void liveRevision
+    return scanning ? listPlaces(game) : []
+  }, [liveRevision, scanning, game])
+
+  // why: counted once per scanning game from the list the view already read; re-listing after every scan slowed the scanner.
+  const intoCounts = useMemo(() => {
+    const counts = new Map<string | undefined, number>()
+    if (!scanning) return counts
+    const placeIds = new Set(listPlaces(game).map((binder) => binder.id))
+    for (const { entry } of valuedCollection(game)) {
+      // why: a card in a place another device deleted counts as Unsorted, as the collection shows it.
+      const place = entry.binderId && placeIds.has(entry.binderId) ? entry.binderId : undefined
+      counts.set(place, (counts.get(place) ?? 0) + entry.quantity)
+    }
+    return counts
+  }, [scanning, game])
+
+  const scannedTotalCents = useMemo(() => {
+    if (!scanning) return undefined
+    void liveRevision
+    void sync.version
+    // why: each scan is one copy, though its entry may hold copies owned before this scan.
+    const scanned = [...scanEntryIdByScanId.current.values()].flatMap((id) => {
+      const entry = getCollectionEntry(id)
+      return entry ? [{ ...entry, quantity: 1 }] : []
+    })
+    return valueCollectionEntries(game, scanned).totals.retailCents
+  }, [scanning, liveRevision, sync.version, game])
+
+  function startScanning(place?: { binderId: string | undefined }) {
+    if (place) setSavedInto(place.binderId)
+    setScanning(true)
+  }
+
+  function finishScanning() {
+    scanEntryIdByScanId.current.clear()
+    setScanning(false)
+  }
+
+  function scanIntoPlace(scan: ScannedPrintingPayload) {
+    scanEntryIdByScanId.current.set(scan.id, addScannedCopy(game, scan, into?.id))
+  }
+
+  function updateScannedPrinting(scanId: number, update: ScannedPrintingUpdate) {
+    const entryId = scanEntryIdByScanId.current.get(scanId)
+    const nextId = entryId ? changeScannedCopy(game, entryId, update) : undefined
+    if (nextId) scanEntryIdByScanId.current.set(scanId, nextId)
+    return Boolean(nextId)
+  }
+
+  return (
+    <>
+      <CollectionView key={game} {...props} scanning={scanning} onScan={startScanning} />
+      {scanning ? (
+        <CardScanner
+          game={game}
+          onGameChange={(next) => {
+            scanEntryIdByScanId.current.clear()
+            onGameChange(next)
+          }}
+          nameIndex={nameIndex}
+          singleton={false}
+          copiesInDeck={() => 0}
+          addCards={async (names) => names.map(() => ({}))}
+          onScanPrinting={scanIntoPlace}
+          onUpdatePrinting={updateScannedPrinting}
+          editsLanguage
+          sessionTotalCents={scannedTotalCents}
+          initialSetLock={into?.defaultSetCode}
+          into={{
+            title: translate("decks:collection.scanInto", {
+              place: into?.name ?? translate("decks:collection.unsorted"),
+            }),
+            options: placeActions(
+              intoPlaces,
+              (binderId) => intoCounts.get(binderId) ?? 0,
+              "into",
+              setSavedInto,
+            ).map((option) => ({
+              ...option,
+              selected: option.id === `into-${into?.id ?? "unsorted"}`,
+            })),
+          }}
+          onClose={finishScanning}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function CollectionView({
   game,
   format,
   back,
   onGameChange,
-  scan,
   active,
-}: {
-  game: CollectionGame
-  format: string
-  back: BackAction
-  onGameChange: (game: CollectionGame, options?: { keepScanning?: boolean }) => void
-  scan?: boolean
-  /** why: the Cards tab stays mounted behind Decks and other screens, and the collection prompt is a native modal that would show over them. */
-  active: boolean
+  scanning,
+  onScan,
+}: CollectionProps & {
+  scanning: boolean
+  onScan: (place?: { binderId: string | undefined }) => void
 }) {
   const { themed, theme } = useAppTheme()
-  const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
   const liveRevision = useCollectionRevision()
   const sync = useCatalogSync(game, true)
   const collectionSync = useCollectionSyncStatus()
@@ -160,17 +307,9 @@ export function CardsCollection({
   const capabilities = systemCommerceCapabilities(game)
   const systemLabel = collectionGameLabel(game)
   const [tradeOpen, setTradeOpen] = useState(false)
-  const [scanning, setScanning] = useState(Boolean(scan === true && capabilities.scanning))
   const [scanUnavailableOpen, setScanUnavailableOpen] = useState(false)
   const [buyCheckoutOpen, setBuyCheckoutOpen] = useState(false)
   const [buyPicks, setBuyPicks] = useState<StorePicks>(NO_STORE_PICKS)
-  const collectionScope = currentCollectionScope()
-  const scanIntoKey =
-    collectionScope === LOCAL_COLLECTION_SCOPE
-      ? SCAN_INTO_KEY
-      : `${SCAN_INTO_KEY}.${collectionScope}`
-  const [savedInto, setSavedInto] = useMMKVString(scanIntoKey, storage)
-  const scanEntryIdByScanId = useRef(new Map<number, string>())
   const [editingEntry, setEditingEntry] = useState<StoredCollectionEntry>()
   // why: a To buy row names the card; tapping it opens the same dialog Catalog uses, so the player can see what they queued.
   const [buyFocus, setBuyFocus] = useState<ToBuyEntry>()
@@ -204,20 +343,12 @@ export function CardsCollection({
   if (!scanning && listRevision !== liveRevision) setListRevision(liveRevision)
   const revision = scanning ? listRevision : liveRevision
 
-  const nameIndex = useCardNameIndex(game, deviceId, scanning)
-
   const places = useMemo(() => {
     void revision
-    const here = (kind: "binder" | "deck") =>
-      listBinders(kind)
-        .filter((binder) => !binder.game || binder.game === game)
-        .sort((a, b) => a.createdAt - b.createdAt)
-    return [...here("binder"), ...here("deck")]
+    return listPlaces(game)
   }, [revision, game])
   const nameOf = (binderId: string | undefined) =>
     places.find((binder) => binder.id === binderId)?.name ?? translate("decks:collection.unsorted")
-  const isDeck = (binderId: string | undefined) =>
-    places.some((binder) => binder.id === binderId && binder.kind === "deck")
   // why: another device can delete a place while this one still has cards in it; those cards show as Unsorted.
   const placeOf = useCallback(
     (entry: Pick<StoredCollectionEntry, "binderId">) =>
@@ -229,14 +360,6 @@ export function CardsCollection({
     [view, placeOf],
   )
   const openBinder = places.find((binder) => binder.id === openPlace?.binderId)
-  // why: the list freezes while scanning, but another device can delete the place being scanned into; scans then go to Unsorted.
-  const into = useMemo(() => {
-    void liveRevision
-    return listBinders().find(
-      (binder) => binder.id === savedInto && (!binder.game || binder.game === game),
-    )
-  }, [liveRevision, savedInto, game])
-
   const allValued = useMemo(() => {
     void revision
     void sync.version
@@ -288,18 +411,6 @@ export function CardsCollection({
     return { cards, retailCents, buylistCents }
   }, [entries])
 
-  const scannedTotalCents = useMemo(() => {
-    if (!scanning) return undefined
-    void liveRevision
-    void sync.version
-    // why: each scan is one copy, though its entry may hold copies owned before this scan.
-    const scanned = [...scanEntryIdByScanId.current.values()].flatMap((id) => {
-      const entry = getCollectionEntry(id)
-      return entry ? [{ ...entry, quantity: 1 }] : []
-    })
-    return valueCollectionEntries(game, scanned).totals.retailCents
-  }, [scanning, liveRevision, sync.version, game])
-
   function openView(next: Opened | undefined) {
     setSelection(undefined)
     if (
@@ -327,24 +438,7 @@ export function CardsCollection({
       setScanUnavailableOpen(true)
       return
     }
-    if (openPlace) setSavedInto(openPlace.binderId)
-    setScanning(true)
-  }
-
-  function finishScanning() {
-    scanEntryIdByScanId.current.clear()
-    setScanning(false)
-  }
-
-  function scanIntoPlace(scan: ScannedPrintingPayload) {
-    scanEntryIdByScanId.current.set(scan.id, addScannedCopy(game, scan, into?.id))
-  }
-
-  function updateScannedPrinting(scanId: number, update: ScannedPrintingUpdate) {
-    const entryId = scanEntryIdByScanId.current.get(scanId)
-    const nextId = entryId ? changeScannedCopy(game, entryId, update) : undefined
-    if (nextId) scanEntryIdByScanId.current.set(scanId, nextId)
-    return Boolean(nextId)
+    onScan(openPlace)
   }
 
   function searchPrintingRef(card: SearchCard): CardPrintingRef {
@@ -377,16 +471,6 @@ export function CardsCollection({
   function moveTo(ids: readonly string[], binderId: string | undefined) {
     moveCollectionEntries(ids, binderId)
     setSelection(undefined)
-  }
-
-  function placeActions(id: string, pick: (binderId: string | undefined) => void): DeckAction[] {
-    return [undefined, ...places.map((binder) => binder.id)].map((binderId) => ({
-      id: `${id}-${binderId ?? "unsorted"}`,
-      label: nameOf(binderId),
-      detail: translate("decks:cardCount", { count: placeTotals.get(binderId)?.cards ?? 0 }),
-      section: isDeck(binderId) ? translate("decks:collection.builtDecks") : undefined,
-      onPress: () => pick(binderId),
-    }))
   }
 
   const collectionActions = (): DeckAction[] => [
@@ -426,7 +510,12 @@ export function CardsCollection({
       : []),
   ]
   const moveActions = (ids: readonly string[]): DeckAction[] => [
-    ...placeActions("move", (binderId) => closeMenu(() => moveTo(ids, binderId))),
+    ...placeActions(
+      places,
+      (binderId) => placeTotals.get(binderId)?.cards ?? 0,
+      "move",
+      (binderId) => closeMenu(() => moveTo(ids, binderId)),
+    ),
     {
       id: "move-new",
       label: translate("decks:collection.newPlace"),
@@ -1116,30 +1205,6 @@ export function CardsCollection({
             ))}
           </View>
         </PrintingPickerSheet>
-      ) : null}
-
-      {scanning ? (
-        <CardScanner
-          game={game}
-          onGameChange={(next) => onGameChange(next, { keepScanning: true })}
-          nameIndex={nameIndex}
-          singleton={false}
-          copiesInDeck={() => 0}
-          addCards={async (names) => names.map(() => ({}))}
-          onScanPrinting={scanIntoPlace}
-          onUpdatePrinting={updateScannedPrinting}
-          editsLanguage
-          sessionTotalCents={scannedTotalCents}
-          initialSetLock={into?.defaultSetCode}
-          into={{
-            title: translate("decks:collection.scanInto", { place: nameOf(into?.id) }),
-            options: placeActions("into", setSavedInto).map((option) => ({
-              ...option,
-              selected: option.id === `into-${into?.id ?? "unsorted"}`,
-            })),
-          }}
-          onClose={finishScanning}
-        />
       ) : null}
 
       <TradeCalculatorModal visible={tradeOpen} game={game} onClose={() => setTradeOpen(false)} />

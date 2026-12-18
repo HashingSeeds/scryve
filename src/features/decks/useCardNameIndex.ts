@@ -71,36 +71,41 @@ export function useCardNameIndex(game: string, deviceId: string, wanted: boolean
     systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
   const localCatalog = !scryfallCatalog && supportsCardScanning(game)
   const catalogSync = useCatalogSync(game, wanted && localCatalog)
-  const [index, setIndex] = useState<CardNameIndex>()
+  // why: the scanner stays open across a game switch, so an index built for the last game must not match this one's reads.
+  const [built, setBuilt] = useState<{ game: string; index: CardNameIndex | undefined }>()
 
   useEffect(() => {
     if (!wanted) return
+    const show = (index: CardNameIndex | undefined) =>
+      setBuilt((current) =>
+        current?.game === game && current.index === index ? current : { game, index },
+      )
     if (localCatalog) {
-      setIndex(localIndexFor(game, catalogSync.version))
+      show(localIndexFor(game, catalogSync.version))
       return
     }
     if (!scryfallCatalog) {
-      setIndex(undefined)
+      show(undefined)
       return
     }
     let active = true
     const cached = cachedCatalog()
-    if (cached) setIndex(indexFor(cached))
+    if (cached) show(indexFor(cached))
     if (cached && Date.now() - cached.fetchedAt < CARD_NAMES_MAX_AGE_MS) return
     void convex
       ?.action(api.cards.cardNameCatalog, { deviceId })
       .then((catalog) => {
         if (catalog.fetchedAt >= (cachedCatalog()?.fetchedAt ?? 0))
           saveString(CARD_NAMES_KEY, JSON.stringify(catalog))
-        if (active) setIndex(indexFor(catalog))
+        if (active) show(indexFor(catalog))
       })
       .catch(() => {
-        if (active && !cached) setIndex(cardNameIndex([]))
+        if (active && !cached) show(cardNameIndex([]))
       })
     return () => {
       active = false
     }
   }, [catalogSync.version, convex, deviceId, game, localCatalog, scryfallCatalog, wanted])
 
-  return index
+  return built?.game === game ? built.index : undefined
 }

@@ -49,15 +49,6 @@ export function LibraryTabs({
       COLLECTION_GAMES.find((id) => id === cardsGame) ??
       playSystemId(localGameRepository.loadActiveGame()?.system),
   )
-  // why: the scanner opens with the first collection only unless the user switched games from inside the scanner.
-  const [scanFirst, setScanFirst] = useState<boolean | undefined>(scan)
-  const chooseCardsSystem = useCallback(
-    (system: CollectionGame, options?: { keepScanning?: boolean }) => {
-      setScanFirst(Boolean(options?.keepScanning))
-      setCardsSystem(system)
-    },
-    [],
-  )
   const shelfSystem = useRef<string>(undefined)
   const rememberShelfSystem = useCallback((system: string) => {
     shelfSystem.current = system
@@ -85,8 +76,8 @@ export function LibraryTabs({
                 active={focused && tab === "cards"}
                 back={back}
                 system={cardsSystem}
-                scan={scanFirst}
-                onSystemChange={chooseCardsSystem}
+                scan={scan}
+                onSystemChange={setCardsSystem}
               />
             )}
           </View>
@@ -96,7 +87,7 @@ export function LibraryTabs({
         tab={tab}
         onSelect={(next) => {
           if (next === "cards" && !opened.has("cards") && isPlaySystemId(shelfSystem.current))
-            chooseCardsSystem(shelfSystem.current)
+            setCardsSystem(shelfSystem.current)
           setOpened((current) => (current.has(next) ? current : new Set([...current, next])))
           setTab(next)
         }}
@@ -172,7 +163,7 @@ const CardsTab = memo(function CardsTab({
   back: BackAction
   system: CollectionGame
   scan?: boolean
-  onSystemChange: (system: CollectionGame, options?: { keepScanning?: boolean }) => void
+  onSystemChange: (system: CollectionGame) => void
 }) {
   const shared = {
     game: system,
@@ -181,15 +172,9 @@ const CardsTab = memo(function CardsTab({
     onGameChange: onSystemChange,
   }
   return prereleaseBuild() ? (
-    <CardsCollection key={system} {...shared} scan={scan} active={active} />
+    <CardsCollection {...shared} scan={scan} active={active} />
   ) : (
-    <CardSearch
-      key={system}
-      {...shared}
-      onGameChange={(next) => onSystemChange(next)}
-      presentation="screen"
-      onClose={back.onPress}
-    />
+    <CardSearch key={system} {...shared} presentation="screen" onClose={back.onPress} />
   )
 })
 

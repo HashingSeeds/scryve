@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { AccessibilityInfo, Modal, Platform, View } from "react-native"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 
@@ -2620,18 +2621,32 @@ test("holding a Pokémon card while bottom-strip OCR flickers on and off upgrade
   catalogDb.clearAll()
 })
 
-test("switches the scan system only after the scanner modal dismisses", () => {
-  const onGameChange = jest.fn()
-  const { view } = renderScanner({ singleton: false, onGameChange })
+test("switching the scan system keeps the scanner modal presented", () => {
+  function Scanner() {
+    const [game, setGame] = useState("mtg")
+    return (
+      <ThemeProvider initialContext="dark">
+        <CardScanner
+          game={game}
+          onGameChange={setGame}
+          nameIndex={nameIndex}
+          singleton={false}
+          copiesInDeck={() => 0}
+          addCards={async (names) => names.map(() => ({}))}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>
+    )
+  }
+  const view = render(<Scanner />)
+  const scannerModal = () =>
+    view.UNSAFE_getAllByType(Modal).find((modal) => modal.props.animationType === "slide")
+  const before = scannerModal()
+
   fireEvent.press(view.getByTestId("card-scan-system"))
   fireEvent.press(view.getByText("One Piece"))
 
-  // why: the sheet's dismissal is not the scanner's; presenting the new scanner before the Modal is gone wedges iOS.
-  expect(onGameChange).not.toHaveBeenCalled()
-  const scannerModal = view
-    .UNSAFE_getAllByType(Modal)
-    .find((modal) => modal.props.animationType === "slide")
-  expect(scannerModal?.props.visible).toBe(false)
-  fireEvent(scannerModal!, "dismiss")
-  expect(onGameChange).toHaveBeenCalledWith("onepiece")
+  expect(within(view.getByTestId("card-scan-system")).getByText("One Piece")).toBeTruthy()
+  expect(scannerModal()).toBe(before)
+  expect(scannerModal()?.props.visible).toBe(true)
 })
