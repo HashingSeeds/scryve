@@ -4,7 +4,12 @@ import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import { ART_HASH_MATCH_DISTANCE, artHashDistance } from "./artHash"
 import { matchKey, type CardNameMatch } from "./cardNameMatch"
-import { recoverCollectorCandidates, type CollectorScanProfile } from "./cardScan"
+import {
+  collectorDenominatorKey,
+  collectorKey,
+  recoverCollectorCandidates,
+  type CollectorScanProfile,
+} from "./cardScan"
 import type { CollectorHint } from "./cardScan"
 import { catalogSetYears } from "../collection/catalogSync"
 
@@ -15,14 +20,6 @@ export const PRINTING_EVIDENCE_RANK = {
   setAndNumber: 3,
 } as const
 export type PrintingEvidence = keyof typeof PRINTING_EVIDENCE_RANK
-
-export const collectorKey = (collectorNumber: string) =>
-  collectorNumber.toLowerCase().split("/")[0]?.replace("★", "").replace(/^0+/, "") || "0"
-
-export const collectorDenominatorKey = (collectorNumber: string) => {
-  const parts = collectorNumber.toLowerCase().split("/")
-  return parts.length > 1 ? parts[1].replace(/^0+/, "") || undefined : undefined
-}
 
 export function printingEvidence(
   game: string,

@@ -4,16 +4,23 @@ import type { MtgPrintingTuple } from "../../../convex/lib/cardPricing"
 import { artHashFromLuma } from "../../../src/features/decks/artHash"
 import type { CardScanOcrBand } from "../../../src/features/decks/cardScan"
 
-const WIDTH = 252
-const HEIGHT = 352
+export const REFERENCE_WIDTH = 252
+export const REFERENCE_HEIGHT = 352
+const WIDTH = REFERENCE_WIDTH
+const HEIGHT = REFERENCE_HEIGHT
 
-export function referenceArtHash(image: Buffer, band: CardScanOcrBand) {
+export function referenceGrayscale(image: Buffer): Buffer {
   const grayscale = execFileSync(
     "convert",
     ["-", "-resize", `${WIDTH}x${HEIGHT}!`, "-colorspace", "gray", "-depth", "8", "gray:-"],
     { input: image, stdio: ["pipe", "pipe", "pipe"], timeout: 10_000 },
   )
   if (grayscale.length !== WIDTH * HEIGHT) throw new Error("Expected one reference card image")
+  return grayscale
+}
+
+export function referenceArtHash(image: Buffer, band: CardScanOcrBand) {
+  const grayscale = referenceGrayscale(image)
   const top = Math.round(band.top * HEIGHT)
   const bottom = Math.round(band.bottom * HEIGHT)
   return artHashFromLuma(WIDTH, bottom - top, (x, y) => grayscale[(top + y) * WIDTH + x])

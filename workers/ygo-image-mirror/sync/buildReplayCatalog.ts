@@ -10,7 +10,7 @@ import {
   MIN_PRINTINGS,
 } from "./onePiecePrintingsAndPrices"
 import { fetchReferenceArtHash, parallelArtCoverage } from "./referenceArtHash"
-import { GUNDAM_ART_BAND, ONE_PIECE_ART_BAND } from "../../../src/features/decks/cardScan"
+import { CODE_CARD_ART_BAND } from "../../../src/features/decks/cardScan"
 
 async function main() {
   const game = process.argv[2] ?? "onepiece"
@@ -18,9 +18,8 @@ async function main() {
   const dir = process.argv[3] ?? join(".replay-catalog", game)
   const build = game === "gundam" ? buildGundamPrintingsAndPrices : buildOnePiecePrintingsAndPrices
   mkdirSync(dir, { recursive: true })
-  const band = game === "gundam" ? GUNDAM_ART_BAND : ONE_PIECE_ART_BAND
   const { printingsPack, pricesPack } = await build(globalThis.fetch, undefined, (url) =>
-    fetchReferenceArtHash(globalThis.fetch, url, band),
+    fetchReferenceArtHash(globalThis.fetch, url, CODE_CARD_ART_BAND),
   )
   if (printingsPack.rows.length < MIN_PRINTINGS) {
     throw new Error(

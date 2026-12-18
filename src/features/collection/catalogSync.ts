@@ -22,7 +22,12 @@ import {
   type CardFinish,
 } from "../../../convex/lib/cardPricing"
 import { pickClosestArtHash } from "../decks/artHash"
-import { collectorHintFromCardBottom, type CollectorHint } from "../decks/cardScan"
+import {
+  collectorDenominatorKey,
+  collectorHintFromCardBottom,
+  collectorKey,
+  type CollectorHint,
+} from "../decks/cardScan"
 import { pickClosestFaceSignature } from "../decks/faceSignature"
 
 const PROD_DATASET_ORIGIN = "https://ygo-images.scryve.sow.care"
@@ -54,8 +59,8 @@ export interface ResolvedScanPrinting {
   alternates: CatalogPrinting[]
   finish: CardFinish
   price: PrintingPriceSummary
-  artHashSelected?: boolean
-  signatureSelected?: boolean
+  artHashSelected: boolean
+  signatureSelected: boolean
 }
 
 export function pricingDatasetOrigins(): string[] {
@@ -679,21 +684,17 @@ export function resolveScannedPrinting(
     (rawSet && candidates.some((candidate) => candidate.setCode === rawSet)
       ? rawSet
       : uniqueFuzzySetMatch(rawSet, candidates))
-  const numberKey = (number: string) =>
-    number.toLowerCase().split("/")[0]?.replace("★", "").replace(/^0+/, "") || "0"
-  const denominatorKey = (number: string) => {
-    const parts = number.toLowerCase().split("/")
-    return parts.length > 1 ? parts[1].replace(/^0+/, "") || undefined : undefined
-  }
-  const collector = hint.collectorNumber && numberKey(hint.collectorNumber)
+  const collector = hint.collectorNumber && collectorKey(hint.collectorNumber)
   const hintDenominator =
     hint.collectorDenominator?.toLowerCase().replace(/^0+/, "") ||
-    (hint.collectorNumber ? denominatorKey(hint.collectorNumber) : undefined)
+    (hint.collectorNumber ? collectorDenominatorKey(hint.collectorNumber) : undefined)
   // why: Scryfall lists some foils as "64★" while the card prints 64, so the finish picks between them.
   const sameNumber = (candidate: CatalogPrinting) =>
-    numberKey(candidate.collectorNumber) === collector
+    collectorKey(candidate.collectorNumber) === collector
   const sameDenominator = (candidate: CatalogPrinting) =>
-    Boolean(hintDenominator && denominatorKey(candidate.collectorNumber) === hintDenominator)
+    Boolean(
+      hintDenominator && collectorDenominatorKey(candidate.collectorNumber) === hintDenominator,
+    )
   const sameRatio = (candidate: CatalogPrinting) =>
     Boolean(collector && hintDenominator && sameNumber(candidate) && sameDenominator(candidate))
   const setYears = hint.copyrightYear ? catalogSetYears(game) : undefined
@@ -794,7 +795,7 @@ export function resolveScannedPrinting(
     finish,
     price,
     artHashSelected,
-    ...(signatureSelected ? { signatureSelected } : {}),
+    signatureSelected,
   }
 }
 

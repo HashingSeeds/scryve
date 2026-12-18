@@ -195,6 +195,14 @@ test("shared ST code: wrong-layout and refuted-art reads never add; the genuine 
   view.unmount()
 })
 
+test("a refuted-art frame never counts toward the next code-only frame's vote", () => {
+  const { frame, view, onScanPrinting } = renderScanner("onepiece", catalog)
+  frame(codeOnlyGundamFrame("ffffffffffffffff"))
+  frame(codeOnlyGundamFrame())
+  expect(onScanPrinting).not.toHaveBeenCalled()
+  view.unmount()
+})
+
 test("a name spanning several cards never adds the default; the code picks the card; a unique name adds", () => {
   catalogDb.clearAll()
   catalogDb.replacePrintings(

@@ -25,6 +25,7 @@ export interface SystemCommerceCapabilities {
   readonly scanProfile?: ScanProfile
   readonly foilStarDetection?: boolean
   readonly printingLevelIdentity?: boolean
+  readonly faceSignatures?: boolean
   readonly finishes: readonly CardFinish[]
   readonly stores: readonly Store[]
   readonly tcgplayer?: TcgplayerProductLine
@@ -62,6 +63,7 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<
     scanning: true,
     scanProfile: "pokemon_tcg",
     printingLevelIdentity: true,
+    faceSignatures: true,
     finishes: ["nonfoil", "foil", "reverse_holo"],
     stores: ["tcgplayer"],
     tcgplayer: {

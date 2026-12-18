@@ -1,6 +1,7 @@
 import { AccessibilityInfo, Modal, Platform, View } from "react-native"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 
+import * as capabilities from "@/features/collection/systemCapabilities"
 import { DEFAULT_LOCAL_SETTINGS, localGameRepository } from "@/features/game/localPersistence"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
@@ -1694,7 +1695,17 @@ test("an upside-down face signature refines the base printing when the art hash 
   catalogDb.clearAll()
 })
 
+function withMagicFaceSignatures() {
+  jest.spyOn(capabilities, "systemCommerceCapabilities").mockImplementation((game) => ({
+    ...capabilities.SYSTEM_COMMERCE_CAPABILITIES[game as capabilities.CollectionGame],
+    faceSignatures: true,
+  }))
+}
+
+afterEach(() => jest.restoreAllMocks())
+
 test("a later signature match overrides an earlier art-hash selection of a sibling", async () => {
+  withMagicFaceSignatures()
   const liveSignature = Array.from(
     { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
     () => "64",
@@ -1741,6 +1752,7 @@ test("a later signature match overrides an earlier art-hash selection of a sibli
 })
 
 test("an art-hash-only frame cannot replace a printing accepted by signature", async () => {
+  withMagicFaceSignatures()
   const liveSignature = Array.from(
     { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
     () => "64",

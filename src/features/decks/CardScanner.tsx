@@ -61,6 +61,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
+import { spacing } from "@/theme/spacing"
 import type { ThemedStyle } from "@/theme/types"
 import { captureAnalytics } from "@/utils/analytics"
 import { storage } from "@/utils/storage"
@@ -79,6 +80,7 @@ import {
   usesCardCodes,
   codeInTitleBand,
   collectorHintFromCardBottom,
+  collectorKey,
   collectorHintLines,
   flippedScanBands,
   sameScanFrame,
@@ -96,10 +98,12 @@ import {
   type ScanFraming,
 } from "./cardTextLayout"
 import type { DeckScanSlot } from "./deckScanSlot"
-import { FACE_SIGNATURE_COLS, FACE_SIGNATURE_ROWS } from "./faceSignature"
 import {
   CAMERA_BACKING,
   CAMERA_WARN,
+  ON_CAMERA,
+  ON_CAMERA_DIM,
+  ON_CAMERA_FILL,
   $scanSheet,
   clampZoom,
   LastCardBar,
@@ -114,7 +118,6 @@ import {
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
 import {
   artRefutesCode,
-  collectorKey,
   fastExactGate,
   printingEvidence,
   PRINTING_EVIDENCE_RANK,
@@ -204,6 +207,19 @@ type ScanStatus =
   | { error: string }
   | { alreadyInDeck: string }
 
+type VisualPick = "art" | "signature"
+type AcceptOptions = {
+  evidence?: PrintingEvidence
+  bottomLines?: readonly string[]
+  visualPick?: VisualPick
+}
+
+const visualPickOf = (resolved: {
+  artHashSelected: boolean
+  signatureSelected: boolean
+}): VisualPick | undefined =>
+  resolved.signatureSelected ? "signature" : resolved.artHashSelected ? "art" : undefined
+
 const ALTERNATE_COUNT = 5
 const ADD_BATCH_SIZE = 10
 const ADD_BATCH_WAIT_MS = 1500
@@ -246,6 +262,7 @@ function statusText(status: ScanStatus) {
 const FRAME_WIDTH = 0.72
 const FRAME_FLASH_MS = 400
 const READOUT_PADDING = 8
+const PILL_HIT_SLOP = { top: spacing.xs, bottom: spacing.xs }
 const READOUT_IMAGE = { width: 32, height: 44 }
 const REVIEW_ROW_HEIGHT = 72
 
@@ -382,8 +399,7 @@ export function CardScanner({
     finish: CardFinish
     condition: CardCondition
     evidence: PrintingEvidence
-    artSelected: boolean
-    signatureSelected: boolean
+    visualPick?: VisualPick
     acceptedAt: number
   }>(undefined)
   const rejectedBySetLock = useRef(new Set<string>())
@@ -451,7 +467,7 @@ export function CardScanner({
   const pausedOnSame = status === "same"
   const flash = useSharedValue(0)
   const tint = theme.colors.tint
-  const baseFrameBorder = pausedOnSame ? "rgba(255,255,255,0.42)" : "#FFFFFF"
+  const baseFrameBorder = pausedOnSame ? "rgba(255,255,255,0.42)" : ON_CAMERA
   const flashingFrame = useAnimatedStyle(() => ({
     borderColor: interpolateColor(flash.value, [0, 1], [baseFrameBorder, tint]),
   }))
@@ -544,10 +560,7 @@ export function CardScanner({
 
   function add(
     card: Omit<ScannedCard, "id" | "state">,
-    evidence: PrintingEvidence = "setAndNumber",
-    bottomLines?: readonly string[],
-    artSelected = false,
-    signatureSelected = false,
+    { evidence = "setAndNumber", bottomLines, visualPick }: AcceptOptions = {},
   ) {
     const id = nextId.current++
     const scanned: ScannedCard = {
@@ -596,8 +609,7 @@ export function CardScanner({
       finish: card.finish,
       condition: card.condition,
       evidence,
-      artSelected,
-      signatureSelected,
+      visualPick,
       acceptedAt,
     }
     setAdded((current) => [scanned, ...current])
@@ -722,21 +734,18 @@ export function CardScanner({
       artHash: frameArtHash.current,
       faceSignature: frameSignature.current,
     })
-    const artHashSelected = refined.artHashSelected === true
-    const signatureSelected = refined.signatureSelected === true
-    const visuallySelected = artHashSelected || signatureSelected
+    const pick = visualPickOf(refined)
     const nextPrinting = refined.printing
     const printingChanged = Boolean(
       nextPrinting?.printingId &&
       nextPrinting.printingId !== last.printingId &&
-      (wantsPrintingRefine || visuallySelected),
+      (wantsPrintingRefine || pick),
     )
-    const signatureOverride = signatureSelected && !last.signatureSelected
     if (
-      (last.artSelected || last.signatureSelected) &&
-      visuallySelected &&
+      last.visualPick &&
+      pick &&
       printingChanged &&
-      !signatureOverride
+      (pick === "art" || last.visualPick === "signature")
     ) {
       return
     }
@@ -751,15 +760,9 @@ export function CardScanner({
       wantsPrintingRefine && nextPrinting
         ? printingEvidence(game, hint, lockedSet, nextPrinting)
         : last.evidence
-    const artSelected = last.artSelected || artHashSelected
-    const nextSignatureSelected = last.signatureSelected || signatureSelected
+    const visualPick = pick === "signature" ? pick : (last.visualPick ?? pick)
     if (!finishChanged && !printingChanged) {
-      lastAcceptedCard.current = {
-        ...last,
-        artSelected,
-        signatureSelected: nextSignatureSelected,
-        evidence: nextEvidence,
-      }
+      lastAcceptedCard.current = { ...last, visualPick, evidence: nextEvidence }
       return
     }
     const committedPrice = committed
@@ -792,35 +795,26 @@ export function CardScanner({
       buylistCents: committedPrice.buylistCents,
     }
     const revision = (printingEditRevision.current.get(last.id) ?? 0) + 1
-    const queued = waiting.current.find((item) => item.id === last.id)
-    if (queued) {
-      printingEditRevision.current.set(last.id, revision)
-      Object.assign(queued, scannerUpdate)
-      updateCard(last.id, scannerUpdate)
-      lastAcceptedCard.current = {
-        ...last,
-        finish: nextFinish,
-        printingId: committed?.printingId ?? last.printingId,
-        setCode: committed?.setCode ?? last.setCode,
-        collectorNumber: committed?.collectorNumber ?? last.collectorNumber,
-        artSelected,
-        signatureSelected: nextSignatureSelected,
-        evidence: nextEvidence,
-      }
-      return
-    }
-    if (!onUpdatePrinting || !committed) return
-    printingEditRevision.current.set(last.id, revision)
-    lastAcceptedCard.current = {
+    const next = {
       ...last,
       finish: nextFinish,
       printingId: committed?.printingId ?? last.printingId,
       setCode: committed?.setCode ?? last.setCode,
       collectorNumber: committed?.collectorNumber ?? last.collectorNumber,
-      artSelected,
-      signatureSelected: nextSignatureSelected,
+      visualPick,
       evidence: nextEvidence,
     }
+    const queued = waiting.current.find((item) => item.id === last.id)
+    if (queued) {
+      printingEditRevision.current.set(last.id, revision)
+      Object.assign(queued, scannerUpdate)
+      updateCard(last.id, scannerUpdate)
+      lastAcceptedCard.current = next
+      return
+    }
+    if (!onUpdatePrinting || !committed) return
+    printingEditRevision.current.set(last.id, revision)
+    lastAcceptedCard.current = next
     // why: an add already sent to the deck has no scan ID there until it settles, so wait for it like a manual correction does.
     const apply = async () => {
       await lookups.current.get(last.id)
@@ -895,12 +889,7 @@ export function CardScanner({
     if (nextUpsideDown !== cardUpsideDown) setCardUpsideDown(nextUpsideDown)
     // why: the art hash samples from the card's printed top, and the foil star from its set/language gap.
     frameArtHash.current = nextUpsideDown ? undefined : photo.artHash
-    frameSignature.current =
-      photo.signature &&
-      photo.signatureCols === FACE_SIGNATURE_COLS &&
-      photo.signatureRows === FACE_SIGNATURE_ROWS
-        ? photo.signature
-        : undefined
+    frameSignature.current = systemCaps.faceSignatures ? photo.signature : undefined
     const framing = { view: view.current, frame }
     outlinedCard.current = outlinedCardInView(photo, view.current)
     const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
@@ -1085,7 +1074,7 @@ export function CardScanner({
       frameBottomHint,
       rowsFromCardTop,
       scanProfile,
-      Boolean(photo.bottomLines?.length && frameBottomHint.collectorNumber),
+      Boolean(photo.bottomLines?.length),
     )
     const artRefuted = artRefutesCode({
       artHash: frameArtHash.current,
@@ -1097,7 +1086,8 @@ export function CardScanner({
       new Set(resolved.alternates.map((row) => row.cardId ?? row.printingId)).size > 1
     // why: one face of a split card is often a common word ("Start"), a repeat within cooldown needs 2 steady frames, and games where many distinct cards share a base name (Pokémon) wait for 2 frames when no collector evidence is read yet so the bottom strip can lock in first.
     const fastExact =
-      (!usesCollectorCodes || (!layoutSuspect && !artRefuted)) &&
+      !layoutSuspect &&
+      !artRefuted &&
       (!ambiguousIdentity || confirmedCode) &&
       fastExactGate({
         similarity: match.similarity,
@@ -1110,7 +1100,7 @@ export function CardScanner({
         evidence,
       })
     if (!fastExact) {
-      recentVotes.current = [...recentVotes.current.slice(-2), frameKey]
+      recentVotes.current = artRefuted ? [] : [...recentVotes.current.slice(-2), frameKey]
       const votes = recentVotes.current.filter((entry) => entry === frameKey).length
       if (votes < 2) {
         candidateName.current = frameKey
@@ -1141,12 +1131,6 @@ export function CardScanner({
         if (!nameInFrame.current) setStatus("steady")
         return
       }
-    } else if (layoutSuspect || artRefuted) {
-      candidateName.current = frameKey
-      candidateBottomLines.current = combinedBottomLines.slice(-12)
-      recentVotes.current = []
-      if (!nameInFrame.current) setStatus("steady")
-      return
     }
     candidateName.current = undefined
     candidateBottomLines.current = []
@@ -1188,10 +1172,7 @@ export function CardScanner({
         retailCents: resolved.price.retailCents,
         buylistCents: resolved.price.buylistCents,
       },
-      evidence,
-      combinedBottomLines,
-      resolved.artHashSelected === true,
-      resolved.signatureSelected === true,
+      { evidence, bottomLines: combinedBottomLines, visualPick: visualPickOf(resolved) },
     )
     heldScanId.current = scanId
     if (scanId !== undefined) cameraScanIdByName.current.set(frameKey, scanId)
@@ -1352,18 +1333,12 @@ export function CardScanner({
     setStatus({ alreadyInDeck: name })
   }
 
-  function accept(
-    card: Omit<ScannedCard, "id" | "state">,
-    evidence: PrintingEvidence = "setAndNumber",
-    bottomLines?: readonly string[],
-    artSelected = false,
-    signatureSelected = false,
-  ) {
+  function accept(card: Omit<ScannedCard, "id" | "state">, options?: AcceptOptions) {
     if (inDeckAlready(card.name)) {
       skip(card.name)
       return undefined
     }
-    return add(card, evidence, bottomLines, artSelected, signatureSelected)
+    return add(card, options)
   }
 
   function correct(wrong: ScannedCard, name?: string) {
@@ -1755,6 +1730,7 @@ export function CardScanner({
                           systemLabel,
                         ])}
                         style={$systemPill}
+                        hitSlop={PILL_HIT_SLOP}
                         onPress={() => setChoosingGame(true)}
                       >
                         <Text size="xs" weight="medium" style={$onCamera} text={systemLabel} />
@@ -1814,6 +1790,7 @@ export function CardScanner({
                           accessibilityRole="button"
                           accessibilityLabel={translate("decks:cardScan.review")}
                           style={$logPill}
+                          hitSlop={PILL_HIT_SLOP}
                           onPress={() => setReviewing(true)}
                         >
                           <Icon icon="list" size={14} color={theme.colors.tint} />
@@ -1846,6 +1823,7 @@ export function CardScanner({
                         testID="card-scan-same-pill"
                         accessibilityRole="button"
                         style={[$samePill, { borderColor: theme.colors.tint }]}
+                        hitSlop={PILL_HIT_SLOP}
                         onPress={addAnother}
                       >
                         <Icon icon="check" size={14} color={theme.colors.tint} />
@@ -2227,23 +2205,23 @@ export function CardScanner({
 }
 
 const $screen: ViewStyle = { flex: 1 }
-const $onCamera: TextStyle = { color: "#FFFFFF" }
-const $onCameraDim: TextStyle = { color: "rgba(255,255,255,0.72)" }
+const $onCamera: TextStyle = { color: ON_CAMERA }
+const $onCameraDim: TextStyle = { color: ON_CAMERA_DIM }
 const $onCameraWarn: TextStyle = { color: CAMERA_WARN }
-const $overlay: ViewStyle = { ...StyleSheet.absoluteFill, gap: 8 }
+const $overlay: ViewStyle = { ...StyleSheet.absoluteFill, gap: spacing.xs }
 const $spacer: ViewStyle = { flex: 1 }
 const $systemBadgeSlot: ViewStyle = { alignItems: "center" }
 const $systemPill: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
-  gap: 4,
-  paddingHorizontal: 12,
+  gap: spacing.xxs,
+  paddingHorizontal: spacing.sm,
   paddingVertical: 5,
   borderRadius: radius.full,
   backgroundColor: CAMERA_BACKING,
 }
 const $readout: ViewStyle = {
-  marginHorizontal: 12,
+  marginHorizontal: spacing.sm,
   borderRadius: radius.lg,
   overflow: "hidden",
   backgroundColor: CAMERA_BACKING,
@@ -2251,7 +2229,7 @@ const $readout: ViewStyle = {
 const $readoutRow: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
-  gap: 8,
+  gap: spacing.xs,
   minHeight: 56,
   paddingVertical: 6,
   paddingHorizontal: READOUT_PADDING,
@@ -2260,17 +2238,17 @@ const $readoutCardButton: ViewStyle = {
   flex: 1,
   flexDirection: "row",
   alignItems: "center",
-  gap: 8,
+  gap: spacing.xs,
   minWidth: 0,
 }
 const $logPill: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
-  gap: 4,
+  gap: spacing.xxs,
   paddingHorizontal: 10,
   paddingVertical: 6,
   borderRadius: radius.full,
-  backgroundColor: "rgba(255,255,255,0.14)",
+  backgroundColor: ON_CAMERA_FILL,
   flexShrink: 0,
 }
 const $readoutImage: ImageStyle = READOUT_IMAGE
@@ -2278,21 +2256,21 @@ const $readoutText: ViewStyle = { flex: 1, minWidth: 0 }
 const $hintSlot: ViewStyle = {
   alignItems: "center",
   justifyContent: "center",
-  paddingHorizontal: 16,
+  paddingHorizontal: spacing.md,
 }
-const $hint: TextStyle = { color: "#FFFFFF", textAlign: "center", paddingHorizontal: 8 }
+const $hint: TextStyle = { color: ON_CAMERA, textAlign: "center", paddingHorizontal: spacing.xs }
 const $samePill: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
   gap: 6,
-  paddingHorizontal: 12,
+  paddingHorizontal: spacing.sm,
   paddingVertical: 6,
   borderRadius: radius.full,
   borderWidth: 1,
   backgroundColor: CAMERA_BACKING,
 }
 const $frameSlot: ViewStyle = { flexShrink: 1, alignItems: "center", justifyContent: "center" }
-const $frame: ViewStyle = { borderWidth: 2, borderColor: "#FFFFFF", borderRadius: radius.xl }
+const $frame: ViewStyle = { borderWidth: 2, borderColor: ON_CAMERA, borderRadius: radius.xl }
 const $framePaused: ViewStyle = { backgroundColor: "rgba(0,0,0,0.22)" }
 const $permission: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,
@@ -2307,7 +2285,7 @@ const $reviewHeader: ViewStyle = {
   flexDirection: "row",
   alignItems: "baseline",
   justifyContent: "space-between",
-  gap: 8,
+  gap: spacing.xs,
 }
 const $reviewRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
@@ -2333,11 +2311,11 @@ const $previewImage: ImageStyle = {
 }
 const $previewMeta: ViewStyle = {
   alignItems: "center",
-  gap: 4,
+  gap: spacing.xxs,
 }
 const $previewActions: ViewStyle = {
   width: "100%",
-  gap: 8,
+  gap: spacing.xs,
 }
 const $addedName: ViewStyle = { flex: 1, minWidth: 0 }
 const $alternates: ViewStyle = { gap: 8 }

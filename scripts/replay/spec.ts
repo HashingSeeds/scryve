@@ -1,6 +1,10 @@
 import { writeFileSync } from "node:fs"
 
-import { cardScanSpec, type CollectorScanProfile } from "../../src/features/decks/cardScan"
+import {
+  cardScanSpec,
+  scanOcrBands,
+  type CollectorScanProfile,
+} from "../../src/features/decks/cardScan"
 
 const profile = (process.argv[2] ?? "onepiece") as CollectorScanProfile
 const mode = process.argv[3] ?? "raw"
@@ -11,7 +15,7 @@ writeFileSync(
     mode,
     profile,
     cardAspect: spec.cardAspect,
-    bands: spec.ocrBands,
+    bands: scanOcrBands(spec, "ios"),
     artBand: spec.artBand,
   }),
 )

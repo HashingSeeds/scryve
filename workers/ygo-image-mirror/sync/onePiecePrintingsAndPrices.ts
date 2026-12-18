@@ -25,7 +25,7 @@ import {
   printingsPackPath,
   trimPriceTuple,
 } from "../../../convex/lib/cardPricing"
-import { ONE_PIECE_ART_BAND } from "../../../src/features/decks/cardScan"
+import { CODE_CARD_ART_BAND } from "../../../src/features/decks/cardScan"
 
 import { mirrorOrigin } from "./index"
 
@@ -253,7 +253,7 @@ export async function syncOnePiecePrintingsAndPrices(options: SyncOptions) {
   const { printingsPack, pricesPack } = await buildOnePiecePrintingsAndPrices(
     fetcher,
     report,
-    (url) => fetchReferenceArtHash(fetcher, url, ONE_PIECE_ART_BAND),
+    (url) => fetchReferenceArtHash(fetcher, url, CODE_CARD_ART_BAND),
   )
   const printingsJson = JSON.stringify(printingsPack)
   const pricesJson = JSON.stringify(pricesPack)

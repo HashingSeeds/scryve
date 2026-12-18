@@ -465,8 +465,16 @@ function extractYugiohHint(raw: readonly string[]): CollectorHint {
   }
 }
 
-export const ONE_PIECE_ART_BAND = { top: 0.12, bottom: 0.45 } as const
-export const GUNDAM_ART_BAND = { top: 0.12, bottom: 0.45 } as const
+/** why: Scryfall lists some foils as "64★" while the card prints 64, so numbers compare without the star or leading zeros. */
+export const collectorKey = (collectorNumber: string) =>
+  collectorNumber.toLowerCase().split("/")[0]?.replace("★", "").replace(/^0+/, "") || "0"
+
+export const collectorDenominatorKey = (collectorNumber: string) => {
+  const parts = collectorNumber.toLowerCase().split("/")
+  return parts.length > 1 ? parts[1].replace(/^0+/, "") || undefined : undefined
+}
+
+export const CODE_CARD_ART_BAND = { top: 0.12, bottom: 0.45 } as const
 
 export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec>> = {
   magic: {
@@ -555,7 +563,7 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
       { top: 0.82, bottom: 0.93 },
       { top: 0.93, bottom: 1 },
     ],
-    artBand: ONE_PIECE_ART_BAND,
+    artBand: CODE_CARD_ART_BAND,
     codeNumberLength: 3,
     stopWords: ["character", "leader", "event", "stage", "blocker", "trigger", "rush"],
     titleAfterTypeLine: true,
@@ -571,7 +579,7 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
       { top: 0.56, bottom: 0.8 },
       { top: 0, bottom: 0.08 },
     ],
-    artBand: GUNDAM_ART_BAND,
+    artBand: CODE_CARD_ART_BAND,
     codeNumberLength: 3,
     stopWords: [],
     stopWordMinLength: 4,
@@ -662,18 +670,6 @@ export function foldCollectorHomoglyphs(line: string): string {
     .join("")
 }
 
-function strictCandidates(line: string, profile: CollectorScanProfile): CollectorHint[] {
-  const identities = new Map<string, CollectorHint>()
-  const spec = cardScanSpec(profile)
-  const record = (identity: ReturnType<typeof extractOnePieceHint>) => {
-    if (identity.setCode && identity.collectorNumber)
-      identities.set(identity.collectorNumber.toUpperCase(), identity)
-  }
-  record(spec.extractHint([line]))
-  record(spec.extractHint([foldCollectorHomoglyphs(line)]))
-  return [...identities.values()]
-}
-
 export function recoverCollectorCandidates(
   lines: readonly string[],
   profile: CollectorScanProfile = "magic",
@@ -685,8 +681,8 @@ export function recoverCollectorCandidates(
       identities.set(identity.collectorNumber.toUpperCase(), identity)
   }
   for (const raw of lines) {
-    for (const identity of strictCandidates(raw, profile)) record(identity)
     const folded = foldCollectorHomoglyphs(raw)
+    for (const line of [raw, folded]) record(spec.extractHint([line]))
     for (const match of folded.matchAll(/\b([A-Z0-9]{1,6})\s*[-–—]\s*([0-9O]{3,4})(?![0-9O])/gi)) {
       const set = (match[1] ?? "").toUpperCase()
       const number = (match[2] ?? "").toUpperCase().replace(/O/g, "0")
@@ -721,9 +717,9 @@ export function codeInTitleBand(
   hint: CollectorHint,
   titleRows: readonly (readonly string[])[],
   profile: CollectorScanProfile,
-  codeInBottomBand?: boolean,
+  bottomBandRead: boolean,
 ): boolean {
-  if (codeInBottomBand) return false
+  if (bottomBandRead) return false
   const code = hint.collectorNumber?.trim().toUpperCase()
   if (!code) return false
   const extract = cardScanSpec(profile).extractHint
