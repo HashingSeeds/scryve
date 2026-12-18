@@ -11,33 +11,12 @@ import type { CardPhotoText } from "../../modules/card-text-reader"
 import { normalizePrintingName } from "../../src/features/collection/cardPricing"
 import {
   resolveScannedPrinting,
-  scanHintForCard,
   syncCatalogPrintingsAndPrices,
 } from "../../src/features/collection/catalogSync"
-import { systemCommerceCapabilities } from "../../src/features/collection/systemCapabilities"
-import {
-  cardNameIndex,
-  namesFromCardTop,
-  type CardNameIndex,
-} from "../../src/features/decks/cardNameMatch"
-import {
-  CARD_SCAN_SPECS,
-  usesCardCodes,
-  codeInTitleBand,
-  collectorHintFromCardBottom,
-  collectorHintLines,
-  type CollectorScanProfile,
-} from "../../src/features/decks/cardScan"
-import {
-  framedLineObjectsFromCardBottom,
-  framedRowsFromCardTop,
-  type ScanFraming,
-} from "../../src/features/decks/cardTextLayout"
-import {
-  artRefutesCode,
-  printingEvidence,
-  reconcileReadWithHint,
-} from "../../src/features/decks/scanReconcile"
+import { cardNameIndex, type CardNameIndex } from "../../src/features/decks/cardNameMatch"
+import { CARD_SCAN_SPECS, type CollectorScanProfile } from "../../src/features/decks/cardScan"
+import { cardIsUpsideDown } from "../../src/features/decks/cardTextLayout"
+import { judgeScanFrame, readScanFrame, scanBottomHint } from "../../src/features/decks/scanFrame"
 import { decideScan, type ScanDecision } from "../../src/features/decks/scanReplayDecision"
 
 type ReplayPoint = { x: number; y: number }
@@ -63,6 +42,7 @@ type ReplayRecord = {
   lines: ReplayLine[]
   bottomLines: ReplayLine[]
   artHash?: string
+  signature?: string
 }
 
 export type PhotoDecision = ScanDecision & {
@@ -141,7 +121,7 @@ function hydrateFromDir(game: string, dir: string) {
   catalogDb.replacePrices(game, priceRows)
 }
 
-async function hydrateCatalog(game: string, catalogDir?: string) {
+export async function hydrateCatalog(game: string, catalogDir?: string) {
   if (catalogReady.has(game) || catalogFailed.has(game)) return
   try {
     if (catalogDir) {
@@ -167,6 +147,7 @@ function toPhoto(record: ReplayRecord): CardPhotoText {
     bottomLines: record.bottomLines,
     cardCorners: record.cardCorners,
     artHash: record.artHash,
+    signature: record.signature,
     nativeScan: 2,
   } as unknown as CardPhotoText
 }
@@ -206,46 +187,40 @@ export async function decide(
     }
   }
   const photo = toPhoto(record)
-  const framing: ScanFraming = {
-    view: { width: record.width, height: record.height },
-    frame: { x: 0, y: 0, width: record.width, height: record.height },
-  }
-  const detected = Boolean(record.cardCorners)
-  const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
-  const frameBottomLineObjects =
-    record.bottomLines.length > 0
-      ? record.bottomLines
-      : framedLineObjectsFromCardBottom(photo, framing)
-  const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
-  const hintLines = collectorHintLines(profile, rowsFromCardTop, frameBottomLines)
-  const frameBottomHint = collectorHintFromCardBottom(hintLines, profile)
-  const {
-    match: topRead,
-    peeking,
-    sublineSuspect,
-  } = namesFromCardTop(index, rowsFromCardTop, profile)
-  const { read, usedCollectorFallback, recoveredHint } = reconcileReadWithHint(
+  const frame = readScanFrame({
     game,
-    topRead,
-    frameBottomHint,
-    {
-      profile,
-      bottomLines: record.bottomLines.length ? hintLines : undefined,
+    profile,
+    nameIndex: index,
+    photo,
+    framing: {
+      view: { width: record.width, height: record.height },
+      frame: { x: 0, y: 0, width: record.width, height: record.height },
     },
-  )
-  const bottomHint = {
-    ...scanHintForCard(game, read?.name ?? "", frameBottomLines),
-    ...(usesCardCodes(profile) ? frameBottomHint : {}),
-    ...recoveredHint,
-  }
+    upsideDown: cardIsUpsideDown(photo) ?? false,
+  })
+  const { read } = frame
+  const bottomHint = scanBottomHint(game, profile, read?.name ?? "", frame.bottomLines, frame)
   const resolved = read
     ? resolveScannedPrinting(game, read.name, bottomHint, {
-        finish: frameBottomHint.isFoilStar ? "foil" : "nonfoil",
+        finish: frame.frameHint.isFoilStar ? "foil" : "nonfoil",
         condition: "NM",
-        artHash: record.artHash,
+        artHash: frame.artHash,
+        faceSignature: frame.faceSignature,
       })
     : undefined
-  const evidence = printingEvidence(game, bottomHint, "", resolved?.printing)
+  const judgment =
+    read && resolved
+      ? judgeScanFrame({
+          game,
+          profile,
+          frame,
+          match: read,
+          bottomHint,
+          lockedSet: "",
+          resolved,
+          detected: Boolean(record.cardCorners),
+        })
+      : undefined
   const sameCode =
     read && resolved?.printing
       ? catalogDb
@@ -259,37 +234,14 @@ export async function decide(
           .map((row) => ({ printingId: row.printingId, cardId: row.cardId }))
       : undefined
   const decision = decideScan({
-    detected,
-    printingLevelIdentity: Boolean(systemCommerceCapabilities(game).printingLevelIdentity),
-    usesCollectorCodes: usesCardCodes(profile),
+    detected: Boolean(record.cardCorners),
     read,
-    usedCollectorFallback,
+    usedCollectorFallback: frame.usedCollectorFallback,
     hintCollectorNumber: bottomHint.collectorNumber,
-    hintSetCode: bottomHint.setCode,
-    conflictingNames: peeking.length,
-    sublineSuspect,
-    codeInTitleBand: codeInTitleBand(
-      frameBottomHint,
-      rowsFromCardTop,
-      profile,
-      record.bottomLines.length > 0,
-    ),
-    artRefuted: artRefutesCode({
-      artHash: record.artHash,
-      printing: resolved?.printing,
-      alternates: resolved?.alternates ?? [],
-    }),
-    ambiguousIdentity:
-      usesCardCodes(profile) &&
-      new Set(resolved?.alternates.map((row) => row.cardId ?? row.printingId)).size > 1,
-    confirmedCode:
-      Boolean(resolved?.printing) &&
-      bottomHint.collectorNumber?.trim().toUpperCase() ===
-        resolved?.printing?.collectorNumber?.trim().toUpperCase(),
-    resolved: resolved
-      ? { printing: resolved.printing, artHashSelected: resolved.artHashSelected }
-      : undefined,
-    evidence,
+    conflictingNames: frame.peeking.length,
+    sublineSuspect: frame.sublineSuspect,
+    resolved,
+    judgment,
     sameCodePrintings: sameCode,
   })
   return {

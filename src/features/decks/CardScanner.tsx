@@ -40,11 +40,7 @@ import {
   lookupPrintingPrice,
   preferredFinish,
 } from "@/features/collection/cardPricing"
-import {
-  resolveScannedPrinting,
-  scanHintForCard,
-  useCatalogSync,
-} from "@/features/collection/catalogSync"
+import { resolveScannedPrinting, useCatalogSync } from "@/features/collection/catalogSync"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
 import { finishChoicesForPrinting } from "@/features/collection/printingFinishes"
 import { PrintingPickerSheet } from "@/features/collection/PrintingPickerSheet"
@@ -67,21 +63,12 @@ import { captureAnalytics } from "@/utils/analytics"
 import { storage } from "@/utils/storage"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
-import {
-  closestNamesFromCardTop,
-  namesFromCardTop,
-  nameFromYugiohEffect,
-  type CardNameIndex,
-  type CardNameMatch,
-} from "./cardNameMatch"
+import { closestNamesFromCardTop, type CardNameIndex, type CardNameMatch } from "./cardNameMatch"
 import {
   COLLECTOR_LANGUAGES,
   cardScanSpec,
-  usesCardCodes,
-  codeInTitleBand,
   collectorHintFromCardBottom,
   collectorKey,
-  collectorHintLines,
   flippedScanBands,
   sameScanFrame,
   scanFrameKey,
@@ -90,13 +77,7 @@ import {
   type CollectorHint,
 } from "./cardScan"
 import { CardScanStats } from "./CardScanStats"
-import {
-  cardIsUpsideDown,
-  framedLineObjectsFromCardBottom,
-  framedRowsFromCardTop,
-  outlinedCardInView,
-  type ScanFraming,
-} from "./cardTextLayout"
+import { cardIsUpsideDown, outlinedCardInView, type ScanFraming } from "./cardTextLayout"
 import type { DeckScanSlot } from "./deckScanSlot"
 import {
   CAMERA_BACKING,
@@ -116,15 +97,8 @@ import {
   type ScanDeck,
 } from "./ScanControls"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
-import {
-  artRefutesCode,
-  fastExactGate,
-  printingEvidence,
-  PRINTING_EVIDENCE_RANK,
-  reconcileReadWithHint,
-  safeVoteAdd,
-  type PrintingEvidence,
-} from "./scanReconcile"
+import { judgeScanFrame, readScanFrame, scanBottomHint } from "./scanFrame"
+import { printingEvidence, PRINTING_EVIDENCE_RANK, type PrintingEvidence } from "./scanReconcile"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import {
   CardTextCamera,
@@ -899,46 +873,33 @@ function ScanSession({
       ? (upsideDown ?? false)
       : (upsideDown ?? cardUpsideDown)
     if (nextUpsideDown !== cardUpsideDown) setCardUpsideDown(nextUpsideDown)
-    // why: the art hash samples from the card's printed top, and the foil star from its set/language gap.
-    frameArtHash.current = nextUpsideDown ? undefined : photo.artHash
-    frameSignature.current = systemCaps.faceSignatures ? photo.signature : undefined
     const framing = { view: view.current, frame }
-    outlinedCard.current = outlinedCardInView(photo, view.current)
-    const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
-    const frameBottomLineObjects =
-      photo.bottomLines && photo.bottomLines.length > 0
-        ? photo.bottomLines
-        : framedLineObjectsFromCardBottom(photo, framing)
-    const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
-    const hintLines = collectorHintLines(scanProfile, rowsFromCardTop, frameBottomLines)
-    const frameBottomHint = collectorHintFromCardBottom(hintLines, scanProfile)
+    const frameRead = readScanFrame({
+      game,
+      profile: scanProfile,
+      nameIndex,
+      photo,
+      framing,
+      upsideDown: nextUpsideDown,
+    })
     const {
-      match: topRead,
-      peeking,
-      sublineSuspect,
-    } = nameIndex
-      ? namesFromCardTop(nameIndex, rowsFromCardTop, scanProfile)
-      : { match: undefined, peeking: [], sublineSuspect: false }
+      rowsFromCardTop,
+      bottomLineObjects: frameBottomLineObjects,
+      bottomLines: frameBottomLines,
+      frameHint: frameBottomHint,
+      read,
+      usedCollectorFallback,
+    } = frameRead
+    frameArtHash.current = frameRead.artHash
+    frameSignature.current = frameRead.faceSignature
+    outlinedCard.current = outlinedCardInView(photo, view.current)
     const now = Date.now()
-    for (const peekingName of peeking) {
+    for (const peekingName of frameRead.peeking) {
       for (const key of recentSeenAtByName.current.keys()) {
         if (scanFrameName(key) === peekingName) recentSeenAtByName.current.set(key, now)
       }
     }
     if (frameBottomHint.isToken) session.current.tokenSkipped += 1
-    const {
-      read: identified,
-      usedCollectorFallback,
-      recoveredHint,
-    } = reconcileReadWithHint(game, topRead, frameBottomHint, {
-      profile: scanProfile,
-      bottomLines: photo.bottomLines?.length ? hintLines : undefined,
-    })
-    const read =
-      identified ??
-      (scanProfile === "yugioh" && nameIndex
-        ? nameFromYugiohEffect(nameIndex, frameBottomLines)
-        : undefined)
     const corrected = correctedInFrame.current
     const match =
       read && corrected?.misread === read.name
@@ -946,6 +907,7 @@ function ScanSession({
         : read
     const readLastFrame = lastFrameName.current
     lastFrameName.current = match && scanFrameKey(scanProfile, match.name, frameBottomHint)
+    // why: the foil star sits in the set/language gap, which an upside-down card puts elsewhere.
     const frameHasFoilStar = !nextUpsideDown && primaryFoilStar(frameBottomLineObjects)
     const lockedSet = setLock.trim().toUpperCase()
     if (frameHasFoilStar) noteFoilStar(frameBottomLineObjects, lockedSet)
@@ -987,12 +949,7 @@ function ScanSession({
     const combinedBottomLines = sameCandidate
       ? [...candidateBottomLines.current, ...frameBottomLines]
       : frameBottomLines
-    const bottomHint = {
-      ...scanHintForCard(game, match.name, combinedBottomLines),
-      // why: a code read in the title band still has to resolve and confirm the printing, not just name it.
-      ...(usesCardCodes(scanProfile) ? frameBottomHint : {}),
-      ...recoveredHint,
-    }
+    const bottomHint = scanBottomHint(game, scanProfile, match.name, combinedBottomLines, frameRead)
     const detectedFoilStar = frameHasFoilStar || (sameCandidate && candidateFoilStar.current)
     const effectiveFinish: CardFinish = finishLocked
       ? finish
@@ -1019,11 +976,17 @@ function ScanSession({
           faceSignature: frameSignature.current,
         })
       : firstResolved
-    const evidence = printingEvidence(game, bottomHint, lockedSet, resolved.printing)
-    const confirmedCode =
-      Boolean(resolved.printing) &&
-      bottomHint.collectorNumber?.trim().toUpperCase() ===
-        resolved.printing?.collectorNumber?.trim().toUpperCase()
+    const judgment = judgeScanFrame({
+      game,
+      profile: scanProfile,
+      frame: frameRead,
+      match,
+      bottomHint,
+      lockedSet,
+      resolved,
+      detected: Boolean(photo.cardCorners),
+    })
+    const { evidence, confirmedCode } = judgment
     const frameKey = scanFrameKey(scanProfile, match.name, confirmedCode ? bottomHint : {})
     if (__DEV__) {
       const named = cardRead.current
@@ -1081,38 +1044,10 @@ function ScanSession({
       }
       return
     }
-    const usesCollectorCodes = usesCardCodes(scanProfile)
-    const layoutSuspect = codeInTitleBand(
-      frameBottomHint,
-      rowsFromCardTop,
-      scanProfile,
-      Boolean(photo.bottomLines?.length),
-    )
-    const artRefuted = artRefutesCode({
-      artHash: frameArtHash.current,
-      printing: resolved.printing,
-      alternates: resolved.alternates,
-    })
-    const ambiguousIdentity =
-      usesCollectorCodes &&
-      new Set(resolved.alternates.map((row) => row.cardId ?? row.printingId)).size > 1
-    // why: one face of a split card is often a common word ("Start"), a repeat within cooldown needs 2 steady frames, and games where many distinct cards share a base name (Pokémon) wait for 2 frames when no collector evidence is read yet so the bottom strip can lock in first.
-    const fastExact =
-      !layoutSuspect &&
-      !artRefuted &&
-      (!ambiguousIdentity || confirmedCode) &&
-      fastExactGate({
-        similarity: match.similarity,
-        matchedOneFace: match.matchedOneFace,
-        detected: Boolean(photo.cardCorners),
-        withinCooldown,
-        printingLevelIdentity,
-        usesCollectorCodes,
-        confirmedCode,
-        evidence,
-      })
+    // why: a repeat within cooldown needs 2 steady frames even when one frame could add it alone.
+    const fastExact = judgment.fastEligible && !withinCooldown
     if (!fastExact) {
-      recentVotes.current = artRefuted ? [] : [...recentVotes.current.slice(-2), frameKey]
+      recentVotes.current = judgment.artRefuted ? [] : [...recentVotes.current.slice(-2), frameKey]
       const votes = recentVotes.current.filter((entry) => entry === frameKey).length
       if (votes < 2) {
         candidateName.current = frameKey
@@ -1123,19 +1058,7 @@ function ScanSession({
         if (!nameInFrame.current) setStatus("steady")
         return
       }
-      if (
-        !safeVoteAdd({
-          printingLevelIdentity,
-          usesCollectorCodes,
-          collectorNumber: bottomHint.collectorNumber,
-          conflictingNames: peeking.length,
-          sublineSuspect,
-          codeInTitleBand: layoutSuspect,
-          artRefuted,
-          ambiguousIdentity,
-          confirmedCode,
-        })
-      ) {
+      if (!judgment.voteSafe) {
         candidateName.current = frameKey
         candidateBottomLines.current = combinedBottomLines.slice(-12)
         candidateFoilStar.current = detectedFoilStar
