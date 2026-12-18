@@ -1,14 +1,14 @@
 import { catalogDb } from "@/storage/catalogDb"
 
 import { cardNameIndex, namesFromCardTop } from "./cardNameMatch"
-import { cardScanSpec } from "./cardScan"
+import { cardScanSpec, type CollectorHint } from "./cardScan"
 import { correctedListEntry } from "./correctedList"
-import { artRefutesCode, printingEvidence, reconcileReadWithHint } from "./scanReconcile"
+import { judgeScanFrame } from "./scanFrame"
+import { artRefutesCode, reconcileReadWithHint } from "./scanReconcile"
 import { decideScan } from "./scanReplayDecision"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
 import {
   resolveScannedPrinting,
-  scanHintForCard,
   syncCatalogPrintingsAndPrices,
 } from "../../features/collection/catalogSync"
 
@@ -92,6 +92,32 @@ it("keeps a valid code when two parallel prints tie on art", () => {
   ).toBe(true)
 })
 
+function judge(
+  name: string,
+  hint: CollectorHint,
+  options: { similarity?: number; detected?: boolean } = {},
+) {
+  const resolved = resolveScannedPrinting("onepiece", name, hint)
+  const judgment = judgeScanFrame({
+    game: "onepiece",
+    profile: "onepiece",
+    frame: {
+      frameHint: hint,
+      rowsFromCardTop: [[name]],
+      hasBottomLines: true,
+      artHash: undefined,
+      peeking: [],
+      sublineSuspect: false,
+    },
+    match: { similarity: options.similarity ?? 1 },
+    bottomHint: hint,
+    lockedSet: "",
+    resolved,
+    detected: options.detected ?? true,
+  })
+  return { resolved, judgment }
+}
+
 describe("decideScan", () => {
   beforeEach(async () => {
     catalogDb.clearAll()
@@ -114,20 +140,9 @@ describe("decideScan", () => {
   it("accepts an exact name plus a confirmed code, and names the printing", () => {
     const decision = decideScan({
       detected: true,
-      printingLevelIdentity: true,
-      usesCollectorCodes: true,
       read: { name: "Trafalgar Law", similarity: 1 },
       hintCollectorNumber: "OP01-002",
-      hintSetCode: "op01",
-      confirmedCode: true,
-      resolved: resolveScannedPrinting("onepiece", "Trafalgar Law", {
-        setCode: "op01",
-        collectorNumber: "OP01-002",
-      }),
-      evidence: printingEvidence("onepiece", { setCode: "op01", collectorNumber: "OP01-002" }, "", {
-        setCode: "op01",
-        collectorNumber: "op01-002",
-      }),
+      ...judge("Trafalgar Law", { setCode: "op01", collectorNumber: "OP01-002" }),
     })
     expect(decision.decision).toBe("accept")
     expect(decision.identity).toBe("confirmed")
@@ -137,20 +152,11 @@ describe("decideScan", () => {
   })
 
   it("reports a default variant when parallel printings share a card ID", () => {
-    const resolved = resolveScannedPrinting("onepiece", "Monkey.D.Luffy", {
-      setCode: "op01",
-      collectorNumber: "OP01-024",
-    })
     const decision = decideScan({
       detected: true,
-      printingLevelIdentity: true,
-      usesCollectorCodes: true,
       read: { name: "Monkey.D.Luffy", similarity: 1 },
       hintCollectorNumber: "OP01-024",
-      hintSetCode: "op01",
-      confirmedCode: true,
-      resolved: { printing: resolved.printing, artHashSelected: false },
-      evidence: "setAndNumber",
+      ...judge("Monkey.D.Luffy", { setCode: "op01", collectorNumber: "OP01-024" }),
       sameCodePrintings: [
         { printingId: "tcg:2", cardId: "OP01-024" },
         { printingId: "tcg:3", cardId: "OP01-024" },
@@ -164,31 +170,24 @@ describe("decideScan", () => {
   it("keeps collector fallback and exact-name-only reads as candidates, like the two-frame vote", () => {
     const fallback = decideScan({
       detected: true,
-      printingLevelIdentity: true,
-      usesCollectorCodes: true,
       read: { name: "Trafalgar Law", similarity: 0.99 },
       usedCollectorFallback: true,
       hintCollectorNumber: "OP01-002",
-      hintSetCode: "op01",
-      confirmedCode: true,
-      resolved: {
-        printing: { printingId: "tcg:1", setCode: "op01", collectorNumber: "OP01-002" },
-      },
-      evidence: "setAndNumber",
+      ...judge(
+        "Trafalgar Law",
+        { setCode: "op01", collectorNumber: "OP01-002" },
+        { similarity: 0.99 },
+      ),
     })
     expect(fallback.decision).toBe("candidate")
+    expect(fallback.vote).toBe("eligible")
     expect(fallback.identity).toBe("confirmed")
     expect(fallback.printing).toBe("confirmed")
     expect(fallback.basis).toBe("fallback")
     const nameOnly = decideScan({
       detected: true,
-      printingLevelIdentity: true,
-      usesCollectorCodes: true,
       read: { name: "Trafalgar Law", similarity: 1 },
-      resolved: {
-        printing: { printingId: "tcg:1", setCode: "op01", collectorNumber: "OP01-002" },
-      },
-      evidence: "none",
+      ...judge("Trafalgar Law", {}),
     })
     expect(nameOnly.decision).toBe("candidate")
     expect(nameOnly.printing).toBe("default")
@@ -197,16 +196,18 @@ describe("decideScan", () => {
   it("confirms a printing by art hash when the reference image matches", () => {
     const decision = decideScan({
       detected: true,
-      printingLevelIdentity: true,
-      usesCollectorCodes: true,
       read: { name: "Monkey.D.Luffy", similarity: 1 },
       hintCollectorNumber: "OP01-024",
-      hintSetCode: "op01",
       resolved: {
         printing: { printingId: "tcg:3", setCode: "op01", collectorNumber: "OP01-024" },
         artHashSelected: true,
       },
-      evidence: "setAndNumber",
+      judgment: {
+        fastEligible: false,
+        voteSafe: true,
+        ambiguousIdentity: false,
+        confirmedCode: false,
+      },
       sameCodePrintings: [{ printingId: "tcg:2" }, { printingId: "tcg:3" }],
     })
     expect(decision.printing).toBe("confirmed")
@@ -215,81 +216,77 @@ describe("decideScan", () => {
   })
 
   it("stays a candidate when nothing was read, when the printing is unknown, and on approximate single-frame reads", () => {
+    expect(decideScan({ detected: true }).reason).toBe("no name or collector read")
     expect(
       decideScan({
         detected: true,
-        printingLevelIdentity: true,
-        usesCollectorCodes: true,
-        evidence: "none",
-      }).decision,
-    ).toBe("candidate")
-    expect(
-      decideScan({
-        detected: true,
-        printingLevelIdentity: true,
-        usesCollectorCodes: true,
         read: { name: "Trafalgar Law", similarity: 1 },
-        evidence: "none",
       }).reason,
     ).toBe("no catalog printing matched the read")
     expect(
       decideScan({
         detected: true,
-        printingLevelIdentity: true,
-        usesCollectorCodes: true,
         read: { name: "Trafalgar Lw", similarity: 0.9 },
         hintCollectorNumber: "OP01-002",
-        resolved: {
-          printing: { printingId: "tcg:1", setCode: "op01", collectorNumber: "OP01-002" },
-        },
-        evidence: "setAndNumber",
+        ...judge(
+          "Trafalgar Law",
+          { setCode: "op01", collectorNumber: "OP01-002" },
+          { similarity: 0.9 },
+        ),
       }).reason,
     ).toContain("vote-eligible")
   })
 
-  it("reports no detection without a detected card", () => {
-    const decision = decideScan({
+  it("reports no detection only when an outline-less frame read nothing", () => {
+    const empty = decideScan({ detected: false })
+    expect(empty.decision).toBe("no_detection")
+    expect(empty.identity).toBe("none")
+    const voteOnly = decideScan({
       detected: false,
-      printingLevelIdentity: true,
-      usesCollectorCodes: true,
       read: { name: "Trafalgar Law", similarity: 1 },
-      evidence: "setAndNumber",
+      hintCollectorNumber: "OP01-002",
+      ...judge(
+        "Trafalgar Law",
+        { setCode: "op01", collectorNumber: "OP01-002" },
+        { detected: false },
+      ),
     })
-    expect(decision.decision).toBe("no_detection")
-    expect(decision.identity).toBe("none")
+    expect(voteOnly.decision).toBe("candidate")
+    expect(voteOnly.vote).toBe("eligible")
+    expect(voteOnly.reason).toContain("vote-only")
   })
 
   it("blocks an ambiguous name whose code the catalog cannot confirm, and labels same-card variants as default", () => {
     const blocked = decideScan({
       detected: true,
-      printingLevelIdentity: true,
-      usesCollectorCodes: true,
       read: { name: "Rocks.D.Xebec", similarity: 1 },
       hintCollectorNumber: "OP17-999",
-      hintSetCode: "op17",
-      ambiguousIdentity: true,
-      confirmedCode: false,
       resolved: {
         printing: { printingId: "tcg:op17-039", setCode: "op17", collectorNumber: "OP17-039" },
       },
-      evidence: "setOrNumber",
+      judgment: {
+        fastEligible: false,
+        voteSafe: false,
+        ambiguousIdentity: true,
+        confirmedCode: false,
+      },
     })
     expect(blocked.decision).toBe("candidate")
     expect(blocked.vote).toBe("blocked")
     expect(blocked.reason).toContain("distinct cards")
     const variant = decideScan({
       detected: true,
-      printingLevelIdentity: true,
-      usesCollectorCodes: true,
       read: { name: "Monkey.D.Luffy", similarity: 1 },
       hintCollectorNumber: "ST01-012",
-      hintSetCode: "st01",
-      ambiguousIdentity: true,
-      confirmedCode: true,
       resolved: {
         printing: { printingId: "tcg:454515", setCode: "st01", collectorNumber: "ST01-012" },
       },
-      evidence: "setAndNumber",
+      judgment: {
+        fastEligible: true,
+        voteSafe: true,
+        ambiguousIdentity: true,
+        confirmedCode: true,
+      },
       sameCodePrintings: [
         { printingId: "tcg:454515", cardId: "st01-012" },
         { printingId: "tcg:454516", cardId: "st01-012" },
@@ -311,18 +308,11 @@ describe("wrong-game replay", () => {
       collectorNumber: "123",
       collectorDenominator: "280",
     })
-    const bottomHint = scanHintForCard("onepiece", "", ["Add {C} to your mana pool.", "123/280"])
-    const resolved = resolveScannedPrinting("onepiece", read.read?.name ?? "", bottomHint)
     const decision = decideScan({
       detected: true,
-      printingLevelIdentity: true,
-      usesCollectorCodes: true,
       read: read.read,
       usedCollectorFallback: read.usedCollectorFallback,
       hintCollectorNumber: "123",
-      hintSetCode: undefined,
-      resolved: { printing: resolved.printing, artHashSelected: resolved.artHashSelected },
-      evidence: printingEvidence("onepiece", bottomHint, "", resolved.printing),
     })
     expect(read.read).toBeUndefined()
     expect(decision.decision).toBe("candidate")
@@ -330,34 +320,17 @@ describe("wrong-game replay", () => {
   })
 
   it("rejects a wrong-game name read even at similarity 1 with a One Piece code read", () => {
-    const read = reconcileReadWithHint(
-      "onepiece",
-      { name: "Sol Ring", similarity: 1 },
-      {
-        setCode: "cmm",
-        collectorNumber: "410",
-      },
-    )
-    const resolved = resolveScannedPrinting("onepiece", read.read?.name ?? "Sol Ring", {
-      setCode: "cmm",
-      collectorNumber: "410",
-    })
+    const hint = { setCode: "cmm", collectorNumber: "410" }
+    const read = reconcileReadWithHint("onepiece", { name: "Sol Ring", similarity: 1 }, hint)
+    const resolved = resolveScannedPrinting("onepiece", read.read?.name ?? "Sol Ring", hint)
     const decision = decideScan({
       detected: true,
-      printingLevelIdentity: true,
-      usesCollectorCodes: true,
       read: read.read,
       usedCollectorFallback: read.usedCollectorFallback,
       hintCollectorNumber: "410",
-      hintSetCode: "cmm",
-      resolved: { printing: resolved.printing, artHashSelected: resolved.artHashSelected },
-      evidence: printingEvidence(
-        "onepiece",
-        { setCode: "cmm", collectorNumber: "410" },
-        "",
-        resolved.printing,
-      ),
+      resolved,
     })
+    expect(resolved.printing).toBeUndefined()
     expect(decision.decision).toBe("candidate")
     expect(decision.identity).toBe("none")
   })
