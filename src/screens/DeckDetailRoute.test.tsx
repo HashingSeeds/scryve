@@ -60,24 +60,17 @@ describe("deck detail route", () => {
     )
   })
 
-  it("passes initialMode build to cloud and local detail screens when requested", () => {
+  it("still opens the deck from a mode=build link", () => {
     mockParams = { deckId: "deck-from-route", mode: "build" }
     render(<DeckDetailRoute />)
     expect(mockDetailScreen).toHaveBeenLastCalledWith(
-      expect.objectContaining({ initialMode: "build" }),
+      expect.objectContaining({ deckId: "deck-from-route" }),
     )
 
     mockParams = { deckId: "guest-local-1", mode: "build" }
     render(<DeckDetailRoute />)
     expect(mockGuestDetailScreen).toHaveBeenLastCalledWith(
-      expect.objectContaining({ localId: "local-1", initialMode: "build" }),
-    )
-  })
-
-  it("leaves initialMode unset when mode is omitted", () => {
-    render(<DeckDetailRoute />)
-    expect(mockDetailScreen).toHaveBeenLastCalledWith(
-      expect.objectContaining({ initialMode: undefined }),
+      expect.objectContaining({ localId: "local-1" }),
     )
   })
 

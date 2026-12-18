@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from "@testing-library/react-native"
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 
 import { loadSharedDeck } from "@/features/decks/sharedDecks"
 import {
@@ -58,6 +58,16 @@ function renderScreen(onPlay = jest.fn()) {
   )
 }
 
+function playFromMenu(view: ReturnType<typeof render>) {
+  fireEvent.press(view.getByTestId("shared-deck-more"))
+  fireEvent.press(view.getByTestId("deck-action-play"))
+}
+
+function addOneFromCard(view: ReturnType<typeof render>, row: string) {
+  fireEvent.press(view.getByTestId(`deck-card-row-${row}`))
+  fireEvent.press(view.getByTestId("card-focus-increment"))
+}
+
 beforeEach(() => {
   clear()
   mockSubmit = jest.fn(async () => ({ suggestionId: "s-1" }))
@@ -74,8 +84,8 @@ it("plays a shared deck without saving it as one of yours", () => {
   }
   const onPlay = jest.fn()
   const view = renderScreen(onPlay)
-  expect(view.getByTestId("shared-deck-name").props.children).toBe("Borrowed")
-  fireEvent.press(view.getByTestId("shared-deck-play"))
+  expect(view.getByTestId("deck-name").props.children).toBe("Borrowed")
+  playFromMenu(view)
   expect(onPlay).toHaveBeenCalledWith(`shared-${"b".repeat(32)}`, undefined)
   expect(loadSharedDeck(token)?.deck).toMatchObject({ name: "Borrowed", format: "commander" })
 })
@@ -104,12 +114,12 @@ it("caches the shared deck only after the player settles a game in play", () => 
   )
   const onPlay = jest.fn()
   const view = renderScreen(onPlay)
-  fireEvent.press(view.getByTestId("shared-deck-play"))
+  playFromMenu(view)
   fireEvent.press(view.getByText("Keep playing"))
   expect(loadSharedDeck(token)).toBeUndefined()
   expect(onPlay).not.toHaveBeenCalled()
 
-  fireEvent.press(view.getByTestId("shared-deck-play"))
+  playFromMenu(view)
   fireEvent.press(view.getByTestId("discard-game-button"))
   expect(loadSharedDeck(token)?.deck).toMatchObject({ name: "Borrowed" })
   expect(onPlay).toHaveBeenCalledWith(
@@ -210,7 +220,7 @@ it("offers a signed-in viewer to suggest edits on a deck that takes them", async
     disabled: true,
   })
 
-  fireEvent.press(view.getByLabelText("Increase Sol Ring"))
+  addOneFromCard(view, "main:Sol Ring")
   expect(mockSubmit).not.toHaveBeenCalled()
   expect(view.getByTestId("shared-deck-send").props.accessibilityState).toMatchObject({
     disabled: false,
@@ -225,7 +235,7 @@ it("offers a signed-in viewer to suggest edits on a deck that takes them", async
   )
   expect(mockLookUp).not.toHaveBeenCalled()
   expect(mockSubmit.mock.calls[0][0].cards[0]).not.toHaveProperty("setCode")
-  await waitFor(() => expect(view.getByTestId("shared-deck-play")).toBeTruthy())
+  await waitFor(() => expect(view.getByTestId("shared-deck-suggest")).toBeTruthy())
 })
 
 it("reopens the viewer's pending suggestion to build on", async () => {
@@ -252,11 +262,11 @@ it("reopens the viewer's pending suggestion to build on", async () => {
       />
     </ThemeProvider>,
   )
-  fireEvent.press(view.getByText("Edit your suggestion"))
+  fireEvent.press(view.getByText("Edit suggestion"))
   expect(view.getByTestId("shared-deck-send").props.accessibilityState).toMatchObject({
     disabled: true,
   })
-  fireEvent.press(view.getByLabelText("Increase Sol Ring"))
+  addOneFromCard(view, "main:Sol Ring")
   fireEvent.press(view.getByTestId("shared-deck-send"))
 
   await waitFor(() =>
@@ -317,4 +327,104 @@ it("offers no suggestions on a view-only deck", () => {
     </ThemeProvider>,
   )
   expect(signedIn.queryByTestId("shared-deck-suggest")).toBeNull()
+})
+
+it("moves a card to the sideboard in a suggestion and keeps the card's count live", async () => {
+  mockShared = { ...sharedDeck, mode: "suggest" }
+  const view = render(
+    <ThemeProvider initialContext="light">
+      <SharedDeckScreen
+        token={token}
+        access={signedInAccess}
+        onBack={jest.fn()}
+        onPlay={jest.fn()}
+        onSaved={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.press(view.getByTestId("shared-deck-suggest"))
+  addOneFromCard(view, "main:Sol Ring")
+  expect(view.getByTestId("card-focus-quantity")).toHaveTextContent(/2×/)
+  fireEvent.press(view.getByTestId("card-focus-move"))
+  fireEvent.press(view.getByTestId("shared-deck-send"))
+  await waitFor(() =>
+    expect(mockSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cards: expect.arrayContaining([
+          expect.objectContaining({ name: "Sol Ring", quantity: 1, section: "main" }),
+          expect.objectContaining({ name: "Sol Ring", quantity: 1, section: "sideboard" }),
+        ]),
+      }),
+    ),
+  )
+})
+
+it("opens another card after removing the last copy of the focused card", () => {
+  mockShared = {
+    ...sharedDeck,
+    mode: "suggest",
+    cards: [
+      { name: "Sol Ring", quantity: 1, section: "main" },
+      { name: "Forest", quantity: 1, section: "main" },
+    ],
+  }
+  const view = render(
+    <ThemeProvider initialContext="light">
+      <SharedDeckScreen
+        token={token}
+        access={signedInAccess}
+        onBack={jest.fn()}
+        onPlay={jest.fn()}
+        onSaved={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.press(view.getByTestId("shared-deck-suggest"))
+  fireEvent.press(view.getByTestId("deck-card-row-main:Sol Ring"))
+  fireEvent.press(view.getByTestId("card-focus-decrement"))
+  expect(view.queryByTestId("card-focus-dialog")).toBeNull()
+
+  fireEvent.press(view.getByTestId("deck-card-row-main:Forest"))
+  expect(view.getByTestId("card-focus-dialog")).toBeTruthy()
+})
+
+it("stops card edits while a suggestion send is pending", async () => {
+  let resolveSubmit: (value: { suggestionId: string }) => void = () => {}
+  mockSubmit = jest.fn(
+    () =>
+      new Promise((resolve) => {
+        resolveSubmit = resolve
+      }),
+  )
+  mockShared = {
+    ...sharedDeck,
+    mode: "suggest",
+    cards: [{ name: "Sol Ring", quantity: 1, section: "main" }],
+  }
+  const view = render(
+    <ThemeProvider initialContext="light">
+      <SharedDeckScreen
+        token={token}
+        access={signedInAccess}
+        onBack={jest.fn()}
+        onPlay={jest.fn()}
+        onSaved={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.press(view.getByTestId("shared-deck-suggest"))
+  fireEvent.press(view.getByTestId("deck-card-row-main:Sol Ring"))
+  fireEvent.press(view.getByTestId("card-focus-increment"))
+  fireEvent.press(view.getByTestId("shared-deck-send"))
+  expect(view.queryByTestId("card-focus-increment")).toBeNull()
+
+  await waitFor(() =>
+    expect(mockSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cards: [expect.objectContaining({ name: "Sol Ring", quantity: 2 })],
+      }),
+    ),
+  )
+  await act(async () => resolveSubmit({ suggestionId: "s-1" }))
+  await waitFor(() => expect(view.getByTestId("shared-deck-suggest")).toBeTruthy())
 })

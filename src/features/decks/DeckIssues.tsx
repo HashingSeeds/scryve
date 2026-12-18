@@ -10,7 +10,7 @@ import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { useCatalogSync } from "@/features/collection/catalogSync"
 import { domainName, formatName } from "@/features/game/playSystems"
-import { formatList, formatNumber, formatSum } from "@/i18n/format"
+import { formatList, formatNumber, formatSum, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { textEnd } from "@/theme/direction"
@@ -438,6 +438,110 @@ export function summarizeDeckIssues(
   }
 }
 
+export type DeckIssueLine = {
+  text: string
+  cards: readonly string[]
+  reasons: ReadonlyMap<string, string>
+  hasHiddenDeckLevel: boolean
+}
+
+export function deckIssueLine(
+  issues: readonly DeckIssue[],
+  labels: IssueLabels,
+): DeckIssueLine | undefined {
+  if (issues.length === 0) return undefined
+  const sizes = issues.flatMap((issue) => (issue.code === "size" ? [issue] : []))
+  const sizeParts = [
+    ...sizes.filter((issue) => issue.sections.includes("main")),
+    ...sizes.filter((issue) => !issue.sections.includes("main")),
+  ].map((issue) => {
+    const values = { have: issue.count, target: issue.target }
+    return issue.sections.includes("main")
+      ? translate("decks:issues.sizeShort", values)
+      : translate("decks:issues.sizeOfSection", {
+          ...values,
+          sections: formatSum(issue.sections.map(labels.section)),
+        })
+  })
+  const otherDeckParts = issues
+    .filter((issue) => issue.code !== "size" && isDeckLevelIssue(issue))
+    .map((issue) => deckIssueText(issue, labels))
+  const reasons = new Map<string, string>()
+  const cardParts: string[] = []
+  for (const issue of issues) {
+    if (isDeckLevelIssue(issue) || !("name" in issue) || reasons.has(issue.name)) continue
+    reasons.set(issue.name, deckIssueText(issue, labels))
+    cardParts.push(
+      issue.code === "copies"
+        ? translate("decks:issues.cardCopies", { card: issue.name, count: issue.count })
+        : issue.name,
+    )
+  }
+  const deckLevelParts = [...sizeParts, ...otherDeckParts]
+  const parts = [...deckLevelParts, ...cardParts]
+  return {
+    text: joinParts([
+      ...parts.slice(0, 2),
+      parts.length > 2 ? translate("decks:issues.more", { count: parts.length - 2 }) : undefined,
+    ]),
+    cards: [...reasons.keys()],
+    reasons,
+    hasHiddenDeckLevel: deckLevelParts.length > 2,
+  }
+}
+
+export function DeckIssuesSheet({
+  visible,
+  game,
+  issues,
+  sectionLabel,
+  onClose,
+}: {
+  visible: boolean
+  game: string
+  issues: readonly DeckIssue[]
+  sectionLabel: (id: string) => string
+  onClose: () => void
+}) {
+  const { themed } = useAppTheme()
+  const summary = useMemo(() => {
+    if (issues.length === 0) return undefined
+    const labels: IssueLabels = {
+      section: sectionLabel,
+      format: (format) => formatName(game, format),
+    }
+    return summarizeDeckIssues(issues, labels)
+  }, [game, issues, sectionLabel])
+  if (!summary) return null
+  return (
+    <Sheet visible={visible} onClose={onClose} testID="deck-issues-sheet">
+      <View style={themed($sheetHeader)}>
+        <Text preset="subheading" tx="decks:issues.sheetTitle" />
+        <TextAction testID="close-deck-issues" tx="common:close" onPress={onClose} />
+      </View>
+      <ScrollView
+        nestedScrollEnabled
+        style={themed($sheetScroll)}
+        contentContainerStyle={themed([$sheetScrollContent, $sheetContent])}
+      >
+        {summary.groups.map((group) => (
+          <View key={group.key} style={themed($sheetGroup)}>
+            <SectionHeader label={group.title} count={formatNumber(group.count)} />
+            {group.items.map((item) => (
+              <View key={item.key} style={themed($sheetRow)}>
+                <Text size="sm" text={item.primary} style={$flex} />
+                {item.detail ? (
+                  <Text size="xs" tone="dim" text={item.detail} style={$detail} />
+                ) : null}
+              </View>
+            ))}
+          </View>
+        ))}
+      </ScrollView>
+    </Sheet>
+  )
+}
+
 export function DeckIssues({
   game,
   issues,
@@ -480,35 +584,13 @@ export function DeckIssues({
         </View>
       ) : null}
       {summary.hasMore ? (
-        <Sheet visible={sheetOpen} onClose={() => setSheetOpen(false)} testID="deck-issues-sheet">
-          <View style={themed($sheetHeader)}>
-            <Text preset="subheading" tx="decks:issues.sheetTitle" />
-            <TextAction
-              testID="close-deck-issues"
-              tx="common:close"
-              onPress={() => setSheetOpen(false)}
-            />
-          </View>
-          <ScrollView
-            nestedScrollEnabled
-            style={themed($sheetScroll)}
-            contentContainerStyle={themed([$sheetScrollContent, $sheetContent])}
-          >
-            {summary.groups.map((group) => (
-              <View key={group.key} style={themed($sheetGroup)}>
-                <SectionHeader label={group.title} count={formatNumber(group.count)} />
-                {group.items.map((item) => (
-                  <View key={item.key} style={themed($sheetRow)}>
-                    <Text size="sm" text={item.primary} style={$flex} />
-                    {item.detail ? (
-                      <Text size="xs" tone="dim" text={item.detail} style={$detail} />
-                    ) : null}
-                  </View>
-                ))}
-              </View>
-            ))}
-          </ScrollView>
-        </Sheet>
+        <DeckIssuesSheet
+          visible={sheetOpen}
+          game={game}
+          issues={issues}
+          sectionLabel={sectionLabel}
+          onClose={() => setSheetOpen(false)}
+        />
       ) : null}
     </View>
   )

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { View } from "react-native"
 import type { ViewStyle } from "react-native"
 import { useAction, useMutation, useQuery } from "convex/react"
@@ -7,12 +7,12 @@ import { AlertNote } from "@/components/AlertNote"
 import { BottomActionBar } from "@/components/BottomActionBar"
 import { Button } from "@/components/Button"
 import { CardFocusDialog } from "@/components/CardFocusDialog"
+import { DeckActionsSheet } from "@/components/DeckActionsSheet"
 import { DeckListSkeleton } from "@/components/DeckLoadingState"
-import { Header, HeaderBack } from "@/components/Header"
+import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
 import { LoadingProgress } from "@/components/LoadingProgress"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
-import { TextAction } from "@/components/TextAction"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
@@ -24,11 +24,11 @@ import {
   cardDetailsKey,
   cardSection,
   deckCardFields,
-  totalQuantity,
+  printingKey,
   type DeckCard,
 } from "@/features/decks/deckCards"
-import { cardCountLabel } from "@/features/decks/deckCopy"
-import { cardsChanged, type DeckEdit, type DeckEdits } from "@/features/decks/deckDraft"
+import { cardsChanged, moveTarget, type DeckEdit, type DeckEdits } from "@/features/decks/deckDraft"
+import { DeckPageHeader } from "@/features/decks/DeckPageHeader"
 import { useSaveNewDeck } from "@/features/decks/localDeckSync"
 import { SaveDestination, useSaveDestination } from "@/features/decks/SaveDestination"
 import {
@@ -40,8 +40,7 @@ import { useDeckEditor } from "@/features/decks/useDeckEditor"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import type { PreviousGame } from "@/features/game/localSession"
-import { formatName, gameName, localizedDeckSections } from "@/features/game/playSystems"
-import { joinParts } from "@/i18n/format"
+import { localizedDeckSections } from "@/features/game/playSystems"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -136,13 +135,22 @@ function SharedDeckFrame({
   )
 }
 
-function SharedDeckHeader({ onBack }: { onBack: () => void }) {
+function SharedDeckHeader({ onBack, onMore }: { onBack: () => void; onMore?: () => void }) {
   const { theme } = useAppTheme()
   return (
     <Header
-      titleTx="decks:shared.title"
+      title=""
       backgroundColor={theme.colors.surface}
       LeftActionComponent={<HeaderBack fallback="connected/decks/index" onPress={onBack} />}
+      RightActionComponent={
+        <HeaderIcon
+          icon="more"
+          label={translate("decks:deckView.details")}
+          testID="shared-deck-more"
+          disabled={!onMore}
+          onPress={onMore}
+        />
+      }
     />
   )
 }
@@ -164,8 +172,7 @@ function SharedDeckList({
   const saveNewDeck = useSaveNewDeck(destination.access?.ownerId)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
-  const [focused, setFocused] = useState<DeckCard>()
-  const focus = useSheetPresence(focused)
+  const [focusedKey, setFocusedKey] = useState<string>()
   const { name, game, format, cards } = shared
   const deckSections = localizedDeckSections(game, format)
   const submitSuggestion = useMutation(api.deckSuggestions.submit)
@@ -178,6 +185,8 @@ function SharedDeckList({
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const playAfterMenu = useRef(false)
   const [editedFrom, setEditedFrom] = useState(shared.fingerprint)
   const listCards = suggesting ? draft.cards : cards
   const analysis = useDeckAnalysis(game, format, listCards)
@@ -185,9 +194,18 @@ function SharedDeckList({
   const canSuggest = shared.mode === "suggest" && Boolean(access?.ready)
   const signIn = access && !access.ready && !access.loading ? access : undefined
   const busy = saving || Boolean(access?.loading)
-  const focusedSection = focus.shown && cardSection(focus.shown)
-  const focusedBoard =
-    deckSections.find((section) => section.id === focusedSection)?.label ?? focusedSection ?? ""
+  const focus = useSheetPresence(focusedKey)
+  const focusedCard = listCards.find((card) => printingKey(card) === focus.shown)
+  useEffect(() => {
+    if (focus.shown && !focusedCard) {
+      setFocusedKey(undefined)
+      focus.reset()
+    }
+  }, [focus, focus.shown, focusedCard])
+  const sectionLabel = (id: string) =>
+    deckSections.find((section) => section.id === id)?.label ?? id
+  const focusedTarget =
+    suggesting && focusedCard ? moveTarget({ game, format }, focusedCard) : undefined
   const finishCurrent = useFinishCurrentGame({ ownerId: access?.ownerId, gamesOnly: true })
 
   function applyEdit(action: DeckEdit): string | undefined {
@@ -195,6 +213,10 @@ function SharedDeckList({
     setEditError(fail)
     return fail
   }
+
+  const addCard = (card: DeckCard) => applyEdit({ type: "add", card })
+  const removeCard = (card: DeckCard) => applyEdit({ type: "remove", card })
+  const moveCard = (card: DeckCard) => applyEdit({ type: "move", card })
 
   function startSuggesting() {
     setSent(false)
@@ -282,114 +304,152 @@ function SharedDeckList({
       backgroundColor={theme.colors.surface}
       contentContainerStyle={$screen}
     >
-      <SharedDeckHeader onBack={onBack} />
+      <SharedDeckHeader
+        onBack={onBack}
+        onMore={signIn || suggesting ? undefined : () => setMenuOpen(true)}
+      />
       <DeckCardList
-        header={
-          <View style={themed($title)}>
-            <Text testID="shared-deck-name" preset="heading" size="xl" text={name} />
-            <Text
-              size="xs"
-              tone="dim"
-              text={joinParts([
-                gameName(game),
-                formatName(game, format),
-                cardCountLabel(totalQuantity(listCards)),
-              ])}
-            />
-            {canSuggest && !suggesting ? (
-              <TextAction
-                testID="shared-deck-suggest"
-                tx={shared.suggestedCards ? "decks:shared.editSuggestion" : "decks:shared.suggest"}
-                onPress={startSuggesting}
-              />
-            ) : null}
-          </View>
+        header={<DeckPageHeader name={name} game={game} format={format} cards={listCards} />}
+        actions={
+          !suggesting && !signIn && !access?.loading
+            ? {
+                lead: {
+                  label: translate(saving ? "decks:saving" : "decks:shared.copyDeck"),
+                  testID: "shared-deck-save",
+                  disabled: busy,
+                  onPress: () => void save(),
+                },
+                trail: canSuggest
+                  ? {
+                      label: translate(
+                        shared.suggestedCards
+                          ? "decks:shared.editSuggestion"
+                          : "decks:shared.suggest",
+                      ),
+                      testID: "shared-deck-suggest",
+                      onPress: startSuggesting,
+                    }
+                  : undefined,
+              }
+            : undefined
+        }
+        afterActions={
+          !suggesting && !signIn && !access?.loading ? (
+            <View style={themed($destination)}>
+              <SaveDestination destination={destination} />
+            </View>
+          ) : null
         }
         game={game}
         format={format}
         cards={listCards}
         analysis={analysis}
-        editing={suggesting}
-        disabled={sending}
         canAdd={suggesting}
         addDisabled={sending}
         onFind={suggesting ? () => setSearchOpen(true) : undefined}
-        onAdd={(card) => applyEdit({ type: "add", card })}
-        onFocus={setFocused}
-        onIncrement={(card) => applyEdit({ type: "add", card })}
-        onDecrement={(card) => applyEdit({ type: "remove", card })}
-        onMove={(card) => applyEdit({ type: "move", card })}
+        onAdd={addCard}
+        onFocus={(card) => {
+          if (!sending) setFocusedKey(printingKey(card))
+        }}
       />
-      <BottomActionBar style={themed($bar)}>
-        {error ? <AlertNote text={error} /> : null}
-        {editError ? <AlertNote text={editError} /> : null}
-        {sent ? <AlertNote tone="info" text={translate("decks:shared.suggestionSent")} /> : null}
-        {suggesting ? (
-          <>
-            <Button
-              testID="shared-deck-send"
-              preset="primary"
-              tx={sending ? "decks:saving" : "decks:shared.sendSuggestion"}
-              disabled={sending || !changed}
-              onPress={() => void send()}
-            />
-            <Button
-              testID="shared-deck-suggest-cancel"
-              tx="common:cancel"
-              disabled={sending}
-              onPress={stopSuggesting}
-            />
-          </>
-        ) : signIn ? (
-          <>
-            {shared.mode === "suggest" ? (
-              <Text size="xs" tone="dim" tx="decks:shared.signinToSuggest" />
-            ) : null}
-            <Button
-              testID="shared-deck-sign-in"
-              preset="primary"
-              text={signIn.actionLabel ?? signIn.message}
-              onPress={signIn.request}
-            />
-          </>
-        ) : access?.loading ? (
-          // why: reserves the action's height so it resolving cannot shift the list.
-          <View testID="shared-deck-bar-reserved" style={$reservedAction} />
-        ) : (
-          <>
-            <Button
-              testID="shared-deck-play"
-              preset="primary"
-              tx="decks:shared.play"
-              disabled={busy}
-              onPress={play}
-            />
-            <SaveDestination destination={destination} />
-            <Button
-              testID="shared-deck-save"
-              tx={saving ? "decks:saving" : "decks:shared.addToMine"}
-              disabled={busy}
-              onPress={() => void save()}
-            />
-          </>
-        )}
-      </BottomActionBar>
-      {focus.shown ? (
+      {error || editError || sent || suggesting || signIn || access?.loading ? (
+        <BottomActionBar style={themed($bar)}>
+          {error ? <AlertNote text={error} /> : null}
+          {editError ? <AlertNote text={editError} /> : null}
+          {sent ? <AlertNote tone="info" text={translate("decks:shared.suggestionSent")} /> : null}
+          {suggesting ? (
+            <>
+              <Button
+                testID="shared-deck-send"
+                preset="primary"
+                tx={sending ? "decks:saving" : "decks:shared.sendSuggestion"}
+                disabled={sending || !changed}
+                onPress={() => void send()}
+              />
+              <Button
+                testID="shared-deck-suggest-cancel"
+                tx="common:cancel"
+                disabled={sending}
+                onPress={stopSuggesting}
+              />
+            </>
+          ) : signIn ? (
+            <>
+              {shared.mode === "suggest" ? (
+                <Text size="xs" tone="dim" tx="decks:shared.signinToSuggest" />
+              ) : null}
+              <Button
+                testID="shared-deck-sign-in"
+                preset="primary"
+                text={signIn.actionLabel ?? signIn.message}
+                onPress={signIn.request}
+              />
+            </>
+          ) : access?.loading ? (
+            <View testID="shared-deck-bar-reserved" style={$reservedAction} />
+          ) : null}
+        </BottomActionBar>
+      ) : null}
+      <DeckActionsSheet
+        visible={menuOpen}
+        actions={[
+          {
+            id: "play",
+            label: translate("decks:shared.play"),
+            blocked: busy ? translate("decks:detail.loading") : undefined,
+            onPress: () => {
+              playAfterMenu.current = true
+              setMenuOpen(false)
+            },
+          },
+        ]}
+        onClose={() => setMenuOpen(false)}
+        onDismissed={() => {
+          // why: iOS won't present the finish-game sheet while this one is still leaving.
+          if (!playAfterMenu.current) return
+          playAfterMenu.current = false
+          play()
+        }}
+      />
+      {focusedCard ? (
         <CardFocusDialog
           visible={focus.visible}
           onDismissed={focus.onDismissed}
-          onClose={() => setFocused(undefined)}
+          onClose={() => setFocusedKey(undefined)}
           card={{
-            ...focus.shown,
-            boardLabel: focusedBoard,
+            ...focusedCard,
+            boardLabel: sectionLabel(cardSection(focusedCard)),
             game,
             cardId:
-              focus.shown.scryfallId ??
-              focus.shown.cardId ??
-              focus.shown.printingId ??
-              focus.shown.providerCardId,
+              focusedCard.scryfallId ??
+              focusedCard.cardId ??
+              focusedCard.printingId ??
+              focusedCard.providerCardId,
           }}
-          details={loadCardDetails()[cardDetailsKey(focus.shown, game)]}
+          details={loadCardDetails()[cardDetailsKey(focusedCard, game)]}
+          {...(suggesting
+            ? {
+                onIncrement: sending ? undefined : () => addCard(focusedCard),
+                onDecrement: sending
+                  ? undefined
+                  : () => {
+                      if (focusedCard.quantity <= 1) setFocusedKey(undefined)
+                      removeCard(focusedCard)
+                    },
+                move:
+                  !sending && focusedTarget
+                    ? {
+                        label: translate("decks:cardFocus.moveTo", {
+                          section: sectionLabel(focusedTarget),
+                        }),
+                        onPress: () => {
+                          moveCard(focusedCard)
+                          setFocusedKey(undefined)
+                        },
+                      }
+                    : undefined,
+              }
+            : { showQuantity: false })}
         />
       ) : null}
       {searchOpen ? (
@@ -398,8 +458,8 @@ function SharedDeckList({
           format={format}
           commanderCards={listCards}
           onClose={() => setSearchOpen(false)}
-          onRemove={(card) => applyEdit({ type: "remove", card })}
-          onAdd={(card) => applyEdit({ type: "add", card })}
+          onRemove={removeCard}
+          onAdd={addCard}
         />
       ) : null}
       {finishCurrent.sheet}
@@ -410,10 +470,6 @@ function SharedDeckList({
 // why: mirrors Button's own minimum height, so the reserved strip equals the action that replaces it.
 const $reservedAction: ViewStyle = { minHeight: 56 }
 const $screen: ViewStyle = { flex: 1, width: "100%" }
-const $title: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  gap: spacing.xs,
-  paddingTop: spacing.sm,
-})
 // why: the fixed Screen bottom-aligns its content, so the frame fills the screen to stay at the top.
 const $message: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,
@@ -437,4 +493,5 @@ const $metaLine: ThemedStyle<ViewStyle> = ({ colors }) => ({
   width: "45%",
   backgroundColor: colors.separator,
 })
+const $destination: ThemedStyle<ViewStyle> = ({ spacing }) => ({ paddingTop: spacing.sm })
 const $bar: ThemedStyle<ViewStyle> = ({ colors }) => ({ backgroundColor: colors.surface })

@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor, within } from "@testing-library/react-
 
 import CardsRoute from "@/app/cards"
 import { DialogCard } from "@/components/DialogCard"
+import { buildDeck } from "@/features/collection/collectionStore"
 import { clearCardDetails, saveCardDetails } from "@/features/decks/cardDetailsCache"
 import type { GuestDeck } from "@/features/decks/guestDeck"
 import { loadMatchSwaps } from "@/features/decks/matchSideboard"
@@ -208,14 +209,14 @@ test("changes a cached commander offline and saves both sections without changin
   })
   mockConnectionState.isWebSocketConnected = false
   const view = renderScreen()
-  fireEvent.press(view.getByTestId("deck-mode-build"))
   fireEvent.press(view.getByTestId("choose-commander"))
   expect(view.queryByLabelText("Preview Mountain as commander")).toBeNull()
   fireEvent.press(view.getByLabelText("Preview Talrand as commander"))
   await waitFor(() => expect(view.getByTestId("set-commander")).toBeEnabled())
   fireEvent.press(view.getByTestId("set-commander"))
   expect(view.getByText("Outside this commander's color identity: Mountain.")).toBeTruthy()
-  fireEvent.press(view.getByLabelText("Remove Mountain"))
+  fireEvent.press(view.getByTestId("deck-card-row-main:mountain"))
+  fireEvent.press(view.getByTestId("card-focus-decrement"))
   expect(view.queryByText("Outside this commander's color identity: Mountain.")).toBeNull()
   fireEvent.press(view.getByText("Undo"))
   expect(view.getByText("Outside this commander's color identity: Mountain.")).toBeTruthy()
@@ -238,21 +239,17 @@ test("changes a cached commander offline and saves both sections without changin
   expect(mockSearchCards).not.toHaveBeenCalled()
   view.unmount()
   const reopened = renderScreen()
-  fireEvent.press(reopened.getByTestId("deck-mode-build"))
   expect(reopened.getByTestId("deck-card-row-commander:talrand")).toBeTruthy()
-  expect(reopened.getByText("Magic · Commander · 3 cards")).toBeTruthy()
+  expect(reopened.getByTestId("deck-meta")).toHaveTextContent(/^Magic · Commander · 3\/100/)
 })
 
 function editNote(view: ReturnType<typeof renderScreen>, value: string) {
-  fireEvent.press(view.getByTestId("deck-mode-build"))
   fireEvent.changeText(view.getByTestId("deck-note-input"), value)
 }
 
-test("opens in Play, edits notes in Build, and saves locally", () => {
+test("edits notes on the deck page and saves locally", () => {
   const view = renderScreen()
   expect(view.getByText("Offline Commander")).toBeTruthy()
-  expect(view.queryByTestId("deck-note-input")).toBeNull()
-  expect(view.queryByLabelText("Increase Sol Ring")).toBeNull()
   editNote(view, "New notes")
   fireEvent.press(view.getByTestId("save-version-button"))
   expect(mockSaveGuestDeck).toHaveBeenCalledWith(expect.objectContaining({ note: "New notes" }), {
@@ -261,7 +258,6 @@ test("opens in Play, edits notes in Build, and saves locally", () => {
   })
   view.unmount()
   const reloaded = renderScreen()
-  fireEvent.press(reloaded.getByTestId("deck-mode-build"))
   expect(reloaded.getByDisplayValue("New notes")).toBeTruthy()
 })
 
@@ -269,7 +265,7 @@ test("deck details edits the name without a duplicate notes field", () => {
   const view = renderScreen()
   fireEvent.press(view.getByTestId("deck-settings-button"))
   fireEvent.press(view.getByTestId("deck-action-details"))
-  expect(view.queryByTestId("deck-note-input")).toBeNull()
+  expect(view.getAllByTestId("deck-note-input")).toHaveLength(1)
   fireEvent.changeText(view.getByTestId("deck-name-input"), "Renamed")
   fireEvent.press(view.getByTestId("deck-settings-save"))
   fireEvent.press(view.getByTestId("save-version-button"))
@@ -277,18 +273,6 @@ test("deck details edits the name without a duplicate notes field", () => {
     expect.objectContaining({ name: "Renamed", note: "Keep this local" }),
     expect.anything(),
   )
-})
-
-test("Play keeps the saved name until a settings rename is saved", () => {
-  const view = renderScreen()
-  fireEvent.press(view.getByTestId("deck-settings-button"))
-  fireEvent.press(view.getByTestId("deck-action-details"))
-  fireEvent.changeText(view.getByTestId("deck-name-input"), "Renamed")
-  fireEvent.press(view.getByTestId("deck-settings-save"))
-  expect(view.getByText("Renamed")).toBeTruthy()
-  fireEvent.press(view.getByTestId("deck-mode-play"))
-  expect(view.getByText("Offline Commander")).toBeTruthy()
-  expect(view.queryByText("Renamed")).toBeNull()
 })
 
 test("cancel keeps a guest deck and confirm deletes it", () => {
@@ -310,6 +294,8 @@ test("syncs a device deck from the actions sheet", async () => {
   fireEvent.press(view.getByTestId("deck-settings-button"))
   const sheet = within(view.getByTestId("deck-actions-sheet"))
   expect(sheet.getAllByRole("button").map((row) => row.props.testID)).toEqual([
+    "deck-action-built",
+    "deck-action-versions",
     "deck-action-details",
     "deck-action-addToCollection",
     "deck-action-sync",
@@ -375,10 +361,7 @@ test("sync waits for unsaved edits to be saved or discarded", () => {
   fireEvent.press(view.getByTestId("deck-action-details"))
   fireEvent.changeText(view.getByTestId("deck-name-input"), "Renamed")
   fireEvent.press(view.getByTestId("deck-settings-save"))
-  fireEvent.press(view.getByTestId("deck-settings-button"))
-  const sync = view.getByTestId("deck-action-sync")
-  expect(sync).toBeDisabled()
-  expect(within(sync).getByText("Save or discard your changes first.")).toBeTruthy()
+  expect(view.getByTestId("deck-settings-button")).toBeDisabled()
 })
 
 test("shows only the deck it was opened for", () => {
@@ -403,21 +386,20 @@ test("retains a dirty draft on conflict and storage failure", () => {
 
 test("supports removing the last copy, Undo, and discarding the draft", () => {
   const view = renderScreen()
-  fireEvent.press(view.getByTestId("deck-mode-build"))
-  fireEvent.press(view.getByLabelText("Decrease Sol Ring"))
-  fireEvent.press(view.getByLabelText("Remove Sol Ring"))
-  expect(view.queryByText("Sol Ring")).toBeNull()
+  fireEvent.press(view.getByTestId("deck-card-row-main:Sol Ring"))
+  fireEvent.press(view.getByTestId("card-focus-decrement"))
+  fireEvent.press(view.getByTestId("card-focus-decrement"))
+  expect(view.queryByTestId("deck-card-row-main:Sol Ring")).toBeNull()
   fireEvent.press(view.getByText("Undo"))
-  expect(view.getByText("Sol Ring")).toBeTruthy()
+  expect(view.getByTestId("deck-card-row-main:Sol Ring")).toBeTruthy()
   expect(view.getByText("1 change")).toBeTruthy()
   fireEvent.press(view.getByTestId("deck-draft-discard"))
   fireEvent.press(view.getByTestId("deck-discard-confirm"))
-  expect(view.getByLabelText("2× Sol Ring")).toBeTruthy()
+  expect(view.getByLabelText(/^2× Sol Ring/)).toBeTruthy()
   expect(view.queryByTestId("deck-draft-bar")).toBeNull()
   view.unmount()
   const reopened = renderScreen()
-  fireEvent.press(reopened.getByTestId("deck-mode-build"))
-  expect(reopened.getByLabelText("2× Sol Ring")).toBeTruthy()
+  expect(reopened.getByLabelText(/^2× Sol Ring/)).toBeTruthy()
 })
 
 test("keeps an unsaved edit after leaving and saves it from the reopened deck", () => {
@@ -453,7 +435,6 @@ test("adds from /cards into Main and Side, and the deck counts the changes", asy
         <CardsRoute />
       </ThemeProvider>,
     )
-    fireEvent.press(view.getByTestId("deck-mode-build"))
     fireEvent.press(view.getByTestId("deck-add-cards"))
     expect(mockStatsPush).toHaveBeenCalledWith({
       pathname: "/cards",
@@ -491,8 +472,7 @@ test("loads rules text when opening a saved Magic card", async () => {
   }
   mockSearchCards.mockResolvedValue({ oracleText: "Molecule Man rules text", typeLine: "Creature" })
   const view = renderScreen()
-  fireEvent.press(view.getByTestId("deck-mode-build"))
-  fireEvent.press(view.getByLabelText("1× Molecule Man"))
+  fireEvent.press(view.getByTestId("deck-card-row-main:molecule-man"))
   await waitFor(() => expect(view.getByText("Molecule Man rules text")).toBeTruthy())
   expect(mockSearchCards).toHaveBeenCalledWith({
     scryfallId: "molecule-man",
@@ -508,23 +488,19 @@ test("shows lookup errors and retries when the saved card is reopened", async ()
       cards: [{ name: "Molecule Man", quantity: 1, scryfallId: "molecule-man" }],
     },
   }
-  mockSearchCards.mockRejectedValueOnce(new Error("Card lookup unavailable"))
+  mockSearchCards.mockRejectedValue(new Error("Card lookup unavailable"))
   const view = renderScreen()
-  fireEvent.press(view.getByTestId("deck-mode-build"))
-  fireEvent.press(view.getByLabelText("1× Molecule Man"))
+  fireEvent.press(view.getByTestId("deck-card-row-main:molecule-man"))
   await waitFor(() => expect(view.getByText("Could not load card details")).toBeTruthy())
   fireEvent.press(view.getAllByLabelText("Close card details")[0])
-  mockSearchCards.mockResolvedValueOnce({ oracleText: "Molecule Man rules text" })
-  fireEvent.press(view.getByLabelText("1× Molecule Man"))
+  mockSearchCards.mockResolvedValue({ oracleText: "Molecule Man rules text" })
+  fireEvent.press(view.getByTestId("deck-card-row-main:molecule-man"))
   await waitFor(() => expect(view.getByText("Molecule Man rules text")).toBeTruthy())
 })
 
-test("Play brings the only version and starts a game with this deck", () => {
+test("Play starts a game with this deck", () => {
   const view = renderScreen()
-  expect(view.getByTestId("deck-play")).toBeTruthy()
-  expect(view.getByTestId("bring-version-1")).toBeChecked()
-  expect(view.getByTestId("deck-play-no-results")).toHaveTextContent("No games yet")
-  fireEvent.press(view.getByText("Start a game"))
+  fireEvent.press(view.getByTestId("start-game"))
   expect(mockStatsPush).toHaveBeenCalledWith({
     pathname: "/game/new",
     params: { deckId: `guest-${mockStored.localId}` },
@@ -543,7 +519,7 @@ test("Play opens setup for a signed-out player without asking them to sign in", 
       />
     </ThemeProvider>,
   )
-  fireEvent.press(view.getByText("Start a game"))
+  fireEvent.press(view.getByTestId("start-game"))
   expect(request).not.toHaveBeenCalled()
   expect(mockStatsPush).toHaveBeenCalledWith({
     pathname: "/game/new",
@@ -551,7 +527,7 @@ test("Play opens setup for a signed-out player without asking them to sign in", 
   })
 })
 
-test("shows signed-in local deck stats in the Stats tab, keyed like its Play totals", () => {
+test("shows a signed-in local deck's record, which opens its stats", () => {
   mockCurrent = { ...mockStored, deckKey: "stable-deck-key" }
   const view = render(
     <ThemeProvider initialContext="dark">
@@ -569,36 +545,14 @@ test("shows signed-in local deck stats in the Stats tab, keyed like its Play tot
     </ThemeProvider>,
   )
   expect(mockStatsQuery).toHaveBeenCalledWith(expect.anything(), { deckKey: "stable-deck-key" })
-  expect(view.getByTestId("deck-play-record")).toHaveTextContent("4-2")
-  expect(view.queryByTestId("open-deck-stats")).toBeNull()
+  expect(view.getByTestId("deck-record")).toHaveTextContent("4-2")
   expect(mockSummaryQuery).not.toHaveBeenCalled()
 
-  fireEvent.press(view.getByTestId("deck-mode-stats"))
-  expect(mockSummaryQuery).toHaveBeenCalledWith(expect.anything(), { deckKey: "stable-deck-key" })
-  expect(view.getByTestId("stats-headline")).toHaveTextContent("60%")
-})
-
-test("a signed-out guest deck's Stats tab asks to sign in and reads nothing", () => {
-  mockCurrent = { ...mockStored, deckKey: "stable-deck-key" }
-  const view = render(
-    <ThemeProvider initialContext="dark">
-      <GuestDeckDetailScreen
-        localId={mockStored.localId}
-        onBack={jest.fn()}
-        access={{ ready: false, loading: false, signedIn: false, request: jest.fn() }}
-      />
-    </ThemeProvider>,
-  )
-  fireEvent.press(view.getByTestId("deck-mode-stats"))
-  expect(view.getByText("Sign in to see deck stats")).toBeTruthy()
-  expect(mockSummaryQuery).not.toHaveBeenCalled()
-})
-
-test("a guest deck without a configured account says local play remains in Stats", () => {
-  const view = renderScreen()
-  fireEvent.press(view.getByTestId("deck-mode-stats"))
-  expect(view.getByText("Local play remains available.")).toBeTruthy()
-  expect(mockSummaryQuery).not.toHaveBeenCalled()
+  fireEvent.press(view.getByTestId("deck-record"))
+  expect(mockStatsPush).toHaveBeenCalledWith({
+    pathname: "/connected/decks/stats",
+    params: expect.objectContaining({ deckKey: "stable-deck-key" }),
+  })
 })
 
 test("does not query account stats while signed out", () => {
@@ -621,13 +575,19 @@ test("moving a card to the sideboard and back leaves nothing to save", () => {
     },
   }
   const view = renderScreen()
-  fireEvent.press(view.getByTestId("deck-mode-build"))
-  fireEvent.press(view.getByLabelText("Move one Bolt to Sideboard"))
+  fireEvent.press(view.getByTestId("deck-card-row-main:bolt"))
+  fireEvent.press(view.getByTestId("card-focus-move"))
   expect(view.getByTestId("deck-draft-bar")).toBeTruthy()
-  fireEvent.press(view.getByLabelText("Move one Bolt to Main deck"))
+  fireEvent.press(view.getByTestId("deck-card-row-sideboard:bolt"))
+  fireEvent.press(view.getByTestId("card-focus-move"))
 
   expect(view.queryByTestId("deck-draft-bar")).toBeNull()
 })
+
+function openVersions(view: ReturnType<typeof render>) {
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  fireEvent.press(view.getByTestId("deck-action-versions"))
+}
 
 describe("versions", () => {
   const bolt = { name: "Lightning Bolt", quantity: 4, board: "main" as const }
@@ -642,22 +602,22 @@ describe("versions", () => {
     })),
   })
 
-  test("Play lists every version and stores the pick on the device deck", () => {
+  test("Playing next lists every version and stores the pick on the device deck", () => {
     mockCurrent = versioned(2)
     const view = renderScreen()
+    fireEvent.press(view.getByTestId("deck-version-button"))
     expect(view.getByTestId("bring-version-2")).toBeChecked()
     expect(view.getByText("Version 1")).toBeTruthy()
     fireEvent.press(view.getByTestId("bring-version-1"))
     expect(mockGuestDeck.setGuestDeckBringing).toHaveBeenCalledWith(mockStored.localId, 1)
   })
 
-  test("saves into the version picked in Build", () => {
+  test("saves into the version picked in Versions", () => {
     mockCurrent = versioned(2)
     const view = renderScreen()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("version-picker-1"))
-    expect(view.getByLabelText("4× Lightning Bolt")).toBeTruthy()
+    expect(view.getByLabelText(/^4× Lightning Bolt/)).toBeTruthy()
     editNote(view, "Older list")
     fireEvent.press(view.getByTestId("save-version-button"))
     expect(mockSaveGuestDeck).toHaveBeenCalledWith(
@@ -668,8 +628,7 @@ describe("versions", () => {
 
   test("New version copies the cards below the limit and explains the limit at it", () => {
     const view = renderScreen()
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("version-picker-__new__"))
     fireEvent.changeText(view.getByTestId("version-name-input"), "Tuned")
     fireEvent.press(view.getByText("Create version"))
@@ -682,8 +641,7 @@ describe("versions", () => {
 
     mockCurrent = versioned(2)
     const full = renderScreen()
-    fireEvent.press(full.getByTestId("deck-mode-build"))
-    fireEvent.press(full.getByTestId("deck-version-button"))
+    openVersions(full)
     fireEvent.press(full.getByTestId("version-picker-__new__"))
     expect(
       within(full.getByTestId("deck-versions-dialog")).getByText(
@@ -696,9 +654,10 @@ describe("versions", () => {
     ).toBeNull()
   })
 
-  test("compares two versions from Play or the Versions sheet", () => {
+  test("compares two versions from Playing next or the Versions sheet", () => {
     mockCurrent = versioned(2)
     const view = renderScreen()
+    fireEvent.press(view.getByTestId("deck-version-button"))
     fireEvent.press(view.getByTestId("play-compare-versions"))
     const sheet = view.getByTestId("deck-version-compare-sheet")
     expect(within(sheet).getByTestId("version-compare-added-total")).toHaveTextContent("+2 added")
@@ -707,8 +666,7 @@ describe("versions", () => {
     expect(within(sheet).getByText("Lightning Bolt")).toBeTruthy()
     fireEvent.press(view.getByTestId("close-version-compare"))
 
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-version-button"))
+    openVersions(view)
     fireEvent.press(view.getByTestId("compare-versions-button"))
     expect(view.getByTestId("deck-version-compare-sheet")).toBeTruthy()
   })
@@ -854,13 +812,17 @@ test("sideboards a device deck between games of its local match", () => {
     }),
   )
   const view = renderSignedIn()
-  expect(within(view.getByTestId("deck-play-match")).getByText("Main deck as built")).toBeTruthy()
+  expect(view.getByTestId("deck-match-sideboard")).toHaveTextContent(
+    "This match · Main deck as built",
+  )
   fireEvent.press(view.getByTestId("deck-settings-button"))
   expect(
     within(view.getByTestId("deck-actions-sheet"))
       .getAllByRole("button")
       .map((row) => row.props.testID),
   ).toEqual([
+    "deck-action-built",
+    "deck-action-versions",
     "deck-action-details",
     "deck-action-addToCollection",
     "deck-action-sync",
@@ -872,28 +834,21 @@ test("sideboards a device deck between games of its local match", () => {
   fireEvent.press(view.getByLabelText("Swap one more Negate"))
   fireEvent.press(view.getByLabelText("Swap one more Bolt"))
   fireEvent.press(view.getByTestId("sideboard-apply"))
-  expect(within(view.getByTestId("deck-play-match")).getByText("+1 Negate")).toBeTruthy()
+  expect(view.getByTestId("deck-match-sideboard")).toHaveTextContent("This match · 1 swap")
+  expect(loadMatchSwaps(first.match?.id)).toEqual({
+    in: [expect.objectContaining({ name: "Negate" })],
+    out: [expect.objectContaining({ name: "Bolt" })],
+  })
   expect(mockSaveGuestDeck).not.toHaveBeenCalled()
-  fireEvent.press(view.getByTestId("sideboard-reset"))
-  expect(loadMatchSwaps(first.match?.id)).toEqual({ in: [], out: [] })
 })
 
-test("opens on the Build tab when initialMode is build and Play by default", () => {
-  const defaultView = render(
-    <ThemeProvider>
-      <GuestDeckDetailScreen localId={mockStored.localId} onBack={jest.fn()} />
-    </ThemeProvider>,
-  )
-  expect(defaultView.getByTestId("deck-mode-play").props.accessibilityState).toMatchObject({
-    selected: true,
-  })
-
-  const buildView = render(
-    <ThemeProvider>
-      <GuestDeckDetailScreen localId={mockStored.localId} initialMode="build" onBack={jest.fn()} />
-    </ThemeProvider>,
-  )
-  expect(buildView.getByTestId("deck-mode-build").props.accessibilityState).toMatchObject({
-    selected: true,
-  })
+test("keeps the built action for an empty deck parked in the collection", () => {
+  mockCurrent = {
+    ...mockStored,
+    deck: { ...mockStored.deck, cards: [] },
+  }
+  buildDeck({ deckKey: mockStored.localId, name: "Offline Commander", game: "mtg" }, [])
+  const view = renderScreen()
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  expect(view.getByTestId("deck-action-built")).toBeTruthy()
 })

@@ -1,9 +1,9 @@
-import { useRef, type ComponentRef } from "react"
+import { useCallback, useRef, type ComponentRef } from "react"
 import { TouchableOpacity, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 import Svg, { Circle, Path } from "react-native-svg"
 
-import { Icon } from "@/components/Icon"
+import { Icon, PressableIcon } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField, type TextFieldAccessoryProps } from "@/components/TextField"
@@ -48,8 +48,26 @@ export function DeckBuildTools({
   onFind?: () => void
   onAnalysis: () => void
 }) {
-  const { themed } = useAppTheme()
+  const { themed, theme } = useAppTheme()
   const inputRef = useRef<ComponentRef<typeof TextField>>(null)
+  const filterAccessory = useCallback(
+    ({ style }: TextFieldAccessoryProps) => (
+      <PressableIcon
+        testID="deck-add-cards"
+        icon="sliders"
+        size={18}
+        color={theme.colors.textDim}
+        accessibilityRole="button"
+        accessibilityLabel={translate("decks:build.browse")}
+        accessibilityState={{ disabled: findDisabled }}
+        disabled={findDisabled}
+        hitSlop={8}
+        containerStyle={[style, findDisabled && $disabled]}
+        onPress={onFind}
+      />
+    ),
+    [findDisabled, onFind, theme.colors.textDim],
+  )
   const ready = analysis && analysis.detailed >= analysis.missing ? analysis : undefined
   const stats = ready
     ? ready.strip.stats
@@ -59,26 +77,33 @@ export function DeckBuildTools({
         { label: translate("decks:analysis.ramp"), value: undefined },
       ])
   const visual: StripVisual = ready ? ready.strip.visual : { kind: "bars", bars: PENDING_BARS }
+  const analysisLabel = formatList([
+    translate("decks:build.analysis"),
+    ...stats.map(({ label, value }) => formatList([label, value === undefined ? "–" : value])),
+  ])
 
   return (
     <View style={themed($tools)}>
       {!searching && (analysis || analysisPending) ? (
-        <View style={themed($summary)} testID="deck-curve-strip">
-          {visual.kind === "bars" ? <MiniBars visual={visual} /> : <MiniRatio visual={visual} />}
-          <View style={themed($stats)}>
-            {stats.map(({ label, value }) => (
-              <Stat key={label} label={label} value={value} />
-            ))}
+        <TouchableOpacity
+          testID="open-deck-analysis"
+          accessibilityRole="button"
+          accessibilityLabel={analysisLabel}
+          accessibilityState={{ disabled: !analysis }}
+          disabled={!analysis}
+          style={themed($summary)}
+          onPress={onAnalysis}
+        >
+          <View testID="deck-curve-strip" style={themed($summaryStrip)}>
+            {visual.kind === "bars" ? <MiniBars visual={visual} /> : <MiniRatio visual={visual} />}
+            <View style={themed($stats)}>
+              {stats.map(({ label, value }) => (
+                <Stat key={label} label={label} value={value} />
+              ))}
+            </View>
           </View>
-          <TextAction
-            testID="open-deck-analysis"
-            tx="decks:build.analysis"
-            size="xs"
-            disabled={!analysis}
-            style={$touch}
-            onPress={onAnalysis}
-          />
-        </View>
+          <Icon icon="caretRight" size={14} color={theme.colors.textDim} />
+        </TouchableOpacity>
       ) : null}
       {onQueryChange ? (
         <View style={themed($searchRow)}>
@@ -94,6 +119,7 @@ export function DeckBuildTools({
             autoCorrect={false}
             clearable
             LeftAccessory={SearchAccessory}
+            RightAccessory={onFind && !searching ? filterAccessory : undefined}
             containerStyle={themed($searchField)}
           />
           {searching ? (
@@ -106,16 +132,6 @@ export function DeckBuildTools({
                 inputRef.current?.blur()
                 onExitSearch?.()
               }}
-            />
-          ) : onFind ? (
-            <TextAction
-              testID="deck-add-cards"
-              accessibilityLabel={translate("decks:build.browse")}
-              tx="decks:build.browse"
-              size="xs"
-              disabled={findDisabled}
-              style={$touch}
-              onPress={onFind}
             />
           ) : null}
         </View>
@@ -252,6 +268,13 @@ const $find: ThemedStyle<ViewStyle> = ({ colors, radius: r, spacing }) => ({
   backgroundColor: colors.field,
 })
 const $summary: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.sm,
+  minHeight: 44,
+})
+const $summaryStrip: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flex: 1,
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.sm,
