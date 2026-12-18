@@ -333,6 +333,64 @@ function titleRows(
   return rows
 }
 
+const lorcanaBaseKeys = new WeakMap<CardNameIndex, Set<string>>()
+
+function lorcanaCharacterBaseKeys(index: CardNameIndex) {
+  let keys = lorcanaBaseKeys.get(index)
+  if (keys) return keys
+  keys = new Set<string>()
+  for (const name of index.names) {
+    const separator = name.indexOf(" - ")
+    if (separator > 0) keys.add(matchKey(name.slice(0, separator)))
+  }
+  lorcanaBaseKeys.set(index, keys)
+  return keys
+}
+
+function lorcanaTitleMatch(
+  index: CardNameIndex,
+  fragments: readonly string[],
+): CardNameMatch | undefined {
+  if (fragments.length === 0) return undefined
+  const joined = fragments.join(" ")
+  const variants = cardTitleVariants(joined, "lorcana")
+  const lines = variants.length > 0 ? variants : [joined]
+  const candidateKeys = lines.map(matchKey).filter(Boolean)
+  // why: a character's base name can be one letter from a standalone card title ("Magical Maid 4" vs "Magical Aid"); never let a bare base resolve before its subtitle row arrives.
+  const baseKeys = lorcanaCharacterBaseKeys(index)
+  if (candidateKeys.some((key) => baseKeys.has(key))) return undefined
+  const match = firstUnambiguousCardName(index, lines)
+  if (!match) return undefined
+  const catalogKey = matchKey(match.name)
+  if (
+    catalogKey &&
+    !candidateKeys.includes(catalogKey) &&
+    candidateKeys.every((key) => catalogKey.startsWith(`${key} `) || catalogKey.endsWith(` ${key}`))
+  )
+    return undefined
+  return match
+}
+
+/**
+ * why: Lorcana character titles print the character name and subtitle on separate rows before
+ * the type line, and some subtitles are also standalone item/action titles ("Helping Hand",
+ * "Maurice's Workshop"). Join the title rows together before matching so a subtitle never
+ * resolves by itself and a bare character name never guesses among versions.
+ */
+function lorcanaNamesFromCardTop(index: CardNameIndex, rowsFromCardTop: string[][]) {
+  const fragments: string[] = []
+  let best: CardNameMatch | undefined
+  for (const row of rowsFromCardTop.slice(0, JOIN_BAND_LINES)) {
+    const text = (row[0] ?? "").trim()
+    if (!text) continue
+    const match = lorcanaTitleMatch(index, [...fragments, text])
+    if (match && (!best || match.similarity > best.similarity)) best = match
+    if (looksLikeTypeLine(text, "lorcana")) break
+    fragments.push(text)
+  }
+  return { match: best, peeking: [], sublineSuspect: false }
+}
+
 /**
  * why: a card peeking out from behind the front one shows its name above the front card's,
  * so the lowest name in the title band wins. Returning the peeking names above it lets the
@@ -343,6 +401,7 @@ export function namesFromCardTop(
   rowsFromCardTop: string[][],
   profile: CollectorScanProfile = "magic",
 ) {
+  if (profile === "lorcana") return lorcanaNamesFromCardTop(index, rowsFromCardTop)
   let lowest: CardNameMatch | undefined
   const seenNames: string[] = []
   const afterTypeLine = cardScanSpec(profile).titleAfterTypeLine

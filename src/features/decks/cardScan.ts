@@ -130,7 +130,8 @@ export type CollectorHint = {
   artist?: string
 }
 
-export type CollectorScanProfile = "magic" | "pokemon_tcg" | "yugioh" | "onepiece" | "gundam"
+export type CollectorScanProfile =
+  "magic" | "pokemon_tcg" | "yugioh" | "onepiece" | "gundam" | "lorcana"
 
 export interface CardScanOcrBand {
   readonly top: number
@@ -416,6 +417,77 @@ function extractOnePieceHint(raw: readonly string[]): CollectorHint {
   return {}
 }
 
+// why: Lorcana prints "78/204 • EN • 14" (the trailing number is the set) and promos print a named denominator like "13/PD1"; requiring at least two denominator characters keeps rules fractions out.
+const LORCANA_COLLECTOR = /\b(\d{1,4}[a-z]?)\s*\/\s*([A-Z0-9]{2,4})\b/i
+// why: only known collector languages count, so a promo denominator like "PD1" never reads as a language plus set number.
+const LORCANA_LANGUAGE_AND_SET = new RegExp(
+  `\\b(${LANG_PATTERN})\\s*[•·★*.—–-]?\\s*(Q?\\d{1,2})\\b`,
+  "i",
+)
+
+type LorcanaCollectorRow = {
+  collectorNumber?: string
+  collectorDenominator?: string
+  setCode?: string
+  language?: string
+}
+
+function parseLorcanaCollectorRow(line: string): LorcanaCollectorRow {
+  const ratio = LORCANA_COLLECTOR.exec(line)
+  const setLang = LORCANA_LANGUAGE_AND_SET.exec(line)
+  return {
+    ...(ratio
+      ? {
+          collectorNumber: ratio[1].replace(/^0+(?=\d)/, "").toLowerCase(),
+          collectorDenominator: ratio[2].toLowerCase(),
+        }
+      : {}),
+    ...(setLang
+      ? {
+          language: (setLang[1] ?? "").toLowerCase(),
+          setCode: (setLang[2] ?? "").toLowerCase(),
+        }
+      : {}),
+  }
+}
+
+function extractLorcanaHint(raw: readonly string[]): CollectorHint {
+  const rows = raw.map(parseLorcanaCollectorRow)
+  let ratioRow: LorcanaCollectorRow | undefined
+  let languageRow: LorcanaCollectorRow | undefined
+  const completeIndex = rows.findIndex((row) => row.collectorNumber && row.language && row.setCode)
+  if (completeIndex >= 0) {
+    ratioRow = rows[completeIndex]
+    languageRow = ratioRow
+  } else {
+    for (const [index, row] of rows.entries()) {
+      if (!row.collectorNumber) continue
+      const adjacent = [row, rows[index - 1], rows[index + 1]].find(
+        (candidate) => candidate?.language && candidate.setCode,
+      )
+      if (!adjacent) continue
+      ratioRow = row
+      languageRow = adjacent
+      break
+    }
+    ratioRow ??= rows.find((row) => row.collectorNumber)
+  }
+  const collectorNumber = ratioRow?.collectorNumber
+  const collectorDenominator = ratioRow?.collectorDenominator
+  const language = languageRow?.language
+  const setCode = languageRow?.setCode
+  const numericDenominator =
+    collectorDenominator !== undefined && /^\d+$/.test(collectorDenominator)
+  // why: a promo like "13/PD1 • EN • 14" shares set 14 number 13 with another identity in the catalog, so a set+number pair alone would resolve to the wrong card. Keep the named denominator for name-based resolution and omit the standalone set code.
+  const standaloneSetCode = collectorNumber && numericDenominator ? setCode : undefined
+  return {
+    ...(standaloneSetCode ? { setCode: standaloneSetCode } : {}),
+    ...(collectorNumber ? { collectorNumber } : {}),
+    ...(collectorDenominator ? { collectorDenominator } : {}),
+    ...(collectorNumber && language ? { language } : {}),
+  }
+}
+
 const GUNDAM_CODE = /\b((?:GD|ST|EB|SC)[0-9O]{2}|EX[BR]P?|RP?|T)\s*[-–—]\s*([0-9O]{3})(?![0-9O])/i
 
 function extractGundamHint(raw: readonly string[]): CollectorHint {
@@ -585,6 +657,29 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
     stopWordMinLength: 4,
     stopWordSimilarity: 0.8,
     extractHint: extractGundamHint,
+    titleVariants: (line) => defaultTitleVariants(line),
+  },
+  lorcana: {
+    profile: "lorcana",
+    cardAspect: 63 / 88,
+    ocrBands: [
+      { top: 0.48, bottom: 0.68 },
+      { top: 0.9, bottom: 1 },
+    ],
+    artBand: CODE_CARD_ART_BAND,
+    stopWords: [
+      "storyborn",
+      "dreamborn",
+      "floodborn",
+      "character",
+      "item",
+      "action",
+      "song",
+      "location",
+    ],
+    stopWordMinLength: 4,
+    stopWordSimilarity: 0.8,
+    extractHint: extractLorcanaHint,
     titleVariants: (line) => defaultTitleVariants(line),
   },
 }
