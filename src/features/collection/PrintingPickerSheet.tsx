@@ -17,6 +17,7 @@ import { useCatalogSync } from "./catalogSync"
 import {
   groupPrintingsByFinish,
   isFoilTreatmentVariant,
+  likelyPrintingsFirst,
   pickerFinishOptions,
   sortPrintingsForPicker,
 } from "./printingFinishes"
@@ -61,6 +62,7 @@ export function PrintingPickerSheet({
   cardName,
   cardId,
   selectedPrintingId,
+  likelyPrintingIds,
   initialFinish = "nonfoil",
   initialCondition = "NM",
   choosesCopy = true,
@@ -75,6 +77,8 @@ export function PrintingPickerSheet({
   cardName: string
   cardId?: string
   selectedPrintingId?: string
+  // why: a scan that narrowed the card to a few printings lists those first, without hiding the rest.
+  likelyPrintingIds?: readonly string[]
   initialFinish?: CardFinish
   initialCondition?: CardCondition
   // why: a deck picks only the printing; finish and condition describe a collection copy.
@@ -140,8 +144,9 @@ export function PrintingPickerSheet({
               matchesExactCollectorQuery(item.collectorNumber, query),
         )
       : printings
-    return sortPrintingsForPicker(game, rows, selectedPrintingId)
-  }, [game, printings, filter, selectedPrintingId])
+    const sorted = sortPrintingsForPicker(game, rows, selectedPrintingId)
+    return likelyPrintingIds ? likelyPrintingsFirst(sorted, likelyPrintingIds) : sorted
+  }, [game, printings, filter, selectedPrintingId, likelyPrintingIds])
 
   const finishGroups = useMemo(
     () =>

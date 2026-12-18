@@ -167,6 +167,15 @@ export function sortPrintingsForPicker(
   return [current, ...foilSiblings, ...otherSiblings, ...rest]
 }
 
+export function likelyPrintingsFirst(
+  printings: readonly CatalogPrinting[],
+  likelyPrintingIds: readonly string[],
+): CatalogPrinting[] {
+  const byId = new Map(printings.map((item) => [item.printingId, item]))
+  const likely = likelyPrintingIds.flatMap((id) => byId.get(id) ?? [])
+  return [...likely, ...printings.filter((item) => !likely.includes(item))]
+}
+
 export interface PrintingFinishGroup {
   key: string
   finish: CardFinish

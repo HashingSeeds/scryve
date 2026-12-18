@@ -119,6 +119,14 @@ describe("PrintingPickerSheet", () => {
     expect(view.getByText("No matching printings.")).toBeTruthy()
   })
 
+  it("lists a scan's likely printings first in the scan's order and can still filter to the rest", () => {
+    const { view } = renderPicker({ likelyPrintingIds: ["sol-war-1", "sol-dom-1", "sol-missing"] })
+    expect(rowIds(view).slice(0, 2)).toEqual(["sol-war-1", "sol-dom-1"])
+
+    fireEvent.changeText(screen.getByTestId("printing-filter-input"), "commander neo")
+    expect(rowIds(view)).toEqual(["sol-neo-1"])
+  })
+
   it("resets the filter between opens and keeps the pinned row first", () => {
     const { view } = renderPicker()
     fireEvent.changeText(screen.getByTestId("printing-filter-input"), "dmu")
