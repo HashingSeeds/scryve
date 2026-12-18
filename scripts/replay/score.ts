@@ -270,7 +270,8 @@ export function summarize(
 
 type BenchmarkBucket = {
   cases: number
-  detected: number
+  outlined: number
+  outlineKnown: number
   acceptCorrect: number
   acceptWrong: number
   abstain: number
@@ -282,7 +283,8 @@ type BenchmarkBucket = {
 function benchmarkBucket(): BenchmarkBucket {
   return {
     cases: 0,
-    detected: 0,
+    outlined: 0,
+    outlineKnown: 0,
     acceptCorrect: 0,
     acceptWrong: 0,
     abstain: 0,
@@ -385,7 +387,10 @@ export function summarizeBenchmark(
       rows.set(key, row)
       const bucket = row.bucket
       bucket.cases += 1
-      if (decision.decision !== "no_detection") bucket.detected += 1
+      if (decision.outlined !== undefined) {
+        bucket.outlineKnown += 1
+        if (decision.outlined) bucket.outlined += 1
+      }
       if (decision.decision === "accept") {
         if (!wrongGame && decision.name === expected.name) bucket.acceptCorrect += 1
         else bucket.acceptWrong += 1
@@ -417,11 +422,11 @@ export function renderBenchmark(summary: ReturnType<typeof summarizeBenchmark>) 
   return [
     `# Replay benchmark report (${summary.split})`,
     "",
-    "| game | difficulty | cases | detected | accept correct | accept wrong | abstain | printing supported | confirmed correct | confirmed wrong |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| game | difficulty | cases | outlined | outline known | accept correct | accept wrong | abstain | printing supported | confirmed correct | confirmed wrong |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows.map(
       ({ game, difficulty, bucket }) =>
-        `| ${game} | ${difficulty} | ${bucket.cases} | ${bucket.detected} | ${bucket.acceptCorrect} | ${bucket.acceptWrong} | ${bucket.abstain} | ${bucket.printingSupported} | ${bucket.printingConfirmedCorrect} | ${bucket.printingConfirmedWrong} |`,
+        `| ${game} | ${difficulty} | ${bucket.cases} | ${bucket.outlined} | ${bucket.outlineKnown} | ${bucket.acceptCorrect} | ${bucket.acceptWrong} | ${bucket.abstain} | ${bucket.printingSupported} | ${bucket.printingConfirmedCorrect} | ${bucket.printingConfirmedWrong} |`,
     ),
     "",
     `Unscored: ${unscored.length ? unscored.map(([reason, count]) => `${reason} ${count}`).join(", ") : "none"}`,

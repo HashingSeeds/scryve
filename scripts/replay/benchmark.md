@@ -40,7 +40,13 @@ Per game and difficulty:
 
 - `cases`: scored decisions (known label, ground truth identity or a wrong-game
   control, not a binder page).
-- `detected`: decision is not `no_detection`.
+- `outlined`: cases whose decision records that a card rectangle was found. A
+  full-frame OCR read can produce a candidate with no rectangle, so this is not
+  the same as a non-`no_detection` decision.
+- `outline known`: cases whose decision records whether a rectangle was found.
+  Decisions from before the field existed are unknown: they count in `cases`
+  but in neither `outlined` nor `outline known`, and are never inferred from the
+  decision.
 - `accept correct` / `accept wrong`: accepted with the true card, or not.
 - `abstain`: any non-accept (candidate or no detection).
 - `printing supported`: cases whose ground truth has a collector code.
