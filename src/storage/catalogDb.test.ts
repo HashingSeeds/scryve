@@ -1,7 +1,7 @@
 import { openDatabaseSync } from "expo-sqlite"
 
 import { catalogDb, resetCatalogDbConnection } from "./catalogDb"
-import { __resetMockDatabases } from "../../test/support/mockExpoSqlite"
+import { __executedRunAsyncSql, __resetMockDatabases } from "../../test/support/mockExpoSqlite"
 
 describe("local catalog SQLite database", () => {
   beforeEach(() => {
@@ -450,6 +450,30 @@ describe("local catalog SQLite database", () => {
     expect(catalogDb.searchLocalCards("mtg", "tarmagoyf", 5).map((card) => card.name)).toEqual([
       "tarmogoyf",
     ])
+  })
+
+  it("keeps every async printing insert within SQLite's bind-parameter limit", async () => {
+    __resetMockDatabases()
+    resetCatalogDbConnection()
+    const rows = Array.from({ length: 2000 }, (_, index) => ({
+      game: "mtg",
+      printingId: `stress-${index}`,
+      cardId: `stress-${index}`,
+      name: `Stress Card ${index}`,
+      nameNormalized: `stress card ${index}`,
+      setCode: "tst",
+      collectorNumber: String(index),
+      finishes: ["nonfoil"],
+    }))
+    await catalogDb.replacePrintingsAsync("mtg", rows, "v1")
+    const inserts = __executedRunAsyncSql.filter((sql) =>
+      sql.includes("INSERT INTO printings_staging"),
+    )
+    expect(inserts.length).toBeGreaterThan(0)
+    for (const sql of inserts) {
+      expect((sql.match(/\?/g) ?? []).length).toBeLessThanOrEqual(32766)
+    }
+    expect(catalogDb.findPrintingsByName("mtg", "stress card 1999")).toHaveLength(1)
   })
 
   it("stores and retrieves local cards by id or exact name and Magic rulings by oracleId", async () => {

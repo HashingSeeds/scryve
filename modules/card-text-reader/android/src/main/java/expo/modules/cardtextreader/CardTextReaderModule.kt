@@ -54,7 +54,7 @@ class CardTextReaderModule : Module() {
         view.setAcceptedToken(token ?: 0)
       }
 
-      Prop("ocrBands") { view: CardTextCameraView, bands: List<Map<String, Double>>? ->
+      Prop("ocrBands") { view: CardTextCameraView, bands: List<Map<String, Any>>? ->
         view.setOcrBands(bands)
       }
 

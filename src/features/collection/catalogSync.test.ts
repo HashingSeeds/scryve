@@ -16,6 +16,12 @@ import {
 } from "./catalogSync"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
 import { cardTypeSection } from "../../../convex/lib/games/deckSections"
+import {
+  encodeFaceSignature,
+  FACE_SIGNATURE_COLS,
+  FACE_SIGNATURE_ROWS,
+  quantizeFaceGrid,
+} from "../decks/faceSignature"
 
 describe("catalogSync", () => {
   beforeEach(() => {
@@ -890,6 +896,198 @@ describe("catalogSync", () => {
     )
     expect(tied.printing?.printingId).toBe("sol-base")
     expect(tied.artHashSelected).toBe(false)
+  })
+
+  it("picks a stamped sibling printing from the live face signature", () => {
+    const cells = Array.from(
+      { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
+      (_, i) => 80 + (i % FACE_SIGNATURE_COLS) * 4 + Math.floor(i / FACE_SIGNATURE_COLS) * 2,
+    )
+    const quantized = quantizeFaceGrid(cells)
+    const minValue = Math.min(...quantized)
+    const selected = quantized
+      .map((value, index) => ({ value, index }))
+      .filter((entry) => entry.value === minValue)
+      .slice(0, 4)
+      .map((entry) => entry.index)
+    const liveSignature = cells.map((v) => v.toString(16).padStart(2, "0")).join("")
+    const base = {
+      game: "pokemon",
+      printingId: "sv06-012",
+      cardId: "sv06-012",
+      name: "Phantump",
+      nameNormalized: "phantump",
+      setCode: "twm",
+      collectorNumber: "012/167",
+      finishes: ["nonfoil"],
+      faceSignature: encodeFaceSignature(
+        selected,
+        selected.map(() => 15),
+      ),
+    }
+    const stamped = {
+      ...base,
+      printingId: "tcg:570363",
+      cardId: "tcg:570363",
+      variant: "Trick or Trade 2024",
+      faceSignature: encodeFaceSignature(
+        selected,
+        selected.map((index) => quantized[index] ?? 8),
+      ),
+    }
+    catalogDb.replacePrintings("pokemon", [base, stamped], "v1")
+    const hint = { setCode: "twm", collectorNumber: "012/167" }
+    expect(resolveScannedPrinting("pokemon", "Phantump", hint).printing?.printingId).toBe(
+      "sv06-012",
+    )
+    const picked = resolveScannedPrinting("pokemon", "Phantump", hint, {
+      faceSignature: liveSignature,
+    })
+    expect(picked.printing?.printingId).toBe("tcg:570363")
+    expect(picked.signatureSelected).toBe(true)
+    expect(
+      resolveScannedPrinting(
+        "pokemon",
+        "Phantump",
+        { setCode: "twm" },
+        { faceSignature: liveSignature },
+      ).printing?.printingId,
+    ).toBe("tcg:570363")
+    expect(
+      resolveScannedPrinting("pokemon", "Phantump", {}, { faceSignature: liveSignature }).printing
+        ?.printingId,
+    ).toBe("tcg:570363")
+  })
+
+  it("narrows face signature matching by copyright year and ratio before picking a stamp", () => {
+    const liveSignature = Array.from(
+      { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
+      () => "64",
+    ).join("")
+    const base = {
+      game: "pokemon",
+      printingId: "sv06-012",
+      cardId: "sv06-012",
+      name: "Phantump",
+      nameNormalized: "phantump",
+      setCode: "twm",
+      collectorNumber: "012/167",
+      finishes: ["nonfoil"],
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [15, 15, 15, 15]),
+    }
+    const stamped = {
+      ...base,
+      printingId: "tcg:570363",
+      cardId: "tcg:570363",
+      variant: "Trick or Trade 2024",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [8, 8, 8, 8]),
+    }
+    const otherStamp = {
+      ...base,
+      printingId: "tcg:515647",
+      cardId: "tcg:515647",
+      setCode: "lor",
+      collectorNumber: "016/196",
+      variant: "Trick or Trade 2023",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [8, 8, 8, 8]),
+    }
+    catalogDb.replacePrintings("pokemon", [base, stamped, otherStamp], "v1")
+    catalogDb.setMeta("pokemon:set_years", JSON.stringify({ twm: 2024, lor: 2023 }))
+    const byYear = resolveScannedPrinting(
+      "pokemon",
+      "Phantump",
+      { copyrightYear: 2024 },
+      { faceSignature: liveSignature },
+    )
+    expect(byYear.printing?.printingId).toBe("tcg:570363")
+    expect(byYear.signatureSelected).toBe(true)
+    expect(
+      resolveScannedPrinting(
+        "pokemon",
+        "Phantump",
+        { collectorNumber: "012", collectorDenominator: "167" },
+        { faceSignature: liveSignature },
+      ).printing?.printingId,
+    ).toBe("tcg:570363")
+    expect(
+      resolveScannedPrinting("pokemon", "Phantump", {}, { faceSignature: liveSignature })
+        .signatureSelected,
+    ).toBeUndefined()
+  })
+
+  it("keeps an exact unique collector match instead of scoring another sibling group", () => {
+    const liveSignature = Array.from(
+      { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
+      () => "64",
+    ).join("")
+    const unique = {
+      game: "pokemon",
+      printingId: "svp-085",
+      cardId: "svp-085",
+      name: "Pikachu",
+      nameNormalized: "pikachu",
+      setCode: "svp",
+      collectorNumber: "085/091",
+      finishes: ["nonfoil"],
+    }
+    const base = {
+      ...unique,
+      printingId: "svp-027",
+      cardId: "svp-027",
+      collectorNumber: "027/091",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [15, 15, 15, 15]),
+    }
+    const stamped = {
+      ...base,
+      printingId: "tcg:900027",
+      cardId: "tcg:900027",
+      variant: "Promo",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [8, 8, 8, 8]),
+    }
+    catalogDb.replacePrintings("pokemon", [unique, base, stamped], "v1")
+    catalogDb.setMeta("pokemon:set_years", JSON.stringify({ svp: 2025 }))
+    const picked = resolveScannedPrinting(
+      "pokemon",
+      "Pikachu",
+      { collectorNumber: "085", collectorDenominator: "091", copyrightYear: 2025 },
+      { faceSignature: liveSignature },
+    )
+    expect(picked.printing?.printingId).toBe("svp-085")
+    expect(picked.signatureSelected).toBeUndefined()
+  })
+
+  it("keeps the base sibling when the live signature matches it", () => {
+    const liveSignature = Array.from(
+      { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
+      () => "64",
+    ).join("")
+    const base = {
+      game: "pokemon",
+      printingId: "sv06-012",
+      cardId: "sv06-012",
+      name: "Phantump",
+      nameNormalized: "phantump",
+      setCode: "twm",
+      collectorNumber: "012/167",
+      finishes: ["nonfoil"],
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [8, 8, 8, 8]),
+    }
+    const stamped = {
+      ...base,
+      printingId: "tcg:570363",
+      cardId: "tcg:570363",
+      variant: "Trick or Trade 2024",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [15, 15, 15, 15]),
+    }
+    catalogDb.replacePrintings("pokemon", [base, stamped], "v1")
+    const picked = resolveScannedPrinting(
+      "pokemon",
+      "Phantump",
+      { collectorNumber: "012", collectorDenominator: "167" },
+      { faceSignature: liveSignature },
+    )
+    expect(picked.printing?.printingId).toBe("sv06-012")
+    expect(picked.signatureSelected).toBe(true)
   })
 
   it("resolves a One Piece pack by card code and files a leader by its local category", async () => {

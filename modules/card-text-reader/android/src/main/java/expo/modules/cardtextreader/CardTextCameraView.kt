@@ -76,7 +76,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private var plane = ByteArray(0)
   private var planeRowStride = 0
   private val detectorScratch = CardDetectorScratch()
-  private var bandBuffers = arrayOfNulls<ByteArray>(4)
+  private var bandBuffers = arrayOfNulls<ByteArray>(MAX_SCAN_BANDS)
   private var lastCardAt = 0L
   private var showingCard = false
   private var pendingSceneChanged = false
@@ -171,7 +171,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     }
   }
 
-  fun setOcrBands(raw: List<Map<String, Double>>?) {
+  fun setOcrBands(raw: List<Map<String, Any>>?) {
     configuredOcrBands = parseScanBands(raw) ?: DEFAULT_SCAN_BANDS
   }
 
@@ -402,6 +402,14 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
           band,
         )
       }
+      val faceSignature = faceSignatureForCard(
+        plane,
+        planeRowStride,
+        frame.width,
+        frame.height,
+        rotation,
+        card.corners,
+      )
       Tasks.whenAllComplete(jobs.map { it.third })
         .addOnCompleteListener {
           try {
@@ -432,6 +440,11 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
               "cardCorners" to card.corners.map { mapOf("x" to it.x, "y" to it.y) },
             )
             if (artHash != null) photo["artHash"] = artHash
+            if (faceSignature != null) {
+              photo["signature"] = faceSignature
+              photo["signatureCols"] = FACE_SIGNATURE_COLS
+              photo["signatureRows"] = FACE_SIGNATURE_ROWS
+            }
             if (pendingSceneChanged) {
               photo["sceneChanged"] = true
               pendingSceneChanged = false
