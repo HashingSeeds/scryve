@@ -291,7 +291,7 @@ func cueTextOrientation(_ lines: [CueLine]) -> CueTextOrientation {
 }
 
 typealias CueSample = (
-  h: Double, s: Double, v: Double, luma: Double, sourceX: Int, sourceY: Int
+  h: Double, s: Double, v: Double, luma: Double, sampleX: Double, sampleY: Double
 )
 
 func cueSampleGrid(
@@ -310,12 +310,12 @@ func cueSampleGrid(
     for col in 0..<cols {
       let uu = u[0] + (u[1] - u[0]) * ((Double(col) + 0.5) / Double(cols))
       let point = homography.point(uu, vv, upsideDown: upsideDown)
-      let color = cueBilinear(rgb, point.x, point.y)
+      let sampleX = max(0, min(Double(rgb.width - 1), point.x))
+      let sampleY = max(0, min(Double(rgb.height - 1), point.y))
+      let color = cueBilinear(rgb, sampleX, sampleY)
       let hsv = cueHSV(color.r, color.g, color.b)
-      let sourceX = max(0, min(rgb.width - 1, Int(floor(point.x))))
-      let sourceY = max(0, min(rgb.height - 1, Int(floor(point.y))))
       samples.append((
-        hsv.hue, hsv.saturation, hsv.value, cueLuma(color.r, color.g, color.b), sourceX, sourceY
+        hsv.hue, hsv.saturation, hsv.value, cueLuma(color.r, color.g, color.b), sampleX, sampleY
       ))
     }
   }
@@ -338,13 +338,32 @@ func cueRedInk(_ hsv: CueSample) -> Bool {
   cueRedInk(h: hsv.h, s: hsv.s, v: hsv.v)
 }
 
-func cueSourceRed(
+func cueSourceRedPixels(
   _ rgb: (bytes: [UInt8], width: Int, height: Int),
   _ sample: CueSample
-) -> Bool {
-  let color = cueBilinear(rgb, Double(sample.sourceX), Double(sample.sourceY))
-  let hsv = cueHSV(color.r, color.g, color.b)
-  return cueRedInk(h: hsv.hue, s: hsv.saturation, v: hsv.value)
+) -> Set<Int> {
+  let cx = max(0, min(Double(rgb.width - 1), sample.sampleX))
+  let cy = max(0, min(Double(rgb.height - 1), sample.sampleY))
+  let x0 = Int(cx)
+  let y0 = Int(cy)
+  let x1 = min(rgb.width - 1, x0 + 1)
+  let y1 = min(rgb.height - 1, y0 + 1)
+  let fx = cx - Double(x0)
+  let fy = cy - Double(y0)
+  var keys = Set<Int>()
+  func consider(_ x: Int, _ y: Int, _ weight: Double) {
+    guard weight > 0 else { return }
+    let color = cueBilinear(rgb, Double(x), Double(y))
+    let hsv = cueHSV(color.r, color.g, color.b)
+    if cueRedInk(h: hsv.hue, s: hsv.saturation, v: hsv.value) {
+      keys.insert(y * rgb.width + x)
+    }
+  }
+  consider(x0, y0, (1 - fx) * (1 - fy))
+  consider(x1, y0, fx * (1 - fy))
+  consider(x0, y1, (1 - fx) * fy)
+  consider(x1, y1, fx * fy)
+  return keys
 }
 
 func cueWashed(_ hsv: CueSample) -> Bool {
@@ -403,10 +422,7 @@ func cueUpperRight(
     }
     var sourcePixels = Set<Int>()
     for index in members {
-      let sample = samples[index]
-      if cueSourceRed(rgb, sample) {
-        sourcePixels.insert(sample.sourceY * rgb.width + sample.sourceX)
-      }
+      sourcePixels.formUnion(cueSourceRedPixels(rgb, samples[index]))
     }
     components.append((members.count, sourcePixels.count))
   }

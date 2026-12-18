@@ -166,6 +166,24 @@ describe("pokemonCues", () => {
     })
   })
 
+  it("keeps a three-pixel red stroke measurable on a washed-out band", () => {
+    const stroke = interpretPokemonCues(
+      raw({
+        upperRight: {
+          ...raw().upperRight!,
+          washedShare: 0.99,
+          lumaContrast: 0,
+          redInkShare: 0.001,
+          redInkComponents: 1,
+          redInkLargestComponentShare: 1,
+          redInkLargestComponentSamples: 5,
+          redInkLargestComponentSourcePixels: 3,
+        },
+      }),
+    )
+    expect(stroke.upperRight).toMatchObject({ status: "measured", redInkShare: 0.001 })
+  })
+
   it("abstains when one red source pixel bleeds into several samples on a washed-out band", () => {
     const isolated = interpretPokemonCues(
       raw({
