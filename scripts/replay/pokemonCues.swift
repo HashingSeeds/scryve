@@ -43,6 +43,7 @@ struct CueUpperRight: Encodable {
   let redInkShare: Double
   let redInkComponents: Int
   let redInkLargestComponentShare: Double
+  let redInkLargestComponentSamples: Int
   let washedShare: Double
   let lumaContrast: Double
 }
@@ -389,6 +390,7 @@ func cueUpperRight(
     redInkShare: cueRound(Double(redCount) / Double(total)),
     redInkComponents: componentSizes.count,
     redInkLargestComponentShare: redCount == 0 ? 0 : cueRound(Double(largest) / Double(redCount)),
+    redInkLargestComponentSamples: largest,
     washedShare: cueRound(Double(washedCount) / Double(total)),
     lumaContrast: cueLumaContrast(samples)
   )

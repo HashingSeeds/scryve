@@ -22,6 +22,7 @@ const raw = (overrides: Partial<RawPokemonCues> = {}): RawPokemonCues => ({
     redInkShare: 0.12,
     redInkComponents: 2,
     redInkLargestComponentShare: 0.54,
+    redInkLargestComponentSamples: 224,
     washedShare: 0,
     lumaContrast: 180,
   },
@@ -110,6 +111,7 @@ describe("pokemonCues", () => {
           redInkShare: 0,
           redInkComponents: 0,
           redInkLargestComponentShare: 0,
+          redInkLargestComponentSamples: 0,
         },
         center: {
           ...raw().center!,
@@ -131,6 +133,7 @@ describe("pokemonCues", () => {
           redInkShare: 0,
           redInkComponents: 0,
           redInkLargestComponentShare: 0,
+          redInkLargestComponentSamples: 0,
         },
       }),
     )
@@ -147,7 +150,8 @@ describe("pokemonCues", () => {
           lumaContrast: 0,
           redInkShare: 0.04,
           redInkComponents: 1,
-          redInkLargestComponentShare: 0.5,
+          redInkLargestComponentShare: 1,
+          redInkLargestComponentSamples: 69,
         },
       }),
     )
@@ -156,5 +160,22 @@ describe("pokemonCues", () => {
       washedShare: 0.96,
       redInkShare: 0.04,
     })
+  })
+
+  it("abstains when the only red ink is one isolated sample on a washed-out band", () => {
+    const isolated = interpretPokemonCues(
+      raw({
+        upperRight: {
+          ...raw().upperRight!,
+          washedShare: 0.96,
+          lumaContrast: 0,
+          redInkShare: 0.0003,
+          redInkComponents: 1,
+          redInkLargestComponentShare: 1,
+          redInkLargestComponentSamples: 1,
+        },
+      }),
+    )
+    expect(isolated.upperRight).toMatchObject({ status: "abstained", reason: "overexposed" })
   })
 })

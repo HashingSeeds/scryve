@@ -11,6 +11,7 @@ export type RawUpperRight = CueRegionBox & {
   redInkShare: number
   redInkComponents: number
   redInkLargestComponentShare: number
+  redInkLargestComponentSamples: number
   washedShare: number
   lumaContrast: number
 }
@@ -111,10 +112,7 @@ export function interpretPokemonCues(raw: RawPokemonCues): PokemonCues {
   }
   const upperRight: UpperRightCue = !raw.upperRight
     ? abstainedUpperRight("measurement_failed")
-    : isOverexposed(
-          raw.upperRight,
-          raw.upperRight.redInkComponents > 0 && raw.upperRight.redInkShare > 0,
-        )
+    : isOverexposed(raw.upperRight, raw.upperRight.redInkLargestComponentSamples > 1)
       ? abstainedUpperRight("overexposed")
       : { status: "measured", ...raw.upperRight }
   const center: CenterCue = !raw.center
