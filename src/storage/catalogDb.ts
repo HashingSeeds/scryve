@@ -1023,7 +1023,7 @@ const nativeCatalogDb: CatalogDb = {
   listLocalCardNames(game) {
     return openCatalogNativeDb()
       .getAllSync<{ name: string }>(
-        "SELECT json_extract(json, '$.name') AS name FROM local_cards WHERE game = ?",
+        "SELECT DISTINCT json_extract(json, '$.name') AS name FROM local_cards WHERE game = ?",
         [game],
       )
       .map((row) => row.name)
