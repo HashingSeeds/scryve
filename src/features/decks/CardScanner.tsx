@@ -1196,9 +1196,11 @@ function ScanSession({
     if (!tally || !card?.printingId || card.state === "failed") return
     if (closingRef.current || !scanningRef.current) return
     // why: a newer add, a manual edit, a +1 copy, or a set lock change all clear or replace the last accepted card.
-    if (lastAcceptedCard.current?.id !== id) return
+    const last = lastAcceptedCard.current
+    if (last?.id !== id || !last.printingId) return
     if (tally.card !== "confirmed" || tally.printing !== "ambiguous" || tally.printingEdited) return
-    const current = card.printingId
+    // why: addedRef catches up in an effect, so a refinement just before the deadline is only in lastAcceptedCard yet.
+    const current = last.printingId
     // why: frames already queued behind this one run before the render that pauses the camera, and one could add a card the player never saw.
     scanningRef.current = false
     setPickingPrinting({
@@ -1559,7 +1561,9 @@ function ScanSession({
     !choosingGame &&
     !closing &&
     !reviewing
-  scanningRef.current = scanning
+  useEffect(() => {
+    scanningRef.current = scanning
+  }, [scanning])
 
   const lastPrinting = useMemo(
     () =>
