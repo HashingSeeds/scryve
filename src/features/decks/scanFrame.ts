@@ -93,7 +93,6 @@ export function scanBottomHint(
 ): CollectorHint {
   return {
     ...scanHintForCard(game, name, bottomLines),
-    // why: a code read in the title band still has to resolve and confirm the printing, not just name it.
     ...(usesCardCodes(profile) ? frame.frameHint : {}),
     ...frame.recoveredHint,
   }
