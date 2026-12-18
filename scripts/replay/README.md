@@ -71,8 +71,8 @@ filename. Run raw photos and screenshots as separate inputs when comparing sourc
 work only when the card outline exists; sampling stays inside the card, so surrounding scanner
 UI is excluded. Unoutlined photos, sideways or unknown OCR text rotation, card sides under
 160 px, and regions with more than half washed-out pixels plus low luma contrast abstain. The
-upper-right band stays measurable when a connected red-ink component has more than one sample,
-so sparse red glyphs on a bright white band retain their measurements.
+upper-right band stays measurable when a connected red-ink component is supported by at least
+two source pixels, so sparse red glyphs on a bright white band retain their measurements.
 
 ```sh
 # 1. sample raw region measurements from outlined cards

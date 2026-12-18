@@ -44,6 +44,7 @@ struct CueUpperRight: Encodable {
   let redInkComponents: Int
   let redInkLargestComponentShare: Double
   let redInkLargestComponentSamples: Int
+  let redInkLargestComponentSourcePixels: Int
   let washedShare: Double
   let lumaContrast: Double
 }
@@ -289,7 +290,9 @@ func cueTextOrientation(_ lines: [CueLine]) -> CueTextOrientation {
   )
 }
 
-typealias CueSample = (h: Double, s: Double, v: Double, luma: Double)
+typealias CueSample = (
+  h: Double, s: Double, v: Double, luma: Double, sourceX: Int, sourceY: Int
+)
 
 func cueSampleGrid(
   cols: Int,
@@ -309,7 +312,11 @@ func cueSampleGrid(
       let point = homography.point(uu, vv, upsideDown: upsideDown)
       let color = cueBilinear(rgb, point.x, point.y)
       let hsv = cueHSV(color.r, color.g, color.b)
-      samples.append((hsv.hue, hsv.saturation, hsv.value, cueLuma(color.r, color.g, color.b)))
+      let sourceX = max(0, min(rgb.width - 1, Int(floor(point.x))))
+      let sourceY = max(0, min(rgb.height - 1, Int(floor(point.y))))
+      samples.append((
+        hsv.hue, hsv.saturation, hsv.value, cueLuma(color.r, color.g, color.b), sourceX, sourceY
+      ))
     }
   }
   return samples
@@ -322,9 +329,22 @@ func cueLumaContrast(_ samples: [CueSample]) -> Double {
   return cueRound(max(0, high - low))
 }
 
+func cueRedInk(h: Double, s: Double, v: Double) -> Bool {
+  let nearRed = h >= 360 - cueRedHueWindow || h <= cueRedHueWindow
+  return nearRed && s >= cueRedMinSaturation && v >= cueRedMinValue
+}
+
 func cueRedInk(_ hsv: CueSample) -> Bool {
-  let nearRed = hsv.h >= 360 - cueRedHueWindow || hsv.h <= cueRedHueWindow
-  return nearRed && hsv.s >= cueRedMinSaturation && hsv.v >= cueRedMinValue
+  cueRedInk(h: hsv.h, s: hsv.s, v: hsv.v)
+}
+
+func cueSourceRed(
+  _ rgb: (bytes: [UInt8], width: Int, height: Int),
+  _ sample: CueSample
+) -> Bool {
+  let color = cueBilinear(rgb, Double(sample.sourceX), Double(sample.sourceY))
+  let hsv = cueHSV(color.r, color.g, color.b)
+  return cueRedInk(h: hsv.hue, s: hsv.saturation, v: hsv.value)
 }
 
 func cueWashed(_ hsv: CueSample) -> Bool {
@@ -357,15 +377,15 @@ func cueUpperRight(
     if cueWashed(sample) { washedCount += 1 }
   }
   var seen = [Bool](repeating: false, count: total)
-  var componentSizes = [Int]()
+  var components: [(samples: Int, sourcePixels: Int)] = []
   let cols = cueUpperRightCols
   let rows = cueUpperRightRows
   for start in 0..<total where mask[start] && !seen[start] {
     var stack = [start]
     seen[start] = true
-    var size = 0
+    var members: [Int] = []
     while let current = stack.popLast() {
-      size += 1
+      members.append(current)
       let x = current % cols
       let y = current / cols
       for dy in -1...1 {
@@ -381,16 +401,26 @@ func cueUpperRight(
         }
       }
     }
-    componentSizes.append(size)
+    var sourcePixels = Set<Int>()
+    for index in members {
+      let sample = samples[index]
+      if cueSourceRed(rgb, sample) {
+        sourcePixels.insert(sample.sourceY * rgb.width + sample.sourceX)
+      }
+    }
+    components.append((members.count, sourcePixels.count))
   }
-  let largest = componentSizes.max() ?? 0
+  let largest = components.max { $0.samples < $1.samples }
+  let largestSamples = largest?.samples ?? 0
+  let largestSourcePixels = largest?.sourcePixels ?? 0
   return CueUpperRight(
     u: cueUpperRightU,
     v: cueUpperRightV,
     redInkShare: cueRound(Double(redCount) / Double(total)),
-    redInkComponents: componentSizes.count,
-    redInkLargestComponentShare: redCount == 0 ? 0 : cueRound(Double(largest) / Double(redCount)),
-    redInkLargestComponentSamples: largest,
+    redInkComponents: components.count,
+    redInkLargestComponentShare: redCount == 0 ? 0 : cueRound(Double(largestSamples) / Double(redCount)),
+    redInkLargestComponentSamples: largestSamples,
+    redInkLargestComponentSourcePixels: largestSourcePixels,
     washedShare: cueRound(Double(washedCount) / Double(total)),
     lumaContrast: cueLumaContrast(samples)
   )

@@ -23,6 +23,7 @@ const raw = (overrides: Partial<RawPokemonCues> = {}): RawPokemonCues => ({
     redInkComponents: 2,
     redInkLargestComponentShare: 0.54,
     redInkLargestComponentSamples: 224,
+    redInkLargestComponentSourcePixels: 40,
     washedShare: 0,
     lumaContrast: 180,
   },
@@ -112,6 +113,7 @@ describe("pokemonCues", () => {
           redInkComponents: 0,
           redInkLargestComponentShare: 0,
           redInkLargestComponentSamples: 0,
+          redInkLargestComponentSourcePixels: 0,
         },
         center: {
           ...raw().center!,
@@ -134,6 +136,7 @@ describe("pokemonCues", () => {
           redInkComponents: 0,
           redInkLargestComponentShare: 0,
           redInkLargestComponentSamples: 0,
+          redInkLargestComponentSourcePixels: 0,
         },
       }),
     )
@@ -152,6 +155,7 @@ describe("pokemonCues", () => {
           redInkComponents: 1,
           redInkLargestComponentShare: 1,
           redInkLargestComponentSamples: 69,
+          redInkLargestComponentSourcePixels: 12,
         },
       }),
     )
@@ -162,17 +166,18 @@ describe("pokemonCues", () => {
     })
   })
 
-  it("abstains when the only red ink is one isolated sample on a washed-out band", () => {
+  it("abstains when one red source pixel bleeds into several samples on a washed-out band", () => {
     const isolated = interpretPokemonCues(
       raw({
         upperRight: {
           ...raw().upperRight!,
           washedShare: 0.96,
           lumaContrast: 0,
-          redInkShare: 0.0003,
+          redInkShare: 0.0009,
           redInkComponents: 1,
           redInkLargestComponentShare: 1,
-          redInkLargestComponentSamples: 1,
+          redInkLargestComponentSamples: 3,
+          redInkLargestComponentSourcePixels: 1,
         },
       }),
     )
