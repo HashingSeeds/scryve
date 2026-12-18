@@ -1,14 +1,19 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
 const NOTICE_MS = 8_000
 
-/** why: deck screens show short confirmations (copied, added, new list) that clear themselves; `false` and `undefined` both mean no notice. */
-export function useTimedNotice<T>(initial?: T) {
-  const [notice, setNotice] = useState(initial)
+/** why: deck screens show short confirmations (copied, added, new list) that clear themselves; each show restarts the clock, and `false` or `undefined` clears it. */
+export function useTimedNotice<T>() {
+  const [notice, setNotice] = useState<{ value: T }>()
   useEffect(() => {
-    if (notice === undefined || notice === false) return
-    const timeout = setTimeout(() => setNotice(initial), NOTICE_MS)
+    if (!notice) return
+    const timeout = setTimeout(() => setNotice(undefined), NOTICE_MS)
     return () => clearTimeout(timeout)
-  }, [notice, initial])
-  return [notice, setNotice] as const
+  }, [notice])
+  const show = useCallback(
+    (value: T | false | undefined) =>
+      setNotice(value === undefined || value === false ? undefined : { value }),
+    [],
+  )
+  return [notice?.value, show] as const
 }

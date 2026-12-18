@@ -179,7 +179,7 @@ export function GuestDeckDetailScreen({
   >()
   const sheets = useSheetPresence(sheet, (open) => open !== "deleteVersion")
   const [addedToCollection, setAddedToCollection] = useTimedNotice<number>()
-  const [listCopied, setListCopied] = useTimedNotice(false)
+  const [listCopied, setListCopied] = useTimedNotice<true>()
   const [deleting, setDeleting] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const syncingElsewhere = useLocalDeckSyncing(localId)
@@ -859,15 +859,13 @@ export function GuestDeckDetailScreen({
             focus.onDismissed()
             changePrinting.focusDismissed()
           }}
-          onChangePrinting={
-            changePrinting.available
-              ? () => changePrinting.start(focusedCard, () => setFocusedKey(undefined))
-              : undefined
-          }
           // why: an edit made mid-sync is lost when the sync lands, so the card's edit controls wait for it.
           {...(syncInFlight
             ? {}
             : {
+                onChangePrinting: changePrinting.available
+                  ? () => changePrinting.start(focusedCard, () => setFocusedKey(undefined))
+                  : undefined,
                 onSetCommander: singleCommander ? chooseCommander : undefined,
                 onIncrement: isCommanderPick(rules, focusedCard)
                   ? undefined
@@ -896,7 +894,9 @@ export function GuestDeckDetailScreen({
           }
         />
       ) : null}
-      {changePrinting.sheet(reprintCard)}
+      {changePrinting.sheet((previous, next) =>
+        syncInFlight ? undefined : reprintCard(previous, next),
+      )}
       <ConfirmDialog
         visible={deleting && !sheets.shown}
         title={translate("decks:guestDetail.deleteTitle")}

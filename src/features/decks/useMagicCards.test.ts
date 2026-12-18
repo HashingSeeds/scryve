@@ -90,9 +90,12 @@ test("loads only on demand, shares the saved offline index, and releases disable
   mockSaved = file("Doubling Season")
   saveString(META_KEY, JSON.stringify({ checkedAt: Date.now() }))
   const offline = jest.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"))
-  const first = renderHook(({ enabled }: { enabled: boolean }) => useMagicCards(enabled ? "mtg" : ""), {
-    initialProps: { enabled: false },
-  })
+  const first = renderHook(
+    ({ enabled }: { enabled: boolean }) => useMagicCards(enabled ? "mtg" : ""),
+    {
+      initialProps: { enabled: false },
+    },
+  )
   expect(first.result.current).toBeUndefined()
   expect(loadedMagicCards()).toBeUndefined()
   first.rerender({ enabled: true })
@@ -117,9 +120,12 @@ test("a cleared pending load cannot repopulate the memory cache", async () => {
       finish = resolve
     }),
   )
-  const hook = renderHook(({ enabled }: { enabled: boolean }) => useMagicCards(enabled ? "mtg" : ""), {
-    initialProps: { enabled: true },
-  })
+  const hook = renderHook(
+    ({ enabled }: { enabled: boolean }) => useMagicCards(enabled ? "mtg" : ""),
+    {
+      initialProps: { enabled: true },
+    },
+  )
   await waitFor(() => expect(fetcher).toHaveBeenCalled())
   hook.rerender({ enabled: false })
   act(() => clearMagicCardsCache())

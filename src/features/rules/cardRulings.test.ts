@@ -81,16 +81,20 @@ it("resolves offline rulings by oracleId, local_cards id/name, or printings, and
   })
 
   expect(
-    lookupOfflineCardRulings({ game: "mtg", cardId: "other-printing", oracleId: "oracle-blood-moon" }),
+    lookupOfflineCardRulings({
+      game: "mtg",
+      cardId: "other-printing",
+      oracleId: "oracle-blood-moon",
+    }),
   ).toEqual([{ publishedAt: "2020-08-07", comment: "Nonbasic lands become Mountains." }])
 
   expect(lookupOfflineCardRulings({ game: "mtg", cardId: "print-blood-moon" })).toEqual([
     { publishedAt: "2020-08-07", comment: "Nonbasic lands become Mountains." },
   ])
 
-  expect(lookupOfflineCardRulings({ game: "mtg", cardId: "alt-printing-id", name: "Blood Moon" })).toEqual([
-    { publishedAt: "2020-08-07", comment: "Nonbasic lands become Mountains." },
-  ])
+  expect(
+    lookupOfflineCardRulings({ game: "mtg", cardId: "alt-printing-id", name: "Blood Moon" }),
+  ).toEqual([{ publishedAt: "2020-08-07", comment: "Nonbasic lands become Mountains." }])
 
   catalogDb.replacePrintings(
     "mtg",

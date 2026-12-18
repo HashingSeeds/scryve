@@ -17,14 +17,7 @@ export default function CurrentLocalGameRoute() {
   const account = useAccountEntry()
   const { onPhoneSeat, phoneSeatDialog } = useLocalPhoneSeat()
   const [game, setGame] = useState(() => localGameRepository.loadActiveGame())
-  // why: the board rereads its attached deck on each return, since a deck edited meanwhile saves without telling it.
-  const [boardReturns, setBoardReturns] = useState(0)
-  useFocusEffect(
-    useCallback(() => {
-      setGame(localGameRepository.loadActiveGame())
-      setBoardReturns((count) => count + 1)
-    }, []),
-  )
+  useFocusEffect(useCallback(() => setGame(localGameRepository.loadActiveGame()), []))
   if (!game) {
     return (
       <Screen preset="auto" safeAreaEdges={["top", "bottom"]} contentInset="standard">
@@ -62,7 +55,6 @@ export default function CurrentLocalGameRoute() {
         onGameDiscarded={() => router.dismissTo({ pathname: "/", params: { destination: "play" } })}
         ownerId={auth.isSignedIn ? auth.userId : undefined}
         onPhoneSeat={onPhoneSeat}
-        boardReturns={boardReturns}
       />
       {phoneSeatDialog}
     </>
