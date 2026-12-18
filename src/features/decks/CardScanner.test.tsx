@@ -2890,6 +2890,18 @@ describe("printing review offered in development builds", () => {
     expect(reviews()).toEqual([{ system: "mtg", review: "confirmed", candidate_count: 2, rank: 1 }])
   })
 
+  test("ranks only the printings a later frame left possible", async () => {
+    stampedSiblings()
+    const { view } = renderPrintingScanner()
+    collectorFrame("EN")
+    collectorFrame("EN")
+    addAmbiguous()
+    await waitOutRefinement()
+    jest.useRealTimers()
+    await act(async () => fireEvent.press(view.getByTestId("printing-option-tmc-sol")))
+    expect(reviews()).toEqual([{ system: "mtg", review: "confirmed", candidate_count: 2, rank: 1 }])
+  })
+
   test.each([
     [
       "the dev opt-out is set",

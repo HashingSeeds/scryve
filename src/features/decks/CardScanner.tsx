@@ -781,15 +781,17 @@ function ScanSession({
         ? printingEvidence(game, hint, lockedSet, nextPrinting)
         : last.evidence
     const visualPick = pick === "signature" ? pick : (last.visualPick ?? pick)
-    const printingConfirmed =
-      Boolean(pick) ||
-      (wantsPrintingRefine &&
-        !frameContradicted &&
-        printingCertainty({ game, hint, lockedSet, evidence: nextEvidence, resolved: refined })
-          .printing === "confirmed")
+    const refinedCertainty =
+      wantsPrintingRefine && !frameContradicted
+        ? printingCertainty({ game, hint, lockedSet, evidence: nextEvidence, resolved: refined })
+        : undefined
+    const printingConfirmed = Boolean(pick) || refinedCertainty?.printing === "confirmed"
     const noteRefined = () => {
       const tally = cameraAdds.current.get(last.id)
-      if (tally && printingConfirmed) tally.printing = "confirmed"
+      if (!tally) return
+      if (printingConfirmed) tally.printing = "confirmed"
+      else if (refinedCertainty?.printing === "ambiguous")
+        tally.viablePrintings = refinedCertainty.viablePrintings
     }
     if (!finishChanged && !printingChanged) {
       lastAcceptedCard.current = { ...last, visualPick, evidence: nextEvidence }
