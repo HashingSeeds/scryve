@@ -102,6 +102,8 @@ const NUMBER_KEYS = new Set<string>([
   "rank",
   "open_count",
   "pick_count",
+  "dwell_ms",
+  "last_rule_ms",
   ...GAME_SHAPE_NUMBER_KEYS,
   "attempt_count",
   "pass_count",
@@ -181,6 +183,17 @@ type Events = {
     mid_game?: boolean
     search_surface?: SearchSurface
   }
+  rules_closed: {
+    system: string
+    open_count: number
+    rule: string
+    rule_path: string
+    query: string
+    dwell_ms: number
+    last_rule_ms: number
+    mid_game?: boolean
+    search_surface?: SearchSurface
+  }
   keyword_viewed: { system: string; rule: string }
   card_search: {
     system: string
@@ -240,6 +253,17 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
   card_scan_completed: ["duration_ms", "peak_heat", ...SCAN_COUNT_KEYS, ...SCAN_BOOLEAN_KEYS],
   rules_search: ["system", "result_count", "top_results", "query", "mid_game", "search_surface"],
   rules_opened: ["system", "rank", "open_count", "rule", "query", "mid_game", "search_surface"],
+  rules_closed: [
+    "system",
+    "open_count",
+    "rule",
+    "rule_path",
+    "query",
+    "dwell_ms",
+    "last_rule_ms",
+    "mid_game",
+    "search_surface",
+  ],
   keyword_viewed: ["system", "rule"],
   card_search: ["system", "result_count", "query", "mid_game", "search_surface"],
   card_picked: ["system", "rank", "pick_count", "card", "query", "mid_game", "search_surface"],
@@ -250,8 +274,9 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
   rating_ask: ["step"],
 }
 
-const RULE_ID = /^\d{1,3}(\.\d{1,3}){0,2}[a-z]{0,2}$/
+const RULE_ID = /^(?:\d{1,3}(?:\.\d{1,3}){0,2}[a-z]{0,2}|\d{1,2}-\d{1,2}(?:-\d{1,2})*)$/
 const QUERY_LIMIT = 80
+export const RULE_PATH_LIMIT = 10
 
 let enabled = loadString(CONSENT_KEY) === "yes"
 let revision = 0
@@ -308,6 +333,10 @@ export function analyticsProperties(event: string, properties: Record<string, un
         ids.length <= 3 &&
         ids.every((id) => id === "glossary" || id === "card" || RULE_ID.test(id))
       )
+        result[key] = ids.join(",")
+    } else if (key === "rule_path") {
+      const ids = typeof value === "string" ? value.split(",").filter(Boolean) : []
+      if (ids.length > 0 && ids.length <= RULE_PATH_LIMIT && ids.every((id) => RULE_ID.test(id)))
         result[key] = ids.join(",")
     } else if (key === "card") {
       if (typeof value === "string" && value) result[key] = value

@@ -117,7 +117,7 @@ export interface RulesScreenProps {
   back?: BackAction
   dragGesture?: SheetDragGesture
   onOverscrollDismiss?: () => void
-  onOpenRule: (id: string) => void
+  onOpenRule: (id: string, query?: string) => void
   onCards?: () => void
   /** why: true only when rules open from a game that's being played, so searches tell board lookups from deck building. */
   midGame?: boolean
@@ -355,7 +355,7 @@ export function RulesScreen({
   )
   const openResult = (id: string, index: number) => {
     if (searching) searchAnalytics.openRule(index + 1, id)
-    onOpenRule(id)
+    onOpenRule(id, searching ? query : undefined)
   }
 
   const toggleChapter = (id: string) =>

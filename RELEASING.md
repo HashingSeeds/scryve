@@ -217,7 +217,7 @@ Before setting `EXPO_PUBLIC_POSTHOG_KEY` and `EXPO_PUBLIC_POSTHOG_HOST` for a re
 - Measure cold start, first gameplay action, frame time, stored queue size, and upload batches with analytics off and on in the same development build. SDK initialization and event processing are scheduled after the current task, but that is not a measured performance guarantee.
 
 The explicit events are `app_opened`, `game_started`, `game_completed`, `game_abandoned`,
-`connection_attempt`, `deck_used`, `stats_viewed`, `dice_rolled`, `deck_browse_empty`, `card_scan_completed`, `store_checkout_opened`, `rules_search`, `rules_opened`, `keyword_viewed`, `card_search`, `card_picked`, `recap_share_tapped`, and `recap_shared`. A local start means the first
+`connection_attempt`, `deck_used`, `stats_viewed`, `dice_rolled`, `deck_browse_empty`, `card_scan_completed`, `store_checkout_opened`, `rules_search`, `rules_opened`, `rules_closed`, `keyword_viewed`, `card_search`, `card_picked`, `recap_share_tapped`, and `recap_shared`. A local start means the first
 accepted gameplay action, not rendering the fresh board. Completed local games include
 `end_source`: `game_menu`, `new_game_prompt`, or `stale_game_prompt`. A cancelled
 prompt does not label a later manual finish. Connected completion observations
@@ -252,7 +252,12 @@ when the rules screen closes. It carries the system, `result_count` (capped at 5
 search text lowercased and cut to 80 characters. Each result opened from a search sends
 `rules_opened` with its `rank`, the `rule` and `query`, and `open_count`, the number of results opened from that
 search so far, so `open_count` 2 or more means the first pick was wrong. A glossary term
-answers in place, so a search with no open is not always a miss. `keyword_viewed` fires when
+answers in place, so a search with no open is not always a miss. `rules_closed` fires once
+when the native rules sheet closes after at least one rule was opened, from a search, a
+section, a reference, or a deep link: `rule_path` lists those rule ids in tap order (the
+last 10), `rule` is the last one read, `open_count` how many were opened, `query` the
+search text at the last open when that open came from a search, and `dwell_ms` /
+`last_rule_ms` the time since the first and last open. `keyword_viewed` fires when
 a Magic keyword on a card opens its definition, naming the keyword's rule id.
 Card search follows the same pattern for the text a player types, minus the filter terms it reads:
 `card_search` carries the system, `result_count`, and `query`, and each result added or opened

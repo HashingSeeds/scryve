@@ -1,8 +1,9 @@
 import { Linking } from "react-native"
-import { act, render } from "@testing-library/react-native"
+import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { GAME_RULES } from "@/features/rules/gameRules"
 import { ThemeProvider } from "@/theme/context"
+import { captureAnalytics } from "@/utils/analytics"
 
 import RulesRoute from "../app/rules"
 
@@ -43,6 +44,26 @@ jest.mock("@/features/decks/useCapabilityReleased", () => ({
 jest.mock("@/screens/RulesScreen", () => ({
   RulesScreen: (props: unknown) => mockRulesScreen(props),
 }))
+jest.mock("@/utils/analytics", () => ({
+  ...jest.requireActual("@/utils/analytics"),
+  captureAnalytics: jest.fn(),
+}))
+
+type RulesScreenProps = {
+  active?: boolean
+  ruleId?: string
+  back?: { label: string; onPress: () => void }
+  onOpenRule: (id: string, query?: string) => void
+  onCards?: () => void
+}
+
+function activeProps() {
+  for (let i = mockRulesScreen.mock.calls.length - 1; i >= 0; i--) {
+    const props = mockRulesScreen.mock.calls[i][0] as RulesScreenProps
+    if (props.active) return props
+  }
+  throw new Error("no active RulesScreen render")
+}
 
 beforeEach(() => {
   mockRulesShown = true
@@ -103,19 +124,6 @@ it("links to the official page when the server switches a system's rules off", (
 it("tracks rule navigation inside the sheet and only shows back for rule history", () => {
   mockParams = { system: "mtg" }
   renderRoute()
-  const activeProps = () => {
-    for (let i = mockRulesScreen.mock.calls.length - 1; i >= 0; i--) {
-      const props = mockRulesScreen.mock.calls[i][0] as {
-        active?: boolean
-        ruleId?: string
-        back?: { label: string; onPress: () => void }
-        onOpenRule: (id: string) => void
-        onCards?: () => void
-      }
-      if (props.active) return props
-    }
-    throw new Error("no active RulesScreen render")
-  }
 
   expect(activeProps().ruleId).toBeUndefined()
   expect(activeProps().back).toBeUndefined()
@@ -138,4 +146,53 @@ it("tracks rule navigation inside the sheet and only shows back for rule history
   expect(activeProps().ruleId).toBeUndefined()
   expect(activeProps().back).toBeUndefined()
   expect(mockBack).not.toHaveBeenCalled()
+})
+
+it("leaves the route from the sheet close button", () => {
+  mockParams = { system: "mtg" }
+  const view = renderRoute()
+  act(() => activeProps().onOpenRule("702.19"))
+  act(() => activeProps().onOpenRule("704.5"))
+
+  fireEvent.press(view.getByTestId("rules-sheet-close"))
+  expect(mockBack).toHaveBeenCalledTimes(1)
+})
+
+it("counts a rule again after going back and reopening it", () => {
+  const capture = jest.mocked(captureAnalytics)
+  capture.mockClear()
+  mockParams = { system: "mtg" }
+  const view = renderRoute()
+  act(() => activeProps().onOpenRule("702.19", "trample"))
+  act(() => activeProps().back?.onPress())
+  expect(activeProps().ruleId).toBeUndefined()
+  act(() => activeProps().onOpenRule("702.19", "trample"))
+
+  view.unmount()
+  expect(capture).toHaveBeenCalledWith(
+    "rules_closed",
+    expect.objectContaining({ open_count: 2, rule_path: "702.19,702.19" }),
+  )
+})
+
+it("reports the rules opened, in order, when the route closes", () => {
+  const capture = jest.mocked(captureAnalytics)
+  capture.mockClear()
+  mockParams = { system: "mtg", rule: "702.19", mid_game: "1" }
+  const view = renderRoute()
+  act(() => activeProps().onOpenRule("704.5", "death"))
+
+  view.unmount()
+  expect(capture).toHaveBeenCalledWith(
+    "rules_closed",
+    expect.objectContaining({
+      system: "mtg",
+      open_count: 2,
+      rule: "704.5",
+      rule_path: "702.19,704.5",
+      query: "death",
+      mid_game: true,
+      search_surface: "rules",
+    }),
+  )
 })
