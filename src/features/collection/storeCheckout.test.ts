@@ -5,8 +5,10 @@ import { storage } from "@/utils/storage"
 
 import { computeDeckOwnership } from "./deckOwnership"
 import {
+  checkoutRowKey,
   checkoutStores,
   compareStoreCheckouts,
+  indexStoreOffers,
   loadCheckoutCatalog,
   otherStoreOffer,
   planStoreCheckout,
@@ -129,18 +131,22 @@ describe("planStoreCheckout", () => {
       planStoreCheckoutFromCatalog(catalog, store),
     )
 
-    expect(otherStoreOffer(plans, "cardkingdom", "ora-bolt")).toMatchObject({
+    const lookup = indexStoreOffers(plans)
+    const rowKey = (cardId: string) => checkoutRowKey(items.find((item) => item.cardId === cardId)!)
+    expect(otherStoreOffer(lookup, "cardkingdom", rowKey("ora-bolt"))).toMatchObject({
       store: "tcgplayer",
       line: { unitCents: 100 },
     })
-    expect(otherStoreOffer(plans, "cardkingdom", "ora-tower")?.line.unitCents).toBeUndefined()
-    expect(otherStoreOffer(plans, "tcgplayer", "ora-alchemy")?.store).toBe("cardkingdom")
-    expect(otherStoreOffer(plans, "cardkingdom", "name:sol rnig")).toBeUndefined()
+    expect(
+      otherStoreOffer(lookup, "cardkingdom", rowKey("ora-tower"))?.line.unitCents,
+    ).toBeUndefined()
+    expect(otherStoreOffer(lookup, "tcgplayer", rowKey("ora-alchemy"))?.store).toBe("cardkingdom")
+    expect(otherStoreOffer(lookup, "cardkingdom", "name:sol rnig")).toBeUndefined()
 
     const carts = splitStoreCheckout(
       catalog,
       "cardkingdom",
-      new Map([["ora-bolt", "tcgplayer" as const]]),
+      new Map([[rowKey("ora-bolt"), "tcgplayer" as const]]),
       {},
       "LP+",
     )
@@ -155,8 +161,8 @@ describe("planStoreCheckout", () => {
       catalog,
       "cardkingdom",
       new Map([
-        ["ora-sol", "tcgplayer" as const],
-        ["ora-alchemy", "tcgplayer" as const],
+        [rowKey("ora-sol"), "tcgplayer" as const],
+        [rowKey("ora-alchemy"), "tcgplayer" as const],
       ]),
       {},
       "LP+",
@@ -671,15 +677,16 @@ it("prefers an alternate store that meets the requested quantity and condition",
 
   const shortCheap = plan("tcgplayer", { unitCents: 100, availableQty: 2 })
   const fullPricey = plan("manapool", { unitCents: 150 })
-  expect(otherStoreOffer([shortCheap, fullPricey], "cardkingdom", "ora-bolt")?.store).toBe(
-    "manapool",
-  )
-  expect(otherStoreOffer([shortCheap, fullPricey], "cardkingdom", "ora-bolt", true)?.store).toBe(
-    "tcgplayer",
-  )
+  const key = checkoutRowKey(item)
+  expect(
+    otherStoreOffer(indexStoreOffers([shortCheap, fullPricey]), "cardkingdom", key)?.store,
+  ).toBe("manapool")
+  expect(
+    otherStoreOffer(indexStoreOffers([shortCheap, fullPricey]), "cardkingdom", key, true)?.store,
+  ).toBe("tcgplayer")
 
   const belowCheap = plan("tcgplayer", { unitCents: 100, belowCondition: true })
-  expect(otherStoreOffer([belowCheap, fullPricey], "cardkingdom", "ora-bolt")?.store).toBe(
-    "manapool",
-  )
+  expect(
+    otherStoreOffer(indexStoreOffers([belowCheap, fullPricey]), "cardkingdom", key)?.store,
+  ).toBe("manapool")
 })

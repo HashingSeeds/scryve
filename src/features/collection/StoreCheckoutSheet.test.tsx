@@ -575,6 +575,42 @@ test("ignores a cart launch that resolves after dismissal and reopening", async 
   openURL.mockRestore()
 })
 
+test("keeps a picked printing after the first cart in a split checkout opens", async () => {
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      printing("sol-cmm", "ora-sol", "Sol Ring", "cmm", 301),
+      printing("sol-c21", "ora-sol", "Sol Ring", "c21", 302),
+      { ...printing("bolt-fdn", "ora-bolt", "Lightning Bolt", "fdn"), collectorNumber: "7" },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    price("sol-cmm", "tcgplayer", 300),
+    price("sol-c21", "tcgplayer", 150),
+    price("bolt-fdn", "cardkingdom", 100),
+  ])
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 1 },
+    { name: "Lightning Bolt", oracleId: "ora-bolt", scryfallId: "bolt-fdn", quantity: 1 },
+  ])
+  const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(true)
+  const screen = render(<Checkout items={items} />)
+
+  fireEvent.press(screen.getByTestId("store-checkout-tcgplayer"))
+  fireEvent.press(screen.getByTestId("store-checkout-decision-ora-bolt"))
+  fireEvent.press(screen.getByTestId("store-checkout-buy-elsewhere"))
+  fireEvent.press(screen.getByTestId("store-checkout-options"))
+  fireEvent.press(screen.getByTestId("store-checkout-all-cheapest"))
+  fireEvent.press(screen.getByTestId("store-checkout-open-tcgplayer"))
+  await act(async () => {})
+
+  expect(screen.getByTestId("store-checkout-open-tcgplayer")).toHaveTextContent(
+    "✓ Opened TCGplayer",
+  )
+  openURL.mockRestore()
+})
+
 test("keeps printing picks made while a cart launch is pending", async () => {
   catalogDb.replacePrintings(
     "mtg",

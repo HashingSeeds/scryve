@@ -30,9 +30,12 @@ import type { DeckOwnershipItem } from "./deckOwnership"
 import { PrintingList } from "./PrintingList"
 import {
   CHECKOUT_CONDITIONS,
+  checkoutRowKey,
   checkoutStores,
   choosesPrinting,
   compareStoreCheckouts,
+  findStoreLine,
+  indexStoreOffers,
   loadCheckoutCatalog,
   needsDecision,
   NO_PICKS,
@@ -257,8 +260,10 @@ export function StoreCheckoutSheet({
   // why: iOS can't present another screen while this sheet is still dismissing, so the change waits until it is gone.
   const afterClose = useRef<() => void>(undefined)
   const session = useRef(0)
+  const pendingPicksRef = useRef(new Map<Store, StorePicks[Store]>())
   useEffect(() => {
     session.current += 1
+    if (!visible) pendingPicksRef.current = new Map()
   }, [visible])
 
   // why: a player may want a fresh copy of every card rather than pulling theirs out of binders or other decks.
@@ -334,14 +339,21 @@ export function StoreCheckoutSheet({
     [view, plans, stale],
   )
 
+  const offerLookup = useMemo(() => indexStoreOffers(plans), [plans])
   const decisionLines = plan?.lines.filter(needsDecision) ?? []
   const offers = new Map<string, StoreOffer>(
     decisionLines.flatMap((line) => {
-      const offer = otherStoreOffer(plans, store, line.item.cardId, stale)
-      return offer ? [[line.item.cardId, offer] as const] : []
+      const rowKey = checkoutRowKey(line.item)
+      const offer = otherStoreOffer(offerLookup, store, rowKey, stale)
+      return offer ? [[rowKey, offer] as const] : []
     }),
   )
-  const activeMoves = new Map([...moves].filter(([cardId, to]) => offers.get(cardId)?.store === to))
+  const activeMoves = new Map(
+    [...moves].filter(([rowKey, to]) => {
+      const line = findStoreLine(offerLookup, to, rowKey)
+      return line !== undefined && !line.problem
+    }),
+  )
   const carts =
     plan && checkoutCatalog
       ? activeMoves.size > 0
@@ -398,6 +410,22 @@ export function StoreCheckoutSheet({
     setExpanded(undefined)
   }
 
+  function clearLaunchedPicks() {
+    const pending = pendingPicksRef.current
+    if (pending.size === 0) return
+    pendingPicksRef.current = new Map()
+    onPicksChange((current) => {
+      let changed = false
+      const next = { ...current }
+      for (const [id, snapshot] of pending) {
+        if (current[id] !== snapshot) continue
+        next[id] = NO_PICKS
+        changed = true
+      }
+      return changed ? next : current
+    })
+  }
+
   function openCart(cart: StoreCheckout) {
     const url = cart.url
     if (!url) return
@@ -413,11 +441,10 @@ export function StoreCheckoutSheet({
     void Linking.openURL(url).then(
       () => {
         if (launchSession !== session.current) return
-        onPicksChange((current) =>
-          current[cart.store] === launchedPicks ? { ...current, [cart.store]: NO_PICKS } : current,
-        )
         const nextOpened = new Map(openedRef.current).set(cart.store, url)
+        openedRef.current = nextOpened
         setOpened(nextOpened)
+        pendingPicksRef.current.set(cart.store, launchedPicks)
         const liveCarts = cartsRef.current
         if (
           liveCarts.length > 0 &&
@@ -425,6 +452,7 @@ export function StoreCheckoutSheet({
             (entry) => entry.url !== undefined && nextOpened.get(entry.store) === entry.url,
           )
         ) {
+          clearLaunchedPicks()
           onClose()
         }
       },
@@ -439,12 +467,9 @@ export function StoreCheckoutSheet({
       addMissingToToBuy(
         game,
         plan.lines.map((line) => {
-          const movedTo = activeMoves.get(line.item.cardId)
-          const destination = movedTo
-            ? plans
-                .find((candidate) => candidate.store === movedTo)
-                ?.lines.find((entry) => entry.item.cardId === line.item.cardId)
-            : undefined
+          const rowKey = checkoutRowKey(line.item)
+          const movedTo = activeMoves.get(rowKey)
+          const destination = movedTo ? findStoreLine(offerLookup, movedTo, rowKey) : undefined
           const { item, printing, unitCents } = destination ?? line
           return {
             name: item.name,
@@ -657,8 +682,12 @@ export function StoreCheckoutSheet({
                 <View>
                   {plans.map((candidate) => {
                     const selected = candidate.store === store
-                    const { base, warning } = storeRowSummary(candidate, stale)
-                    const hasPricedLine = candidate.lines.some(
+                    const rowPlan =
+                      (activeMoves.size > 0
+                        ? carts.find((cart) => cart.store === candidate.store)
+                        : undefined) ?? candidate
+                    const { base, warning } = storeRowSummary(rowPlan, stale)
+                    const hasPricedLine = rowPlan.lines.some(
                       (line) => !line.problem && line.unitCents !== undefined,
                     )
                     return (
@@ -694,7 +723,7 @@ export function StoreCheckoutSheet({
                           <Text
                             weight="semiBold"
                             style={$price}
-                            text={formatCurrency(candidate.totalCents, "USD")}
+                            text={formatCurrency(rowPlan.totalCents, "USD")}
                           />
                         ) : null}
                       </TouchableOpacity>
@@ -712,19 +741,20 @@ export function StoreCheckoutSheet({
                     />
                     {decisionLines.map((line) => {
                       const { item } = line
-                      const open = expanded === item.cardId
-                      const offer = offers.get(item.cardId)
-                      const movedTo = activeMoves.get(item.cardId)
+                      const rowKey = checkoutRowKey(item)
+                      const open = expanded === rowKey
+                      const offer = offers.get(rowKey)
+                      const movedTo = activeMoves.get(rowKey)
                       const kept = !line.problem
                       const warning = offer ? offerWarning(offer, stale, condition) : undefined
                       return (
-                        <View key={item.cardId}>
+                        <View key={rowKey}>
                           <TouchableOpacity
                             testID={`store-checkout-decision-${item.cardId}`}
                             accessibilityRole="button"
                             accessibilityState={{ expanded: open }}
                             style={themed($line)}
-                            onPress={() => setExpanded(open ? undefined : item.cardId)}
+                            onPress={() => setExpanded(open ? undefined : rowKey)}
                           >
                             <Text
                               size="sm"
@@ -778,14 +808,14 @@ export function StoreCheckoutSheet({
                                       warning,
                                     ])}
                                     style={themed($smallButton)}
-                                    onPress={() => moveCard(item.cardId, offer.store)}
+                                    onPress={() => moveCard(rowKey, offer.store)}
                                   />
                                 ) : null}
                                 <Button
                                   testID="store-checkout-leave"
                                   tx={kept ? "decks:checkout.keep" : "decks:checkout.leaveOut"}
                                   style={themed($smallButton)}
-                                  onPress={() => moveCard(item.cardId, undefined)}
+                                  onPress={() => moveCard(rowKey, undefined)}
                                 />
                               </View>
                             </View>

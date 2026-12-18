@@ -325,7 +325,12 @@ export function DeckView({
           onDecrement={onDecrement}
           onMove={onMove}
           onReplace={
-            busy || cardsUnavailable || cardsCached || editingDisabled || !addsCards
+            busy ||
+            cardsUnavailable ||
+            cardsCached ||
+            editingDisabled ||
+            !addsCards ||
+            !search.onReplace
               ? undefined
               : (card, query) =>
                   router.push({

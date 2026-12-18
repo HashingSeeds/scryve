@@ -721,18 +721,52 @@ export function needsDecision(line: CheckoutLine) {
 }
 
 export type StoreOffer = { store: Store; line: CheckoutLine }
+export type StoreOfferCandidate = { store: Store; line: CheckoutLine }
+export type StoreOfferLookup = ReadonlyMap<string, readonly StoreOfferCandidate[]>
+
+export function checkoutRowKey(item: DeckOwnershipItem): string {
+  const identity =
+    item.printingId ??
+    item.card.printingId ??
+    item.card.scryfallId ??
+    item.card.providerCardId ??
+    item.card.name
+  return `${item.cardId}\0${identity}`
+}
+
+export function indexStoreOffers(plans: readonly StoreCheckout[]): StoreOfferLookup {
+  const index = new Map<string, StoreOfferCandidate[]>()
+  for (const plan of plans) {
+    for (const line of plan.lines) {
+      const key = checkoutRowKey(line.item)
+      const entry = { store: plan.store, line }
+      const list = index.get(key)
+      if (list) list.push(entry)
+      else index.set(key, [entry])
+    }
+  }
+  return index
+}
+
+export function findStoreLine(
+  lookup: StoreOfferLookup,
+  store: Store,
+  rowKey: string,
+): CheckoutLine | undefined {
+  return lookup.get(rowKey)?.find((entry) => entry.store === store)?.line
+}
 
 export function otherStoreOffer(
-  plans: readonly StoreCheckout[],
+  lookup: StoreOfferLookup,
   store: Store,
-  cardId: string,
+  rowKey: string,
   stale = false,
 ): StoreOffer | undefined {
   let best: { offer: StoreOffer; warningCount: number; cents: number } | undefined
-  for (const plan of plans) {
-    if (plan.store === store) continue
-    const line = plan.lines.find((entry) => entry.item.cardId === cardId)
-    if (!line || line.problem) continue
+  for (const candidate of lookup.get(rowKey) ?? []) {
+    if (candidate.store === store) continue
+    const { line } = candidate
+    if (line.problem) continue
     const shortStock =
       !stale && line.availableQty !== undefined && line.availableQty < line.item.missing
     const warningCount =
@@ -743,7 +777,7 @@ export function otherStoreOffer(
       warningCount < best.warningCount ||
       (warningCount === best.warningCount && cents < best.cents)
     ) {
-      best = { offer: { store: plan.store, line }, warningCount, cents }
+      best = { offer: { store: candidate.store, line }, warningCount, cents }
     }
   }
   return best?.offer
@@ -759,7 +793,7 @@ export function splitStoreCheckout(
   const stores = [...new Set([store, ...moves.values()])]
   const carts = stores.map((id) => {
     const kept = catalog.missing.flatMap((item, index) =>
-      (moves.get(item.cardId) ?? store) === id ? [index] : [],
+      (moves.get(checkoutRowKey(item)) ?? store) === id ? [index] : [],
     )
     return planStoreCheckoutFromCatalog(
       {
