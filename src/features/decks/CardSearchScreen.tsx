@@ -1499,7 +1499,9 @@ export function CardSearch({
     if (!entry || !onRemove) return
     onRemove(entry)
     if (scanId !== undefined) scannedEntriesById.current.delete(scanId)
-    if (scannedEntries.current.get(name) === entry) scannedEntries.current.delete(name)
+    // why: a name scan sends no scan ID, so every copy of a name shares one entry and each Wrong card removes one copy.
+    if (!scansByName && scannedEntries.current.get(name) === entry)
+      scannedEntries.current.delete(name)
     if (__DEV__) console.log(`SCANREMOVE ${JSON.stringify({ removed: name })}`)
   }
 

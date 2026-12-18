@@ -1,4 +1,4 @@
-import { Share } from "react-native"
+import { Share, View } from "react-native"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
 import CardsRoute from "@/app/cards"
@@ -17,9 +17,31 @@ import { clear as clearStorage } from "@/utils/storage"
 
 import { DeckDetailScreen } from "./DeckDetailScreen"
 import { encodeLocalCards } from "../../convex/lib/localCards"
+import type { CardPhotoText } from "../../modules/card-text-reader"
 import { deckStatsSummary as mockStatsSummary } from "../../test/fixtures/deckStats"
 
 let mockFocused = true
+let mockOnText: ((event: { nativeEvent: CardPhotoText }) => void) | undefined
+jest.mock("../../modules/card-text-reader", () => ({
+  ...jest.requireActual("../../modules/card-text-reader"),
+  canReadCardText: true,
+  CardTextCamera: (props: { onText: NonNullable<typeof mockOnText> }) => {
+    mockOnText = props.onText
+    return null
+  },
+  scanHaptic: jest.fn(),
+  prepareScanHaptics: jest.fn(),
+}))
+jest.mock("@/features/decks/cardTextLayout", () => ({
+  cardIsUpsideDown: () => false,
+  framedRowsFromCardTop: (photo: CardPhotoText) => photo.lines.map((line) => [line.text]),
+  outlinedCardInView: () => undefined,
+  framedLineObjectsFromCardBottom: () => [],
+  framedLinesFromCardBottom: () => [],
+}))
+jest.mock("expo-camera", () => ({
+  useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()],
+}))
 jest.mock("@/features/library/LibraryTabs", () => ({ LibraryTabs: () => null }))
 jest.mock("@/features/decks/useSeatDeckCards", () => ({
   useSeatDeckCards: (deck: unknown) =>
@@ -2788,6 +2810,100 @@ describe("DeckDetailScreen", () => {
     fireEvent.press(view.getByTestId("deck-settings-button"))
     expect(view.queryByTestId("deck-action-addResult")).toBeNull()
   })
+  it("adds an offline Lorcana name scan without taking a printing from the known-card cache", async () => {
+    catalogDb.clearAll()
+    const pack = encodeLocalCards("v1", [
+      {
+        cardId: "lantern",
+        name: "Lantern",
+        identityNamespace: "lorcanajson-card",
+        category: "Item",
+        printingId: "lantern-first",
+        providerCardId: "lantern",
+      },
+    ])
+    await syncLocalCards("lorcana", {
+      fetcher: jest.fn().mockResolvedValue(new Response(pack)),
+      now: Date.now(),
+    })
+    const lorcanaMeta = {
+      ...cachedMetadata,
+      deckId: "deck-1",
+      name: "Lore",
+      game: "lorcana",
+      format: "core",
+    }
+    mockDeckSyncState.enabled = true
+    mockDeckSyncState.metadata = [lorcanaMeta]
+    mockMetadataWriteState.metadata = [lorcanaMeta]
+    mockDetail.value = undefined
+    mockConnectionState.isWebSocketConnected = false
+    mockVersionCacheState.version = {
+      deckId: "deck-1",
+      versionId: "version-main",
+      revision: 1,
+      versionNumber: 1,
+      name: "Main",
+      note: "",
+      fingerprint: "f1",
+      cardCount: 0,
+      cardQuantity: 0,
+      deleted: false,
+      updatedAt: 1,
+    }
+    mockVersionCacheState.versions = [mockVersionCacheState.version]
+    mockVersionCacheState.cards = []
+    mockVersionCacheState.knownCards = {
+      Lantern: {
+        game: "lorcana",
+        card: {
+          name: "Lantern",
+          quantity: 1,
+          section: "main",
+          game: "lorcana",
+          cardId: "lantern",
+          printingId: "lantern-enchanted",
+          identityNamespace: "lorcanajson-card",
+        },
+      },
+    }
+
+    const view = renderDetailWithCards(offlineAccess)
+    fireEvent.press(view.getByTestId("deck-add-cards"))
+    fireEvent.press(await waitFor(() => view.getByTestId("card-scan-button")))
+    const layout = { x: 0, y: 0, width: 400, height: 700 }
+    for (const laidOut of view.UNSAFE_getAllByType(View).filter((node) => node.props.onLayout))
+      fireEvent(laidOut, "layout", { nativeEvent: { layout }, persist: () => undefined })
+    await waitFor(() => expect(mockOnText).toBeDefined())
+    const frame = { width: 960, height: 1280, lines: [] as CardPhotoText["lines"] }
+    const lantern = {
+      ...frame,
+      lines: ["Lantern", "Item"].map((text, index) => ({
+        text,
+        x: 0,
+        y: index * 20,
+        width: 100,
+        height: 20,
+        angle: 0,
+        confidence: 1,
+      })),
+    }
+    jest.useFakeTimers()
+    for (const nativeEvent of [lantern, lantern, frame, frame, frame, frame])
+      act(() => {
+        mockOnText?.({ nativeEvent })
+        jest.advanceTimersByTime(0)
+      })
+    jest.useRealTimers()
+    await act(async () => fireEvent.press(view.getByText("Done")))
+
+    const added = loadAccountDraft("owner-a", "deck-1")?.draft.cards.find(
+      (card) => card.name === "Lantern",
+    )
+    expect(added).toMatchObject({ cardId: "lantern", identityNamespace: "lorcanajson-card" })
+    expect(added?.printingId).toBeUndefined()
+  })
+
   it("allows offline adds from a rich local card pack even with no cached deck cards", async () => {
     catalogDb.clearAll()
     const pack = encodeLocalCards("1796991181 v1", [

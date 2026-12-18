@@ -1,5 +1,5 @@
 import { View } from "react-native"
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
 import {
   supportsCardScanning,
@@ -102,13 +102,14 @@ function scan(title: readonly string[], bottom: readonly string[] = []) {
   jest.useRealTimers()
 }
 
-async function openScanner(onAdd = jest.fn()) {
+async function openScanner(onAdd = jest.fn(), onRemove?: jest.Mock) {
   const view = render(
     <ThemeProvider initialContext="dark">
       <CardSearchScreen
         game="lorcana"
         format="core"
         onAdd={onAdd}
+        onRemove={onRemove}
         onGameChange={jest.fn()}
         onClose={jest.fn()}
       />
@@ -166,6 +167,24 @@ it("adds Lorcana cards to a deck list by canonical name with no printing", async
   }
   expect(added[0]).toMatchObject({ cardId: "1", section: "main" })
   expect(mockAction).not.toHaveBeenCalled()
+})
+
+it("removes each copy of a Lorcana card scanned twice and marked wrong", async () => {
+  await syncLorcana()
+  const onRemove = jest.fn()
+  const { view, onAdd } = await openScanner(jest.fn(), onRemove)
+  scan(["Lantern", "Item"])
+  scan(["Lantern", "Item"])
+  await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(2))
+
+  fireEvent.press(view.getByTestId("card-scan-review"))
+  const list = view.getByTestId("card-scan-review-list")
+  for (const index of [1, 0]) {
+    fireEvent.press(within(list).getAllByText("Wrong card")[index])
+    await act(async () => fireEvent.press(view.getByText("Remove it")))
+  }
+  expect(onRemove).toHaveBeenCalledTimes(2)
+  expect(onRemove).toHaveBeenCalledWith(expect.objectContaining({ name: "Lantern" }))
 })
 
 it("keeps Lorcana out of collection scanning while other games keep theirs", () => {
