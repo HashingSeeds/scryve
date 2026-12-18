@@ -28,9 +28,18 @@ jest.mock("@/features/auth/useAccountEntry", () => ({
   useAccountEntry: () => ({ accountEntry: "sign-in", onAccount: jest.fn() }),
 }))
 
-jest.mock("@/features/collection/CardsCollection", () => ({
-  CardsCollection: () => null,
-}))
+type CollectionProps = { game: string; onGameChange: (game: string) => void }
+const mockCollection = jest.fn((_props: CollectionProps) => undefined)
+const mockCollectionMounted = jest.fn()
+jest.mock("@/features/collection/CardsCollection", () => {
+  const { useEffect } = jest.requireActual<typeof import("react")>("react")
+  function CardsCollection(props: CollectionProps) {
+    mockCollection(props)
+    useEffect(() => mockCollectionMounted(), [])
+    return null
+  }
+  return { CardsCollection }
+})
 
 jest.mock("@/features/decks/CardSearchScreen", () => ({
   CardSearch: () => null,
@@ -45,8 +54,9 @@ jest.mock("@/features/game/localPersistence", () => ({
   localGameRepository: { loadActiveGame: () => null },
 }))
 
+let mockPrerelease = false
 jest.mock("@/features/updates/appUpdate", () => ({
-  prereleaseBuild: () => false,
+  prereleaseBuild: () => mockPrerelease,
 }))
 
 jest.mock("@/utils/analytics", () => ({
@@ -119,4 +129,20 @@ describe("LibraryTabs deck navigation", () => {
       }),
     )
   })
+})
+
+// why: the scanner lives in the collection; remounting it per game dismissed and re-presented the scanner Modal.
+test("switching the cards game keeps the collection mounted", () => {
+  mockPrerelease = true
+  try {
+    render(
+      <LibraryTabs initial="cards" back={{ label: "Back", onPress: jest.fn() }} cardsGame="mtg" />,
+    )
+    act(() => mockCollection.mock.lastCall?.[0].onGameChange("pokemon"))
+
+    expect(mockCollection.mock.lastCall?.[0].game).toBe("pokemon")
+    expect(mockCollectionMounted).toHaveBeenCalledTimes(1)
+  } finally {
+    mockPrerelease = false
+  }
 })
