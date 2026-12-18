@@ -1,0 +1,71 @@
+# Benchmark scoring
+
+`score.ts` can score a split of the private photo set when you pass a
+SHA-256-keyed metadata file. Without `--metadata` it prints the same replay
+report as before.
+
+Photos, ground truth and metadata stay out of the repo. The matcher never reads
+filenames, so every metadata key is a photo SHA-256.
+
+## Metadata
+
+```json
+{
+  "<sha256-a>": { "difficulty": "standard", "split": "practice", "group": "capture-2026-01-12" },
+  "<sha256-b>": { "difficulty": "hard", "split": "held-out", "group": "capture-2026-01-19" }
+}
+```
+
+- `difficulty`: `standard` or `hard`.
+- `split`: `practice` or `held-out`.
+- `group`: one physical card or capture session. Photos that share a group must
+  stay in one split; a group that appears in both is rejected. A missing or blank
+  group stays unscored.
+
+Labels outside those values stay unscored and are counted as `unknown split`,
+`unknown group` or `unknown difficulty`. Missing catalog entries and binder pages
+stay unscored too.
+
+## Splits
+
+Scoring defaults to `practice`. Opt into held-out with `--split held-out`.
+
+Held-out reports are aggregate only: counts per game and difficulty, plus
+unscored counts. They never include filenames, hashes, card names, ground truth
+values or per-case errors.
+
+## Metrics
+
+Per game and difficulty:
+
+- `cases`: scored decisions (known label, ground truth identity or a wrong-game
+  control, not a binder page).
+- `detected`: decision is not `no_detection`.
+- `accept correct` / `accept wrong`: accepted with the true card, or not.
+- `abstain`: any non-accept (candidate or no detection).
+- `printing supported`: cases whose ground truth has a collector code.
+- `confirmed correct` / `confirmed wrong`: among those, decisions whose printing
+  is `confirmed`, compared by collector code. Credit needs both the expected card
+  name and the collector code; wrong-game controls are left out of printing
+  metrics.
+
+## Capturing a baseline
+
+Run this on the machine that holds the private photos and truth, using decisions
+from the matcher for the same photo set:
+
+```sh
+pnpm tsx --tsconfig scripts/replay/tsconfig.json scripts/replay/score.ts \
+  --decisions /tmp/decisions.jsonl \
+  --photos ~/private/photos \
+  --truth ~/private/truth.json \
+  --metadata ~/private/metadata.json \
+  --split practice \
+  --report /tmp/baseline-practice.md
+```
+
+Repeat with `--split held-out` for the held-out baseline. Keep the metadata file
+private: it maps hashes to difficulty, split and capture group.
+
+No baseline is committed or claimed by this change, because the private truth
+set is not available in the repo.

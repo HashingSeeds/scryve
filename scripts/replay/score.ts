@@ -13,6 +13,50 @@ export type PhotoTruth = {
 }
 type Truth = Record<string, PhotoTruth>
 
+export type BenchmarkDifficulty = "standard" | "hard"
+export type BenchmarkSplit = "practice" | "held-out"
+
+// why: metadata is keyed by photo SHA-256 so no filename reaches the report.
+export type PhotoMetadata = {
+  difficulty?: string
+  split?: string
+  group?: string
+}
+export type BenchmarkMetadata = Record<string, PhotoMetadata>
+
+const DIFFICULTIES: BenchmarkDifficulty[] = ["standard", "hard"]
+
+// why: the report prints the game, so an unknown profile must not pass through as a label.
+const CATALOG_GAMES = new Set(["mtg", "pokemon", "ygo", "onepiece", "gundam"])
+
+function isSplit(value: string | undefined): value is BenchmarkSplit {
+  return value === "practice" || value === "held-out"
+}
+
+function isDifficulty(value: string | undefined): value is BenchmarkDifficulty {
+  return value === "standard" || value === "hard"
+}
+
+// why: photos of one physical card or session share a group label, so a group in both splits would leak the card into practice.
+function assertGroupsStayInOneSplit(metadata: BenchmarkMetadata) {
+  const splitsByGroup = new Map<string, Set<BenchmarkSplit>>()
+  for (const entry of Object.values(metadata)) {
+    const group = entry.group?.trim()
+    if (!group || !isSplit(entry.split)) continue
+    const splits = splitsByGroup.get(group) ?? new Set<BenchmarkSplit>()
+    splits.add(entry.split)
+    splitsByGroup.set(group, splits)
+  }
+  for (const splits of splitsByGroup.values()) {
+    if (splits.size > 1) throw new Error("a capture group spans the practice and held-out splits")
+  }
+}
+
+// why: the printing truth compares against the resolved collector number only, so an opaque printing id cannot override a mismatched code.
+const codeMatches = (decision: PhotoDecision, expected: PhotoTruth) =>
+  !expected.code ||
+  decision.collectorNumber?.trim().toLowerCase() === expected.code.trim().toLowerCase()
+
 function sha256(path: string) {
   return createHash("sha256").update(readFileSync(path)).digest("hex")
 }
@@ -103,10 +147,6 @@ export function summarize(
       truth?: string
     }[],
   }
-  // why: the printing truth compares against the resolved collector number only, so an opaque printing id cannot override a mismatched code.
-  const codeMatches = (decision: PhotoDecision, expected: PhotoTruth) =>
-    !expected.code ||
-    decision.collectorNumber?.trim().toLowerCase() === expected.code.trim().toLowerCase()
   for (const [sha, list] of bySha) {
     const file = shaToFile?.get(sha) ?? sha
     const expected = truth?.[sha] ?? truth?.[file]
@@ -228,6 +268,167 @@ export function summarize(
   return { perGame, ...detail, total: bySha.size }
 }
 
+type BenchmarkBucket = {
+  cases: number
+  detected: number
+  acceptCorrect: number
+  acceptWrong: number
+  abstain: number
+  printingSupported: number
+  printingConfirmedCorrect: number
+  printingConfirmedWrong: number
+}
+
+function benchmarkBucket(): BenchmarkBucket {
+  return {
+    cases: 0,
+    detected: 0,
+    acceptCorrect: 0,
+    acceptWrong: 0,
+    abstain: 0,
+    printingSupported: 0,
+    printingConfirmedCorrect: 0,
+    printingConfirmedWrong: 0,
+  }
+}
+
+type UnscoredReason =
+  | "no metadata"
+  | "unknown split"
+  | "unknown group"
+  | "unknown difficulty"
+  | "unlabeled"
+  | "missing catalog"
+  | "page"
+
+function unscoredCounts(): Record<UnscoredReason, number> {
+  return {
+    "no metadata": 0,
+    "unknown split": 0,
+    "unknown group": 0,
+    "unknown difficulty": 0,
+    "unlabeled": 0,
+    "missing catalog": 0,
+    "page": 0,
+  }
+}
+
+// why: labels outside standard/hard or practice/held-out have no split to score, so they stay unscored.
+export function summarizeBenchmark(
+  decisions: PhotoDecision[],
+  truth: Truth | undefined,
+  shaToFile: Map<string, string> | undefined,
+  metadata: BenchmarkMetadata,
+  split: BenchmarkSplit = "practice",
+) {
+  assertGroupsStayInOneSplit(metadata)
+  const bySha = new Map<string, PhotoDecision[]>()
+  for (const decision of decisions) {
+    const list = bySha.get(decision.image) ?? []
+    list.push(decision)
+    bySha.set(decision.image, list)
+  }
+  const rows = new Map<
+    string,
+    { game: string; difficulty: BenchmarkDifficulty; bucket: BenchmarkBucket }
+  >()
+  const unscored = unscoredCounts()
+  for (const [sha, list] of bySha) {
+    const file = shaToFile?.get(sha)
+    const expected = truth?.[sha] ?? (file ? truth?.[file] : undefined)
+    const entry = metadata[sha]
+    for (const decision of list) {
+      const game = catalogGame(decision.profile)
+      if (!CATALOG_GAMES.has(game)) throw new Error("unsupported scan profile")
+      if (!entry) {
+        unscored["no metadata"] += 1
+        continue
+      }
+      if (!isSplit(entry.split)) {
+        unscored["unknown split"] += 1
+        continue
+      }
+      if (entry.split !== split) continue
+      if (!entry.group?.trim()) {
+        // why: without a capture group there is no way to prove the card or session stayed in one split.
+        unscored["unknown group"] += 1
+        continue
+      }
+      if (!isDifficulty(entry.difficulty)) {
+        unscored["unknown difficulty"] += 1
+        continue
+      }
+      if (!expected) {
+        unscored.unlabeled += 1
+        continue
+      }
+      if (expected.page) {
+        unscored.page += 1
+        continue
+      }
+      if (decision.catalog === "missing") {
+        // why: the matcher emits a placeholder candidate before it checks detection, so it cannot score.
+        unscored["missing catalog"] += 1
+        continue
+      }
+      const wrongGame = Boolean(expected.game && expected.game !== game)
+      if (!expected.name && !wrongGame) {
+        unscored.unlabeled += 1
+        continue
+      }
+      const key = `${game}\u0000${entry.difficulty}`
+      const row = rows.get(key) ?? {
+        game,
+        difficulty: entry.difficulty,
+        bucket: benchmarkBucket(),
+      }
+      rows.set(key, row)
+      const bucket = row.bucket
+      bucket.cases += 1
+      if (decision.decision !== "no_detection") bucket.detected += 1
+      if (decision.decision === "accept") {
+        if (!wrongGame && decision.name === expected.name) bucket.acceptCorrect += 1
+        else bucket.acceptWrong += 1
+      } else {
+        bucket.abstain += 1
+      }
+      if (!wrongGame && expected.code) {
+        bucket.printingSupported += 1
+        if (decision.printing === "confirmed") {
+          if (decision.name === expected.name && codeMatches(decision, expected))
+            bucket.printingConfirmedCorrect += 1
+          else bucket.printingConfirmedWrong += 1
+        }
+      }
+    }
+  }
+  return { split, rows, unscored }
+}
+
+// why: a held-out case in the report would leak the private set, so this renders counts only.
+export function renderBenchmark(summary: ReturnType<typeof summarizeBenchmark>) {
+  const order = new Map(DIFFICULTIES.map((difficulty, index) => [difficulty, index]))
+  const rows = [...summary.rows.values()].sort(
+    (a, b) =>
+      a.game.localeCompare(b.game) ||
+      (order.get(a.difficulty) ?? 0) - (order.get(b.difficulty) ?? 0),
+  )
+  const unscored = Object.entries(summary.unscored).filter(([, count]) => count > 0)
+  return [
+    `# Replay benchmark report (${summary.split})`,
+    "",
+    "| game | difficulty | cases | detected | accept correct | accept wrong | abstain | printing supported | confirmed correct | confirmed wrong |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ...rows.map(
+      ({ game, difficulty, bucket }) =>
+        `| ${game} | ${difficulty} | ${bucket.cases} | ${bucket.detected} | ${bucket.acceptCorrect} | ${bucket.acceptWrong} | ${bucket.abstain} | ${bucket.printingSupported} | ${bucket.printingConfirmedCorrect} | ${bucket.printingConfirmedWrong} |`,
+    ),
+    "",
+    `Unscored: ${unscored.length ? unscored.map(([reason, count]) => `${reason} ${count}`).join(", ") : "none"}`,
+    "",
+  ].join("\n")
+}
+
 function render(summary: ReturnType<typeof summarize>) {
   const rows = [...summary.perGame.entries()].map(
     ([game, bucket]) =>
@@ -297,34 +498,113 @@ function render(summary: ReturnType<typeof summarize>) {
   ].join("\n")
 }
 
+function readJsonInput<T>(path: string, label: string): T {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as T
+  } catch {
+    throw new Error(`could not read ${label}`)
+  }
+}
+
+function readDecisionInput(path: string): PhotoDecision[] {
+  try {
+    return readFileSync(path, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as PhotoDecision)
+  } catch {
+    throw new Error("could not read decisions")
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2)
   const take = (name: string) => {
     const index = args.indexOf(name)
     return index >= 0 ? args[index + 1] : undefined
   }
+  if (args.some((arg) => arg.startsWith("--") && arg.includes("="))) {
+    // why: --metadata=path would otherwise fall through to the legacy report, which prints every photo.
+    console.error("pass flags as --name value")
+    process.exit(2)
+  }
+  const knownFlags = new Set([
+    "--decisions",
+    "--photos",
+    "--truth",
+    "--metadata",
+    "--split",
+    "--report",
+  ])
+  if (args.some((arg) => arg.startsWith("--") && !knownFlags.has(arg))) {
+    // why: a typo like --metdata would otherwise fall through to the legacy report, which prints every photo.
+    console.error("unknown flag")
+    process.exit(2)
+  }
   const decisionsPath = take("--decisions")
   const photosDir = take("--photos")
   const truthPath = take("--truth")
+  const metadataPath = take("--metadata")
+  const splitArg = take("--split")
   const reportPath = take("--report")
   if (!decisionsPath) {
     console.error(
-      "usage: score.ts --decisions <jsonl> [--photos <dir>] [--truth <json>] [--report <md>]",
+      "usage: score.ts --decisions <jsonl> [--photos <dir>] [--truth <json>] [--metadata <json>] [--split practice|held-out] [--report <md>]",
     )
     process.exit(2)
   }
-  const decisions = readFileSync(decisionsPath, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as PhotoDecision)
-  let truth: Truth | undefined
-  if (truthPath) truth = JSON.parse(readFileSync(truthPath, "utf8")) as Truth
+  if (args.includes("--metadata") && (!metadataPath || metadataPath.startsWith("--"))) {
+    // why: a trailing --metadata must not fall back to the legacy report, which prints every photo.
+    console.error("--metadata needs a path")
+    process.exit(2)
+  }
+  if (args.includes("--split") && !isSplit(splitArg)) {
+    console.error("--split takes practice or held-out")
+    process.exit(2)
+  }
+  if (splitArg !== undefined && !metadataPath) {
+    // why: a held-out run without metadata would print every photo, including held-out cases.
+    console.error("--split needs --metadata")
+    process.exit(2)
+  }
+  const split: BenchmarkSplit = isSplit(splitArg) ? splitArg : "practice"
   const shaToFile = new Map<string, string>()
-  if (photosDir)
-    for (const file of filesOf(photosDir)) shaToFile.set(sha256(join(photosDir, file)), file)
-  const summary = summarize(decisions, truth, shaToFile)
-  const report = render(summary)
-  if (reportPath) writeFileSync(reportPath, report)
+  let report: string
+  if (metadataPath) {
+    try {
+      if (photosDir)
+        for (const file of filesOf(photosDir)) shaToFile.set(sha256(join(photosDir, file)), file)
+      const decisions = readDecisionInput(decisionsPath)
+      const truth = truthPath ? readJsonInput<Truth>(truthPath, "truth") : undefined
+      const metadata = readJsonInput<BenchmarkMetadata>(metadataPath, "metadata")
+      report = renderBenchmark(summarizeBenchmark(decisions, truth, shaToFile, metadata, split))
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message.startsWith("a capture group")
+          ? error.message
+          : "could not score benchmark"
+      console.error(message)
+      process.exit(1)
+    }
+  } else {
+    const decisions = readFileSync(decisionsPath, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as PhotoDecision)
+    let truth: Truth | undefined
+    if (truthPath) truth = JSON.parse(readFileSync(truthPath, "utf8")) as Truth
+    if (photosDir)
+      for (const file of filesOf(photosDir)) shaToFile.set(sha256(join(photosDir, file)), file)
+    report = render(summarize(decisions, truth, shaToFile))
+  }
+  if (reportPath) {
+    try {
+      writeFileSync(reportPath, report)
+    } catch {
+      console.error("could not write report")
+      process.exit(1)
+    }
+  }
   console.log(report)
 }
 
