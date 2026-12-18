@@ -21,7 +21,7 @@ import type { ThemedStyle } from "@/theme/types"
 import { CardSearchScreen } from "./CardSearchScreen"
 import { useDeckAnalysis } from "./DeckAnalysisPanel"
 import { DeckCardList } from "./DeckCardList"
-import type { DeckCard } from "./deckCards"
+import { printingKey, type DeckCard } from "./deckCards"
 import { recordText, type DeckRecord } from "./deckCopy"
 import { isCommanderPick } from "./deckDraft"
 import { DeckPageHeader } from "./DeckPageHeader"
@@ -96,12 +96,24 @@ export function DeckView({
   const [choosingCommander, setChoosingCommander] = useState(false)
   const [discarding, setDiscarding] = useState(false)
   const [addError, setAddError] = useState<string>()
+  const [replaceCompleted, setReplaceCompleted] = useState(0)
   if (discarding && changes === 0) setDiscarding(false)
   const analysis = useDeckAnalysis(game, format, cards)
   const chooseCommander = canChooseCommander ? () => setChoosingCommander(true) : undefined
   const { deckId, ...search } = cardSearch
   const addsCards = !cardsUnavailable && !editingDisabled && !addUnavailable
-  useHostDeckSearch(deckId, addsCards ? { ...search, game, format, deckKey } : undefined)
+  useHostDeckSearch(
+    deckId,
+    addsCards
+      ? {
+          ...search,
+          game,
+          format,
+          deckKey,
+          onReplaceCompleted: () => setReplaceCompleted((count) => count + 1),
+        }
+      : undefined,
+  )
   useCatalogSync(game, prereleaseBuild() && !cardsUnavailable && cards.length > 0)
   const cardsMessage = cardsUnavailable ? (
     <Text
@@ -218,6 +230,21 @@ export function DeckView({
         onChooseCommander={chooseCommander}
         onMarkOwned={onMarkOwned}
         onFocus={onFocus}
+        onReplace={
+          busy || cardsUnavailable || editingDisabled || !addsCards || !search.onReplace
+            ? undefined
+            : (card, query) =>
+                router.push({
+                  pathname: "/cards",
+                  params: {
+                    deckId,
+                    game,
+                    replace: printingKey(card),
+                    ...(query ? { query } : {}),
+                  },
+                })
+        }
+        replaceCompleted={replaceCompleted}
       />
       {error || addError || commanderWarnings?.length || undo || changes > 0 ? (
         <BottomActionBar style={themed($bar)}>

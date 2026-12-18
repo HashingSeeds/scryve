@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react"
 import { Platform, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 import { SectionList } from "@legendapp/list/section-list"
@@ -31,7 +39,7 @@ import { sideboardSection } from "./deckDraft"
 import { DeckIssuesSheet, deckIssueLine, useDeckIssues } from "./DeckIssues"
 import { searchCardEntry, type SearchCard } from "./searchCardEntry"
 import { useCatalogSuggestions } from "./useCatalogSuggestions"
-import { identitySection } from "../../../convex/lib/systems"
+import { identitySection, systemDefinition } from "../../../convex/lib/systems"
 
 export type DeckPageAction = {
   label: string
@@ -61,6 +69,8 @@ export function DeckCardList({
   onChooseCommander,
   onMarkOwned,
   onFocus,
+  onReplace,
+  replaceCompleted = 0,
 }: {
   /** why: hidden while the player searches, so results stay above the keyboard. */
   header: ReactNode
@@ -86,10 +96,18 @@ export function DeckCardList({
   onChooseCommander?: () => void
   onMarkOwned?: () => void
   onFocus: (card: DeckCard) => void
+  onReplace?: (card: DeckCard, query: string | undefined) => void
+  replaceCompleted?: number
 }) {
   const { themed } = useAppTheme()
   const [analysisSheet, setAnalysisSheet] = useState<"overview" | "hand">()
   const [checkoutOpen, setCheckoutOpen] = useState(false)
+  const completedReplace = useRef(replaceCompleted)
+  useEffect(() => {
+    if (replaceCompleted === completedReplace.current) return
+    completedReplace.current = replaceCompleted
+    setCheckoutOpen(true)
+  }, [replaceCompleted])
   const [includeSideboard, setIncludeSideboard] = useState(false)
   const [printingPicks, setPrintingPicks] = useState<StorePicks>(NO_STORE_PICKS)
   const [query, setQuery] = useState("")
@@ -423,7 +441,11 @@ export function DeckCardList({
           onIncludeSideboardChange={
             commanderSideboard && sideCount > 0 ? setIncludeSideboard : undefined
           }
-          onOpenCard={onFocus}
+          onChangeCard={
+            onReplace &&
+            ((card) =>
+              onReplace(card, replacementQuery(game, analysis?.detailsFor(card)?.typeLine)))
+          }
           onClose={() => setCheckoutOpen(false)}
         />
       ) : null}
@@ -447,6 +469,14 @@ export function DeckCardList({
       />
     </>
   )
+}
+
+function replacementQuery(game: string, typeLine: string | undefined) {
+  if (!typeLine) return undefined
+  const filter = systemDefinition(game)?.cardFilters?.find((entry) => entry.id === "type")
+  const types = filter && "fallback" in filter ? filter.fallback : undefined
+  const type = types?.find((entry) => typeLine.includes(entry))
+  return type ? `t:${type.toLowerCase()}` : undefined
 }
 
 const DECK_ROW_HEIGHT = 76

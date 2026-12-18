@@ -518,7 +518,7 @@ export function planStoreCheckoutFromCatalog(
     const wanted =
       picks === "cheapest"
         ? (cheapest?.printingId ?? item.printingId)
-        : (picks.get(item.cardId) ?? item.printingId)
+        : (picks.get(checkoutRowKey(item)) ?? picks.get(item.cardId) ?? item.printingId)
     const printing = picksPrinting
       ? (listed.find((entry) => entry.printingId === wanted) ?? cheapest ?? listed[0])
       : undefined
@@ -612,7 +612,7 @@ export function planStoreCheckout(
 export function cheapestPicksForPlan(plan: StoreCheckout): PrintingPicks {
   return new Map(
     plan.lines.flatMap(({ item, cheapestPrintingId }) =>
-      cheapestPrintingId ? [[item.cardId, cheapestPrintingId] as const] : [],
+      cheapestPrintingId ? [[checkoutRowKey(item), cheapestPrintingId] as const] : [],
     ),
   )
 }
@@ -625,7 +625,10 @@ export function compareStoreCheckouts(
   const stores = plans.map((plan) => plan.store)
   const firstLines = plans[0]?.lines ?? []
   const byStoreLine = new Map<Store, Map<string, CheckoutLine>>(
-    plans.map((plan) => [plan.store, new Map(plan.lines.map((line) => [line.item.cardId, line]))]),
+    plans.map((plan) => [
+      plan.store,
+      new Map(plan.lines.map((line) => [checkoutRowKey(line.item), line])),
+    ]),
   )
 
   const sharedTotals: Partial<Record<Store, number>> = Object.fromEntries(
@@ -641,8 +644,9 @@ export function compareStoreCheckouts(
     let allPriced = stores.length > 0
     let hasGapOrWarning = false
 
+    const rowKey = checkoutRowKey(item)
     for (const store of stores) {
-      const line = byStoreLine.get(store)?.get(item.cardId)
+      const line = byStoreLine.get(store)?.get(rowKey)
       if (!line) {
         allPriced = false
         hasGapOrWarning = true
@@ -714,4 +718,97 @@ export function compareStoreCheckouts(
     lowestSharedStore,
     gapRowCount,
   }
+}
+
+export function needsDecision(line: CheckoutLine) {
+  return line.problem !== undefined || line.unitCents === undefined
+}
+
+export type StoreOffer = { store: Store; line: CheckoutLine }
+export type StoreOfferCandidate = { store: Store; line: CheckoutLine }
+export type StoreOfferLookup = ReadonlyMap<string, readonly StoreOfferCandidate[]>
+
+export function checkoutRowKey(item: DeckOwnershipItem): string {
+  const identity =
+    item.printingId ??
+    item.card.printingId ??
+    item.card.scryfallId ??
+    item.card.providerCardId ??
+    item.card.name
+  return `${item.cardId}\0${identity}`
+}
+
+export function indexStoreOffers(plans: readonly StoreCheckout[]): StoreOfferLookup {
+  const index = new Map<string, StoreOfferCandidate[]>()
+  for (const plan of plans) {
+    for (const line of plan.lines) {
+      const key = checkoutRowKey(line.item)
+      const entry = { store: plan.store, line }
+      const list = index.get(key)
+      if (list) list.push(entry)
+      else index.set(key, [entry])
+    }
+  }
+  return index
+}
+
+export function findStoreLine(
+  lookup: StoreOfferLookup,
+  store: Store,
+  rowKey: string,
+): CheckoutLine | undefined {
+  return lookup.get(rowKey)?.find((entry) => entry.store === store)?.line
+}
+
+export function otherStoreOffer(
+  lookup: StoreOfferLookup,
+  store: Store,
+  rowKey: string,
+  stale = false,
+): StoreOffer | undefined {
+  let best: { offer: StoreOffer; warningCount: number; cents: number } | undefined
+  for (const candidate of lookup.get(rowKey) ?? []) {
+    if (candidate.store === store) continue
+    const { line } = candidate
+    if (line.problem) continue
+    const shortStock =
+      !stale && line.availableQty !== undefined && line.availableQty < line.item.missing
+    const warningCount =
+      (shortStock ? 1 : 0) + (line.belowCondition ? 1 : 0) + (line.unitCents === undefined ? 1 : 0)
+    const cents = line.unitCents ?? Number.POSITIVE_INFINITY
+    if (
+      !best ||
+      warningCount < best.warningCount ||
+      (warningCount === best.warningCount && cents < best.cents)
+    ) {
+      best = { offer: { store: candidate.store, line }, warningCount, cents }
+    }
+  }
+  return best?.offer
+}
+
+export function splitStoreCheckout(
+  catalog: CheckoutCatalog,
+  store: Store,
+  moves: ReadonlyMap<string, Store>,
+  picks: StorePicks,
+  condition: CheckoutCondition,
+): StoreCheckout[] {
+  const stores = [...new Set([store, ...moves.values()])]
+  const carts = stores.map((id) => {
+    const kept = catalog.missing.flatMap((item, index) =>
+      (moves.get(checkoutRowKey(item)) ?? store) === id ? [index] : [],
+    )
+    return planStoreCheckoutFromCatalog(
+      {
+        ...catalog,
+        missing: kept.map((index) => catalog.missing[index]),
+        candidates: kept.map((index) => catalog.candidates[index]),
+      },
+      id,
+      picks[id],
+      condition,
+    )
+  })
+  return carts.filter((cart) => cart.cardCount > 0)
 }

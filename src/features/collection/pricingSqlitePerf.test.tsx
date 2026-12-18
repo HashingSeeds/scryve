@@ -170,7 +170,6 @@ function CheckoutHost({ items }: { items: DeckOwnershipItem[] }) {
         items={items}
         picks={picks}
         onPicksChange={setPicks}
-        onOpenCard={jest.fn()}
         onClose={jest.fn()}
       />
     </ThemeProvider>
@@ -217,7 +216,7 @@ describe("100-card Commander deck with basic lands SQLite query-count stress tes
     }
   })
 
-  it("keeps StoreCheckoutSheet bounded on open, compare tab switch, and 50-printing basic-land picker", () => {
+  it("keeps StoreCheckoutSheet bounded on open, Compare cards, and 50-printing basic-land picker", () => {
     const deck = buildCommanderDeck()
     const { items } = computeDeckOwnership("mtg", deck)
     expect(items.length).toBeGreaterThanOrEqual(70)
@@ -235,20 +234,20 @@ describe("100-card Commander deck with basic lands SQLite query-count stress tes
       expect(spies.getPricesForPrinting).not.toHaveBeenCalled()
       expect(spies.getStoreConditionsForPrinting).not.toHaveBeenCalled()
 
+      fireEvent.press(screen.getByTestId("store-checkout-options"))
       fireEvent.press(screen.getByTestId("store-checkout-condition-NM"))
+      fireEvent.press(screen.getByTestId("store-checkout-options"))
       fireEvent.press(screen.getByTestId("store-checkout-condition-Any"))
       expect(spies.getPricesBatch).toHaveBeenCalledTimes(1)
       expect(spies.getStoreConditionsBatch).toHaveBeenCalledTimes(1)
       expect(spies.getStoreConditionsForPrinting).not.toHaveBeenCalled()
 
-      fireEvent.press(screen.getByTestId("store-checkout-tabs-compare"))
+      fireEvent.press(screen.getByTestId("store-checkout-view"))
       expect(spies.findPrintingsByCardIdsBatch).toHaveBeenCalledTimes(1)
       expect(spies.getPricesBatch).toHaveBeenCalledTimes(1)
       expect(spies.getStoreConditionsBatch).toHaveBeenCalledTimes(1)
 
-      fireEvent.press(screen.getByTestId("store-checkout-tabs-cart"))
-      fireEvent.press(screen.getByTestId("store-checkout-tcgplayer"))
-      fireEvent.press(screen.getByTestId("store-checkout-line-ora-basic-0"))
+      fireEvent.press(screen.getByTestId("store-checkout-cell-tcgplayer-ora-basic-0"))
 
       expect(spies.findPrintingsByCardId).not.toHaveBeenCalled()
       expect(spies.getPricesForPrinting).not.toHaveBeenCalled()

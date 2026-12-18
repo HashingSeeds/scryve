@@ -869,10 +869,6 @@ const decks = {
   checkout: {
     // Tab that shows one store's cart for checkout.
     cartTab: "Cart",
-    // Tab that compares all stores side by side.
-    compareTab: "Compare",
-    // Compare tab label when some cards have stock gaps or warnings across stores, e.g. "Compare (3)".
-    compareTabGaps: "Compare ({{count}})",
     // Freshness badge when store prices were fetched within the last hour.
     pricesJustNow: "Prices just updated",
     // Freshness badge showing how many hours old the cached prices are, e.g. "Prices from 5h ago".
@@ -885,10 +881,6 @@ const decks = {
     refreshingPrices: "Refreshing prices…",
     // Accessibility hint on the freshness badge button.
     refreshPricesHint: "Checks for newer store prices and stock",
-    // Banner shown when cached prices are at least a day old.
-    staleBanner: "Prices and stock are from {{date}}. Stock counts are hidden while stale.",
-    // Warning pill beside TCGplayer: Scryve uses daily Market Price and cannot verify live TCGplayer inventory.
-    stockNotChecked: "Stock not checked",
     // Shorter warning label under TCGplayer in the 3-column Compare summary.
     stockUncheckedShort: "Unchecked",
     // Subtitle on TCGplayer explaining totals are based on Scryfall Market Price.
@@ -903,18 +895,6 @@ const decks = {
     allInStockShort: "All in stock",
     // Card count shown under a store's total when some missing cards are excluded, e.g. "8 of 9 cards".
     cardsOfTotal: "{{count}} of {{total}} cards",
-    // Store subtitle when some cards are out of stock and left out of the store's cart and total.
-    outOfStockExcluded_one: "{{count}} out of stock not included",
-    outOfStockExcluded_other: "{{count}} out of stock not included",
-    // Store subtitle when a store does not carry some cards and leaves them out of the cart and total.
-    notSoldExcluded_one: "{{count}} not sold not included",
-    notSoldExcluded_other: "{{count}} not sold not included",
-    // Store subtitle when some cards are unavailable at a store (out of stock or not sold) and left out.
-    unavailableExcluded_one: "{{count}} unavailable not included",
-    unavailableExcluded_other: "{{count}} unavailable not included",
-    // Store subtitle when some deck entries match no card in the catalog and are left out.
-    unknownExcluded_one: "{{count}} unknown not included",
-    unknownExcluded_other: "{{count}} unknown not included",
     // Store warning when some cards have fewer copies in stock than the deck needs.
     lowStockCount_one: "{{count}} low stock",
     lowStockCount_other: "{{count}} low stock",
@@ -927,24 +907,12 @@ const decks = {
     // Store warning when some cards in the cart have no cached price.
     unpricedCount_one: "{{count}} unpriced",
     unpricedCount_other: "{{count}} unpriced",
-    // A store's total when some cards have no price at that store: "$42.10 + 3 unpriced".
-    totalUnpriced: "{{total}} + {{count}} unpriced",
     // Beside a card the chosen store has zero copies of in stock. {{store}} is Card Kingdom, Mana Pool or TCGplayer.
     outOfStock: "Out of stock at {{store}}",
-    // Beside a card the chosen store does not carry. {{store}} is Card Kingdom, Mana Pool or TCGplayer.
-    notSoldAt: "Not sold at {{store}}",
     // Beside a card the chosen store does not list or has none of in stock. {{store}} is TCGplayer, Mana Pool or Card Kingdom.
     notSold: "Not available at {{store}}",
-    // Appended after an out-of-stock or unavailable label to clarify the card is omitted from the cart.
-    notIncluded: "Not included",
     // Beside a card whose name matches no card in the catalog, often a typo from an import.
     unknownCard: "No card by this name",
-    // Appended beside an unknown card to invite tapping it to edit in the deck.
-    tapToFix: "Tap to fix",
-    // Warning under a card row when the store has fewer copies than needed, e.g. "Only 2 in stock".
-    onlyInStock: "Only {{count}} in stock",
-    // Warning under a Mana Pool card row when total inventory across all conditions is below needed copies.
-    atMostInStock: "At most {{count}} in stock",
     // Short warning inside a 3-column Compare cell when stock is below the needed copies.
     onlyLeft: "Only {{count}} left",
     // Short warning inside a Mana Pool Compare cell when total inventory across all conditions is below needed copies.
@@ -955,30 +923,24 @@ const decks = {
     belowCondition: "MP or lower only",
     // Label inside a Compare cell when a store carries a card but has no cached price.
     unpriced: "Unpriced",
-    // Pre-checkout warning listing cards left out of the selected store's cart.
-    notInCart: "Not in this cart: {{cards}}.",
-    // Pre-checkout warning listing cards with fewer copies in stock than needed.
-    lowStockWarning: "Low stock: {{cards}}.",
-    // One card entry inside lowStockWarning, e.g. "Swords to Plowshares (2 of 4 in stock)".
-    lowStockCard: "{{card}} ({{have}} of {{need}} in stock)",
-    // One Mana Pool entry inside lowStockWarning where feed quantity spans all conditions, e.g. "Alabaster Potion (at most 2 of 4 in stock)".
-    lowStockCardAtMost: "{{card}} (at most {{have}} of {{need}} in stock)",
-    // Pre-checkout warning when cards are only in LP or lower condition while NM is chosen. {{store}} is Card Kingdom or Mana Pool.
-    belowNmWarning: "Condition note: {{cards}} only in LP or lower at {{store}}.",
-    // Pre-checkout warning when cards are only in MP or lower condition while LP+ is chosen. {{store}} is Card Kingdom or Mana Pool.
-    belowConditionWarning: "Condition note: {{cards}} only in MP or lower at {{store}}.",
-    // Pre-checkout warning when TCGplayer is selected, reminding the player stock is not verified.
-    stockNotCheckedWarning:
-      "Stock not checked: TCGplayer uses Scryfall Market Price. Check availability in its cart.",
     // Heading above the apples-to-apples Compare summary covering only cards priced at every store.
     sameCardsHeader_one: "Same {{count}} card at all stores",
     sameCardsHeader_other: "Same {{count}} cards at all stores",
     // Shown in Compare when no single card is priced at all stores.
     noSharedCards: "No cards are priced at every store.",
-    // Toggle in Compare: compare each store's cheapest in-stock printing.
+    // Choice in the Buy sheet's options: every store's cart uses its cheapest in-stock printing of each card.
     cheapestPrintings: "Cheapest printings",
-    // Toggle in Compare: compare the deck's chosen printings (Card Kingdom always picks cheapest in stock).
+    // Choice in the Buy sheet's options: carts use the deck's printings (Card Kingdom always picks cheapest in stock).
     deckPrintings: "Deck printings",
+    // Short printing choice shown after the condition on the Buy sheet's options button, e.g. "LP+ · cheapest".
+    printingMode: {
+      cheapest: "cheapest",
+      deck: "deck printings",
+      // The player picked printings for some cards.
+      picked: "your picks",
+    },
+    // Accessibility label on the Buy sheet's options button that sets minimum condition and printings.
+    optionsLabel: "Condition and printings",
     // Filter chip in Compare showing all missing cards.
     filterAll: "All ({{count}})",
     // Filter chip in Compare showing only cards with stock gaps, low stock, or condition warnings.
@@ -1000,55 +962,69 @@ const decks = {
     gapsNotSold: "{{count}} not sold",
     // Short warning under a store column in Compare when cached stock is at least a day old.
     staleShort: "Stale stock",
-    // Primary button on the Compare tab: switches to Cart with the chosen store (and compared printings) so the player reviews before opening the store.
-    reviewCart: "Review {{store}} cart",
-    // Accessibility hint on a listed card: tapping it closes the sheet and opens the card in the deck.
-    openCard: "Opens the card in the deck",
-    // Under the store totals: the totals leave out shipping.
-    beforeShipping: "Before shipping",
-    // Label next to the minimum card condition picker in Buy missing (NM, LP+, Any).
-    minCondition: "Condition",
     // Minimum card condition options in Buy missing: Near Mint, Lightly Played or better, Any condition.
     condition: {
       nm: "NM",
       lpPlus: "LP+",
       any: "Any",
     },
-    // Note under Buy missing totals reminding the player that the store cart link cannot pre-select card condition. {{store}} is Card Kingdom, Mana Pool, or TCGplayer.
-    conditionCartNote: "Set condition in {{store}}'s cart",
-    // Note under Buy missing totals when TCGplayer is selected, clarifying that Scryfall market estimates do not filter by condition.
-    conditionTcgNote:
-      "Market estimate isn't filtered by condition · Set condition in TCGplayer's cart",
-    // Under the store totals: the day the prices were fetched, such as "Prices from Nov 27".
-    pricesFrom: "Prices from {{date}}",
-    // Shown when TCGplayer or Mana Pool is chosen: its cart matches the total only after the player optimizes it there. {{store}} is TCGplayer or Mana Pool.
-    optimize: "Optimize the {{store}} cart for this total",
+    // After the prices' age, when TCGplayer or Mana Pool is chosen: its cart matches the total only after the player optimizes it there, e.g. "Prices from 5h ago · Optimize the cart at Mana Pool to match". {{store}} is TCGplayer or Mana Pool.
+    optimize: "Optimize the cart at {{store}} to match",
     // Shown when Card Kingdom is chosen: its cart takes card names, so the store picks each printing. {{store}} is Card Kingdom.
     storePicks: "{{store}} picks the cheapest copy in stock",
-    // Action above the card list: sets every card in this order to its cheapest printing at the chosen store.
-    allCheapest: "Switch all to cheapest",
-    // Action above the card list, shown after the player changes printings: goes back to the deck's printings.
-    resetPrintings: "Reset",
-    // Accessibility hint on Reset.
-    // ja: printing is 収録版, as in 収録版を選択.
-    resetPrintingsHint: "Goes back to the printings in the deck",
     // Accessibility hint on a card in the list: opens its printings to pick one for this order only.
     choosePrinting: "Choose the printing for this order",
     // Toggle in Buy missing for Commander decks: includes sideboard cards in the order and total.
     includeSideboard: "Include sideboard",
-    // Toggle in Buy missing: when on, the order buys every copy the deck needs, including copies the player already owns.
-    ignoreOwned: "Buy copies I own too",
-    // Cart action. Saves every missing card, including ones left out of the store cart, to the To buy list on this device.
-    addToBuy: "Add to To buy",
-    // Feedback after Add to To buy. {{count}} is how many copies were saved.
-    addedToBuy_one: "Added {{count}} to To buy",
-    addedToBuy_other: "Added {{count}} to To buy",
     // Feedback when those copies are already on the To buy list, so nothing new was saved.
     alreadyOnToBuy: "Already on To buy",
-    open_one: "Open {{store}} with {{count}} card",
-    open_other: "Open {{store}} with {{count}} cards",
-    // Primary button when the selected store cannot include every known missing card, e.g. "Open Card Kingdom with 8 of 9 cards".
-    openPartial: "Open {{store}} with {{count}} of {{total}} cards",
+    // Title of the Buy sheet when it has Missing and All tabs.
+    buy: "Buy",
+    // Buy sheet tab: only the copies the player doesn't own. The count follows it.
+    scopeMissing: "Missing",
+    // Buy sheet tab: every card in the list, including copies the player owns. The count follows it.
+    scopeAll: "All",
+    // Header action that shows each card's price at every store side by side.
+    compareCards: "Compare cards",
+    // Store subtitle: cards that store doesn't have, left out of its cart.
+    unavailableCount_one: "{{count}} unavailable",
+    unavailableCount_other: "{{count}} unavailable",
+    // Store subtitle: list entries that match no card in the catalog.
+    unknownCount_one: "{{count}} unknown",
+    unknownCount_other: "{{count}} unknown",
+    // Section of cards the chosen store lacks or has no price for; the player picks what to do with each.
+    needsDecision: "Needs a decision",
+    // Why a card needs a decision: TCGplayer lists it but has no price.
+    noPrice: "No price",
+    // Status beside a card the chosen store lacks: it isn't in any cart.
+    leftOut: "Left out",
+    // Status beside an unpriced TCGplayer card: it stays in the TCGplayer cart.
+    keptInCart: "Kept in cart",
+    // Status beside a card the player moved to another store's cart. {{store}} is Card Kingdom, Mana Pool or TCGplayer.
+    movedTo: "At {{store}}",
+    // Primary choice on a card that needs a decision: replace it in the deck with another card.
+    changeCard: "Change card",
+    // Choice on a card that needs a decision: buy it in a second cart at another store, e.g. "Buy at Card Kingdom · $0.80".
+    buyAt: "Buy at {{store}} · {{price}}",
+    // Same as buyAt when that store lists the card without a price.
+    buyAtUnpriced: "Buy at {{store}}",
+    // Choice on a card the chosen store lacks: buy it nowhere.
+    leaveOut: "Leave out",
+    // Choice on an unpriced TCGplayer card: keep it in the TCGplayer cart.
+    keep: "Keep",
+    // Primary button: opens the store's cart with this many cards, e.g. "Open Mana Pool · 35".
+    openStore_one: "Open {{store}} · {{count}}",
+    openStore_other: "Open {{store}} · {{count}}",
+    // One of several numbered buttons when the order is split across stores, opened in order, e.g. "1 · Open Mana Pool · 35".
+    openStep_one: "{{step}} · Open {{store}} · {{count}}",
+    openStep_other: "{{step}} · Open {{store}} · {{count}}",
+    // A numbered store button after its cart was opened.
+    openedStore: "✓ Opened {{store}}",
+    // Button beside Open: saves every card in this order, including ones left out, to the To buy list on this device.
+    saveForLater: "Save for later",
+    // Short confirmation after Save for later. {{count}} is how many copies were saved.
+    savedToBuy_one: "Saved {{count}} to To buy",
+    savedToBuy_other: "Saved {{count}} to To buy",
   },
 
   deckLimit: {

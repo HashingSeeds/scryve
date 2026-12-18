@@ -2,22 +2,26 @@ import { useSyncExternalStore } from "react"
 import { router, useLocalSearchParams } from "expo-router"
 
 import { CardSearch } from "@/features/decks/CardSearchScreen"
+import { cardSection, printingKey } from "@/features/decks/deckCards"
 import { useDeckSearchHost, type DeckSearchHost } from "@/features/decks/deckSearchHost"
 import { useBackToBoard } from "@/features/game/useBackToBoard"
 import { LibraryTabs } from "@/features/library/LibraryTabs"
+import { translate } from "@/i18n/translate"
 
 const leave = () => (router.canGoBack() ? router.back() : router.replace("/"))
 
 export default function CardsRoute() {
-  const { game, deckId, scan, focus } = useLocalSearchParams<{
+  const { game, deckId, scan, focus, replace, query } = useLocalSearchParams<{
     game?: string
     deckId?: string
     scan?: "scan"
     focus?: string
+    replace?: string
+    query?: string
   }>()
   const host = useDeckSearchHost(deckId)
   const back = useBackToBoard()
-  if (host) return <DeckCardsRoute key={host.game} host={host} />
+  if (host) return <DeckCardsRoute key={host.game} host={host} replace={replace} query={query} />
   return (
     <LibraryTabs
       initial="cards"
@@ -29,8 +33,19 @@ export default function CardsRoute() {
   )
 }
 
-function DeckCardsRoute({ host }: { host: DeckSearchHost }) {
+function DeckCardsRoute({
+  host,
+  replace,
+  query,
+}: {
+  host: DeckSearchHost
+  replace?: string
+  query?: string
+}) {
   const cards = useSyncExternalStore(host.subscribe, host.cards, host.cards)
+  const onReplace = host.onReplace
+  const onReplaceCompleted = host.onReplaceCompleted
+  const replacing = replace ? cards.find((card) => printingKey(card) === replace) : undefined
   return (
     <CardSearch
       game={host.game}
@@ -40,9 +55,25 @@ function DeckCardsRoute({ host }: { host: DeckSearchHost }) {
       commanderCards={cards}
       deckCards={cards}
       deckKey={host.deckKey}
-      onAdd={host.onAdd}
+      initialQuery={query}
+      initialSection={replacing ? cardSection(replacing) : undefined}
+      onAdd={
+        replace
+          ? (next) => {
+              const previous = host.cards().find((card) => printingKey(card) === replace)
+              if (!previous || !onReplace)
+                return translate("decks:importBuild.useFailed", { card: next.name })
+              const error = onReplace(previous, next)
+              if (!error) {
+                onReplaceCompleted?.()
+                leave()
+              }
+              return error
+            }
+          : host.onAdd
+      }
       onRemove={host.onRemove}
-      onReplace={host.onReplace}
+      onReplace={onReplace}
       onClose={leave}
     />
   )

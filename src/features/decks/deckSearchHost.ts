@@ -13,6 +13,7 @@ export type DeckSearchHost = {
   onAdd: (card: SearchCard) => string | undefined
   onRemove: (card: SearchCard) => void
   onReplace?: (previous: SearchCard, next: SearchCard) => string | undefined
+  onReplaceCompleted?: () => void
   offlineCandidates?: KnownCardEntry[]
   // why: screens freeze on blur, so the deck screen under /cards never re-renders; read the draft through its store.
   cards: () => DeckCard[]

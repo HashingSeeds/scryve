@@ -5,15 +5,22 @@ import { storage } from "@/utils/storage"
 
 import { computeDeckOwnership } from "./deckOwnership"
 import {
+  checkoutRowKey,
   checkoutStores,
   compareStoreCheckouts,
+  indexStoreOffers,
+  loadCheckoutCatalog,
+  otherStoreOffer,
   planStoreCheckout,
+  planStoreCheckoutFromCatalog,
   preferredCheckoutCondition,
   preferredCheckoutStore,
   setPreferredCheckoutCondition,
   setPreferredCheckoutStore,
+  splitStoreCheckout,
   toBuyConditionForCheckout,
   type PrintingPicks,
+  type StoreCheckout,
 } from "./storeCheckout"
 
 function printing(
@@ -115,6 +122,53 @@ describe("planStoreCheckout", () => {
     ])
     expect(plan.totalCents).toBe(250 + 50)
     expect(new URL(plan.url ?? "").searchParams.get("c")).toBe("1 Sol Ring\n1 A-Digital Card")
+  })
+
+  it("offers each card the chosen store lacks at the cheapest other store, and splits moved cards into that store's cart", () => {
+    const { items } = computeDeckOwnership("mtg", deck)
+    const catalog = loadCheckoutCatalog("mtg", items, { includeCardKingdomMeta: true })
+    const plans = (["cardkingdom", "tcgplayer"] as const).map((store) =>
+      planStoreCheckoutFromCatalog(catalog, store),
+    )
+
+    const lookup = indexStoreOffers(plans)
+    const rowKey = (cardId: string) => checkoutRowKey(items.find((item) => item.cardId === cardId)!)
+    expect(otherStoreOffer(lookup, "cardkingdom", rowKey("ora-bolt"))).toMatchObject({
+      store: "tcgplayer",
+      line: { unitCents: 100 },
+    })
+    expect(otherStoreOffer(lookup, "cardkingdom", rowKey("ora-tower"))).toMatchObject({
+      store: "tcgplayer",
+      line: { unitCents: undefined },
+    })
+    expect(otherStoreOffer(lookup, "tcgplayer", rowKey("ora-alchemy"))?.store).toBe("cardkingdom")
+    expect(otherStoreOffer(lookup, "cardkingdom", rowKey("name:sol rnig"))).toBeUndefined()
+
+    const carts = splitStoreCheckout(
+      catalog,
+      "cardkingdom",
+      new Map([[rowKey("ora-bolt"), "tcgplayer" as const]]),
+      {},
+      "LP+",
+    )
+    expect(carts.map(({ store, cardCount }) => [store, cardCount])).toEqual([
+      ["cardkingdom", 2],
+      ["tcgplayer", 4],
+    ])
+    expect(new URL(carts[0].url ?? "").searchParams.get("c")).toBe("1 Sol Ring\n1 A-Digital Card")
+    expect(decodeURIComponent(carts[1].url ?? "")).toContain("c=4-3")
+
+    const emptied = splitStoreCheckout(
+      catalog,
+      "cardkingdom",
+      new Map([
+        [rowKey("ora-sol"), "tcgplayer" as const],
+        [rowKey("ora-alchemy"), "tcgplayer" as const],
+      ]),
+      {},
+      "LP+",
+    )
+    expect(emptied.map(({ store, cardCount }) => [store, cardCount])).toEqual([["tcgplayer", 1]])
   })
 
   it("starts TCGplayer from the deck's printing, and a pick swaps it for this order", () => {
@@ -593,4 +647,47 @@ describe("planStoreCheckout", () => {
       `https://www.tcgplayer.com/massentry?productline=YuGiOh&c=${encodeURIComponent("3-522101")}`,
     )
   })
+})
+
+it("prefers an alternate store that meets the requested quantity and condition", () => {
+  const item = {
+    name: "Lightning Bolt",
+    cardId: "ora-bolt",
+    card: { name: "Lightning Bolt", quantity: 4 },
+    needed: 4,
+    owned: 0,
+    missing: 4,
+  }
+  const plan = (
+    store: StoreCheckout["store"],
+    line: Partial<StoreCheckout["lines"][number]>,
+  ): StoreCheckout => ({
+    store,
+    condition: "LP+",
+    lines: [{ item, unitCents: 100, ...line }],
+    cardCount: 4,
+    totalMissingCount: 4,
+    totalCents: 400,
+    unpricedCount: 0,
+    outOfStockCount: 0,
+    notSoldCount: 0,
+    unknownCount: 0,
+    lowStockCount: 0,
+    belowConditionCount: 0,
+  })
+
+  const shortCheap = plan("tcgplayer", { unitCents: 100, availableQty: 2 })
+  const fullPricey = plan("manapool", { unitCents: 150 })
+  const key = checkoutRowKey(item)
+  expect(
+    otherStoreOffer(indexStoreOffers([shortCheap, fullPricey]), "cardkingdom", key)?.store,
+  ).toBe("manapool")
+  expect(
+    otherStoreOffer(indexStoreOffers([shortCheap, fullPricey]), "cardkingdom", key, true)?.store,
+  ).toBe("tcgplayer")
+
+  const belowCheap = plan("tcgplayer", { unitCents: 100, belowCondition: true })
+  expect(
+    otherStoreOffer(indexStoreOffers([belowCheap, fullPricey]), "cardkingdom", key)?.store,
+  ).toBe("manapool")
 })
