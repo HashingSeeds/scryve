@@ -558,6 +558,26 @@ describe("Lorcana scan profile", () => {
       collectorDenominator: "204",
       language: "en",
     })
+    expect(collectorHintFromCardBottom(["78/204 • en • 14"], "lorcana")).toEqual({
+      setCode: "14",
+      collectorNumber: "78",
+      collectorDenominator: "204",
+      language: "en",
+    })
+  })
+
+  it("prefers a complete collector row over an earlier stray fraction", () => {
+    expect(collectorHintFromCardBottom(["2/10", "13/PD1 - EN - 14"], "lorcana")).toEqual({
+      collectorNumber: "13",
+      collectorDenominator: "pd1",
+      language: "en",
+    })
+    expect(collectorHintFromCardBottom(["2/10", "13/204 • EN • 14"], "lorcana")).toEqual({
+      setCode: "14",
+      collectorNumber: "13",
+      collectorDenominator: "204",
+      language: "en",
+    })
   })
 
   it("keeps a promo denominator for name matching without a standalone resolving set code", () => {
@@ -652,9 +672,12 @@ describe("Lorcana scan profile", () => {
       nameFromCardTop(index, [["MAGICAL MAID"], ["Storyborn • Hero"]], "lorcana"),
     ).toBeUndefined()
     expect(
+      nameFromCardTop(index, [["MAGICAL MAID 4"], ["Storyborn • Hero"]], "lorcana"),
+    ).toBeUndefined()
+    expect(
       nameFromCardTop(
         index,
-        [["MAGICAL MAID"], ["Feather Duster"], ["Storyborn • Hero"]],
+        [["MAGICAL MAID 4"], ["Feather Duster"], ["Storyborn • Hero"]],
         "lorcana",
       )?.name,
     ).toBe("Magical Maid - Feather Duster")

@@ -353,18 +353,18 @@ function lorcanaTitleMatch(
 ): CardNameMatch | undefined {
   if (fragments.length === 0) return undefined
   const joined = fragments.join(" ")
-  // why: a character's base name can be one letter from a standalone card title ("Magical Maid" vs "Magical Aid"); never let a bare base resolve before its subtitle row arrives.
-  if (lorcanaCharacterBaseKeys(index).has(matchKey(joined))) return undefined
   const variants = cardTitleVariants(joined, "lorcana")
   const lines = variants.length > 0 ? variants : [joined]
+  const candidateKeys = lines.map(matchKey).filter(Boolean)
+  // why: a character's base name can be one letter from a standalone card title ("Magical Maid 4" vs "Magical Aid"); never let a bare base resolve before its subtitle row arrives.
+  const baseKeys = lorcanaCharacterBaseKeys(index)
+  if (candidateKeys.some((key) => baseKeys.has(key))) return undefined
   const match = firstUnambiguousCardName(index, lines)
   if (!match) return undefined
   const catalogKey = matchKey(match.name)
-  const candidateKeys = lines.map(matchKey).filter(Boolean)
   if (
     catalogKey &&
     !candidateKeys.includes(catalogKey) &&
-    candidateKeys.length > 0 &&
     candidateKeys.every((key) => catalogKey.startsWith(`${key} `) || catalogKey.endsWith(` ${key}`))
   )
     return undefined
@@ -379,15 +379,16 @@ function lorcanaTitleMatch(
  */
 function lorcanaNamesFromCardTop(index: CardNameIndex, rowsFromCardTop: string[][]) {
   const fragments: string[] = []
+  let best: CardNameMatch | undefined
   for (const row of rowsFromCardTop.slice(0, JOIN_BAND_LINES)) {
     const text = (row[0] ?? "").trim()
     if (!text) continue
     const match = lorcanaTitleMatch(index, [...fragments, text])
-    if (match) return { match, peeking: [], sublineSuspect: false }
+    if (match && (!best || match.similarity > best.similarity)) best = match
     if (looksLikeTypeLine(text, "lorcana")) break
     fragments.push(text)
   }
-  return { match: undefined, peeking: [], sublineSuspect: false }
+  return { match: best, peeking: [], sublineSuspect: false }
 }
 
 /**

@@ -422,32 +422,51 @@ const LORCANA_COLLECTOR = /\b(\d{1,4}[a-z]?)\s*\/\s*([A-Z0-9]{2,4})\b/i
 // why: only known collector languages count, so a promo denominator like "PD1" never reads as a language plus set number.
 const LORCANA_LANGUAGE_AND_SET = new RegExp(
   `\\b(${LANG_PATTERN})\\s*[•·★*.—–-]?\\s*(Q?\\d{1,2})\\b`,
-  "g",
+  "i",
 )
 
-function extractLorcanaHint(raw: readonly string[]): CollectorHint {
-  let collectorNumber: string | undefined
-  let collectorDenominator: string | undefined
-  let setCode: string | undefined
-  let language: string | undefined
-  for (const line of raw) {
-    if (!collectorNumber) {
-      const ratio = LORCANA_COLLECTOR.exec(line)
-      if (ratio) {
-        collectorNumber = ratio[1].replace(/^0+(?=\d)/, "").toLowerCase()
-        collectorDenominator = ratio[2].toLowerCase()
-      }
-    }
-    if (!setCode || !language) {
-      for (const setLang of line.matchAll(LORCANA_LANGUAGE_AND_SET)) {
-        const code = setLang[1] ?? ""
-        if (!(COLLECTOR_LANGUAGES as readonly string[]).includes(code)) continue
-        language ??= code.toLowerCase()
-        setCode ??= (setLang[2] ?? "").toLowerCase()
-        break
-      }
-    }
+type LorcanaCollectorRow = {
+  collectorNumber?: string
+  collectorDenominator?: string
+  setCode?: string
+  language?: string
+}
+
+function parseLorcanaCollectorRow(line: string): LorcanaCollectorRow {
+  const ratio = LORCANA_COLLECTOR.exec(line)
+  const setLang = LORCANA_LANGUAGE_AND_SET.exec(line)
+  return {
+    ...(ratio
+      ? {
+          collectorNumber: ratio[1].replace(/^0+(?=\d)/, "").toLowerCase(),
+          collectorDenominator: ratio[2].toLowerCase(),
+        }
+      : {}),
+    ...(setLang
+      ? {
+          language: (setLang[1] ?? "").toLowerCase(),
+          setCode: (setLang[2] ?? "").toLowerCase(),
+        }
+      : {}),
   }
+}
+
+function extractLorcanaHint(raw: readonly string[]): CollectorHint {
+  const rows = raw.map(parseLorcanaCollectorRow)
+  const completeIndex = rows.findIndex((row) => row.collectorNumber && row.language && row.setCode)
+  const ratioIndex =
+    completeIndex >= 0 ? completeIndex : rows.findIndex((row) => row.collectorNumber)
+  const ratioRow = ratioIndex >= 0 ? rows[ratioIndex] : undefined
+  const adjacent = ratioRow
+    ? [ratioRow, rows[ratioIndex - 1], rows[ratioIndex + 1]].filter(
+        (row): row is LorcanaCollectorRow => Boolean(row),
+      )
+    : []
+  const languageRow = adjacent.find((row) => row.language && row.setCode)
+  const collectorNumber = ratioRow?.collectorNumber
+  const collectorDenominator = ratioRow?.collectorDenominator
+  const language = languageRow?.language
+  const setCode = languageRow?.setCode
   const numericDenominator =
     collectorDenominator !== undefined && /^\d+$/.test(collectorDenominator)
   // why: a promo like "13/PD1 • EN • 14" shares set 14 number 13 with another identity in the catalog, so a set+number pair alone would resolve to the wrong card. Keep the named denominator for name-based resolution and omit the standalone set code.
