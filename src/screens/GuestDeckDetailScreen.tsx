@@ -291,6 +291,7 @@ export function GuestDeckDetailScreen({
           LeftActionComponent={<HeaderBack fallback="connected/decks/index" onPress={onBack} />}
         />
         <EmptyState
+          style={themed($empty)}
           headingTx="decks:guestDetail.unavailable"
           contentTx="decks:guestDetail.unavailableDetail"
           buttonTx="common:back"
@@ -941,5 +942,10 @@ export function GuestDeckDetailScreen({
 const $screen: ThemedStyle<ViewStyle> = ({ colors }) => ({
   flex: 1,
   backgroundColor: colors.surface,
+})
+const $empty: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flex: 1,
+  justifyContent: "center",
+  paddingHorizontal: spacing.md,
 })
 const $error: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.error })
