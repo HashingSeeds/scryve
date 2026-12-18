@@ -12,6 +12,7 @@ import { cardScanSpec, scanOcrBands } from "./cardScan"
 import { CardScanner, type ScannedCardAdd } from "./CardScanner"
 import {
   buildFaceSignatureDescriptors,
+  encodeFaceSignature,
   FACE_SIGNATURE_COLS,
   FACE_SIGNATURE_ROWS,
 } from "./faceSignature"
@@ -1099,6 +1100,7 @@ function solRingPrintings(
     artHash?: string
     tcgplayerId?: number
     variant?: string
+    faceSignature?: string
   }[]
 ) {
   catalogDb.clearAll()
@@ -1114,6 +1116,7 @@ function solRingPrintings(
         artHash,
         tcgplayerId,
         variant,
+        faceSignature,
       }) => ({
         game: "mtg",
         printingId: id,
@@ -1128,6 +1131,7 @@ function solRingPrintings(
         artist,
         artHash,
         tcgplayerId,
+        faceSignature,
         ...(variant ? { variant } : {}),
       }),
     ),
@@ -1686,6 +1690,52 @@ test("an upside-down face signature refines the base printing when the art hash 
   expect(onUpdatePrinting).toHaveBeenLastCalledWith(
     expect.any(Number),
     expect.objectContaining({ printingId: "tcg:570363" }),
+  )
+  catalogDb.clearAll()
+})
+
+test("a later signature match overrides an earlier art-hash selection of a sibling", async () => {
+  const liveSignature = Array.from(
+    { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
+    () => "64",
+  ).join("")
+  solRingPrintings(
+    {
+      id: "tmc-base",
+      set: "tmc",
+      number: "100",
+      artHash: "0000000000000000",
+      tcgplayerId: 1,
+      finishes: ["nonfoil"],
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [15, 15, 15, 15]),
+    },
+    {
+      id: "tmc-stamp",
+      set: "tmc",
+      number: "100",
+      artHash: "0000000000000003",
+      tcgplayerId: 2,
+      finishes: ["nonfoil"],
+      variant: "Stamp",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [8, 8, 8, 8]),
+    },
+  )
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("100/350 U TMC • EN", { artHash: "0000000000000000" })
+  collectorFrame("100/350 U TMC • EN", { artHash: "0000000000000000" })
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "tmc-base" }),
+  )
+  collectorFrame("100/350 U TMC • EN", {
+    artHash: "0000000000000000",
+    signature: liveSignature,
+    signatureCols: FACE_SIGNATURE_COLS,
+    signatureRows: FACE_SIGNATURE_ROWS,
+  })
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-stamp" }),
   )
   catalogDb.clearAll()
 })

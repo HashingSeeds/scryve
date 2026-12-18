@@ -383,6 +383,7 @@ export function CardScanner({
     condition: CardCondition
     evidence: PrintingEvidence
     artSelected: boolean
+    signatureSelected: boolean
     acceptedAt: number
   }>(undefined)
   const rejectedBySetLock = useRef(new Set<string>())
@@ -546,6 +547,7 @@ export function CardScanner({
     evidence: PrintingEvidence = "setAndNumber",
     bottomLines?: readonly string[],
     artSelected = false,
+    signatureSelected = false,
   ) {
     const id = nextId.current++
     const scanned: ScannedCard = {
@@ -595,6 +597,7 @@ export function CardScanner({
       condition: card.condition,
       evidence,
       artSelected,
+      signatureSelected,
       acceptedAt,
     }
     setAdded((current) => [scanned, ...current])
@@ -719,14 +722,17 @@ export function CardScanner({
       artHash: frameArtHash.current,
       faceSignature: frameSignature.current,
     })
+    const artHashSelected = refined.artHashSelected === true
+    const signatureSelected = refined.signatureSelected === true
+    const visuallySelected = artHashSelected || signatureSelected
     const nextPrinting = refined.printing
-    const visuallySelected = refined.artHashSelected === true || refined.signatureSelected === true
     const printingChanged = Boolean(
       nextPrinting?.printingId &&
       nextPrinting.printingId !== last.printingId &&
       (wantsPrintingRefine || visuallySelected),
     )
-    if (last.artSelected && visuallySelected && printingChanged) return
+    const signatureOverride = signatureSelected && !last.signatureSelected
+    if (last.artSelected && visuallySelected && printingChanged && !signatureOverride) return
     const committed = printingChanged
       ? nextPrinting
       : last.printingId
@@ -738,9 +744,15 @@ export function CardScanner({
       wantsPrintingRefine && nextPrinting
         ? printingEvidence(game, hint, lockedSet, nextPrinting)
         : last.evidence
-    const artSelected = last.artSelected || visuallySelected
+    const artSelected = last.artSelected || artHashSelected
+    const nextSignatureSelected = last.signatureSelected || signatureSelected
     if (!finishChanged && !printingChanged) {
-      lastAcceptedCard.current = { ...last, artSelected, evidence: nextEvidence }
+      lastAcceptedCard.current = {
+        ...last,
+        artSelected,
+        signatureSelected: nextSignatureSelected,
+        evidence: nextEvidence,
+      }
       return
     }
     const committedPrice = committed
@@ -785,6 +797,7 @@ export function CardScanner({
         setCode: committed?.setCode ?? last.setCode,
         collectorNumber: committed?.collectorNumber ?? last.collectorNumber,
         artSelected,
+        signatureSelected: nextSignatureSelected,
         evidence: nextEvidence,
       }
       return
@@ -798,6 +811,7 @@ export function CardScanner({
       setCode: committed?.setCode ?? last.setCode,
       collectorNumber: committed?.collectorNumber ?? last.collectorNumber,
       artSelected,
+      signatureSelected: nextSignatureSelected,
       evidence: nextEvidence,
     }
     // why: an add already sent to the deck has no scan ID there until it settles, so wait for it like a manual correction does.
@@ -1169,7 +1183,8 @@ export function CardScanner({
       },
       evidence,
       combinedBottomLines,
-      resolved.artHashSelected === true || resolved.signatureSelected === true,
+      resolved.artHashSelected === true,
+      resolved.signatureSelected === true,
     )
     heldScanId.current = scanId
     if (scanId !== undefined) cameraScanIdByName.current.set(frameKey, scanId)
@@ -1335,12 +1350,13 @@ export function CardScanner({
     evidence: PrintingEvidence = "setAndNumber",
     bottomLines?: readonly string[],
     artSelected = false,
+    signatureSelected = false,
   ) {
     if (inDeckAlready(card.name)) {
       skip(card.name)
       return undefined
     }
-    return add(card, evidence, bottomLines, artSelected)
+    return add(card, evidence, bottomLines, artSelected, signatureSelected)
   }
 
   function correct(wrong: ScannedCard, name?: string) {
