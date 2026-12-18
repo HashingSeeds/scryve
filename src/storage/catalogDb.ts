@@ -1020,6 +1020,15 @@ const nativeCatalogDb: CatalogDb = {
     return row ? (JSON.parse(row.json) as LocalCard) : undefined
   },
 
+  listLocalCardNames(game) {
+    return openCatalogNativeDb()
+      .getAllSync<{ name: string }>(
+        "SELECT json_extract(json, '$.name') AS name FROM local_cards WHERE game = ?",
+        [game],
+      )
+      .map((row) => row.name)
+  },
+
   findLocalCardsByNames(game, nameKeys) {
     const unique = [...new Set(nameKeys.filter(Boolean))]
     if (unique.length === 0) return []

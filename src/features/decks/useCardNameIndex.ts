@@ -3,7 +3,8 @@ import { useConvex } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 
 import { useCatalogSync } from "@/features/collection/catalogSync"
-import { supportsCardScanning } from "@/features/collection/systemCapabilities"
+import { systemCommerceCapabilities } from "@/features/collection/systemCapabilities"
+import { useKeywordRemindersVersion } from "@/features/rules/localCards"
 import { catalogDb } from "@/storage/catalogDb"
 import { registerMemoryPressureCleaner } from "@/utils/memoryPressure"
 import { loadString, saveString } from "@/utils/storage"
@@ -37,10 +38,14 @@ function indexFor(catalog: CardNameCatalog) {
   return lastBuilt.index
 }
 
-function localIndexFor(game: string, version: number): CardNameIndex | undefined {
+function localIndexFor(
+  game: string,
+  version: number,
+  listNames: (game: string) => string[],
+): CardNameIndex | undefined {
   const cached = localNameIndexes.get(game)
   if (cached && cached.version === version) return cached.index
-  const names = catalogDb.listPrintingNames(game)
+  const names = listNames(game)
   if (names.length === 0) return undefined
   const index = cardNameIndex(names)
   localNameIndexes.set(game, { version, index })
@@ -69,8 +74,12 @@ export function useCardNameIndex(game: string, deviceId: string, wanted: boolean
   const convex = useConvex()
   const scryfallCatalog =
     systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
-  const localCatalog = !scryfallCatalog && supportsCardScanning(game)
+  const capabilities = systemCommerceCapabilities(game)
+  const localCatalog = !scryfallCatalog && capabilities.scanning
+  // why: a deck-only scan system has no printings pack, so its names come from the offline card file.
+  const localCards = !scryfallCatalog && !localCatalog && Boolean(capabilities.deckNameScanning)
   const catalogSync = useCatalogSync(game, wanted && localCatalog)
+  const localCardsVersion = useKeywordRemindersVersion()
   // why: the scanner stays open across a game switch, so an index built for the last game must not match this one's reads.
   const [built, setBuilt] = useState<{ game: string; index: CardNameIndex | undefined }>()
 
@@ -81,7 +90,11 @@ export function useCardNameIndex(game: string, deviceId: string, wanted: boolean
         current?.game === game && current.index === index ? current : { game, index },
       )
     if (localCatalog) {
-      show(localIndexFor(game, catalogSync.version))
+      show(localIndexFor(game, catalogSync.version, catalogDb.listPrintingNames))
+      return
+    }
+    if (localCards) {
+      show(localIndexFor(game, localCardsVersion, catalogDb.listLocalCardNames))
       return
     }
     if (!scryfallCatalog) {
@@ -105,7 +118,17 @@ export function useCardNameIndex(game: string, deviceId: string, wanted: boolean
     return () => {
       active = false
     }
-  }, [catalogSync.version, convex, deviceId, game, localCatalog, scryfallCatalog, wanted])
+  }, [
+    catalogSync.version,
+    convex,
+    deviceId,
+    game,
+    localCards,
+    localCardsVersion,
+    localCatalog,
+    scryfallCatalog,
+    wanted,
+  ])
 
   return built?.game === game ? built.index : undefined
 }

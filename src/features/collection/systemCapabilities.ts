@@ -22,6 +22,7 @@ export interface SystemCommerceCapabilities {
   readonly printingsAndPrices: boolean
   readonly printingsPackRevision?: string
   readonly scanning: boolean
+  readonly deckNameScanning?: boolean
   readonly scanProfile?: ScanProfile
   readonly foilStarDetection?: boolean
   readonly printingLevelIdentity?: boolean
@@ -87,6 +88,8 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<
   lorcana: {
     printingsAndPrices: false,
     scanning: false,
+    deckNameScanning: true,
+    scanProfile: "lorcana",
     finishes: ["nonfoil", "foil"],
     stores: [],
     tcgplayer: {
@@ -152,6 +155,11 @@ export function systemCommerceCapabilities(game: string | undefined): SystemComm
 
 export function supportsCardScanning(game: string | undefined): boolean {
   return systemCommerceCapabilities(game).scanning
+}
+
+export function supportsDeckScanning(game: string | undefined): boolean {
+  const capabilities = systemCommerceCapabilities(game)
+  return capabilities.scanning || Boolean(capabilities.deckNameScanning)
 }
 
 export function supportsCardPricing(game: string | undefined): boolean {
