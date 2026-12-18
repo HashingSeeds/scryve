@@ -33,6 +33,7 @@ const scoringDecisions: PhotoDecision[] = [
   decision({
     image: "a",
     profile: "magic",
+    outlined: true,
     decision: "accept",
     identity: "confirmed",
     printing: "confirmed",
@@ -51,13 +52,14 @@ const scoringDecisions: PhotoDecision[] = [
   decision({
     image: "c",
     profile: "pokemon_tcg",
+    outlined: false,
     decision: "candidate",
     vote: "eligible",
     identity: "confirmed",
     printing: "ambiguous",
     name: "Gamma",
   }),
-  decision({ image: "d", profile: "pokemon_tcg", decision: "no_detection" }),
+  decision({ image: "d", profile: "pokemon_tcg", outlined: false, decision: "no_detection" }),
   decision({ image: "e", profile: "magic", decision: "accept", name: "Alpha" }),
   decision({ image: "f", profile: "magic" }),
   decision({ image: "g", profile: "magic" }),
@@ -153,7 +155,8 @@ describe("benchmark scoring", () => {
 
     expect(bucket(summary, "mtg", "standard")).toMatchObject({
       cases: 2,
-      detected: 2,
+      outlined: 1,
+      outlineKnown: 1,
       acceptCorrect: 1,
       acceptWrong: 1,
       abstain: 0,
@@ -163,6 +166,8 @@ describe("benchmark scoring", () => {
     })
     expect(bucket(summary, "mtg", "hard")).toMatchObject({
       cases: 1,
+      outlined: 0,
+      outlineKnown: 0,
       acceptCorrect: 0,
       acceptWrong: 1,
       printingSupported: 1,
@@ -170,13 +175,15 @@ describe("benchmark scoring", () => {
     })
     expect(bucket(summary, "pokemon", "standard")).toMatchObject({
       cases: 1,
-      detected: 1,
+      outlined: 0,
+      outlineKnown: 1,
       abstain: 1,
       printingSupported: 0,
     })
     expect(bucket(summary, "pokemon", "hard")).toMatchObject({
       cases: 1,
-      detected: 0,
+      outlined: 0,
+      outlineKnown: 1,
       abstain: 1,
     })
     expect(summary.unscored).toEqual({
@@ -190,6 +197,47 @@ describe("benchmark scoring", () => {
     })
   })
 
+  it("counts a true outline apart from the decision, and leaves legacy rows unknown", () => {
+    const summary = summarizeBenchmark(
+      [
+        decision({
+          image: "full-frame-no-corners",
+          profile: "magic",
+          outlined: false,
+          decision: "candidate",
+          vote: "eligible",
+          name: "No Corners",
+        }),
+        decision({
+          image: "outlined-unreadable",
+          profile: "magic",
+          outlined: true,
+          decision: "candidate",
+          reason: "no name or collector read",
+        }),
+        decision({ image: "legacy-unknown", profile: "magic", decision: "accept", name: "Legacy" }),
+      ],
+      {
+        "full-frame-no-corners": { game: "mtg", name: "No Corners" },
+        "outlined-unreadable": { game: "mtg", name: "Outlined" },
+        "legacy-unknown": { game: "mtg", name: "Legacy" },
+      },
+      undefined,
+      {
+        "full-frame-no-corners": { difficulty: "standard", split: "practice", group: "n" },
+        "outlined-unreadable": { difficulty: "standard", split: "practice", group: "o" },
+        "legacy-unknown": { difficulty: "standard", split: "practice", group: "p" },
+      },
+    )
+    expect(bucket(summary, "mtg", "standard")).toMatchObject({
+      cases: 3,
+      outlined: 1,
+      outlineKnown: 2,
+      acceptCorrect: 1,
+      abstain: 2,
+    })
+  })
+
   it("renders held-out results as aggregates without cases", () => {
     const sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     const summary = summarizeBenchmark(
@@ -197,6 +245,7 @@ describe("benchmark scoring", () => {
         decision({
           image: sha,
           profile: "magic",
+          outlined: true,
           decision: "accept",
           identity: "confirmed",
           printing: "confirmed",
@@ -211,7 +260,7 @@ describe("benchmark scoring", () => {
     )
     const report = renderBenchmark(summary)
     expect(report).toContain("(held-out)")
-    expect(report).toContain("| mtg | hard | 1 | 1 | 1 | 0 | 0 | 1 | 1 | 0 |")
+    expect(report).toContain("| mtg | hard | 1 | 1 | 1 | 1 | 0 | 0 | 1 | 1 | 0 |")
     expect(report).not.toContain(sha)
     expect(report).not.toContain("secret-photo.jpg")
     expect(report).not.toContain("Secret Card")

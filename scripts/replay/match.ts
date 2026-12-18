@@ -54,6 +54,7 @@ export type PhotoDecision = ScanDecision & {
   rescue?: string
   setCode?: string
   collectorNumber?: string
+  outlined?: boolean
 }
 
 const PROFILES = Object.keys(CARD_SCAN_SPECS) as CollectorScanProfile[]
@@ -188,6 +189,7 @@ export async function decide(
     }
   }
   const photo = toPhoto(record)
+  const outlined = Boolean(record.cardCorners)
   // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
   const upsideDown = record.rescue !== "flip" && (cardIsUpsideDown(photo) ?? false)
   const frame = readScanFrame({
@@ -221,7 +223,7 @@ export async function decide(
           bottomHint,
           lockedSet: "",
           resolved,
-          detected: Boolean(record.cardCorners),
+          detected: outlined,
         })
       : undefined
   const sameCode =
@@ -237,7 +239,7 @@ export async function decide(
           .map((row) => ({ printingId: row.printingId, cardId: row.cardId }))
       : undefined
   const decision = decideScan({
-    detected: Boolean(record.cardCorners),
+    detected: outlined,
     read,
     usedCollectorFallback: frame.usedCollectorFallback,
     hintCollectorNumber: bottomHint.collectorNumber,
@@ -256,6 +258,7 @@ export async function decide(
     rescue: record.rescue,
     setCode: resolved?.printing?.setCode,
     collectorNumber: resolved?.printing?.collectorNumber,
+    outlined,
     ...decision,
   }
 }
