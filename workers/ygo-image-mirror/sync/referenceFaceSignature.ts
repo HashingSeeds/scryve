@@ -1,27 +1,14 @@
-import { execFileSync } from "node:child_process"
-
+import { REFERENCE_HEIGHT, REFERENCE_WIDTH, referenceGrayscale } from "./referenceArtHash"
 import type { Fetch } from "./tcgcsv"
-import {
-  FACE_SIGNATURE_COLS,
-  FACE_SIGNATURE_ROWS,
-  faceGridFromLuma,
-} from "../../../src/features/decks/faceSignature"
+import { faceGridFromLuma } from "../../../src/features/decks/faceSignature"
 
-const WIDTH = 252
-const HEIGHT = 352
-
-export function referenceFaceGrid(
-  image: Buffer,
-  cols = FACE_SIGNATURE_COLS,
-  rows = FACE_SIGNATURE_ROWS,
-): number[] {
-  const grayscale = execFileSync(
-    "convert",
-    ["-", "-resize", `${WIDTH}x${HEIGHT}!`, "-colorspace", "gray", "-depth", "8", "gray:-"],
-    { input: image, stdio: ["pipe", "pipe", "pipe"], timeout: 10_000 },
+export function referenceFaceGrid(image: Buffer): number[] {
+  const grayscale = referenceGrayscale(image)
+  return faceGridFromLuma(
+    REFERENCE_WIDTH,
+    REFERENCE_HEIGHT,
+    (x, y) => grayscale[y * REFERENCE_WIDTH + x],
   )
-  if (grayscale.length !== WIDTH * HEIGHT) throw new Error("Expected one reference card image")
-  return faceGridFromLuma(WIDTH, HEIGHT, (x, y) => grayscale[y * WIDTH + x], cols, rows)
 }
 
 export async function fetchReferenceFaceGrid(

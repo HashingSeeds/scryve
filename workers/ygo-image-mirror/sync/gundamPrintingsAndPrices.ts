@@ -23,7 +23,7 @@ import {
   printingsPackPath,
   trimPriceTuple,
 } from "../../../convex/lib/cardPricing"
-import { GUNDAM_ART_BAND } from "../../../src/features/decks/cardScan"
+import { CODE_CARD_ART_BAND } from "../../../src/features/decks/cardScan"
 
 import { mirrorOrigin } from "./index"
 
@@ -186,7 +186,7 @@ export async function syncGundamPrintingsAndPrices(options: SyncOptions) {
   const { printingsPack, pricesPack } = await buildGundamPrintingsAndPrices(
     fetcher,
     report,
-    (url) => fetchReferenceArtHash(fetcher, url, GUNDAM_ART_BAND),
+    (url) => fetchReferenceArtHash(fetcher, url, CODE_CARD_ART_BAND),
   )
   const printingsGzip = gzipSync(JSON.stringify(printingsPack), { level: 9 })
   const pricesGzip = gzipSync(JSON.stringify(pricesPack), { level: 9 })

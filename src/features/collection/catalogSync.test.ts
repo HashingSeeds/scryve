@@ -1012,7 +1012,7 @@ describe("catalogSync", () => {
     expect(
       resolveScannedPrinting("pokemon", "Phantump", {}, { faceSignature: liveSignature })
         .signatureSelected,
-    ).toBeUndefined()
+    ).toBe(false)
   })
 
   it("keeps an exact unique collector match instead of scoring another sibling group", () => {
@@ -1053,7 +1053,7 @@ describe("catalogSync", () => {
       { faceSignature: liveSignature },
     )
     expect(picked.printing?.printingId).toBe("svp-085")
-    expect(picked.signatureSelected).toBeUndefined()
+    expect(picked.signatureSelected).toBe(false)
   })
 
   it("keeps the base sibling when the live signature matches it", () => {

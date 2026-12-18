@@ -272,7 +272,7 @@ export async function decide(
       frameBottomHint,
       rowsFromCardTop,
       profile,
-      Boolean(record.bottomLines.length && frameBottomHint.collectorNumber),
+      record.bottomLines.length > 0,
     ),
     artRefuted: artRefutesCode({
       artHash: record.artHash,

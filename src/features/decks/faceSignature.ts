@@ -16,10 +16,10 @@ export function faceGridFromLuma(
   width: number,
   height: number,
   lumaAt: (x: number, y: number) => number,
-  cols = FACE_SIGNATURE_COLS,
-  rows = FACE_SIGNATURE_ROWS,
 ): number[] {
-  const cells = new Array<number>(cols * rows).fill(0)
+  const cols = FACE_SIGNATURE_COLS
+  const rows = FACE_SIGNATURE_ROWS
+  const cells = new Array<number>(FACE_SIGNATURE_CELL_COUNT).fill(0)
   if (width < 2 || height < 2) return cells
   for (let row = 0; row < rows; row += 1) {
     const v = (row + 0.5) / rows
@@ -86,14 +86,11 @@ export function decodeFaceSignature(
   return { cells, values }
 }
 
-export function faceGridFromHex(
-  signature: string | undefined,
-  cols = FACE_SIGNATURE_COLS,
-  rows = FACE_SIGNATURE_ROWS,
-): number[] | undefined {
-  if (!signature || cols <= 0 || rows <= 0) return undefined
-  if (signature.length !== cols * rows * 2 || !/^[0-9a-f]+$/i.test(signature)) return undefined
-  const cells = new Array<number>(cols * rows)
+export function faceGridFromHex(signature: string | undefined): number[] | undefined {
+  if (!signature) return undefined
+  if (signature.length !== FACE_SIGNATURE_CELL_COUNT * 2 || !/^[0-9a-f]+$/i.test(signature))
+    return undefined
+  const cells = new Array<number>(FACE_SIGNATURE_CELL_COUNT)
   for (let i = 0; i < cells.length; i += 1) {
     cells[i] = Number.parseInt(signature.slice(i * 2, i * 2 + 2), 16)
   }

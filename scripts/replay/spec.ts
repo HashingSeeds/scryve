@@ -1,6 +1,10 @@
 import { writeFileSync } from "node:fs"
 
-import { cardScanSpec, type CollectorScanProfile } from "../../src/features/decks/cardScan"
+import {
+  cardScanSpec,
+  scanOcrBands,
+  type CollectorScanProfile,
+} from "../../src/features/decks/cardScan"
 
 const profile = (process.argv[2] ?? "onepiece") as CollectorScanProfile
 const mode = process.argv[3] ?? "raw"
@@ -11,7 +15,8 @@ writeFileSync(
     mode,
     profile,
     cardAspect: spec.cardAspect,
-    bands: spec.ocrBands,
+    // why: the app passes these resolved bands to the camera, so replay reads with the same levels.
+    bands: scanOcrBands(spec, "ios"),
     artBand: spec.artBand,
   }),
 )

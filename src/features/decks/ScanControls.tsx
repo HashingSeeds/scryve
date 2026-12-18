@@ -18,8 +18,9 @@ import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 
 export const CAMERA_BACKING = "rgba(0,0,0,0.62)"
 export const CAMERA_WARN = "#DDA28E"
-const ON_CAMERA = "#FFFFFF"
-const ON_CAMERA_DIM = "rgba(255,255,255,0.72)"
+export const ON_CAMERA = "#FFFFFF"
+export const ON_CAMERA_DIM = "rgba(255,255,255,0.72)"
+export const ON_CAMERA_FILL = "rgba(255,255,255,0.14)"
 const CAMERA_HAIRLINE = "rgba(255,255,255,0.16)"
 const SCAN_FINISHES: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
 const SCAN_CONDITIONS: readonly CardCondition[] = ["NM", "LP", "MP", "HP", "DMG"]

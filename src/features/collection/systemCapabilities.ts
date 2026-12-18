@@ -25,6 +25,8 @@ export interface SystemCommerceCapabilities {
   readonly scanProfile?: ScanProfile
   readonly foilStarDetection?: boolean
   readonly printingLevelIdentity?: boolean
+  /** why: only these catalogs carry face signatures, so other games skip the per-frame signature lookup. */
+  readonly faceSignatures?: boolean
   readonly finishes: readonly CardFinish[]
   readonly stores: readonly Store[]
   readonly tcgplayer?: TcgplayerProductLine
@@ -62,6 +64,7 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<
     scanning: true,
     scanProfile: "pokemon_tcg",
     printingLevelIdentity: true,
+    faceSignatures: true,
     finishes: ["nonfoil", "foil", "reverse_holo"],
     stores: ["tcgplayer"],
     tcgplayer: {
