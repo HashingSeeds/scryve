@@ -54,6 +54,39 @@ printings, listed in `ambiguousPrintings`; `default` = nothing narrowed it, but 
 only one printing; `none`), the resolved `printingId`, the basis (`code` / `art` / `name` /
 `fallback`), and an abstention `reason`. The live scanner judges each frame with the same code.
 
+## Pokémon visual cue diagnostic (opt-in)
+
+An offline measurement for Pokémon TCG replay records. It samples two inset, card-relative
+regions from the replay's `cardCorners` (no live scanner or replay decision changes, and the
+default replay JSONL stays unchanged):
+
+- `upperRight` (u 0.60-0.86, v 0.04-0.13 from the card top): red ink share, connected red
+  component count, largest red component share, and washed-out share in the printed HP band.
+- `center` (u 0.28-0.72, v 0.40-0.72): saturated share, dominant hue and hue concentration,
+  dark share, edge share, and washed-out share in the central emblem-sized box.
+
+The sampler needs the existing replay JSONL and the photos, matched by SHA-256 rather than
+filename. Run raw photos and screenshots as separate inputs when comparing sources. Screenshots
+work only when the card outline exists; sampling stays inside the card, so surrounding scanner
+UI is excluded. Unoutlined photos, sideways or unknown OCR text rotation, card sides under
+160 px, and regions with more than half washed-out pixels abstain.
+
+```sh
+# 1. sample raw region measurements from outlined cards
+xcrun swiftc -O scripts/replay/pokemonCues.swift -o /tmp/cardphoto-cues
+/tmp/cardphoto-cues --replay /tmp/replay-pokemon.jsonl --out /tmp/cues-raw.jsonl \
+  ~/path/to/photo-folder
+
+# 2. apply abstention gates (measurements only, no card, era, or type labels)
+pnpm tsx --tsconfig scripts/replay/tsconfig.json scripts/replay/pokemonCues.ts \
+  --raw /tmp/cues-raw.jsonl --out /tmp/pokemon-cues.jsonl
+```
+
+The numbers are region measurements, not proof of card era, HP, or energy type. Color alone is
+not enough: an upper-right red label can appear on a non-Pokémon card, and saturated central
+emblem-like artwork can appear on trainers and holos. Practice photos also showed missing
+outlines on raw photos and glare or holo reflections that shift luminance and saturation.
+
 ## Limitations vs the live camera
 
 - One frame per photo: the live scanner votes across two steady frames and refines the

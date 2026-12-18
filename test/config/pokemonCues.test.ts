@@ -1,0 +1,125 @@
+import {
+  interpretPokemonCues,
+  MAX_WASHED_SHARE,
+  MIN_CARD_PX,
+  type RawPokemonCues,
+} from "../../scripts/replay/pokemonCues"
+
+const raw = (overrides: Partial<RawPokemonCues> = {}): RawPokemonCues => ({
+  image: "hash",
+  profile: "pokemon_tcg",
+  width: 1000,
+  height: 1400,
+  orientation: "up",
+  outlined: true,
+  cardWidthPx: 600,
+  cardHeightPx: 840,
+  text: { confidentLines: 2, meanAngleDegrees: 0, rotation: "upright" },
+  upperRight: {
+    u: [0.6, 0.86],
+    v: [0.04, 0.13],
+    redInkShare: 0.12,
+    redInkComponents: 2,
+    redInkLargestComponentShare: 0.54,
+    washedShare: 0,
+  },
+  center: {
+    u: [0.28, 0.72],
+    v: [0.4, 0.72],
+    saturatedShare: 0.36,
+    dominantHueDegrees: 347,
+    hueConcentration: 0.99,
+    darkShare: 0.28,
+    edgeShare: 0.06,
+    washedShare: 0,
+  },
+  ...overrides,
+})
+
+describe("pokemonCues", () => {
+  it("passes outlined region measurements through without a card, era, or type verdict", () => {
+    const result = interpretPokemonCues(raw())
+    expect(result).toEqual({
+      image: "hash",
+      profile: "pokemon_tcg",
+      version: 1,
+      outlined: true,
+      rotation: "upright",
+      upperRight: { status: "measured", ...raw().upperRight },
+      center: { status: "measured", ...raw().center },
+    })
+    expect(result).not.toHaveProperty("era")
+    expect(result).not.toHaveProperty("type")
+    expect(result).not.toHaveProperty("decision")
+  })
+
+  it("uses the OCR text rotation when mapping the printed upper-right region", () => {
+    expect(
+      interpretPokemonCues(
+        raw({ text: { confidentLines: 1, meanAngleDegrees: 180, rotation: "upsideDown" } }),
+      ).rotation,
+    ).toBe("upsideDown")
+  })
+
+  it("abstains without outlined corners or for a non-Pokémon record", () => {
+    expect(interpretPokemonCues(raw({ outlined: false }))).toMatchObject({
+      upperRight: { status: "abstained", reason: "missing_corners" },
+      center: { status: "abstained", reason: "missing_corners" },
+    })
+    expect(interpretPokemonCues(raw({ profile: "magic" }))).toMatchObject({
+      upperRight: { status: "abstained", reason: "wrong_profile" },
+      center: { status: "abstained", reason: "wrong_profile" },
+    })
+    expect(interpretPokemonCues(raw({ error: "photo_not_found" }))).toMatchObject({
+      upperRight: { status: "abstained", reason: "photo_not_found" },
+      center: { status: "abstained", reason: "photo_not_found" },
+    })
+    expect(interpretPokemonCues(raw({ error: "bitmap_unreadable" }))).toMatchObject({
+      upperRight: { status: "abstained", reason: "measurement_failed" },
+      center: { status: "abstained", reason: "measurement_failed" },
+    })
+  })
+
+  it("abstains when OCR cannot choose an upright or upside-down card", () => {
+    expect(
+      interpretPokemonCues(
+        raw({ text: { confidentLines: 0, meanAngleDegrees: null, rotation: "unknown" } }),
+      ),
+    ).toMatchObject({
+      upperRight: { status: "abstained", reason: "orientation_unknown" },
+      center: { status: "abstained", reason: "orientation_unknown" },
+    })
+    expect(
+      interpretPokemonCues(
+        raw({ text: { confidentLines: 2, meanAngleDegrees: 90, rotation: "sideways" } }),
+      ),
+    ).toMatchObject({
+      upperRight: { status: "abstained", reason: "sideways_not_supported" },
+      center: { status: "abstained", reason: "sideways_not_supported" },
+    })
+  })
+
+  it("abstains when the outline is too small or a region is mostly washed out", () => {
+    expect(
+      interpretPokemonCues(raw({ cardWidthPx: MIN_CARD_PX - 1, cardHeightPx: 840 })),
+    ).toMatchObject({
+      upperRight: { status: "abstained", reason: "card_too_small" },
+      center: { status: "abstained", reason: "card_too_small" },
+    })
+    const washed = interpretPokemonCues(
+      raw({
+        upperRight: { ...raw().upperRight!, washedShare: MAX_WASHED_SHARE + 0.01 },
+        center: { ...raw().center!, washedShare: MAX_WASHED_SHARE + 0.01 },
+      }),
+    )
+    expect(washed).toMatchObject({
+      upperRight: { status: "abstained", reason: "overexposed" },
+      center: { status: "abstained", reason: "overexposed" },
+    })
+    const oneRegion = interpretPokemonCues(
+      raw({ upperRight: { ...raw().upperRight!, washedShare: MAX_WASHED_SHARE + 0.01 } }),
+    )
+    expect(oneRegion.upperRight).toMatchObject({ status: "abstained", reason: "overexposed" })
+    expect(oneRegion.center.status).toBe("measured")
+  })
+})
