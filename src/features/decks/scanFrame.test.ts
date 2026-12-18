@@ -10,6 +10,7 @@ import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import { cardNameIndex } from "./cardNameMatch"
 import type { CollectorScanProfile } from "./cardScan"
+import { encodeFaceSignature, FACE_SIGNATURE_COLS, FACE_SIGNATURE_ROWS } from "./faceSignature"
 import { judgeScanFrame, readScanFrame, scanBottomHint } from "./scanFrame"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
 import type { CardPhotoText } from "../../../modules/card-text-reader"
@@ -197,12 +198,12 @@ describe("shared frame judgment", () => {
 })
 
 function pack(
-  rows: [id: string, code: string, name: string, set: string][],
+  rows: [id: string, code: string, name: string, set: string, faceSignature?: string][],
 ): Record<string, unknown> {
   return {
     version: "v1",
     sets: Object.fromEntries(rows.map(([, , , set]) => [set, set.toUpperCase()])),
-    rows: rows.map(([id, code, name, set], index) => [
+    rows: rows.map(([id, code, name, set, faceSignature], index) => [
       id,
       code,
       name,
@@ -212,6 +213,10 @@ function pack(
       encodeFinishes(["nonfoil"]),
       index + 1,
       "",
+      "",
+      faceSignature ? "Parallel" : "",
+      "",
+      faceSignature ?? "",
     ]),
   }
 }
@@ -233,7 +238,26 @@ describe("replay decide", () => {
     catalogDb.clearAll()
     const dir = mkdtempSync(join(tmpdir(), "replay-catalog-"))
     const games: [string, Record<string, unknown>][] = [
-      ["onepiece", pack([["tcg:1", "OP01-002", "Trafalgar Law", "op01"]])],
+      [
+        "onepiece",
+        pack([
+          ["tcg:1", "OP01-002", "Trafalgar Law", "op01"],
+          [
+            "tcg:2",
+            "OP01-024",
+            "Monkey.D.Luffy",
+            "op01",
+            encodeFaceSignature([0, 1, 2, 3], [15, 15, 15, 15]),
+          ],
+          [
+            "tcg:3",
+            "OP01-024",
+            "Monkey.D.Luffy",
+            "op01",
+            encodeFaceSignature([0, 1, 2, 3], [8, 8, 8, 8]),
+          ],
+        ]),
+      ],
       ["ygo", pack([["ygo:1", "LEDE-EN001", "Yummyusment☆Mignon", "lede"]])],
     ]
     for (const [game, printings] of games) {
@@ -262,19 +286,31 @@ describe("replay decide", () => {
     })
   })
 
-  it("resolves with the record's face signature when the game matches by it", async () => {
+  it("picks the parallel whose face signature matches the record", async () => {
     jest.spyOn(capabilities, "systemCommerceCapabilities").mockImplementation((game) => ({
       ...capabilities.SYSTEM_COMMERCE_CAPABILITIES[game as capabilities.CollectionGame],
       faceSignatures: true,
     }))
+    const luffy = { lines: [line("Monkey.D.Luffy", 900)], bottomLines: [line("OP01-024", 1150)] }
+    const signature = Array.from({ length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS }, () => "64")
+    expect(await run(luffy)).toMatchObject({ printingId: "tcg:2" })
+    expect(await run({ ...luffy, signature: signature.join("") })).toMatchObject({
+      printingId: "tcg:3",
+    })
+  })
+
+  it("keeps a flip rescue's upright art hash but drops a raw upside-down one", async () => {
     const resolve = jest.spyOn(catalogSync, "resolveScannedPrinting")
-    await run({ signature: "ab" })
-    expect(resolve).toHaveBeenCalledWith(
-      "onepiece",
-      "Trafalgar Law",
-      expect.anything(),
-      expect.objectContaining({ faceSignature: "ab" }),
-    )
+    const flipped = (text: string, y: number) => ({ ...line(text, y), angle: 180 })
+    const upsideDown = {
+      lines: [flipped("Trafalgar Law", 900)],
+      bottomLines: [flipped("OP01-002", 1150)],
+      artHash: "0000000000000000",
+    }
+    await run({ ...upsideDown, rescue: "flip" })
+    expect(resolve.mock.lastCall?.[3]?.artHash).toBe("0000000000000000")
+    await run(upsideDown)
+    expect(resolve.mock.lastCall?.[3]?.artHash).toBeUndefined()
   })
 
   it("reads a Yu-Gi-Oh effect limit like the live scanner", async () => {

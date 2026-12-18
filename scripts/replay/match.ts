@@ -87,6 +87,7 @@ function hydrateFromDir(game: string, dir: string) {
     artist: item.artist,
     variant: item.variant,
     artHash: item.artHash,
+    faceSignature: item.faceSignature,
   }))
   pack.printings.length = 0
   catalogDb.replacePrintings(game, rows, pack.version)
@@ -196,7 +197,8 @@ export async function decide(
       view: { width: record.width, height: record.height },
       frame: { x: 0, y: 0, width: record.width, height: record.height },
     },
-    upsideDown: cardIsUpsideDown(photo) ?? false,
+    // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
+    upsideDown: record.rescue !== "flip" && (cardIsUpsideDown(photo) ?? false),
   })
   const { read } = frame
   const bottomHint = scanBottomHint(game, profile, read?.name ?? "", frame.bottomLines, frame)
