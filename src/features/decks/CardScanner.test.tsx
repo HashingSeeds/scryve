@@ -2954,6 +2954,8 @@ describe("scan error telemetry", () => {
     expect(errors().at(-1)).toEqual(
       expect.objectContaining({ kind: "finish", scanned_printing_id: "m10-sol" }),
     )
+    await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
+    expect(errors()).toHaveLength(2)
     fireEvent.press(view.getByTestId("card-scan-bar-language"))
     await act(async () => fireEvent.press(view.getByTestId("card-scan-language-ja")))
     expect(errors().at(-1)).toEqual(

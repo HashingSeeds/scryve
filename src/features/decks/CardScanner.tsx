@@ -352,6 +352,7 @@ function ScanSession({
   }>()
   const [reviewing, setReviewing] = useState(false)
   const [flagged, setFlagged] = useState<ReadonlySet<number>>(new Set())
+  const reportedErrors = useRef(new Set<string>())
   const [torchLevel, setTorchLevel] = useState(0)
   const [zoom, setZoom] = useState(1)
   const [cardUpsideDown, setCardUpsideDown] = useState(false)
@@ -972,6 +973,9 @@ function ScanSession({
     correctedPrintingId?: string
     tally?: CameraAddTally
   }) {
+    const key = `${card.id}:${kind}`
+    if (reportedErrors.current.has(key)) return
+    reportedErrors.current.add(key)
     captureAnalytics("card_scan_error", {
       system: game,
       kind,
@@ -1809,6 +1813,7 @@ function ScanSession({
               testID="card-scan-review-list"
               style={$screen}
               data={added}
+              extraData={flagged}
               keyExtractor={(card) => `${card.id}`}
               estimatedItemSize={REVIEW_ROW_HEIGHT}
               renderItem={({ item }) => (
