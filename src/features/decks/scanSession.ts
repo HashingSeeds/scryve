@@ -1,0 +1,507 @@
+import { lookupPrintingPrice, preferredFinish } from "@/features/collection/cardPricing"
+import {
+  resolveScannedPrinting,
+  type ResolvedScanPrinting,
+} from "@/features/collection/catalogSync"
+import { systemCommerceCapabilities } from "@/features/collection/systemCapabilities"
+import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrinting } from "@/storage/catalogDbTypes"
+
+import type { CardNameMatch } from "./cardNameMatch"
+import {
+  collectorHintFromCardBottom,
+  collectorKey,
+  sameScanFrame,
+  scanFrameKey,
+  scanFrameName,
+  type CollectorHint,
+  type CollectorScanProfile,
+} from "./cardScan"
+import { cardIsUpsideDown } from "./cardTextLayout"
+import {
+  judgeScanFrame,
+  printingCertainty,
+  scanBottomHint,
+  type ScanFrameJudgment,
+  type ScanFrameRead,
+} from "./scanFrame"
+import { PRINTING_EVIDENCE_RANK, printingEvidence, type PrintingEvidence } from "./scanReconcile"
+import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
+import type { CardPhotoText, CardTextLine } from "../../../modules/card-text-reader"
+
+export const REACCEPT_COOLDOWN_MS = 4_500
+export const IN_FRAME_UPGRADE_WINDOW_MS = 2_500
+// why: a hand sweeping over a stack to slide a card off blanks 2-3 frames; 4 frames (~480ms) keeps quick hand passes from wiping the cooldown.
+const BLANK_FRAMES_TO_RESET = 4
+
+export type VisualPick = "art" | "signature"
+
+export const visualPickOf = (resolved: {
+  artHashSelected: boolean
+  signatureSelected: boolean
+}): VisualPick | undefined =>
+  resolved.signatureSelected ? "signature" : resolved.artHashSelected ? "art" : undefined
+
+export type LastAccepted = {
+  id: number
+  name: string
+  printingId?: string
+  setCode?: string
+  collectorNumber?: string
+  finish: CardFinish
+  condition: CardCondition
+  evidence: PrintingEvidence
+  visualPick?: VisualPick
+  acceptedAt: number
+}
+
+// why: the live scanner and session replay both advance this with stepScanSession, so a replayed session decides exactly like a live one.
+export type ScanSessionState = {
+  candidate?: { key: string; bottomLines: string[]; foilStar: boolean }
+  votes: (string | undefined)[]
+  emptyFrames: number
+  blankFrames: number
+  held?: string
+  // why: a held card fixed with Wrong card can still be misread the old way, and both reads mean the card already added.
+  corrected?: { misread: string; originalKey: string; name: string }
+  // why: a +1 copy adds a row without changing the card in view, so the held card is tracked by scan ID.
+  heldScanId?: number
+  // why: a card back in frame is its camera scan, not a newer +1 copy of it.
+  scanIdByKey: Map<string, number>
+  seenAt: Map<string, number>
+  lastFrameKey?: string
+  starSeen?: { setCode: string; collectorNumber: string; at: number }
+  lastAccepted?: LastAccepted
+}
+
+export type ScanSessionContext = {
+  game: string
+  profile: CollectorScanProfile
+  hasNameIndex: boolean
+  lockedSet: string
+  finish: CardFinish
+  finishLocked: boolean
+  condition: CardCondition
+}
+
+export type ScanSessionFrame = {
+  read: ScanFrameRead
+  photo: Pick<CardPhotoText, "lines" | "bottomLines" | "cardCorners">
+  upsideDown: boolean
+  now: number
+}
+
+// why: the live caller commits `next` only once the deck takes `change`, so a refused refinement leaves the old printing to retry.
+export type ScanUpgrade = {
+  last: LastAccepted
+  next: LastAccepted
+  refined?: { printing: "confirmed" } | { printing: "ambiguous"; viablePrintings: string[] }
+  change?: {
+    printing?: CatalogPrinting
+    finish: CardFinish
+    price: { retailCents?: number; buylistCents?: number }
+  }
+}
+
+export type ScanStep = { match?: CardNameMatch } & (
+  | { kind: "empty" }
+  | { kind: "unread" }
+  | { kind: "held"; name: string }
+  | { kind: "cooldown"; name: string; show?: "moved" | "same" }
+  | { kind: "steady"; voting: boolean }
+  | { kind: "locked"; name: string; frameKey: string }
+  | {
+      kind: "accept"
+      match: CardNameMatch
+      frameKey: string
+      resolved: ResolvedScanPrinting
+      bottomHint: CollectorHint
+      judgment: ScanFrameJudgment
+      bottomLines: string[]
+    }
+)
+
+export function newScanSession(): ScanSessionState {
+  return {
+    votes: [],
+    emptyFrames: 0,
+    blankFrames: 0,
+    scanIdByKey: new Map(),
+    seenAt: new Map(),
+  }
+}
+
+// why: a scene change resets an unreadable frame to upright, but a confident reading on that frame still describes the new card's orientation.
+export function nextUpsideDown(photo: CardPhotoText, previous: boolean) {
+  const upsideDown = cardIsUpsideDown(photo)
+  return photo.sceneChanged ? (upsideDown ?? false) : (upsideDown ?? previous)
+}
+
+export function releaseHeld(state: ScanSessionState) {
+  if (state.held) state.seenAt.delete(state.held)
+  state.held = undefined
+  state.candidate = undefined
+  state.votes = []
+}
+
+export function holdCorrection(
+  state: ScanSessionState,
+  correction: NonNullable<ScanSessionState["corrected"]>,
+  now: number,
+) {
+  state.corrected = correction
+  state.held = correction.name
+  state.seenAt.set(correction.name, now)
+}
+
+export function noteAccepted(
+  state: ScanSessionState,
+  card: Omit<LastAccepted, "acceptedAt">,
+  now: number,
+) {
+  state.lastAccepted = { ...card, acceptedAt: now }
+}
+
+export function holdCameraAdd(state: ScanSessionState, frameKey: string, scanId?: number) {
+  state.heldScanId = scanId
+  if (scanId !== undefined) state.scanIdByKey.set(frameKey, scanId)
+}
+
+function primaryFoilStar(profile: CollectorScanProfile, lines: readonly CardTextLine[]): boolean {
+  const collectorLines = lines.filter((line) => {
+    const parsed = collectorHintFromCardBottom([line.text], profile)
+    return Boolean(parsed.setCode || parsed.language || parsed.isFoilStar || line.foilStar)
+  })
+  if (collectorLines.length === 0) return false
+  // why: pick the lowest line in the frame so a foil card peeking above cannot override this card's collector strip; the parsed set hint can come from that card, so it must not steer the pick.
+  let primary = collectorLines[0]
+  for (let i = 1; i < collectorLines.length; i += 1) {
+    if (collectorLines[i].y > primary.y) primary = collectorLines[i]
+  }
+  return Boolean(
+    primary.foilStar || collectorHintFromCardBottom([primary.text], profile).isFoilStar,
+  )
+}
+
+function starMatches(
+  state: ScanSessionState,
+  printing: { setCode?: string; collectorNumber?: string } | undefined,
+  now: number,
+) {
+  const star = state.starSeen
+  return Boolean(
+    star &&
+    printing?.setCode &&
+    printing.collectorNumber &&
+    now - star.at <= IN_FRAME_UPGRADE_WINDOW_MS &&
+    printing.setCode.toLowerCase() === star.setCode &&
+    collectorKey(printing.collectorNumber) === star.collectorNumber,
+  )
+}
+
+export function planUpgrade(
+  state: ScanSessionState,
+  ctx: ScanSessionContext,
+  input: {
+    name: string
+    bottomHint: CollectorHint
+    frameHasFoilStar: boolean
+    lockedSet: string
+    contradicted: boolean
+    artHash?: string
+    faceSignature?: string
+    now: number
+  },
+): ScanUpgrade | undefined {
+  const { game } = ctx
+  const { bottomHint, lockedSet } = input
+  const last = state.lastAccepted
+  if (!last || last.name !== input.name) return
+  if (input.now - last.acceptedAt > IN_FRAME_UPGRADE_WINDOW_MS) return
+  const gameFinishes = systemCommerceCapabilities(game).finishes
+  const wantsFoilUpgrade = last.finish === "nonfoil" && !ctx.finishLocked && input.frameHasFoilStar
+  const wantsFirstEdUpgrade =
+    last.finish === "nonfoil" &&
+    !ctx.finishLocked &&
+    Boolean(bottomHint.isFirstEdition) &&
+    gameFinishes.includes("first_ed")
+  const evidence = printingEvidence(game, bottomHint, lockedSet)
+  const wantsPrintingRefine =
+    PRINTING_EVIDENCE_RANK[evidence] > PRINTING_EVIDENCE_RANK[last.evidence]
+  // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
+  const wantsArtRefine = Boolean((input.artHash || input.faceSignature) && last.printingId)
+  if (!wantsFoilUpgrade && !wantsFirstEdUpgrade && !wantsPrintingRefine && !wantsArtRefine) return
+  const targetFinish: CardFinish = wantsFoilUpgrade
+    ? "foil"
+    : wantsFirstEdUpgrade
+      ? "first_ed"
+      : last.finish
+  // why: a foil star alone says nothing about the printing, so keep the accepted one and only reprice it.
+  // why: a later frame that reads only the number still holds the card whose artist an earlier frame read.
+  const earlierArtist =
+    last.evidence === "artist" && last.printingId
+      ? catalogDb.getPrinting(game, last.printingId)?.artist
+      : undefined
+  const hint = wantsPrintingRefine
+    ? { artist: earlierArtist, ...bottomHint }
+    : { setCode: last.setCode, collectorNumber: last.collectorNumber }
+  const refined = resolveScannedPrinting(game, input.name, hint, {
+    setLock: lockedSet || undefined,
+    finish: targetFinish,
+    condition: last.condition,
+    artHash: input.artHash,
+    faceSignature: input.faceSignature,
+  })
+  const pick = visualPickOf(refined)
+  const nextPrinting = refined.printing
+  const printingChanged = Boolean(
+    nextPrinting?.printingId &&
+    nextPrinting.printingId !== last.printingId &&
+    (wantsPrintingRefine || pick),
+  )
+  if (
+    last.visualPick &&
+    pick &&
+    printingChanged &&
+    (pick === "art" || last.visualPick === "signature")
+  ) {
+    return
+  }
+  const committed = printingChanged
+    ? nextPrinting
+    : last.printingId
+      ? catalogDb.getPrinting(game, last.printingId)
+      : undefined
+  const nextFinish = preferredFinish(committed, targetFinish)
+  const nextEvidence =
+    wantsPrintingRefine && nextPrinting
+      ? printingEvidence(game, hint, lockedSet, nextPrinting)
+      : last.evidence
+  const visualPick = pick === "signature" ? pick : (last.visualPick ?? pick)
+  const certainty =
+    wantsPrintingRefine && !input.contradicted
+      ? printingCertainty({ game, hint, lockedSet, evidence: nextEvidence, resolved: refined })
+      : undefined
+  const refinedTo: ScanUpgrade["refined"] =
+    pick || certainty?.printing === "confirmed"
+      ? { printing: "confirmed" }
+      : certainty?.printing === "ambiguous"
+        ? { printing: "ambiguous", viablePrintings: certainty.viablePrintings }
+        : undefined
+  if (nextFinish === last.finish && !printingChanged)
+    return { last, next: { ...last, visualPick, evidence: nextEvidence }, refined: refinedTo }
+  return {
+    last,
+    next: {
+      ...last,
+      finish: nextFinish,
+      printingId: committed?.printingId ?? last.printingId,
+      setCode: committed?.setCode ?? last.setCode,
+      collectorNumber: committed?.collectorNumber ?? last.collectorNumber,
+      visualPick,
+      evidence: nextEvidence,
+    },
+    refined: refinedTo,
+    change: {
+      printing: committed,
+      finish: nextFinish,
+      price: committed
+        ? lookupPrintingPrice(game, committed.printingId, nextFinish, last.condition)
+        : refined.price,
+    },
+  }
+}
+
+// why: applyUpgrade runs mid-frame, because a foil star upgrade and a held-card upgrade in one frame must see each other's commit.
+export function stepScanSession(
+  state: ScanSessionState,
+  ctx: ScanSessionContext,
+  frame: ScanSessionFrame,
+  applyUpgrade: (upgrade: ScanUpgrade) => void,
+): ScanStep {
+  const { game, profile, lockedSet } = ctx
+  const { read: frameRead, photo, upsideDown, now } = frame
+  const { rowsFromCardTop, bottomLines: frameBottomLines, frameHint, read } = frameRead
+  const upgrade = (
+    input: Omit<Parameters<typeof planUpgrade>[2], "artHash" | "faceSignature" | "now">,
+  ) => {
+    const planned = planUpgrade(state, ctx, {
+      ...input,
+      artHash: frameRead.artHash,
+      faceSignature: frameRead.faceSignature,
+      now,
+    })
+    if (planned) applyUpgrade(planned)
+  }
+  for (const peekingName of frameRead.peeking) {
+    for (const key of state.seenAt.keys()) {
+      if (scanFrameName(key) === peekingName) state.seenAt.set(key, now)
+    }
+  }
+  const corrected = state.corrected
+  const match =
+    read && corrected?.misread === read.name
+      ? { ...read, name: corrected.name, printedName: undefined }
+      : read
+  const readLastFrame = state.lastFrameKey
+  state.lastFrameKey = match && scanFrameKey(profile, match.name, frameHint)
+  const frameHasFoilStar =
+    !upsideDown &&
+    Boolean(systemCommerceCapabilities(game).foilStarDetection) &&
+    primaryFoilStar(profile, frameRead.bottomLineObjects)
+  if (frameHasFoilStar) {
+    // why: the star often shows only when the card tilts and its name leaves the frame, so the set and collector number on the starred strip identify the card instead.
+    const hint = collectorHintFromCardBottom(frameBottomLines, profile)
+    const setCode = (hint.setCode || lockedSet).toLowerCase()
+    if (setCode && hint.collectorNumber) {
+      state.starSeen = { setCode, collectorNumber: collectorKey(hint.collectorNumber), at: now }
+      const last = state.lastAccepted
+      if (last?.finish === "nonfoil" && !ctx.finishLocked && starMatches(state, last, now))
+        upgrade({
+          name: last.name,
+          bottomHint: {},
+          frameHasFoilStar: true,
+          lockedSet: "",
+          contradicted: false,
+        })
+    }
+  }
+  if (!rowsFromCardTop.length && !read) {
+    state.emptyFrames += 1
+    const fullyEmpty = photo.lines.length === 0 && (photo.bottomLines?.length ?? 0) === 0
+    // why: glare can blank the text while the card is still in view, so only frames with no text and no outlined card unlock immediate repeat scans.
+    state.blankFrames = fullyEmpty && !photo.cardCorners ? state.blankFrames + 1 : 0
+    if (state.blankFrames >= BLANK_FRAMES_TO_RESET) {
+      if (state.held) state.seenAt.delete(state.held)
+      if (state.corrected) state.seenAt.delete(state.corrected.originalKey)
+      state.corrected = undefined
+      state.candidate = undefined
+      state.held = undefined
+      state.votes = []
+    } else if (state.emptyFrames >= 3) {
+      state.candidate = undefined
+      state.votes = []
+    }
+    return { kind: "empty" }
+  }
+  state.emptyFrames = 0
+  state.blankFrames = 0
+  if ((!ctx.hasNameIndex && !read) || !match) {
+    state.votes = [...state.votes.slice(-2), undefined]
+    return { kind: "unread", match }
+  }
+  const observedKey = scanFrameKey(profile, match.name, frameHint)
+  const candidate = state.candidate?.key === observedKey ? state.candidate : undefined
+  const combinedBottomLines = candidate
+    ? [...candidate.bottomLines, ...frameBottomLines]
+    : frameBottomLines
+  const bottomHint = scanBottomHint(game, profile, match.name, combinedBottomLines, frameRead)
+  const detectedFoilStar = frameHasFoilStar || Boolean(candidate?.foilStar)
+  const effectiveFinish: CardFinish = ctx.finishLocked
+    ? ctx.finish
+    : detectedFoilStar
+      ? "foil"
+      : bottomHint.isFirstEdition &&
+          ctx.finish === "nonfoil" &&
+          systemCommerceCapabilities(game).finishes.includes("first_ed")
+        ? "first_ed"
+        : ctx.finish
+  const resolve = (finish: CardFinish) =>
+    resolveScannedPrinting(game, match.name, bottomHint, {
+      setLock: lockedSet || undefined,
+      finish,
+      condition: ctx.condition,
+      artHash: frameRead.artHash,
+      faceSignature: frameRead.faceSignature,
+    })
+  const firstResolved = resolve(effectiveFinish)
+  const starredJustBefore =
+    !ctx.finishLocked &&
+    effectiveFinish !== "foil" &&
+    starMatches(state, firstResolved.printing, now)
+  const resolved = starredJustBefore ? resolve("foil") : firstResolved
+  const judgment = judgeScanFrame({
+    game,
+    profile,
+    frame: frameRead,
+    match,
+    bottomHint,
+    lockedSet,
+    resolved,
+    detected: Boolean(photo.cardCorners),
+  })
+  const frameKey = scanFrameKey(profile, match.name, judgment.confirmedCode ? bottomHint : {})
+  const upgradeHeld = () =>
+    upgrade({
+      name: match.name,
+      bottomHint,
+      frameHasFoilStar,
+      lockedSet,
+      contradicted: judgment.artRefuted || judgment.codeInTitleBand,
+    })
+  const held = state.held
+  if (held && sameScanFrame(profile, held, frameKey)) {
+    const refinedFrameKey = frameKey === match.name ? held : frameKey
+    if (held !== refinedFrameKey) {
+      state.seenAt.delete(held)
+      const scanId = state.scanIdByKey.get(held)
+      if (scanId !== undefined) {
+        state.scanIdByKey.delete(held)
+        state.scanIdByKey.set(refinedFrameKey, scanId)
+      }
+      state.held = refinedFrameKey
+    }
+    // why: the cooldown counts from the last sighting, so a card that stays peeking behind the next one never re-adds.
+    state.seenAt.set(refinedFrameKey, now)
+    upgradeHeld()
+    state.candidate = undefined
+    state.votes = []
+    return { kind: "held", match, name: match.name }
+  }
+  const lastSeenAt = state.seenAt.get(frameKey)
+  const withinCooldown = lastSeenAt !== undefined && now - lastSeenAt < REACCEPT_COOLDOWN_MS
+  // why: a green outline isolates the front card from peeking cards behind the stack, so once another card was scanned, a steady outlined copy can pass the 2-frame vote without waiting out the peeking cooldown.
+  const outlinedNewCard =
+    Boolean(photo.cardCorners) && state.held !== undefined && state.held !== frameKey
+  if (withinCooldown && !outlinedNewCard) {
+    state.seenAt.set(frameKey, now)
+    upgradeHeld()
+    state.candidate = undefined
+    state.votes = []
+    // why: one frame of a card peeking behind the front one must not move the tap target to it.
+    if (readLastFrame !== frameKey) return { kind: "cooldown", match, name: match.name }
+    const cardChanged = state.held !== frameKey
+    if (cardChanged && state.corrected?.name !== match.name) state.corrected = undefined
+    if (cardChanged) state.heldScanId = state.scanIdByKey.get(frameKey)
+    state.held = frameKey
+    return { kind: "cooldown", match, name: match.name, show: cardChanged ? "moved" : "same" }
+  }
+  if (!(judgment.fastEligible && !withinCooldown)) {
+    state.votes = judgment.artRefuted ? [] : [...state.votes.slice(-2), frameKey]
+    const votes = state.votes.filter((entry) => entry === frameKey).length
+    if (votes < 2 || !judgment.voteSafe) {
+      state.candidate = {
+        key: frameKey,
+        bottomLines: combinedBottomLines.slice(-12),
+        foilStar: detectedFoilStar,
+      }
+      if (votes >= 2) state.votes = []
+      return { kind: "steady", match, voting: votes < 2 }
+    }
+  }
+  state.candidate = undefined
+  state.votes = []
+  if (state.corrected?.name !== match.name) state.corrected = undefined
+  state.held = frameKey
+  state.seenAt.set(frameKey, now)
+  if (lockedSet && !resolved.printing) return { kind: "locked", match, name: match.name, frameKey }
+  return {
+    kind: "accept",
+    match,
+    frameKey,
+    resolved,
+    bottomHint,
+    judgment,
+    bottomLines: combinedBottomLines,
+  }
+}
