@@ -74,6 +74,7 @@ export type ScanSessionState = {
   lastFrameKey?: string
   starSeen?: { setCode: string; collectorNumber: string; at: number }
   languageRead?: { key: string; last?: string; agreed?: string }
+  readSets: string[]
   lastAccepted?: LastAccepted
 }
 
@@ -134,6 +135,7 @@ export function newScanSession(): ScanSessionState {
     blankFrames: 0,
     scanIdByKey: new Map(),
     seenAt: new Map(),
+    readSets: [],
   }
 }
 
@@ -234,9 +236,13 @@ export function planUpgrade(
   if (!last || last.name !== input.name) return
   if (input.now - last.acceptedAt > IN_FRAME_UPGRADE_WINDOW_MS) return
   const gameFinishes = systemCommerceCapabilities(game).finishes
-  const wantsFoilUpgrade = last.finish === "nonfoil" && !ctx.finishLocked && input.frameHasFoilStar
+  const lastPrinting = last.printingId ? catalogDb.getPrinting(game, last.printingId) : undefined
+  // why: a printing that lacks the scanner's finish (a foil-only Secret Lair Sol Ring) forced the accepted one, so a corrected printing picks again from the scanner's finish.
+  const lastFinish =
+    lastPrinting && !lastPrinting.finishes.includes(ctx.finish) ? ctx.finish : last.finish
+  const wantsFoilUpgrade = lastFinish === "nonfoil" && !ctx.finishLocked && input.frameHasFoilStar
   const wantsFirstEdUpgrade =
-    last.finish === "nonfoil" &&
+    lastFinish === "nonfoil" &&
     !ctx.finishLocked &&
     Boolean(bottomHint.isFirstEdition) &&
     gameFinishes.includes("first_ed")
@@ -256,13 +262,10 @@ export function planUpgrade(
     ? "foil"
     : wantsFirstEdUpgrade
       ? "first_ed"
-      : last.finish
+      : lastFinish
   // why: a foil star alone says nothing about the printing, so keep the accepted one and only reprice it.
   // why: a later frame that reads only the number still holds the card whose artist an earlier frame read.
-  const earlierArtist =
-    last.evidence === "artist" && last.printingId
-      ? catalogDb.getPrinting(game, last.printingId)?.artist
-      : undefined
+  const earlierArtist = last.evidence === "artist" ? lastPrinting?.artist : undefined
   const hint = wantsPrintingRefine
     ? { artist: earlierArtist, ...bottomHint }
     : { setCode: last.setCode, collectorNumber: last.collectorNumber }
@@ -281,10 +284,16 @@ export function planUpgrade(
   )
   const pick = visualPickOf(refined)
   const nextPrinting = refined.printing
+  // why: the read is scored against the printing it resolved to, so a token or number that printing doesn't carry can't replace the accepted one.
+  const readEvidence =
+    wantsPrintingRefine && nextPrinting
+      ? printingEvidence(game, hint, lockedSet, nextPrinting)
+      : last.evidence
+  const readImproved = PRINTING_EVIDENCE_RANK[readEvidence] > PRINTING_EVIDENCE_RANK[last.evidence]
   const printingChanged = Boolean(
     nextPrinting?.printingId &&
     nextPrinting.printingId !== last.printingId &&
-    (wantsPrintingRefine || pick),
+    (readImproved || pick),
   )
   if (
     last.visualPick &&
@@ -294,19 +303,12 @@ export function planUpgrade(
   ) {
     return language ? { last, next: { ...last, language }, language } : undefined
   }
-  const committed = printingChanged
-    ? nextPrinting
-    : last.printingId
-      ? catalogDb.getPrinting(game, last.printingId)
-      : undefined
+  const committed = printingChanged ? nextPrinting : lastPrinting
   const nextFinish = preferredFinish(committed, targetFinish)
-  const nextEvidence =
-    wantsPrintingRefine && nextPrinting
-      ? printingEvidence(game, hint, lockedSet, nextPrinting)
-      : last.evidence
+  const nextEvidence = readImproved ? readEvidence : last.evidence
   const visualPick = pick === "signature" ? pick : (last.visualPick ?? pick)
   const certainty =
-    wantsPrintingRefine && !input.contradicted
+    readImproved && !input.contradicted
       ? printingCertainty({ game, hint, lockedSet, evidence: nextEvidence, resolved: refined })
       : undefined
   const refinedTo: ScanUpgrade["refined"] =
@@ -347,6 +349,18 @@ export function planUpgrade(
   }
 }
 
+// why: records the set of a card added or corrected on a set or number read, so later Magic frames can weigh a bare number against it.
+function rememberReadSet(
+  state: ScanSessionState,
+  profile: ScanSessionContext["profile"],
+  evidence: PrintingEvidence,
+  setCode: string | undefined,
+) {
+  if (profile !== "magic" || !setCode || state.readSets[0] === setCode) return
+  if (PRINTING_EVIDENCE_RANK[evidence] < PRINTING_EVIDENCE_RANK.setOrNumber) return
+  state.readSets = [setCode, ...state.readSets.filter((code) => code !== setCode)]
+}
+
 // why: applyUpgrade runs mid-frame, because a foil star upgrade and a held-card upgrade in one frame must see each other's commit.
 export function stepScanSession(
   state: ScanSessionState,
@@ -367,7 +381,9 @@ export function stepScanSession(
       now,
       lookup,
     })
-    if (planned) applyUpgrade(planned)
+    if (!planned) return
+    rememberReadSet(state, profile, planned.next.evidence, planned.next.setCode)
+    applyUpgrade(planned)
   }
   for (const peekingName of frameRead.peeking) {
     for (const key of state.seenAt.keys()) {
@@ -442,9 +458,13 @@ export function stepScanSession(
     frameRead,
     lookup,
   )
-  const bottomHint: CollectorHint = state.languageRead?.agreed
+  const languageHint: CollectorHint = state.languageRead?.agreed
     ? { ...parsedBottomHint, language: state.languageRead.agreed }
     : parsedBottomHint
+  const bottomHint =
+    profile === "magic" && state.readSets.length
+      ? { ...languageHint, sessionSets: state.readSets }
+      : languageHint
   const detectedFoilStar = frameHasFoilStar || Boolean(candidate?.foilStar)
   const effectiveFinish: CardFinish = ctx.finishLocked
     ? ctx.finish
@@ -555,6 +575,7 @@ export function stepScanSession(
   state.held = frameKey
   state.seenAt.set(frameKey, now)
   if (lockedSet && !resolved.printing) return { kind: "locked", match, name: match.name, frameKey }
+  rememberReadSet(state, profile, judgment.evidence, resolved.printing?.setCode)
   return {
     kind: "accept",
     match,

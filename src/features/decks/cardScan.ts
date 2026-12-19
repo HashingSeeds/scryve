@@ -117,6 +117,8 @@ export const NAME_LINES_FROM_CARD_TOP = 2
 export type CollectorHint = {
   setCode?: string
   candidateSetCodes?: string[]
+  // why: a deck or box is mostly one set, so the scan session passes the sets its earlier reads backed (most recent first) for frames that read none.
+  sessionSets?: string[]
   collectorNumber?: string
   collectorDenominator?: string
   passcode?: string

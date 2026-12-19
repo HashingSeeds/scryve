@@ -29,19 +29,24 @@ export function printingEvidence(
 ): PrintingEvidence {
   const setCode = (hint.setCode || lockedSet).toLowerCase()
   const number = hint.collectorNumber
-  const setRead = Boolean(hint.setCode) && (!printing || printing.setCode === setCode)
+  const inSet = (code: string) => !printing || printing.setCode === code
+  const setRead = Boolean(hint.setCode) && inSet(setCode)
   const numberRead = Boolean(
     number && (!printing || collectorKey(printing.collectorNumber) === collectorKey(number)),
   )
+  // why: a garbled set token ("TMC.CAl") can't name a printing alone, but backs the number read beside it.
+  const numberSet = setCode ? inSet(setCode) : Boolean(hint.candidateSetCodes?.some(inSet))
+  // why: Magic reprints share numbers across hundreds of sets, so once the session has read sets, a number outside them is more likely a misread (Arcane Signet's 0057 as DRC 0051). A number inside them stays below a direct set read.
+  const bareNumberCounts = !hint.sessionSets?.length || Boolean(hint.sessionSets.some(inSet))
   const denominatorRead = Boolean(
     hint.collectorDenominator &&
     (!printing ||
       collectorDenominatorKey(printing.collectorNumber) ===
         hint.collectorDenominator.toLowerCase().replace(/^0+/, "")),
   )
-  if (numberRead && setCode && (!printing || printing.setCode === setCode)) return "setAndNumber"
+  if (numberRead && numberSet) return "setAndNumber"
   if (numberRead && denominatorRead) return "setAndNumber"
-  if (setRead || numberRead || denominatorRead) return "setOrNumber"
+  if (setRead || denominatorRead || (numberRead && bareNumberCounts)) return "setOrNumber"
   if (hint.artist && (!printing || printing.artist === hint.artist)) return "artist"
   if (
     hint.copyrightYear &&
