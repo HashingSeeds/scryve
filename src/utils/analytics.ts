@@ -48,6 +48,10 @@ const values = {
   step: ["shown", "opened", "rate", "feedback", "later"],
   search_surface: ["board", "rules", "cards"],
   review: ["confirmed", "changed", "dismissed"],
+  kind: ["flag", "wrong_card", "printing", "finish", "language"],
+  card_certainty: ["confirmed", "ambiguous"],
+  printing_certainty: ["confirmed", "ambiguous", "default", "none"],
+  finish: ["nonfoil", "foil", "etched", "reverse_holo", "first_ed"],
 } as const
 
 const LATENCY_KEYS = [
@@ -110,11 +114,13 @@ const BOOLEAN_KEYS = new Set<string>([
   "counters_used",
   "clock_used",
   "mid_game",
+  "ambiguous_at_add",
   ...SCAN_BOOLEAN_KEYS,
 ])
 const NUMBER_KEYS = new Set<string>([
   "duration_ms",
   "processing_latency_ms",
+  "viable_printing_count",
   "result_count",
   "rank",
   "open_count",
@@ -191,6 +197,18 @@ type Events = {
     review: (typeof values.review)[number]
     candidate_count: number
     rank?: number
+  }
+  card_scan_error: {
+    system: string
+    kind: (typeof values.kind)[number]
+    scanned_printing_id?: string
+    corrected_printing_id?: string
+    card_certainty?: (typeof values.card_certainty)[number]
+    printing_certainty?: (typeof values.printing_certainty)[number]
+    ambiguous_at_add?: boolean
+    viable_printing_count?: number
+    finish: (typeof values.finish)[number]
+    language: string
   }
   rules_search: {
     system: string
@@ -285,6 +303,18 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
     ...SCAN_BOOLEAN_KEYS,
   ],
   card_scan_printing_review: ["system", "review", "candidate_count", "rank"],
+  card_scan_error: [
+    "system",
+    "kind",
+    "scanned_printing_id",
+    "corrected_printing_id",
+    "card_certainty",
+    "printing_certainty",
+    "ambiguous_at_add",
+    "viable_printing_count",
+    "finish",
+    "language",
+  ],
   rules_search: ["system", "result_count", "top_results", "query", "mid_game", "search_surface"],
   rules_opened: ["system", "rank", "open_count", "rule", "query", "mid_game", "search_surface"],
   rules_closed: [
@@ -309,6 +339,8 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
 }
 
 const RULE_ID = /^(?:\d{1,3}(?:\.\d{1,3}){0,2}[a-z]{0,2}|\d{1,2}-\d{1,2}(?:-\d{1,2})*)$/
+const PRINTING_ID = /^[A-Za-z0-9][A-Za-z0-9 :_./-]{0,79}$/
+const LANGUAGE = /^[a-z]{2,3}$/
 const QUERY_LIMIT = 80
 export const RULE_PATH_LIMIT = 10
 
@@ -374,6 +406,10 @@ export function analyticsProperties(event: string, properties: Record<string, un
         result[key] = ids.join(",")
     } else if (key === "card") {
       if (typeof value === "string" && value) result[key] = value
+    } else if (key === "scanned_printing_id" || key === "corrected_printing_id") {
+      if (typeof value === "string" && PRINTING_ID.test(value)) result[key] = value
+    } else if (key === "language") {
+      if (typeof value === "string" && LANGUAGE.test(value)) result[key] = value
     } else if (key === "query") {
       const text = typeof value === "string" ? value.trim().toLowerCase().replace(/\s+/g, " ") : ""
       if (text) result[key] = text.slice(0, QUERY_LIMIT)

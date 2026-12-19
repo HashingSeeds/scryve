@@ -454,6 +454,8 @@ export default {
     failedCount_many: "{{count}} de cartes non ajoutées",
     failedCount_other: "{{count}} cartes non ajoutées",
     wrongCard: "Mauvaise carte",
+    flag: "Signaler un scan incorrect",
+    unflag: "Retirer le signalement du scan",
     review: "Revoir les cartes scannées",
     keepScanning: "Continuer à scanner",
     state: {

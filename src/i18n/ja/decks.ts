@@ -425,6 +425,8 @@ export default {
     retryingCount: "{{count}}枚を再試行中",
     failedCount_other: "{{count}}枚未追加",
     wrongCard: "違うカード",
+    flag: "スキャンの誤りにフラグを立てる",
+    unflag: "フラグを外す",
     review: "スキャンしたカードを確認",
     keepScanning: "スキャンを続ける",
     state: {

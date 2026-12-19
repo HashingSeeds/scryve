@@ -461,6 +461,8 @@ export default {
     failedCount_many: "لم تتم إضافة {{count}} بطاقةً",
     failedCount_other: "لم تتم إضافة {{count}} بطاقة",
     wrongCard: "بطاقة خاطئة",
+    flag: "الإبلاغ عن خطأ في المسح",
+    unflag: "إلغاء الإبلاغ عن المسح",
     review: "مراجعة البطاقات الممسوحة",
     keepScanning: "متابعة المسح",
     state: {

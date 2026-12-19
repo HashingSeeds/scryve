@@ -276,6 +276,63 @@ it("keeps a printing review's outcome, candidate count, and rank but no card or 
   )
 })
 
+it("keeps a scan error's printings, certainty, finish, and language but no card name", () => {
+  const { analyticsProperties }: typeof import("./analytics") = require("./analytics")
+  const properties = analyticsProperties("card_scan_error", {
+    system: "pokemon",
+    kind: "printing",
+    scanned_printing_id: "OGN-202/298",
+    corrected_printing_id: "OGN-202a/298",
+    card_certainty: "confirmed",
+    printing_certainty: "ambiguous",
+    ambiguous_at_add: true,
+    viable_printing_count: 3.6,
+    finish: "reverse_holo",
+    language: "ja",
+    name: "Sol Ring",
+    note: "private",
+  })
+  expect(properties).toEqual(
+    expect.objectContaining({
+      system: "pokemon",
+      kind: "printing",
+      scanned_printing_id: "OGN-202/298",
+      corrected_printing_id: "OGN-202a/298",
+      card_certainty: "confirmed",
+      printing_certainty: "ambiguous",
+      ambiguous_at_add: true,
+      viable_printing_count: 4,
+      finish: "reverse_holo",
+      language: "ja",
+    }),
+  )
+  expect(properties).not.toHaveProperty("name")
+  expect(properties).not.toHaveProperty("note")
+  const junk = analyticsProperties("card_scan_error", {
+    system: "mtg",
+    kind: "private",
+    scanned_printing_id: "$set",
+    corrected_printing_id: "private\ntext",
+    card_certainty: "maybe",
+    printing_certainty: "maybe",
+    viable_printing_count: -1,
+    finish: "shiny",
+    language: "english",
+  })
+  expect(junk).toEqual(expect.objectContaining({ system: "mtg" }))
+  for (const key of [
+    "kind",
+    "scanned_printing_id",
+    "corrected_printing_id",
+    "card_certainty",
+    "printing_certainty",
+    "viable_printing_count",
+    "finish",
+    "language",
+  ])
+    expect(junk).not.toHaveProperty(key)
+})
+
 it("keeps a store checkout's store and counts, and drops an unknown store", () => {
   const { analyticsProperties }: typeof import("./analytics") = require("./analytics")
   expect(

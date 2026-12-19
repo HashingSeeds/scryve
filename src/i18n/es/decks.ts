@@ -448,6 +448,8 @@ export default {
     failedCount_many: "No agregadas: {{count}}",
     failedCount_other: "No agregadas: {{count}}",
     wrongCard: "Carta incorrecta",
+    flag: "Marcar escaneo incorrecto",
+    unflag: "Desmarcar escaneo",
     review: "Revisar cartas escaneadas",
     keepScanning: "Seguir escaneando",
     state: {

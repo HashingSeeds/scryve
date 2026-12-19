@@ -538,6 +538,10 @@ const decks = {
     // Button next to the last scanned card when the scanner picked the wrong one.
     // ko: '잘못된 카드'.
     wrongCard: "Wrong card",
+    // Accessibility label for the flag button on a scanned card in the review list.
+    flag: "Flag incorrect scan",
+    // Accessibility label for a flagged scanned card's flag button. Pressing it removes the flag.
+    unflag: "Unflag scan",
     // Accessibility label for tapping the last scanned card to see every card scanned so far.
     review: "Review scanned cards",
     // Closes the list of scanned cards and goes back to the camera.
