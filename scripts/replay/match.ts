@@ -29,6 +29,7 @@ type ReplayLine = {
   height: number
   angle: number
   confidence: number
+  foilStar?: boolean
 }
 export type ReplayRecord = {
   profile?: string

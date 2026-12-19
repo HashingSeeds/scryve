@@ -12,8 +12,8 @@ decisions are keyed by sha256, and scoring joins a truth map by hash afterwards.
 
 ```sh
 # 1. compile the CLI (shares CardArtHash.swift with the camera module)
-xcrun swiftc -O scripts/replay/main.swift modules/card-text-reader/ios/CardArtHash.swift \
-  -o /tmp/cardphoto-replay
+xcrun swiftc -O scripts/replay/main.swift scripts/replay/foilStar.swift \
+  modules/card-text-reader/ios/CardArtHash.swift -o /tmp/cardphoto-replay
 
 # 2. emit the band spec for a profile (band definitions live in TypeScript)
 pnpm tsx scripts/replay/spec.ts onepiece           # writes scripts/replay/.onepiece-raw-spec.json
@@ -43,6 +43,10 @@ with no catalog pack reports `catalog: "missing"` in decisions instead of guessi
 Use game IDs (`mtg`, `pokemon`, `ygo`, `onepiece`, `gundam`) for catalog directories and truth.
 Truth keys are photo SHA-256 digests. With `--photos`, filenames also work as a fallback.
 The local pack builder uses ImageMagick `convert` to hash reference images for parallel printings.
+
+Each OCR line carries `foilStar: true` when the camera's foil-star check passes. `foilStar.swift` is a
+verbatim copy of that check with an upright-image pixel lookup; `test/config/replayParity.test.ts` fails
+when the two drift.
 
 ## Decision shape
 

@@ -621,8 +621,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     }
   }
 
-  // why: Vision collapses the tiny M15+ foil star (`★`) into `*`/`+`/`•`. Sampling the luma pixels
-  // between the recognized set and language boxes separates the taller pointed star from the dot.
+  // Reports the M15+ foil star (`★`) between the set and language codes. Vision reads it as `*` or
+  // `★`; the luma blob between the two boxes rejects reads too small to be a star.
   private func detectFoilStar(
     _ buffer: CVPixelBuffer,
     region: CGRect,
@@ -642,6 +642,11 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       let setRel = try? candidate.boundingBox(for: setRange)?.boundingBox,
       let langRel = try? candidate.boundingBox(for: langRange)?.boundingBox
     else { return false }
+
+    // why: in replay, a separator only the pixels called a star was a nonfoil dot about twice as often
+    // as a real star, so Vision must read the star itself and the pixels only veto misreads.
+    let sep = text[sepRange]
+    guard accurate, sep.contains("*") || sep.contains("★") || sep.contains("☆") else { return false }
 
     let toFull: (CGRect) -> CGRect = { r in
       CGRect(
@@ -663,7 +668,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let bufW = CVPixelBufferGetWidthOfPlane(buffer, 0)
     let bufH = CVPixelBufferGetHeightOfPlane(buffer, 0)
     let capH = Double(setBox.height) * Double(bufW)
-    guard capH >= 11.0 else { return false }
+    guard capH >= 12.0 else { return false }
 
     func lumaAt(vx: CGFloat, vy: CGFloat) -> Int {
       let bx = max(0, min(bufW - 1, Int(((1 - vy) * CGFloat(bufW - 1)).rounded())))
@@ -712,8 +717,6 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     var bestDist = Double.greatestFiniteMagnitude
     var bestArea = 0
     var bestH = 0
-    var bestTopWidth = 0
-    var bestMaxRowWidth = 0
 
     for r in 0..<gapH {
       for c in 0..<gapW {
@@ -727,7 +730,6 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         var minC = c
         var maxC = c
         var area = 0
-        var rowCounts = [Int](repeating: 0, count: gapH)
         while head < queue.count {
           let pos = queue[head]
           head += 1
@@ -738,7 +740,6 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
           if cr > maxR { maxR = cr }
           if cc < minC { minC = cc }
           if cc > maxC { maxC = cc }
-          rowCounts[cr] += 1
           if cr > 0, mask[pos - gapW], !visited[pos - gapW] {
             visited[pos - gapW] = true
             queue.append(pos - gapW)
@@ -763,27 +764,15 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
           bestDist = dist
           bestArea = area
           bestH = maxR - minR + 1
-          bestTopWidth = rowCounts[minR]
-          var maxRw = 0
-          for rr in minR...maxR where rowCounts[rr] > maxRw { maxRw = rowCounts[rr] }
-          bestMaxRowWidth = maxRw
         }
       }
     }
 
-    let sep = text[sepRange]
-    let sepIsStar = sep.contains("*") || sep.contains("★") || sep.contains("☆")
     let hasBlob = bestArea > 0
     let hRatio = hasBlob ? Double(bestH) / capH : 0.0
     let areaRatio = hasBlob ? Double(bestArea) / (capH * capH) : 0.0
-    let hasSpire = hasBlob && bestH >= 6 && Double(bestTopWidth) <= Double(bestMaxRowWidth) * 0.5
-    let pixelStar = hasBlob && capH >= 12.0 && hRatio >= 0.37 && areaRatio >= 0.075 && hasSpire
-    let corroboratedStar =
-      accurate &&
-      sepIsStar &&
-      capH >= 12.0 &&
-      (!hasBlob || gapW <= 5 || (hRatio >= 0.30 && areaRatio >= 0.06))
-    return pixelStar || corroboratedStar
+    // why: a gap blob too small for a star means the `*` Vision read was a dot or glare.
+    return !hasBlob || gapW <= 5 || (hRatio >= 0.30 && areaRatio >= 0.06)
   }
 
   private func recognize(
