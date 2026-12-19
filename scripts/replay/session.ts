@@ -15,7 +15,7 @@ import {
   type ScanUpgrade,
 } from "../../src/features/decks/scanSession"
 
-export type SessionFrame = ReplayRecord & { session: string; at: number }
+export type SessionFrame = ReplayRecord & { session: string; at: number; sceneChanged?: boolean }
 
 type SessionAdd = {
   id: number
@@ -73,8 +73,9 @@ export function replaySession(
   }
   let upsideDown = false
   for (const frame of frames) {
-    const photo = toPhoto(frame)
-    upsideDown = nextUpsideDown(photo, upsideDown)
+    const photo = { ...toPhoto(frame), sceneChanged: frame.sceneChanged }
+    // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
+    upsideDown = frame.rescue === "flip" ? false : nextUpsideDown(photo, upsideDown)
     const read = readScanFrame({
       game,
       profile,

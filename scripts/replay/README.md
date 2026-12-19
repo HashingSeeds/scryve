@@ -58,8 +58,9 @@ only one printing; `none`), the resolved `printingId`, the basis (`code` / `art`
 
 `session.ts` replays ordered frames through the live scanner's temporal code (`stepScanSession` in
 `src/features/decks/scanSession.ts`): votes, cooldown, held cards, blank-frame resets and late
-printing upgrades. Each JSONL line is a replay record plus `session` (groups frames) and `at`
-(milliseconds; time comes only from these stamps, so output is deterministic).
+printing upgrades. Each JSONL line is a replay record plus `session` (groups frames), `at`
+(milliseconds; time comes only from these stamps, so output is deterministic) and an optional
+`sceneChanged`.
 
 ```sh
 pnpm tsx --tsconfig scripts/replay/tsconfig.json scripts/replay/session.ts \
