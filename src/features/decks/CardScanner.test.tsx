@@ -2124,6 +2124,117 @@ test("a later clean language read corrects an accepted non-English language", as
   catalogDb.clearAll()
 })
 
+test("a finish upgrade after a pending language correction still saves the corrected language", async () => {
+  solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
+  const { view, onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("TMC • EN")
+  collectorFrame("TMC • EN")
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "tmc-sol", language: "en" }),
+  )
+  collectorFrame("TMC • DE")
+  collectorFrame("TMC • DE")
+  collectorFrame("", {
+    bottomLines: [
+      {
+        text: "TMC ★ DE",
+        x: 0,
+        y: 1100,
+        width: 100,
+        height: 20,
+        angle: 0,
+        confidence: 1,
+        foilStar: true,
+      },
+    ],
+  })
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenCalledTimes(1)
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-sol", finish: "foil", language: "de" }),
+  )
+  expect(within(view.getByTestId("card-scan-bar-finish")).getByText("Foil")).toBeTruthy()
+  catalogDb.clearAll()
+})
+
+test("a language correction after a pending finish upgrade keeps the finish in the row", async () => {
+  solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
+  const { view, onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("TMC • EN")
+  collectorFrame("TMC • EN")
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "tmc-sol", language: "en" }),
+  )
+  collectorFrame("", {
+    bottomLines: [
+      {
+        text: "TMC ★ EN",
+        x: 0,
+        y: 1100,
+        width: 100,
+        height: 20,
+        angle: 0,
+        confidence: 1,
+        foilStar: true,
+      },
+    ],
+  })
+  collectorFrame("TMC • DE")
+  collectorFrame("TMC • DE")
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenCalledTimes(1)
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-sol", finish: "foil", language: "de" }),
+  )
+  expect(within(view.getByTestId("card-scan-bar-finish")).getByText("Foil")).toBeTruthy()
+  catalogDb.clearAll()
+})
+
+test("a caller without update support waits for a non-English language to agree", async () => {
+  solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
+  const { view, addCards } = renderScanner({ singleton: false })
+  const frame = (collector: string) =>
+    act(() =>
+      mockOnText?.({
+        nativeEvent: {
+          width: 960,
+          height: 1280,
+          lines: [
+            { text: "Sol Ring", x: 0, y: 100, width: 100, height: 20, angle: 0, confidence: 1 },
+          ],
+          bottomLines: [
+            {
+              text: collector,
+              x: 0,
+              y: 1100,
+              width: 100,
+              height: 20,
+              angle: 0,
+              confidence: 1,
+            },
+          ],
+          cardCorners: [
+            { x: 0, y: 0 },
+            { x: 1, y: 0 },
+            { x: 1, y: 1 },
+            { x: 0, y: 1 },
+          ],
+        },
+      }),
+    )
+  frame("TMC • JA")
+  expect(addCards).not.toHaveBeenCalled()
+  frame("TMC • JA")
+  await finish(view)
+  expect(addCards).toHaveBeenCalledWith(
+    ["Sol Ring"],
+    [expect.objectContaining({ printingId: "tmc-sol", language: "ja" })],
+  )
+  catalogDb.clearAll()
+})
+
 test("the bar's finish cycles to a stamped sibling and labels it by variant", async () => {
   solRingPrintings(
     { id: "tmc-sol", set: "tmc", number: "100" },

@@ -85,6 +85,7 @@ export type ScanSessionContext = {
   finish: CardFinish
   finishLocked: boolean
   condition: CardCondition
+  canUpdateLanguage?: boolean
 }
 
 export type ScanSessionFrame = {
@@ -246,7 +247,9 @@ export function planUpgrade(
   // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
   const wantsArtRefine = Boolean((input.artHash || input.faceSignature) && last.printingId)
   const language =
-    bottomHint.language && bottomHint.language !== last.language ? bottomHint.language : undefined
+    ctx.canUpdateLanguage !== false && bottomHint.language && bottomHint.language !== last.language
+      ? bottomHint.language
+      : undefined
   if (!wantsFoilUpgrade && !wantsFirstEdUpgrade && !wantsPrintingRefine && !wantsArtRefine) {
     return language ? { last, next: { ...last, language }, language } : undefined
   }
@@ -530,7 +533,11 @@ export function stepScanSession(
     state.held = frameKey
     return { kind: "cooldown", match, name: match.name, show: cardChanged ? "moved" : "same" }
   }
-  if (!(judgment.fastEligible && !withinCooldown)) {
+  const languageUnresolved =
+    ctx.canUpdateLanguage === false &&
+    state.languageRead?.last !== undefined &&
+    state.languageRead.agreed !== state.languageRead.last
+  if (!(judgment.fastEligible && !withinCooldown && !languageUnresolved)) {
     state.votes = judgment.artRefuted ? [] : [...state.votes.slice(-2), frameKey]
     const votes = state.votes.filter((entry) => entry === frameKey).length
     if (votes < 2 || !judgment.voteSafe) {

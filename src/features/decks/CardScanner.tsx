@@ -697,23 +697,21 @@ function ScanSession({
         })}`,
       )
     }
-    const scannerUpdate: Partial<ScannedCard> = change
-      ? {
-          finish: nextFinish,
-          ...(committed
-            ? {
-                cardId: committed.cardId,
-                printingId: committed.printingId,
-                setCode: committed.setCode,
-                collectorNumber: committed.collectorNumber,
-                imageUrl: committed.smallImageUrl ?? committed.imageUrl,
-              }
-            : {}),
-          retailCents: price?.retailCents,
-          buylistCents: price?.buylistCents,
-          ...(language ? { language } : {}),
-        }
-      : { ...(language ? { language } : {}) }
+    const scannerUpdate: Partial<ScannedCard> = {
+      finish: nextFinish,
+      ...(committed
+        ? {
+            cardId: committed.cardId,
+            printingId: committed.printingId,
+            setCode: committed.setCode,
+            collectorNumber: committed.collectorNumber,
+            imageUrl: committed.smallImageUrl ?? committed.imageUrl,
+          }
+        : {}),
+      retailCents: price?.retailCents,
+      buylistCents: price?.buylistCents,
+      language: next.language,
+    }
     const revision = (printingEditRevision.current.get(last.id) ?? 0) + 1
     const queued = waiting.current.find((item) => item.id === last.id)
     if (queued) {
@@ -738,7 +736,7 @@ function ScanSession({
         collectorNumber: committed.collectorNumber,
         finish: nextFinish,
         condition: last.condition,
-        ...(language ? { language } : {}),
+        language: next.language,
         imageUrl: committed.imageUrl,
         smallImageUrl: committed.smallImageUrl,
         retailCents: price?.retailCents,
@@ -797,6 +795,7 @@ function ScanSession({
         finish,
         finishLocked,
         condition,
+        canUpdateLanguage: Boolean(onUpdatePrinting),
       },
       { read: frameRead, photo, upsideDown, now, lookup },
       applyUpgrade,
