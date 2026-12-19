@@ -53,6 +53,7 @@ export type LastAccepted = {
   condition: CardCondition
   evidence: PrintingEvidence
   visualPick?: VisualPick
+  language: string
   acceptedAt: number
 }
 
@@ -72,6 +73,7 @@ export type ScanSessionState = {
   seenAt: Map<string, number>
   lastFrameKey?: string
   starSeen?: { setCode: string; collectorNumber: string; at: number }
+  languageRead?: { key: string; last?: string; agreed?: string }
   lastAccepted?: LastAccepted
 }
 
@@ -83,6 +85,7 @@ export type ScanSessionContext = {
   finish: CardFinish
   finishLocked: boolean
   condition: CardCondition
+  canUpdateLanguage?: boolean
 }
 
 export type ScanSessionFrame = {
@@ -98,6 +101,7 @@ export type ScanUpgrade = {
   last: LastAccepted
   next: LastAccepted
   refined?: { printing: "confirmed" } | { printing: "ambiguous"; viablePrintings: string[] }
+  language?: string
   change?: {
     printing?: CatalogPrinting
     finish: CardFinish
@@ -144,6 +148,14 @@ export function releaseHeld(state: ScanSessionState) {
   state.held = undefined
   state.candidate = undefined
   state.votes = []
+}
+
+function noteLanguageRead(state: ScanSessionState, key: string, reading?: string) {
+  if (state.languageRead?.key !== key) state.languageRead = { key }
+  const language = state.languageRead
+  if (!reading) return
+  if (language.last === reading) language.agreed = reading
+  else language.last = reading
 }
 
 export function holdCorrection(
@@ -233,7 +245,13 @@ export function planUpgrade(
     PRINTING_EVIDENCE_RANK[evidence] > PRINTING_EVIDENCE_RANK[last.evidence]
   // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
   const wantsArtRefine = Boolean((input.artHash || input.faceSignature) && last.printingId)
-  if (!wantsFoilUpgrade && !wantsFirstEdUpgrade && !wantsPrintingRefine && !wantsArtRefine) return
+  const language =
+    ctx.canUpdateLanguage !== false && bottomHint.language && bottomHint.language !== last.language
+      ? bottomHint.language
+      : undefined
+  if (!wantsFoilUpgrade && !wantsFirstEdUpgrade && !wantsPrintingRefine && !wantsArtRefine) {
+    return language ? { last, next: { ...last, language }, language } : undefined
+  }
   const targetFinish: CardFinish = wantsFoilUpgrade
     ? "foil"
     : wantsFirstEdUpgrade
@@ -274,7 +292,7 @@ export function planUpgrade(
     printingChanged &&
     (pick === "art" || last.visualPick === "signature")
   ) {
-    return
+    return language ? { last, next: { ...last, language }, language } : undefined
   }
   const committed = printingChanged
     ? nextPrinting
@@ -297,12 +315,19 @@ export function planUpgrade(
       : certainty?.printing === "ambiguous"
         ? { printing: "ambiguous", viablePrintings: certainty.viablePrintings }
         : undefined
+  const nextLanguage = language ?? last.language
   if (nextFinish === last.finish && !printingChanged)
-    return { last, next: { ...last, visualPick, evidence: nextEvidence }, refined: refinedTo }
+    return {
+      last,
+      next: { ...last, language: nextLanguage, visualPick, evidence: nextEvidence },
+      refined: refinedTo,
+      ...(language ? { language } : {}),
+    }
   return {
     last,
     next: {
       ...last,
+      language: nextLanguage,
       finish: nextFinish,
       printingId: committed?.printingId ?? last.printingId,
       setCode: committed?.setCode ?? last.setCode,
@@ -311,6 +336,7 @@ export function planUpgrade(
       evidence: nextEvidence,
     },
     refined: refinedTo,
+    ...(language ? { language } : {}),
     change: {
       printing: committed,
       finish: nextFinish,
@@ -353,6 +379,9 @@ export function stepScanSession(
     read && corrected?.misread === read.name
       ? { ...read, name: corrected.name, printedName: undefined }
       : read
+  if (match)
+    noteLanguageRead(state, scanFrameKey(profile, match.name, frameHint), frameHint.language)
+  else state.languageRead = undefined
   const readLastFrame = state.lastFrameKey
   state.lastFrameKey = match && scanFrameKey(profile, match.name, frameHint)
   const frameHasFoilStar =
@@ -405,7 +434,7 @@ export function stepScanSession(
   const combinedBottomLines = candidate
     ? [...candidate.bottomLines, ...frameBottomLines]
     : frameBottomLines
-  const bottomHint = scanBottomHint(
+  const { language: _frameLanguage, ...parsedBottomHint } = scanBottomHint(
     game,
     profile,
     match.name,
@@ -413,6 +442,9 @@ export function stepScanSession(
     frameRead,
     lookup,
   )
+  const bottomHint: CollectorHint = state.languageRead?.agreed
+    ? { ...parsedBottomHint, language: state.languageRead.agreed }
+    : parsedBottomHint
   const detectedFoilStar = frameHasFoilStar || Boolean(candidate?.foilStar)
   const effectiveFinish: CardFinish = ctx.finishLocked
     ? ctx.finish
@@ -499,17 +531,22 @@ export function stepScanSession(
     state.held = frameKey
     return { kind: "cooldown", match, name: match.name, show: cardChanged ? "moved" : "same" }
   }
-  if (!(judgment.fastEligible && !withinCooldown)) {
+  const languageUnresolved =
+    ctx.canUpdateLanguage === false &&
+    frameHint.language !== undefined &&
+    frameHint.language !== "en" &&
+    state.languageRead?.agreed === undefined
+  if (!(judgment.fastEligible && !withinCooldown && !languageUnresolved)) {
     state.votes = judgment.artRefuted ? [] : [...state.votes.slice(-2), frameKey]
     const votes = state.votes.filter((entry) => entry === frameKey).length
-    if (votes < 2 || !judgment.voteSafe) {
+    if (votes < 2 || !judgment.voteSafe || languageUnresolved) {
       state.candidate = {
         key: frameKey,
         bottomLines: combinedBottomLines.slice(-12),
         foilStar: detectedFoilStar,
       }
-      if (votes >= 2) state.votes = []
-      return { kind: "steady", match, voting: votes < 2 }
+      if (votes >= 2 && !judgment.voteSafe) state.votes = []
+      return { kind: "steady", match, voting: votes < 2 || languageUnresolved }
     }
   }
   state.candidate = undefined

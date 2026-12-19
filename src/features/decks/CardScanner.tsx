@@ -598,6 +598,7 @@ function ScanSession({
         condition: card.condition,
         evidence,
         visualPick,
+        language: card.language,
       },
       acceptedAt,
     )
@@ -661,7 +662,7 @@ function ScanSession({
     diagnostics.recordProcessing(processingMs)
   }
 
-  function applyUpgrade({ last, next, refined, change }: ScanUpgrade) {
+  function applyUpgrade({ last, next, refined, change, language }: ScanUpgrade) {
     const scan = scanState.current
     const noteRefined = () => {
       const tally = cameraAdds.current.get(last.id)
@@ -669,12 +670,20 @@ function ScanSession({
       if (refined.printing === "confirmed") tally.printing = "confirmed"
       else tally.viablePrintings = refined.viablePrintings
     }
-    if (!change) {
+    if (!change && !language) {
       scan.lastAccepted = next
       noteRefined()
       return
     }
-    const { printing: committed, finish: nextFinish, price } = change
+    const committed =
+      change?.printing ??
+      (last.printingId ? catalogDb.getPrinting(game, last.printingId) : undefined)
+    const nextFinish = change?.finish ?? next.finish
+    const price =
+      change?.price ??
+      (committed
+        ? lookupPrintingPrice(game, committed.printingId, nextFinish, last.condition)
+        : undefined)
     if (__DEV__) {
       console.log(
         `SCANUPGRADE ${JSON.stringify({
@@ -683,11 +692,12 @@ function ScanSession({
           set: committed?.setCode ?? last.setCode,
           num: committed?.collectorNumber ?? last.collectorNumber,
           finish: nextFinish,
+          language: next.language,
           evidence: next.evidence,
         })}`,
       )
     }
-    const scannerUpdate = {
+    const scannerUpdate: Partial<ScannedCard> = {
       finish: nextFinish,
       ...(committed
         ? {
@@ -698,8 +708,9 @@ function ScanSession({
             imageUrl: committed.smallImageUrl ?? committed.imageUrl,
           }
         : {}),
-      retailCents: price.retailCents,
-      buylistCents: price.buylistCents,
+      retailCents: price?.retailCents,
+      buylistCents: price?.buylistCents,
+      language: next.language,
     }
     const revision = (printingEditRevision.current.get(last.id) ?? 0) + 1
     const queued = waiting.current.find((item) => item.id === last.id)
@@ -725,10 +736,11 @@ function ScanSession({
         collectorNumber: committed.collectorNumber,
         finish: nextFinish,
         condition: last.condition,
+        language: next.language,
         imageUrl: committed.imageUrl,
         smallImageUrl: committed.smallImageUrl,
-        retailCents: price.retailCents,
-        buylistCents: price.buylistCents,
+        retailCents: price?.retailCents,
+        buylistCents: price?.buylistCents,
       })
       if (accepted !== false) {
         noteRefined()
@@ -739,6 +751,7 @@ function ScanSession({
       const shown = addedRef.current.find((card) => card.id === last.id)
       scan.lastAccepted = {
         ...last,
+        language: shown?.language ?? last.language,
         printingId: shown?.printingId,
         setCode: shown?.setCode,
         collectorNumber: shown?.collectorNumber,
@@ -782,6 +795,7 @@ function ScanSession({
         finish,
         finishLocked,
         condition,
+        canUpdateLanguage: Boolean(onUpdatePrinting),
       },
       { read: frameRead, photo, upsideDown, now, lookup },
       applyUpgrade,
