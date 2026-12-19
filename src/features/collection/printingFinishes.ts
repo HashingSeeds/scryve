@@ -92,22 +92,15 @@ export function finishChoicesForPrinting(
       : siblings.find((candidate) => !candidate.variant)
 
   const choices: FinishChoice[] = []
-  const seenVariants = new Set<string>()
   if (basePrinting) {
     for (const finish of gameFinishes) {
-      if (!basePrinting.finishes.includes(finish)) continue
-      const variant = copyVariant(basePrinting, finish)
-      if (!variant) {
+      if (basePrinting.finishes.includes(finish) && !copyVariant(basePrinting, finish)) {
         choices.push({ key: finish, finish, printing: basePrinting })
-        continue
       }
-      const key = variant.toLowerCase()
-      if (seenVariants.has(key)) continue
-      seenVariants.add(key)
-      choices.push({ key: `variant:${key}`, finish, variant, printing: basePrinting })
     }
   }
 
+  const seenVariants = new Set<string>()
   const orderedSiblings = [
     ...siblings.filter((candidate) => candidate.printingId === current.printingId),
     ...siblings.filter((candidate) => candidate.printingId !== current.printingId),
