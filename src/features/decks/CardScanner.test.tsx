@@ -1961,6 +1961,33 @@ test("the bar's finish cycles to a stamped sibling and labels it by variant", as
   catalogDb.clearAll()
 })
 
+test("a printing sold nonfoil and in a foil treatment shows the treatment only on its foil copy", async () => {
+  solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100", variant: "Surge Foil" })
+  const { view, onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("100/350 U TMC • EN")
+  collectorFrame("100/350 U TMC • EN")
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "tmc-sol", finish: "nonfoil" }),
+  )
+  const chip = () => view.getByTestId("card-scan-bar-finish")
+  expect(within(chip()).getByText("Nonfoil")).toBeTruthy()
+
+  await act(async () => fireEvent.press(chip()))
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-sol", finish: "foil" }),
+  )
+  expect(within(chip()).getByText("Surge Foil")).toBeTruthy()
+
+  await act(async () => fireEvent.press(chip()))
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-sol", finish: "nonfoil" }),
+  )
+  expect(within(chip()).getByText("Nonfoil")).toBeTruthy()
+  catalogDb.clearAll()
+})
+
 test("a held card fixed with Wrong card is not added again when it reads right", async () => {
   const { view, addCards } = renderScanner({ singleton: false })
   show("Arcane Signet", "Sol Ring")

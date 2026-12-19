@@ -1,6 +1,7 @@
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import {
+  copyVariant,
   finishChoicesForPrinting,
   groupPrintingsByFinish,
   isFoilTreatmentVariant,
@@ -261,6 +262,34 @@ describe("printingFinishes", () => {
       "foil",
       "variant:galaxy foil",
     ])
+  })
+
+  it("cycles a printing sold nonfoil and in Surge Foil between Nonfoil and Surge Foil on that printing", () => {
+    const orchard = mtgRow({
+      printingId: "tmc-66",
+      name: "Exotic Orchard",
+      setCode: "tmc",
+      collectorNumber: "66",
+      finishes: ["nonfoil", "foil"],
+      variant: "Surge Foil",
+    })
+
+    expect(
+      finishChoicesForPrinting("mtg", orchard, [orchard], ["nonfoil", "foil", "etched"]).map(
+        (c) => [c.key, c.printing.printingId, c.finish, c.variant],
+      ),
+    ).toEqual([
+      ["nonfoil", "tmc-66", "nonfoil", undefined],
+      ["variant:surge foil", "tmc-66", "foil", "Surge Foil"],
+    ])
+    expect(copyVariant(orchard, "nonfoil")).toBeUndefined()
+    expect(copyVariant(orchard, "foil")).toBe("Surge Foil")
+    expect(copyVariant({ variant: "Trick or Trade 2024", finishes: ["nonfoil"] }, "nonfoil")).toBe(
+      "Trick or Trade 2024",
+    )
+    expect(copyVariant({ variant: "Cosmos Holo", finishes: ["nonfoil"] }, "nonfoil")).toBe(
+      "Cosmos Holo",
+    )
   })
 
   it("groups printings with the active finish first and separates foil-only and foil-treatment printings below", () => {

@@ -42,7 +42,7 @@ import {
   useCatalogSync,
 } from "@/features/collection/catalogSync"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
-import { finishChoicesForPrinting } from "@/features/collection/printingFinishes"
+import { copyVariant, finishChoicesForPrinting } from "@/features/collection/printingFinishes"
 import {
   PrintingPickerSheet,
   type PrintingPickResult,
@@ -1286,7 +1286,7 @@ function ScanSession({
 
   function barItems(card: ScannedCard): ScanBarItem[] {
     const editsCopy = Boolean((onScanPrinting || deck) && onUpdatePrinting && lastPrinting)
-    const activeVariant = lastPrinting?.variant
+    const activeVariant = lastPrinting && copyVariant(lastPrinting, card.finish)
     const items: ScanBarItem[] = []
     if (editsCopy && lastPrinting) {
       const currentChoiceIndex = lastFinishChoices.findIndex((choice) =>

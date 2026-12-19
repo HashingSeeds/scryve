@@ -16,6 +16,7 @@ import { listCardPrintings, preferredFinish, pricePrintingSummaries } from "./ca
 import { useCatalogSync } from "./catalogSync"
 import {
   groupPrintingsByFinish,
+  copyVariant,
   isFoilTreatmentVariant,
   likelyPrintingsFirst,
   pickerFinishOptions,
@@ -119,9 +120,8 @@ export function PrintingPickerSheet({
       ? printings.find((item) => item.printingId === selectedPrintingId)
       : undefined
     setFinish(initialFinish)
-    setSelectedVariant(
-      current?.variant && isFoilTreatmentVariant(current.variant) ? current.variant : undefined,
-    )
+    const variant = current && copyVariant(current, initialFinish)
+    setSelectedVariant(isFoilTreatmentVariant(variant) ? variant : undefined)
   }, [visible, selectedPrintingId, initialFinish, printings])
 
   const finishOptions = useMemo(

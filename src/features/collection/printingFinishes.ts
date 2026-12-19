@@ -32,6 +32,17 @@ export function isFoilTreatmentVariant(variant: string | undefined): boolean {
   return POKEMON_FOIL_TREATMENTS.has(lower) || lower.endsWith(" foil")
 }
 
+export function copyVariant(
+  printing: Pick<CatalogPrinting, "variant" | "finishes">,
+  finish: CardFinish,
+): string | undefined {
+  const treatedFinishOnly =
+    finish === "nonfoil" &&
+    printing.finishes.some((option) => option !== "nonfoil") &&
+    isFoilTreatmentVariant(printing.variant)
+  return treatedFinishOnly ? undefined : printing.variant
+}
+
 function collectorSegment(segment: string): string {
   return segment.trim().toLowerCase().replace(/^0+/, "") || "0"
 }
@@ -75,12 +86,15 @@ export function finishChoicesForPrinting(
   if (!siblings.some((candidate) => candidate.printingId === current.printingId)) {
     siblings.unshift(current)
   }
-  const basePrinting = current.variant ? siblings.find((candidate) => !candidate.variant) : current
+  const basePrinting =
+    !current.variant || (current.finishes.includes("nonfoil") && !copyVariant(current, "nonfoil"))
+      ? current
+      : siblings.find((candidate) => !candidate.variant)
 
   const choices: FinishChoice[] = []
   if (basePrinting) {
     for (const finish of gameFinishes) {
-      if (basePrinting.finishes.includes(finish)) {
+      if (basePrinting.finishes.includes(finish) && !copyVariant(basePrinting, finish)) {
         choices.push({ key: finish, finish, printing: basePrinting })
       }
     }
