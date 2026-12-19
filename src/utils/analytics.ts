@@ -81,6 +81,15 @@ const SCAN_COUNT_KEYS = [
   "printing_auto_refined_count",
   "printing_prompt_edited_count",
   "printing_unprompted_edited_count",
+  "processing_sample_count",
+  "heat_change_count",
+  "same_card_readd_after_blank_count",
+  "same_card_readd_after_blank_explicit_count",
+  "same_card_repeat_tap_count",
+  "same_card_readd_under_1s_count",
+  "same_card_readd_1_to_3s_count",
+  "same_card_readd_3_to_6s_count",
+  "same_card_readd_over_6s_count",
 ] as const
 const SCAN_BOOLEAN_KEYS = ["used_zoom", "used_torch"] as const
 const GAME_SHAPE_NUMBER_KEYS = ["idle_ms", "change_count", "undo_count", "lowest_life_pct"] as const
@@ -105,6 +114,7 @@ const BOOLEAN_KEYS = new Set<string>([
 ])
 const NUMBER_KEYS = new Set<string>([
   "duration_ms",
+  "processing_latency_ms",
   "result_count",
   "rank",
   "open_count",
@@ -165,6 +175,7 @@ type Events = {
   card_scan_completed: {
     system: string
     duration_ms: number
+    processing_latency_ms?: number
     peak_heat?: (typeof values.peak_heat)[number]
   } & Partial<Record<(typeof SCAN_COUNT_KEYS)[number], number>> &
     Partial<Record<(typeof SCAN_BOOLEAN_KEYS)[number], boolean>> & {
@@ -268,6 +279,7 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
   card_scan_completed: [
     "system",
     "duration_ms",
+    "processing_latency_ms",
     "peak_heat",
     ...SCAN_COUNT_KEYS,
     ...SCAN_BOOLEAN_KEYS,

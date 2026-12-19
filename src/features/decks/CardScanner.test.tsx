@@ -130,7 +130,7 @@ function show(...texts: string[]) {
     angle: 0,
     confidence: 1,
   }))
-  act(() => mockOnText?.({ nativeEvent: { width: 960, height: 1280, lines } }))
+  act(() => mockOnText?.({ nativeEvent: { width: 960, height: 1280, processingMs: 12, lines } }))
 }
 
 function scan(...lines: string[]) {
@@ -567,6 +567,7 @@ test("Done reports how the scan went without naming any card", async () => {
       nativeEvent: {
         width: 960,
         height: 1280,
+        processingMs: 12,
         lines: [],
         cardCorners: [],
         detection: { rectangles: [], thermal: "fair" },
@@ -595,9 +596,167 @@ test("Done reports how the scan went without naming any card", async () => {
     printing_auto_refined_count: 0,
     printing_prompt_edited_count: 0,
     printing_unprompted_edited_count: 0,
+    processing_latency_ms: 12,
+    processing_sample_count: 10,
+    heat_change_count: 0,
+    same_card_readd_after_blank_count: 0,
+    same_card_readd_after_blank_explicit_count: 0,
+    same_card_repeat_tap_count: 0,
+    same_card_readd_under_1s_count: 0,
+    same_card_readd_1_to_3s_count: 0,
+    same_card_readd_3_to_6s_count: 0,
+    same_card_readd_over_6s_count: 0,
     used_zoom: false,
     used_torch: false,
     peak_heat: "fair",
+  })
+})
+
+describe("scan diagnostics", () => {
+  const completed = () =>
+    jest
+      .mocked(captureAnalytics)
+      .mock.calls.findLast(([event]) => event === "card_scan_completed")?.[1]
+
+  beforeEach(() => jest.mocked(captureAnalytics).mockClear())
+
+  test("counts automatic same-card re-adds after a blank reset apart from explicit repeat taps", async () => {
+    jest.useFakeTimers()
+    try {
+      const { view } = renderScanner({ singleton: false })
+      show("Sol Ring")
+      show("Sol Ring")
+      show()
+      show()
+      show()
+      show()
+      act(() => jest.advanceTimersByTime(4_000))
+      show("Sol Ring")
+      show("Sol Ring")
+      act(() => jest.advanceTimersByTime(400))
+      fireEvent.press(view.getByTestId("card-scan-bar-add"))
+      act(() => jest.advanceTimersByTime(400))
+      fireEvent.press(view.getByTestId("card-scan-add-another"))
+      show("Sol Ring")
+      show("Sol Ring")
+      await finish(view)
+      expect(completed()).toEqual(
+        expect.objectContaining({
+          same_card_readd_after_blank_count: 1,
+          same_card_readd_after_blank_explicit_count: 0,
+          same_card_repeat_tap_count: 2,
+          same_card_readd_under_1s_count: 0,
+          same_card_readd_1_to_3s_count: 0,
+          same_card_readd_3_to_6s_count: 1,
+          same_card_readd_over_6s_count: 0,
+          processing_sample_count: 10,
+          processing_latency_ms: 12,
+        }),
+      )
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  test("omits heat diagnostics when the camera reports no thermal state", async () => {
+    const { view } = renderScanner({ singleton: false })
+    show()
+    await finish(view)
+    const payload = completed()
+    expect(payload).toEqual(
+      expect.objectContaining({
+        processing_sample_count: 1,
+        processing_latency_ms: 12,
+      }),
+    )
+    expect(payload).not.toHaveProperty("peak_heat")
+    expect(payload).not.toHaveProperty("heat_change_count")
+  })
+
+  test("omits processing latency when camera frames carry no timing", async () => {
+    const { view } = renderScanner({ singleton: false })
+    act(() =>
+      mockOnText?.({
+        nativeEvent: { width: 960, height: 1280, lines: [] },
+      }),
+    )
+    await finish(view)
+    const payload = completed()
+    expect(payload).toEqual(expect.objectContaining({ processing_sample_count: 0 }))
+    expect(payload).not.toHaveProperty("processing_latency_ms")
+    expect(payload).not.toHaveProperty("peak_heat")
+  })
+
+  test("reports heat changes from camera thermal readings", async () => {
+    const { view } = renderScanner({ singleton: false })
+    const frame = (thermal: "nominal" | "fair" | "serious" | "critical") =>
+      act(() =>
+        mockOnText?.({
+          nativeEvent: {
+            width: 960,
+            height: 1280,
+            processingMs: 4,
+            lines: [],
+            detection: { rectangles: [], thermal },
+          },
+        }),
+      )
+    frame("nominal")
+    frame("fair")
+    frame("fair")
+    frame("serious")
+    frame("fair")
+    await finish(view)
+    expect(completed()).toEqual(
+      expect.objectContaining({
+        processing_sample_count: 5,
+        processing_latency_ms: 4,
+        peak_heat: "serious",
+        heat_change_count: 3,
+      }),
+    )
+  })
+
+  test("starts each scanner session with fresh diagnostics", async () => {
+    const first = renderScanner({ singleton: false })
+    act(() =>
+      mockOnText?.({
+        nativeEvent: {
+          width: 960,
+          height: 1280,
+          processingMs: 12,
+          lines: [],
+          detection: { rectangles: [], thermal: "serious" },
+        },
+      }),
+    )
+    show("Sol Ring")
+    show("Sol Ring")
+    await finish(first.view)
+    expect(completed()).toEqual(
+      expect.objectContaining({ peak_heat: "serious", processing_sample_count: 3 }),
+    )
+    first.view.unmount()
+
+    jest.mocked(captureAnalytics).mockClear()
+    const second = renderScanner({ singleton: false })
+    await finish(second.view)
+    const payload = completed()
+    expect(payload).toEqual(
+      expect.objectContaining({
+        processing_sample_count: 0,
+        same_card_readd_after_blank_count: 0,
+        same_card_readd_after_blank_explicit_count: 0,
+        same_card_repeat_tap_count: 0,
+        same_card_readd_under_1s_count: 0,
+        same_card_readd_1_to_3s_count: 0,
+        same_card_readd_3_to_6s_count: 0,
+        same_card_readd_over_6s_count: 0,
+      }),
+    )
+    expect(payload).not.toHaveProperty("processing_latency_ms")
+    expect(payload).not.toHaveProperty("peak_heat")
+    expect(payload).not.toHaveProperty("heat_change_count")
   })
 })
 
