@@ -396,6 +396,53 @@ describe("printing certainty", () => {
     expect(judge({ setCode: "twv" }, "sv1")).toEqual(blocked)
   })
 
+  it("confirms the card but not the printing when stamped variants with their own card IDs share its name, set and number", () => {
+    const pokemon = (printingId: string, setCode: string, collectorNumber: string) =>
+      printing(printingId, "Pikachu", collectorNumber, {
+        game: "pokemon",
+        setCode,
+        cardId: printingId,
+      })
+    catalogDb.replacePrintings(
+      "pokemon",
+      [
+        pokemon("sv1-58", "sv1", "058/198"),
+        pokemon("sv1-58-stamped", "sv1", "58/198"),
+        pokemon("sv1-99", "sv1", "099/198"),
+        pokemon("sv2-58", "sv2", "058/193"),
+      ],
+      "v1",
+    )
+    const judge = (hint: Parameters<typeof judgeScanFrame>[0]["bottomHint"]) => {
+      const resolved = catalogSync.resolveScannedPrinting("pokemon", "Pikachu", hint)
+      const { card, printing, viablePrintings } = judgeScanFrame({
+        game: "pokemon",
+        profile: "pokemon_tcg",
+        frame: {
+          frameHint: hint,
+          rowsFromCardTop: [["Pikachu"]],
+          hasBottomLines: true,
+          artHash: undefined,
+          peeking: [],
+          sublineSuspect: false,
+        },
+        match: { similarity: 1 },
+        bottomHint: hint,
+        lockedSet: "",
+        resolved,
+        detected: true,
+      })
+      return { card, printing, viablePrintings: [...viablePrintings].sort() }
+    }
+    expect(judge({ setCode: "sv1", collectorNumber: "58", collectorDenominator: "198" })).toEqual({
+      card: "confirmed",
+      printing: "ambiguous",
+      viablePrintings: ["sv1-58", "sv1-58-stamped"],
+    })
+    expect(judge({ setCode: "sv1" }).card).toBe("ambiguous")
+    expect(judge({ collectorNumber: "58" }).card).toBe("ambiguous")
+  })
+
   it("calls a catalog pick default only when no other printing is known", () => {
     const rows = [pikachu("plain", "sv1", "58/198"), pikachu("other", "sv2", "12/193")]
     expect(certainty({}, rows).printing).toBe("ambiguous")

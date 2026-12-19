@@ -182,12 +182,7 @@ export function judgeScanFrame(input: {
   const ambiguousIdentity = usesCollectorCodes
     ? new Set(resolved.alternates.map((row) => row.cardId ?? row.printingId)).size > 1
     : printingLevelIdentity &&
-      new Set(
-        (inReadSet.length ? inReadSet : viableRows).map(
-          (row) =>
-            `${collectorKey(row.collectorNumber)}/${collectorDenominatorKey(row.collectorNumber) ?? ""}`,
-        ),
-      ).size > 1
+      new Set((inReadSet.length ? inReadSet : viableRows).map(collectorIdentity)).size > 1
   // why: one face of a split card is often a common word ("Start"), and a name several distinct cards share waits until collector evidence names one of them.
   const fastEligible =
     !layoutSuspect &&
@@ -213,7 +208,14 @@ export function judgeScanFrame(input: {
     ambiguousIdentity,
     confirmedCode,
   })
-  const viableCards = new Set(viableRows.map((row) => row.cardId ?? row.printingId))
+  // why: Pokémon packs give each stamped or promo variant its own cardId, so variants sharing a name, set and number are one card in several printings.
+  const viableCards = new Set(
+    viableRows.map((row) =>
+      printingLevelIdentity && !usesCollectorCodes
+        ? `${row.nameNormalized}|${row.setCode}|${collectorIdentity(row)}`
+        : (row.cardId ?? row.printingId),
+    ),
+  )
   const card: "confirmed" | "ambiguous" =
     !voteSafe || artRefuted || viableCards.size > 1 ? "ambiguous" : "confirmed"
   return {
@@ -229,6 +231,9 @@ export function judgeScanFrame(input: {
     voteSafe,
   }
 }
+
+const collectorIdentity = (row: Pick<CatalogPrinting, "collectorNumber">) =>
+  `${collectorKey(row.collectorNumber)}/${collectorDenominatorKey(row.collectorNumber) ?? ""}`
 
 export function printingCertainty(input: {
   game: string
