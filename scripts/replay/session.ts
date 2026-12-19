@@ -71,11 +71,12 @@ export function replaySession(
       collectorNumber: next.collectorNumber,
     })
   }
-  let upsideDown = false
+  let carriedUpsideDown = false
   for (const frame of frames) {
     const photo = { ...toPhoto(frame), sceneChanged: frame.sceneChanged }
+    carriedUpsideDown = nextUpsideDown(photo, carriedUpsideDown)
     // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
-    upsideDown = frame.rescue === "flip" ? false : nextUpsideDown(photo, upsideDown)
+    const upsideDown = frame.rescue === "flip" ? false : carriedUpsideDown
     const read = readScanFrame({
       game,
       profile,
