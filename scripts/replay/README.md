@@ -54,6 +54,27 @@ printings, listed in `ambiguousPrintings`; `default` = nothing narrowed it, but 
 only one printing; `none`), the resolved `printingId`, the basis (`code` / `art` / `name` /
 `fallback`), and an abstention `reason`. The live scanner judges each frame with the same code.
 
+## Recording preview frames (`rectify` mode)
+
+The replay CLI has three spec modes. `crop` treats the whole image as a card, for photos already
+cropped to the card. `raw` treats the input as a full-page photo and tries all four orientations.
+`rectify` is for frames cropped from a recording's camera preview, where the card sits inside a
+larger app preview and can be tilted or off-center: it runs the camera's upright rectangle request,
+perspective-corrects the best matching card rectangle to a card-filling image, then reads the same
+card-relative OCR bands and hashes as `crop` (`CIPerspectiveCorrection`, with the camera's flip-box
+rescue). Frames with no matching rectangle use the camera's full-frame fast OCR fallback without
+`cardCorners`, so unreadable frames can still reset a held card in session replay just as they do
+live. A burned-in guide border that matches the card aspect can be detected as the rectangle; use
+`crop` when the preview is already a tight guide crop, or `rectify` when the card moves inside the
+preview. Rectified records also emit `sourceCorners` in the original photo's pixels so the Pokémon
+cue sampler measures the original photo instead of applying rectified-frame corners to it.
+
+```sh
+pnpm tsx scripts/replay/spec.ts magic rectify # writes scripts/replay/.magic-rectify-spec.json
+/tmp/cardphoto-replay --spec "$(cat scripts/replay/.magic-rectify-spec.json)" \
+  --out /tmp/replay-magic-rectify.jsonl ~/path/to/preview-frames
+```
+
 ## Session replay
 
 `session.ts` replays ordered frames through the live scanner's temporal code (`stepScanSession` in
@@ -87,7 +108,7 @@ default replay JSONL stays unchanged):
 The sampler needs the existing replay JSONL and the photos, matched by SHA-256 rather than
 filename. Run raw photos and screenshots as separate inputs when comparing sources. Screenshots
 work only when the card outline exists; sampling stays inside the card, so surrounding scanner
-UI is excluded. Unoutlined photos, sideways or unknown OCR text rotation, card sides under
+UI is excluded. Rectify-mode records use their `sourceCorners` in the original photo's pixels. Unoutlined photos, sideways or unknown OCR text rotation, card sides under
 160 px, and regions with more than half washed-out pixels plus low luma contrast abstain. The
 upper-right band stays measurable when a connected red-ink component is supported by at least
 two source pixels, so sparse red glyphs on a bright white band retain their measurements.
