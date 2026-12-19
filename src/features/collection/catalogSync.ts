@@ -598,7 +598,7 @@ function isSingleEditAway(a: string, b: string): boolean {
 
 export function uniqueFuzzySetMatch(
   code: string | undefined,
-  candidates: readonly CatalogPrinting[],
+  candidates: readonly Pick<CatalogPrinting, "setCode">[],
 ): string | undefined {
   if (!code || code.length < 3) return undefined
   const lower = code.toLowerCase()
@@ -706,7 +706,7 @@ export function resolveScannedPrinting(
           candidates.some((candidate) => candidate.setCode === code.toLowerCase()),
         )
       : []
-  // why: in a mixed deck the session holds several sets, so the one that prints the number read wins over the most recent.
+  // why: in a mixed deck the session holds several sets, so the one that prints the number read wins over the most recent; a session set that lacks it must not override an artist read.
   const matchedCandidateSet =
     candidateSets.find((code) =>
       candidates.some(
@@ -714,7 +714,12 @@ export function resolveScannedPrinting(
           candidate.setCode === code.toLowerCase() &&
           collectorKey(candidate.collectorNumber) === readNumber,
       ),
-    ) ?? candidateSets[0]
+    ) ??
+    (hint.artist
+      ? hint.candidateSetCodes?.find((code) =>
+          candidates.some((candidate) => candidate.setCode === code.toLowerCase()),
+        )
+      : candidateSets[0])
   const rawSet = lockedSet ?? hint.setCode?.toLowerCase() ?? matchedCandidateSet?.toLowerCase()
   const preferredSet =
     lockedSet ??

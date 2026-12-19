@@ -11,7 +11,12 @@ import {
   type CollectorScanProfile,
 } from "./cardScan"
 import type { CollectorHint } from "./cardScan"
-import { catalogSetYears, type ScanCatalogLookup } from "../collection/catalogSync"
+import { systemDefinition } from "../../../convex/lib/systems"
+import {
+  catalogSetYears,
+  uniqueFuzzySetMatch,
+  type ScanCatalogLookup,
+} from "../collection/catalogSync"
 
 export const PRINTING_EVIDENCE_RANK = {
   none: 0,
@@ -34,20 +39,33 @@ export function printingEvidence(
   const numberRead = Boolean(
     number && (!printing || collectorKey(printing.collectorNumber) === collectorKey(number)),
   )
-  // why: a garbled set token ("TMC.CAl") can't name a printing alone, but backs the number read beside it.
-  const numberSet = setCode ? inSet(setCode) : Boolean(hint.candidateSetCodes?.some(inSet))
-  // why: Magic reprints share numbers across hundreds of sets, so once the session has read sets, a number outside them is more likely a misread (Arcane Signet's 0057 as DRC 0051). A number inside them stays below a direct set read.
-  const bareNumberCounts = !hint.sessionSets?.length || Boolean(hint.sessionSets.some(inSet))
+  const directSetRead = Boolean(setCode) && inSet(setCode)
+  const sharedNumberCatalog =
+    systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
+  const garbledSetRead = !setCode && Boolean(hint.candidateSetCodes?.some(inSet))
+  const fuzzySetRead = Boolean(setCode && printing && uniqueFuzzySetMatch(setCode, [printing]))
+  const artistRead = Boolean(hint.artist && (!printing || printing.artist === hint.artist))
+  const bareNumberCounts = sharedNumberCatalog
+    ? !setCode && (Boolean(hint.sessionSets?.some(inSet)) || artistRead)
+    : true
   const denominatorRead = Boolean(
     hint.collectorDenominator &&
     (!printing ||
       collectorDenominatorKey(printing.collectorNumber) ===
         hint.collectorDenominator.toLowerCase().replace(/^0+/, "")),
   )
-  if (numberRead && numberSet) return "setAndNumber"
+  if (numberRead && (directSetRead || (!sharedNumberCatalog && garbledSetRead))) {
+    return "setAndNumber"
+  }
   if (numberRead && denominatorRead) return "setAndNumber"
-  if (setRead || denominatorRead || (numberRead && bareNumberCounts)) return "setOrNumber"
-  if (hint.artist && (!printing || printing.artist === hint.artist)) return "artist"
+  if (
+    setRead ||
+    denominatorRead ||
+    (numberRead && (garbledSetRead || fuzzySetRead || bareNumberCounts))
+  ) {
+    return "setOrNumber"
+  }
+  if (artistRead) return "artist"
   if (
     hint.copyrightYear &&
     (!printing || catalogSetYears(game).get(printing.setCode) === hint.copyrightYear)
