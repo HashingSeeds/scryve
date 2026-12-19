@@ -37,7 +37,6 @@ struct ReplaySpec: Decodable {
   let foilLanguages: [String]?
 }
 
-// why: the camera checks every recognized line for the foil star with the languages the app passes.
 var replayFoilMatcher = FoilMatcher.make(languages: defaultFoilLanguages)
 
 func parseReplayBands(_ bands: [ReplayBand]) -> [OcrBand] {

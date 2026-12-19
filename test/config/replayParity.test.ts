@@ -8,7 +8,6 @@ const replaySource = readFileSync("scripts/replay/main.swift", "utf8")
 const cueSource = readFileSync("scripts/replay/pokemonCues.swift", "utf8")
 const foilSource = readFileSync("scripts/replay/foilStar.swift", "utf8")
 
-// why: the camera block sits inside a class method, so indentation differs from the replay copy.
 function trimmedLines(source: string, from: string, to: string) {
   const start = source.indexOf(from)
   const end = source.indexOf(to, start)

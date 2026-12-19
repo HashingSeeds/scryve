@@ -643,8 +643,6 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       let langRel = try? candidate.boundingBox(for: langRange)?.boundingBox
     else { return false }
 
-    // why: in replay, a separator only the pixels called a star was a nonfoil dot about twice as often
-    // as a real star, so Vision must read the star itself and the pixels only veto misreads.
     let sep = text[sepRange]
     guard accurate, sep.contains("*") || sep.contains("★") || sep.contains("☆") else { return false }
 
@@ -771,7 +769,6 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let hasBlob = bestArea > 0
     let hRatio = hasBlob ? Double(bestH) / capH : 0.0
     let areaRatio = hasBlob ? Double(bestArea) / (capH * capH) : 0.0
-    // why: a gap blob too small for a star means the `*` Vision read was a dot or glare.
     return !hasBlob || gapW <= 5 || (hRatio >= 0.30 && areaRatio >= 0.06)
   }
 

@@ -140,8 +140,8 @@ outlines on raw photos and glare or holo reflections that shift luminance and sa
   Decisions state this in `reason`. Session replay covers multi-frame sequences.
 - No framing guide: rectangle detection applies aspect rejection only; live scanning also
   rejects cards outside the guide or too small in frame.
-- No foil-star luma signature: photos report no foil reading, so finish is always nonfoil
-  unless the code resolves a foil-only printing.
+- Foil star from recordings: the check runs on recorded previews, not the camera's own buffers,
+  so its hit rate can differ from a live scan.
 - Orientation: live buffers are sensor-landscape (`.right`); the harness tries each
   orientation per photo, which can only widen detection, never narrow it.
 - The CLI pins its Vision request parameters to the module's (`test/config/replayParity.test.ts`)

@@ -20,7 +20,6 @@ writeFileSync(
     cardAspect: spec.cardAspect,
     bands: scanOcrBands(spec, "ios"),
     artBand: spec.artBand,
-    // why: mirrors the languages CardScanner passes the camera; omitted means the camera's defaults.
     foilLanguages: systemCommerceCapabilities(catalogGame(profile)).foilStarDetection
       ? COLLECTOR_LANGUAGES
       : undefined,
