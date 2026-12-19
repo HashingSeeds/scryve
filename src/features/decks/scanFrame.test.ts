@@ -351,6 +351,7 @@ describe("printing certainty", () => {
         pokemon("sv1-99", "sv1", "099/198"),
         pokemon("sv1-58-stamped", "sv1", "058/198"),
         pokemon("sv2-12", "sv2", "012/193"),
+        pokemon("twm-12", "twm", "012/167"),
       ],
       "v1",
     )
@@ -382,6 +383,11 @@ describe("printing certainty", () => {
       voteSafe: true,
     })
     expect(judge({ collectorNumber: "12", collectorDenominator: "193" })).toEqual({
+      fastEligible: true,
+      voteSafe: true,
+    })
+    expect(judge({ collectorNumber: "12" })).toEqual(blocked)
+    expect(judge({ setCode: "twv", collectorNumber: "12" })).toEqual({
       fastEligible: true,
       voteSafe: true,
     })

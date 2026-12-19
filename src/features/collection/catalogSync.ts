@@ -596,7 +596,7 @@ function isSingleEditAway(a: string, b: string): boolean {
   return true
 }
 
-function uniqueFuzzySetMatch(
+export function uniqueFuzzySetMatch(
   code: string | undefined,
   candidates: readonly CatalogPrinting[],
 ): string | undefined {
