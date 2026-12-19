@@ -117,6 +117,35 @@ beforeAll(async () => {
     JSON.stringify({ version: "v1", asOf: 1000, prices: {} }),
   )
   await hydrateCatalog("pokemon", dir)
+  mkdirSync(join(dir, "mtg"))
+  writeFileSync(
+    join(dir, "mtg", "printings.json"),
+    JSON.stringify({
+      version: "v1",
+      sets: { tmc: "TMC" },
+      rows: [
+        [
+          "tmc-casey",
+          "ora-casey",
+          "Casey Jones, Back Alley Brute",
+          "tmc",
+          "22",
+          encodeRarity("c"),
+          encodeFinishes(["nonfoil", "foil"]),
+          1,
+          "",
+          "",
+          "",
+          "",
+        ],
+      ],
+    }),
+  )
+  writeFileSync(
+    join(dir, "mtg", "prices.json"),
+    JSON.stringify({ version: "v1", asOf: 1000, prices: {} }),
+  )
+  await hydrateCatalog("mtg", dir)
 })
 
 describe("session replay", () => {
@@ -251,6 +280,45 @@ describe("session replay", () => {
       [2600, { ...law, artHash: other }],
     ])
     expect(late.adds).toMatchObject([{ printingId: first.printingId, upgrades: 0 }])
+  })
+})
+
+describe("language reads", () => {
+  const casey = (code: string) => card("Casey Jones, Back Alley Brute", code)
+
+  it("ignores one weak DE read on Casey Jones instead of locking German", () => {
+    const outcome = replay(
+      [
+        [0, casey("TMC • DE")],
+        [120, casey("TMC • EN")],
+      ],
+      "magic",
+    )
+    expect(outcome.adds).toMatchObject([{ name: "Casey Jones, Back Alley Brute", language: "en" }])
+  })
+
+  it("recovers when later clean frames read Casey Jones as English", () => {
+    const outcome = replay(
+      [
+        [0, casey("TMC • DE")],
+        [120, casey("TMC • DE")],
+        [240, casey("TMC • EN")],
+        [360, casey("TMC • EN")],
+      ],
+      "magic",
+    )
+    expect(outcome.adds).toMatchObject([{ language: "en" }])
+  })
+
+  it("keeps a genuine non-English language read on agreeing frames", () => {
+    const outcome = replay(
+      [
+        [0, casey("TMC • JA")],
+        [120, casey("TMC • JA")],
+      ],
+      "magic",
+    )
+    expect(outcome.adds).toMatchObject([{ language: "ja" }])
   })
 })
 

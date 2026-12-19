@@ -26,6 +26,7 @@ type SessionAdd = {
   setCode?: string
   collectorNumber?: string
   finish: string
+  language: string
   card: string
   printing: string
   upgrades: number
@@ -58,11 +59,12 @@ export function replaySession(
     finishLocked: false,
     condition: "NM" as const,
   }
-  const applyUpgrade = ({ next, change, refined }: ScanUpgrade) => {
+  const applyUpgrade = ({ next, change, refined, language }: ScanUpgrade) => {
     state.lastAccepted = next
     const add = adds.find((item) => item.id === next.id)
     if (!add) return
     if (refined) add.printing = refined.printing
+    if (language) add.language = language
     if (!change) return
     add.upgrades += 1
     Object.assign(add, {
@@ -109,6 +111,7 @@ export function replaySession(
       setCode: resolved.printing?.setCode ?? bottomHint.setCode,
       collectorNumber: resolved.printing?.collectorNumber ?? bottomHint.collectorNumber,
       finish: resolved.finish,
+      language: bottomHint.language ?? "en",
       card: judgment.card,
       printing: judgment.printing,
       upgrades: 0,
@@ -126,6 +129,7 @@ export function replaySession(
         condition: ctx.condition,
         evidence: judgment.evidence,
         visualPick: visualPickOf(resolved),
+        language: add.language,
       },
       frame.at,
     )
