@@ -2217,6 +2217,20 @@ test("a caller without update support waits for a non-English language to agree"
   catalogDb.clearAll()
 })
 
+test("a caller without update support is not stuck after a weak foreign read and a frame with no language", async () => {
+  solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
+  const { view, addCards } = renderScanner({ singleton: false })
+  collectorOutlinedFrame("TMC • JA")
+  expect(addCards).not.toHaveBeenCalled()
+  collectorOutlinedFrame("")
+  await finish(view)
+  expect(addCards).toHaveBeenCalledWith(
+    ["Sol Ring"],
+    [expect.objectContaining({ printingId: "tmc-sol", language: "en" })],
+  )
+  catalogDb.clearAll()
+})
+
 test("a caller without update support still adds an outlined English card on the first frame", async () => {
   solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
   const { view, addCards } = renderScanner({ singleton: false })
