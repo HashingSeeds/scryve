@@ -29,7 +29,11 @@ import {
   trimPriceTuple,
 } from "../../../convex/lib/cardPricing"
 import { objectRecord } from "../../../convex/lib/scryfall"
-import { buildFaceSignatureDescriptors } from "../../../src/features/decks/faceSignature"
+import {
+  buildFaceSignatureDescriptors,
+  FACE_SIGNATURE_COLS,
+  FACE_SIGNATURE_ROWS,
+} from "../../../src/features/decks/faceSignature"
 
 import { mirrorOrigin } from "./index"
 
@@ -425,6 +429,19 @@ function pickProductForCard(
   return sameName?.length === 1 ? sameName[0] : undefined
 }
 
+const POKEMON_FACE_GRID_CELLS = FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS
+
+function pokemonFaceGridUrl(tcgplayerId: number) {
+  return `https://tcgplayer-cdn.tcgplayer.com/product/${tcgplayerId}_200w.jpg`
+}
+
+function pokemonFaceReferenceUrls(row: MtgPrintingTuple): string[] {
+  const urls: string[] = []
+  if (row[7] > 0) urls.push(pokemonFaceGridUrl(row[7]))
+  if (row[8] && !urls.includes(row[8])) urls.push(row[8])
+  return urls
+}
+
 export async function attachPokemonFaceSignatures(
   rows: MtgPrintingTuple[],
   fetcher: Fetch,
@@ -436,44 +453,65 @@ export async function attachPokemonFaceSignatures(
 ) {
   const groups = new Map<string, MtgPrintingTuple[]>()
   for (const row of rows) {
-    if (!row[8] || !(row[7] > 0)) continue
     const key = `${row[3].toLowerCase()}\u0000${normalizeName(row[2])}\u0000${collectorIdentityKey(row[4])}`
     const group = groups.get(key) ?? []
     group.push(row)
     groups.set(key, group)
   }
-  const selectedGroups = [...groups.values()].filter(
-    (group) =>
-      group.length > 1 &&
-      group.some((row) => Boolean(row[10])) &&
-      new Set(group.map((row) => row[7])).size > 1,
-  )
-  const faceGridUrl = (tcgplayerId: number) =>
-    `https://tcgplayer-cdn.tcgplayer.com/product/${tcgplayerId}_200w.jpg`
-  const urls = [
-    ...new Set(selectedGroups.flatMap((group) => group.map((row) => faceGridUrl(row[7])))),
-  ]
+  const selectedGroups = [...groups.values()]
+    .filter((group) => group.length > 1 && group.some((row) => Boolean(row[10])))
+    .filter((group) => {
+      const references = group.map(pokemonFaceReferenceUrls)
+      return (
+        references.every((urls) => urls.length > 0) &&
+        new Set(references.map((urls) => urls.join("\u0000"))).size > 1
+      )
+    })
   const readFaceGrid =
     options.readFaceGrid ?? ((url: string) => fetchReferenceFaceGrid(fetcher, url))
   const grids = new Map<string, number[] | undefined>()
-  await mapConcurrent(urls, options.concurrency ?? 16, async (url) => {
-    try {
-      grids.set(url, await readFaceGrid(url))
-    } catch {
-      grids.set(url, undefined)
-    }
-  })
+  const pendingGrids = new Map<string, Promise<number[] | undefined>>()
+  const loadGrid = (url: string) => {
+    const existing = pendingGrids.get(url)
+    if (existing) return existing
+    const pending = Promise.resolve()
+      .then(() => readFaceGrid(url))
+      .catch(() => undefined)
+      .then((grid) => {
+        const usable =
+          grid && grid.length === POKEMON_FACE_GRID_CELLS && grid.some((value) => value !== grid[0])
+            ? grid
+            : undefined
+        grids.set(url, usable)
+        return usable
+      })
+    pendingGrids.set(url, pending)
+    return pending
+  }
+  const rowGrids = await mapConcurrent(
+    selectedGroups.flatMap((group) => group.map(pokemonFaceReferenceUrls)),
+    options.concurrency ?? 16,
+    async (urls) => {
+      for (const url of urls) {
+        const grid = await loadGrid(url)
+        if (grid) return grid
+      }
+      return undefined
+    },
+  )
   const gridCount = [...grids.values()].filter(Boolean).length
-  if (urls.length > 0 && gridCount === 0) {
+  if (grids.size > 0 && gridCount === 0) {
     throw new Error(
       `No face grids for ${selectedGroups.length} Pokemon sibling groups. Check ImageMagick convert and image access.`,
     )
   }
   let signatureRows = 0
+  let rowOffset = 0
   for (const group of selectedGroups) {
-    const descriptors = buildFaceSignatureDescriptors(
-      group.map((row) => grids.get(faceGridUrl(row[7]))),
-    )
+    const groupGrids = rowGrids.slice(rowOffset, rowOffset + group.length)
+    rowOffset += group.length
+    const descriptors = buildFaceSignatureDescriptors(groupGrids)
+    if (descriptors.some((descriptor) => !descriptor)) continue
     descriptors.forEach((descriptor, index) => {
       if (!descriptor) return
       const row = group[index]
@@ -487,7 +525,7 @@ export async function attachPokemonFaceSignatures(
   options.report?.({
     event: "pokemon_face_signatures",
     groups: selectedGroups.length,
-    images: urls.length,
+    images: grids.size,
     grids: gridCount,
     signatureRows,
   })

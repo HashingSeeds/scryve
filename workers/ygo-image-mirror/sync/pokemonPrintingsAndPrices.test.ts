@@ -231,8 +231,23 @@ describe("pokemonPrintingsAndPrices", () => {
     }
     const entries: Record<string, unknown>[] = []
     const fetcher = mockFetcher(patternRoutes)
-    const { printingsPack, pricesPack } = await buildPokemonPrintingsAndPrices(fetcher, (entry) =>
-      entries.push(entry),
+    const { printingsPack, pricesPack } = await buildPokemonPrintingsAndPrices(
+      fetcher,
+      (entry) => entries.push(entry),
+      {
+        readFaceGrid: async (url) => {
+          const cells = Array.from(
+            { length: 24 * 32 },
+            (_, i) => 90 + (i % 24) * 4 + Math.floor(i / 24) * 2 + ((i * 7) % 13),
+          )
+          if (!url.includes("610356")) {
+            for (let row = 12; row < 17; row += 1) {
+              for (let col = 16; col < 21; col += 1) cells[row * 24 + col] -= 90
+            }
+          }
+          return cells
+        },
+      },
     )
 
     const decodedPrintings = decodeMtgPrintingsPack(printingsPack)
@@ -506,6 +521,159 @@ describe("pokemonPrintingsAndPrices", () => {
         readFaceGrid: async () => undefined,
       }),
     ).rejects.toThrow("No face grids")
+  })
+
+  describe("Pokemon face reference coverage", () => {
+    const row = (
+      printingId: string,
+      name: string,
+      tcgplayerId: number,
+      imageUrl: string,
+      variant?: string,
+    ): MtgPrintingTuple => {
+      const tuple: MtgPrintingTuple = [
+        printingId,
+        printingId,
+        name,
+        "twm",
+        "012/167",
+        "common",
+        1,
+        tcgplayerId,
+        imageUrl,
+        "",
+      ]
+      if (variant) tuple.push(variant)
+      return tuple
+    }
+    const grid = (seed: number) => {
+      const cells = Array.from(
+        { length: 24 * 32 },
+        (_, i) => 90 + (i % 24) * 4 + Math.floor(i / 24) * 2 + ((i * 7) % 13),
+      )
+      if (seed > 0) {
+        for (let row = 4 + seed * 4; row < 9 + seed * 4; row += 1) {
+          for (let col = 1; col < 8; col += 1) cells[row * 24 + col] -= 90
+        }
+      }
+      return cells
+    }
+    const primaryUrl = (id: number) => `https://tcgplayer-cdn.tcgplayer.com/product/${id}_200w.jpg`
+
+    it("falls back to the row's own image when its primary fetch fails", async () => {
+      const baseUrl = "https://assets.tcgdex.net/en/sv/sv06/12/high.webp"
+      const rows = [
+        row("sv06-12", "Phantump", 550056, baseUrl, "Stamp A"),
+        row("tcg:570363", "Phantump", 570363, primaryUrl(570363)),
+      ]
+      const readFaceGrid = jest.fn(async (url: string) => {
+        if (url === primaryUrl(550056)) return undefined
+        if (url === baseUrl) return grid(1)
+        if (url === primaryUrl(570363)) return grid(2)
+        return undefined
+      })
+      const entries: Record<string, unknown>[] = []
+      await attachPokemonFaceSignatures(rows, mockFetcher({}), {
+        readFaceGrid,
+        report: (entry) => entries.push(entry),
+      })
+      expect(rows.map((entry) => Boolean(entry[12]))).toEqual([true, true])
+      expect(rows[0][12]).not.toBe(rows[1][12])
+      expect(readFaceGrid.mock.calls.map(([url]) => url).sort()).toEqual(
+        [primaryUrl(550056), baseUrl, primaryUrl(570363)].sort(),
+      )
+      expect(entries).toContainEqual(
+        expect.objectContaining({ event: "pokemon_face_signatures", signatureRows: 2 }),
+      )
+    })
+
+    it("uses a row's image when its tcgplayer ID is missing", async () => {
+      const baseUrl = "https://assets.tcgdex.net/en/base/basep/8/high.webp"
+      const rows = [
+        row("basep-8", "Mew", 0, baseUrl),
+        row("tcg:87394", "Mew", 87394, primaryUrl(87394), "WoTC Promo · 8"),
+      ]
+      const readFaceGrid = jest.fn(async (url: string) => {
+        if (url === baseUrl) return grid(1)
+        if (url === primaryUrl(87394)) return grid(2)
+        return undefined
+      })
+      const entries: Record<string, unknown>[] = []
+      await attachPokemonFaceSignatures(rows, mockFetcher({}), {
+        readFaceGrid,
+        report: (entry) => entries.push(entry),
+      })
+      expect(rows.map((entry) => Boolean(entry[12]))).toEqual([true, true])
+      expect(readFaceGrid.mock.calls.map(([url]) => url)).not.toContain(primaryUrl(0))
+      expect(entries).toContainEqual(
+        expect.objectContaining({ event: "pokemon_face_signatures", groups: 1, images: 2 }),
+      )
+    })
+
+    it("falls back when the primary image is blank", async () => {
+      const baseUrl = "https://assets.tcgdex.net/en/sv/sv06/12/high.webp"
+      const rows = [
+        row("sv06-12", "Phantump", 550056, baseUrl, "Stamp A"),
+        row("tcg:570363", "Phantump", 570363, primaryUrl(570363)),
+      ]
+      const readFaceGrid = jest.fn(async (url: string) => {
+        if (url === primaryUrl(550056)) return new Array(24 * 32).fill(255)
+        if (url === baseUrl) return grid(1)
+        if (url === primaryUrl(570363)) return grid(2)
+        return undefined
+      })
+      await attachPokemonFaceSignatures(rows, mockFetcher({}), { readFaceGrid })
+      expect(rows.map((entry) => Boolean(entry[12]))).toEqual([true, true])
+      expect(readFaceGrid.mock.calls.map(([url]) => url)).toContain(baseUrl)
+    })
+
+    it("skips groups whose rows only reference the same image", async () => {
+      const sharedUrl = "https://assets.tcgdex.net/en/sv/sv06/12/high.webp"
+      const rows = [
+        row("sv06-12", "Phantump", 0, sharedUrl),
+        row("tcg:570363", "Phantump", 0, sharedUrl, "Stamp"),
+      ]
+      const readFaceGrid = jest.fn(async () => grid(1))
+      const entries: Record<string, unknown>[] = []
+      const count = await attachPokemonFaceSignatures(rows, mockFetcher({}), {
+        readFaceGrid,
+        report: (entry) => entries.push(entry),
+      })
+      expect(count).toBe(0)
+      expect(readFaceGrid).not.toHaveBeenCalled()
+      expect(rows.every((entry) => entry[12] === undefined)).toBe(true)
+      expect(entries).toContainEqual(
+        expect.objectContaining({ event: "pokemon_face_signatures", groups: 0 }),
+      )
+    })
+
+    it("does not write partial descriptors when a sibling image is missing", async () => {
+      const baseUrl = "https://assets.tcgdex.net/en/sv/sv06/12/high.webp"
+      const rows = [
+        row("sv06-12", "Phantump", 550056, baseUrl, "Stamp A"),
+        row("tcg:570363", "Phantump", 570363, primaryUrl(570363), "Stamp B"),
+        row("tcg:570365", "Phantump", 570365, primaryUrl(570365), "Stamp C"),
+        row("tk-1", "Pidgey", 0, "", "Stamp B"),
+        row("tcg:570364", "Pidgey", 570364, primaryUrl(570364)),
+      ]
+      const readFaceGrid = jest.fn(async (url: string) => {
+        if (url === primaryUrl(550056)) return grid(1)
+        if (url === primaryUrl(570363)) return grid(2)
+        return undefined
+      })
+      const entries: Record<string, unknown>[] = []
+      const count = await attachPokemonFaceSignatures(rows, mockFetcher({}), {
+        readFaceGrid,
+        report: (entry) => entries.push(entry),
+      })
+      expect(count).toBe(0)
+      expect(rows.every((entry) => entry[12] === undefined)).toBe(true)
+      expect(readFaceGrid.mock.calls.map(([url]) => url)).not.toContain(primaryUrl(570364))
+      expect(readFaceGrid.mock.calls.map(([url]) => url)).not.toContain(baseUrl)
+      expect(entries).toContainEqual(
+        expect.objectContaining({ event: "pokemon_face_signatures", signatureRows: 0 }),
+      )
+    })
   })
 
   it("fills an unpriced base row from an unmatched base-set group instead of duplicating it as a variant", async () => {
