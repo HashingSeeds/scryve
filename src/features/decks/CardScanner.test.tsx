@@ -2229,6 +2229,29 @@ test("a caller without update support still adds an outlined English card on the
   catalogDb.clearAll()
 })
 
+test("+1 on a held foreign card keeps its agreed language while it stays in frame", async () => {
+  jest.useFakeTimers()
+  try {
+    solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
+    const { view, onScanPrinting } = renderPrintingScanner()
+    collectorFrame("TMC • DE")
+    collectorFrame("TMC • DE")
+    expect(onScanPrinting).toHaveBeenLastCalledWith(
+      expect.objectContaining({ printingId: "tmc-sol", language: "de" }),
+    )
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByTestId("card-scan-add-another"))
+    collectorOutlinedFrame("TMC • DE")
+    expect(onScanPrinting).toHaveBeenCalledTimes(2)
+    expect(onScanPrinting).toHaveBeenLastCalledWith(
+      expect.objectContaining({ printingId: "tmc-sol", language: "de" }),
+    )
+  } finally {
+    jest.useRealTimers()
+    catalogDb.clearAll()
+  }
+})
+
 test("the bar's finish cycles to a stamped sibling and labels it by variant", async () => {
   solRingPrintings(
     { id: "tmc-sol", set: "tmc", number: "100" },

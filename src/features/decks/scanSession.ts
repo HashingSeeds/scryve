@@ -148,7 +148,6 @@ export function releaseHeld(state: ScanSessionState) {
   state.held = undefined
   state.candidate = undefined
   state.votes = []
-  state.languageRead = undefined
 }
 
 function noteLanguageRead(state: ScanSessionState, key: string, reading?: string) {
@@ -418,7 +417,6 @@ export function stepScanSession(
       state.candidate = undefined
       state.held = undefined
       state.votes = []
-      state.languageRead = undefined
     } else if (state.emptyFrames >= 3) {
       state.candidate = undefined
       state.votes = []
@@ -541,14 +539,14 @@ export function stepScanSession(
   if (!(judgment.fastEligible && !withinCooldown && !languageUnresolved)) {
     state.votes = judgment.artRefuted ? [] : [...state.votes.slice(-2), frameKey]
     const votes = state.votes.filter((entry) => entry === frameKey).length
-    if (votes < 2 || !judgment.voteSafe) {
+    if (votes < 2 || !judgment.voteSafe || languageUnresolved) {
       state.candidate = {
         key: frameKey,
         bottomLines: combinedBottomLines.slice(-12),
         foilStar: detectedFoilStar,
       }
-      if (votes >= 2) state.votes = []
-      return { kind: "steady", match, voting: votes < 2 }
+      if (votes >= 2 && !judgment.voteSafe) state.votes = []
+      return { kind: "steady", match, voting: votes < 2 || languageUnresolved }
     }
   }
   state.candidate = undefined
