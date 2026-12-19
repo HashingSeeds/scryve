@@ -40,6 +40,8 @@ export type CardPhotoText = {
   signatureRows?: number
   // why: binaries from before configurable crops omit this, so a custom band is not treated as read.
   nativeScan?: number
+  // why: binaries from before camera timing omit this, so processing latency has no sample there.
+  processingMs?: number
   cardCorners?: Point[]
   // why: native sends this once when motion settles into a new scene, so orientation can reset per card.
   sceneChanged?: boolean

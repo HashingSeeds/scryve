@@ -439,6 +439,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
               "bottomLines" to if (bandLines.size > 1) bandLines.drop(1).flatten() else emptyList(),
               "bandLines" to bandLines,
               "nativeScan" to 2,
+              "processingMs" to (SystemClock.elapsedRealtime() - now).toDouble(),
               "detection" to mapOf("rectangles" to detection.rectangles.map(::describe), "thermal" to heat),
               "cardCorners" to card.corners.map { mapOf("x" to it.x, "y" to it.y) },
             )
@@ -478,6 +479,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
             ),
             "bottomLines" to emptyList<Map<String, Any>>(),
             "nativeScan" to 2,
+            "processingMs" to (SystemClock.elapsedRealtime() - now).toDouble(),
             "detection" to mapOf("rectangles" to detection.rectangles.map(::describe), "thermal" to heat),
           )
           if (pendingSceneChanged) {

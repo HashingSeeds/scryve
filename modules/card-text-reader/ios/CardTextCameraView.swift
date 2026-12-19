@@ -411,9 +411,10 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       return
     }
     let thermalState = ProcessInfo.processInfo.thermalState
-    guard !reading, Date().timeIntervalSince(lastFrameAt) >= secondsBetweenReads(thermalState)
+    let frameAt = Date()
+    guard !reading, frameAt.timeIntervalSince(lastFrameAt) >= secondsBetweenReads(thermalState)
     else { return }
-    lastFrameAt = Date()
+    lastFrameAt = frameAt
     // why: the back camera delivers landscape buffers; the scanner is locked to portrait,
     // so `.right` makes Vision read them upright and swaps width and height.
     imageSize = CGSize(width: CVPixelBufferGetHeight(buffer), height: CVPixelBufferGetWidth(buffer))
@@ -502,7 +503,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         accurateFallback: useAccurateFallback,
         bands: bands,
         artBand: hashedBand,
-        faceSignatures: includeFaceSignatures
+        faceSignatures: includeFaceSignatures,
+        startedAt: frameAt
       )
       self?.frames.async { self?.reading = false }
     }
@@ -845,7 +847,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     accurateFallback: Bool,
     bands: [OcrBand],
     artBand: OcrBand?,
-    faceSignatures: Bool
+    faceSignatures: Bool,
+    startedAt: Date
   ) {
     let width = Double(size.width)
     let height = Double(size.height)
@@ -916,6 +919,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         for (key, value) in fields { photo[key] = value }
       }
     }
+    photo["processingMs"] = Date().timeIntervalSince(startedAt) * 1000
     onText(photo)
   }
 

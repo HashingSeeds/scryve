@@ -94,6 +94,7 @@ import {
   ScanZoomControl,
   type ScanDeck,
 } from "./ScanControls"
+import { createScanDiagnostics, type ScanDiagnostics } from "./scanDiagnostics"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
 import { readScanFrame, type CardCertainty, type PrintingCertainty } from "./scanFrame"
 import type { PrintingEvidence } from "./scanReconcile"
@@ -195,6 +196,7 @@ type AcceptOptions = {
   evidence?: PrintingEvidence
   bottomLines?: readonly string[]
   visualPick?: VisualPick
+  explicitRepeat?: boolean
 }
 
 const ALTERNATE_COUNT = 5
@@ -221,8 +223,6 @@ const BASIC_LANDS = new Set([
   "Snow-Covered Forest",
   "Snow-Covered Wastes",
 ])
-
-const HEAT = ["nominal", "fair", "serious", "critical"] as const
 
 function offersPrintingReview() {
   return __DEV__ && process.env.EXPO_PUBLIC_SCAN_PRINTING_REVIEW !== "off"
@@ -326,6 +326,8 @@ function ScanSession({
   const gameFinishes = systemCaps.finishes
   const scanProfile = systemCaps.scanProfile ?? "magic"
   const scanSpec = cardScanSpec(scanProfile)
+  // why: Android before Q has no thermal status, and older native builds send "nominal" as its placeholder.
+  const heatAvailable = Platform.OS !== "android" || Number(Platform.Version) >= 29
   const usesMtgFoilStar = Boolean(systemCaps.foilStarDetection)
   const printingLevelIdentity = Boolean(systemCaps.printingLevelIdentity)
   useCatalogSync(game, showPrereleaseHud)
@@ -373,6 +375,9 @@ function ScanSession({
   const frameSignature = useRef<string>(undefined)
   // why: dev-only scan timing, so a card that reads slowly is told apart from one that votes slowly.
   const cardRead = useRef<{ name: string; firstAt: number; reads: number }>(undefined)
+  const diagnosticsRef = useRef<ScanDiagnostics>(undefined)
+  if (!diagnosticsRef.current) diagnosticsRef.current = createScanDiagnostics()
+  const diagnostics = diagnosticsRef.current
   const rejectedBySetLock = useRef(new Set<string>())
   const waiting = useRef<ScannedCard[]>([])
   const batchTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -420,7 +425,6 @@ function ScanSession({
     sizeRejected: number
     usedZoom: boolean
     usedTorch: boolean
-    peakHeat?: NonNullable<NonNullable<CardPhotoText["detection"]>["thermal"]>
   }>({
     startedAt: Date.now(),
     reads: 0,
@@ -541,7 +545,7 @@ function ScanSession({
 
   function add(
     card: Omit<ScannedCard, "id" | "state">,
-    { evidence = "setAndNumber", bottomLines, visualPick }: AcceptOptions = {},
+    { evidence = "setAndNumber", bottomLines, visualPick, explicitRepeat }: AcceptOptions = {},
   ) {
     const id = nextId.current++
     const scanned: ScannedCard = {
@@ -581,6 +585,7 @@ function ScanSession({
     }
     const acceptedAt = Date.now()
     lastAcceptedAt.current = acceptedAt
+    diagnostics.recordAccept({ name: card.name, at: acceptedAt, explicitRepeat })
     noteAccepted(
       scanState.current,
       {
@@ -647,14 +652,13 @@ function ScanSession({
     )
   }
 
-  function count({ cardCorners, detection }: CardPhotoText) {
+  function count({ cardCorners, detection, processingMs }: CardPhotoText) {
     const scan = session.current
     scan.reads += 1
     if (cardCorners) scan.outlinedReads += 1
     else if (detection?.rectangles.some((rect) => rect.rejected === "size")) scan.sizeRejected += 1
-    const heat = detection?.thermal
-    if (heat && HEAT.indexOf(heat) > (scan.peakHeat ? HEAT.indexOf(scan.peakHeat) : -1))
-      scan.peakHeat = heat
+    diagnostics.observeHeat(heatAvailable ? detection?.thermal : undefined)
+    diagnostics.recordProcessing(processingMs)
   }
 
   function applyUpgrade({ last, next, refined, change }: ScanUpgrade) {
@@ -767,6 +771,7 @@ function ScanSession({
     const now = Date.now()
     const lockedSet = setLock.trim().toUpperCase()
     const scan = scanState.current
+    const heldBefore = scan.held
     const step = stepScanSession(
       scan,
       {
@@ -781,6 +786,7 @@ function ScanSession({
       { read: frameRead, photo, upsideDown, now, lookup },
       applyUpgrade,
     )
+    if (heldBefore && !scan.held) diagnostics.noteBlankReset()
     const { match } = step
     const { rowsFromCardTop } = frameRead
     if (rowsFromCardTop.length) onRead?.({ rowsFromCardTop, photo, framing }, match?.name)
@@ -954,6 +960,7 @@ function ScanSession({
     if (!scanState.current.held || Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS)
       return
     releaseHeld(scanState.current)
+    diagnostics.noteRepeatTap()
     setStatus("looking")
   }
 
@@ -1046,7 +1053,7 @@ function ScanSession({
   function addCopy(card: ScannedCard) {
     const { id, state: _state, ...copy } = card
     // why: an edit still waiting on the first add is the printing the player chose, so the copy takes it.
-    accept({ ...copy, ...pendingEdits.current.get(id) })
+    accept({ ...copy, ...pendingEdits.current.get(id) }, { explicitRepeat: true })
     // why: the copy repeats a card already confirmed, so later frames must not refine its finish or printing.
     scanState.current.lastAccepted = undefined
   }
@@ -1196,7 +1203,7 @@ function ScanSession({
       ).length,
       used_zoom: session.current.usedZoom,
       used_torch: session.current.usedTorch,
-      ...(session.current.peakHeat && { peak_heat: session.current.peakHeat }),
+      ...diagnostics.summary(),
     })
     onClose()
   }
