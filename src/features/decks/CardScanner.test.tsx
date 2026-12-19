@@ -1327,6 +1327,17 @@ function collectorFrame(collector: string, extra: Partial<CardPhotoText> = {}) {
   )
 }
 
+function collectorOutlinedFrame(collector: string) {
+  collectorFrame(collector, {
+    cardCorners: [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 0, y: 1 },
+    ],
+  })
+}
+
 function renderPrintingScanner(
   initialSetLock?: string,
   options?: { game?: string; nameIndex?: ReturnType<typeof cardNameIndex> },
@@ -2195,42 +2206,25 @@ test("a language correction after a pending finish upgrade keeps the finish in t
 test("a caller without update support waits for a non-English language to agree", async () => {
   solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
   const { view, addCards } = renderScanner({ singleton: false })
-  const frame = (collector: string) =>
-    act(() =>
-      mockOnText?.({
-        nativeEvent: {
-          width: 960,
-          height: 1280,
-          lines: [
-            { text: "Sol Ring", x: 0, y: 100, width: 100, height: 20, angle: 0, confidence: 1 },
-          ],
-          bottomLines: [
-            {
-              text: collector,
-              x: 0,
-              y: 1100,
-              width: 100,
-              height: 20,
-              angle: 0,
-              confidence: 1,
-            },
-          ],
-          cardCorners: [
-            { x: 0, y: 0 },
-            { x: 1, y: 0 },
-            { x: 1, y: 1 },
-            { x: 0, y: 1 },
-          ],
-        },
-      }),
-    )
-  frame("TMC • JA")
+  collectorOutlinedFrame("TMC • JA")
   expect(addCards).not.toHaveBeenCalled()
-  frame("TMC • JA")
+  collectorOutlinedFrame("TMC • JA")
   await finish(view)
   expect(addCards).toHaveBeenCalledWith(
     ["Sol Ring"],
     [expect.objectContaining({ printingId: "tmc-sol", language: "ja" })],
+  )
+  catalogDb.clearAll()
+})
+
+test("a caller without update support still adds an outlined English card on the first frame", async () => {
+  solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
+  const { view, addCards } = renderScanner({ singleton: false })
+  collectorOutlinedFrame("TMC • EN")
+  await finish(view)
+  expect(addCards).toHaveBeenCalledWith(
+    ["Sol Ring"],
+    [expect.objectContaining({ printingId: "tmc-sol", language: "en" })],
   )
   catalogDb.clearAll()
 })
