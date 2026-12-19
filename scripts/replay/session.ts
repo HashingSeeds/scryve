@@ -2,8 +2,8 @@ import { readFileSync, writeFileSync } from "node:fs"
 
 import { catalogGame } from "./game"
 import { catalogIndex, hydrateCatalog, toPhoto, type ReplayRecord } from "./match"
-import type { CollectorScanProfile } from "../../src/features/decks/cardScan"
 import { createScanCatalogLookup } from "../../src/features/collection/catalogSync"
+import type { CollectorScanProfile } from "../../src/features/decks/cardScan"
 import { readScanFrame } from "../../src/features/decks/scanFrame"
 import {
   holdCameraAdd,
