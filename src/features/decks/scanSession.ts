@@ -536,6 +536,7 @@ export function stepScanSession(
   const languageUnresolved =
     ctx.canUpdateLanguage === false &&
     state.languageRead?.last !== undefined &&
+    state.languageRead.last !== "en" &&
     state.languageRead.agreed !== state.languageRead.last
   if (!(judgment.fastEligible && !withinCooldown && !languageUnresolved)) {
     state.votes = judgment.artRefuted ? [] : [...state.votes.slice(-2), frameKey]
