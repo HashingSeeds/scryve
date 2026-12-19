@@ -47,6 +47,7 @@ beforeEach(() => {
       rarity: "rare",
       finishes,
       tcgplayerId: 1,
+      artist: `${setCode} artist`,
     })),
     "v1",
   )
@@ -107,6 +108,15 @@ describe("late Magic printing refinement", () => {
         sessionSets: ["40k", "tmc"],
       }).printing?.printingId,
     ).toBe("tmc-57")
+  })
+
+  it("keeps an artist read ahead of the session's sets", () => {
+    expect(
+      resolveScannedPrinting("mtg", "Arcane Signet", {
+        artist: "cmr artist",
+        sessionSets: ["tmc"],
+      }).printing?.printingId,
+    ).toBe("cmr-297")
   })
 
   it("ranks a number backed only by a session set below a direct set read", () => {

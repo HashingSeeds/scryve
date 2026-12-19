@@ -697,13 +697,15 @@ export function resolveScannedPrinting(
   const requestedFinish = normalizeCardFinish(
     options.finish ?? (hint.isFoilStar ? "foil" : "nonfoil"),
   )
+  const readNumber = hint.collectorNumber && collectorKey(hint.collectorNumber)
+  // why: session sets back a number read only, so a direct artist read still outranks them.
+  const sessionSets = readNumber ? (hint.sessionSets ?? []) : []
   const candidateSets =
     !lockedSet && !hint.setCode
-      ? [...(hint.candidateSetCodes ?? []), ...(hint.sessionSets ?? [])].filter((code) =>
+      ? [...(hint.candidateSetCodes ?? []), ...sessionSets].filter((code) =>
           candidates.some((candidate) => candidate.setCode === code.toLowerCase()),
         )
       : []
-  const readNumber = hint.collectorNumber && collectorKey(hint.collectorNumber)
   // why: in a mixed deck the session holds several sets, so the one that prints the number read wins over the most recent.
   const matchedCandidateSet =
     candidateSets.find((code) =>
