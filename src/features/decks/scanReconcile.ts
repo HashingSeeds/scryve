@@ -85,7 +85,7 @@ export function safeVoteAdd(input: {
   ambiguousIdentity?: boolean
 }): boolean {
   if (!input.printingLevelIdentity) return true
-  if (!input.usesCollectorCodes) return true
+  if (!input.usesCollectorCodes) return !input.ambiguousIdentity
   if (input.codeInTitleBand || input.artRefuted) return false
   if (input.ambiguousIdentity) return Boolean(input.confirmedCode)
   return Boolean(input.confirmedCode) || (input.conflictingNames === 0 && !input.sublineSuspect)

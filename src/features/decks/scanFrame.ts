@@ -15,8 +15,10 @@ import {
 } from "./cardNameMatch"
 import {
   codeInTitleBand,
+  collectorDenominatorKey,
   collectorHintFromCardBottom,
   collectorHintLines,
+  collectorKey,
   usesCardCodes,
   type CollectorHint,
   type CollectorScanProfile,
@@ -164,14 +166,31 @@ export function judgeScanFrame(input: {
     printing: resolved.printing,
     alternates: resolved.alternates,
   })
-  const ambiguousIdentity =
-    usesCollectorCodes &&
-    new Set(resolved.alternates.map((row) => row.cardId ?? row.printingId)).size > 1
-  // why: one face of a split card is often a common word ("Start"), and games where many distinct cards share a base name (Pokémon) wait for 2 frames when no collector evidence is read yet so the bottom strip can lock in first.
+  const certainty = printingCertainty({
+    game,
+    hint: bottomHint,
+    lockedSet: input.lockedSet,
+    evidence,
+    resolved,
+  })
+  const viableRows = resolved.alternates.filter((row) =>
+    certainty.viablePrintings.includes(row.printingId),
+  )
+  // why: Pokémon prints different cards under one name and gives every printing its own ID, so only a printed number tells them apart; stamped and promo variants of one card share it.
+  const ambiguousIdentity = usesCollectorCodes
+    ? new Set(resolved.alternates.map((row) => row.cardId ?? row.printingId)).size > 1
+    : printingLevelIdentity &&
+      new Set(
+        viableRows.map(
+          (row) =>
+            `${collectorKey(row.collectorNumber)}/${collectorDenominatorKey(row.collectorNumber) ?? ""}`,
+        ),
+      ).size > 1
+  // why: one face of a split card is often a common word ("Start"), and a name several distinct cards share waits until collector evidence names one of them.
   const fastEligible =
     !layoutSuspect &&
     !artRefuted &&
-    (!ambiguousIdentity || confirmedCode) &&
+    (!ambiguousIdentity || (usesCollectorCodes && confirmedCode)) &&
     fastExactGate({
       similarity: input.match.similarity,
       matchedOneFace: input.match.matchedOneFace,
@@ -192,18 +211,7 @@ export function judgeScanFrame(input: {
     ambiguousIdentity,
     confirmedCode,
   })
-  const certainty = printingCertainty({
-    game,
-    hint: bottomHint,
-    lockedSet: input.lockedSet,
-    evidence,
-    resolved,
-  })
-  const viableCards = new Set(
-    resolved.alternates
-      .filter((row) => certainty.viablePrintings.includes(row.printingId))
-      .map((row) => row.cardId ?? row.printingId),
-  )
+  const viableCards = new Set(viableRows.map((row) => row.cardId ?? row.printingId))
   const card: "confirmed" | "ambiguous" =
     !voteSafe || artRefuted || viableCards.size > 1 ? "ambiguous" : "confirmed"
   return {

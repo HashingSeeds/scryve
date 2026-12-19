@@ -337,6 +337,56 @@ describe("printing certainty", () => {
     expect(judge({ collectorNumber: "58", collectorDenominator: "198" }).card).toBe("confirmed")
   })
 
+  it("adds a Pokémon name only once the read leaves one printed number, stamped variants included", () => {
+    const pokemon = (printingId: string, setCode: string, collectorNumber: string) =>
+      printing(printingId, "Pikachu", collectorNumber, {
+        game: "pokemon",
+        setCode,
+        cardId: printingId,
+      })
+    catalogDb.replacePrintings(
+      "pokemon",
+      [
+        pokemon("sv1-58", "sv1", "058/198"),
+        pokemon("sv1-99", "sv1", "099/198"),
+        pokemon("sv1-58-stamped", "sv1", "058/198"),
+        pokemon("sv2-12", "sv2", "012/193"),
+      ],
+      "v1",
+    )
+    const judge = (hint: Parameters<typeof judgeScanFrame>[0]["bottomHint"]) => {
+      const { fastEligible, voteSafe } = judgeScanFrame({
+        game: "pokemon",
+        profile: "pokemon_tcg",
+        frame: {
+          frameHint: hint,
+          rowsFromCardTop: [["Pikachu"]],
+          hasBottomLines: true,
+          artHash: undefined,
+          peeking: [],
+          sublineSuspect: false,
+        },
+        match: { similarity: 1 },
+        bottomHint: hint,
+        lockedSet: "",
+        resolved: catalogSync.resolveScannedPrinting("pokemon", "Pikachu", hint),
+        detected: true,
+      })
+      return { fastEligible, voteSafe }
+    }
+    const blocked = { fastEligible: false, voteSafe: false }
+    expect(judge({})).toEqual(blocked)
+    expect(judge({ setCode: "sv1" })).toEqual(blocked)
+    expect(judge({ setCode: "sv1", collectorNumber: "58" })).toEqual({
+      fastEligible: true,
+      voteSafe: true,
+    })
+    expect(judge({ collectorNumber: "12", collectorDenominator: "193" })).toEqual({
+      fastEligible: true,
+      voteSafe: true,
+    })
+  })
+
   it("calls a catalog pick default only when no other printing is known", () => {
     const rows = [pikachu("plain", "sv1", "58/198"), pikachu("other", "sv2", "12/193")]
     expect(certainty({}, rows).printing).toBe("ambiguous")
