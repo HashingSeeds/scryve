@@ -177,10 +177,8 @@ export function judgeScanFrame(input: {
   const viableRows = resolved.alternates.filter((row) =>
     certainty.viablePrintings.includes(row.printingId),
   )
-  // why: the resolver corrects a set code OCR read one letter off, so a read it pinned to one set counts only that set's printings; a set that rules out every viable printing narrows nothing.
   const readSet = uniqueFuzzySetMatch(bottomHint.setCode, resolved.alternates)
   const inReadSet = viableRows.filter((row) => row.setCode === readSet)
-  // why: Pokémon prints different cards under one name and gives every printing its own ID, so only a printed number tells them apart; stamped and promo variants of one card share it.
   const ambiguousIdentity = usesCollectorCodes
     ? new Set(resolved.alternates.map((row) => row.cardId ?? row.printingId)).size > 1
     : printingLevelIdentity &&
