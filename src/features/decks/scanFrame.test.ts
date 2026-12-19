@@ -355,7 +355,7 @@ describe("printing certainty", () => {
       ],
       "v1",
     )
-    const judge = (hint: Parameters<typeof judgeScanFrame>[0]["bottomHint"]) => {
+    const judge = (hint: Parameters<typeof judgeScanFrame>[0]["bottomHint"], lockedSet = "") => {
       const { fastEligible, voteSafe } = judgeScanFrame({
         game: "pokemon",
         profile: "pokemon_tcg",
@@ -369,8 +369,10 @@ describe("printing certainty", () => {
         },
         match: { similarity: 1 },
         bottomHint: hint,
-        lockedSet: "",
-        resolved: catalogSync.resolveScannedPrinting("pokemon", "Pikachu", hint),
+        lockedSet,
+        resolved: catalogSync.resolveScannedPrinting("pokemon", "Pikachu", hint, {
+          setLock: lockedSet || undefined,
+        }),
         detected: true,
       })
       return { fastEligible, voteSafe }
@@ -391,6 +393,7 @@ describe("printing certainty", () => {
       fastEligible: true,
       voteSafe: true,
     })
+    expect(judge({ setCode: "twv" }, "sv1")).toEqual(blocked)
   })
 
   it("calls a catalog pick default only when no other printing is known", () => {
