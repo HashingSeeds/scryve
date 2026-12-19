@@ -2508,7 +2508,7 @@ test("reconcileReadWithHint promotes foil-dropped base names via collector ratio
   catalogDb.clearAll()
 })
 
-test("holding a Pokémon card while bottom-strip OCR flickers on and off upgrades once without duplicate scans", async () => {
+test("holding a Pokémon card while bottom-strip OCR flickers on and off adds the strip's printing once", async () => {
   catalogDb.clearAll()
   catalogDb.replacePrintings(
     "pokemon",
@@ -2621,16 +2621,12 @@ test("holding a Pokémon card while bottom-strip OCR flickers on and off upgrade
 
   frame()
   frame()
-  expect(onScanPrinting).toHaveBeenCalledTimes(1)
-  expect(onScanPrinting).toHaveBeenLastCalledWith(
-    expect.objectContaining({ printingId: "sm12-78" }),
-  )
+  expect(onScanPrinting).not.toHaveBeenCalled()
 
   frame("PAF EN 025/091")
   await act(async () => {})
   expect(onScanPrinting).toHaveBeenCalledTimes(1)
-  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
-    expect.any(Number),
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
     expect.objectContaining({ printingId: "sv04.5-025" }),
   )
 
@@ -2638,6 +2634,7 @@ test("holding a Pokémon card while bottom-strip OCR flickers on and off upgrade
   frame("PAF EN 025/091")
   frame()
   expect(onScanPrinting).toHaveBeenCalledTimes(1)
+  expect(onUpdatePrinting).not.toHaveBeenCalled()
   catalogDb.clearAll()
 })
 

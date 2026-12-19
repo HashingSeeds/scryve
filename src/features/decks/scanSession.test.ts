@@ -101,10 +101,16 @@ beforeAll(async () => {
   )
   await hydrateCatalog("onepiece", dir)
   mkdirSync(join(dir, "pokemon"))
-  const raikou = ["me06-121", "me06-121", "Raikou ex", "dlr", "121/103", "U", 1, 1, ""]
+  const pokemon = [
+    ["me06-121", "Raikou ex", "dlr", "121/103"],
+    ["sv1-58", "Pikachu", "svi", "058/198"],
+    ["sv2-12", "Pikachu", "pal", "012/193"],
+    ["sv6-12", "Phantump", "twm", "012/167"],
+    ["tcg:570363", "Phantump", "twm", "012/167"],
+  ].map(([id, name, set, code], index) => [id, id, name, set, code, "U", 1, index + 1, ""])
   writeFileSync(
     join(dir, "pokemon", "printings.json"),
-    JSON.stringify({ version: "v1", sets: { dlr: "Delta Reign" }, rows: [raikou] }),
+    JSON.stringify({ version: "v1", sets: { dlr: "Delta Reign" }, rows: pokemon }),
   )
   writeFileSync(
     join(dir, "pokemon", "prices.json"),
@@ -272,5 +278,29 @@ describe("Pokémon printed outside the catalog", () => {
       const outcome = steady(strip("Illus. Ounishi", code))
       expect(outcome.adds).toMatchObject([{ name: "Raikou ex", printingId: "me06-121" }])
     }
+  })
+})
+
+describe("Pokémon names several cards share", () => {
+  const pokemon = (frames: [at: number, frame: Frame][]) => replay(frames, "pokemon_tcg")
+
+  it("never adds a name-only read, however steady, until the strip names one card", () => {
+    const nameOnly = card("Pikachu")
+    for (const extra of [{}, loose]) {
+      const outcome = pokemon([0, 150, 300, 450].map((at) => [at, { ...nameOnly, ...extra }]))
+      expect(outcome.adds).toEqual([])
+    }
+    const unlocked = pokemon([
+      [0, nameOnly],
+      [150, nameOnly],
+      [300, card("Pikachu", "012/193")],
+      [450, card("Pikachu", "012/193")],
+    ])
+    expect(unlocked.adds).toMatchObject([{ name: "Pikachu", printingId: "sv2-12" }])
+  })
+
+  it("still adds a read number whose stamped variants share it", () => {
+    const outcome = pokemon([0, 150, 300].map((at) => [at, card("Phantump", "012/167", loose)]))
+    expect(outcome.adds).toMatchObject([{ name: "Phantump", collectorNumber: "012/167" }])
   })
 })
