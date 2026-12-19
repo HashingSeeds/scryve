@@ -359,6 +359,8 @@
   "cardScan.retryingCount": "4a837e06c8ec.92c669d5d51b",
   "cardScan.failedCount": "28b563fccee1.32aa50eeff69",
   "cardScan.wrongCard": "515533c566f3.36a37cbeb3f7",
+  "cardScan.flag": "9d7b22ba8c47.14544a61480f",
+  "cardScan.unflag": "943733c261cb.fbc74b83707b",
   "cardScan.review": "8efc44b4cefa.c3f77977aee9",
   "cardScan.keepScanning": "76c78870fd15.29ff5e4d67b9",
   "cardScan.state.adding": "a33117243ff5.d1b163c6e9a0",

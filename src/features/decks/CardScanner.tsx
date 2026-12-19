@@ -183,6 +183,13 @@ type ScannedCard = CardNameMatch & {
   slot?: DeckScanSlot
   state: "adding" | "retrying" | "added" | "failed"
 }
+type CameraAddTally = {
+  card: CardCertainty
+  printing: PrintingCertainty
+  viablePrintings: readonly string[]
+  ambiguousAtAdd: boolean
+  printingEdited: boolean
+}
 type ScanStatus =
   | "looking"
   | "loading"
@@ -344,6 +351,8 @@ function ScanSession({
     likely?: string[]
   }>()
   const [reviewing, setReviewing] = useState(false)
+  const [flagged, setFlagged] = useState<ReadonlySet<number>>(new Set())
+  const reportedErrors = useRef(new Set<string>())
   const [torchLevel, setTorchLevel] = useState(0)
   const [zoom, setZoom] = useState(1)
   const [cardUpsideDown, setCardUpsideDown] = useState(false)
@@ -386,18 +395,7 @@ function ScanSession({
   const retries = useRef(new Map<number, number>())
   const retryTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>())
   // why: one entry per camera add, so the held card's repeat frames update it instead of counting again.
-  const cameraAdds = useRef(
-    new Map<
-      number,
-      {
-        card: CardCertainty
-        printing: PrintingCertainty
-        viablePrintings: readonly string[]
-        ambiguousAtAdd: boolean
-        printingEdited: boolean
-      }
-    >(),
-  )
+  const cameraAdds = useRef(new Map<number, CameraAddTally>())
   const reviewTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const scanningRef = useRef(false)
   const printingEditRevision = useRef(new Map<number, number>())
@@ -978,6 +976,49 @@ function ScanSession({
     setStatus("looking")
   }
 
+  function reportScanError({
+    card,
+    kind,
+    correctedPrintingId,
+    tally = cameraAdds.current.get(card.id),
+  }: {
+    card: ScannedCard
+    kind: "flag" | "wrong_card" | "printing" | "finish" | "language"
+    correctedPrintingId?: string
+    tally?: CameraAddTally
+  }) {
+    const key = `${card.id}:${kind}`
+    if (reportedErrors.current.has(key)) return
+    reportedErrors.current.add(key)
+    captureAnalytics("card_scan_error", {
+      system: game,
+      kind,
+      ...(card.printingId ? { scanned_printing_id: card.printingId } : {}),
+      ...(correctedPrintingId ? { corrected_printing_id: correctedPrintingId } : {}),
+      ...(tally
+        ? {
+            card_certainty: tally.card,
+            printing_certainty: tally.printing,
+            ambiguous_at_add: tally.ambiguousAtAdd,
+            viable_printing_count: tally.viablePrintings.length,
+          }
+        : {}),
+      finish: card.finish,
+      language: card.language,
+    })
+  }
+
+  function toggleFlag(card: ScannedCard) {
+    const flag = !flagged.has(card.id)
+    setFlagged((current) => {
+      const next = new Set(current)
+      if (flag) next.add(card.id)
+      else next.delete(card.id)
+      return next
+    })
+    if (flag) reportScanError({ card, kind: "flag" })
+  }
+
   // why: the readout bar and the printing picker both fix a card already scanned, so both go through one update by scan ID.
   function editCard(
     target: ScannedCard,
@@ -991,12 +1032,21 @@ function ScanSession({
     },
   ) {
     const { printing } = edit
-    if (printing.printingId !== target.printingId) {
+    const printingChanged = printing.printingId !== target.printingId
+    const finishChanged = edit.finish !== target.finish
+    const languageChanged = edit.language !== target.language
+    if (printingChanged) {
       session.current.printingEdited += 1
       const tally = cameraAdds.current.get(target.id)
       if (tally) tally.printingEdited = true
     }
-    if (edit.finish !== target.finish) session.current.finishEdited += 1
+    if (finishChanged) session.current.finishEdited += 1
+    if (printingChanged || finishChanged || languageChanged)
+      reportScanError({
+        card: target,
+        kind: printingChanged ? "printing" : finishChanged ? "finish" : "language",
+        ...(printingChanged && { correctedPrintingId: printing.printingId }),
+      })
     if (scanState.current.lastAccepted?.id === target.id) scanState.current.lastAccepted = undefined
     const revision = (printingEditRevision.current.get(target.id) ?? 0) + 1
     printingEditRevision.current.set(target.id, revision)
@@ -1100,12 +1150,15 @@ function ScanSession({
   function correct(wrong: ScannedCard, name?: string) {
     session.current.fixed += 1
     // why: a wrong card's printing was never the question, and fixed_count already counts it.
+    const tally = cameraAdds.current.get(wrong.id)
     cameraAdds.current.delete(wrong.id)
-    const correction = replace(wrong, name).finally(() => corrections.current.delete(correction))
+    const correction = replace(wrong, name, tally).finally(() =>
+      corrections.current.delete(correction),
+    )
     corrections.current.add(correction)
   }
 
-  async function replace(wrong: ScannedCard, name?: string) {
+  async function replace(wrong: ScannedCard, name?: string, tally?: CameraAddTally) {
     setFixing(undefined)
     const scan = scanState.current
     const held = wrong.id === scan.heldScanId && wrong.name === scanFrameName(scan.held)
@@ -1130,6 +1183,12 @@ function ScanSession({
       })
       return
     }
+    reportScanError({
+      card: wrong,
+      kind: "wrong_card",
+      correctedPrintingId: replacement?.printing?.printingId,
+      tally,
+    })
     const originalKey = scan.held
     const correction =
       held && name && originalKey ? { misread: wrong.name, originalKey, name } : undefined
@@ -1768,6 +1827,7 @@ function ScanSession({
               testID="card-scan-review-list"
               style={$screen}
               data={added}
+              extraData={flagged}
               keyExtractor={(card) => `${card.id}`}
               estimatedItemSize={REVIEW_ROW_HEIGHT}
               renderItem={({ item }) => (
@@ -1813,6 +1873,22 @@ function ScanSession({
                       />
                     ) : null}
                   </TouchableOpacity>
+                  <Pressable
+                    testID={`card-scan-flag-${item.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={translate(
+                      flagged.has(item.id) ? "decks:cardScan.unflag" : "decks:cardScan.flag",
+                    )}
+                    accessibilityState={{ selected: flagged.has(item.id) }}
+                    style={$flagButton}
+                    onPress={() => toggleFlag(item)}
+                  >
+                    <Icon
+                      icon="flag"
+                      size={18}
+                      color={flagged.has(item.id) ? theme.colors.tint : theme.colors.textDim}
+                    />
+                  </Pressable>
                   {removeCard ? (
                     <Button tx="decks:cardScan.wrongCard" onPress={() => setFixing(item)} />
                   ) : null}
@@ -2053,6 +2129,12 @@ const $reviewCardTap: ViewStyle = {
   alignItems: "center",
   gap: 10,
   minWidth: 0,
+}
+const $flagButton: ViewStyle = {
+  width: 44,
+  height: 44,
+  alignItems: "center",
+  justifyContent: "center",
 }
 const $previewSheet: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   alignItems: "center",

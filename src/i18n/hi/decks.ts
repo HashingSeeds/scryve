@@ -425,6 +425,8 @@ export default {
     failedCount_one: "{{count}} नहीं जुड़ा",
     failedCount_other: "{{count}} नहीं जुड़े",
     wrongCard: "गलत कार्ड",
+    flag: "गलत स्कैन को फ़्लैग करें",
+    unflag: "स्कैन का फ़्लैग हटाएँ",
     review: "स्कैन किए कार्ड देखें",
     keepScanning: "स्कैन करते रहें",
     state: {

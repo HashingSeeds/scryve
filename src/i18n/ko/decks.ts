@@ -418,6 +418,8 @@ export default {
     retryingCount: "{{count}}장 재시도 중",
     failedCount_other: "{{count}}장 추가 안 됨",
     wrongCard: "잘못된 카드",
+    flag: "잘못된 스캔 표시",
+    unflag: "스캔 표시 제거",
     review: "스캔한 카드 확인",
     keepScanning: "계속 스캔",
     state: {

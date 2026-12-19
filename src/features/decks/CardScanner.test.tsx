@@ -3030,6 +3030,116 @@ test("switching the scan system keeps the scanner modal presented", () => {
   expect(scannerModal()?.props.visible).toBe(true)
 })
 
+describe("scan error telemetry", () => {
+  const errors = () =>
+    jest
+      .mocked(captureAnalytics)
+      .mock.calls.filter(([event]) => event === "card_scan_error")
+      .map(([, properties]) => properties)
+
+  beforeEach(() => jest.mocked(captureAnalytics).mockClear())
+  afterEach(() => catalogDb.clearAll())
+
+  test("flags a scanned card from the review list once and can unflag it", async () => {
+    solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
+    const { view } = renderPrintingScanner()
+    collectorFrame("100/350 U TMC • EN")
+    collectorFrame("100/350 U TMC • EN")
+    fireEvent.press(view.getByTestId("card-scan-review"))
+    fireEvent.press(view.getByTestId("card-scan-flag-0"))
+    expect(errors()).toEqual([
+      {
+        system: "mtg",
+        kind: "flag",
+        scanned_printing_id: "tmc-sol",
+        card_certainty: "confirmed",
+        printing_certainty: "confirmed",
+        ambiguous_at_add: false,
+        viable_printing_count: 1,
+        finish: "nonfoil",
+        language: "en",
+      },
+    ])
+    fireEvent.press(view.getByLabelText("Unflag scan"))
+    expect(errors()).toHaveLength(1)
+  })
+
+  test("reports a Wrong card replacement with the scanned and corrected printings", async () => {
+    catalogDb.clearAll()
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "tmc-sol",
+          cardId: "ora-sol",
+          name: "Sol Ring",
+          nameNormalized: "sol ring",
+          setCode: "tmc",
+          collectorNumber: "100",
+          finishes: ["nonfoil", "foil"],
+        },
+        {
+          game: "mtg",
+          printingId: "arc-signet",
+          cardId: "arc-signet",
+          name: "Arcane Signet",
+          nameNormalized: "arcane signet",
+          setCode: "arc",
+          collectorNumber: "001",
+          finishes: ["nonfoil", "foil"],
+        },
+      ],
+      "v1",
+    )
+    const { view } = renderScanner({ singleton: false })
+    show("Arcane Signet", "Sol Ring")
+    show("Arcane Signet", "Sol Ring")
+    fireEvent.press(view.getByText("Wrong card"))
+    await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+    expect(errors()).toEqual([
+      expect.objectContaining({
+        system: "mtg",
+        kind: "wrong_card",
+        scanned_printing_id: "tmc-sol",
+        corrected_printing_id: "arc-signet",
+        finish: "nonfoil",
+        language: "en",
+      }),
+    ])
+  })
+
+  test("reports printing, finish, and language corrections from the bar", async () => {
+    solRingPrintings(
+      { id: "tmc-sol", set: "tmc", number: "100" },
+      { id: "m10-sol", set: "m10", number: "216" },
+    )
+    const { view } = renderPrintingScanner()
+    collectorFrame("100/350 U TMC • EN")
+    collectorFrame("100/350 U TMC • EN")
+    fireEvent.press(view.getByTestId("card-scan-bar-printing"))
+    await act(async () => fireEvent.press(view.getByTestId("printing-option-m10-sol")))
+    expect(errors().at(-1)).toEqual(
+      expect.objectContaining({
+        kind: "printing",
+        scanned_printing_id: "tmc-sol",
+        corrected_printing_id: "m10-sol",
+      }),
+    )
+    await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
+    expect(errors().at(-1)).toEqual(
+      expect.objectContaining({ kind: "finish", scanned_printing_id: "m10-sol" }),
+    )
+    await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
+    expect(errors()).toHaveLength(2)
+    fireEvent.press(view.getByTestId("card-scan-bar-language"))
+    await act(async () => fireEvent.press(view.getByTestId("card-scan-language-ja")))
+    expect(errors().at(-1)).toEqual(
+      expect.objectContaining({ kind: "language", scanned_printing_id: "m10-sol" }),
+    )
+  })
+})
+
 describe("printing certainty counts on Done", () => {
   const completed = () =>
     jest
