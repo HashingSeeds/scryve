@@ -68,7 +68,6 @@ export interface ScanCatalogLookup {
   findPrintingsByName(game: string, nameNormalized: string): CatalogPrinting[]
 }
 
-/** why: one recognized frame resolves the same name several times; this keeps those rows for that frame only. */
 export function createScanCatalogLookup(): ScanCatalogLookup {
   const byName = new Map<string, CatalogPrinting[]>()
   return {
