@@ -118,27 +118,32 @@ beforeAll(async () => {
   )
   await hydrateCatalog("pokemon", dir)
   mkdirSync(join(dir, "mtg"))
+  const mtg = [
+    ["tmc-casey", "Casey Jones, Back Alley Brute", "tmc", "22", ["nonfoil", "foil"]],
+    ["tmc-66", "Exotic Orchard", "tmc", "66", ["nonfoil"]],
+    ["40k-227", "Arcane Signet", "40k", "227", ["nonfoil"]],
+    ["tmc-57", "Arcane Signet", "tmc", "57", ["nonfoil"]],
+    ["drc-51", "Arcane Signet", "drc", "51", ["nonfoil"]],
+  ] as const
   writeFileSync(
     join(dir, "mtg", "printings.json"),
     JSON.stringify({
       version: "v1",
       sets: { tmc: "TMC" },
-      rows: [
-        [
-          "tmc-casey",
-          "ora-casey",
-          "Casey Jones, Back Alley Brute",
-          "tmc",
-          "22",
-          encodeRarity("c"),
-          encodeFinishes(["nonfoil", "foil"]),
-          1,
-          "",
-          "",
-          "",
-          "",
-        ],
-      ],
+      rows: mtg.map(([id, name, set, code, finishes], index) => [
+        id,
+        `ora-${id}`,
+        name,
+        set,
+        code,
+        encodeRarity("c"),
+        encodeFinishes([...finishes]),
+        index + 1,
+        "",
+        "",
+        "",
+        "",
+      ]),
     }),
   )
   writeFileSync(
@@ -370,5 +375,34 @@ describe("Pokémon names several cards share", () => {
   it("still adds a read number whose stamped variants share it", () => {
     const outcome = pokemon([0, 150, 300].map((at) => [at, card("Phantump", "012/167", loose)]))
     expect(outcome.adds).toMatchObject([{ name: "Phantump", collectorNumber: "012/167" }])
+  })
+})
+
+describe("Magic sets the session read", () => {
+  it("keeps a bare misread number outside them from picking a stray printing", () => {
+    const outcome = replay(
+      [
+        [0, card("Exotic Orchard", "C 0066")],
+        [150, card("Exotic Orchard", "C 0066")],
+        [300, card("Arcane Signet", "U 0051")],
+        [450, card("Arcane Signet", "U 0051")],
+      ],
+      "magic",
+    )
+    expect(outcome.adds.map((add) => add.printingId)).toEqual(["tmc-66", "tmc-57"])
+  })
+
+  it("includes a set first read on a correction to an added card", () => {
+    const outcome = replay(
+      [
+        [0, card("Exotic Orchard")],
+        [150, card("Exotic Orchard")],
+        [300, card("Exotic Orchard", "C 0066")],
+        [450, card("Arcane Signet", "U 0051")],
+        [600, card("Arcane Signet", "U 0051")],
+      ],
+      "magic",
+    )
+    expect(outcome.adds.at(-1)?.printingId).toBe("tmc-57")
   })
 })
