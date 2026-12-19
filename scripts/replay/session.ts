@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 
 import { catalogGame } from "./game"
 import { catalogIndex, hydrateCatalog, toPhoto, type ReplayRecord } from "./match"
+import { createScanCatalogLookup } from "../../src/features/collection/catalogSync"
 import type { CollectorScanProfile } from "../../src/features/decks/cardScan"
 import { readScanFrame } from "../../src/features/decks/scanFrame"
 import {
@@ -78,6 +79,7 @@ export function replaySession(
     carriedUpsideDown = nextUpsideDown(photo, carriedUpsideDown)
     // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
     const upsideDown = frame.rescue === "flip" ? false : carriedUpsideDown
+    const lookup = createScanCatalogLookup()
     const read = readScanFrame({
       game,
       profile,
@@ -88,11 +90,12 @@ export function replaySession(
         frame: { x: 0, y: 0, width: frame.width, height: frame.height },
       },
       upsideDown,
+      lookup,
     })
     const step = stepScanSession(
       state,
       ctx,
-      { read, photo, upsideDown, now: frame.at },
+      { read, photo, upsideDown, now: frame.at, lookup },
       applyUpgrade,
     )
     log.push({ at: frame.at, kind: step.kind, name: step.match?.name })

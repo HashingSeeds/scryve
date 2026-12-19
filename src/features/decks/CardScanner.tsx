@@ -36,7 +36,11 @@ import { Sheet } from "@/components/Sheet"
 import { $sizeStyles, Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import { listCardPrintings, lookupPrintingPrice } from "@/features/collection/cardPricing"
-import { resolveScannedPrinting, useCatalogSync } from "@/features/collection/catalogSync"
+import {
+  createScanCatalogLookup,
+  resolveScannedPrinting,
+  useCatalogSync,
+} from "@/features/collection/catalogSync"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
 import { finishChoicesForPrinting } from "@/features/collection/printingFinishes"
 import {
@@ -744,6 +748,7 @@ function ScanSession({
 
   function readText(photo: CardPhotoText) {
     if (closingRef.current || !scanningRef.current || !view.current || !frame) return
+    const lookup = createScanCatalogLookup()
     const upsideDown = nextUpsideDown(photo, cardUpsideDown)
     if (upsideDown !== cardUpsideDown) setCardUpsideDown(upsideDown)
     const framing = { view: view.current, frame }
@@ -754,6 +759,7 @@ function ScanSession({
       photo,
       framing,
       upsideDown,
+      lookup,
     })
     frameSignature.current = frameRead.faceSignature
     outlinedCard.current = outlinedCardInView(photo, view.current)
@@ -772,7 +778,7 @@ function ScanSession({
         finishLocked,
         condition,
       },
-      { read: frameRead, photo, upsideDown, now },
+      { read: frameRead, photo, upsideDown, now, lookup },
       applyUpgrade,
     )
     const { match } = step

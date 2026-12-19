@@ -2,6 +2,7 @@ import {
   catalogSetYears,
   scanHintForCard,
   type ResolvedScanPrinting,
+  type ScanCatalogLookup,
 } from "@/features/collection/catalogSync"
 import { systemCommerceCapabilities } from "@/features/collection/systemCapabilities"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
@@ -48,6 +49,7 @@ export function readScanFrame(input: {
   photo: CardPhotoText
   framing: ScanFraming
   upsideDown: boolean
+  lookup?: ScanCatalogLookup
 }) {
   const { game, profile, nameIndex, photo, framing } = input
   const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
@@ -70,7 +72,7 @@ export function readScanFrame(input: {
     game,
     topRead,
     frameHint,
-    { profile, bottomLines: hasBottomLines ? hintLines : undefined },
+    { profile, bottomLines: hasBottomLines ? hintLines : undefined, lookup: input.lookup },
   )
   return {
     rowsFromCardTop,
@@ -99,9 +101,10 @@ export function scanBottomHint(
   name: string,
   bottomLines: readonly string[],
   frame: Pick<ScanFrameRead, "frameHint" | "recoveredHint">,
+  lookup?: ScanCatalogLookup,
 ): CollectorHint {
   return {
-    ...scanHintForCard(game, name, bottomLines),
+    ...scanHintForCard(game, name, bottomLines, lookup),
     ...(usesCardCodes(profile) ? frame.frameHint : {}),
     ...frame.recoveredHint,
   }

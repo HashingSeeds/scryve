@@ -11,7 +11,7 @@ import {
   type CollectorScanProfile,
 } from "./cardScan"
 import type { CollectorHint } from "./cardScan"
-import { catalogSetYears } from "../collection/catalogSync"
+import { catalogSetYears, type ScanCatalogLookup } from "../collection/catalogSync"
 
 export const PRINTING_EVIDENCE_RANK = {
   none: 0,
@@ -149,6 +149,7 @@ export function reconcileReadWithHint(
   context?: {
     profile?: CollectorScanProfile
     bottomLines?: readonly string[]
+    lookup?: ScanCatalogLookup
   },
 ): {
   read: CardNameMatch | undefined
@@ -156,6 +157,7 @@ export function reconcileReadWithHint(
   recoveredHint?: CollectorHint
 } {
   if (hint.isToken) return { read: undefined, usedCollectorFallback: false }
+  const lookup = context?.lookup ?? catalogDb
 
   const candidatePrintings = (): CatalogPrinting[] => {
     if (hint.setCode && hint.collectorNumber) {
@@ -186,7 +188,7 @@ export function reconcileReadWithHint(
       hint.setCode,
     )
     if (hasConcreteIdentifier) {
-      const printings = catalogDb.findPrintingsByName(game, normalizePrintingName(topRead.name))
+      const printings = lookup.findPrintingsByName(game, normalizePrintingName(topRead.name))
       const topHasMatch = printings.some((printing) => {
         if (hint.passcode && printing.cardId === hint.passcode) return true
         if (
@@ -268,7 +270,7 @@ export function reconcileReadWithHint(
       const suffix = hint.ruleBoxSuffix.toLowerCase()
       const topKey = matchKey(topRead.name)
       if (!topKey.endsWith(` ${suffix}`)) {
-        const suffixed = catalogDb.findPrintingsByName(
+        const suffixed = lookup.findPrintingsByName(
           game,
           normalizePrintingName(`${topRead.name} ${suffix}`),
         )
