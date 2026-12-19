@@ -2985,6 +2985,127 @@ describe("printing review offered in development builds", () => {
     expect(reviews()).toEqual([])
   })
 
+  describe("for Pokémon variants that each carry their own card ID", () => {
+    const completed = () =>
+      jest
+        .mocked(captureAnalytics)
+        .mock.calls.findLast(([event]) => event === "card_scan_completed")?.[1]
+    const cells = Array.from(
+      { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
+      (_, i) => 64 + (i % FACE_SIGNATURE_COLS) * 4 + Math.floor(i / FACE_SIGNATURE_COLS) * 2,
+    )
+    const stampedCells = cells.map((value, i) => {
+      const row = Math.floor(i / FACE_SIGNATURE_COLS)
+      const col = i % FACE_SIGNATURE_COLS
+      return row >= 13 && row <= 18 && col >= 16 && col <= 21 ? Math.max(0, value - 80) : value
+    })
+    const stampedSignature = {
+      signature: stampedCells.map((value) => value.toString(16).padStart(2, "0")).join(""),
+      signatureCols: FACE_SIGNATURE_COLS,
+      signatureRows: FACE_SIGNATURE_ROWS,
+    }
+    const phantump = () => {
+      const [base, stamped] = buildFaceSignatureDescriptors([cells, stampedCells])
+      const row = (printingId: string, collectorNumber: string, extra = {}) => ({
+        game: "pokemon",
+        printingId,
+        cardId: printingId,
+        name: "Phantump",
+        nameNormalized: "phantump",
+        setCode: "twm",
+        collectorNumber,
+        finishes: ["nonfoil"],
+        ...extra,
+      })
+      catalogDb.clearAll()
+      catalogDb.replacePrintings(
+        "pokemon",
+        [
+          row("sv06-012", "012/167", { faceSignature: base }),
+          row("tcg:570363", "012/167", { variant: "Trick or Trade 2024", faceSignature: stamped }),
+          row("sv06-185", "185/167"),
+        ],
+        "v1",
+      )
+      return renderPrintingScanner(undefined, {
+        game: "pokemon",
+        nameIndex: cardNameIndex(["Phantump"]),
+      })
+    }
+    const frame = (bottom: string, extra: Partial<CardPhotoText> = {}) =>
+      act(() =>
+        mockOnText?.({
+          nativeEvent: {
+            width: 960,
+            height: 1280,
+            lines: [
+              { text: "Phantump", x: 0, y: 100, width: 100, height: 20, angle: 0, confidence: 1 },
+            ],
+            bottomLines: [
+              { text: bottom, x: 0, y: 1100, width: 100, height: 20, angle: 0, confidence: 1 },
+            ],
+            ...extra,
+          },
+        }),
+      )
+    const addBySetAndNumber = () => {
+      for (let read = 0; read < 3; read++) frame("TWM EN 012/167")
+    }
+
+    test("asks once which printing, listing the siblings the read left first", async () => {
+      const { view, onScanPrinting } = phantump()
+      addBySetAndNumber()
+      expect(onScanPrinting).toHaveBeenCalledTimes(1)
+      await waitOutRefinement()
+      expect(picker(view)).toBeTruthy()
+      const rows = view
+        .getAllByTestId(/^printing-option-/)
+        .map((row) => row.props.testID.replace("printing-option-", ""))
+      expect(rows.slice(0, 2)).toEqual(["sv06-012", "tcg:570363"])
+      act(() => fireEvent(view.getByTestId("printing-picker-sheet"), "close"))
+      await finish(view)
+      expect(reviews()).toEqual([{ system: "pokemon", review: "dismissed", candidate_count: 2 }])
+      expect(completed()).toEqual(
+        expect.objectContaining({
+          camera_add_count: 1,
+          card_confirmed_count: 1,
+          printing_prompt_count: 1,
+          printing_auto_refined_count: 0,
+        }),
+      )
+    })
+
+    test("does not ask once a later face signature picks the sibling", async () => {
+      const { view, onUpdatePrinting } = phantump()
+      addBySetAndNumber()
+      frame("TWM EN 012/167", stampedSignature)
+      await waitOutRefinement()
+      expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+        expect.any(Number),
+        expect.objectContaining({ printingId: "tcg:570363" }),
+      )
+      expect(picker(view)).toBeNull()
+      await finish(view)
+      expect(reviews()).toEqual([])
+      expect(completed()).toEqual(
+        expect.objectContaining({
+          card_confirmed_count: 1,
+          printing_prompt_count: 0,
+          printing_auto_refined_count: 1,
+        }),
+      )
+    })
+
+    test("does not add or ask while the read leaves two printed numbers", async () => {
+      const { view, onScanPrinting } = phantump()
+      for (let read = 0; read < 3; read++) frame("TWM EN")
+      await waitOutRefinement()
+      expect(onScanPrinting).not.toHaveBeenCalled()
+      expect(picker(view)).toBeNull()
+      expect(reviews()).toEqual([])
+    })
+  })
+
   test("does not open after Done, nor in a deck flow that keeps only names", async () => {
     stampedSiblings()
     const scanner = renderPrintingScanner()
