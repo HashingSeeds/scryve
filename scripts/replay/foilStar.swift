@@ -80,8 +80,6 @@ func detectFoilStar(
   let langBox = toFull(langRel)
   guard langBox.minX > setBox.maxX else { return false }
 
-  // why: the camera's landscape buffer is the upright image turned on its side, so its width is
-  // the upright height. Naming them as the camera does keeps the copied block below verbatim.
   let bufW = gray.height
   let bufH = gray.width
   let capH = Double(setBox.height) * Double(bufW)
