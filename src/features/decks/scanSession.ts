@@ -53,6 +53,7 @@ export type LastAccepted = {
   condition: CardCondition
   evidence: PrintingEvidence
   visualPick?: VisualPick
+  foilStar?: boolean
   language: string
   acceptedAt: number
 }
@@ -75,6 +76,12 @@ export type ScanSessionState = {
   starSeen?: { setCode: string; collectorNumber: string; at: number }
   languageRead?: { key: string; last?: string; agreed?: string }
   readSets: string[]
+  starredAccept?: {
+    name: string
+    setCode?: string
+    collectorNumber?: string
+    finish: CardFinish
+  }
   lastAccepted?: LastAccepted
 }
 
@@ -175,7 +182,20 @@ export function noteAccepted(
   card: Omit<LastAccepted, "acceptedAt">,
   now: number,
 ) {
-  state.lastAccepted = { ...card, acceptedAt: now }
+  const starred = state.starredAccept
+  const foilStar = Boolean(
+    starred &&
+    card.name === starred.name &&
+    card.setCode === starred.setCode &&
+    card.collectorNumber === starred.collectorNumber &&
+    card.finish === starred.finish,
+  )
+  state.starredAccept = undefined
+  state.lastAccepted = {
+    ...card,
+    acceptedAt: now,
+    ...(foilStar || card.foilStar ? { foilStar: true } : {}),
+  }
 }
 
 export function holdCameraAdd(state: ScanSessionState, frameKey: string, scanId?: number) {
@@ -237,16 +257,19 @@ export function planUpgrade(
   if (input.now - last.acceptedAt > IN_FRAME_UPGRADE_WINDOW_MS) return
   const gameFinishes = systemCommerceCapabilities(game).finishes
   const lastPrinting = last.printingId ? catalogDb.getPrinting(game, last.printingId) : undefined
-  // why: a printing that lacks the scanner's finish (a foil-only Secret Lair Sol Ring) forced the accepted one, so a corrected printing picks again from the scanner's finish.
   const lastFinish =
-    lastPrinting && !lastPrinting.finishes.includes(ctx.finish) ? ctx.finish : last.finish
+    lastPrinting && !lastPrinting.finishes.includes(ctx.finish) && !last.foilStar
+      ? ctx.finish
+      : last.finish
   const wantsFoilUpgrade = lastFinish === "nonfoil" && !ctx.finishLocked && input.frameHasFoilStar
   const wantsFirstEdUpgrade =
     lastFinish === "nonfoil" &&
     !ctx.finishLocked &&
     Boolean(bottomHint.isFirstEdition) &&
     gameFinishes.includes("first_ed")
-  const evidence = printingEvidence(game, bottomHint, lockedSet)
+  // why: a later frame that reads only the number still holds the card whose artist an earlier frame read.
+  const earlierArtist = last.evidence === "artist" ? lastPrinting?.artist : undefined
+  const evidence = printingEvidence(game, { artist: earlierArtist, ...bottomHint }, lockedSet)
   const wantsPrintingRefine =
     PRINTING_EVIDENCE_RANK[evidence] > PRINTING_EVIDENCE_RANK[last.evidence]
   // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
@@ -264,8 +287,6 @@ export function planUpgrade(
       ? "first_ed"
       : lastFinish
   // why: a foil star alone says nothing about the printing, so keep the accepted one and only reprice it.
-  // why: a later frame that reads only the number still holds the card whose artist an earlier frame read.
-  const earlierArtist = last.evidence === "artist" ? lastPrinting?.artist : undefined
   const hint = wantsPrintingRefine
     ? { artist: earlierArtist, ...bottomHint }
     : { setCode: last.setCode, collectorNumber: last.collectorNumber }
@@ -305,6 +326,7 @@ export function planUpgrade(
   }
   const committed = printingChanged ? nextPrinting : lastPrinting
   const nextFinish = preferredFinish(committed, targetFinish)
+  const nextFoilStar = nextFinish === "foil" && Boolean(last.foilStar || wantsFoilUpgrade)
   const nextEvidence = readImproved ? readEvidence : last.evidence
   const visualPick = pick === "signature" ? pick : (last.visualPick ?? pick)
   const certainty =
@@ -321,7 +343,13 @@ export function planUpgrade(
   if (nextFinish === last.finish && !printingChanged)
     return {
       last,
-      next: { ...last, language: nextLanguage, visualPick, evidence: nextEvidence },
+      next: {
+        ...last,
+        language: nextLanguage,
+        visualPick,
+        evidence: nextEvidence,
+        foilStar: nextFoilStar ? true : undefined,
+      },
       refined: refinedTo,
       ...(language ? { language } : {}),
     }
@@ -336,6 +364,7 @@ export function planUpgrade(
       collectorNumber: committed?.collectorNumber ?? last.collectorNumber,
       visualPick,
       evidence: nextEvidence,
+      foilStar: nextFoilStar ? true : undefined,
     },
     refined: refinedTo,
     ...(language ? { language } : {}),
@@ -355,9 +384,12 @@ function rememberReadSet(
   profile: ScanSessionContext["profile"],
   evidence: PrintingEvidence,
   setCode: string | undefined,
+  confirmed = false,
 ) {
   if (profile !== "magic" || !setCode || state.readSets[0] === setCode) return
-  if (PRINTING_EVIDENCE_RANK[evidence] < PRINTING_EVIDENCE_RANK.setOrNumber) return
+  if (!confirmed && PRINTING_EVIDENCE_RANK[evidence] < PRINTING_EVIDENCE_RANK.setOrNumber) {
+    return
+  }
   state.readSets = [setCode, ...state.readSets.filter((code) => code !== setCode)]
 }
 
@@ -368,6 +400,7 @@ export function stepScanSession(
   frame: ScanSessionFrame,
   applyUpgrade: (upgrade: ScanUpgrade) => void,
 ): ScanStep {
+  state.starredAccept = undefined
   const { game, profile, lockedSet } = ctx
   const { read: frameRead, photo, upsideDown, now, lookup } = frame
   const { rowsFromCardTop, bottomLines: frameBottomLines, frameHint, read } = frameRead
@@ -382,7 +415,12 @@ export function stepScanSession(
       lookup,
     })
     if (!planned) return
-    rememberReadSet(state, profile, planned.next.evidence, planned.next.setCode)
+    const confirmed = Boolean(
+      input.bottomHint.collectorNumber &&
+      planned.next.collectorNumber &&
+      collectorKey(input.bottomHint.collectorNumber) === collectorKey(planned.next.collectorNumber),
+    )
+    rememberReadSet(state, profile, planned.next.evidence, planned.next.setCode, confirmed)
     applyUpgrade(planned)
   }
   for (const peekingName of frameRead.peeking) {
@@ -514,6 +552,16 @@ export function stepScanSession(
       lockedSet,
       contradicted: judgment.artRefuted || judgment.codeInTitleBand,
     })
+  const rememberConfirmedHeldSet = () => {
+    const last = state.lastAccepted
+    if (
+      judgment.confirmedCode &&
+      resolved.printing?.printingId &&
+      resolved.printing.printingId === last?.printingId
+    ) {
+      rememberReadSet(state, profile, judgment.evidence, resolved.printing.setCode, true)
+    }
+  }
   const held = state.held
   if (held && sameScanFrame(profile, held, frameKey)) {
     const refinedFrameKey = frameKey === match.name ? held : frameKey
@@ -529,6 +577,7 @@ export function stepScanSession(
     // why: the cooldown counts from the last sighting, so a card that stays peeking behind the next one never re-adds.
     state.seenAt.set(refinedFrameKey, now)
     upgradeHeld()
+    rememberConfirmedHeldSet()
     state.candidate = undefined
     state.votes = []
     return { kind: "held", match, name: match.name }
@@ -541,6 +590,7 @@ export function stepScanSession(
   if (withinCooldown && !outlinedNewCard) {
     state.seenAt.set(frameKey, now)
     upgradeHeld()
+    rememberConfirmedHeldSet()
     state.candidate = undefined
     state.votes = []
     // why: one frame of a card peeking behind the front one must not move the tap target to it.
@@ -575,7 +625,21 @@ export function stepScanSession(
   state.held = frameKey
   state.seenAt.set(frameKey, now)
   if (lockedSet && !resolved.printing) return { kind: "locked", match, name: match.name, frameKey }
-  rememberReadSet(state, profile, judgment.evidence, resolved.printing?.setCode)
+  rememberReadSet(
+    state,
+    profile,
+    judgment.evidence,
+    resolved.printing?.setCode,
+    judgment.confirmedCode,
+  )
+  if (resolved.finish === "foil" && !ctx.finishLocked && (detectedFoilStar || starredJustBefore)) {
+    state.starredAccept = {
+      name: match.name,
+      setCode: resolved.printing?.setCode,
+      collectorNumber: resolved.printing?.collectorNumber,
+      finish: resolved.finish,
+    }
+  }
   return {
     kind: "accept",
     match,

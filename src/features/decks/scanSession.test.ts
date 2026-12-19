@@ -124,6 +124,8 @@ beforeAll(async () => {
     ["40k-227", "Arcane Signet", "40k", "227", ["nonfoil"]],
     ["tmc-57", "Arcane Signet", "tmc", "57", ["nonfoil"]],
     ["drc-51", "Arcane Signet", "drc", "51", ["nonfoil"]],
+    ["sol-slp", "Sol Ring", "slp", "59", ["foil"]],
+    ["sol-tmc", "Sol Ring", "tmc", "59", ["nonfoil", "foil"]],
   ] as const
   writeFileSync(
     join(dir, "mtg", "printings.json"),
@@ -375,6 +377,44 @@ describe("Pokémon names several cards share", () => {
   it("still adds a read number whose stamped variants share it", () => {
     const outcome = pokemon([0, 150, 300].map((at) => [at, card("Phantump", "012/167", loose)]))
     expect(outcome.adds).toMatchObject([{ name: "Phantump", collectorNumber: "012/167" }])
+  })
+})
+
+describe("Magic foil star refinement", () => {
+  it("keeps a foil star seen at add when a clean set and number refines the printing", () => {
+    const outcome = replay(
+      [
+        [0, card("Sol Ring", "SLP ★ EN")],
+        [400, card("Sol Ring", "TMC • EN 0059")],
+        [700, card("Sol Ring", "TMC • EN 0059")],
+      ],
+      "magic",
+    )
+    expect(outcome.adds).toMatchObject([{ printingId: "sol-tmc", finish: "foil" }])
+  })
+
+  it("clears foil forced only by a foil-only first printing on a dual-finish correction", () => {
+    const outcome = replay(
+      [
+        [0, card("Sol Ring", "SLP • EN")],
+        [400, card("Sol Ring", "TMC • EN 0059")],
+        [700, card("Sol Ring", "TMC • EN 0059")],
+      ],
+      "magic",
+    )
+    expect(outcome.adds).toMatchObject([{ printingId: "sol-tmc", finish: "nonfoil" }])
+  })
+
+  it("keeps a foil star seen after add when the initial printing forced foil", () => {
+    const outcome = replay(
+      [
+        [0, card("Sol Ring", "SLP • EN")],
+        [400, card("Sol Ring", "SLP ★ EN")],
+        [800, card("Sol Ring", "TMC • EN 0059")],
+      ],
+      "magic",
+    )
+    expect(outcome.adds).toMatchObject([{ printingId: "sol-tmc", finish: "foil" }])
   })
 })
 
