@@ -42,6 +42,20 @@ export type ScanFrameJudgment = ReturnType<typeof judgeScanFrame>
 export type CardCertainty = ScanFrameJudgment["card"]
 export type PrintingCertainty = ReturnType<typeof printingCertainty>["printing"]
 
+const CYRILLIC_KANA_CJK_OR_HANGUL = /[\u0400-\u04ff\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/g
+const HOMOGLYPHS_PER_ENGLISH_LINE = 2
+
+// why: Chinese and Japanese Pokémon sets number cards apart from English ones, and iOS OCR reads their text as Cyrillic runs, so without this a Chinese 121/103 adds the English card the catalog numbers 121/103.
+function printedOutsideEnglishCatalog(profile: CollectorScanProfile, lines: readonly string[]) {
+  return (
+    profile === "pokemon_tcg" &&
+    lines.some(
+      (line) =>
+        (line.match(CYRILLIC_KANA_CJK_OR_HANGUL)?.length ?? 0) > HOMOGLYPHS_PER_ENGLISH_LINE,
+    )
+  )
+}
+
 export function readScanFrame(input: {
   game: string
   profile: CollectorScanProfile
@@ -53,11 +67,15 @@ export function readScanFrame(input: {
 }) {
   const { game, profile, nameIndex, photo, framing } = input
   const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
-  const hasBottomLines = Boolean(photo.bottomLines?.length)
-  const bottomLineObjects =
-    photo.bottomLines && hasBottomLines
-      ? photo.bottomLines
-      : framedLineObjectsFromCardBottom(photo, framing)
+  const framedBottomLines = photo.bottomLines?.length
+    ? photo.bottomLines
+    : framedLineObjectsFromCardBottom(photo, framing)
+  const outsideCatalog = printedOutsideEnglishCatalog(profile, [
+    ...rowsFromCardTop.flat(),
+    ...framedBottomLines.map((line) => line.text),
+  ])
+  const hasBottomLines = !outsideCatalog && Boolean(photo.bottomLines?.length)
+  const bottomLineObjects = outsideCatalog ? [] : framedBottomLines
   const bottomLines = bottomLineObjects.map((line) => line.text)
   const hintLines = collectorHintLines(profile, rowsFromCardTop, bottomLines)
   const frameHint = collectorHintFromCardBottom(hintLines, profile)
