@@ -35,11 +35,7 @@ import { Screen } from "@/components/Screen"
 import { Sheet } from "@/components/Sheet"
 import { $sizeStyles, Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
-import {
-  listCardPrintings,
-  lookupPrintingPrice,
-  preferredFinish,
-} from "@/features/collection/cardPricing"
+import { listCardPrintings, lookupPrintingPrice } from "@/features/collection/cardPricing"
 import { resolveScannedPrinting, useCatalogSync } from "@/features/collection/catalogSync"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
 import { finishChoicesForPrinting } from "@/features/collection/printingFinishes"
@@ -70,17 +66,12 @@ import { closestNamesFromCardTop, type CardNameIndex, type CardNameMatch } from 
 import {
   COLLECTOR_LANGUAGES,
   cardScanSpec,
-  collectorHintFromCardBottom,
-  collectorKey,
   flippedScanBands,
-  sameScanFrame,
-  scanFrameKey,
   scanFrameName,
   scanOcrBands,
-  type CollectorHint,
 } from "./cardScan"
 import { CardScanStats } from "./CardScanStats"
-import { cardIsUpsideDown, outlinedCardInView, type ScanFraming } from "./cardTextLayout"
+import { outlinedCardInView, type ScanFraming } from "./cardTextLayout"
 import type { DeckScanSlot } from "./deckScanSlot"
 import {
   CAMERA_BACKING,
@@ -100,15 +91,21 @@ import {
   type ScanDeck,
 } from "./ScanControls"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
+import { readScanFrame, type CardCertainty, type PrintingCertainty } from "./scanFrame"
+import type { PrintingEvidence } from "./scanReconcile"
 import {
-  judgeScanFrame,
-  printingCertainty,
-  readScanFrame,
-  scanBottomHint,
-  type CardCertainty,
-  type PrintingCertainty,
-} from "./scanFrame"
-import { printingEvidence, PRINTING_EVIDENCE_RANK, type PrintingEvidence } from "./scanReconcile"
+  holdCameraAdd,
+  holdCorrection,
+  IN_FRAME_UPGRADE_WINDOW_MS,
+  newScanSession,
+  nextUpsideDown,
+  noteAccepted,
+  releaseHeld,
+  stepScanSession,
+  visualPickOf,
+  type ScanUpgrade,
+  type VisualPick,
+} from "./scanSession"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import {
   CardTextCamera,
@@ -116,7 +113,6 @@ import {
   scanHaptic,
   type CardCameraCapabilities,
   type CardPhotoText,
-  type CardTextLine,
 } from "../../../modules/card-text-reader"
 
 export type CardScan = { rowsFromCardTop: string[][]; photo: CardPhotoText; framing: ScanFraming }
@@ -191,28 +187,17 @@ type ScanStatus =
   | { error: string }
   | { alreadyInDeck: string }
 
-type VisualPick = "art" | "signature"
 type AcceptOptions = {
   evidence?: PrintingEvidence
   bottomLines?: readonly string[]
   visualPick?: VisualPick
 }
 
-const visualPickOf = (resolved: {
-  artHashSelected: boolean
-  signatureSelected: boolean
-}): VisualPick | undefined =>
-  resolved.signatureSelected ? "signature" : resolved.artHashSelected ? "art" : undefined
-
 const ALTERNATE_COUNT = 5
 const ADD_BATCH_SIZE = 10
 const ADD_BATCH_WAIT_MS = 1500
 const HIT_THRESHOLD_CENTS = 500
 const BIG_HIT_THRESHOLD_CENTS = 2000
-const REACCEPT_COOLDOWN_MS = 4_500
-const IN_FRAME_UPGRADE_WINDOW_MS = 2_500
-// why: a hand sweeping over a stack to slide a card off blanks 2-3 frames; 4 frames (~480ms) keeps quick hand passes from wiping the cooldown.
-const BLANK_FRAMES_TO_RESET = 4
 // why: a tap meant for the readout or a button just after a card is added should not add it again.
 const ADD_ANOTHER_DEBOUNCE_MS = 350
 
@@ -380,38 +365,10 @@ function ScanSession({
     [],
   )
   const [setLockDraft, setSetLockDraft] = useState(initialSetLock?.toUpperCase() ?? "")
-  const candidateName = useRef<string>(undefined)
-  const candidateBottomLines = useRef<string[]>([])
-  const candidateFoilStar = useRef(false)
-  const recentVotes = useRef<(string | undefined)[]>([])
-  const emptyFrames = useRef(0)
-  const blankFrames = useRef(0)
-  const starSeen = useRef<{ setCode: string; collectorNumber: string; at: number }>(undefined)
-  const nameInFrame = useRef<string>(undefined)
-  // why: a held card fixed with Wrong card can still be misread the old way, and both reads mean the card already added.
-  const correctedInFrame = useRef<{ misread: string; originalKey: string; name: string }>(undefined)
-  // why: a +1 copy adds a row without changing the card in view, so the held card is tracked by scan ID.
-  const heldScanId = useRef<number>(undefined)
-  // why: a card back in frame is its camera scan, not a newer +1 copy of it.
-  const cameraScanIdByName = useRef(new Map<string, number>())
-  const lastFrameName = useRef<string>(undefined)
-  const frameArtHash = useRef<string>(undefined)
+  const scanState = useRef(newScanSession())
   const frameSignature = useRef<string>(undefined)
-  const recentSeenAtByName = useRef(new Map<string, number>())
   // why: dev-only scan timing, so a card that reads slowly is told apart from one that votes slowly.
   const cardRead = useRef<{ name: string; firstAt: number; reads: number }>(undefined)
-  const lastAcceptedCard = useRef<{
-    id: number
-    name: string
-    printingId?: string
-    setCode?: string
-    collectorNumber?: string
-    finish: CardFinish
-    condition: CardCondition
-    evidence: PrintingEvidence
-    visualPick?: VisualPick
-    acceptedAt: number
-  }>(undefined)
   const rejectedBySetLock = useRef(new Set<string>())
   const waiting = useRef<ScannedCard[]>([])
   const batchTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -522,14 +479,15 @@ function ScanSession({
     settleLookup.current.get(card.id)?.(result)
     settleLookup.current.delete(card.id)
     if (!("error" in result)) return updateCard(card.id, { ...result, state: "added" })
-    for (const [key, scanId] of cameraScanIdByName.current) {
+    const scan = scanState.current
+    for (const [key, scanId] of scan.scanIdByKey) {
       if (scanId === card.id) {
-        recentSeenAtByName.current.delete(key)
-        cameraScanIdByName.current.delete(key)
+        scan.seenAt.delete(key)
+        scan.scanIdByKey.delete(key)
       }
     }
     updateCard(card.id, { state: "failed" })
-    if (scanFrameName(nameInFrame.current) === card.name) keepErrorOr("same")
+    if (scanFrameName(scanState.current.held) === card.name) keepErrorOr("same")
   }
 
   async function addWaitingCards() {
@@ -619,18 +577,21 @@ function ScanSession({
     }
     const acceptedAt = Date.now()
     lastAcceptedAt.current = acceptedAt
-    lastAcceptedCard.current = {
-      id,
-      name: card.name,
-      printingId: card.printingId,
-      setCode: card.setCode,
-      collectorNumber: card.collectorNumber,
-      finish: card.finish,
-      condition: card.condition,
-      evidence,
-      visualPick,
+    noteAccepted(
+      scanState.current,
+      {
+        id,
+        name: card.name,
+        printingId: card.printingId,
+        setCode: card.setCode,
+        collectorNumber: card.collectorNumber,
+        finish: card.finish,
+        condition: card.condition,
+        evidence,
+        visualPick,
+      },
       acceptedAt,
-    }
+    )
     setAdded((current) => [scanned, ...current])
     confirm(scanned)
     if (onScanPrinting) {
@@ -692,124 +653,29 @@ function ScanSession({
       scan.peakHeat = heat
   }
 
-  function primaryFoilStar(lines: readonly CardTextLine[]): boolean {
-    if (!usesMtgFoilStar) return false
-    const collectorLines = lines.filter((line) => {
-      const parsed = collectorHintFromCardBottom([line.text], scanProfile)
-      return Boolean(parsed.setCode || parsed.language || parsed.isFoilStar || line.foilStar)
-    })
-    if (collectorLines.length === 0) return false
-    // why: pick the lowest line in the frame so a foil card peeking above cannot override this card's collector strip; the parsed set hint can come from that card, so it must not steer the pick.
-    let primary = collectorLines[0]
-    for (let i = 1; i < collectorLines.length; i += 1) {
-      if (collectorLines[i].y > primary.y) primary = collectorLines[i]
-    }
-    return Boolean(
-      primary.foilStar || collectorHintFromCardBottom([primary.text], scanProfile).isFoilStar,
-    )
-  }
-
-  function maybeUpgradeLastAccepted(
-    matchName: string,
-    bottomHint: CollectorHint,
-    frameHasFoilStar: boolean,
-    lockedSet: string,
-    frameContradicted = false,
-  ) {
-    const last = lastAcceptedCard.current
-    if (!last || last.name !== matchName) return
-    if (Date.now() - last.acceptedAt > IN_FRAME_UPGRADE_WINDOW_MS) return
-    const wantsFoilUpgrade = last.finish === "nonfoil" && !finishLocked && frameHasFoilStar
-    const wantsFirstEdUpgrade =
-      last.finish === "nonfoil" &&
-      !finishLocked &&
-      Boolean(bottomHint.isFirstEdition) &&
-      gameFinishes.includes("first_ed")
-    const evidence = printingEvidence(game, bottomHint, lockedSet)
-    const wantsPrintingRefine =
-      PRINTING_EVIDENCE_RANK[evidence] > PRINTING_EVIDENCE_RANK[last.evidence]
-    // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
-    const wantsArtRefine = Boolean(
-      (frameArtHash.current || frameSignature.current) && last.printingId,
-    )
-    if (!wantsFoilUpgrade && !wantsFirstEdUpgrade && !wantsPrintingRefine && !wantsArtRefine) return
-    const targetFinish: CardFinish = wantsFoilUpgrade
-      ? "foil"
-      : wantsFirstEdUpgrade
-        ? "first_ed"
-        : last.finish
-    // why: a foil star alone says nothing about the printing, so keep the accepted one and only reprice it.
-    // why: a later frame that reads only the number still holds the card whose artist an earlier frame read.
-    const earlierArtist =
-      last.evidence === "artist" && last.printingId
-        ? catalogDb.getPrinting(game, last.printingId)?.artist
-        : undefined
-    const hint = wantsPrintingRefine
-      ? { artist: earlierArtist, ...bottomHint }
-      : { setCode: last.setCode, collectorNumber: last.collectorNumber }
-    const refined = resolveScannedPrinting(game, matchName, hint, {
-      setLock: lockedSet || undefined,
-      finish: targetFinish,
-      condition: last.condition,
-      artHash: frameArtHash.current,
-      faceSignature: frameSignature.current,
-    })
-    const pick = visualPickOf(refined)
-    const nextPrinting = refined.printing
-    const printingChanged = Boolean(
-      nextPrinting?.printingId &&
-      nextPrinting.printingId !== last.printingId &&
-      (wantsPrintingRefine || pick),
-    )
-    if (
-      last.visualPick &&
-      pick &&
-      printingChanged &&
-      (pick === "art" || last.visualPick === "signature")
-    ) {
-      return
-    }
-    const committed = printingChanged
-      ? nextPrinting
-      : last.printingId
-        ? catalogDb.getPrinting(game, last.printingId)
-        : undefined
-    const nextFinish = preferredFinish(committed, targetFinish)
-    const finishChanged = nextFinish !== last.finish
-    const nextEvidence =
-      wantsPrintingRefine && nextPrinting
-        ? printingEvidence(game, hint, lockedSet, nextPrinting)
-        : last.evidence
-    const visualPick = pick === "signature" ? pick : (last.visualPick ?? pick)
-    const refinedCertainty =
-      wantsPrintingRefine && !frameContradicted
-        ? printingCertainty({ game, hint, lockedSet, evidence: nextEvidence, resolved: refined })
-        : undefined
-    const printingConfirmed = Boolean(pick) || refinedCertainty?.printing === "confirmed"
+  function applyUpgrade({ last, next, refined, change }: ScanUpgrade) {
+    const scan = scanState.current
     const noteRefined = () => {
       const tally = cameraAdds.current.get(last.id)
-      if (!tally) return
-      if (printingConfirmed) tally.printing = "confirmed"
-      else if (refinedCertainty?.printing === "ambiguous")
-        tally.viablePrintings = refinedCertainty.viablePrintings
+      if (!tally || !refined) return
+      if (refined.printing === "confirmed") tally.printing = "confirmed"
+      else tally.viablePrintings = refined.viablePrintings
     }
-    if (!finishChanged && !printingChanged) {
-      lastAcceptedCard.current = { ...last, visualPick, evidence: nextEvidence }
+    if (!change) {
+      scan.lastAccepted = next
       noteRefined()
       return
     }
-    const committedPrice = committed
-      ? lookupPrintingPrice(game, committed.printingId, nextFinish, last.condition)
-      : refined.price
+    const { printing: committed, finish: nextFinish, price } = change
     if (__DEV__) {
       console.log(
         `SCANUPGRADE ${JSON.stringify({
           game,
-          name: matchName,
+          name: last.name,
           set: committed?.setCode ?? last.setCode,
           num: committed?.collectorNumber ?? last.collectorNumber,
           finish: nextFinish,
-          evidence: nextEvidence,
+          evidence: next.evidence,
         })}`,
       )
     }
@@ -824,37 +690,28 @@ function ScanSession({
             imageUrl: committed.smallImageUrl ?? committed.imageUrl,
           }
         : {}),
-      retailCents: committedPrice.retailCents,
-      buylistCents: committedPrice.buylistCents,
+      retailCents: price.retailCents,
+      buylistCents: price.buylistCents,
     }
     const revision = (printingEditRevision.current.get(last.id) ?? 0) + 1
-    const next = {
-      ...last,
-      finish: nextFinish,
-      printingId: committed?.printingId ?? last.printingId,
-      setCode: committed?.setCode ?? last.setCode,
-      collectorNumber: committed?.collectorNumber ?? last.collectorNumber,
-      visualPick,
-      evidence: nextEvidence,
-    }
     const queued = waiting.current.find((item) => item.id === last.id)
     if (queued) {
       printingEditRevision.current.set(last.id, revision)
       Object.assign(queued, scannerUpdate)
       updateCard(last.id, scannerUpdate)
-      lastAcceptedCard.current = next
+      scan.lastAccepted = next
       noteRefined()
       return
     }
     if (!onUpdatePrinting || !committed) return
     printingEditRevision.current.set(last.id, revision)
-    lastAcceptedCard.current = next
+    scan.lastAccepted = next
     // why: an add already sent to the deck has no scan ID there until it settles, so wait for it like a manual correction does.
     const apply = async () => {
       await lookups.current.get(last.id)
       if (printingEditRevision.current.get(last.id) !== revision) return
       const accepted = onUpdatePrinting(last.id, {
-        name: matchName,
+        name: last.name,
         printingId: committed.printingId,
         setCode: committed.setCode,
         collectorNumber: committed.collectorNumber,
@@ -862,17 +719,17 @@ function ScanSession({
         condition: last.condition,
         imageUrl: committed.imageUrl,
         smallImageUrl: committed.smallImageUrl,
-        retailCents: committedPrice.retailCents,
-        buylistCents: committedPrice.buylistCents,
+        retailCents: price.retailCents,
+        buylistCents: price.buylistCents,
       })
       if (accepted !== false) {
         noteRefined()
         return updateCard(last.id, scannerUpdate)
       }
-      if (lastAcceptedCard.current?.id !== last.id) return
+      if (scan.lastAccepted?.id !== last.id) return
       // why: the row only changes once the deck accepts, so it holds what the deck has; reset evidence so a later frame can retry.
       const shown = addedRef.current.find((card) => card.id === last.id)
-      lastAcceptedCard.current = {
+      scan.lastAccepted = {
         ...last,
         printingId: shown?.printingId,
         setCode: shown?.setCode,
@@ -885,45 +742,10 @@ function ScanSession({
     corrections.current.add(task)
   }
 
-  function starMatches(printing?: { setCode?: string; collectorNumber?: string }) {
-    const star = starSeen.current
-    return Boolean(
-      star &&
-      printing?.setCode &&
-      printing.collectorNumber &&
-      Date.now() - star.at <= IN_FRAME_UPGRADE_WINDOW_MS &&
-      printing.setCode.toLowerCase() === star.setCode &&
-      collectorKey(printing.collectorNumber) === star.collectorNumber,
-    )
-  }
-
-  // why: the star often shows only when the card tilts and its name leaves the frame, so the set and collector number on the starred strip identify the card instead.
-  function noteFoilStar(lines: readonly CardTextLine[], lockedSet: string) {
-    if (!usesMtgFoilStar) return
-    const hint = collectorHintFromCardBottom(
-      lines.map((line) => line.text),
-      scanProfile,
-    )
-    const setCode = (hint.setCode || lockedSet).toLowerCase()
-    if (!setCode || !hint.collectorNumber) return
-    starSeen.current = {
-      setCode,
-      collectorNumber: collectorKey(hint.collectorNumber),
-      at: Date.now(),
-    }
-    const last = lastAcceptedCard.current
-    if (last?.finish === "nonfoil" && !finishLocked && starMatches(last))
-      maybeUpgradeLastAccepted(last.name, {}, true, "")
-  }
-
   function readText(photo: CardPhotoText) {
     if (closingRef.current || !scanningRef.current || !view.current || !frame) return
-    const upsideDown = cardIsUpsideDown(photo)
-    // why: a scene change resets an unreadable frame to upright, but a confident reading on that frame still describes the new card's orientation.
-    const nextUpsideDown = photo.sceneChanged
-      ? (upsideDown ?? false)
-      : (upsideDown ?? cardUpsideDown)
-    if (nextUpsideDown !== cardUpsideDown) setCardUpsideDown(nextUpsideDown)
+    const upsideDown = nextUpsideDown(photo, cardUpsideDown)
+    if (upsideDown !== cardUpsideDown) setCardUpsideDown(upsideDown)
     const framing = { view: view.current, frame }
     const frameRead = readScanFrame({
       game,
@@ -931,231 +753,81 @@ function ScanSession({
       nameIndex,
       photo,
       framing,
-      upsideDown: nextUpsideDown,
+      upsideDown,
     })
-    const {
-      rowsFromCardTop,
-      bottomLineObjects: frameBottomLineObjects,
-      bottomLines: frameBottomLines,
-      frameHint: frameBottomHint,
-      read,
-      usedCollectorFallback,
-    } = frameRead
-    frameArtHash.current = frameRead.artHash
     frameSignature.current = frameRead.faceSignature
     outlinedCard.current = outlinedCardInView(photo, view.current)
+    if (frameRead.frameHint.isToken) session.current.tokenSkipped += 1
     const now = Date.now()
-    for (const peekingName of frameRead.peeking) {
-      for (const key of recentSeenAtByName.current.keys()) {
-        if (scanFrameName(key) === peekingName) recentSeenAtByName.current.set(key, now)
-      }
-    }
-    if (frameBottomHint.isToken) session.current.tokenSkipped += 1
-    const corrected = correctedInFrame.current
-    const match =
-      read && corrected?.misread === read.name
-        ? { ...read, name: corrected.name, printedName: undefined }
-        : read
-    const readLastFrame = lastFrameName.current
-    lastFrameName.current = match && scanFrameKey(scanProfile, match.name, frameBottomHint)
-    const frameHasFoilStar = !nextUpsideDown && primaryFoilStar(frameBottomLineObjects)
     const lockedSet = setLock.trim().toUpperCase()
-    if (frameHasFoilStar) noteFoilStar(frameBottomLineObjects, lockedSet)
+    const scan = scanState.current
+    const step = stepScanSession(
+      scan,
+      {
+        game,
+        profile: scanProfile,
+        hasNameIndex: Boolean(nameIndex),
+        lockedSet,
+        finish,
+        finishLocked,
+        condition,
+      },
+      { read: frameRead, photo, upsideDown, now },
+      applyUpgrade,
+    )
+    const { match } = step
+    const { rowsFromCardTop } = frameRead
     if (rowsFromCardTop.length) onRead?.({ rowsFromCardTop, photo, framing }, match?.name)
-    if (!rowsFromCardTop.length && !read) {
-      emptyFrames.current += 1
-      const fullyEmpty = photo.lines.length === 0 && (photo.bottomLines?.length ?? 0) === 0
-      // why: glare can blank the text while the card is still in view, so only frames with no text and no outlined card unlock immediate repeat scans.
-      blankFrames.current = fullyEmpty && !photo.cardCorners ? blankFrames.current + 1 : 0
-      if (blankFrames.current >= BLANK_FRAMES_TO_RESET) {
-        if (nameInFrame.current) recentSeenAtByName.current.delete(nameInFrame.current)
-        if (correctedInFrame.current)
-          recentSeenAtByName.current.delete(correctedInFrame.current.originalKey)
-        correctedInFrame.current = undefined
-        candidateName.current = undefined
-        candidateBottomLines.current = []
-        candidateFoilStar.current = false
-        nameInFrame.current = undefined
-        recentVotes.current = []
-      } else if (emptyFrames.current >= 3) {
-        candidateName.current = undefined
-        candidateBottomLines.current = []
-        candidateFoilStar.current = false
-        recentVotes.current = []
-      }
-      if (!nameInFrame.current) setStatus("looking")
-      return
-    }
-    emptyFrames.current = 0
-    blankFrames.current = 0
-    if ((!nameIndex && !read) || !match) {
-      recentVotes.current = [...recentVotes.current.slice(-2), undefined]
-      // why: glare can hide the name of a card that was already read, and that card is still the one in view.
-      if (!nameInFrame.current) setStatus(nameIndex ? "unsure" : "loading")
-      return
-    }
-    const observedKey = scanFrameKey(scanProfile, match.name, frameBottomHint)
-    const sameCandidate = candidateName.current === observedKey
-    const combinedBottomLines = sameCandidate
-      ? [...candidateBottomLines.current, ...frameBottomLines]
-      : frameBottomLines
-    const bottomHint = scanBottomHint(game, scanProfile, match.name, combinedBottomLines, frameRead)
-    const detectedFoilStar = frameHasFoilStar || (sameCandidate && candidateFoilStar.current)
-    const effectiveFinish: CardFinish = finishLocked
-      ? finish
-      : detectedFoilStar
-        ? "foil"
-        : bottomHint.isFirstEdition && finish === "nonfoil" && gameFinishes.includes("first_ed")
-          ? "first_ed"
-          : finish
-    const firstResolved = resolveScannedPrinting(game, match.name, bottomHint, {
-      setLock: lockedSet || undefined,
-      finish: effectiveFinish,
-      condition,
-      artHash: frameArtHash.current,
-      faceSignature: frameSignature.current,
-    })
-    const starredJustBefore =
-      !finishLocked && effectiveFinish !== "foil" && starMatches(firstResolved.printing)
-    const resolved = starredJustBefore
-      ? resolveScannedPrinting(game, match.name, bottomHint, {
-          setLock: lockedSet || undefined,
-          finish: "foil",
-          condition,
-          artHash: frameArtHash.current,
-          faceSignature: frameSignature.current,
-        })
-      : firstResolved
-    const judgment = judgeScanFrame({
-      game,
-      profile: scanProfile,
-      frame: frameRead,
-      match,
-      bottomHint,
-      lockedSet,
-      resolved,
-      detected: Boolean(photo.cardCorners),
-    })
-    const { evidence, confirmedCode } = judgment
-    const frameKey = scanFrameKey(scanProfile, match.name, confirmedCode ? bottomHint : {})
-    if (__DEV__) {
+    if (__DEV__ && match) {
       const named = cardRead.current
       cardRead.current =
         named?.name === match.name
           ? { ...named, reads: named.reads + 1 }
           : { name: match.name, firstAt: now, reads: 1 }
     }
-    const held = nameInFrame.current
-    if (held && sameScanFrame(scanProfile, held, frameKey)) {
-      const refinedFrameKey = frameKey === match.name ? held : frameKey
-      if (held !== refinedFrameKey) {
-        recentSeenAtByName.current.delete(held)
-        const scanId = cameraScanIdByName.current.get(held)
-        if (scanId !== undefined) {
-          cameraScanIdByName.current.delete(held)
-          cameraScanIdByName.current.set(refinedFrameKey, scanId)
-        }
-        nameInFrame.current = refinedFrameKey
-      }
-      // why: the cooldown counts from the last sighting, so a card that stays peeking behind the next one never re-adds.
-      recentSeenAtByName.current.set(refinedFrameKey, Date.now())
-      maybeUpgradeLastAccepted(
-        match.name,
-        bottomHint,
-        frameHasFoilStar,
-        lockedSet,
-        judgment.artRefuted || judgment.codeInTitleBand,
-      )
-      candidateName.current = undefined
-      candidateBottomLines.current = []
-      candidateFoilStar.current = false
-      recentVotes.current = []
-      showSameCard(match.name)
-      return
-    }
-    const lastSeenAt = recentSeenAtByName.current.get(frameKey)
-    const withinCooldown =
-      lastSeenAt !== undefined && Date.now() - lastSeenAt < REACCEPT_COOLDOWN_MS
-    // why: a green outline isolates the front card from peeking cards behind the stack, so once another card was scanned, a steady outlined copy can pass the 2-frame vote without waiting out the peeking cooldown.
-    const outlinedNewCard =
-      Boolean(photo.cardCorners) &&
-      nameInFrame.current !== undefined &&
-      nameInFrame.current !== frameKey
-    if (withinCooldown && !outlinedNewCard) {
-      recentSeenAtByName.current.set(frameKey, Date.now())
-      maybeUpgradeLastAccepted(
-        match.name,
-        bottomHint,
-        frameHasFoilStar,
-        lockedSet,
-        judgment.artRefuted || judgment.codeInTitleBand,
-      )
-      candidateName.current = undefined
-      candidateBottomLines.current = []
-      candidateFoilStar.current = false
-      recentVotes.current = []
-      // why: one frame of a card peeking behind the front one must not move the tap target to it.
-      if (readLastFrame === frameKey) {
-        const cardChanged = nameInFrame.current !== frameKey
-        if (cardChanged && correctedInFrame.current?.name !== match.name)
-          correctedInFrame.current = undefined
-        if (cardChanged) heldScanId.current = cameraScanIdByName.current.get(frameKey)
-        nameInFrame.current = frameKey
-        if (cardChanged) setStatus(heldCardStatus(match.name))
-        else showSameCard(match.name)
-      }
-      return
-    }
-    const fastExact = judgment.fastEligible && !withinCooldown
-    if (!fastExact) {
-      recentVotes.current = judgment.artRefuted ? [] : [...recentVotes.current.slice(-2), frameKey]
-      const votes = recentVotes.current.filter((entry) => entry === frameKey).length
-      if (votes < 2) {
-        candidateName.current = frameKey
-        candidateBottomLines.current = combinedBottomLines.slice(-12)
-        candidateFoilStar.current = detectedFoilStar
-        prepareScanHaptics()
+    switch (step.kind) {
+      case "empty":
+        if (!scan.held) setStatus("looking")
+        return
+      case "unread":
+        // why: glare can hide the name of a card that was already read, and that card is still the one in view.
+        if (!scan.held) setStatus(nameIndex ? "unsure" : "loading")
+        return
+      case "held":
+        return showSameCard(step.name)
+      case "cooldown":
+        if (step.show === "moved") setStatus(heldCardStatus(step.name))
+        else if (step.show === "same") showSameCard(step.name)
+        return
+      case "steady":
+        if (step.voting) prepareScanHaptics()
         // why: glare can let one frame read a card behind the held one, and the held card's prompt still applies.
-        if (!nameInFrame.current) setStatus("steady")
+        if (!scan.held) setStatus("steady")
         return
-      }
-      if (!judgment.voteSafe) {
-        candidateName.current = frameKey
-        candidateBottomLines.current = combinedBottomLines.slice(-12)
-        candidateFoilStar.current = detectedFoilStar
-        recentVotes.current = []
-        if (!nameInFrame.current) setStatus("steady")
+      case "locked":
+        rejectedBySetLock.current.add(step.name)
+        session.current.skipped += 1
+        scanHaptic("skipped")
+        setStatus({
+          error: translate("decks:cardScan.notInLockedSet", { card: step.name, set: lockedSet }),
+        })
         return
-      }
     }
-    candidateName.current = undefined
-    candidateBottomLines.current = []
-    candidateFoilStar.current = false
-    recentVotes.current = []
-    if (correctedInFrame.current?.name !== match.name) correctedInFrame.current = undefined
-    nameInFrame.current = frameKey
-    recentSeenAtByName.current.set(frameKey, Date.now())
+    const { frameKey, resolved, bottomHint, judgment } = step
     // why: the card counts as in the deck from here, before add() puts it in addedRef.
-    setStatus(singleton && !BASIC_LANDS.has(match.name) ? { alreadyInDeck: match.name } : "same")
+    setStatus(
+      singleton && !BASIC_LANDS.has(step.match.name) ? { alreadyInDeck: step.match.name } : "same",
+    )
     const alternates = nameIndex
       ? closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1, scanProfile)
-          .filter((name) => name !== match.name)
+          .filter((name) => name !== step.match.name)
           .slice(0, ALTERNATE_COUNT)
       : []
-    if (lockedSet && !resolved.printing) {
-      rejectedBySetLock.current.add(match.name)
-      session.current.skipped += 1
-      scanHaptic("skipped")
-      setStatus({
-        error: translate("decks:cardScan.notInLockedSet", { card: match.name, set: lockedSet }),
-      })
-      return
-    }
-    rejectedBySetLock.current.delete(match.name)
-    if (usedCollectorFallback) session.current.collectorFallbacks += 1
+    rejectedBySetLock.current.delete(step.match.name)
+    if (frameRead.usedCollectorFallback) session.current.collectorFallbacks += 1
     const scanId = accept(
       {
-        ...match,
+        ...step.match,
         alternates,
         cardId: resolved.printing?.cardId,
         printingId: resolved.printing?.printingId,
@@ -1168,11 +840,14 @@ function ScanSession({
         retailCents: resolved.price.retailCents,
         buylistCents: resolved.price.buylistCents,
       },
-      { evidence, bottomLines: combinedBottomLines, visualPick: visualPickOf(resolved) },
+      {
+        evidence: judgment.evidence,
+        bottomLines: step.bottomLines,
+        visualPick: visualPickOf(resolved),
+      },
     )
-    heldScanId.current = scanId
+    holdCameraAdd(scan, frameKey, scanId)
     if (scanId === undefined) return
-    cameraScanIdByName.current.set(frameKey, scanId)
     cameraAdds.current.set(scanId, {
       card: judgment.card,
       printing: judgment.printing,
@@ -1196,10 +871,10 @@ function ScanSession({
     if (!tally || !card?.printingId || card.state === "failed") return
     if (closingRef.current || !scanningRef.current) return
     // why: a newer add, a manual edit, a +1 copy, or a set lock change all clear or replace the last accepted card.
-    const last = lastAcceptedCard.current
+    const last = scanState.current.lastAccepted
     if (last?.id !== id || !last.printingId) return
     if (tally.card !== "confirmed" || tally.printing !== "ambiguous" || tally.printingEdited) return
-    // why: addedRef catches up in an effect, so a refinement just before the deadline is only in lastAcceptedCard yet.
+    // why: addedRef catches up in an effect, so a refinement just before the deadline is only in the session's lastAccepted yet.
     const current = last.printingId
     // why: frames already queued behind this one run before the render that pauses the camera, and one could add a card the player never saw.
     scanningRef.current = false
@@ -1270,15 +945,9 @@ function ScanSession({
 
   // why: holding the card that was just added reads as the same card, so another copy needs a tap.
   function addAnother() {
-    const name = scanFrameName(nameInFrame.current)
-    const heldKey = nameInFrame.current
-    if (!heldKey || !name || Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS) return
-    recentSeenAtByName.current.delete(heldKey)
-    nameInFrame.current = undefined
-    candidateName.current = undefined
-    candidateBottomLines.current = []
-    candidateFoilStar.current = false
-    recentVotes.current = []
+    if (!scanState.current.held || Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS)
+      return
+    releaseHeld(scanState.current)
     setStatus("looking")
   }
 
@@ -1301,7 +970,7 @@ function ScanSession({
       if (tally) tally.printingEdited = true
     }
     if (edit.finish !== target.finish) session.current.finishEdited += 1
-    if (lastAcceptedCard.current?.id === target.id) lastAcceptedCard.current = undefined
+    if (scanState.current.lastAccepted?.id === target.id) scanState.current.lastAccepted = undefined
     const revision = (printingEditRevision.current.get(target.id) ?? 0) + 1
     printingEditRevision.current.set(target.id, revision)
     const change = {
@@ -1373,22 +1042,17 @@ function ScanSession({
     // why: an edit still waiting on the first add is the printing the player chose, so the copy takes it.
     accept({ ...copy, ...pendingEdits.current.get(id) })
     // why: the copy repeats a card already confirmed, so later frames must not refine its finish or printing.
-    lastAcceptedCard.current = undefined
+    scanState.current.lastAccepted = undefined
   }
 
   function applySetLock(next: string) {
     setSetLock(next)
     setSetLockDraft(next)
-    const heldName = scanFrameName(nameInFrame.current)
-    if (heldName && rejectedBySetLock.current.has(heldName)) {
-      if (nameInFrame.current) recentSeenAtByName.current.delete(nameInFrame.current)
-      nameInFrame.current = undefined
-      candidateName.current = undefined
-      recentVotes.current = []
-    }
+    const heldName = scanFrameName(scanState.current.held)
+    if (heldName && rejectedBySetLock.current.has(heldName)) releaseHeld(scanState.current)
     rejectedBySetLock.current.clear()
     // why: refining under the new lock could move the card just added to another printing.
-    lastAcceptedCard.current = undefined
+    scanState.current.lastAccepted = undefined
     setSettingsSheet(undefined)
   }
 
@@ -1416,8 +1080,8 @@ function ScanSession({
 
   async function replace(wrong: ScannedCard, name?: string) {
     setFixing(undefined)
-    const held =
-      wrong.id === heldScanId.current && wrong.name === scanFrameName(nameInFrame.current)
+    const scan = scanState.current
+    const held = wrong.id === scan.heldScanId && wrong.name === scanFrameName(scan.held)
     const lockedSet = setLock.trim().toUpperCase()
     const replacement = name
       ? resolveScannedPrinting(
@@ -1439,14 +1103,12 @@ function ScanSession({
       })
       return
     }
-    const originalKey = nameInFrame.current
+    const originalKey = scan.held
     const correction =
       held && name && originalKey ? { misread: wrong.name, originalKey, name } : undefined
     // why: set before the removal awaits, so a right read of the held card meanwhile counts as the replacement.
     if (correction) {
-      correctedInFrame.current = correction
-      nameInFrame.current = name
-      recentSeenAtByName.current.set(correction.name, Date.now())
+      holdCorrection(scan, correction, Date.now())
       setStatus(heldCardStatus(correction.name))
     }
     setAdded((current) => current.filter((card) => card.id !== wrong.id))
@@ -1479,10 +1141,8 @@ function ScanSession({
         buylistCents: replacement?.price.buylistCents,
       })
       // why: blank frames or another card in view end the fix, and whatever is in frame then keeps its own scan.
-      if (correction && id !== undefined && correctedInFrame.current === correction) {
-        heldScanId.current = id
-        cameraScanIdByName.current.set(name, id)
-      }
+      if (correction && id !== undefined && scan.corrected === correction)
+        holdCameraAdd(scan, name, id)
     }
   }
 
@@ -1611,7 +1271,7 @@ function ScanSession({
               if (!moved) return
               if ("error" in moved) return setStatus(moved)
               updateCard(card.id, { slot: moved })
-              const heldName = scanFrameName(nameInFrame.current)
+              const heldName = scanFrameName(scanState.current.held)
               setStatus(heldName ? heldCardStatus(heldName) : "looking")
             }
           : undefined,

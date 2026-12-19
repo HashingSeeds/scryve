@@ -8,5 +8,5 @@
       "@/*": ["src/*"]
     }
   },
-  "include": ["shims/*.ts", "match.ts", "score.ts", "spec.ts", "pokemonCues.ts"]
+  "include": ["shims/*.ts", "match.ts", "session.ts", "score.ts", "spec.ts", "pokemonCues.ts"]
 }

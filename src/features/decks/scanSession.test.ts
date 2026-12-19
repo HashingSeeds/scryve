@@ -1,0 +1,220 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+import { catalogDb } from "@/storage/catalogDb"
+
+import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
+import { hydrateCatalog } from "../../../scripts/replay/match"
+import { replaySession, type SessionFrame } from "../../../scripts/replay/session"
+
+jest.mock("../../../modules/card-text-reader", () => ({}))
+
+const WIDTH = 960
+const HEIGHT = 1280
+const CORNERS = [
+  { x: 0, y: 0 },
+  { x: WIDTH, y: 0 },
+  { x: WIDTH, y: HEIGHT },
+  { x: 0, y: HEIGHT },
+]
+const ZEROS = "0000000000000000"
+const ONES = "ffffffffffffffff"
+
+const line = (text: string, y: number) => ({
+  text,
+  x: 380,
+  y,
+  width: 200,
+  height: 24,
+  angle: 0,
+  confidence: 1,
+})
+
+type Frame = Partial<SessionFrame>
+const card = (name: string, code?: string, extra: Frame = {}): Frame => ({
+  lines: [line(name, 900)],
+  bottomLines: code ? [line(code, 1150)] : [],
+  ...extra,
+})
+const loose = { cardCorners: undefined }
+const glare: Frame = { lines: [], bottomLines: [] }
+const blank: Frame = { ...glare, ...loose }
+
+function replay(frames: [at: number, frame: Frame][]) {
+  return replaySession(
+    frames.map(([at, frame]) => ({
+      session: "s",
+      at,
+      image: "synthetic",
+      width: WIDTH,
+      height: HEIGHT,
+      orientation: "raw",
+      detections: [],
+      cardCorners: CORNERS,
+      lines: [],
+      bottomLines: [],
+      ...frame,
+    })),
+    "onepiece",
+  )
+}
+
+const kinds = (outcome: ReturnType<typeof replay>) => outcome.frames.map((frame) => frame.kind)
+
+beforeAll(async () => {
+  catalogDb.clearAll()
+  const rows: [id: string, code: string, name: string, cardId: string, artHash?: string][] = [
+    ["tcg:law-a", "OP01-002", "Trafalgar Law", "OP01-002", ZEROS],
+    ["tcg:law-b", "OP01-002", "Trafalgar Law", "OP01-002", ONES],
+    ["tcg:luffy", "OP01-024", "Monkey.D.Luffy", "OP01-024", ZEROS],
+    ["tcg:x118", "OP17-118", "Rocks.D.Xebec", "OP17-118"],
+    ["tcg:x039", "OP17-039", "Rocks.D.Xebec", "OP17-039"],
+  ]
+  const dir = mkdtempSync(join(tmpdir(), "session-catalog-"))
+  mkdirSync(join(dir, "onepiece"))
+  writeFileSync(
+    join(dir, "onepiece", "printings.json"),
+    JSON.stringify({
+      version: "v1",
+      sets: { op01: "OP01", op17: "OP17" },
+      rows: rows.map(([id, code, name, cardId, artHash], index) => [
+        id,
+        cardId,
+        name,
+        code.slice(0, 4).toLowerCase(),
+        code,
+        encodeRarity("c"),
+        encodeFinishes(["nonfoil"]),
+        index + 1,
+        "",
+        "",
+        "",
+        artHash ?? "",
+      ]),
+    }),
+  )
+  writeFileSync(
+    join(dir, "onepiece", "prices.json"),
+    JSON.stringify({ version: "v1", asOf: 1000, prices: {} }),
+  )
+  await hydrateCatalog("onepiece", dir)
+})
+
+describe("session replay", () => {
+  it("adds an outlined exact read once and holds it after", () => {
+    const outcome = replay([
+      [0, card("Trafalgar Law", "OP01-002")],
+      [120, card("Trafalgar Law", "OP01-002")],
+      [240, card("Trafalgar Law", "OP01-002")],
+    ])
+    expect(kinds(outcome)).toEqual(["accept", "held", "held"])
+    expect(outcome.adds).toHaveLength(1)
+  })
+
+  it("adds an outline-less read on two of three frames", () => {
+    const outcome = replay([
+      [0, card("Trafalgar Law", "OP01-002", loose)],
+      [120, card("qqqq zzzz", undefined, loose)],
+      [240, card("Trafalgar Law", "OP01-002", loose)],
+    ])
+    expect(kinds(outcome)).toEqual(["steady", "unread", "accept"])
+    expect(outcome.adds.map((add) => add.name)).toEqual(["Trafalgar Law"])
+  })
+
+  it("re-adds after four blank frames but not after glare on the outlined card", () => {
+    const law = card("Trafalgar Law", "OP01-002")
+    const outcome = replay([
+      [0, law],
+      [100, glare],
+      [200, glare],
+      [300, glare],
+      [400, glare],
+      [500, law],
+      [600, blank],
+      [700, blank],
+      [800, blank],
+      [900, blank],
+      [1000, law],
+    ])
+    expect(kinds(outcome)[5]).toBe("held")
+    expect(outcome.adds.map((add) => add.at)).toEqual([0, 1000])
+  })
+
+  it("holds a peeking card to the cooldown, which counts from its last sighting", () => {
+    const law = card("Trafalgar Law", "OP01-002", loose)
+    const outcome = replay([
+      [0, card("Trafalgar Law", "OP01-002")],
+      [200, card("Monkey.D.Luffy", "OP01-024")],
+      [400, law],
+      [500, card("Monkey.D.Luffy", "OP01-024")],
+      [4800, law],
+      [9400, law],
+      [9520, law],
+    ])
+    expect(kinds(outcome)).toEqual([
+      "accept",
+      "accept",
+      "cooldown",
+      "held",
+      "cooldown",
+      "steady",
+      "accept",
+    ])
+  })
+
+  it("lets an outlined card back in view pass the vote inside its cooldown once another card was added", () => {
+    const outcome = replay([
+      [0, card("Trafalgar Law", "OP01-002")],
+      [200, card("Monkey.D.Luffy", "OP01-024")],
+      [400, card("Trafalgar Law", "OP01-002")],
+      [520, card("Trafalgar Law", "OP01-002")],
+    ])
+    expect(kinds(outcome).slice(2)).toEqual(["steady", "accept"])
+    expect(outcome.adds.map((add) => add.name)).toEqual([
+      "Trafalgar Law",
+      "Monkey.D.Luffy",
+      "Trafalgar Law",
+    ])
+  })
+
+  it("never adds a card whose art refutes its code", () => {
+    const refuted = card("Monkey.D.Luffy", "OP01-024", { artHash: ONES })
+    const outcome = replay([
+      [0, refuted],
+      [120, refuted],
+      [240, refuted],
+    ])
+    expect(kinds(outcome)).toEqual(["steady", "steady", "steady"])
+    expect(outcome.adds).toEqual([])
+  })
+
+  it("waits on a name two cards share and adds each code as its own card", () => {
+    const outcome = replay([
+      [0, card("Rocks.D.Xebec")],
+      [120, card("Rocks.D.Xebec")],
+      [240, card("Rocks.D.Xebec", "OP17-118")],
+      [360, card("Rocks.D.Xebec", "OP17-039")],
+    ])
+    expect(kinds(outcome)).toEqual(["steady", "steady", "accept", "accept"])
+    expect(outcome.adds.map((add) => add.printingId)).toEqual(["tcg:x118", "tcg:x039"])
+  })
+
+  it("refines the printing from art read within the upgrade window only", () => {
+    const law = card("Trafalgar Law", "OP01-002")
+    const [first] = replay([[0, law]]).adds
+    const other = first.printingId === "tcg:law-a" ? ONES : ZEROS
+    const otherId = first.printingId === "tcg:law-a" ? "tcg:law-b" : "tcg:law-a"
+    const inWindow = replay([
+      [0, law],
+      [1000, { ...law, artHash: other }],
+    ])
+    expect(inWindow.adds).toMatchObject([{ printingId: otherId, upgrades: 1 }])
+    const late = replay([
+      [0, law],
+      [1000, law],
+      [2600, { ...law, artHash: other }],
+    ])
+    expect(late.adds).toMatchObject([{ printingId: first.printingId, upgrades: 0 }])
+  })
+})

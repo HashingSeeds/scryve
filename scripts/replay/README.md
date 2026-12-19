@@ -54,6 +54,24 @@ printings, listed in `ambiguousPrintings`; `default` = nothing narrowed it, but 
 only one printing; `none`), the resolved `printingId`, the basis (`code` / `art` / `name` /
 `fallback`), and an abstention `reason`. The live scanner judges each frame with the same code.
 
+## Session replay
+
+`session.ts` replays ordered frames through the live scanner's temporal code (`stepScanSession` in
+`src/features/decks/scanSession.ts`): votes, cooldown, held cards, blank-frame resets and late
+printing upgrades. Each JSONL line is a replay record plus `session` (groups frames), `at`
+(milliseconds; time comes only from these stamps, so output is deterministic) and an optional
+`sceneChanged`.
+
+```sh
+pnpm tsx --tsconfig scripts/replay/tsconfig.json scripts/replay/session.ts \
+  --frames /tmp/frames.jsonl --out /tmp/sessions.jsonl --profile onepiece \
+  --catalog /tmp/replay-catalog [--set-lock OP01]
+```
+
+Each output line lists the session's `adds` (printing after any upgrade, and `upgrades` applied)
+and each frame's step (`accept`, `held`, `cooldown`, `steady`, `unread`, `empty`, `locked`).
+Adds behave like the live queued-add path; the deck, haptics and Wrong card fixes are not replayed.
+
 ## Pokémon visual cue diagnostic (opt-in)
 
 An offline measurement for Pokémon TCG replay records. It samples two inset, card-relative
@@ -94,7 +112,7 @@ outlines on raw photos and glare or holo reflections that shift luminance and sa
 
 - One frame per photo: the live scanner votes across two steady frames and refines the
   printing on later frames, so the harness abstains where a live session could still confirm.
-  Decisions state this in `reason`.
+  Decisions state this in `reason`. Session replay covers multi-frame sequences.
 - No framing guide: rectangle detection applies aspect rejection only; live scanning also
   rejects cards outside the guide or too small in frame.
 - No foil-star luma signature: photos report no foil reading, so finish is always nonfoil
@@ -108,6 +126,8 @@ outlines on raw photos and glare or holo reflections that shift luminance and sa
 ## Tests
 
 - `test/config/replayParity.test.ts` — parameter parity with the camera module.
+- `src/features/decks/scanSession.test.ts` — session replay: fast adds, two-of-three votes,
+  blank vs glare resets, cooldown, refuted art, same-name codes and the upgrade window.
 - `src/features/decks/scanReplayDecision.test.ts` — decision policy: wrong-game rejection,
   ambiguous same-code printings, art-hash confirmation, abstentions, and One Piece scan-spec
   regression through the production resolver.

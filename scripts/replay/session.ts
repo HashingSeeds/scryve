@@ -1,0 +1,167 @@
+import { readFileSync, writeFileSync } from "node:fs"
+
+import { catalogGame } from "./game"
+import { catalogIndex, hydrateCatalog, toPhoto, type ReplayRecord } from "./match"
+import type { CollectorScanProfile } from "../../src/features/decks/cardScan"
+import { readScanFrame } from "../../src/features/decks/scanFrame"
+import {
+  holdCameraAdd,
+  newScanSession,
+  nextUpsideDown,
+  noteAccepted,
+  stepScanSession,
+  visualPickOf,
+  type ScanStep,
+  type ScanUpgrade,
+} from "../../src/features/decks/scanSession"
+
+export type SessionFrame = ReplayRecord & { session: string; at: number; sceneChanged?: boolean }
+
+type SessionAdd = {
+  id: number
+  at: number
+  name: string
+  printingId?: string
+  setCode?: string
+  collectorNumber?: string
+  finish: string
+  card: string
+  printing: string
+  upgrades: number
+}
+
+export type SessionOutcome = {
+  session: string
+  profile: CollectorScanProfile
+  adds: SessionAdd[]
+  frames: { at: number; kind: ScanStep["kind"]; name?: string }[]
+}
+
+// why: adds take the live queued-add path, where every late upgrade lands; a deck that refuses an upgrade is a live-only effect.
+export function replaySession(
+  frames: readonly SessionFrame[],
+  profile: CollectorScanProfile,
+  options: { lockedSet?: string } = {},
+): SessionOutcome {
+  const game = catalogGame(profile)
+  const nameIndex = catalogIndex(game)
+  const state = newScanSession()
+  const adds: SessionAdd[] = []
+  const log: SessionOutcome["frames"] = []
+  const ctx = {
+    game,
+    profile,
+    hasNameIndex: Boolean(nameIndex),
+    lockedSet: options.lockedSet?.trim().toUpperCase() ?? "",
+    finish: "nonfoil" as const,
+    finishLocked: false,
+    condition: "NM" as const,
+  }
+  const applyUpgrade = ({ next, change, refined }: ScanUpgrade) => {
+    state.lastAccepted = next
+    const add = adds.find((item) => item.id === next.id)
+    if (!add) return
+    if (refined) add.printing = refined.printing
+    if (!change) return
+    add.upgrades += 1
+    Object.assign(add, {
+      finish: change.finish,
+      printingId: next.printingId,
+      setCode: next.setCode,
+      collectorNumber: next.collectorNumber,
+    })
+  }
+  let carriedUpsideDown = false
+  // why: a record's bands belong to the profile that produced them, as in match.ts.
+  for (const frame of frames.filter((item) => !item.profile || item.profile === profile)) {
+    const photo = { ...toPhoto(frame), sceneChanged: frame.sceneChanged }
+    carriedUpsideDown = nextUpsideDown(photo, carriedUpsideDown)
+    // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
+    const upsideDown = frame.rescue === "flip" ? false : carriedUpsideDown
+    const read = readScanFrame({
+      game,
+      profile,
+      nameIndex,
+      photo,
+      framing: {
+        view: { width: frame.width, height: frame.height },
+        frame: { x: 0, y: 0, width: frame.width, height: frame.height },
+      },
+      upsideDown,
+    })
+    const step = stepScanSession(
+      state,
+      ctx,
+      { read, photo, upsideDown, now: frame.at },
+      applyUpgrade,
+    )
+    log.push({ at: frame.at, kind: step.kind, name: step.match?.name })
+    if (step.kind !== "accept") continue
+    const { resolved, bottomHint, judgment } = step
+    const add: SessionAdd = {
+      id: adds.length,
+      at: frame.at,
+      name: step.match.name,
+      printingId: resolved.printing?.printingId,
+      setCode: resolved.printing?.setCode ?? bottomHint.setCode,
+      collectorNumber: resolved.printing?.collectorNumber ?? bottomHint.collectorNumber,
+      finish: resolved.finish,
+      card: judgment.card,
+      printing: judgment.printing,
+      upgrades: 0,
+    }
+    adds.push(add)
+    noteAccepted(
+      state,
+      {
+        id: add.id,
+        name: add.name,
+        printingId: add.printingId,
+        setCode: add.setCode,
+        collectorNumber: add.collectorNumber,
+        finish: resolved.finish,
+        condition: ctx.condition,
+        evidence: judgment.evidence,
+        visualPick: visualPickOf(resolved),
+      },
+      frame.at,
+    )
+    holdCameraAdd(state, step.frameKey, add.id)
+  }
+  return { session: frames[0]?.session ?? "", profile, adds, frames: log }
+}
+
+async function main() {
+  const args = process.argv.slice(2)
+  const take = (name: string) => {
+    const index = args.indexOf(name)
+    return index >= 0 ? args[index + 1] : undefined
+  }
+  const framesPath = take("--frames")
+  const outPath = take("--out")
+  const profile = take("--profile") as CollectorScanProfile | undefined
+  if (!framesPath || !outPath || !profile) {
+    console.error(
+      "usage: session.ts --frames <jsonl> --out <jsonl> --profile <profile> [--catalog <dir>] [--set-lock <code>]",
+    )
+    process.exit(2)
+  }
+  await hydrateCatalog(catalogGame(profile), take("--catalog"))
+  if (!catalogIndex(catalogGame(profile))) process.exit(1)
+  const sessions = Map.groupBy(
+    readFileSync(framesPath, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as SessionFrame),
+    (frame) => frame.session,
+  )
+  const outcomes = [...sessions.values()].map((frames) =>
+    replaySession(frames, profile, { lockedSet: take("--set-lock") }),
+  )
+  writeFileSync(outPath, outcomes.map((outcome) => JSON.stringify(outcome)).join("\n") + "\n")
+  console.log(
+    `replayed ${outcomes.length} sessions; ${outcomes.reduce((sum, outcome) => sum + outcome.adds.length, 0)} adds`,
+  )
+}
+
+if (process.argv[1]?.endsWith("session.ts")) void main()

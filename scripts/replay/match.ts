@@ -29,7 +29,7 @@ type ReplayLine = {
   angle: number
   confidence: number
 }
-type ReplayRecord = {
+export type ReplayRecord = {
   profile?: string
   image: string
   rescue?: string
@@ -123,6 +123,8 @@ function hydrateFromDir(game: string, dir: string) {
   catalogDb.replacePrices(game, priceRows)
 }
 
+export const catalogIndex = (game: string) => indexes.get(game)
+
 export async function hydrateCatalog(game: string, catalogDir?: string) {
   if (catalogReady.has(game) || catalogFailed.has(game)) return
   try {
@@ -141,7 +143,7 @@ export async function hydrateCatalog(game: string, catalogDir?: string) {
   }
 }
 
-function toPhoto(record: ReplayRecord): CardPhotoText {
+export function toPhoto(record: ReplayRecord): CardPhotoText {
   return {
     width: record.width,
     height: record.height,
@@ -297,4 +299,4 @@ async function main() {
   )
 }
 
-if (process.env.JEST_WORKER_ID === undefined) void main()
+if (process.argv[1]?.endsWith("match.ts")) void main()
