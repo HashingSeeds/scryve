@@ -362,6 +362,58 @@ describe("PrintingPickerSheet", () => {
     )
   })
 
+  it("opens a nonfoil copy of a printing also sold in a foil treatment on Nonfoil, and its foil copy on the treatment", () => {
+    catalogDb.clearAll()
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "orchard-tmc",
+          cardId: "ora-orchard",
+          name: "Exotic Orchard",
+          nameNormalized: "exotic orchard",
+          setCode: "tmc",
+          setName: "Commander",
+          collectorNumber: "66",
+          finishes: ["nonfoil", "foil"],
+          variant: "Surge Foil",
+        },
+      ],
+      "v1",
+    )
+    catalogDb.replacePrices("mtg", [
+      { ...price("orchard-tmc", 410), finish: "nonfoil" },
+      price("orchard-tmc", 900),
+    ])
+    const pick = (initialFinish: "nonfoil" | "foil") => {
+      const onPick = jest.fn()
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <PrintingPickerSheet
+            visible
+            game="mtg"
+            cardName="Exotic Orchard"
+            cardId="ora-orchard"
+            selectedPrintingId="orchard-tmc"
+            initialFinish={initialFinish}
+            choosesCopy
+            onPick={onPick}
+            onClose={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+      fireEvent.press(view.getByTestId("printing-option-orchard-tmc"))
+      view.unmount()
+      return onPick.mock.calls[0]?.[0]
+    }
+
+    expect(pick("nonfoil")).toEqual(
+      expect.objectContaining({ finish: "nonfoil", retailCents: 410 }),
+    )
+    expect(pick("foil")).toEqual(expect.objectContaining({ finish: "foil", retailCents: 900 }))
+  })
+
   it("groups other-finish printings below the selected finish and lets foil-only printings be picked in one tap", () => {
     catalogDb.replacePrintings(
       "mtg",
