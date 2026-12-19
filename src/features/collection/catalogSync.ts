@@ -64,6 +64,25 @@ export interface ResolvedScanPrinting {
   setYears?: Map<string, number>
 }
 
+export interface ScanCatalogLookup {
+  findPrintingsByName(game: string, nameNormalized: string): CatalogPrinting[]
+}
+
+/** why: one recognized frame resolves the same name several times; this keeps those rows for that frame only. */
+export function createScanCatalogLookup(): ScanCatalogLookup {
+  const byName = new Map<string, CatalogPrinting[]>()
+  return {
+    findPrintingsByName(game, nameNormalized) {
+      const key = `${game}\u0000${nameNormalized}`
+      const cached = byName.get(key)
+      if (cached) return cached
+      const rows = catalogDb.findPrintingsByName(game, nameNormalized)
+      byName.set(key, rows)
+      return rows
+    },
+  }
+}
+
 export function pricingDatasetOrigins(): string[] {
   const override = process.env.EXPO_PUBLIC_PRICING_DATASET_BASE_URL?.trim()
   if (override) return [override.replace(/\/+$/, "")]
@@ -642,11 +661,16 @@ export function artistOnCardBottom(
   return tied ? undefined : best
 }
 
-export function scanHintForCard(game: string, name: string, lines: readonly string[]) {
+export function scanHintForCard(
+  game: string,
+  name: string,
+  lines: readonly string[],
+  lookup?: ScanCatalogLookup,
+) {
   const hint = collectorHintFromCardBottom(lines, systemCommerceCapabilities(game).scanProfile)
   if (hint.setCode) return hint
   const artist = artistOnCardBottom(
-    catalogDb.findPrintingsByName(game, normalizePrintingName(name)),
+    (lookup ?? catalogDb).findPrintingsByName(game, normalizePrintingName(name)),
     lines,
   )
   return artist ? { ...hint, artist } : hint
@@ -663,9 +687,10 @@ export function resolveScannedPrinting(
     artHash?: string
     faceSignature?: string
   } = {},
+  lookup?: ScanCatalogLookup,
 ): ResolvedScanPrinting {
   const normalized = normalizePrintingName(name)
-  const allCandidates = catalogDb.findPrintingsByName(game, normalized)
+  const allCandidates = (lookup ?? catalogDb).findPrintingsByName(game, normalized)
   const lockedSet = options.setLock?.trim().toLowerCase()
   const candidates = lockedSet
     ? allCandidates.filter((candidate) => candidate.setCode === lockedSet)

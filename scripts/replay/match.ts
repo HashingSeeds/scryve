@@ -10,6 +10,7 @@ import { decodeMtgPricesPack, decodeMtgPrintingsPack } from "../../convex/lib/ca
 import type { CardPhotoText } from "../../modules/card-text-reader"
 import { normalizePrintingName } from "../../src/features/collection/cardPricing"
 import {
+  createScanCatalogLookup,
   resolveScannedPrinting,
   syncCatalogPrintingsAndPrices,
 } from "../../src/features/collection/catalogSync"
@@ -194,6 +195,7 @@ export async function decide(
   const outlined = Boolean(record.cardCorners)
   // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
   const upsideDown = record.rescue !== "flip" && (cardIsUpsideDown(photo) ?? false)
+  const lookup = createScanCatalogLookup()
   const frame = readScanFrame({
     game,
     profile,
@@ -204,16 +206,30 @@ export async function decide(
       frame: { x: 0, y: 0, width: record.width, height: record.height },
     },
     upsideDown,
+    lookup,
   })
   const { read } = frame
-  const bottomHint = scanBottomHint(game, profile, read?.name ?? "", frame.bottomLines, frame)
+  const bottomHint = scanBottomHint(
+    game,
+    profile,
+    read?.name ?? "",
+    frame.bottomLines,
+    frame,
+    lookup,
+  )
   const resolved = read
-    ? resolveScannedPrinting(game, read.name, bottomHint, {
-        finish: frame.frameHint.isFoilStar && !upsideDown ? "foil" : "nonfoil",
-        condition: "NM",
-        artHash: frame.artHash,
-        faceSignature: frame.faceSignature,
-      })
+    ? resolveScannedPrinting(
+        game,
+        read.name,
+        bottomHint,
+        {
+          finish: frame.frameHint.isFoilStar && !upsideDown ? "foil" : "nonfoil",
+          condition: "NM",
+          artHash: frame.artHash,
+          faceSignature: frame.faceSignature,
+        },
+        lookup,
+      )
     : undefined
   const judgment =
     read && resolved
@@ -230,7 +246,7 @@ export async function decide(
       : undefined
   const sameCode =
     read && resolved?.printing
-      ? catalogDb
+      ? lookup
           .findPrintingsByName(game, normalizePrintingName(read.name))
           .filter(
             (row) =>

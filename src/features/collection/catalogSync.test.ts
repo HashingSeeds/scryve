@@ -8,6 +8,7 @@ import {
   catalogHasManaPoolPrices,
   catalogPricesAsOf,
   catalogSplitCardIds,
+  createScanCatalogLookup,
   ensureCatalogSynced,
   ensureCheckoutPricesFresh,
   resolveScannedPrinting,
@@ -1013,6 +1014,127 @@ describe("catalogSync", () => {
       resolveScannedPrinting("pokemon", "Phantump", {}, { faceSignature: liveSignature })
         .signatureSelected,
     ).toBe(false)
+  })
+
+  it("reuses name candidates within one lookup and leaves locks, art, and face signatures unchanged", () => {
+    const liveSignature = Array.from(
+      { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
+      () => "64",
+    ).join("")
+    const base = {
+      game: "pokemon",
+      printingId: "sv06-012",
+      cardId: "sv06-012",
+      name: "Phantump",
+      nameNormalized: "phantump",
+      setCode: "twm",
+      collectorNumber: "012/167",
+      finishes: ["nonfoil"],
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [15, 15, 15, 15]),
+    }
+    const stamped = {
+      ...base,
+      printingId: "tcg:570363",
+      cardId: "tcg:570363",
+      variant: "Trick or Trade 2024",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [8, 8, 8, 8]),
+    }
+    const sol = {
+      game: "mtg",
+      printingId: "sol-base",
+      cardId: "ora-sol",
+      name: "Sol Ring",
+      nameNormalized: "sol ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finishes: ["nonfoil", "foil"],
+      tcgplayerId: 1,
+      artist: "Mark Tedin",
+      artHash: "0000000000000000",
+    }
+    const alt = {
+      ...sol,
+      printingId: "sol-alt",
+      tcgplayerId: 0,
+      artHash: "0000000000000003",
+    }
+    const lea = {
+      ...sol,
+      printingId: "lea-sol",
+      setCode: "lea",
+      collectorNumber: "269",
+      finishes: ["nonfoil"],
+    }
+    catalogDb.replacePrintings("pokemon", [base, stamped], "v1")
+    catalogDb.replacePrintings("mtg", [sol, alt, lea], "v1")
+    const directHint = scanHintForCard("mtg", "Sol Ring", ["Mark Tedin"])
+    const resolveHint = { ...directHint, setCode: "cmm", collectorNumber: "410" }
+    const directFirst = resolveScannedPrinting("mtg", "Sol Ring", resolveHint, {
+      setLock: "cmm",
+      finish: "nonfoil",
+      artHash: alt.artHash,
+    })
+    const directFoil = resolveScannedPrinting("mtg", "Sol Ring", resolveHint, { finish: "foil" })
+    const stampedHint = { setCode: "twm", collectorNumber: "012/167" }
+    const directStamped = resolveScannedPrinting("pokemon", "Phantump", stampedHint, {
+      faceSignature: liveSignature,
+    })
+    const byName = jest.spyOn(catalogDb, "findPrintingsByName")
+    try {
+      const lookup = createScanCatalogLookup()
+      const hint = scanHintForCard("mtg", "Sol Ring", ["Mark Tedin"], lookup)
+      expect(hint).toEqual(directHint)
+      expect(hint.artist).toBe("Mark Tedin")
+      const first = resolveScannedPrinting(
+        "mtg",
+        "Sol Ring",
+        resolveHint,
+        { setLock: "cmm", finish: "nonfoil", artHash: alt.artHash },
+        lookup,
+      )
+      expect(first).toEqual(directFirst)
+      expect(first).toMatchObject({ artHashSelected: true })
+      expect(first.printing?.printingId).toBe("sol-alt")
+      const foil = resolveScannedPrinting(
+        "mtg",
+        "Sol Ring",
+        resolveHint,
+        { finish: "foil" },
+        lookup,
+      )
+      expect(foil).toEqual(directFoil)
+      expect(foil.finish).toBe("foil")
+      const locked = resolveScannedPrinting(
+        "mtg",
+        "Sol Ring",
+        resolveHint,
+        { setLock: "lea" },
+        lookup,
+      )
+      expect(locked.printing?.printingId).toBe("lea-sol")
+      expect(locked.finish).toBe("nonfoil")
+      expect(byName).toHaveBeenCalledTimes(1)
+
+      const stampedPick = resolveScannedPrinting(
+        "pokemon",
+        "Phantump",
+        stampedHint,
+        { faceSignature: liveSignature },
+        lookup,
+      )
+      expect(stampedPick).toEqual(directStamped)
+      expect(stampedPick.printing?.printingId).toBe("tcg:570363")
+      expect(stampedPick.signatureSelected).toBe(true)
+      expect(byName).toHaveBeenCalledTimes(2)
+
+      const nextFrame = createScanCatalogLookup()
+      resolveScannedPrinting("mtg", "Sol Ring", resolveHint, {}, nextFrame)
+      expect(byName).toHaveBeenCalledTimes(3)
+      resolveScannedPrinting("mtg", "Sol Ring", resolveHint, {})
+      expect(byName).toHaveBeenCalledTimes(4)
+    } finally {
+      byName.mockRestore()
+    }
   })
 
   it("keeps an exact unique collector match instead of scoring another sibling group", () => {

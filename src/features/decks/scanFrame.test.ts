@@ -345,6 +345,142 @@ describe("printing certainty", () => {
   })
 })
 
+describe("frame-scoped catalog lookup", () => {
+  it("reuses a recognized frame's name lookups while keeping suffixed and corrected names separate", () => {
+    catalogDb.clearAll()
+    catalogDb.replacePrintings(
+      "pokemon",
+      [
+        printing("zacian-0", "Zacian", "001/100", { game: "pokemon", setCode: "sv1" }),
+        printing("zacian-ex-0", "Zacian ex", "100/225", { game: "pokemon", setCode: "sv2" }),
+        printing("zacian-ex-1", "Zacian ex", "101/225", { game: "pokemon", setCode: "sv3" }),
+        printing("hops-zacian-0", "Hop's Zacian ex", "200/225", {
+          game: "pokemon",
+          setCode: "svp",
+        }),
+      ],
+      "v1",
+    )
+    const framePhoto = photo(
+      ["Zacian"],
+      ["Pokémon ex rule: when your Pokémon ex is Knocked Out, your opponent takes 2 Prize cards."],
+    )
+    const read = (lookup?: ReturnType<typeof catalogSync.createScanCatalogLookup>) =>
+      readScanFrame({
+        game: "pokemon",
+        profile: "pokemon_tcg",
+        nameIndex: cardNameIndex(catalogDb.listPrintingNames("pokemon")),
+        photo: framePhoto,
+        framing,
+        upsideDown: false,
+        ...(lookup ? { lookup } : {}),
+      })
+    const uncachedFrame = read()
+    expect(uncachedFrame.read?.name).toBe("Zacian ex")
+    const uncachedHint = scanBottomHint(
+      "pokemon",
+      "pokemon_tcg",
+      uncachedFrame.read!.name,
+      uncachedFrame.bottomLines,
+      uncachedFrame,
+    )
+    const uncachedFirst = catalogSync.resolveScannedPrinting(
+      "pokemon",
+      uncachedFrame.read!.name,
+      uncachedHint,
+    )
+    const uncachedRepeat = catalogSync.resolveScannedPrinting(
+      "pokemon",
+      uncachedFrame.read!.name,
+      uncachedHint,
+      { finish: "foil" },
+    )
+    const uncachedCorrectedHint = scanBottomHint(
+      "pokemon",
+      "pokemon_tcg",
+      "Hop's Zacian ex",
+      uncachedFrame.bottomLines,
+      uncachedFrame,
+    )
+    const uncachedCorrected = catalogSync.resolveScannedPrinting(
+      "pokemon",
+      "Hop's Zacian ex",
+      uncachedCorrectedHint,
+    )
+
+    const byName = jest.spyOn(catalogDb, "findPrintingsByName")
+    try {
+      const lookup = catalogSync.createScanCatalogLookup()
+      const frame = read(lookup)
+      const hint = scanBottomHint(
+        "pokemon",
+        "pokemon_tcg",
+        frame.read!.name,
+        frame.bottomLines,
+        frame,
+        lookup,
+      )
+      const first = catalogSync.resolveScannedPrinting(
+        "pokemon",
+        frame.read!.name,
+        hint,
+        {},
+        lookup,
+      )
+      const repeat = catalogSync.resolveScannedPrinting(
+        "pokemon",
+        frame.read!.name,
+        hint,
+        { finish: "foil" },
+        lookup,
+      )
+      expect(frame).toEqual(uncachedFrame)
+      expect(hint).toEqual(uncachedHint)
+      expect(first).toEqual(uncachedFirst)
+      expect(repeat).toEqual(uncachedRepeat)
+      expect(byName).toHaveBeenCalledTimes(1)
+
+      const correctedHint = scanBottomHint(
+        "pokemon",
+        "pokemon_tcg",
+        "Hop's Zacian ex",
+        frame.bottomLines,
+        frame,
+        lookup,
+      )
+      const corrected = catalogSync.resolveScannedPrinting(
+        "pokemon",
+        "Hop's Zacian ex",
+        correctedHint,
+        {},
+        lookup,
+      )
+      const correctedRepeat = catalogSync.resolveScannedPrinting(
+        "pokemon",
+        "Hop's Zacian ex",
+        correctedHint,
+        { finish: "foil" },
+        lookup,
+      )
+      expect(correctedHint).toEqual(uncachedCorrectedHint)
+      expect(corrected).toEqual(uncachedCorrected)
+      expect(correctedRepeat.printing?.printingId).toBe(corrected.printing?.printingId)
+      expect(byName).toHaveBeenCalledTimes(2)
+
+      catalogSync.resolveScannedPrinting(
+        "pokemon",
+        "Zacian ex",
+        hint,
+        {},
+        catalogSync.createScanCatalogLookup(),
+      )
+      expect(byName).toHaveBeenCalledTimes(3)
+    } finally {
+      byName.mockRestore()
+    }
+  })
+})
+
 describe("replay decide", () => {
   const record = (extra: Record<string, unknown> = {}) => ({
     image: "sha",
@@ -435,6 +571,12 @@ describe("replay decide", () => {
     expect(resolve.mock.lastCall?.[3]?.artHash).toBe("0000000000000000")
     await run(upsideDown)
     expect(resolve.mock.lastCall?.[3]?.artHash).toBeUndefined()
+  })
+
+  it("uses one catalog name lookup per replay frame", async () => {
+    const byName = jest.spyOn(catalogDb, "findPrintingsByName")
+    expect(await run({})).toMatchObject({ decision: "accept", printingId: "tcg:1" })
+    expect(byName).toHaveBeenCalledTimes(1)
   })
 
   it("reads a Yu-Gi-Oh effect limit like the live scanner", async () => {

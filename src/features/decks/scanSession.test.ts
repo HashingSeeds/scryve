@@ -200,6 +200,23 @@ describe("session replay", () => {
     expect(outcome.adds.map((add) => add.printingId)).toEqual(["tcg:x118", "tcg:x039"])
   })
 
+  it("uses one catalog name lookup per replayed frame including upgrade resolution", () => {
+    const law = card("Trafalgar Law", "OP01-002")
+    const first = replay([[0, law]]).adds[0]
+    const other = first.printingId === "tcg:law-a" ? ONES : ZEROS
+    const byName = jest.spyOn(catalogDb, "findPrintingsByName")
+    try {
+      const outcome = replay([
+        [0, law],
+        [1000, { ...law, artHash: other }],
+      ])
+      expect(outcome.adds[0].upgrades).toBe(1)
+      expect(byName).toHaveBeenCalledTimes(2)
+    } finally {
+      byName.mockRestore()
+    }
+  })
+
   it("refines the printing from art read within the upgrade window only", () => {
     const law = card("Trafalgar Law", "OP01-002")
     const [first] = replay([[0, law]]).adds

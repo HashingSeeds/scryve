@@ -2,6 +2,7 @@ import { lookupPrintingPrice, preferredFinish } from "@/features/collection/card
 import {
   resolveScannedPrinting,
   type ResolvedScanPrinting,
+  type ScanCatalogLookup,
 } from "@/features/collection/catalogSync"
 import { systemCommerceCapabilities } from "@/features/collection/systemCapabilities"
 import { catalogDb } from "@/storage/catalogDb"
@@ -89,6 +90,7 @@ export type ScanSessionFrame = {
   photo: Pick<CardPhotoText, "lines" | "bottomLines" | "cardCorners">
   upsideDown: boolean
   now: number
+  lookup?: ScanCatalogLookup
 }
 
 // why: the live caller commits `next` only once the deck takes `change`, so a refused refinement leaves the old printing to retry.
@@ -211,6 +213,7 @@ export function planUpgrade(
     artHash?: string
     faceSignature?: string
     now: number
+    lookup?: ScanCatalogLookup
   },
 ): ScanUpgrade | undefined {
   const { game } = ctx
@@ -245,13 +248,19 @@ export function planUpgrade(
   const hint = wantsPrintingRefine
     ? { artist: earlierArtist, ...bottomHint }
     : { setCode: last.setCode, collectorNumber: last.collectorNumber }
-  const refined = resolveScannedPrinting(game, input.name, hint, {
-    setLock: lockedSet || undefined,
-    finish: targetFinish,
-    condition: last.condition,
-    artHash: input.artHash,
-    faceSignature: input.faceSignature,
-  })
+  const refined = resolveScannedPrinting(
+    game,
+    input.name,
+    hint,
+    {
+      setLock: lockedSet || undefined,
+      finish: targetFinish,
+      condition: last.condition,
+      artHash: input.artHash,
+      faceSignature: input.faceSignature,
+    },
+    input.lookup,
+  )
   const pick = visualPickOf(refined)
   const nextPrinting = refined.printing
   const printingChanged = Boolean(
@@ -320,16 +329,17 @@ export function stepScanSession(
   applyUpgrade: (upgrade: ScanUpgrade) => void,
 ): ScanStep {
   const { game, profile, lockedSet } = ctx
-  const { read: frameRead, photo, upsideDown, now } = frame
+  const { read: frameRead, photo, upsideDown, now, lookup } = frame
   const { rowsFromCardTop, bottomLines: frameBottomLines, frameHint, read } = frameRead
   const upgrade = (
-    input: Omit<Parameters<typeof planUpgrade>[2], "artHash" | "faceSignature" | "now">,
+    input: Omit<Parameters<typeof planUpgrade>[2], "artHash" | "faceSignature" | "now" | "lookup">,
   ) => {
     const planned = planUpgrade(state, ctx, {
       ...input,
       artHash: frameRead.artHash,
       faceSignature: frameRead.faceSignature,
       now,
+      lookup,
     })
     if (planned) applyUpgrade(planned)
   }
@@ -395,7 +405,14 @@ export function stepScanSession(
   const combinedBottomLines = candidate
     ? [...candidate.bottomLines, ...frameBottomLines]
     : frameBottomLines
-  const bottomHint = scanBottomHint(game, profile, match.name, combinedBottomLines, frameRead)
+  const bottomHint = scanBottomHint(
+    game,
+    profile,
+    match.name,
+    combinedBottomLines,
+    frameRead,
+    lookup,
+  )
   const detectedFoilStar = frameHasFoilStar || Boolean(candidate?.foilStar)
   const effectiveFinish: CardFinish = ctx.finishLocked
     ? ctx.finish
@@ -407,13 +424,19 @@ export function stepScanSession(
         ? "first_ed"
         : ctx.finish
   const resolve = (finish: CardFinish) =>
-    resolveScannedPrinting(game, match.name, bottomHint, {
-      setLock: lockedSet || undefined,
-      finish,
-      condition: ctx.condition,
-      artHash: frameRead.artHash,
-      faceSignature: frameRead.faceSignature,
-    })
+    resolveScannedPrinting(
+      game,
+      match.name,
+      bottomHint,
+      {
+        setLock: lockedSet || undefined,
+        finish,
+        condition: ctx.condition,
+        artHash: frameRead.artHash,
+        faceSignature: frameRead.faceSignature,
+      },
+      lookup,
+    )
   const firstResolved = resolve(effectiveFinish)
   const starredJustBefore =
     !ctx.finishLocked &&
