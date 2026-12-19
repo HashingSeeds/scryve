@@ -438,7 +438,6 @@ function pokemonFaceGridUrl(tcgplayerId: number) {
 function pokemonFaceReferenceUrls(row: MtgPrintingTuple): string[] {
   const urls: string[] = []
   if (row[7] > 0) urls.push(pokemonFaceGridUrl(row[7]))
-  // why: row[8] is this printing's own image, which recovers missing tcgplayer IDs and failed CDN fetches without borrowing another printing's art.
   if (row[8] && !urls.includes(row[8])) urls.push(row[8])
   return urls
 }
@@ -512,7 +511,6 @@ export async function attachPokemonFaceSignatures(
     const groupGrids = rowGrids.slice(rowOffset, rowOffset + group.length)
     rowOffset += group.length
     const descriptors = buildFaceSignatureDescriptors(groupGrids)
-    // why: a missing sibling descriptor makes the matcher reject the whole candidate pool, so never write partial signatures.
     if (descriptors.some((descriptor) => !descriptor)) continue
     descriptors.forEach((descriptor, index) => {
       if (!descriptor) return
