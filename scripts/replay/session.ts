@@ -72,7 +72,8 @@ export function replaySession(
     })
   }
   let carriedUpsideDown = false
-  for (const frame of frames) {
+  // why: a record's bands belong to the profile that produced them, as in match.ts.
+  for (const frame of frames.filter((item) => !item.profile || item.profile === profile)) {
     const photo = { ...toPhoto(frame), sceneChanged: frame.sceneChanged }
     carriedUpsideDown = nextUpsideDown(photo, carriedUpsideDown)
     // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
