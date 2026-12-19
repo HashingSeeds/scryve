@@ -5,6 +5,7 @@ import { summarize } from "../../scripts/replay/score"
 const moduleSource = readFileSync("modules/card-text-reader/ios/CardTextCameraView.swift", "utf8")
 const artHashSource = readFileSync("modules/card-text-reader/ios/CardArtHash.swift", "utf8")
 const replaySource = readFileSync("scripts/replay/main.swift", "utf8")
+const cueSource = readFileSync("scripts/replay/pokemonCues.swift", "utf8")
 
 function moduleConstant(name: string) {
   const match = moduleSource.match(new RegExp(`(?:private )?let ${name}(?::[^=]*)? = ([^\\n]+)`))
@@ -78,6 +79,46 @@ describe("replay parity with the camera module", () => {
     expect(noCard).toContain("signature: nil")
     expect(moduleSource).toContain("region: CGRect(x: 0, y: 0, width: 1, height: 1)")
     expect(moduleSource).toContain("level: accurateFallback ? .accurate : .fast")
+  })
+
+  it("rectifies recording preview cards upright before reading full-card bands", () => {
+    const start = replaySource.indexOf('if spec.mode == "rectify"')
+    const end = replaySource.indexOf("// why: a stored photo is upright")
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    const branch = replaySource.slice(start, end)
+    expect(branch).toContain("detectCard(image, orientation: .up, aspect: aspect)")
+    expect(branch).toContain("rectifyCard(image, found)")
+    expect(branch).toContain("readFullCardBands(rectified, spec: spec)")
+    expect(branch).toContain("rotate180(rectified)")
+    expect(branch).toContain('orientation: "crop"')
+    expect(branch).toContain("acceptedDetections: 1")
+    expect(branch).toContain("cardCorners: fullFrameCorners(rectified)")
+    expect(replaySource).toContain('applyingFilter("CIPerspectiveCorrection"')
+    expect(replaySource).toContain("func fullFrameCorners(")
+  })
+
+  it("keeps the rectify no-card fallback unresolved so blank frames can reset a held card", () => {
+    const start = replaySource.indexOf('if spec.mode == "rectify"')
+    const end = replaySource.indexOf("// why: a stored photo is upright")
+    const branch = replaySource.slice(start, end)
+    const fallback = branch.slice(branch.indexOf("guard let found"))
+    expect(fallback).toContain("level: .fast")
+    expect(fallback).toContain("cardCorners: nil")
+    expect(fallback).toContain("lines: fallbackLines")
+    expect(fallback).toContain("bottomLines: []")
+    expect(fallback).toContain("artHash: nil")
+    expect(fallback).toContain("signature: nil")
+  })
+
+  it("keeps rectified records sampleable by the Pokémon cue diagnostic from source corners", () => {
+    expect(replaySource).toContain(
+      "let sourceCardCorners = [found.topLeft, found.topRight, found.bottomRight, found.bottomLeft].map",
+    )
+    expect(replaySource).toContain("sourceCorners: sourceCardCorners")
+    expect(cueSource).toContain("let sourceCorners: [CuePoint]?")
+    expect(cueSource).toContain("let corners = record.sourceCorners ?? record.cardCorners")
+    expect(cueSource).toContain("sampledWidth = Double(working.width)")
   })
 
   it("hashes detected pokemon faces through the pod's 24x32 grid", () => {

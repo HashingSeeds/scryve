@@ -75,6 +75,7 @@ struct ReplayRecord: Codable {
   let detections: [ReplayDetection]
   let acceptedDetections: Int
   let cardCorners: [ReplayPoint]?
+  var sourceCorners: [ReplayPoint]?
   var lines: [ReplayLine]
   var bottomLines: [ReplayLine]
   var artHash: String?
@@ -202,6 +203,111 @@ func recognize(
   }
 }
 
+// Reads card-relative OCR bands when the whole image is the card (crop or rectified preview).
+func readFullCardBands(_ image: CGImage, spec: ReplaySpec) throws -> ([ReplayLine], [ReplayLine]) {
+  let bands = parseReplayBands(spec.bands)
+  var lines: [ReplayLine] = []
+  var bottomLines: [ReplayLine] = []
+  for (index, band) in bands.enumerated() {
+    let fastByDefault = index == 0
+    let useFast = (band.level ?? (fastByDefault ? .fast : .accurate)) == .fast
+    let allowAccurateFallback = band.fallback ?? fastByDefault
+    let region = ocrBandRegion(
+      topLeft: CGPoint(x: 0, y: 1),
+      topRight: CGPoint(x: 1, y: 1),
+      bottomLeft: CGPoint(x: 0, y: 0),
+      bottomRight: CGPoint(x: 1, y: 0),
+      band: band,
+      margin: replayReadMargin
+    )
+    var bandLines = try recognize(
+      image,
+      orientation: .up,
+      region: region,
+      level: useFast ? .fast : .accurate
+    )
+    if useFast && allowAccurateFallback {
+      let bestConfidence = bandLines.map(\.confidence).max() ?? 0
+      if bandLines.isEmpty || bestConfidence < Double(replayFastConfidenceFloor) {
+        bandLines = try recognize(
+          image,
+          orientation: .up,
+          region: region,
+          level: .accurate
+        )
+      }
+    }
+    if index == 0 {
+      lines = bandLines
+    } else {
+      bottomLines.append(contentsOf: bandLines)
+    }
+  }
+  return (lines, bottomLines)
+}
+
+func fullCardHashes(_ image: CGImage, spec: ReplaySpec) -> (artHash: String?, signature: String?) {
+  guard let gray = imageGray(image) else { return (nil, nil) }
+  var hashedArt: String?
+  if let artBand = parseArtBand(spec.artBand) {
+    hashedArt = artHash(
+      band: artBand,
+      topLeft: CGPoint(x: 0, y: 1),
+      topRight: CGPoint(x: 1, y: 1),
+      bottomLeft: CGPoint(x: 0, y: 0),
+      bottomRight: CGPoint(x: 1, y: 0),
+      lumaAt: lumaSampler(gray)
+    )
+  }
+  var signature: String?
+  if spec.profile == "pokemon_tcg" {
+    signature = faceSignature(
+      topLeft: CGPoint(x: 0, y: 1),
+      topRight: CGPoint(x: 1, y: 1),
+      bottomLeft: CGPoint(x: 0, y: 0),
+      bottomRight: CGPoint(x: 1, y: 0),
+      lumaAt: lumaSampler(gray)
+    )
+  }
+  return (hashedArt, signature)
+}
+
+let replayPerspectiveContext = CIContext()
+
+// Corrects a detected preview rectangle to a card-filling image so OCR bands align with tilted
+// or off-center cards. Recording previews show the card inside a larger app preview.
+func rectifyCard(_ image: CGImage, _ card: VNRectangleObservation) -> CGImage? {
+  let width = CGFloat(image.width)
+  let height = CGFloat(image.height)
+  let corrected = CIImage(cgImage: image).applyingFilter("CIPerspectiveCorrection", parameters: [
+    "inputTopLeft": CIVector(x: card.topLeft.x * width, y: card.topLeft.y * height),
+    "inputTopRight": CIVector(x: card.topRight.x * width, y: card.topRight.y * height),
+    "inputBottomLeft": CIVector(x: card.bottomLeft.x * width, y: card.bottomLeft.y * height),
+    "inputBottomRight": CIVector(x: card.bottomRight.x * width, y: card.bottomRight.y * height),
+  ])
+  guard corrected.extent.width > 0, corrected.extent.height > 0 else { return nil }
+  return replayPerspectiveContext.createCGImage(corrected, from: corrected.extent)
+}
+
+func fullFrameCorners(_ image: CGImage) -> [ReplayPoint] {
+  [
+    ReplayPoint(x: 0, y: 0), ReplayPoint(x: Double(image.width), y: 0),
+    ReplayPoint(x: Double(image.width), y: Double(image.height)), ReplayPoint(x: 0, y: Double(image.height)),
+  ]
+}
+
+func mirrorReplayLine(_ line: ReplayLine, width: Double, height: Double) -> ReplayLine {
+  ReplayLine(
+    text: line.text,
+    x: width - line.x - line.width,
+    y: height - line.y - line.height,
+    width: line.width,
+    height: line.height,
+    angle: line.angle + 180,
+    confidence: line.confidence
+  )
+}
+
 func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
   guard let (image, data) = loadCGImage(url) else { return nil }
   let aspect = CGFloat(spec.cardAspect)
@@ -212,7 +318,9 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
 
   if spec.mode == "crop" {
     // why: a pre-cropped card fills its frame, so detection is skipped and the crop is the card.
-    var crop = ReplayRecord(
+    let (lines, bottomLines) = try readFullCardBands(image, spec: spec)
+    let hashes = fullCardHashes(image, spec: spec)
+    return ReplayRecord(
       profile: spec.profile,
       image: sha256Hex(data),
       width: Double(image.width),
@@ -220,68 +328,75 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
       orientation: "crop",
       detections: [],
       acceptedDetections: 1,
-      cardCorners: [
-        ReplayPoint(x: 0, y: 0), ReplayPoint(x: Double(image.width), y: 0),
-        ReplayPoint(x: Double(image.width), y: Double(image.height)), ReplayPoint(x: 0, y: Double(image.height)),
-      ],
-      lines: [],
-      bottomLines: [],
-      artHash: nil,
-      signature: nil
+      cardCorners: fullFrameCorners(image),
+      lines: lines,
+      bottomLines: bottomLines,
+      artHash: hashes.artHash,
+      signature: hashes.signature
     )
-    let bands = parseReplayBands(spec.bands)
-    let gray = imageGray(image)
-    for (index, band) in bands.enumerated() {
-      let fastByDefault = index == 0
-      let useFast = (band.level ?? (fastByDefault ? .fast : .accurate)) == .fast
-      let allowAccurateFallback = band.fallback ?? fastByDefault
-      let region = ocrBandRegion(
-        topLeft: CGPoint(x: 0, y: 1),
-        topRight: CGPoint(x: 1, y: 1),
-        bottomLeft: CGPoint(x: 0, y: 0),
-        bottomRight: CGPoint(x: 1, y: 0),
-        band: band,
-        margin: replayReadMargin
-      )
-      var lines = try recognize(
+  }
+
+  if spec.mode == "rectify" {
+    let (found, described, accepted) = try detectCard(image, orientation: .up, aspect: aspect)
+    guard let found, let rectified = rectifyCard(image, found) else {
+      let fallbackLines = try recognize(
         image,
         orientation: .up,
-        region: region,
-        level: useFast ? .fast : .accurate
+        region: CGRect(x: 0, y: 0, width: 1, height: 1),
+        level: .fast
       )
-      if useFast && allowAccurateFallback {
-        let bestConfidence = lines.map(\.confidence).max() ?? 0
-        if lines.isEmpty || bestConfidence < Double(replayFastConfidenceFloor) {
-          lines = try recognize(
-            image,
-            orientation: .up,
-            region: region,
-            level: .accurate
-          )
-        }
+      return ReplayRecord(
+        profile: spec.profile,
+        image: sha256Hex(data),
+        rescue: nil,
+        width: Double(image.width),
+        height: Double(image.height),
+        orientation: "up",
+        detections: described,
+        acceptedDetections: accepted,
+        cardCorners: nil,
+        lines: fallbackLines,
+        bottomLines: [],
+        artHash: nil,
+        signature: nil
+      )
+    }
+    let sourceCardCorners = [found.topLeft, found.topRight, found.bottomRight, found.bottomLeft].map {
+      replayPoint($0, width: Double(image.width), height: Double(image.height))
+    }
+    let (directLines, directBottom) = try readFullCardBands(rectified, spec: spec)
+    var lines = directLines
+    var bottomLines = directBottom
+    var rescue: String?
+    var hashImage = rectified
+    if lines.isEmpty && bottomLines.isEmpty, let rotated = rotate180(rectified) {
+      let (rotatedLines, rotatedBottom) = try readFullCardBands(rotated, spec: spec)
+      if !rotatedLines.isEmpty || !rotatedBottom.isEmpty {
+        let width = Double(rectified.width)
+        let height = Double(rectified.height)
+        lines = rotatedLines.map { mirrorReplayLine($0, width: width, height: height) }
+        bottomLines = rotatedBottom.map { mirrorReplayLine($0, width: width, height: height) }
+        rescue = "flip"
+        hashImage = rotated
       }
-      if index == 0 { crop.lines = lines } else { crop.bottomLines.append(contentsOf: lines) }
     }
-    if let artBand = parseArtBand(spec.artBand), let gray {
-      crop.artHash = artHash(
-        band: artBand,
-        topLeft: CGPoint(x: 0, y: 1),
-        topRight: CGPoint(x: 1, y: 1),
-        bottomLeft: CGPoint(x: 0, y: 0),
-        bottomRight: CGPoint(x: 1, y: 0),
-        lumaAt: lumaSampler(gray)
-      )
-    }
-    if spec.profile == "pokemon_tcg", let gray {
-      crop.signature = faceSignature(
-        topLeft: CGPoint(x: 0, y: 1),
-        topRight: CGPoint(x: 1, y: 1),
-        bottomLeft: CGPoint(x: 0, y: 0),
-        bottomRight: CGPoint(x: 1, y: 0),
-        lumaAt: lumaSampler(gray)
-      )
-    }
-    return crop
+    let hashes = fullCardHashes(hashImage, spec: spec)
+    return ReplayRecord(
+      profile: spec.profile,
+      image: sha256Hex(data),
+      rescue: rescue,
+      width: Double(rectified.width),
+      height: Double(rectified.height),
+      orientation: "crop",
+      detections: [],
+      acceptedDetections: 1,
+      cardCorners: fullFrameCorners(rectified),
+      sourceCorners: sourceCardCorners,
+      lines: lines,
+      bottomLines: bottomLines,
+      artHash: hashes.artHash,
+      signature: hashes.signature
+    )
   }
 
   // why: a stored photo is upright, but one taken with the phone sideways is rotated. Each

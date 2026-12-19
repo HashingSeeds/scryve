@@ -27,6 +27,7 @@ struct CueRecord: Decodable {
   let height: Double
   let orientation: String
   let cardCorners: [CuePoint]?
+  let sourceCorners: [CuePoint]?
   let lines: [CueLine]?
   let bottomLines: [CueLine]?
 }
@@ -522,9 +523,13 @@ func measureCueRecord(_ record: CueRecord, photoURL: URL) -> RawPokemonCues {
     center: nil,
     error: nil
   )
-  guard let corners = record.cardCorners, corners.count == 4 else { return empty }
+  // why: rectify records store rectified-frame corners, so the sampler must use the original photo's quad when one is provided.
+  let corners = record.sourceCorners ?? record.cardCorners
+  guard let corners, corners.count == 4 else { return empty }
   let widthPx = (cueDistance(corners[0], corners[1]) + cueDistance(corners[3], corners[2])) / 2
   let heightPx = (cueDistance(corners[0], corners[3]) + cueDistance(corners[1], corners[2])) / 2
+  var sampledWidth = record.width
+  var sampledHeight = record.height
   func outlined(
     _ upperRight: CueUpperRight?,
     _ center: CueCenter?,
@@ -533,8 +538,8 @@ func measureCueRecord(_ record: CueRecord, photoURL: URL) -> RawPokemonCues {
     RawPokemonCues(
       image: record.image,
       profile: record.profile,
-      width: record.width,
-      height: record.height,
+      width: sampledWidth,
+      height: sampledHeight,
       orientation: record.orientation,
       outlined: true,
       cardWidthPx: cueRound(widthPx),
@@ -548,6 +553,10 @@ func measureCueRecord(_ record: CueRecord, photoURL: URL) -> RawPokemonCues {
   guard let (image, _) = loadCueImage(photoURL) else { return outlined(nil, nil, error: "photo_unreadable") }
   guard let working = cueWorkingImage(image, orientation: record.orientation) else {
     return outlined(nil, nil, error: "orientation_unreadable")
+  }
+  if record.sourceCorners != nil {
+    sampledWidth = Double(working.width)
+    sampledHeight = Double(working.height)
   }
   guard text.rotation == "upright" || text.rotation == "upsideDown" else { return outlined(nil, nil) }
   guard let rgb = cueRGBBytes(working) else { return outlined(nil, nil, error: "bitmap_unreadable") }

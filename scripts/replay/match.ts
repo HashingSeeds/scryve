@@ -40,6 +40,7 @@ export type ReplayRecord = {
   detections: { corners: ReplayPoint[]; aspect: number }[]
   acceptedDetections?: number
   cardCorners?: ReplayPoint[]
+  sourceCorners?: ReplayPoint[]
   lines: ReplayLine[]
   bottomLines: ReplayLine[]
   artHash?: string
