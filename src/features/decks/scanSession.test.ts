@@ -4,6 +4,7 @@ import { join } from "node:path"
 
 import { catalogDb } from "@/storage/catalogDb"
 
+import type { CollectorScanProfile } from "./cardScan"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
 import { hydrateCatalog } from "../../../scripts/replay/match"
 import { replaySession, type SessionFrame } from "../../../scripts/replay/session"
@@ -41,7 +42,7 @@ const loose = { cardCorners: undefined }
 const glare: Frame = { lines: [], bottomLines: [] }
 const blank: Frame = { ...glare, ...loose }
 
-function replay(frames: [at: number, frame: Frame][]) {
+function replay(frames: [at: number, frame: Frame][], profile: CollectorScanProfile = "onepiece") {
   return replaySession(
     frames.map(([at, frame]) => ({
       session: "s",
@@ -56,7 +57,7 @@ function replay(frames: [at: number, frame: Frame][]) {
       bottomLines: [],
       ...frame,
     })),
-    "onepiece",
+    profile,
   )
 }
 
@@ -99,6 +100,17 @@ beforeAll(async () => {
     JSON.stringify({ version: "v1", asOf: 1000, prices: {} }),
   )
   await hydrateCatalog("onepiece", dir)
+  mkdirSync(join(dir, "pokemon"))
+  const raikou = ["me06-121", "me06-121", "Raikou ex", "dlr", "121/103", "U", 1, 1, ""]
+  writeFileSync(
+    join(dir, "pokemon", "printings.json"),
+    JSON.stringify({ version: "v1", sets: { dlr: "Delta Reign" }, rows: [raikou] }),
+  )
+  writeFileSync(
+    join(dir, "pokemon", "prices.json"),
+    JSON.stringify({ version: "v1", asOf: 1000, prices: {} }),
+  )
+  await hydrateCatalog("pokemon", dir)
 })
 
 describe("session replay", () => {
@@ -233,5 +245,32 @@ describe("session replay", () => {
       [2600, { ...law, artHash: other }],
     ])
     expect(late.adds).toMatchObject([{ printingId: first.printingId, upgrades: 0 }])
+  })
+})
+
+describe("Pokémon printed outside the catalog", () => {
+  const strip = (...lines: string[]): Frame => ({
+    lines: [line("₩70", 300)],
+    bottomLines: lines.map((text, index) => line(text, 1100 + index * 30)),
+  })
+  const steady = (frame: Frame) =>
+    replay(
+      [0, 120, 240, 360].map((at) => [at, frame]),
+      "pokemon_tcg",
+    )
+
+  it("never adds the English card that shares a Chinese card's number", () => {
+    const chineseDittoStrip = strip("Illus. Ounishi", "J) 30h C", "SeсПmоха erфaa.", "121/103 AR")
+    const outcome = steady(chineseDittoStrip)
+    expect(kinds(outcome)).toEqual(["unread", "unread", "unread", "unread"])
+    expect(outcome.adds).toEqual([])
+  })
+
+  it("still names an English card from its strip alone, even with a stray homoglyph", () => {
+    const cyrillicE = "\u0415"
+    for (const code of ["DLR EN 121/103", `DLR ${cyrillicE}N 121/103`]) {
+      const outcome = steady(strip("Illus. Ounishi", code))
+      expect(outcome.adds).toMatchObject([{ name: "Raikou ex", printingId: "me06-121" }])
+    }
   })
 })
