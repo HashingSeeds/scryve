@@ -55,4 +55,62 @@ class CardJapaneseOcrTest {
   fun capabilityReturnsFalseWithoutContext() {
     assertFalse(isJapaneseCardTextSupported(null))
   }
+
+  @Test
+  fun resolvesCheckStatusFromAvailabilityAndState() {
+    assertEquals(
+      JapaneseOcrStatusValue.UNAVAILABLE,
+      resolveJapaneseOcrCheckStatus(
+        supported = false,
+        closed = false,
+        currentState = JapaneseModelState.IDLE,
+        moduleInstalled = false,
+      ),
+    )
+    assertEquals(
+      JapaneseOcrStatusValue.UNAVAILABLE,
+      resolveJapaneseOcrCheckStatus(
+        supported = true,
+        closed = true,
+        currentState = JapaneseModelState.READY,
+        moduleInstalled = true,
+      ),
+    )
+    assertEquals(
+      JapaneseOcrStatusValue.NOT_DOWNLOADED,
+      resolveJapaneseOcrCheckStatus(
+        supported = true,
+        closed = false,
+        currentState = JapaneseModelState.IDLE,
+        moduleInstalled = false,
+      ),
+    )
+    assertEquals(
+      JapaneseOcrStatusValue.READY,
+      resolveJapaneseOcrCheckStatus(
+        supported = true,
+        closed = false,
+        currentState = JapaneseModelState.IDLE,
+        moduleInstalled = true,
+      ),
+    )
+    assertEquals(
+      JapaneseOcrStatusValue.DOWNLOADING,
+      resolveJapaneseOcrCheckStatus(
+        supported = true,
+        closed = false,
+        currentState = JapaneseModelState.DOWNLOADING,
+        moduleInstalled = false,
+      ),
+    )
+    assertEquals(
+      JapaneseOcrStatusValue.FAILED,
+      resolveJapaneseOcrCheckStatus(
+        supported = true,
+        closed = false,
+        currentState = JapaneseModelState.FAILED,
+        moduleInstalled = false,
+      ),
+    )
+  }
 }
