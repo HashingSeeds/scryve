@@ -1353,6 +1353,7 @@ export default {
     modeView: "Solo ver",
     modePullList: "Lista para tienda",
     linkPullList: "Cualquiera con el enlace puede marcar las cartas a medida que las aparta.",
+    linkUnavailable: "Este enlace ya no está disponible.",
   },
   pullList: {
     title: "Lista para tienda",
@@ -1387,6 +1388,13 @@ export default {
     addFound_one: "Añadir {{count}} encontrada a la colección",
     addFound_many: "Añadir {{count}} encontradas a la colección",
     addFound_other: "Añadir {{count}} encontradas a la colección",
+    allAdded: "Todas las cartas encontradas añadidas",
+    alreadyAdded: "Todas las cartas apartadas ya están en tu colección.",
+    pendingToBuyBody:
+      "Tus cartas están en tu colección. Vuelve a intentarlo para actualizar tu lista «Por comprar» sin añadir duplicados.",
+    retryToBuySync: "Actualizar lista «Por comprar»",
+    toBuySyncFailed:
+      "Se añadieron las cartas a tu colección, pero no se pudo actualizar tu lista «Por comprar». Inténtalo de nuevo.",
     addedToCollection_one: "Se añadió {{count}} carta a tu colección.",
     addedToCollection_many: "Se añadieron {{count}} cartas a tu colección.",
     addedToCollection_other: "Se añadieron {{count}} cartas a tu colección.",
@@ -1395,6 +1403,12 @@ export default {
     openList: "Abrir lista para tienda",
     createFailed: "No se pudo crear la lista para tienda.",
     emptyDeck: "Añade cartas a este mazo antes de crear una lista para tienda.",
+    emptyToBuy: "Añade cartas a tu lista «Por comprar» antes de crear una lista de pedido.",
+    tooManyItems:
+      "El máximo de cartas en una lista de pedido es {{max}} (esta lista tiene {{count}}).",
+    quantityTooHigh: "{{card}} supera el límite de copias por lista de pedido ({{max}}).",
+    tooLarge:
+      "Esta lista de pedido es demasiado grande para compartirla. Quita algunas cartas e inténtalo de nuevo.",
     createdNotice: "Enlace de la lista para tienda listo.",
   },
   suggestions: {

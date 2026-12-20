@@ -1251,6 +1251,7 @@ export default {
     modeView: "閲覧のみ",
     modePullList: "店舗用ピッキングリスト",
     linkPullList: "リンクを知っている人は誰でも、カードをピッキングしながらチェックできます。",
+    linkUnavailable: "このリンクは利用できなくなりました。",
   },
   pullList: {
     title: "店舗用ピッキングリスト",
@@ -1283,6 +1284,13 @@ export default {
     revokeConfirm: "無効にする",
     revokeFailed: "このピッキングリストを無効にできませんでした。",
     addFound_other: "見つかった{{count}}枚をコレクションに追加",
+    allAdded: "見つかったカードはすべて追加済み",
+    alreadyAdded: "見つかったカードはすべてすでにコレクションに入っています。",
+    pendingToBuyBody:
+      "カードはコレクションに追加済みです。重複を追加せずに購入リストを更新するには、再試行してください。",
+    retryToBuySync: "購入リストを更新",
+    toBuySyncFailed:
+      "カードはコレクションに追加されましたが、購入リストを更新できませんでした。もう一度お試しください。",
     addedToCollection_other: "コレクションに{{count}}枚追加しました。",
     confirmTitle: "見つかったカードを追加",
     confirmSubtitle:
@@ -1290,6 +1298,12 @@ export default {
     openList: "ピッキングリストを開く",
     createFailed: "ピッキングリストを作成できませんでした。",
     emptyDeck: "ピッキングリストを作成する前に、このデッキにカードを追加してください。",
+    emptyToBuy: "プルリストを作成する前に、購入リストにカードを追加してください。",
+    tooManyItems:
+      "プルリストに含められるのは最大{{max}}種類までです（このリストは{{count}}種類）。",
+    quantityTooHigh: "{{card}}はプルリストの上限（{{max}}枚）を超えています。",
+    tooLarge:
+      "このプルリストは大きすぎて共有できません。カードを減らして、もう一度お試しください。",
     createdNotice: "ピッキングリストのリンクの準備ができました。",
   },
   suggestions: {

@@ -118,7 +118,11 @@ import { loadGuestDecks } from "@/features/decks/guestDeck"
 import { isLocalDeckSyncing, useLocalDeckSync } from "@/features/decks/localDeckSync"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
 import { PlayingNextSheet } from "@/features/decks/PlayingNextSheet"
-import { buildDeckPullListItems, sharePullListLink } from "@/features/decks/pullList"
+import {
+  buildDeckPullListItems,
+  pullListBuildErrorMessage,
+  sharePullListLink,
+} from "@/features/decks/pullList"
 import {
   deckCardsFromRows,
   isDeckKnownDeleted,
@@ -2038,18 +2042,18 @@ function DeckDetailContent({
     setDialog("none")
     setLinkCopied(false)
     if (mode === "pull") {
-      const items = buildDeckPullListItems(game, cards)
-      if (items.length === 0) {
-        setError(translate("decks:pullList.emptyDeck"))
+      const title = deck?.name ?? translate("decks:pullList.title")
+      const built = buildDeckPullListItems(game, cards, title, statsDeckKey)
+      if (!built.ok) {
+        setError(pullListBuildErrorMessage(built, "deck"))
         return
       }
-      const title = deck?.name ?? translate("decks:pullList.title")
       void run(async () => {
         const { token } = await createPullList({
           title,
           game,
           ...(statsDeckKey ? { sourceDeckKey: statsDeckKey } : {}),
-          items,
+          items: built.items,
         })
         setPullListToken(token)
         const outcome = await sharePullListLink(title, token)

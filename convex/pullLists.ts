@@ -2,16 +2,19 @@ import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter"
 import { ConvexError, v } from "convex/values"
 
 import { components } from "./_generated/api"
-import type { MutationCtx } from "./_generated/server"
+import type { MutationCtx, QueryCtx } from "./_generated/server"
 import { mutation, query } from "./_generated/server"
+import { loadSharedDeckByToken } from "./decks"
 import { requireUser } from "./lib/auth"
 import { SHARE_TOKEN, shareToken } from "./lib/deckShares"
 import {
   MAX_ACTIVE_PULL_LISTS_PER_USER,
+  MAX_PULL_LIST_BYTES,
   MAX_PULL_LIST_ITEMS,
   MAX_PULL_LIST_QUANTITY,
   MAX_PULL_LIST_TITLE_LENGTH,
   pullListItemInputValidator,
+  pullListPayloadBytes,
   type PullListItem,
   type PullListItemInput,
 } from "./lib/pullLists"
@@ -127,6 +130,66 @@ async function generateUniqueToken(ctx: MutationCtx): Promise<string> {
   throw new ConvexError({ code: "token_generation_failed", message: "Could not create link" })
 }
 
+async function loadPullListByToken(ctx: QueryCtx, token: string) {
+  if (!SHARE_TOKEN.test(token)) return null
+  const doc = await ctx.db
+    .query("pullLists")
+    .withIndex("by_token", (q) => q.eq("token", token))
+    .unique()
+  if (!doc || doc.closedAt !== undefined) return null
+  const identity = await ctx.auth.getUserIdentity()
+  const viewer = identity
+    ? await ctx.db
+        .query("users")
+        .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
+        .unique()
+    : null
+  const isOwner = Boolean(viewer && doc.ownerUserId === viewer._id)
+  return {
+    token: doc.token,
+    title: doc.title,
+    game: doc.game,
+    ...(isOwner && doc.sourceDeckKey ? { sourceDeckKey: doc.sourceDeckKey } : {}),
+    isOwner,
+    items: doc.items,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  }
+}
+
+async function loadEditablePullListItem(ctx: MutationCtx, token: string, itemId: string) {
+  if (!SHARE_TOKEN.test(token)) {
+    throw new ConvexError({
+      code: "pull_list_not_found",
+      message: "This pull list is no longer available",
+    })
+  }
+  const doc = await ctx.db
+    .query("pullLists")
+    .withIndex("by_token", (q) => q.eq("token", token))
+    .unique()
+  if (!doc || doc.closedAt !== undefined) {
+    throw new ConvexError({
+      code: "pull_list_not_found",
+      message: "This pull list is no longer available",
+    })
+  }
+  if (!(await pullListRateLimiter.limit(ctx, "setPullListItem", { key: doc._id })).ok) {
+    throw new ConvexError({
+      code: "rate_limited",
+      message: "Too many updates; try again in a moment",
+    })
+  }
+  const index = doc.items.findIndex((item) => item.id === itemId)
+  if (index === -1) {
+    throw new ConvexError({
+      code: "pull_list_item_not_found",
+      message: "Card not found on this pull list",
+    })
+  }
+  return { doc, index, item: doc.items[index] }
+}
+
 export const create = mutation({
   args: {
     title: v.string(),
@@ -154,6 +217,18 @@ export const create = mutation({
     }
     const sourceDeckKey = optionalTrimmed(args.sourceDeckKey, MAX_SOURCE_DECK_KEY_LENGTH)
     const items = normalizeItems(args.items)
+    const bytes = pullListPayloadBytes({
+      title,
+      game: args.game,
+      ...(sourceDeckKey ? { sourceDeckKey } : {}),
+      items,
+    })
+    if (bytes > MAX_PULL_LIST_BYTES) {
+      throw new ConvexError({
+        code: "pull_list_too_large",
+        message: "Pull list exceeds the maximum size limit",
+      })
+    }
 
     const existing = await ctx.db
       .query("pullLists")
@@ -186,35 +261,23 @@ export const create = mutation({
 /** why: anyone with the unguessable link may read the pull list without signing in. */
 export const byToken = query({
   args: { token: v.string() },
+  handler: async (ctx, args) => loadPullListByToken(ctx, args.token),
+})
+
+/** why: resolves either a store pull list or a shared deck in one query so neither lookup can mask the other or mislabel revoked links. */
+export const resolveSharedLink = query({
+  args: { token: v.string() },
   handler: async (ctx, args) => {
-    if (!SHARE_TOKEN.test(args.token)) return null
-    const doc = await ctx.db
-      .query("pullLists")
-      .withIndex("by_token", (q) => q.eq("token", args.token))
-      .unique()
-    if (!doc || doc.closedAt !== undefined) return null
-    const identity = await ctx.auth.getUserIdentity()
-    const viewer = identity
-      ? await ctx.db
-          .query("users")
-          .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
-          .unique()
-      : null
-    const isOwner = Boolean(viewer && doc.ownerUserId === viewer._id)
-    return {
-      token: doc.token,
-      title: doc.title,
-      game: doc.game,
-      ...(isOwner && doc.sourceDeckKey ? { sourceDeckKey: doc.sourceDeckKey } : {}),
-      isOwner,
-      items: doc.items,
-      createdAt: doc.createdAt,
-      updatedAt: doc.updatedAt,
-    }
+    if (!SHARE_TOKEN.test(args.token)) return { kind: "unavailable" as const }
+    const pullList = await loadPullListByToken(ctx, args.token)
+    if (pullList) return { kind: "pullList" as const, pullList }
+    const deck = await loadSharedDeckByToken(ctx, args.token)
+    if (deck) return { kind: "deck" as const, deck }
+    return { kind: "unavailable" as const }
   },
 })
 
-/** why: sets an explicit pulled count rather than incrementing, so retries and concurrent taps agree. */
+/** why: sets an explicit pulled count for single-copy check/uncheck toggles so two devices toggling to the same state agree. */
 export const setPulled = mutation({
   args: {
     token: v.string(),
@@ -222,36 +285,7 @@ export const setPulled = mutation({
     pulled: v.number(),
   },
   handler: async (ctx, args) => {
-    if (!SHARE_TOKEN.test(args.token)) {
-      throw new ConvexError({
-        code: "pull_list_not_found",
-        message: "This pull list is no longer available",
-      })
-    }
-    const doc = await ctx.db
-      .query("pullLists")
-      .withIndex("by_token", (q) => q.eq("token", args.token))
-      .unique()
-    if (!doc || doc.closedAt !== undefined) {
-      throw new ConvexError({
-        code: "pull_list_not_found",
-        message: "This pull list is no longer available",
-      })
-    }
-    if (!(await pullListRateLimiter.limit(ctx, "setPullListItem", { key: doc._id })).ok) {
-      throw new ConvexError({
-        code: "rate_limited",
-        message: "Too many updates; try again in a moment",
-      })
-    }
-    const index = doc.items.findIndex((item) => item.id === args.itemId)
-    if (index === -1) {
-      throw new ConvexError({
-        code: "pull_list_item_not_found",
-        message: "Card not found on this pull list",
-      })
-    }
-    const item = doc.items[index]
+    const { doc, index, item } = await loadEditablePullListItem(ctx, args.token, args.itemId)
     if (!Number.isInteger(args.pulled) || args.pulled < 0 || args.pulled > item.quantity) {
       throw new ConvexError({
         code: "invalid_pulled_count",
@@ -268,6 +302,35 @@ export const setPulled = mutation({
       updatedAt: Date.now(),
     })
     return { itemId: item.id, pulled: args.pulled }
+  },
+})
+
+/** why: applies an atomic delta on the server so concurrent + taps or scans from two devices accumulate instead of overwriting. */
+export const adjustItemPulled = mutation({
+  args: {
+    token: v.string(),
+    itemId: v.string(),
+    delta: v.number(),
+  },
+  handler: async (ctx, args) => {
+    if (!Number.isInteger(args.delta) || args.delta === 0) {
+      throw new ConvexError({
+        code: "invalid_pulled_delta",
+        message: "Pulled adjustment must be a non-zero integer",
+      })
+    }
+    const { doc, index, item } = await loadEditablePullListItem(ctx, args.token, args.itemId)
+    const nextPulled = Math.max(0, Math.min(item.quantity, item.pulled + args.delta))
+    if (nextPulled === item.pulled) {
+      return { itemId: item.id, pulled: item.pulled }
+    }
+    const nextItems = doc.items.slice()
+    nextItems[index] = { ...item, pulled: nextPulled }
+    await ctx.db.patch(doc._id, {
+      items: nextItems,
+      updatedAt: Date.now(),
+    })
+    return { itemId: item.id, pulled: nextPulled }
   },
 })
 

@@ -1,5 +1,6 @@
-import { useRef } from "react"
+import type { ReactNode } from "react"
 import type { ViewStyle } from "react-native"
+import { View } from "react-native"
 import { Redirect, router, useLocalSearchParams } from "expo-router"
 import { useQuery } from "convex/react"
 
@@ -16,6 +17,7 @@ import { translate } from "@/i18n/translate"
 import { PullListScreen } from "@/screens/PullListScreen"
 import { SharedDeckScreen } from "@/screens/SharedDeckScreen"
 import { useAppTheme } from "@/theme/context"
+import type { ThemedStyle } from "@/theme/types"
 import { goBack } from "@/utils/navigation"
 
 import { api } from "../../../convex/_generated/api"
@@ -25,8 +27,14 @@ const leaveSharedDeck = () => goBack("/connected/decks")
 const openDeck = (deckId: string) =>
   router.replace({ pathname: "/connected/decks/[deckId]", params: { deckId } })
 
-function SharedTokenLoading() {
-  const { theme } = useAppTheme()
+function SharedLinkFrame({
+  status,
+  children,
+}: {
+  status: "loading" | "unavailable"
+  children?: ReactNode
+}) {
+  const { themed, theme } = useAppTheme()
   return (
     <Screen
       preset="fixed"
@@ -42,27 +50,31 @@ function SharedTokenLoading() {
         }
       />
       <LoadingProgress
-        state="loading"
+        state={status}
         edge="bottom"
-        accessibilityText={translate("decks:detail.loading")}
+        accessibilityText={translate(
+          status === "loading" ? "decks:detail.loading" : "decks:shared.linkUnavailable",
+        )}
       />
+      {children ? <View style={themed($message)}>{children}</View> : null}
     </Screen>
   )
 }
 
 function SharedTokenResolver({ token, access }: { token: string; access: CloudAccess }) {
-  const pullList = useQuery(api.pullLists.byToken, { token })
-  const sharedDeck = useQuery(api.decks.shared, { token })
-  const wasPullList = useRef(false)
+  const resolved = useQuery(api.pullLists.resolveSharedLink, { token })
 
-  if (pullList) {
-    wasPullList.current = true
-    return <PullListScreen token={token} onBack={leaveSharedDeck} />
+  if (resolved === undefined) {
+    return <SharedLinkFrame status="loading" />
   }
-  if (sharedDeck) {
+  if (resolved.kind === "pullList") {
+    return <PullListScreen token={token} pullList={resolved.pullList} onBack={leaveSharedDeck} />
+  }
+  if (resolved.kind === "deck") {
     return (
       <SharedDeckScreen
         token={token}
+        shared={resolved.deck}
         access={access}
         onBack={leaveSharedDeck}
         onPlay={openSetupWithDeck}
@@ -71,21 +83,10 @@ function SharedTokenResolver({ token, access }: { token: string; access: CloudAc
       />
     )
   }
-  if (pullList === undefined || sharedDeck === undefined) {
-    return <SharedTokenLoading />
-  }
-  if (wasPullList.current) {
-    return <PullListScreen token={token} onBack={leaveSharedDeck} />
-  }
   return (
-    <SharedDeckScreen
-      token={token}
-      access={access}
-      onBack={leaveSharedDeck}
-      onPlay={openSetupWithDeck}
-      onSaved={openDeck}
-      onOwned={openDeck}
-    />
+    <SharedLinkFrame status="unavailable">
+      <Text testID="shared-link-unavailable" tone="dim" tx="decks:shared.linkUnavailable" />
+    </SharedLinkFrame>
   )
 }
 
@@ -119,3 +120,10 @@ export default function SharedDeckRoute() {
 
 const $screen: ViewStyle = { flex: 1, width: "100%" }
 const $fallback: ViewStyle = { flex: 1, padding: 16, gap: 12 }
+const $message: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flex: 1,
+  alignItems: "center",
+  justifyContent: "center",
+  gap: spacing.sm,
+  paddingHorizontal: spacing.lg,
+})

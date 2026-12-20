@@ -11,6 +11,7 @@ import { deletedIdentityHash, requireIdentity } from "./lib/auth"
 import { removeDeckResult, removeUserDeckStats } from "./lib/deckResults"
 import { moderationRetentionExpiresAt } from "./lib/moderationRetention"
 import { forgetAccountDevices } from "./lib/notifications"
+import { ACCOUNT_DELETION_PULL_LIST_BATCH_SIZE } from "./lib/pullLists"
 import { refreshGameOpponents, refreshMatchOpponents } from "./lib/results"
 import { MAX_SYNC_BATCH } from "./lib/sync"
 
@@ -554,7 +555,7 @@ export const processUserLinkedData = internalMutation({
       const pullLists = await ctx.db
         .query("pullLists")
         .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))
-        .take(USER_DATA_BATCH_SIZE)
+        .take(ACCOUNT_DELETION_PULL_LIST_BATCH_SIZE)
       if (pullLists.length) {
         for (const pullList of pullLists) await ctx.db.delete(pullList._id)
         await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)

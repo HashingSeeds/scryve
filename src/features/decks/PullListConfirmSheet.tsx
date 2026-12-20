@@ -2,6 +2,7 @@ import { useMemo, useState } from "react"
 import { ScrollView, TouchableOpacity, View } from "react-native"
 import type { ViewStyle } from "react-native"
 
+import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
 import { ChoiceButton } from "@/components/ChoiceButton"
 import { Icon } from "@/components/Icon"
@@ -11,14 +12,20 @@ import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import {
-  addCardsToDeck,
-  addCollectionCards,
   deckPlace,
   listBinders,
   listCollectionEntries,
   useCollectionRevision,
 } from "@/features/collection/collectionStore"
-import { markMatchingToBuyDone, resolvePullListCollectionInputs } from "@/features/decks/pullList"
+import type { CollectionGame } from "@/features/collection/systemCapabilities"
+import type { ToBuyDeduction } from "@/features/collection/toBuyStore"
+import {
+  importPullListFinds,
+  readPullListImportLedger,
+  reconcilePendingPullListToBuy,
+  unimportedPullListItems,
+  usePullListImportRevision,
+} from "@/features/decks/pullList"
 import { formatCopies } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -33,34 +40,52 @@ const NONE: ReadonlySet<string> = new Set()
 
 export function PullListConfirmSheet({
   visible,
+  token,
   title,
   game,
   sourceDeckKey,
   items,
+  reconcileToBuy,
   onClose,
   onDismissed,
   onAdded,
 }: {
   visible: boolean
+  token: string
   title: string
   game: string
   sourceDeckKey?: string
   items: readonly PullListItem[]
+  reconcileToBuy?: (targetGame: CollectionGame, deductions: readonly ToBuyDeduction[]) => void
   onClose: () => void
   onDismissed?: () => void
   onAdded?: (count: number) => void
 }) {
   const { themed, theme } = useAppTheme()
   const revision = useCollectionRevision(visible)
+  const ledgerRevision = usePullListImportRevision()
   const [pickedPlace, setPickedPlace] = useState<PlaceChoice>()
   const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(NONE)
+  const [error, setError] = useState<string>()
 
-  if (!visible && (pickedPlace !== undefined || unchecked.size > 0)) {
+  if (!visible && (pickedPlace !== undefined || unchecked.size > 0 || error !== undefined)) {
     setPickedPlace(undefined)
     setUnchecked(NONE)
+    setError(undefined)
   }
 
-  const pulledItems = useMemo(() => items.filter((item) => item.pulled > 0), [items])
+  const unimported = useMemo(() => {
+    void ledgerRevision
+    return unimportedPullListItems(token, items)
+  }, [items, ledgerRevision, token])
+
+  const pendingToBuyCount = useMemo(() => {
+    void ledgerRevision
+    return readPullListImportLedger(token).pendingToBuy.reduce(
+      (sum, entry) => sum + entry.quantity,
+      0,
+    )
+  }, [ledgerRevision, token])
 
   const places = useMemo(() => {
     void revision
@@ -118,9 +143,11 @@ export function PullListConfirmSheet({
       ? pickedPlace
       : defaultPlace
 
-  const selectedItems = pulledItems.filter((item) => !unchecked.has(item.id))
-  const selectedCount = selectedItems.reduce((sum, item) => sum + item.pulled, 0)
-  const allChecked = pulledItems.every((item) => !unchecked.has(item.id))
+  const selectedEntries = unimported.filter(({ item }) => !unchecked.has(item.id))
+  const selectedCount = selectedEntries.reduce((sum, entry) => sum + entry.quantity, 0)
+  const allChecked = unimported.every(({ item }) => !unchecked.has(item.id))
+  const onlyPendingToBuy = unimported.length === 0 && pendingToBuyCount > 0
+  const nothingToImport = unimported.length === 0 && pendingToBuyCount === 0
 
   return (
     <Sheet
@@ -132,107 +159,146 @@ export function PullListConfirmSheet({
       <View style={themed($container)}>
         <View style={themed($header)}>
           <Text preset="subheading" tx="decks:pullList.confirmTitle" />
-          <Text size="sm" tone="dim" tx="decks:pullList.confirmSubtitle" />
-        </View>
-        <ScrollView
-          style={themed($sheetScroll)}
-          contentContainerStyle={themed($sheetScrollContent)}
-        >
-          <View style={themed($section)}>
-            <SectionHeader
-              label={translate("decks:addToCollection.cards")}
-              count={selectedCount}
-              action={
-                pulledItems.length > 1 ? (
-                  <TextAction
-                    testID="pull-list-confirm-toggle-all"
-                    size="xs"
-                    tx={
-                      allChecked
-                        ? "decks:addToCollection.selectNone"
-                        : "decks:addToCollection.selectAll"
-                    }
-                    onPress={() =>
-                      setUnchecked(allChecked ? new Set(pulledItems.map((item) => item.id)) : NONE)
-                    }
-                  />
-                ) : undefined
-              }
-            />
-            {pulledItems.map((item) => {
-              const checked = !unchecked.has(item.id)
-              return (
-                <TouchableOpacity
-                  key={item.id}
-                  testID={`pull-list-confirm-card-${item.id}`}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked }}
-                  style={themed($cardRow)}
-                  onPress={() => {
-                    const next = new Set(unchecked)
-                    if (!next.delete(item.id)) next.add(item.id)
-                    setUnchecked(next)
-                  }}
-                >
-                  <View style={[themed($check), checked && themed($checkOn)]}>
-                    {checked ? (
-                      <Icon
-                        icon="check"
-                        size={16}
-                        color={accessibleForeground(theme.colors.tint)}
-                      />
-                    ) : null}
-                  </View>
-                  <Text size="sm" numberOfLines={1} style={$flex} text={item.name} />
-                  {item.pulled > 1 ? (
-                    <Text size="sm" tone="dim" text={formatCopies(item.pulled)} />
-                  ) : null}
-                </TouchableOpacity>
-              )
-            })}
-          </View>
-          <View style={themed($section)}>
-            <SectionHeader label={translate("decks:collection.where")} />
-            <View style={themed($choices)}>
-              {placeOptions.map((option) => (
-                <ChoiceButton
-                  key={option.id}
-                  testID={`pull-list-confirm-place-${option.id}`}
-                  text={option.label}
-                  detail={option.detail}
-                  detailShrinks
-                  selected={selectedPlace === option.id}
-                  onPress={() => setPickedPlace(option.id)}
-                />
-              ))}
-            </View>
-          </View>
-        </ScrollView>
-        <Button
-          testID="pull-list-confirm-submit"
-          preset="primary"
-          disabled={selectedCount === 0}
-          text={translate("decks:addToCollection.confirm", { count: selectedCount })}
-          onPress={() => {
-            if (selectedItems.length === 0 || selectedCount === 0) return
-            const inputs = resolvePullListCollectionInputs(game, selectedItems)
-            if (inputs.length === 0) return
-            if (selectedPlace === "deck" && sourceDeckKey) {
-              addCardsToDeck({ deckKey: sourceDeckKey, name: title, game }, inputs)
-            } else {
-              const binderId = selectedPlace === "unsorted" ? undefined : selectedPlace
-              addCollectionCards(
-                inputs.map((input) => ({
-                  ...input,
-                  ...(binderId ? { binderId } : {}),
-                })),
-              )
+          <Text
+            size="sm"
+            tone="dim"
+            tx={
+              nothingToImport
+                ? "decks:pullList.alreadyAdded"
+                : onlyPendingToBuy
+                  ? "decks:pullList.pendingToBuyBody"
+                  : "decks:pullList.confirmSubtitle"
             }
-            markMatchingToBuyDone(game, selectedItems)
-            onAdded?.(selectedCount)
-            onClose()
-          }}
-        />
+          />
+        </View>
+        {error ? <AlertNote testID="pull-list-confirm-error" text={error} /> : null}
+        {unimported.length > 0 ? (
+          <ScrollView
+            style={themed($sheetScroll)}
+            contentContainerStyle={themed($sheetScrollContent)}
+          >
+            <View style={themed($section)}>
+              <SectionHeader
+                label={translate("decks:addToCollection.cards")}
+                count={selectedCount}
+                action={
+                  unimported.length > 1 ? (
+                    <TextAction
+                      testID="pull-list-confirm-toggle-all"
+                      size="xs"
+                      tx={
+                        allChecked
+                          ? "decks:addToCollection.selectNone"
+                          : "decks:addToCollection.selectAll"
+                      }
+                      onPress={() =>
+                        setUnchecked(
+                          allChecked ? new Set(unimported.map(({ item }) => item.id)) : NONE,
+                        )
+                      }
+                    />
+                  ) : undefined
+                }
+              />
+              {unimported.map(({ item, quantity }) => {
+                const checked = !unchecked.has(item.id)
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    testID={`pull-list-confirm-card-${item.id}`}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked }}
+                    style={themed($cardRow)}
+                    onPress={() => {
+                      const next = new Set(unchecked)
+                      if (!next.delete(item.id)) next.add(item.id)
+                      setUnchecked(next)
+                    }}
+                  >
+                    <View style={[themed($check), checked && themed($checkOn)]}>
+                      {checked ? (
+                        <Icon
+                          icon="check"
+                          size={16}
+                          color={accessibleForeground(theme.colors.tint)}
+                        />
+                      ) : null}
+                    </View>
+                    <Text size="sm" numberOfLines={1} style={$flex} text={item.name} />
+                    {quantity > 1 ? (
+                      <Text size="sm" tone="dim" text={formatCopies(quantity)} />
+                    ) : null}
+                  </TouchableOpacity>
+                )
+              })}
+            </View>
+            <View style={themed($section)}>
+              <SectionHeader label={translate("decks:collection.where")} />
+              <View style={themed($choices)}>
+                {placeOptions.map((option) => (
+                  <ChoiceButton
+                    key={option.id}
+                    testID={`pull-list-confirm-place-${option.id}`}
+                    text={option.label}
+                    detail={option.detail}
+                    detailShrinks
+                    selected={selectedPlace === option.id}
+                    onPress={() => setPickedPlace(option.id)}
+                  />
+                ))}
+              </View>
+            </View>
+          </ScrollView>
+        ) : null}
+        {nothingToImport ? (
+          <Button
+            testID="pull-list-confirm-close"
+            preset="primary"
+            tx="common:close"
+            onPress={onClose}
+          />
+        ) : onlyPendingToBuy ? (
+          <Button
+            testID="pull-list-confirm-retry-to-buy"
+            preset="primary"
+            tx="decks:pullList.retryToBuySync"
+            onPress={() => {
+              setError(undefined)
+              try {
+                reconcilePendingPullListToBuy(token, game, reconcileToBuy)
+                onClose()
+              } catch {
+                setError(translate("decks:pullList.toBuySyncFailed"))
+              }
+            }}
+          />
+        ) : (
+          <Button
+            testID="pull-list-confirm-submit"
+            preset="primary"
+            disabled={selectedCount === 0}
+            text={translate("decks:addToCollection.confirm", { count: selectedCount })}
+            onPress={() => {
+              if (selectedEntries.length === 0 || selectedCount === 0) return
+              setError(undefined)
+              try {
+                const { importedCount } = importPullListFinds({
+                  token,
+                  title,
+                  game,
+                  sourceDeckKey,
+                  place: selectedPlace,
+                  selections: selectedEntries,
+                  reconcileToBuy,
+                })
+                if (importedCount > 0) onAdded?.(importedCount)
+                onClose()
+              } catch {
+                setError(translate("decks:pullList.toBuySyncFailed"))
+              }
+            }}
+          />
+        )}
       </View>
     </Sheet>
   )

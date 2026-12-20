@@ -2,8 +2,11 @@ import { type Infer, v } from "convex/values"
 
 export const MAX_PULL_LIST_ITEMS = 300
 export const MAX_PULL_LIST_TITLE_LENGTH = 120
-export const MAX_PULL_LIST_QUANTITY = 99
+export const MAX_PULL_LIST_QUANTITY = 999
 export const MAX_ACTIVE_PULL_LISTS_PER_USER = 50
+/** why: 50 active lists × 128 KiB stays well below Convex's 16 MiB transaction read limit during creation and account deletion. */
+export const MAX_PULL_LIST_BYTES = 128 * 1024
+export const ACCOUNT_DELETION_PULL_LIST_BATCH_SIZE = 20
 
 export const pullListItemValidator = v.object({
   id: v.string(),
@@ -25,3 +28,35 @@ export const pullListItemInputValidator = pullListItemValidator.omit("pulled").e
 
 export type PullListItem = Infer<typeof pullListItemValidator>
 export type PullListItemInput = Infer<typeof pullListItemInputValidator>
+
+export function utf8ByteLength(value: string): number {
+  let bytes = 0
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    if (code < 0x80) {
+      bytes += 1
+    } else if (code < 0x800) {
+      bytes += 2
+    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+      const next = value.charCodeAt(index + 1)
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4
+        index += 1
+      } else {
+        bytes += 3
+      }
+    } else {
+      bytes += 3
+    }
+  }
+  return bytes
+}
+
+export function pullListPayloadBytes(payload: {
+  title: string
+  game: string
+  sourceDeckKey?: string
+  items: readonly PullListItemInput[]
+}): number {
+  return utf8ByteLength(JSON.stringify(payload))
+}

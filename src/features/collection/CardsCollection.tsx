@@ -45,7 +45,11 @@ import {
 import { CardSearch, type CardSearchCollection } from "@/features/decks/CardSearchScreen"
 import { cardDetailsKey } from "@/features/decks/deckCards"
 import { MyDecksSection } from "@/features/decks/MyDecksSection"
-import { buildToBuyPullListItems, sharePullListLink } from "@/features/decks/pullList"
+import {
+  buildToBuyPullListItems,
+  pullListBuildErrorMessage,
+  sharePullListLink,
+} from "@/features/decks/pullList"
 import type { SearchCard } from "@/features/decks/searchCardEntry"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
@@ -769,16 +773,19 @@ function CollectionView({
     const entriesForGame = toBuyRemaining
       .filter((item) => item.game === targetGame)
       .map((item) => item.entry)
-    const items = buildToBuyPullListItems(targetGame, entriesForGame)
-    if (items.length === 0) return
+    const title = translate("decks:collection.toBuy")
+    const built = buildToBuyPullListItems(targetGame, entriesForGame, title)
+    if (!built.ok) {
+      setToBuyPullList({ game, error: pullListBuildErrorMessage(built, "toBuy") })
+      return
+    }
     setCreatingPullList(true)
     setToBuyPullList({ game })
     try {
-      const title = translate("decks:collection.toBuy")
       const { token } = await convex.mutation(api.pullLists.create, {
         title,
         game: targetGame,
-        items,
+        items: built.items,
       })
       try {
         const outcome = await sharePullListLink(title, token)

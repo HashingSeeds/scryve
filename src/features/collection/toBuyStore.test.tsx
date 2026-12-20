@@ -11,6 +11,7 @@ import {
   addMissingToToBuy,
   addToToBuy,
   changeToBuyQuantity,
+  deductToBuyQuantities,
   listToBuy,
   removeToBuyEntries,
   setToBuyCondition,
@@ -168,6 +169,43 @@ describe("toBuyStore", () => {
     expect(listToBuy("mtg")).toEqual([expect.objectContaining({ id: rhystic.id })])
 
     setSpy.mockRestore()
+  })
+
+  it("deducts imported quantities from open rows and removes fully satisfied rows", () => {
+    addToToBuy("mtg", {
+      name: "Lightning Bolt",
+      cardId: "ora-bolt",
+      printingId: "fdn-123",
+      quantity: 4,
+    })
+    addToToBuy("mtg", {
+      name: "Sol Ring",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      quantity: 1,
+    })
+    addToToBuy("mtg", {
+      name: "Sol Ring",
+      cardId: "ora-sol",
+      printingId: "c21-263",
+      quantity: 2,
+    })
+
+    deductToBuyQuantities("mtg", [
+      { name: "Lightning Bolt", cardId: "ora-bolt", printingId: "fdn-123", quantity: 1 },
+      { name: "Sol Ring", cardId: "ora-sol", printingId: "cmm-410", quantity: 1 },
+    ])
+
+    const remaining = listToBuy("mtg")
+    expect(remaining.find((entry) => entry.printingId === "fdn-123")).toMatchObject({
+      quantity: 3,
+      done: false,
+    })
+    expect(remaining.find((entry) => entry.printingId === "cmm-410")).toBeUndefined()
+    expect(remaining.find((entry) => entry.printingId === "c21-263")).toMatchObject({
+      quantity: 2,
+      done: false,
+    })
   })
 
   it("isolates To buy lists per collection scope and preserves legacy local data", () => {

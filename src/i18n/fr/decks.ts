@@ -1366,6 +1366,7 @@ export default {
     modePullList: "Liste pour boutique",
     linkPullList:
       "Toute personne ayant le lien peut cocher les cartes à mesure qu’elles sont préparées.",
+    linkUnavailable: "Ce lien n’est plus disponible.",
   },
   pullList: {
     title: "Liste pour boutique",
@@ -1400,6 +1401,13 @@ export default {
     addFound_one: "Ajouter {{count}} carte trouvée à la collection",
     addFound_many: "Ajouter {{count}} de cartes trouvées à la collection",
     addFound_other: "Ajouter {{count}} cartes trouvées à la collection",
+    allAdded: "Toutes les cartes trouvées ajoutées",
+    alreadyAdded: "Toutes les cartes prélevées sont déjà dans votre collection.",
+    pendingToBuyBody:
+      "Vos cartes sont dans votre collection. Réessayez pour mettre à jour votre liste d’achats sans ajouter de doublons.",
+    retryToBuySync: "Mettre à jour la liste d’achats",
+    toBuySyncFailed:
+      "Les cartes ont été ajoutées à votre collection, mais votre liste d’achats n’a pas pu être mise à jour. Réessayez.",
     addedToCollection_one: "{{count}} carte ajoutée à votre collection.",
     addedToCollection_many: "{{count}} de cartes ajoutées à votre collection.",
     addedToCollection_other: "{{count}} cartes ajoutées à votre collection.",
@@ -1409,6 +1417,14 @@ export default {
     openList: "Ouvrir la liste pour boutique",
     createFailed: "Impossible de créer la liste pour boutique.",
     emptyDeck: "Ajoutez des cartes à ce deck avant de créer une liste pour boutique.",
+    emptyToBuy:
+      "Ajoutez des cartes à votre liste d’achats avant de créer une liste de prélèvement.",
+    tooManyItems:
+      "Une liste de prélèvement peut contenir au maximum {{max}} cartes (celle-ci en compte {{count}}).",
+    quantityTooHigh:
+      "{{card}} dépasse la limite de {{max}} exemplaires pour une liste de prélèvement.",
+    tooLarge:
+      "Cette liste de prélèvement est trop volumineuse pour être partagée. Retirez des cartes et réessayez.",
     createdNotice: "Lien de la liste pour boutique prêt.",
   },
   suggestions: {

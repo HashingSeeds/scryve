@@ -1714,6 +1714,8 @@ const decks = {
     // Radio option in Share deck: creates a checklist link a game-store employee can open without signing in and check off cards as they pull them.
     modePullList: "Store pull list",
     linkPullList: "Anyone with the link can check off cards as they pull them.",
+    // Shown on /deck/<token> when a shared deck or store pull list link has been revoked or does not exist.
+    linkUnavailable: "This link is no longer available.",
   },
   // Shareable store pull list opened on /deck/<token>: a store employee checks off or scans cards as they pull them, and the owner can add found cards to their collection.
   pullList: {
@@ -1772,6 +1774,18 @@ const decks = {
     // Owner bottom bar button to add all pulled cards to their collection.
     addFound_one: "Add {{count}} found to collection",
     addFound_other: "Add {{count}} found to collection",
+    // Owner bottom bar button state when every pulled copy on the pull list has already been added to their collection.
+    allAdded: "All found cards added",
+    // Confirmation sheet message when every pulled copy is already in the owner's collection.
+    alreadyAdded: "All pulled cards are already in your collection.",
+    // Confirmation sheet message when cards were already added to the collection, and only the To buy list update needs retrying.
+    pendingToBuyBody:
+      "Your cards are in your collection. Retry to update your To buy list without adding duplicates.",
+    // Button to retry updating the To buy list after cards were already imported into the collection.
+    retryToBuySync: "Update To buy list",
+    // Error shown when collection import succeeded but updating the local To buy list failed.
+    toBuySyncFailed:
+      "Cards were added to your collection, but your To buy list could not be updated. Try again.",
     // Confirmation notice after adding found cards to the owner's collection.
     addedToCollection_one: "Added {{count}} card to your collection.",
     addedToCollection_other: "Added {{count}} cards to your collection.",
@@ -1785,6 +1799,14 @@ const decks = {
     createFailed: "Could not create pull list.",
     // Notice when a deck has no cards to include in a pull list.
     emptyDeck: "Add cards to this deck before creating a pull list.",
+    // Notice when a To buy list has no remaining cards to include in a pull list.
+    emptyToBuy: "Add cards to your To buy list before creating a pull list.",
+    // Error when a deck or To buy list exceeds the pull list card row limit.
+    tooManyItems: "A pull list can hold at most {{max}} cards (this list has {{count}}).",
+    // Error when a single card row exceeds the pull list copy limit.
+    quantityTooHigh: "{{card}} exceeds the {{max}}-copy limit for a pull list.",
+    // Error when the serialized pull list exceeds the size budget.
+    tooLarge: "This pull list is too large to share. Remove some cards and try again.",
     // Notice after creating a pull list and sharing or copying its link.
     createdNotice: "Pull list link ready.",
   },

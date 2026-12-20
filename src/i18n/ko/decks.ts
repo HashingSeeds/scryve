@@ -1235,6 +1235,7 @@ export default {
     modeView: "보기 전용",
     modePullList: "매장 준비 목록",
     linkPullList: "링크가 있는 누구나 카드를 준비하며 체크할 수 있습니다.",
+    linkUnavailable: "이 링크는 더 이상 사용할 수 없습니다.",
   },
   pullList: {
     title: "매장 준비 목록",
@@ -1267,12 +1268,24 @@ export default {
     revokeConfirm: "해지",
     revokeFailed: "이 준비 목록을 해지할 수 없습니다.",
     addFound_other: "찾은 카드 {{count}}장 컬렉션에 추가",
+    allAdded: "찾은 카드 모두 추가됨",
+    alreadyAdded: "찾은 카드가 이미 모두 컬렉션에 있습니다.",
+    pendingToBuyBody:
+      "카드가 컬렉션에 있습니다. 중복 추가 없이 구매 목록을 업데이트하려면 다시 시도하세요.",
+    retryToBuySync: "구매 목록 업데이트",
+    toBuySyncFailed:
+      "카드가 컬렉션에 추가되었지만 구매 목록을 업데이트하지 못했습니다. 다시 시도하세요.",
     addedToCollection_other: "카드 {{count}}장을 컬렉션에 추가했습니다.",
     confirmTitle: "찾은 카드 추가",
     confirmSubtitle: "컬렉션에 추가하기 전에 건너뛴 카드는 선택 해제하세요.",
     openList: "준비 목록 열기",
     createFailed: "준비 목록을 만들 수 없습니다.",
     emptyDeck: "준비 목록을 만들기 전에 이 덱에 카드를 추가하세요.",
+    emptyToBuy: "찾기 목록을 만들기 전에 구매 목록에 카드를 추가하세요.",
+    tooManyItems:
+      "찾기 목록에는 카드를 최대 {{max}}장까지 담을 수 있습니다(이 목록에는 {{count}}장).",
+    quantityTooHigh: "{{card}}은(는) 찾기 목록의 최대 수량({{max}}장)을 초과합니다.",
+    tooLarge: "이 찾기 목록은 너무 커서 공유할 수 없습니다. 카드를 일부 제거하고 다시 시도하세요.",
     createdNotice: "준비 목록 링크가 생성되었습니다.",
   },
   suggestions: {

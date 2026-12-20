@@ -1,7 +1,11 @@
 import { makeConvexTest, signedIn } from "../test/convexTest"
 import { api } from "./_generated/api"
 import { SHARE_TOKEN } from "./lib/deckShares"
-import { MAX_ACTIVE_PULL_LISTS_PER_USER, MAX_PULL_LIST_ITEMS } from "./lib/pullLists"
+import {
+  MAX_ACTIVE_PULL_LISTS_PER_USER,
+  MAX_PULL_LIST_ITEMS,
+  MAX_PULL_LIST_QUANTITY,
+} from "./lib/pullLists"
 
 const solRing = {
   id: "item-1",
@@ -81,6 +85,14 @@ describe("pull lists", () => {
 
     await expect(
       owner.mutation(api.pullLists.create, {
+        title: "Quantity above cap",
+        game: "mtg",
+        items: [{ ...solRing, quantity: MAX_PULL_LIST_QUANTITY + 1 }],
+      }),
+    ).rejects.toThrow("Quantity must be between")
+
+    await expect(
+      owner.mutation(api.pullLists.create, {
         title: "Too many items",
         game: "mtg",
         items: Array.from({ length: MAX_PULL_LIST_ITEMS + 1 }, (_, index) => ({
@@ -90,6 +102,33 @@ describe("pull lists", () => {
         })),
       }),
     ).rejects.toThrow("cannot exceed")
+
+    await expect(
+      owner.mutation(api.pullLists.create, {
+        title: "Payload over byte budget",
+        game: "mtg",
+        items: Array.from({ length: 100 }, (_, index) => ({
+          id: `large-${index}`,
+          name: `${"A".repeat(180)} ${index}`,
+          cardId: "c".repeat(120),
+          printingId: "p".repeat(120),
+          setCode: "s".repeat(40),
+          collectorNumber: "n".repeat(40),
+          condition: "NM",
+          imageUrl: `https://cards.scryfall.io/normal/${"x".repeat(400)}/${index}.jpg`,
+          smallImageUrl: `https://cards.scryfall.io/small/${"y".repeat(400)}/${index}.jpg`,
+          quantity: 1,
+        })),
+      }),
+    ).rejects.toThrow("maximum size limit")
+
+    const highQuantity = await owner.mutation(api.pullLists.create, {
+      title: "Bulk basics",
+      game: "mtg",
+      items: [{ id: "bulk-1", name: "Island", quantity: MAX_PULL_LIST_QUANTITY }],
+    })
+    const loadedBulk = await owner.query(api.pullLists.byToken, { token: highQuantity.token })
+    expect(loadedBulk?.items[0].quantity).toBe(MAX_PULL_LIST_QUANTITY)
 
     const created = await owner.mutation(api.pullLists.create, {
       title: "  Friday LGS  ",
@@ -267,5 +306,128 @@ describe("pull lists", () => {
     expect(docs).toHaveLength(MAX_ACTIVE_PULL_LISTS_PER_USER)
     expect(docs.some((doc) => doc.token === created.token)).toBe(true)
     expect(docs.some((doc) => doc.title === "List 0")).toBe(false)
+  })
+
+  it("applies concurrent relative pull adjustments atomically and clamps within bounds", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "pull-owner-adjust")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Concurrent pulls",
+      game: "mtg",
+      items: [lightningBolt],
+    })
+
+    await expect(
+      t.mutation(api.pullLists.adjustItemPulled, {
+        token,
+        itemId: lightningBolt.id,
+        delta: 0,
+      }),
+    ).rejects.toThrow("non-zero integer")
+
+    await expect(
+      t.mutation(api.pullLists.adjustItemPulled, {
+        token,
+        itemId: lightningBolt.id,
+        delta: 1.5,
+      }),
+    ).rejects.toThrow("non-zero integer")
+
+    await Promise.all([
+      t.mutation(api.pullLists.adjustItemPulled, {
+        token,
+        itemId: lightningBolt.id,
+        delta: 1,
+      }),
+      t.mutation(api.pullLists.adjustItemPulled, {
+        token,
+        itemId: lightningBolt.id,
+        delta: 1,
+      }),
+    ])
+    const afterConcurrent = await t.query(api.pullLists.byToken, { token })
+    expect(afterConcurrent?.items[0].pulled).toBe(2)
+
+    const clampedHigh = await t.mutation(api.pullLists.adjustItemPulled, {
+      token,
+      itemId: lightningBolt.id,
+      delta: 10,
+    })
+    expect(clampedHigh).toEqual({ itemId: lightningBolt.id, pulled: 4 })
+
+    const decremented = await t.mutation(api.pullLists.adjustItemPulled, {
+      token,
+      itemId: lightningBolt.id,
+      delta: -1,
+    })
+    expect(decremented).toEqual({ itemId: lightningBolt.id, pulled: 3 })
+
+    const clampedLow = await t.mutation(api.pullLists.adjustItemPulled, {
+      token,
+      itemId: lightningBolt.id,
+      delta: -10,
+    })
+    expect(clampedLow).toEqual({ itemId: lightningBolt.id, pulled: 0 })
+  })
+
+  it("resolves shared deck and pull list tokens through one typed query", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "resolve-link-owner")
+    const viewer = await signedIn(t, "resolve-link-viewer")
+
+    const pull = await owner.mutation(api.pullLists.create, {
+      title: "Shared pull",
+      game: "mtg",
+      items: [solRing],
+    })
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Shared Commander",
+      format: "commander",
+      cards: [
+        {
+          oracleId: "11111111-1111-1111-1111-111111111111",
+          scryfallId: "22222222-2222-2222-2222-222222222222",
+          name: "Sol Ring",
+          quantity: 1,
+          section: "main",
+          board: "main",
+        },
+      ],
+    })
+    const deckShare = await owner.mutation(api.decks.share, { deckId, mode: "view" })
+
+    const resolvedPull = await viewer.query(api.pullLists.resolveSharedLink, {
+      token: pull.token,
+    })
+    expect(resolvedPull).toMatchObject({
+      kind: "pullList",
+      pullList: {
+        token: pull.token,
+        title: "Shared pull",
+        isOwner: false,
+      },
+    })
+
+    const resolvedDeck = await viewer.query(api.pullLists.resolveSharedLink, {
+      token: deckShare.token,
+    })
+    expect(resolvedDeck).toMatchObject({
+      kind: "deck",
+      deck: {
+        name: "Shared Commander",
+      },
+    })
+
+    expect(
+      await viewer.query(api.pullLists.resolveSharedLink, { token: "not-a-valid-token" }),
+    ).toEqual({ kind: "unavailable" })
+    expect(await viewer.query(api.pullLists.resolveSharedLink, { token: "x".repeat(43) })).toEqual({
+      kind: "unavailable",
+    })
+
+    await owner.mutation(api.pullLists.revoke, { token: pull.token })
+    expect(await viewer.query(api.pullLists.resolveSharedLink, { token: pull.token })).toEqual({
+      kind: "unavailable",
+    })
   })
 })

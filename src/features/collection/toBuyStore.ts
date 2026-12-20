@@ -9,6 +9,7 @@ import {
 } from "./collectionStore"
 import type { CollectionGame } from "./systemCapabilities"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
+import { nameSearchKey } from "../../../convex/lib/games/cards"
 
 export interface ToBuyEntry {
   id: string
@@ -238,6 +239,73 @@ export function changeToBuyQuantity(game: CollectionGame, id: string, delta: num
       }),
     ),
   )
+}
+
+export interface ToBuyDeduction {
+  id?: string
+  name: string
+  cardId?: string
+  printingId?: string
+  setCode?: string
+  collectorNumber?: string
+  quantity: number
+}
+
+function toBuyRequiresSpecificPrinting(entry: ToBuyEntry): boolean {
+  return Boolean(entry.printingId || entry.setCode || entry.collectorNumber)
+}
+
+/** why: importing pulled cards into the collection deducts only the imported copies and removes satisfied rows outright so Move bought to collection cannot double-import them. */
+export function deductToBuyQuantities(
+  game: CollectionGame,
+  deductions: readonly ToBuyDeduction[],
+): void {
+  if (deductions.length === 0) return
+  const list = listToBuy(game).map((entry) => ({ ...entry }))
+  if (list.length === 0) return
+
+  let changed = false
+  for (const deduction of deductions) {
+    let remaining = Math.floor(deduction.quantity)
+    if (remaining <= 0) continue
+
+    const deductionNameKey = nameSearchKey(deduction.name)
+    const deductionSet = deduction.setCode?.trim().toLowerCase()
+    const deductionCollector = deduction.collectorNumber?.trim().toLowerCase()
+    const passes: Array<(entry: ToBuyEntry) => boolean> = [
+      (entry) => Boolean(deduction.id) && entry.id === deduction.id,
+      (entry) => Boolean(deduction.printingId) && entry.printingId === deduction.printingId,
+      (entry) =>
+        Boolean(deductionSet && deductionCollector) &&
+        !entry.printingId &&
+        entry.setCode?.trim().toLowerCase() === deductionSet &&
+        entry.collectorNumber?.trim().toLowerCase() === deductionCollector,
+      (entry) =>
+        !toBuyRequiresSpecificPrinting(entry) &&
+        Boolean(deduction.cardId) &&
+        entry.cardId === deduction.cardId,
+      (entry) =>
+        !toBuyRequiresSpecificPrinting(entry) &&
+        Boolean(deductionNameKey) &&
+        nameSearchKey(entry.name) === deductionNameKey,
+    ]
+
+    for (const matches of passes) {
+      if (remaining <= 0) break
+      for (const entry of list) {
+        if (remaining <= 0) break
+        if (entry.done || entry.quantity <= 0 || !matches(entry)) continue
+        const take = Math.min(entry.quantity, remaining)
+        entry.quantity -= take
+        remaining -= take
+        changed = true
+      }
+    }
+  }
+
+  if (!changed) return
+  const next = list.filter((entry) => entry.done || entry.quantity > 0)
+  storage.set(keyFor(game), JSON.stringify(next))
 }
 
 export function useToBuyRevision(game: CollectionGame | "all"): number {

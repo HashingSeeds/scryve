@@ -23,13 +23,18 @@ import { useSheetPresence } from "@/components/useSheetPresence"
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import { collectionGameLabel } from "@/features/collection/collectionGames"
 import { supportsCardScanning } from "@/features/collection/systemCapabilities"
-import { matchKey } from "@/features/decks/cardNameMatch"
 import {
   CardScanner,
   type ScanMatchFeedback,
   type ScannedPrintingPayload,
 } from "@/features/decks/CardScanner"
-import { matchPullListScan, sharePullListLink } from "@/features/decks/pullList"
+import {
+  matchPullListScan,
+  readPullListImportLedger,
+  sharePullListLink,
+  unimportedPullListItems,
+  usePullListImportRevision,
+} from "@/features/decks/pullList"
 import { PullListConfirmSheet } from "@/features/decks/PullListConfirmSheet"
 import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
 import { LocalGameRepository } from "@/features/game/localPersistence"
@@ -42,9 +47,39 @@ import { convexErrorMessage } from "@/utils/convexError"
 
 import { api } from "../../convex/_generated/api"
 import { CONDITION_MULTIPLIERS, type CardCondition } from "../../convex/lib/cardPricing"
+import { nameSearchKey } from "../../convex/lib/games/cards"
 import type { PullListItem } from "../../convex/lib/pullLists"
 
 export type PullListView = NonNullable<FunctionReturnType<typeof api.pullLists.byToken>>
+
+type PendingPullOp =
+  | { id: number; itemId: string; kind: "delta"; delta: number }
+  | { id: number; itemId: string; kind: "set"; value: number }
+
+function applyPendingOps(
+  items: readonly PullListItem[],
+  ops: readonly PendingPullOp[],
+): PullListItem[] {
+  if (ops.length === 0) return items.slice()
+  const opsByItem = new Map<string, PendingPullOp[]>()
+  for (const op of ops) {
+    const list = opsByItem.get(op.itemId)
+    if (list) list.push(op)
+    else opsByItem.set(op.itemId, [op])
+  }
+  return items.map((item) => {
+    const itemOps = opsByItem.get(item.id)
+    if (!itemOps) return item
+    let pulled = item.pulled
+    for (const op of itemOps) {
+      pulled =
+        op.kind === "set"
+          ? Math.max(0, Math.min(item.quantity, op.value))
+          : Math.max(0, Math.min(item.quantity, pulled + op.delta))
+    }
+    return pulled === item.pulled ? item : { ...item, pulled }
+  })
+}
 
 type PullListRowData =
   | { kind: "header"; id: string; label: string; count: number }
@@ -52,10 +87,14 @@ type PullListRowData =
 
 type PullListScreenProps = {
   token: string
+  pullList?: PullListView
   onBack: () => void
 }
 
 export function PullListScreen(props: PullListScreenProps) {
+  if (props.pullList) {
+    return <PullListContent pullList={props.pullList} onBack={props.onBack} />
+  }
   return (
     <ConvexQueryBoundary
       resetKey={props.token}
@@ -133,10 +172,15 @@ function formatCondition(condition: string | undefined): string {
 function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack: () => void }) {
   const { themed, theme } = useAppTheme()
   const setPulled = useMutation(api.pullLists.setPulled)
+  const adjustItemPulled = useMutation(api.pullLists.adjustItemPulled)
   const revokePullList = useMutation(api.pullLists.revoke)
+  const ledgerRevision = usePullListImportRevision()
   const [query, setQuery] = useState("")
-  const [pendingPulled, setPendingPulled] = useState<Readonly<Record<string, number>>>({})
-  const pendingRef = useRef<Record<string, number>>({})
+  const [pendingOps, setPendingOps] = useState<readonly PendingPullOp[]>([])
+  const pendingOpsRef = useRef<PendingPullOp[]>([])
+  const nextOpId = useRef(1)
+  const serverItemsRef = useRef(pullList.items)
+  serverItemsRef.current = pullList.items
   const [error, setError] = useState<string>()
   const [notice, setNotice] = useState<string>()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -151,43 +195,41 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const nameIndex = useCardNameIndex(pullList.game, deviceId, scanning && canScan)
 
   const effectiveItems = useMemo(
-    () =>
-      pullList.items.map((item) => {
-        const pending = pendingPulled[item.id]
-        return pending === undefined ? item : { ...item, pulled: pending }
-      }),
-    [pullList.items, pendingPulled],
+    () => applyPendingOps(pullList.items, pendingOps),
+    [pullList.items, pendingOps],
   )
-  const effectiveItemsRef = useRef(effectiveItems)
-  effectiveItemsRef.current = effectiveItems
 
-  useEffect(() => {
-    const serverById = new Map(pullList.items.map((item) => [item.id, item.pulled]))
-    setPendingPulled((current) => {
-      let changed = false
-      const next: Record<string, number> = {}
-      for (const [id, value] of Object.entries(current)) {
-        if (serverById.get(id) === value) changed = true
-        else next[id] = value
-      }
-      if (!changed) return current
-      pendingRef.current = next
-      return next
-    })
-  }, [pullList.items])
+  const unimportedCount = useMemo(() => {
+    void ledgerRevision
+    if (!pullList.isOwner) return 0
+    return unimportedPullListItems(pullList.token, effectiveItems).reduce(
+      (sum, entry) => sum + entry.quantity,
+      0,
+    )
+  }, [effectiveItems, ledgerRevision, pullList.isOwner, pullList.token])
+
+  const pendingToBuyCount = useMemo(() => {
+    void ledgerRevision
+    if (!pullList.isOwner) return 0
+    return readPullListImportLedger(pullList.token).pendingToBuy.reduce(
+      (sum, entry) => sum + entry.quantity,
+      0,
+    )
+  }, [ledgerRevision, pullList.isOwner, pullList.token])
 
   const totalNeeded = effectiveItems.reduce((sum, item) => sum + item.quantity, 0)
   const totalPulled = effectiveItems.reduce((sum, item) => sum + item.pulled, 0)
   const totalRemaining = Math.max(0, totalNeeded - totalPulled)
   const systemLabel = collectionGameLabel(pullList.game)
 
-  const filterKey = matchKey(query)
+  const filterKey = nameSearchKey(query)
   const filteredItems = useMemo(() => {
     if (!filterKey) return effectiveItems
     return effectiveItems.filter((item) => {
-      if (matchKey(item.name).includes(filterKey)) return true
-      if (item.setCode && matchKey(item.setCode).includes(filterKey)) return true
-      if (item.collectorNumber && matchKey(item.collectorNumber).includes(filterKey)) return true
+      if (nameSearchKey(item.name).includes(filterKey)) return true
+      if (item.setCode && nameSearchKey(item.setCode).includes(filterKey)) return true
+      if (item.collectorNumber && nameSearchKey(item.collectorNumber).includes(filterKey))
+        return true
       return false
     })
   }, [effectiveItems, filterKey])
@@ -228,29 +270,53 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
 
   const confirmPresence = useSheetPresence(confirmOpen ? "open" : undefined)
 
+  function settlePendingOp(opId: number) {
+    const next = pendingOpsRef.current.filter((entry) => entry.id !== opId)
+    if (next.length === pendingOpsRef.current.length) return
+    pendingOpsRef.current = next
+    setPendingOps(next)
+  }
+
   function updatePulled(item: PullListItem, nextPulled: number) {
     const clamped = Math.max(0, Math.min(item.quantity, Math.round(nextPulled)))
     setError(undefined)
-    pendingRef.current = { ...pendingRef.current, [item.id]: clamped }
-    setPendingPulled({ ...pendingRef.current })
-    void setPulled({ token: pullList.token, itemId: item.id, pulled: clamped }).catch(
-      (cause: unknown) => {
-        const next = { ...pendingRef.current }
-        if (next[item.id] === clamped) {
-          delete next[item.id]
-          pendingRef.current = next
-          setPendingPulled(next)
-        }
+    const opId = nextOpId.current++
+    const op: PendingPullOp = { id: opId, itemId: item.id, kind: "set", value: clamped }
+    pendingOpsRef.current = [...pendingOpsRef.current, op]
+    setPendingOps(pendingOpsRef.current)
+    void setPulled({ token: pullList.token, itemId: item.id, pulled: clamped })
+      .catch((cause: unknown) => {
         setError(convexErrorMessage(cause, translate("decks:pullList.updateFailed")))
-      },
-    )
+      })
+      .finally(() => {
+        settlePendingOp(opId)
+      })
+  }
+
+  function adjustPulled(item: PullListItem, delta: number) {
+    if (!Number.isInteger(delta) || delta === 0) return
+    setError(undefined)
+    const opId = nextOpId.current++
+    const op: PendingPullOp = { id: opId, itemId: item.id, kind: "delta", delta }
+    pendingOpsRef.current = [...pendingOpsRef.current, op]
+    setPendingOps(pendingOpsRef.current)
+    void adjustItemPulled({ token: pullList.token, itemId: item.id, delta })
+      .catch((cause: unknown) => {
+        setError(convexErrorMessage(cause, translate("decks:pullList.updateFailed")))
+      })
+      .finally(() => {
+        settlePendingOp(opId)
+      })
   }
 
   function handleScanMatch(scan: ScannedPrintingPayload): ScanMatchFeedback {
-    const match = matchPullListScan(effectiveItemsRef.current, {
+    const currentItems = applyPendingOps(serverItemsRef.current, pendingOpsRef.current)
+    const match = matchPullListScan(currentItems, {
       name: scan.name,
       cardId: scan.cardId,
       printingId: scan.printingId,
+      setCode: scan.setCode,
+      collectorNumber: scan.collectorNumber,
     })
     if (match.kind === "notFound") {
       return {
@@ -265,10 +331,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       }
     }
     const nextPulled = Math.min(match.item.quantity, match.item.pulled + 1)
-    updatePulled(match.item, nextPulled)
-    effectiveItemsRef.current = effectiveItemsRef.current.map((item) =>
-      item.id === match.item.id ? { ...item, pulled: nextPulled } : item,
-    )
+    adjustPulled(match.item, 1)
     return {
       kind: "matched",
       message: translate("decks:pullList.scanMatched", {
@@ -401,6 +464,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
               item={row.item}
               done={row.done}
               onSetPulled={(next) => updatePulled(row.item, next)}
+              onAdjustPulled={(delta) => adjustPulled(row.item, delta)}
               onShow={() => setFocusedId(row.item.id)}
             />
           )
@@ -414,8 +478,16 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           <Button
             testID="pull-list-add-found"
             preset="primary"
-            disabled={totalPulled === 0}
-            text={translate("decks:pullList.addFound", { count: totalPulled })}
+            disabled={unimportedCount === 0 && pendingToBuyCount === 0}
+            text={
+              unimportedCount > 0
+                ? translate("decks:pullList.addFound", { count: unimportedCount })
+                : pendingToBuyCount > 0
+                  ? translate("decks:pullList.retryToBuySync")
+                  : totalPulled > 0
+                    ? translate("decks:pullList.allAdded")
+                    : translate("decks:pullList.addFound", { count: 0 })
+            }
             onPress={() => {
               setNotice(undefined)
               setConfirmOpen(true)
@@ -472,6 +544,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         <PullListConfirmSheet
           visible={confirmPresence.visible}
           onDismissed={confirmPresence.onDismissed}
+          token={pullList.token}
           title={pullList.title}
           game={pullList.game}
           sourceDeckKey={pullList.sourceDeckKey}
@@ -524,12 +597,14 @@ function PullListItemRow({
   item,
   done,
   onSetPulled,
+  onAdjustPulled,
   onShow,
 }: {
   game: string
   item: PullListItem
   done: boolean
   onSetPulled: (pulled: number) => void
+  onAdjustPulled: (delta: number) => void
   onShow: () => void
 }) {
   const { themed, theme } = useAppTheme()
@@ -591,7 +666,7 @@ function PullListItemRow({
             disabled={item.pulled <= 0}
             hitSlop={6}
             style={[$stepButton, item.pulled <= 0 && $stepDisabled]}
-            onPress={() => onSetPulled(item.pulled - 1)}
+            onPress={() => onAdjustPulled(-1)}
           >
             <Icon icon="minus" size={16} color={theme.colors.text} />
           </TouchableOpacity>
@@ -610,7 +685,7 @@ function PullListItemRow({
             disabled={item.pulled >= item.quantity}
             hitSlop={6}
             style={[$stepButton, item.pulled >= item.quantity && $stepDisabled]}
-            onPress={() => onSetPulled(item.pulled + 1)}
+            onPress={() => onAdjustPulled(1)}
           >
             <Icon icon="plus" size={16} color={theme.colors.text} />
           </TouchableOpacity>

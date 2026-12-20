@@ -1,28 +1,43 @@
+import { useSyncExternalStore } from "react"
 import { Platform, Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
 
 import { readPublicCloudConfig } from "@/features/auth/config"
 import { resolveCardPrintings } from "@/features/collection/cardPricing"
 import { COLLECTION_GAMES } from "@/features/collection/collectionGames"
-import type { AddCollectionCardInput } from "@/features/collection/collectionStore"
+import {
+  addCardsToDeck,
+  addCollectionCards,
+  currentCollectionScope,
+  subscribeCollection,
+  type AddCollectionCardInput,
+} from "@/features/collection/collectionStore"
 import { computeDeckOwnership } from "@/features/collection/deckOwnership"
 import {
   type CollectionGame,
   type SystemCommerceCapabilities,
   systemCommerceCapabilities,
 } from "@/features/collection/systemCapabilities"
-import { listToBuy, setToBuyDone, type ToBuyEntry } from "@/features/collection/toBuyStore"
-import { matchKey } from "@/features/decks/cardNameMatch"
+import {
+  deductToBuyQuantities,
+  type ToBuyDeduction,
+  type ToBuyEntry,
+} from "@/features/collection/toBuyStore"
 import type { DeckCard } from "@/features/decks/deckCards"
 import { shareUrl } from "@/features/decks/shareLinks"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
+import { localCardDb } from "@/storage/localDb"
+import { onStorageClear } from "@/utils/storage"
 
 import { CONDITION_MULTIPLIERS, type CardCondition } from "../../../convex/lib/cardPricing"
+import { nameSearchKey } from "../../../convex/lib/games/cards"
 import {
+  MAX_PULL_LIST_BYTES,
   MAX_PULL_LIST_ITEMS,
   MAX_PULL_LIST_QUANTITY,
+  pullListPayloadBytes,
   type PullListItem,
   type PullListItemInput,
 } from "../../../convex/lib/pullLists"
@@ -31,6 +46,111 @@ export type PullListScanMatch =
   | { kind: "match"; item: PullListItem }
   | { kind: "already"; item: PullListItem }
   | { kind: "notFound" }
+
+export type PullListBuildError =
+  | { ok: false; reason: "empty" }
+  | { ok: false; reason: "tooManyItems"; count: number; max: number }
+  | { ok: false; reason: "quantityTooHigh"; name: string; quantity: number; max: number }
+  | { ok: false; reason: "tooLarge"; bytes: number; maxBytes: number }
+
+export type PullListBuildResult = { ok: true; items: PullListItemInput[] } | PullListBuildError
+
+export interface PendingToBuyDeduction extends ToBuyDeduction {
+  itemId: string
+}
+
+export interface PullListImportLedger {
+  importedByItem: Record<string, number>
+  pendingToBuy: PendingToBuyDeduction[]
+}
+
+export interface UnimportedPullListItem {
+  item: PullListItem
+  quantity: number
+}
+
+const IMPORT_LEDGER_PREFIX = "scryve.pullListImport.v1"
+
+const ledgerKey = (token: string, scope = currentCollectionScope()) =>
+  `${IMPORT_LEDGER_PREFIX}.${scope}.${token}`
+
+const ledgerListeners = new Set<() => void>()
+let ledgerRevision = 0
+
+function notifyLedger() {
+  ledgerRevision += 1
+  for (const listener of ledgerListeners) listener()
+}
+
+subscribeCollection(() => notifyLedger())
+onStorageClear(() => notifyLedger())
+
+function subscribeLedger(listener: () => void) {
+  ledgerListeners.add(listener)
+  return () => {
+    ledgerListeners.delete(listener)
+  }
+}
+
+export function usePullListImportRevision(): number {
+  return useSyncExternalStore(
+    subscribeLedger,
+    () => ledgerRevision,
+    () => ledgerRevision,
+  )
+}
+
+export function readPullListImportLedger(token: string): PullListImportLedger {
+  const raw = localCardDb.getKv(ledgerKey(token))
+  if (!raw) return { importedByItem: {}, pendingToBuy: [] }
+  try {
+    const parsed = JSON.parse(raw) as Partial<PullListImportLedger>
+    const importedByItem: Record<string, number> = {}
+    if (parsed.importedByItem && typeof parsed.importedByItem === "object") {
+      for (const [id, count] of Object.entries(parsed.importedByItem)) {
+        if (typeof count === "number" && Number.isFinite(count) && count > 0) {
+          importedByItem[id] = Math.floor(count)
+        }
+      }
+    }
+    const pendingToBuy = Array.isArray(parsed.pendingToBuy)
+      ? (parsed.pendingToBuy.filter(
+          (entry) =>
+            entry &&
+            typeof entry === "object" &&
+            typeof entry.itemId === "string" &&
+            typeof entry.name === "string" &&
+            typeof entry.quantity === "number" &&
+            entry.quantity > 0,
+        ) as PendingToBuyDeduction[])
+      : []
+    return { importedByItem, pendingToBuy }
+  } catch {
+    return { importedByItem: {}, pendingToBuy: [] }
+  }
+}
+
+function writePullListImportLedger(token: string, ledger: PullListImportLedger): void {
+  if (Object.keys(ledger.importedByItem).length === 0 && ledger.pendingToBuy.length === 0) {
+    localCardDb.deleteKv(ledgerKey(token))
+  } else {
+    localCardDb.setKv(ledgerKey(token), JSON.stringify(ledger))
+  }
+}
+
+export function unimportedPullListItems(
+  token: string,
+  items: readonly PullListItem[],
+): UnimportedPullListItem[] {
+  const ledger = readPullListImportLedger(token)
+  const result: UnimportedPullListItem[] = []
+  for (const item of items) {
+    const imported = ledger.importedByItem[item.id] ?? 0
+    const delta = Math.max(0, item.pulled - imported)
+    if (delta > 0) result.push({ item, quantity: delta })
+  }
+  return result
+}
 
 function isCollectionGame(game: string): game is CollectionGame {
   return COLLECTION_GAMES.some((candidate) => candidate === game)
@@ -49,20 +169,69 @@ function validCondition(condition: string | undefined): CardCondition | undefine
   return condition in CONDITION_MULTIPLIERS ? (condition as CardCondition) : undefined
 }
 
+function validateBuiltPullList(payload: {
+  title: string
+  game: string
+  sourceDeckKey?: string
+  items: PullListItemInput[]
+}): PullListBuildResult {
+  if (payload.items.length === 0) return { ok: false, reason: "empty" }
+  const bytes = pullListPayloadBytes(payload)
+  if (bytes > MAX_PULL_LIST_BYTES) {
+    return { ok: false, reason: "tooLarge", bytes, maxBytes: MAX_PULL_LIST_BYTES }
+  }
+  return { ok: true, items: payload.items }
+}
+
+export function pullListBuildErrorMessage(
+  error: PullListBuildError,
+  source: "deck" | "toBuy",
+): string {
+  switch (error.reason) {
+    case "empty":
+      return translate(source === "deck" ? "decks:pullList.emptyDeck" : "decks:pullList.emptyToBuy")
+    case "tooManyItems":
+      return translate("decks:pullList.tooManyItems", { count: error.count, max: error.max })
+    case "quantityTooHigh":
+      return translate("decks:pullList.quantityTooHigh", { card: error.name, max: error.max })
+    case "tooLarge":
+      return translate("decks:pullList.tooLarge")
+  }
+}
+
 export function buildDeckPullListItems(
   game: string,
   cards: readonly DeckCard[],
-): PullListItemInput[] {
+  title = translate("decks:pullList.title"),
+  sourceDeckKey?: string,
+): PullListBuildResult {
   const ownership = computeDeckOwnership(game, cards)
   const missingOnly = ownership.missingCards > 0
   const source = missingOnly ? ownership.items.filter((item) => item.missing > 0) : ownership.items
+  if (source.length === 0) return { ok: false, reason: "empty" }
+  if (source.length > MAX_PULL_LIST_ITEMS) {
+    return {
+      ok: false,
+      reason: "tooManyItems",
+      count: source.length,
+      max: MAX_PULL_LIST_ITEMS,
+    }
+  }
   const usedIds = new Set<string>()
   const items: PullListItemInput[] = []
 
-  for (let index = 0; index < source.length && items.length < MAX_PULL_LIST_ITEMS; index += 1) {
+  for (let index = 0; index < source.length; index += 1) {
     const entry = source[index]
-    const rawQty = missingOnly ? entry.missing : entry.needed
-    const quantity = Math.min(Math.max(1, Math.round(rawQty)), MAX_PULL_LIST_QUANTITY)
+    const quantity = Math.max(1, Math.round(missingOnly ? entry.missing : entry.needed))
+    if (quantity > MAX_PULL_LIST_QUANTITY) {
+      return {
+        ok: false,
+        reason: "quantityTooHigh",
+        name: entry.name,
+        quantity,
+        max: MAX_PULL_LIST_QUANTITY,
+      }
+    }
     const rawPrintingId = entry.printingId ?? entry.card.scryfallId ?? entry.card.printingId
     const catalogPrinting = rawPrintingId ? catalogDb.getPrinting(game, rawPrintingId) : undefined
     const baseId = rawPrintingId ?? entry.cardId ?? `deck-${index}`
@@ -91,20 +260,44 @@ export function buildDeckPullListItems(
       ...(smallImageUrl ? { smallImageUrl } : {}),
     })
   }
-  return items
+  return validateBuiltPullList({
+    title,
+    game,
+    ...(sourceDeckKey ? { sourceDeckKey } : {}),
+    items,
+  })
 }
 
 export function buildToBuyPullListItems(
   game: CollectionGame,
   entries: readonly ToBuyEntry[],
-): PullListItemInput[] {
+  title = translate("decks:collection.toBuy"),
+): PullListBuildResult {
+  const active = entries.filter((entry) => !entry.done && entry.quantity > 0)
+  if (active.length === 0) return { ok: false, reason: "empty" }
+  if (active.length > MAX_PULL_LIST_ITEMS) {
+    return {
+      ok: false,
+      reason: "tooManyItems",
+      count: active.length,
+      max: MAX_PULL_LIST_ITEMS,
+    }
+  }
   const usedIds = new Set<string>()
   const items: PullListItemInput[] = []
 
-  for (let index = 0; index < entries.length && items.length < MAX_PULL_LIST_ITEMS; index += 1) {
-    const entry = entries[index]
-    if (entry.done || entry.quantity <= 0) continue
-    const quantity = Math.min(Math.max(1, Math.round(entry.quantity)), MAX_PULL_LIST_QUANTITY)
+  for (let index = 0; index < active.length; index += 1) {
+    const entry = active[index]
+    const quantity = Math.max(1, Math.round(entry.quantity))
+    if (quantity > MAX_PULL_LIST_QUANTITY) {
+      return {
+        ok: false,
+        reason: "quantityTooHigh",
+        name: entry.name,
+        quantity,
+        max: MAX_PULL_LIST_QUANTITY,
+      }
+    }
     let id = entry.id || `to-buy-${index}`
     let suffix = 1
     while (usedIds.has(id)) {
@@ -134,12 +327,22 @@ export function buildToBuyPullListItems(
       ...(smallImageUrl ? { smallImageUrl } : {}),
     })
   }
-  return items
+  return validateBuiltPullList({ title, game, items })
+}
+
+function rowRequiresSpecificPrinting(item: PullListItem): boolean {
+  return Boolean(item.printingId || item.setCode || item.collectorNumber)
 }
 
 export function matchPullListScan(
   items: readonly PullListItem[],
-  scan: { name: string; cardId?: string; printingId?: string },
+  scan: {
+    name: string
+    cardId?: string
+    printingId?: string
+    setCode?: string
+    collectorNumber?: string
+  },
 ): PullListScanMatch {
   const pick = (predicate: (item: PullListItem) => boolean): PullListScanMatch | undefined => {
     const matching = items.filter(predicate)
@@ -152,13 +355,28 @@ export function matchPullListScan(
     const byPrinting = pick((item) => item.printingId === scan.printingId)
     if (byPrinting) return byPrinting
   }
+  const scanSet = scan.setCode?.trim().toLowerCase()
+  const scanCollector = scan.collectorNumber?.trim().toLowerCase()
+  if (scanSet && scanCollector) {
+    const bySetCollector = pick(
+      (item) =>
+        !item.printingId &&
+        item.setCode?.trim().toLowerCase() === scanSet &&
+        item.collectorNumber?.trim().toLowerCase() === scanCollector,
+    )
+    if (bySetCollector) return bySetCollector
+  }
   if (scan.cardId) {
-    const byCardId = pick((item) => item.cardId === scan.cardId)
+    const byCardId = pick(
+      (item) => !rowRequiresSpecificPrinting(item) && item.cardId === scan.cardId,
+    )
     if (byCardId) return byCardId
   }
-  const key = matchKey(scan.name)
+  const key = nameSearchKey(scan.name)
   if (key) {
-    const byName = pick((item) => matchKey(item.name) === key)
+    const byName = pick(
+      (item) => !rowRequiresSpecificPrinting(item) && nameSearchKey(item.name) === key,
+    )
     if (byName) return byName
   }
   return { kind: "notFound" }
@@ -166,14 +384,14 @@ export function matchPullListScan(
 
 export function resolvePullListCollectionInputs(
   game: string,
-  items: readonly PullListItem[],
+  entries: readonly UnimportedPullListItem[],
 ): AddCollectionCardInput[] {
-  const active = items.filter((item) => item.pulled > 0)
+  const active = entries.filter((entry) => entry.quantity > 0)
   if (active.length === 0) return []
   const capabilities = systemCommerceCapabilities(game)
   const resolved = resolveCardPrintings(
     game,
-    active.map((item) => ({
+    active.map(({ item }) => ({
       name: item.name,
       cardId: item.cardId,
       printingId: item.printingId,
@@ -181,7 +399,7 @@ export function resolvePullListCollectionInputs(
     { match: "keepStated" },
   )
 
-  return active.map((item, index) => {
+  return active.map(({ item, quantity }, index) => {
     const match = resolved[index]
     const printing = match.printing
     const condition = validCondition(item.condition)
@@ -194,33 +412,104 @@ export function resolvePullListCollectionInputs(
       collectorNumber: printing?.collectorNumber ?? item.collectorNumber ?? "",
       finish: preferredFinish(printing, capabilities),
       ...(condition ? { condition } : {}),
-      quantity: item.pulled,
+      quantity,
       imageUrl: printing?.imageUrl ?? item.imageUrl,
       smallImageUrl: printing?.smallImageUrl ?? item.smallImageUrl,
     }
   })
 }
 
-export function markMatchingToBuyDone(game: string, items: readonly PullListItem[]): void {
-  if (!isCollectionGame(game) || items.length === 0) return
-  const openEntries = listToBuy(game).filter((entry) => !entry.done)
-  if (openEntries.length === 0) return
+export function reconcilePendingPullListToBuy(
+  token: string,
+  game: string,
+  reconcile: (
+    targetGame: CollectionGame,
+    deductions: readonly ToBuyDeduction[],
+  ) => void = deductToBuyQuantities,
+): boolean {
+  const ledger = readPullListImportLedger(token)
+  if (ledger.pendingToBuy.length === 0) return false
+  if (isCollectionGame(game)) {
+    reconcile(game, ledger.pendingToBuy)
+  }
+  writePullListImportLedger(token, {
+    importedByItem: ledger.importedByItem,
+    pendingToBuy: [],
+  })
+  notifyLedger()
+  return true
+}
 
-  const matchedEntryIds = new Set<string>()
-  for (const item of items) {
-    if (item.pulled <= 0) continue
-    const itemNameKey = matchKey(item.name)
-    for (const entry of openEntries) {
-      if (matchedEntryIds.has(entry.id)) continue
-      const matches =
-        entry.id === item.id ||
-        (Boolean(item.printingId) && entry.printingId === item.printingId) ||
-        (Boolean(item.cardId) && entry.cardId === item.cardId) ||
-        (Boolean(itemNameKey) && matchKey(entry.name) === itemNameKey)
-      if (matches) matchedEntryIds.add(entry.id)
+export function importPullListFinds(args: {
+  token: string
+  title: string
+  game: string
+  sourceDeckKey?: string
+  place: "deck" | "unsorted" | (string & {})
+  selections: readonly UnimportedPullListItem[]
+  reconcileToBuy?: (targetGame: CollectionGame, deductions: readonly ToBuyDeduction[]) => void
+}): { importedCount: number; reconciledPending: boolean } {
+  const ledger = readPullListImportLedger(args.token)
+  const clamped: UnimportedPullListItem[] = []
+  for (const selection of args.selections) {
+    const alreadyImported = ledger.importedByItem[selection.item.id] ?? 0
+    const available = Math.max(0, selection.item.pulled - alreadyImported)
+    const quantity = Math.min(available, Math.max(0, Math.floor(selection.quantity)))
+    if (quantity > 0) clamped.push({ item: selection.item, quantity })
+  }
+
+  let importedCount = 0
+  if (clamped.length > 0) {
+    const inputs = resolvePullListCollectionInputs(args.game, clamped)
+    if (inputs.length > 0) {
+      const nextImported = { ...ledger.importedByItem }
+      const newPending: PendingToBuyDeduction[] = []
+      for (const { item, quantity } of clamped) {
+        nextImported[item.id] = (nextImported[item.id] ?? 0) + quantity
+        newPending.push({
+          itemId: item.id,
+          id: item.id,
+          name: item.name,
+          ...(item.cardId ? { cardId: item.cardId } : {}),
+          ...(item.printingId ? { printingId: item.printingId } : {}),
+          ...(item.setCode ? { setCode: item.setCode } : {}),
+          ...(item.collectorNumber ? { collectorNumber: item.collectorNumber } : {}),
+          quantity,
+        })
+      }
+      const nextLedger: PullListImportLedger = {
+        importedByItem: nextImported,
+        pendingToBuy: [...ledger.pendingToBuy, ...newPending],
+      }
+      const recordLedger = () => writePullListImportLedger(args.token, nextLedger)
+      if (args.place === "deck" && args.sourceDeckKey) {
+        addCardsToDeck(
+          { deckKey: args.sourceDeckKey, name: args.title, game: args.game },
+          inputs,
+          Date.now(),
+          recordLedger,
+        )
+      } else {
+        const binderId = args.place === "unsorted" ? undefined : args.place
+        addCollectionCards(
+          inputs.map((input) => ({
+            ...input,
+            ...(binderId ? { binderId } : {}),
+          })),
+          recordLedger,
+        )
+      }
+      importedCount = clamped.reduce((sum, entry) => sum + entry.quantity, 0)
+      notifyLedger()
     }
   }
-  for (const entryId of matchedEntryIds) setToBuyDone(game, entryId, true)
+
+  const reconciledPending = reconcilePendingPullListToBuy(
+    args.token,
+    args.game,
+    args.reconcileToBuy,
+  )
+  return { importedCount, reconciledPending }
 }
 
 export async function sharePullListLink(
