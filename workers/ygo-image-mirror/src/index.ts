@@ -7,6 +7,7 @@ import {
   RequestFailure,
   validateMirrorInput,
 } from "./validation"
+import { CATALOG_MANIFEST_GAMES, decodeCatalogManifest } from "../../../convex/lib/catalogManifest"
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const MAX_REQUEST_BYTES = 8 * 1024
@@ -33,6 +34,11 @@ const DATASET_CACHE = "public, max-age=86400"
 // why: prices.json refreshes every 2h; a 24h edge cache hid fresh stock and prices for up to a day.
 const PRICES_DATASET_CACHE = "public, max-age=1800"
 const PRICES_DATASET_KEY_PATTERN = /^datasets\/[^/]+\/prices\.json$/
+// why: clients check the manifest on use; a long edge copy would hide a new pointer for hours.
+const MANIFEST_CACHE = "public, max-age=300"
+const PACK_CACHE = "public, max-age=31536000, immutable"
+const MANIFEST_KEY_PATTERN = /^datasets\/([a-z]+)\/manifest\.json$/
+const PACK_KEY_PATTERN = /^datasets\/([a-z]+)\/packs\/(?:printings|prices)-[0-9a-f]{32}\.json$/
 const FETCH_TIMEOUT_MS = 10_000
 const BROWSER_CACHE = "public, max-age=3600"
 const CDN_CACHE = "public, max-age=86400"
@@ -78,7 +84,41 @@ function imageHeaders(object: R2Object) {
 }
 
 function datasetCacheControl(key: string) {
+  if (PACK_KEY_PATTERN.test(key)) return PACK_CACHE
+  if (MANIFEST_KEY_PATTERN.test(key)) return MANIFEST_CACHE
   return PRICES_DATASET_KEY_PATTERN.test(key) ? PRICES_DATASET_CACHE : DATASET_CACHE
+}
+
+function datasetKey(pathname: string): string | undefined {
+  const legacy = DATASET_KEYS[pathname]
+  if (legacy) return legacy
+  const key = pathname.slice(1)
+  const game = (MANIFEST_KEY_PATTERN.exec(key) ?? PACK_KEY_PATTERN.exec(key))?.[1]
+  return game && CATALOG_MANIFEST_GAMES.has(game) ? key : undefined
+}
+
+async function gunzipJson(bytes: Uint8Array): Promise<unknown> {
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))
+  return await new Response(stream).json()
+}
+
+/** why: a manifest switches every client at once, so it may only name packs that are already stored. */
+async function requireManifestPacks(env: Env, key: string, bytes: Uint8Array): Promise<void> {
+  let manifest
+  try {
+    manifest = decodeCatalogManifest(await gunzipJson(bytes))
+  } catch {
+    throw new RequestFailure(400, "Invalid catalog manifest")
+  }
+  const packsDir = key.replace(/manifest\.json$/, "packs")
+  const packKeys = [
+    `${packsDir}/printings-${manifest.printings}.json`,
+    `${packsDir}/prices-${manifest.prices}.json`,
+  ]
+  const stored = await Promise.all(packKeys.map((packKey) => env.YGO_IMAGES.head(packKey)))
+  if (stored.some((object) => !object)) {
+    throw new RequestFailure(409, "Catalog manifest names a missing pack")
+  }
 }
 
 function datasetHeaders(object: R2Object) {
@@ -213,6 +253,12 @@ async function putDataset(request: Request, env: Env, key: string): Promise<Resp
       : await readBoundedBody(request.body, MAX_DATASET_BYTES, "Dataset is too large")
   if (bytes.byteLength > MAX_DATASET_BYTES) throw new RequestFailure(413, "Dataset is too large")
   if (!isGzip(bytes)) throw new RequestFailure(415, "Dataset must be gzip")
+  if (PACK_KEY_PATTERN.test(key)) {
+    // why: a pack id names its content, so the first upload stays and clients holding its URL keep it.
+    const existing = await env.YGO_IMAGES.head(key)
+    if (existing) return noStoreJson({ key, bytes: existing.size, etag: existing.httpEtag })
+  }
+  if (MANIFEST_KEY_PATTERN.test(key)) await requireManifestPacks(env, key, bytes)
 
   const object = await env.YGO_IMAGES.put(key, bytes, {
     httpMetadata: {
@@ -356,14 +402,14 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
   if (request.method === "OPTIONS" && url.pathname.startsWith("/images/")) {
     return new Response(null, { status: 204, headers: CORS_HEADERS })
   }
-  const datasetKey = DATASET_KEYS[url.pathname]
-  if (datasetKey) {
+  const dataset = datasetKey(url.pathname)
+  if (dataset) {
     if (request.method === "OPTIONS")
       return new Response(null, { status: 204, headers: CORS_HEADERS })
     if (request.method === "GET" || request.method === "HEAD") {
-      return await serveObject(request, env, datasetKey, datasetHeaders)
+      return await serveObject(request, env, dataset, datasetHeaders)
     }
-    if (request.method === "PUT") return await putDataset(request, env, datasetKey)
+    if (request.method === "PUT") return await putDataset(request, env, dataset)
   }
   if (request.method === "POST" && url.pathname === "/mirror") {
     return await mirrorImage(request, env)
