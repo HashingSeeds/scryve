@@ -31,6 +31,14 @@ export type CardScanBand = {
   languages?: readonly string[]
 }
 
+export type CardAcquisitionStartSignal = "active" | "sceneChanged" | "outline"
+
+export type CardAcquisitionTiming = {
+  startSignal: CardAcquisitionStartSignal
+  firstOutlineMs?: number
+  firstBandOcrMs?: (number | null)[]
+}
+
 export type CardPhotoText = {
   width: number
   height: number
@@ -47,6 +55,8 @@ export type CardPhotoText = {
   nativeScan?: number
   // why: binaries from before camera timing omit this, so processing latency has no sample there.
   processingMs?: number
+  // why: binaries from before acquisition timing omit this, so acquisition latency has no sample there.
+  acquisition?: CardAcquisitionTiming
   cardCorners?: Point[]
   // why: native sends this once when motion settles into a new scene, so orientation can reset per card.
   sceneChanged?: boolean

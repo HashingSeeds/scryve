@@ -647,8 +647,14 @@ function ScanSession({
         buylistCents: card.buylistCents,
       })
       const acceptedAt = Date.now()
+      const namedForAccept = cardRead.current
+      const acceptLatencyMs =
+        namedForAccept?.name === card.name
+          ? Math.max(0, acceptedAt - namedForAccept.firstAt)
+          : undefined
+      cardRead.current = undefined
       lastAcceptedAt.current = acceptedAt
-      diagnostics.recordAccept({ name: card.name, at: acceptedAt, explicitRepeat })
+      diagnostics.recordAccept({ name: card.name, at: acceptedAt, explicitRepeat, acceptLatencyMs })
       noteAccepted(
         scanState.current,
         {
@@ -699,9 +705,15 @@ function ScanSession({
           ? "hit"
           : "added",
     )
+    const acceptedAt = Date.now()
+    const namedForAccept = cardRead.current
+    const acceptLatencyMs =
+      namedForAccept?.name === card.name
+        ? Math.max(0, acceptedAt - namedForAccept.firstAt)
+        : undefined
     if (__DEV__) {
-      const at = Date.now()
-      const named = cardRead.current
+      const at = acceptedAt
+      const named = namedForAccept
       cardRead.current = undefined
       const bottom = bottomLines?.length ? [...new Set(bottomLines)].slice(-6) : undefined
       console.log(
@@ -720,10 +732,11 @@ function ScanSession({
           ...(bottom ? { bottom } : {}),
         })}`,
       )
+    } else {
+      cardRead.current = undefined
     }
-    const acceptedAt = Date.now()
     lastAcceptedAt.current = acceptedAt
-    diagnostics.recordAccept({ name: card.name, at: acceptedAt, explicitRepeat })
+    diagnostics.recordAccept({ name: card.name, at: acceptedAt, explicitRepeat, acceptLatencyMs })
     noteAccepted(
       scanState.current,
       {
@@ -792,13 +805,14 @@ function ScanSession({
     )
   }
 
-  function count({ cardCorners, detection, processingMs }: CardPhotoText) {
+  function count({ cardCorners, detection, processingMs, acquisition }: CardPhotoText) {
     const scan = session.current
     scan.reads += 1
     if (cardCorners) scan.outlinedReads += 1
     else if (detection?.rectangles.some((rect) => rect.rejected === "size")) scan.sizeRejected += 1
     diagnostics.observeHeat(heatAvailable ? detection?.thermal : undefined)
     diagnostics.recordProcessing(processingMs)
+    diagnostics.recordAcquisition(acquisition)
   }
 
   function applyUpgrade({ last, next, refined, change, language }: ScanUpgrade) {
@@ -1002,7 +1016,10 @@ function ScanSession({
       { read: frameRead, photo, upsideDown, now, lookup },
       applyUpgrade,
     )
-    if (heldBefore && !scan.held) diagnostics.noteBlankReset()
+    if (heldBefore && !scan.held) {
+      diagnostics.noteBlankReset()
+      cardRead.current = undefined
+    }
     const { match } = step
     const { rowsFromCardTop } = frameRead
     if (rowsFromCardTop.length) onRead?.({ rowsFromCardTop, photo, framing }, match?.name)
@@ -1016,7 +1033,7 @@ function ScanSession({
       lines: hintLines,
     })
     if (triggeredLanguageHint) setShowLanguageHint(true)
-    if (__DEV__ && match) {
+    if (match) {
       const named = cardRead.current
       cardRead.current =
         named?.name === match.name

@@ -68,6 +68,8 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
   private val analysisExecutor = Executors.newSingleThreadExecutor()
   private val motionGate = CardMotionGate()
+  private val acquisitionTimer = CardAcquisitionTimer()
+  private var lastAcceptedToken = 0
   private var cameraProvider: ProcessCameraProvider? = null
   private var camera: Camera? = null
   private var useCases: UseCaseGroup? = null
@@ -80,10 +82,17 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private var lastCardAt = 0L
   private var showingCard = false
   private var pendingSceneChanged = false
+  private var pendingSceneChangedForTimer = false
   private var focusedGuide = false
   private var torchCurrentlyOn = false
 
   @Volatile var active = false
+    set(value) {
+      field = value
+      if (!value) {
+        acquisitionTimer.reset()
+      }
+    }
   @Volatile var torchEnabled = false
   @Volatile var explicitTorchLevel: Double? = null
   @Volatile var zoomRatio = 1.0f
@@ -175,6 +184,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
 
   fun setOcrBands(raw: List<Map<String, Any>>?) {
     configuredOcrBands = parseScanBands(raw) ?: DEFAULT_SCAN_BANDS
+    acquisitionTimer.reset()
   }
 
   fun setArtBand(raw: Map<String, Double>?) {
@@ -244,6 +254,10 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   fun setAcceptedToken(token: Int) {
+    if (token > lastAcceptedToken) {
+      lastAcceptedToken = token
+      acquisitionTimer.reset()
+    }
     motionGate.onAccepted(token)
   }
 
@@ -360,7 +374,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     val image = frame.image
     val now = SystemClock.elapsedRealtime()
     val heat = heat()
-    if (!active && showingCard) lose()
+    if (!active && showingCard) lose(notifyTimer = false)
     if (!active || image == null || now - lastFrameAt < msBetweenReads(heat)) {
       frame.close()
       return
@@ -372,16 +386,34 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     val height = if (sideways) frame.width else frame.height
     val luma = extractLuma(frame, rotation)
     val gate = motionGate.evaluate(luma, bulkMode)
-    if (gate.sceneChanged) pendingSceneChanged = true
+    if (gate.sceneChanged) {
+      pendingSceneChanged = true
+      pendingSceneChangedForTimer = true
+    }
     if (!gate.shouldRead) {
       frame.close()
       return
     }
+    val bands = configuredOcrBands
+    val sceneChangedForTimer = pendingSceneChangedForTimer
+    pendingSceneChangedForTimer = false
+    val cycleId = acquisitionTimer.beginFrame(
+      atMs = now,
+      sceneChanged = sceneChangedForTimer,
+      bandCount = bands.size,
+    )
     val detection = findCard(luma, width, height)
     val card = detection.card
+    val outlineRecord = if (card != null) {
+      acquisitionTimer.recordOutline(cycleId, SystemClock.elapsedRealtime(), bands.size)
+    } else {
+      OutlineRecord(cycleId, null)
+    }
+    val effectiveCycleId = outlineRecord.cycleId
+    val newlyLatchedOutlineMs = outlineRecord.firstOutlineMs
     if (card != null) {
-      val bands = configuredOcrBands
       val crops = cropCardBands(card.corners, frame.width, frame.height, rotation, READ_MARGIN, bands)
+      val bandCompletedAt = java.util.concurrent.atomic.AtomicLongArray(crops.size)
       val jobs = crops.mapIndexed { index, crop ->
         val bytes = nv21(image, crop, bandBuffers.getOrNull(index)).also { bandBuffers[index] = it }
         val input = InputImage.fromByteBuffer(
@@ -391,7 +423,13 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
           rotation,
           InputImage.IMAGE_FORMAT_NV21,
         )
-        Triple(crop, bytes, recognizer.process(input))
+        val task = recognizer.process(input)
+        task.addOnSuccessListener(analysisExecutor) { text ->
+          if (text.text.isNotBlank()) {
+            bandCompletedAt.compareAndSet(index, 0L, SystemClock.elapsedRealtime())
+          }
+        }
+        Triple(crop, bytes, task)
       }
       val artHash = artBand?.let { band ->
         artHashForCard(
@@ -438,6 +476,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
                 isCroppedBand = last,
               )
             }
+            val finishedAt = SystemClock.elapsedRealtime()
             val photo = mutableMapOf<String, Any>(
               "width" to width,
               "height" to height,
@@ -445,10 +484,23 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
               "bottomLines" to if (bandLines.size > 1) bandLines.drop(1).flatten() else emptyList(),
               "bandLines" to bandLines,
               "nativeScan" to 2,
-              "processingMs" to (SystemClock.elapsedRealtime() - now).toDouble(),
+              "processingMs" to (finishedAt - now).toDouble(),
               "detection" to mapOf("rectangles" to detection.rectangles.map(::describe), "thermal" to heat),
               "cardCorners" to card.corners.map { mapOf("x" to it.x, "y" to it.y) },
             )
+            val acquisition = acquisitionTimer.finishFrame(
+              cycleId = effectiveCycleId,
+              newlyLatchedOutlineMs = newlyLatchedOutlineMs,
+              bandCompletedAtMs = bandLines.mapIndexed { index, lines ->
+                if (!bandHasNonEmptyText(lines)) {
+                  null
+                } else {
+                  val recorded = bandCompletedAt.get(index)
+                  if (recorded > 0L) recorded else finishedAt
+                }
+              },
+            )
+            if (acquisition != null) photo["acquisition"] = acquisition.toPayload()
             if (artHash != null) photo["artHash"] = artHash
             if (faceSignatureFields != null) photo.putAll(faceSignatureFields)
             if (energy != null) photo["energy"] = energy
@@ -597,8 +649,9 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     return detection
   }
 
-  private fun lose() {
+  private fun lose(notifyTimer: Boolean = true) {
     showingCard = false
+    if (notifyTimer) acquisitionTimer.onCardLost()
     outline.show(null)
   }
 
@@ -616,7 +669,9 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     explicitTorchLevel = null
     torchCurrentlyOn = false
     pendingSceneChanged = false
+    pendingSceneChangedForTimer = false
     motionGate.reset()
+    acquisitionTimer.reset()
     camera?.cameraControl?.enableTorch(false)
     camera = null
     useCases?.let { group -> cameraProvider?.unbind(*group.useCases.toTypedArray()) }

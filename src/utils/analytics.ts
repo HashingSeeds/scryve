@@ -87,6 +87,10 @@ const SCAN_COUNT_KEYS = [
   "printing_prompt_edited_count",
   "printing_unprompted_edited_count",
   "processing_sample_count",
+  "first_outline_sample_count",
+  "first_band0_ocr_sample_count",
+  "first_band1_ocr_sample_count",
+  "accept_latency_sample_count",
   "heat_change_count",
   "same_card_readd_after_blank_count",
   "same_card_readd_after_blank_explicit_count",
@@ -121,6 +125,10 @@ const BOOLEAN_KEYS = new Set<string>([
 const NUMBER_KEYS = new Set<string>([
   "duration_ms",
   "processing_latency_ms",
+  "first_outline_latency_ms",
+  "first_band0_ocr_latency_ms",
+  "first_band1_ocr_latency_ms",
+  "accept_latency_ms",
   "viable_printing_count",
   "result_count",
   "rank",
@@ -183,6 +191,10 @@ type Events = {
     system: string
     duration_ms: number
     processing_latency_ms?: number
+    first_outline_latency_ms?: number
+    first_band0_ocr_latency_ms?: number
+    first_band1_ocr_latency_ms?: number
+    accept_latency_ms?: number
     peak_heat?: (typeof values.peak_heat)[number]
   } & Partial<Record<(typeof SCAN_COUNT_KEYS)[number], number>> &
     Partial<Record<(typeof SCAN_BOOLEAN_KEYS)[number], boolean>> & {
@@ -299,6 +311,10 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
     "system",
     "duration_ms",
     "processing_latency_ms",
+    "first_outline_latency_ms",
+    "first_band0_ocr_latency_ms",
+    "first_band1_ocr_latency_ms",
+    "accept_latency_ms",
     "peak_heat",
     ...SCAN_COUNT_KEYS,
     ...SCAN_BOOLEAN_KEYS,
