@@ -6,7 +6,16 @@ export interface CatalogManifest {
   pricesAsOf: number
 }
 
-export const CATALOG_MANIFEST_GAMES: ReadonlySet<string> = new Set(["pokemon"])
+export const CATALOG_MANIFEST_GAMES: ReadonlySet<string> = new Set(["pokemon", "pokemon-ja"])
+
+export function localizedCatalogGame(game: string, language?: string): string {
+  const normalized = language?.trim().toLowerCase()
+  if (normalized) {
+    const candidate = `${game}-${normalized}`
+    if (CATALOG_MANIFEST_GAMES.has(candidate)) return candidate
+  }
+  return game
+}
 
 const PACK_ID = /^[0-9a-f]{32}$/
 

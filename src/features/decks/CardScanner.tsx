@@ -66,7 +66,12 @@ import { captureAnalytics } from "@/utils/analytics"
 import { storage } from "@/utils/storage"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
-import { closestNamesFromCardTop, type CardNameIndex, type CardNameMatch } from "./cardNameMatch"
+import {
+  cardNameIndex,
+  closestNamesFromCardTop,
+  type CardNameIndex,
+  type CardNameMatch,
+} from "./cardNameMatch"
 import {
   COLLECTOR_LANGUAGES,
   cardScanSpec,
@@ -113,6 +118,7 @@ import {
   type VisualPick,
 } from "./scanSession"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
+import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 import {
   CardTextCamera,
   prepareScanHaptics,
@@ -352,7 +358,17 @@ function ScanSession({
   const heatAvailable = Platform.OS !== "android" || Number(Platform.Version) >= 29
   const usesMtgFoilStar = Boolean(systemCaps.foilStarDetection)
   const printingLevelIdentity = Boolean(systemCaps.printingLevelIdentity)
-  useCatalogSync(game, showPrereleaseHud)
+  const catalogGame =
+    __DEV__ && process.env.EXPO_PUBLIC_POKEMON_JA_PILOT === "1"
+      ? localizedCatalogGame(game, "ja")
+      : game
+  const defaultCatalogLanguage = catalogGame === "pokemon-ja" ? "ja" : "en"
+  const catalogSync = useCatalogSync(catalogGame, showPrereleaseHud)
+  const effectiveNameIndex = useMemo(() => {
+    if (catalogGame === game) return nameIndex
+    const names = catalogSync.version >= 0 ? catalogDb.listPrintingNames(catalogGame) : []
+    return names.length > 0 ? cardNameIndex(names) : undefined
+  }, [catalogGame, catalogSync.version, game, nameIndex])
   const [lastPhoto, setLastPhoto] = useState<CardPhotoText>()
   const view = useRef<LayoutRectangle>(undefined)
   const [frame, setFrame] = useState<LayoutRectangle>()
@@ -701,12 +717,12 @@ function ScanSession({
     }
     const committed =
       change?.printing ??
-      (last.printingId ? catalogDb.getPrinting(game, last.printingId) : undefined)
+      (last.printingId ? catalogDb.getPrinting(catalogGame, last.printingId) : undefined)
     const nextFinish = change?.finish ?? next.finish
     const price =
       change?.price ??
       (committed
-        ? lookupPrintingPrice(game, committed.printingId, nextFinish, last.condition)
+        ? lookupPrintingPrice(catalogGame, committed.printingId, nextFinish, last.condition)
         : undefined)
     if (__DEV__) {
       console.log(
@@ -794,9 +810,9 @@ function ScanSession({
     if (upsideDown !== cardUpsideDown) setCardUpsideDown(upsideDown)
     const framing = { view: view.current, frame }
     const frameRead = readScanFrame({
-      game,
+      game: catalogGame,
       profile: scanProfile,
-      nameIndex,
+      nameIndex: effectiveNameIndex,
       photo,
       framing,
       upsideDown,
@@ -812,9 +828,9 @@ function ScanSession({
     const step = stepScanSession(
       scan,
       {
-        game,
+        game: catalogGame,
         profile: scanProfile,
-        hasNameIndex: Boolean(nameIndex),
+        hasNameIndex: Boolean(effectiveNameIndex),
         lockedSet,
         finish,
         finishLocked,
@@ -841,7 +857,7 @@ function ScanSession({
         return
       case "unread":
         // why: glare can hide the name of a card that was already read, and that card is still the one in view.
-        if (!scan.held) setStatus(nameIndex ? "unsure" : "loading")
+        if (!scan.held) setStatus(effectiveNameIndex ? "unsure" : "loading")
         return
       case "held":
         return showSameCard(step.name)
@@ -868,8 +884,13 @@ function ScanSession({
     setStatus(
       singleton && !BASIC_LANDS.has(step.match.name) ? { alreadyInDeck: step.match.name } : "same",
     )
-    const alternates = nameIndex
-      ? closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1, scanProfile)
+    const alternates = effectiveNameIndex
+      ? closestNamesFromCardTop(
+          effectiveNameIndex,
+          rowsFromCardTop,
+          ALTERNATE_COUNT + 1,
+          scanProfile,
+        )
           .filter((name) => name !== step.match.name)
           .slice(0, ALTERNATE_COUNT)
       : []
@@ -885,7 +906,7 @@ function ScanSession({
         collectorNumber: resolved.printing?.collectorNumber ?? bottomHint.collectorNumber,
         finish: resolved.finish,
         condition,
-        language: bottomHint.language ?? "en",
+        language: bottomHint.language ?? defaultCatalogLanguage,
         imageUrl: resolved.printing?.smallImageUrl ?? resolved.printing?.imageUrl,
         retailCents: resolved.price.retailCents,
         buylistCents: resolved.price.buylistCents,
@@ -1127,10 +1148,12 @@ function ScanSession({
   }
 
   function editCopy(target: ScannedCard, copy: { finish?: CardFinish; language?: string }) {
-    const printing = target.printingId ? catalogDb.getPrinting(game, target.printingId) : undefined
+    const printing = target.printingId
+      ? catalogDb.getPrinting(catalogGame, target.printingId)
+      : undefined
     if (!printing) return
     const finish = copy.finish ?? target.finish
-    const price = lookupPrintingPrice(game, printing.printingId, finish, target.condition)
+    const price = lookupPrintingPrice(catalogGame, printing.printingId, finish, target.condition)
     editCard(target, {
       printing,
       finish,
@@ -1193,7 +1216,7 @@ function ScanSession({
     const lockedSet = setLock.trim().toUpperCase()
     const replacement = name
       ? resolveScannedPrinting(
-          game,
+          catalogGame,
           name,
           {},
           {
@@ -1343,21 +1366,21 @@ function ScanSession({
   const lastPrinting = useMemo(
     () =>
       showPrereleaseHud && last?.printingId
-        ? catalogDb.getPrinting(game, last.printingId)
+        ? catalogDb.getPrinting(catalogGame, last.printingId)
         : undefined,
-    [showPrereleaseHud, game, last?.printingId],
+    [showPrereleaseHud, catalogGame, last?.printingId],
   )
   const lastFinishChoices = useMemo(() => {
     if (!lastPrinting) return []
     const siblings = listCardPrintings(
-      game,
+      catalogGame,
       printingLevelIdentity
         ? { name: lastPrinting.name }
         : { name: lastPrinting.name, cardId: lastPrinting.cardId },
       { cardIdMayBePrinting: true },
     )
-    return finishChoicesForPrinting(game, lastPrinting, siblings, gameFinishes)
-  }, [game, lastPrinting, printingLevelIdentity, gameFinishes])
+    return finishChoicesForPrinting(catalogGame, lastPrinting, siblings, gameFinishes)
+  }, [catalogGame, lastPrinting, printingLevelIdentity, gameFinishes])
 
   function sectionLabel(id: string) {
     return deck?.sections.find((section) => section.id === id)?.label ?? id
@@ -1418,7 +1441,7 @@ function ScanSession({
                       lastFinishChoices.length
                   ]
                 const price = lookupPrintingPrice(
-                  game,
+                  catalogGame,
                   next.printing.printingId,
                   next.finish,
                   card.condition,
@@ -1792,7 +1815,7 @@ function ScanSession({
               game={game}
               source={
                 (previewing.printingId
-                  ? catalogDb.getPrinting(game, previewing.printingId)?.imageUrl
+                  ? catalogDb.getPrinting(catalogGame, previewing.printingId)?.imageUrl
                   : undefined) ?? previewing.imageUrl
               }
               style={$previewImage}
@@ -1953,7 +1976,7 @@ function ScanSession({
       {pickingPrinting ? (
         <PrintingPickerSheet
           visible
-          game={game}
+          game={catalogGame}
           cardName={pickingPrinting.card.name}
           cardId={pickingPrinting.card.cardId}
           selectedPrintingId={pickingPrinting.card.printingId}

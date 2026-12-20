@@ -3603,6 +3603,166 @@ describe("printing review offered in development builds", () => {
     expect(picker(view)).toBeNull()
     expect(reviews()).toEqual([])
   })
+
+  describe("Japanese Pokémon dev opt-in pilot", () => {
+    const previousPilot = process.env.EXPO_PUBLIC_POKEMON_JA_PILOT
+
+    afterEach(() => {
+      if (previousPilot === undefined) delete process.env.EXPO_PUBLIC_POKEMON_JA_PILOT
+      else process.env.EXPO_PUBLIC_POKEMON_JA_PILOT = previousPilot
+      catalogDb.clearAll()
+    })
+
+    test("uses pokemon-ja names and prices on scan without falling back to English", async () => {
+      process.env.EXPO_PUBLIC_POKEMON_JA_PILOT = "1"
+      catalogDb.clearAll()
+      catalogDb.replacePrintings(
+        "pokemon",
+        [
+          {
+            game: "pokemon",
+            printingId: "sv03.5-001",
+            cardId: "sv03.5-001",
+            name: "Bulbasaur",
+            nameNormalized: "bulbasaur",
+            setCode: "mew",
+            setName: "151",
+            collectorNumber: "001/165",
+            finishes: ["nonfoil"],
+          },
+        ],
+        "2026-01-01",
+      )
+      catalogDb.replacePrices("pokemon", [
+        {
+          game: "pokemon",
+          printingId: "sv03.5-001",
+          finish: "nonfoil",
+          source: "tcgplayer",
+          currency: "USD",
+          retailCents: 999,
+          updatedAt: "2026-01-01",
+        },
+      ])
+
+      const sendCard = (title: string, bottom: string) =>
+        act(() =>
+          mockOnText?.({
+            nativeEvent: {
+              width: 960,
+              height: 1280,
+              lines: [
+                { text: title, x: 0.1, y: 0.05, width: 0.4, height: 0.05, angle: 0, confidence: 1 },
+              ],
+              bottomLines: [
+                {
+                  text: bottom,
+                  x: 0.05,
+                  y: 0.92,
+                  width: 0.35,
+                  height: 0.04,
+                  angle: 0,
+                  confidence: 1,
+                },
+              ],
+            },
+          }),
+        )
+
+      const empty = renderPrintingScanner(undefined, {
+        game: "pokemon",
+        nameIndex: cardNameIndex(["Bulbasaur"]),
+      })
+      sendCard("Bulbasaur", "MEW EN 001/165")
+      sendCard("Bulbasaur", "MEW EN 001/165")
+      expect(empty.onScanPrinting).not.toHaveBeenCalled()
+      empty.view.unmount()
+
+      catalogDb.replacePrintings(
+        "pokemon-ja",
+        [
+          {
+            game: "pokemon-ja",
+            printingId: "ja:SV2a-001",
+            cardId: "ja:SV2a-001",
+            name: "フシギダネ",
+            nameNormalized: "フシギダネ",
+            setCode: "sv2a",
+            setName: "ポケモンカード151",
+            collectorNumber: "001/165",
+            finishes: ["nonfoil"],
+          },
+          {
+            game: "pokemon-ja",
+            printingId: "ja:tcg:566706",
+            cardId: "ja:SV2a-001",
+            name: "フシギダネ",
+            nameNormalized: "フシギダネ",
+            setCode: "sv2a",
+            setName: "ポケモンカード151",
+            collectorNumber: "001/165",
+            variant: "Master Ball Pattern",
+            finishes: ["reverse_holo"],
+          },
+        ],
+        "2026-12-20",
+      )
+      catalogDb.replacePrices("pokemon-ja", [
+        {
+          game: "pokemon-ja",
+          printingId: "ja:SV2a-001",
+          finish: "nonfoil",
+          source: "tcgplayer",
+          currency: "USD",
+          retailCents: 20,
+          updatedAt: "2026-12-20",
+        },
+        {
+          game: "pokemon-ja",
+          printingId: "ja:tcg:566706",
+          finish: "reverse_holo",
+          source: "tcgplayer",
+          currency: "USD",
+          retailCents: 1850,
+          updatedAt: "2026-12-20",
+        },
+      ])
+
+      const ja = renderPrintingScanner(undefined, {
+        game: "pokemon",
+        nameIndex: cardNameIndex(["Bulbasaur"]),
+      })
+      sendCard("フシギダネ", "G SV2a 001/165 C")
+      sendCard("フシギダネ", "G SV2a 001/165 C")
+      expect(ja.onScanPrinting).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "フシギダネ",
+          printingId: "ja:SV2a-001",
+          setCode: "sv2a",
+          language: "ja",
+          retailCents: 20,
+        }),
+      )
+      await waitOutRefinement()
+      expect(picker(ja.view)).toBeTruthy()
+      const rows = ja.view
+        .getAllByTestId(/^printing-option-/)
+        .map((row) => row.props.testID.replace("printing-option-", ""))
+      expect(rows).toEqual(["ja:SV2a-001", "ja:tcg:566706"])
+
+      jest.useRealTimers()
+      await act(async () => fireEvent.press(ja.view.getByTestId("printing-option-ja:tcg:566706")))
+      expect(picker(ja.view)).toBeNull()
+      expect(ja.onUpdatePrinting).toHaveBeenLastCalledWith(
+        expect.any(Number),
+        expect.objectContaining({
+          printingId: "ja:tcg:566706",
+          language: "ja",
+        }),
+      )
+      ja.view.unmount()
+    })
+  })
 })
 
 describe("CardScanner openGamePicker", () => {
