@@ -141,6 +141,27 @@ describe("Japanese Pokémon catalog lookup and scanner matching", () => {
     })
     expect(zhRead.bottomLines).toEqual([])
     expect(zhRead.frameHint.collectorNumber).toBeUndefined()
+
+    for (const chineseTitle of ["百变怪・ex", "百變怪ー"]) {
+      const zhPunctRead = readScanFrame({
+        game: "pokemon-ja",
+        profile: "pokemon_tcg",
+        nameIndex: jaIndex,
+        photo: {
+          width: 1000,
+          height: 1400,
+          lines: [
+            line(chineseTitle, 0.1, 0.05, 0.4, 0.05),
+            line("G SV2a 121/103 C", 0.05, 0.92, 0.35, 0.04),
+          ],
+          bottomLines: [line("G SV2a 121/103 C", 0.05, 0.92, 0.35, 0.04)],
+        },
+        framing,
+        upsideDown: false,
+      })
+      expect(zhPunctRead.bottomLines).toEqual([])
+      expect(zhPunctRead.frameHint.collectorNumber).toBeUndefined()
+    }
   })
 
   it("loads a Japanese pack into catalogDb and resolves scan printing and price isolated from English", () => {

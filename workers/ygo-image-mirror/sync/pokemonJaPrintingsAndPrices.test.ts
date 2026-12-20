@@ -208,4 +208,49 @@ describe("pokemonJaPrintingsAndPrices", () => {
     const { pricesPack } = await buildPokemonJaPrintingsAndPrices(ambiguousFetcher)
     expect(pricesPack.prices["ja:SV2a-001"]).toBeUndefined()
   })
+
+  it("rejects mismatched base and pattern products when explicit denominators disagree, while allowing missing denominators", async () => {
+    const mismatchedFetcher: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url === `${TCGCSV_BASE_URL}/${TCGCSV_POKEMON_JA_CATEGORY_ID}/23599/products`) {
+        return jsonResponse({
+          results: [
+            {
+              productId: 566346,
+              name: "Bulbasaur - 001/190",
+              groupId: 23599,
+              extendedData: [{ name: "Number", value: "001/190" }],
+            },
+            {
+              productId: 566347,
+              name: "Bulbasaur - 001/190 (Master Ball Pattern)",
+              groupId: 23599,
+              extendedData: [{ name: "Number", value: "001/190" }],
+            },
+            {
+              productId: 566348,
+              name: "Venusaur ex - 003",
+              groupId: 23599,
+              extendedData: [{ name: "Number", value: "003" }],
+            },
+          ],
+        })
+      }
+      if (url === `${TCGCSV_BASE_URL}/${TCGCSV_POKEMON_JA_CATEGORY_ID}/23599/prices`) {
+        return jsonResponse({
+          results: [
+            { productId: 566346, subTypeName: "Normal", marketPrice: 0.2 },
+            { productId: 566347, subTypeName: "Reverse Holofoil", marketPrice: 18.5 },
+            { productId: 566348, subTypeName: "Holofoil", marketPrice: 4.5 },
+          ],
+        })
+      }
+      return mockFetcher(input, init)
+    }
+
+    const { printingsPack, pricesPack } = await buildPokemonJaPrintingsAndPrices(mismatchedFetcher)
+    expect(pricesPack.prices["ja:SV2a-001"]).toBeUndefined()
+    expect(printingsPack.rows.find((row) => row[0] === "ja:tcg:566347")).toBeUndefined()
+    expect(pricesPack.prices["ja:SV2a-003"]?.[1]).toBe(450)
+  })
 })

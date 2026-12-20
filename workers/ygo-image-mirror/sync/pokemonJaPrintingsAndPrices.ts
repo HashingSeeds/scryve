@@ -63,6 +63,7 @@ interface TcgdexJaSetDetail {
 
 interface MatchedJaProduct {
   productId: number
+  denominator?: string
   rarity?: string
   imageUrl?: string
   normalCents?: number
@@ -212,6 +213,21 @@ function extractVariantTag(productName: string): string | undefined {
   return undefined
 }
 
+function collectorDenominator(value: string): string | undefined {
+  const parts = value.trim().split("/")
+  if (parts.length < 2) return undefined
+  const denom = parts[1]?.trim().toLowerCase() ?? ""
+  if (!denom) return undefined
+  return /^\d+$/.test(denom) ? denom.replace(/^0+/, "") || "0" : denom
+}
+
+function denominatorsCompatible(
+  cardDenominator: string | undefined,
+  productDenominator: string | undefined,
+): boolean {
+  return !cardDenominator || !productDenominator || cardDenominator === productDenominator
+}
+
 function collectorIdentityKey(value: string): string {
   return value
     .trim()
@@ -244,8 +260,10 @@ function indexJaGroupProducts(
     const number = extendedDataValue(product, "Number")
     if (!number) continue
     const summary = summarizeProductPrices(pricesByProduct.get(product.productId) ?? [])
+    const denominator = collectorDenominator(number)
     const matched: MatchedJaProduct = {
       productId: product.productId,
+      ...(denominator ? { denominator } : {}),
       rarity: extendedDataValue(product, "Rarity"),
       imageUrl: product.imageUrl,
       ...summary,
@@ -322,13 +340,18 @@ export async function buildPokemonJaPrintingsAndPrices(
 
     for (const card of set.cards) {
       const collectorNumber = pokemonJaCollectorNumber(set, card)
+      const cardDenominator = collectorDenominator(collectorNumber)
       const fullKey = collectorIdentityKey(collectorNumber)
       const numKey = collectorNumerator(card.localId)
       const exactMatched = groupIndex?.baseByCollector.get(fullKey)
+      const fallbackCandidate = groupIndex?.baseByNumber.get(numKey) ?? undefined
       const matched =
         exactMatched !== undefined
           ? (exactMatched ?? undefined)
-          : (groupIndex?.baseByNumber.get(numKey) ?? undefined)
+          : fallbackCandidate &&
+              denominatorsCompatible(cardDenominator, fallbackCandidate.denominator)
+            ? fallbackCandidate
+            : undefined
       if (matched) matchedCount += 1
 
       const stableCardId = pokemonJaPrintingId(card.id)
@@ -357,7 +380,9 @@ export async function buildPokemonJaPrintingsAndPrices(
         if (tuple) prices[stableCardId] = tuple
       }
 
-      const variants = groupIndex?.variantsByNumber.get(numKey) ?? []
+      const variants = (groupIndex?.variantsByNumber.get(numKey) ?? []).filter((variantProduct) =>
+        denominatorsCompatible(cardDenominator, variantProduct.denominator),
+      )
       for (const variantProduct of variants) {
         const variantPrintingId = `ja:tcg:${variantProduct.productId}`
         variantCount += 1
