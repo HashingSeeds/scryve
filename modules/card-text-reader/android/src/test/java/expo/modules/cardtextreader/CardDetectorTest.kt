@@ -5,6 +5,7 @@ import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 private const val TABLE = 25f
@@ -83,6 +84,34 @@ class CardDetectorTest {
     val luma = lumaFromPlane(plane, sensorWidth, sensorWidth, sensorHeight, rotation = 90, step = 4)
 
     assertCorners(card, CardDetector.detect(luma, Box(220f, 260f, 520f, 728f)).card?.corners, tolerance = 6f)
+  }
+
+  @Test
+  fun findsACardInABinderPocketWithContinuousSeams() {
+    val card = card(60f, 70f, 120f)
+    val luma = scene {
+      // why: 9-pocket binder seams run continuously past the card's corners.
+      paint(box(59f, 0f, 2f, 320f), 90f)
+      paint(box(179f, 0f, 2f, 320f), 90f)
+      paint(box(0f, 69f, 240f, 2f), 90f)
+      paint(box(0f, 237f, 240f, 2f), 90f)
+      paint(card, FRAME)
+      paint(box(90f, 120f, 60f, 60f), 40f)
+    }
+
+    assertCorners(card, CardDetector.detect(luma, guide).card?.corners)
+  }
+
+  @Test
+  fun rejectsAnEmptyBinderPocket() {
+    val luma = scene {
+      paint(box(59f, 0f, 2f, 320f), 90f)
+      paint(box(179f, 0f, 2f, 320f), 90f)
+      paint(box(0f, 69f, 240f, 2f), 90f)
+      paint(box(0f, 237f, 240f, 2f), 90f)
+    }
+
+    assertNull("empty binder pocket should not be detected", CardDetector.detect(luma, guide).card)
   }
 }
 

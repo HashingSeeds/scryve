@@ -25,6 +25,8 @@ private const val MIN_EDGE_GRADIENT = 32f
 private const val MIN_SIDE_COVERAGE = 0.6f
 private const val MIN_CORNER_COVERAGE = 0.5f
 private const val MAX_OVERRUN_COVERAGE = 0.5f
+// why: overrun fallback (e.g. cards in binder pockets) requires a non-flat interior so empty pockets and flat noise are rejected.
+private const val MIN_OVERRUN_INTERIOR_STDDEV = 15f
 private const val MAX_RECTANGLES = 6
 private const val CLEARLY_CLOSER_ASPECT = 0.02f
 
@@ -121,7 +123,7 @@ fun lumaFromPlane(
  * why: horizontal borders reuse the vertical search on transposed gradients, so both are
  * `across = offset + slope * (along - center)`, where across is x for a vertical line.
  */
-private class Line(val vertical: Boolean, val offset: Float, val slope: Float, val center: Float) {
+private class Line(val vertical: Boolean, val offset: Float, val slope: Float, val center: Float, val sign: Float) {
   val angle = atan(slope)
   private val norm = sqrt(1 + slope * slope)
   val normalX = if (vertical) 1 / norm else -slope / norm
@@ -165,7 +167,8 @@ object CardDetector {
     val verticals = findLines(gradients, columns, rows, vertical = true)
     val horizontals = findLines(gradients.transposed(scratch), rows, columns, vertical = false)
     val minWidth = min(luma.width, luma.height) * 0.25f
-    val quads = mutableListOf<List<Point>>()
+    val cleanQuads = mutableListOf<List<Point>>()
+    val overrunQuads = mutableListOf<List<Point>>()
     for ((left, right) in pairs(verticals)) {
       if (right.offset - left.offset < minWidth || abs(left.angle - right.angle) > maxSkew) continue
       for ((top, bottom) in pairs(horizontals)) {
@@ -174,11 +177,36 @@ object CardDetector {
         val corners = listOf(meet(left, top), meet(right, top), meet(right, bottom), meet(left, bottom))
         if (widthOverHeight(corners) !in 0.55f..0.9f) continue
         val sides = listOf(top, right, bottom, left)
-        if (sides.withIndex().all { (side, line) -> onEdges(gradients, corners[side], corners[(side + 1) % 4], line) }) {
-          quads += corners
+        if (!sides.withIndex().all { (side, line) -> onSides(gradients, corners[side], corners[(side + 1) % 4], line) }) {
+          continue
+        }
+        if (sides.withIndex().all { (side, line) -> endsAtCorners(gradients, corners[side], corners[(side + 1) % 4], line) }) {
+          cleanQuads += corners
+        } else if (
+          // why: binder pocket seams and adjacent cards overrun corners; require consistent edge polarity
+          // and non-flat interior so empty binder pockets and noise do not trigger false outlines.
+          sides.withIndex().all { (side, line) ->
+            coverage(gradients, corners[side], corners[(side + 1) % 4], line, 0.04f, 0.96f, signed = true) >= MIN_SIDE_COVERAGE
+          } &&
+            interiorStdDev(luma, corners) >= MIN_OVERRUN_INTERIOR_STDDEV
+        ) {
+          overrunQuads += corners
         }
       }
     }
+    val clean = selectDetection(cleanQuads, luma, guide, minCardShare, cardAspect)
+    if (clean.card != null || overrunQuads.isEmpty()) return clean
+    val fallback = selectDetection(overrunQuads, luma, guide, minCardShare, cardAspect)
+    return if (fallback.card != null) fallback else clean
+  }
+
+  private fun selectDetection(
+    quads: List<List<Point>>,
+    luma: Luma,
+    guide: Box?,
+    minCardShare: Float,
+    cardAspect: Float,
+  ): CardDetection {
     val kept = mutableListOf<Rectangle>()
     val candidates = quads
       .map { corners -> describe(corners.map { luma.toFrame(it.x, it.y) }, guide, minCardShare, cardAspect) }
@@ -295,7 +323,7 @@ object CardDetector {
       if (lines.none { abs(it - k) < 2 }) lines += k
     }
     return lines.sorted().map { k ->
-      Line(vertical, (k + columns.start).toFloat(), slopes[bestSlope[k]], rows.center)
+      Line(vertical, (k + columns.start).toFloat(), slopes[bestSlope[k]], rows.center, if (best[k] >= 0f) 1f else -1f)
     }
   }
 
@@ -304,11 +332,10 @@ object CardDetector {
    * one, so its edges stop short of that corner. The first and last 4% are skipped because card
    * corners are rounded.
    */
-  private fun onEdges(g: Gradients, a: Point, b: Point, line: Line) =
+  private fun onSides(g: Gradients, a: Point, b: Point, line: Line) =
     coverage(g, a, b, line, 0.04f, 0.14f) >= MIN_CORNER_COVERAGE &&
       coverage(g, a, b, line, 0.86f, 0.96f) >= MIN_CORNER_COVERAGE &&
-      coverage(g, a, b, line, 0.04f, 0.96f) >= MIN_SIDE_COVERAGE &&
-      endsAtCorners(g, a, b, line)
+      coverage(g, a, b, line, 0.04f, 0.96f) >= MIN_SIDE_COVERAGE
 
   /**
    * why: a card's border stops at its corners, while a quad that borrows a side from the stack
@@ -319,7 +346,15 @@ object CardDetector {
     coverage(g, a, b, line, -0.14f, -0.04f) < MAX_OVERRUN_COVERAGE &&
       coverage(g, a, b, line, 1.04f, 1.14f) < MAX_OVERRUN_COVERAGE
 
-  private fun coverage(g: Gradients, a: Point, b: Point, line: Line, from: Float, to: Float): Float {
+  private fun coverage(
+    g: Gradients,
+    a: Point,
+    b: Point,
+    line: Line,
+    from: Float,
+    to: Float,
+    signed: Boolean = false,
+  ): Float {
     val samples = (hypot(b.x - a.x, b.y - a.y) * (to - from)).toInt()
     if (samples <= 0) return 0f
     var hits = 0
@@ -332,13 +367,43 @@ object CardDetector {
         val py = (y + offset * line.normalY).roundToInt()
         if (px !in 0 until g.width || py !in 0 until g.height) continue
         val i = py * g.width + px
-        if (abs(g.x[i] * line.normalX + g.y[i] * line.normalY) >= MIN_EDGE_GRADIENT) {
+        val dot = g.x[i] * line.normalX + g.y[i] * line.normalY
+        val hit = if (signed) dot * line.sign >= MIN_EDGE_GRADIENT else abs(dot) >= MIN_EDGE_GRADIENT
+        if (hit) {
           hits++
           break
         }
       }
     }
     return hits.toFloat() / samples
+  }
+
+  private fun interiorStdDev(luma: Luma, corners: List<Point>): Float {
+    val tl = corners[0]
+    val tr = corners[1]
+    val br = corners[2]
+    val bl = corners[3]
+    var sum = 0.0
+    var sumSq = 0.0
+    var n = 0
+    for (iy in 0 until 10) {
+      val v = 0.15f + 0.70f * iy / 9f
+      val lx = tl.x + (bl.x - tl.x) * v
+      val ly = tl.y + (bl.y - tl.y) * v
+      val rx = tr.x + (br.x - tr.x) * v
+      val ry = tr.y + (br.y - tr.y) * v
+      for (ix in 0 until 8) {
+        val u = 0.15f + 0.70f * ix / 7f
+        val px = (lx + (rx - lx) * u).roundToInt().coerceIn(0, luma.width - 1)
+        val py = (ly + (ry - ly) * u).roundToInt().coerceIn(0, luma.height - 1)
+        val lum = luma.values[py * luma.width + px].toDouble()
+        sum += lum
+        sumSq += lum * lum
+        n++
+      }
+    }
+    val mean = sum / n
+    return sqrt(max(0.0, sumSq / n - mean * mean)).toFloat()
   }
 }
 
