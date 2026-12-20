@@ -120,7 +120,6 @@ module.exports = {
           "src/app/\\+native-intent\\.tsx$", // Expo Router native-intent entry point
           "src/i18n/en/storefront\\.ts$", // Store and paywall copy, read only by scripts/i18n.cjs and scripts/store.cjs
           "src/i18n/en/permissions\\.ts$", // iOS permission reasons, read only by app.config.ts and scripts/i18n.cjs
-          "convex/lib/catalogManifest\\.ts$", // Read only by the image mirror Worker until the app reads the manifest
         ],
       },
       to: {},
