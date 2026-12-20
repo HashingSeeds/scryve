@@ -314,6 +314,39 @@ describe("collectorHintFromCardBottom", () => {
     expect(cardTitleVariants("Jet Energy", "pokemon_tcg")).toContain("Jet Energy")
   })
 
+  it("recovers SVE Basic Energy set/number when SVE + EN glue into SVEN or split across lines", () => {
+    expect(collectorHintFromCardBottom(["SVEN 002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+      language: "en",
+    })
+    expect(collectorHintFromCardBottom(["SVEN 007"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "7",
+      language: "en",
+    })
+    expect(collectorHintFromCardBottom(["SVEN", "002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+      language: "en",
+    })
+    expect(collectorHintFromCardBottom(["SVE", "EN", "002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+    })
+    expect(collectorHintFromCardBottom(["sve", "002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+    })
+    expect(collectorHintFromCardBottom(["SVE FR 002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+      language: "fr",
+    })
+    expect(collectorHintFromCardBottom(["EVEN 002"], "pokemon_tcg").language).toBeUndefined()
+    expect(collectorHintFromCardBottom(["OPEN 002"], "pokemon_tcg").language).toBeUndefined()
+  })
+
   it("parses Yu-Gi-Oh! set codes, 8-digit passcodes, copyright year, and 1st Edition markers without matching stats", () => {
     expect(
       collectorHintFromCardBottom(

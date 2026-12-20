@@ -83,8 +83,8 @@ const SET_AND_GLUED_LANG = new RegExp(`\\b([A-Z0-9]{3,5})\\s+[•·★*.-]?(${LA
 const POKEMON_GLUED_SET_LANG = new RegExp(
   `\\b([A-Z][A-Z0-9]{2})(?:(EN)(?=\\s+\\d|$)|(${LANG_PATTERN})(?=\\s+\\d))`,
 )
-// why: white-on-black promo pills like "SVP" often OCR in lowercase on their own line ("svp" followed by "198 •4").
-const POKEMON_PROMO_SET_LINE = /^(?:svp|mep|swsh|sm|xy|bw|dp|hgss)$/i
+const POKEMON_PROMO_SET_LINE = /^(?:sve|svp|mep|swsh|sm|xy|bw|dp|hgss)$/i
+const POKEMON_MERGED_SVE_EN = /\b(SVE)N(?=\s+\d|$)/
 const POKEMON_BARE_PROMO_NUMBER = /^0*([1-9]\d{0,3})(?:\s*[★☆*•·+.,-].*|\s+[CURMSLTBP])?$/i
 const STANDALONE_SET_TOKEN = /\b([A-Z][A-Z0-9]{2,4})\b/g
 const SET_AND_NUMBER = new RegExp(
@@ -340,6 +340,9 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
     if (setLang && setLangCode && !IGNORED_SET_TOKENS.has(setLang[1])) {
       setCode ??= setLang[1].toLowerCase()
       language ??= setLangCode.toLowerCase()
+    } else if (POKEMON_MERGED_SVE_EN.test(cleaned)) {
+      setCode ??= "sve"
+      language ??= "en"
     }
     if (!setCode) {
       const promoSet = POKEMON_PROMO_SET_LINE.exec(cleaned)
@@ -350,11 +353,10 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
       if (noisyPromo) candidateSetCodes.add(noisyPromo[1].toLowerCase())
     }
     if (!collectorNumber) {
-      // why: Scarlet & Violet Black Star Promos print "SVP EN 198" (or glued "SVPEN 198") without a denominator.
-      const normalized = cleaned.replace(
-        POKEMON_GLUED_SET_LANG,
-        (_, set, en, other) => `${set} ${en ?? other}`,
-      )
+      // why: Scarlet & Violet Black Star Promos print "SVP EN 198" (or glued "SVPEN 198") without a denominator; Basic Energy prints "SVE EN 002" (or merged "SVEN 002").
+      const normalized = cleaned
+        .replace(POKEMON_GLUED_SET_LANG, (_, set, en, other) => `${set} ${en ?? other}`)
+        .replace(POKEMON_MERGED_SVE_EN, "$1 EN")
       const pair = SET_AND_NUMBER.exec(normalized)
       if (pair && !IGNORED_SET_TOKENS.has(pair[1])) {
         setCode ??= pair[1].toLowerCase()
