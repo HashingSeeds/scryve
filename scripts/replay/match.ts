@@ -60,6 +60,7 @@ export type PhotoDecision = ScanDecision & {
   setCode?: string
   collectorNumber?: string
   outlined?: boolean
+  durationMs?: number
 }
 
 const PROFILES = Object.keys(CARD_SCAN_SPECS) as CollectorScanProfile[]
@@ -170,6 +171,7 @@ export async function decide(
   // why: a record's bands belong to the profile that produced them, so a magic-band record must not be matched under onepiece.
   if (record.profile && record.profile !== profile) return undefined
   const mode = record.orientation === "crop" ? "crop" : "raw"
+  const startedAt = performance.now()
   const game = catalogGame(profile)
   if (!catalogReady.has(game)) {
     return {
@@ -283,6 +285,7 @@ export async function decide(
     setCode: resolved?.printing?.setCode,
     collectorNumber: resolved?.printing?.collectorNumber,
     outlined,
+    durationMs: Math.round((performance.now() - startedAt) * 100) / 100,
     ...decision,
   }
 }
