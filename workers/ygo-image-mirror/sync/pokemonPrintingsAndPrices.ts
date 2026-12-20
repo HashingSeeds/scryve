@@ -1,6 +1,13 @@
 import { pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 
+import {
+  type CatalogQualityThresholds,
+  loadBaselineCatalogQuality,
+  measureCatalogQuality,
+  type SiblingGroupPolicy,
+  validateCatalogQuality,
+} from "./catalogQuality"
 import { fetchReferenceFaceGrid } from "./referenceFaceSignature"
 import {
   extendedDataValue,
@@ -51,6 +58,9 @@ type SyncOptions = {
   dryRun?: boolean
   minPrintings?: number
   minPrices?: number
+  qualityThresholds?: Omit<CatalogQualityThresholds, "minPrintings" | "minPrices">
+  baselinePrintingsPack?: MtgPrintingsPack
+  baselinePricesPack?: MtgPricesPack
   fetch?: Fetch
   report?: (entry: Record<string, unknown>) => void
 }
@@ -451,6 +461,24 @@ function pokemonFaceReferenceUrls(row: MtgPrintingTuple): string[] {
   return urls
 }
 
+function pokemonSiblingGroupKey(row: MtgPrintingTuple): string {
+  return `${row[3].toLowerCase()}\u0000${normalizeName(row[2])}\u0000${collectorIdentityKey(row[4])}`
+}
+
+function isEligiblePokemonSiblingGroup(group: readonly MtgPrintingTuple[]): boolean {
+  if (group.length <= 1 || !group.some((row) => Boolean(row[10]))) return false
+  const references = group.map(pokemonFaceReferenceUrls)
+  return (
+    references.every((urls) => urls.length > 0) &&
+    new Set(references.map((urls) => urls.join("\u0000"))).size > 1
+  )
+}
+
+export const POKEMON_SIBLING_GROUP_POLICY: SiblingGroupPolicy = {
+  groupKey: pokemonSiblingGroupKey,
+  isEligible: isEligiblePokemonSiblingGroup,
+}
+
 export async function attachPokemonFaceSignatures(
   rows: MtgPrintingTuple[],
   fetcher: Fetch,
@@ -462,20 +490,12 @@ export async function attachPokemonFaceSignatures(
 ) {
   const groups = new Map<string, MtgPrintingTuple[]>()
   for (const row of rows) {
-    const key = `${row[3].toLowerCase()}\u0000${normalizeName(row[2])}\u0000${collectorIdentityKey(row[4])}`
+    const key = pokemonSiblingGroupKey(row)
     const group = groups.get(key) ?? []
     group.push(row)
     groups.set(key, group)
   }
-  const selectedGroups = [...groups.values()]
-    .filter((group) => group.length > 1 && group.some((row) => Boolean(row[10])))
-    .filter((group) => {
-      const references = group.map(pokemonFaceReferenceUrls)
-      return (
-        references.every((urls) => urls.length > 0) &&
-        new Set(references.map((urls) => urls.join("\u0000"))).size > 1
-      )
-    })
+  const selectedGroups = [...groups.values()].filter(isEligiblePokemonSiblingGroup)
   const readFaceGrid =
     options.readFaceGrid ?? ((url: string) => fetchReferenceFaceGrid(fetcher, url))
   const grids = new Map<string, number[] | undefined>()
@@ -899,17 +919,44 @@ export async function syncPokemonPrintingsAndPrices(options: SyncOptions) {
   }
   report({ event: "pokemon_pricing_packs_built", ...result })
 
-  if (printingsPack.rows.length < minPrintings) {
+  const currentQuality = measureCatalogQuality(
+    printingsPack,
+    pricesPack,
+    POKEMON_SIBLING_GROUP_POLICY,
+  )
+  const baseline = options.baselinePrintingsPack
+    ? {
+        status: "loaded" as const,
+        version: options.baselinePrintingsPack.version,
+        metrics: measureCatalogQuality(
+          options.baselinePrintingsPack,
+          options.baselinePricesPack,
+          POKEMON_SIBLING_GROUP_POLICY,
+        ),
+      }
+    : options.mirrorBaseUrl.trim()
+      ? await loadBaselineCatalogQuality(
+          fetcher,
+          mirrorOrigin(options.mirrorBaseUrl),
+          POKEMON_PRINTINGS_PATH,
+          POKEMON_PRICES_PATH,
+          POKEMON_SIBLING_GROUP_POLICY,
+        )
+      : { status: "unavailable" as const, reason: "No mirrorBaseUrl configured" }
+
+  const quality = validateCatalogQuality(currentQuality, baseline, {
+    minPrintings,
+    minPrices,
+    ...options.qualityThresholds,
+  })
+  report({ event: "pokemon_catalog_quality", ...quality })
+
+  if (!quality.ok) {
     throw new Error(
-      `Refusing to upload ${printingsPack.rows.length} Pokémon printings; expected at least ${minPrintings}`,
+      `Refusing to upload Pokémon catalog packs (${quality.failures.length} quality check(s) failed): ${quality.failures.join("; ")}`,
     )
   }
-  if (priceCount < minPrices) {
-    throw new Error(
-      `Refusing to upload ${priceCount} Pokémon prices; expected at least ${minPrices}`,
-    )
-  }
-  if (options.dryRun) return result
+  if (options.dryRun) return { ...result, quality }
 
   const origin = mirrorOrigin(options.mirrorBaseUrl)
   if (!options.mirrorToken) throw new Error("YGO_MIRROR_TOKEN is required")
@@ -923,7 +970,7 @@ export async function syncPokemonPrintingsAndPrices(options: SyncOptions) {
   )
   await uploadDatasetPack(fetcher, origin, options.mirrorToken, POKEMON_PRICES_PATH, pricesGzip)
   report({ event: "pokemon_pricing_packs_uploaded", ...result })
-  return result
+  return { ...result, quality }
 }
 
 async function main() {
