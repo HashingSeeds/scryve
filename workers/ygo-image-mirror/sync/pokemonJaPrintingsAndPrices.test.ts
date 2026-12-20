@@ -278,4 +278,62 @@ describe("pokemonJaPrintingsAndPrices", () => {
     const { pricesPack } = await buildPokemonJaPrintingsAndPrices(zeroPriceFetcher)
     expect(pricesPack.prices["ja:SV2a-001"]?.[0]).toBe(125)
   })
+
+  it("publishes only immutable packs and manifest for pokemon-ja without legacy paths", async () => {
+    const mirrorRequests: { method: string; path: string }[] = []
+    const stored = new Set<string>()
+    const publishFetcher: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url.startsWith("https://mirror.example/")) {
+        const pathname = new URL(url).pathname
+        const method = init?.method ?? "GET"
+        mirrorRequests.push({ method, path: pathname })
+        if (method === "HEAD") {
+          return new Response(null, { status: stored.has(pathname) ? 200 : 404 })
+        }
+        if (method === "PUT") {
+          stored.add(pathname)
+          return jsonResponse({ key: pathname.slice(1) })
+        }
+      }
+      return mockFetcher(input, init)
+    }
+
+    const result = await runPokemonJaPrintingsAndPricesSync({
+      mirrorBaseUrl: "https://mirror.example",
+      mirrorToken: "test-token",
+      minPrintings: 1,
+      minPrices: 1,
+      fetch: publishFetcher,
+      report: () => {},
+    })
+
+    expect(result.printings).toBe(3)
+    expect(result.prices).toBe(2)
+    expect(mirrorRequests.some((req) => req.path === "/datasets/pokemon-ja/printings.json")).toBe(
+      false,
+    )
+    expect(mirrorRequests.some((req) => req.path === "/datasets/pokemon-ja/prices.json")).toBe(
+      false,
+    )
+    expect(
+      mirrorRequests.some(
+        (req) =>
+          req.method === "PUT" &&
+          /^\/datasets\/pokemon-ja\/packs\/printings-[0-9a-f]{32}\.json$/.test(req.path),
+      ),
+    ).toBe(true)
+    expect(
+      mirrorRequests.some(
+        (req) =>
+          req.method === "PUT" &&
+          /^\/datasets\/pokemon-ja\/packs\/prices-[0-9a-f]{32}\.json$/.test(req.path),
+      ),
+    ).toBe(true)
+    expect(
+      mirrorRequests.some(
+        (req) => req.method === "PUT" && req.path === "/datasets/pokemon-ja/manifest.json",
+      ),
+    ).toBe(true)
+  })
 })

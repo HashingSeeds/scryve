@@ -483,6 +483,7 @@ export async function runPokemonJaPrintingsAndPricesSync(options: SyncOptions) {
       printings: { pack: printingsPack, gzip: printingsGzip },
       prices: { pack: pricesPack, gzip: pricesGzip },
     },
+    { legacy: false },
   )
   if (publishResult.status !== "published") {
     report({
