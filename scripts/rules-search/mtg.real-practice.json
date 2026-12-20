@@ -1,0 +1,160 @@
+[
+  {
+    "query": "tapped creature block",
+    "rules": ["506.4b"],
+    "source": "written",
+    "excerpt": "doesn’t remove it from combat"
+  },
+  {
+    "query": "blocker tapped by attacker",
+    "rules": ["506.4b"],
+    "source": "written",
+    "excerpt": "doesn’t remove it from combat"
+  },
+  {
+    "query": "trample deathtouch",
+    "rules": ["702.2c"],
+    "source": "written",
+    "excerpt": "considered to be lethal damage"
+  },
+  {
+    "query": "trample deathtouch lethal damage",
+    "rules": ["702.2c"],
+    "source": "written",
+    "excerpt": "considered to be lethal damage"
+  },
+  {
+    "query": "1/1 deathtouch trample 10/10",
+    "rules": ["702.2c"],
+    "source": "written",
+    "excerpt": "considered to be lethal damage"
+  },
+  {
+    "query": "ability destro",
+    "rules": ["113.7a"],
+    "source": "written",
+    "excerpt": "won’t affect the ability"
+  },
+  {
+    "query": "ability destroyed",
+    "rules": ["113.7a"],
+    "source": "written",
+    "excerpt": "won’t affect the ability"
+  },
+  {
+    "query": "destroy source ability",
+    "rules": ["113.7a"],
+    "source": "written",
+    "excerpt": "won’t affect the ability"
+  },
+  {
+    "query": "take creat",
+    "rules": ["302.6"],
+    "source": "written",
+    "excerpt": "A creature can’t attack unless"
+  },
+  {
+    "query": "take control",
+    "rules": ["302.6"],
+    "source": "written",
+    "excerpt": "A creature can’t attack unless"
+  },
+  {
+    "query": "take control sick",
+    "rules": ["302.6"],
+    "source": "written",
+    "excerpt": "A creature can’t attack unless"
+  },
+  {
+    "query": "take control sickness",
+    "rules": ["302.6"],
+    "source": "written",
+    "excerpt": "A creature can’t attack unless"
+  },
+  {
+    "query": "commander lib",
+    "rules": ["903.9b"],
+    "source": "written",
+    "excerpt": "its owner may put it into the command zone instead"
+  },
+  {
+    "query": "commander libra",
+    "rules": ["903.9b"],
+    "source": "written",
+    "excerpt": "its owner may put it into the command zone instead"
+  },
+  {
+    "query": "commander library",
+    "rules": ["903.9b"],
+    "source": "written",
+    "excerpt": "its owner may put it into the command zone instead"
+  },
+  {
+    "query": "crestures same name",
+    "rules": [["201.2a", "201.5", "201.5a"]],
+    "source": "written"
+  },
+  {
+    "query": "same name creature ability",
+    "rules": ["201.5"],
+    "source": "written"
+  },
+  {
+    "query": "legendary creatures same name",
+    "rules": ["704.5j"],
+    "source": "written"
+  },
+  {
+    "query": "mill cards",
+    "rules": ["701.17b"],
+    "source": "written",
+    "excerpt": "If instructed to do so, they mill as many as possible."
+  },
+  {
+    "query": "mill cards without libr",
+    "rules": ["701.17b"],
+    "source": "written",
+    "excerpt": "If instructed to do so, they mill as many as possible."
+  },
+  {
+    "query": "mill empty library",
+    "rules": ["701.17b"],
+    "source": "written",
+    "excerpt": "If instructed to do so, they mill as many as possible."
+  },
+  {
+    "query": "protection from col",
+    "rules": ["702.16"],
+    "source": "written"
+  },
+  {
+    "query": "protection from colo",
+    "rules": ["702.16"],
+    "source": "written"
+  },
+  {
+    "query": "protection from color",
+    "rules": ["702.16"],
+    "source": "written"
+  },
+  {
+    "query": "player control perm leav",
+    "rules": ["800.4a"],
+    "source": "written"
+  },
+  {
+    "query": "trample into a blocker with protection",
+    "rules": ["702.19b"],
+    "source": "written"
+  },
+  {
+    "query": "life loss damage",
+    "rules": ["120.3"],
+    "source": "written"
+  },
+  {
+    "query": "gain control can attack",
+    "rules": ["302.6"],
+    "source": "written"
+  }
+]

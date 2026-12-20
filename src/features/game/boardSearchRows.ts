@@ -1,5 +1,14 @@
 import type { IconTypes } from "@/components/Icon"
-import type { ExcerptSegment } from "@/features/rules/comprehensiveRules"
+import {
+  type ComprehensiveRules,
+  type ExcerptSegment,
+  excerptSegments,
+  normalizeRuleNumber,
+  ruleContext,
+  rulePreviewText,
+  ruleReferences,
+  type RuleSearchResult,
+} from "@/features/rules/comprehensiveRules"
 import type { SettingsItem, SettingsItemId } from "@/features/settings/settingsItems"
 import { translate } from "@/i18n/translate"
 
@@ -101,6 +110,53 @@ function fillAll(
 
 const matchesSetting = (item: SettingsItem, needle: string) =>
   `${item.title} ${item.keywords ?? ""}`.toLowerCase().includes(needle)
+
+export function boardRuleRows(
+  rules: ComprehensiveRules,
+  results: readonly RuleSearchResult[],
+  query: string,
+  references: RegExp,
+): BoardSearchHit[] {
+  const needle = query.trim().toLowerCase()
+  const ruleNumber = normalizeRuleNumber(needle)
+  const ruleRows = results.flatMap((result): BoardSearchHit[] => {
+    if (result.kind === "term") {
+      // why: a glossary entry opens at the rule it cites, as it does in Rules; one that cites none has nowhere to go.
+      const citedId =
+        result.entry.ruleId ??
+        ruleReferences(result.entry.text, references).find((part) => typeof part !== "string")?.id
+      return citedId
+        ? [
+            {
+              key: `term:${result.entry.term}`,
+              title: result.entry.term,
+              value: citedId,
+              detail: result.entry.text,
+              detailSegments: excerptSegments(result.entry.text),
+              exact: result.entry.term.toLowerCase() === needle,
+              target: { kind: "rule", ruleId: citedId },
+            },
+          ]
+        : []
+    }
+    const context = ruleContext(rules, result.rule.id)
+    const heading = context?.topic ?? context?.section.title
+    const preview = rulePreviewText(context?.group ?? [result.rule], result.rule)
+    return [
+      {
+        key: `rule:${result.rule.id}`,
+        title: heading ?? result.rule.id,
+        value: heading ? result.rule.id : undefined,
+        detail: preview,
+        detailSegments: excerptSegments(preview, result.matched, result.partial),
+        exact: Boolean(ruleNumber),
+        target: { kind: "rule", ruleId: result.rule.id },
+      },
+    ]
+  })
+  const exact = ruleRows.findIndex((hit) => hit.key.toLowerCase() === `term:${needle}`)
+  return exact > 0 ? [ruleRows[exact], ...ruleRows.filter((_, index) => index !== exact)] : ruleRows
+}
 
 /** why: the search's sources run as hooks, so they arrive already searched; this decides which show, in what order, and how many. */
 export function boardSearchRows({

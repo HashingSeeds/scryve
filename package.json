@@ -63,6 +63,8 @@
     "app-icons": "tsx scripts/app-icons.ts",
     "rules:eval": "tsx scripts/rules-search-eval.ts",
     "rules:previews": "tsx scripts/rules-search-eval.ts --system mtg --cases scripts/rules-search/mtg.previews.json --misses",
+    "rules:practice": "tsx scripts/rules-search-eval.ts --system mtg --cases scripts/rules-search/mtg.real-practice.json --typing --observe --misses",
+    "board:practice": "tsx scripts/board-search-eval.ts --misses",
     "cards:eval": "tsx scripts/card-search-eval.ts",
     "cards:practice": "tsx scripts/card-search-eval.ts --cases scripts/card-search/mtg.real-practice.json --misses",
     "e2e": "bash scripts/maestro-run.sh",

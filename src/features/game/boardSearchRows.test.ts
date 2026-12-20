@@ -1,4 +1,11 @@
-import { boardSearchRows, type BoardSearchHit, type BoardSearchTab } from "./boardSearchRows"
+import type { ComprehensiveRules } from "@/features/rules/comprehensiveRules"
+
+import {
+  boardRuleRows,
+  boardSearchRows,
+  type BoardSearchHit,
+  type BoardSearchTab,
+} from "./boardSearchRows"
 
 const hit = (kind: "card" | "rule", title: string): BoardSearchHit => ({
   key: `${kind}:${title}`,
@@ -199,5 +206,95 @@ describe("boardSearchRows", () => {
         (row) => row.key,
       ),
     ).toEqual(cards.slice(0, 5).map((row) => row.key))
+  })
+})
+
+describe("boardRuleRows", () => {
+  const rules: ComprehensiveRules = {
+    chapters: [
+      {
+        id: "5",
+        title: "Turn Structure",
+        sections: [
+          {
+            id: "506",
+            title: "Combat Phase",
+            rules: [
+              {
+                id: "506.4",
+                text: "Removing from Combat",
+                examples: [],
+              },
+              {
+                id: "506.4b",
+                text: "Tapping or untapping a creature that’s already been declared as an attacker or blocker doesn’t remove it from combat.",
+                examples: [],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    glossary: [
+      { term: "Combat", text: "See rule 506.4b." },
+      { term: "Uncited", text: "No rule reference here." },
+    ],
+    notice: [],
+  }
+  const references = /\brule\s+(\d+\.\d+[a-z]?)\b/gi
+
+  it("formats rule hits with topic heading, rule id, and excerpt segments", () => {
+    const rows = boardRuleRows(
+      rules,
+      [
+        {
+          kind: "rule",
+          rule: rules.chapters[0].sections[0].rules[1],
+          matched: new Set(["tap", "block"]),
+        },
+      ],
+      "blocker tapped",
+      references,
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      key: "rule:506.4b",
+      title: "Removing from Combat",
+      value: "506.4b",
+      exact: false,
+      target: { kind: "rule", ruleId: "506.4b" },
+    })
+    expect(rows[0].detailSegments?.map((segment) => segment.text).join("")).toContain(
+      "doesn’t remove it from combat",
+    )
+  })
+
+  it("promotes an exact glossary term to first and skips uncited glossary entries", () => {
+    const rows = boardRuleRows(
+      rules,
+      [
+        { kind: "rule", rule: rules.chapters[0].sections[0].rules[1] },
+        { kind: "term", entry: rules.glossary[1] },
+        { kind: "term", entry: rules.glossary[0] },
+      ],
+      "combat",
+      references,
+    )
+    expect(rows.map((row) => row.key)).toEqual(["term:Combat", "rule:506.4b"])
+    expect(rows[0]).toMatchObject({
+      value: "506.4b",
+      exact: true,
+      target: { kind: "rule", ruleId: "506.4b" },
+    })
+  })
+
+  it("marks rule-number queries as exact", () => {
+    const rows = boardRuleRows(
+      rules,
+      [{ kind: "rule", rule: rules.chapters[0].sections[0].rules[1] }],
+      "506.4b",
+      references,
+    )
+    expect(rows[0].exact).toBe(true)
   })
 })
