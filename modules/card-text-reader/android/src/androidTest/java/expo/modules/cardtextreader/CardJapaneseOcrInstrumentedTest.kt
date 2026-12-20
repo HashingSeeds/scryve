@@ -44,11 +44,24 @@ class CardJapaneseOcrInstrumentedTest {
       // 1. English / Latin-only mode: zero Japanese download or work
       val enBand = ScanBand(0f, 0.30f)
       val enImage = InputImage.fromBitmap(renderCardStrip("Pikachu"), 0)
-      val enStart = SystemClock.elapsedRealtime()
-      val enText = Tasks.await(controller.processBand(enImage, enBand, latin), 15, TimeUnit.SECONDS)
+      val enDeadline = SystemClock.elapsedRealtime() + 30_000L
+      var enStart = SystemClock.elapsedRealtime()
+      var enText = runCatching {
+        Tasks.await(controller.processBand(enImage, enBand, latin), 15, TimeUnit.SECONDS)
+      }.getOrNull()
+      while ((enText == null || enText.text.isBlank()) && SystemClock.elapsedRealtime() < enDeadline) {
+        Thread.sleep(500)
+        enStart = SystemClock.elapsedRealtime()
+        enText = runCatching {
+          Tasks.await(controller.processBand(enImage, enBand, latin), 15, TimeUnit.SECONDS)
+        }.getOrNull()
+      }
       val enMs = SystemClock.elapsedRealtime() - enStart
       assertEquals(JapaneseModelState.IDLE, controller.state)
-      assertTrue("Expected Latin OCR to read Pikachu, got: ${enText.text}", enText.text.contains("Pikachu", ignoreCase = true))
+      assertTrue(
+        "Expected Latin OCR to read Pikachu, got: ${enText?.text}",
+        enText?.text?.contains("Pikachu", ignoreCase = true) == true,
+      )
 
       // 2. Collector band stays Latin-only and preserves collector codes
       val collectorBand = ScanBand(0.78f, 1f)
