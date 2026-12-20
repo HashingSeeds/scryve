@@ -85,6 +85,11 @@ const POKEMON_GLUED_SET_LANG = new RegExp(
 )
 const POKEMON_PROMO_SET_LINE = /^(?:sve|svp|mep|swsh|sm|xy|bw|dp|hgss)$/i
 const POKEMON_MERGED_SVE_EN = /\b(SVE)N(?=\s+\d|$)/
+// why: Vision often reads the left border of the inverted SVE pill as "I", "(", "[", "¡", or "-", and corrupts the boxed "EN" tag into 1-2 stray glyphs ("SVEIN", "SVE IN", "SVEB", "SVEM", "SVE øN") or glues the zero-padded collector number ("SVEN002", "SVEBI002").
+const POKEMON_SVE_LEADING_BORDER = /(?:^|(?<=\s))[I([¡-](?=SVE(?:$|\s|[^\s\d]|0\d{2}\b))/g
+const POKEMON_NOISY_SVE_PILL =
+  /\bSVE(?:\s+[^\s\d]{1,2}[:)\]|]?|[^\s\d]{1,2}[:)\]|]?)(?:\s*(?:1)?(0\d{2})\b)?(?=$|\s)/
+const POKEMON_SVE_PADDED_NUMBER = /^(?:-\s*)?(?:1(0[0-2]\d)|(0\d{2}))(?:\s*[★☆*•·+.,-].*)?$/
 const POKEMON_BARE_PROMO_NUMBER = /^0*([1-9]\d{0,3})(?:\s*[★☆*•·+.,-].*|\s+[CURMSLTBP])?$/i
 const STANDALONE_SET_TOKEN = /\b([A-Z][A-Z0-9]{2,4})\b/g
 const SET_AND_NUMBER = new RegExp(
@@ -306,7 +311,11 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
       const illus = POKEMON_ILLUSTRATOR.exec(line)
       if (illus) artist = illus[1].trim()
     }
-    const cleaned = line.replace(COPYRIGHT_TAIL, "").replace(POKEMON_COPYRIGHT_NOISE, "").trim()
+    const cleaned = line
+      .replace(COPYRIGHT_TAIL, "")
+      .replace(POKEMON_COPYRIGHT_NOISE, "")
+      .replace(POKEMON_SVE_LEADING_BORDER, "")
+      .trim()
     if (!cleaned) continue
     if (!collectorNumber) {
       const subset = POKEMON_SUBSET_RATIO.exec(cleaned)
@@ -348,6 +357,15 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
       const promoSet = POKEMON_PROMO_SET_LINE.exec(cleaned)
       if (promoSet) setCode = promoSet[0].toLowerCase()
     }
+    if ((!setCode || (setCode === "sve" && !collectorNumber)) && !collectorDenominator) {
+      const noisySve = POKEMON_NOISY_SVE_PILL.exec(cleaned)
+      if (noisySve) {
+        setCode ??= "sve"
+        if (!collectorNumber && noisySve[1]) {
+          collectorNumber = noisySve[1].replace(/^0+/, "").toLowerCase()
+        }
+      }
+    }
     if (!setCode) {
       const noisyPromo = POKEMON_NOISY_PROMO_SET.exec(cleaned)
       if (noisyPromo) candidateSetCodes.add(noisyPromo[1].toLowerCase())
@@ -372,12 +390,25 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
   }
 
   if (!collectorNumber && setCode) {
-    for (const line of raw) {
-      const cleaned = line.replace(COPYRIGHT_TAIL, "").replace(POKEMON_COPYRIGHT_NOISE, "").trim()
-      const bare = BARE_COLLECTOR_LINE.exec(cleaned) ?? POKEMON_BARE_PROMO_NUMBER.exec(cleaned)
-      if (bare) {
-        collectorNumber = bare[1].replace(/^0+/, "").toLowerCase()
-        break
+    if (setCode === "sve") {
+      for (const line of raw) {
+        const cleaned = line.replace(COPYRIGHT_TAIL, "").replace(POKEMON_COPYRIGHT_NOISE, "").trim()
+        const padded = POKEMON_SVE_PADDED_NUMBER.exec(cleaned)
+        const digits = padded?.[1] ?? padded?.[2]
+        if (digits) {
+          collectorNumber = digits.replace(/^0+/, "").toLowerCase()
+          break
+        }
+      }
+    }
+    if (!collectorNumber) {
+      for (const line of raw) {
+        const cleaned = line.replace(COPYRIGHT_TAIL, "").replace(POKEMON_COPYRIGHT_NOISE, "").trim()
+        const bare = BARE_COLLECTOR_LINE.exec(cleaned) ?? POKEMON_BARE_PROMO_NUMBER.exec(cleaned)
+        if (bare) {
+          collectorNumber = bare[1].replace(/^0+/, "").toLowerCase()
+          break
+        }
       }
     }
   }
