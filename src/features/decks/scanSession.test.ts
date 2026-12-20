@@ -115,13 +115,14 @@ beforeAll(async () => {
     ["base1-98", "Fire Energy", "bs", "98/102"],
     ["sve-002", "Fire Energy", "sve", "002/24"],
     ["sve-010", "Fire Energy", "sve", "010/24"],
+    ["mee-002", "Fire Energy", "mee", "002/16"],
   ].map(([id, name, set, code], index) => [id, id, name, set, code, "U", 1, index + 1, ""])
   writeFileSync(
     join(dir, "pokemon", "printings.json"),
     JSON.stringify({
       version: "v1",
       sets: { dlr: "Delta Reign" },
-      setYears: { bs: 1999, sve: 2023 },
+      setYears: { bs: 1999, sve: 2023, mee: 2025 },
       rows: pokemon,
     }),
   )
@@ -408,18 +409,19 @@ describe("Basic Energy named by its symbol", () => {
       { name: "Fire Energy", printingId: "sve-010", printing: "confirmed", upgrades: 1 },
     ])
     expect(pokemon([0, 150].map((at) => [at, symbol])).adds).toMatchObject([
-      { name: "Fire Energy", printingId: "sve-002", card: "ambiguous", printing: "ambiguous" },
+      { name: "Fire Energy", printingId: "mee-002", card: "ambiguous", printing: "ambiguous" },
     ])
   })
 
-  it("lets a later number replace a printing only a partial strip read picked", () => {
-    const partial = { ...symbol, bottomLines: [line("SVE EN", 1150)] }
+  it("keeps a printing only a partial strip read picked open to any later read", () => {
+    const strip = (text: string) => ({ ...symbol, bottomLines: [line(text, 1150)] })
     const outcome = pokemon([
-      [0, partial],
-      [150, partial],
-      [300, { ...symbol, bottomLines: [line("SVE EN 010", 1150)] }],
+      [0, strip("SVE EN")],
+      [150, strip("SVE EN")],
+      [300, strip("SVE EN")],
+      [450, strip("MEE EN")],
     ])
-    expect(outcome.adds).toMatchObject([{ name: "Fire Energy", printingId: "sve-010" }])
+    expect(outcome.adds).toMatchObject([{ name: "Fire Energy", printingId: "mee-002" }])
   })
 
   it("never lets the symbol replace a card the text read", () => {

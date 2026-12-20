@@ -859,7 +859,7 @@ function ScanSession({
       : []
     rejectedBySetLock.current.delete(step.match.name)
     if (frameRead.usedCollectorFallback) session.current.collectorFallbacks += 1
-    if (frameRead.energyType) session.current.energySymbolAdds += 1
+    if (judgment.typeOnly) session.current.energySymbolAdds += 1
     const scanId = accept(
       {
         ...step.match,

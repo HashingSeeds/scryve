@@ -334,7 +334,6 @@ export function planUpgrade(
   const nextFinish = preferredFinish(committed, targetFinish)
   const nextFoilStar = nextFinish === "foil" && Boolean(last.foilStar || wantsFoilUpgrade)
   const nextEvidence = readImproved ? readEvidence : last.evidence
-  const symbolOnly = readImproved ? undefined : last.symbolOnly
   const visualPick = pick === "signature" ? pick : (last.visualPick ?? pick)
   const certainty =
     readImproved && !input.contradicted
@@ -346,6 +345,8 @@ export function planUpgrade(
       : certainty?.printing === "ambiguous"
         ? { printing: "ambiguous", viablePrintings: certainty.viablePrintings }
         : undefined
+  // why: only a read that leaves one printing proves it; a set or year alone still leaves the symbol's guess.
+  const symbolOnly = refinedTo?.printing === "confirmed" ? undefined : last.symbolOnly
   const nextLanguage = language ?? last.language
   if (nextFinish === last.finish && !printingChanged)
     return {
@@ -402,12 +403,12 @@ function rememberReadSet(
   state.readSets = [setCode, ...state.readSets.filter((code) => code !== setCode)]
 }
 
-function newestPrinting(game: string, printings: readonly CatalogPrinting[]) {
+function newestSetYear(game: string, printings: readonly CatalogPrinting[]) {
   const years = catalogSetYears(game)
-  let newest: CatalogPrinting | undefined
+  let newest: number | undefined
   for (const printing of printings) {
-    if ((years.get(printing.setCode) ?? 0) > (newest ? (years.get(newest.setCode) ?? 0) : -1))
-      newest = printing
+    const year = years.get(printing.setCode)
+    if (year !== undefined && (newest === undefined || year > newest)) newest = year
   }
   return newest
 }
@@ -556,26 +557,29 @@ export function stepScanSession(
     starMatches(state, firstResolved.printing, now)
   const resolvedByName = starredJustBefore ? resolve("foil") : firstResolved
   // why: with nothing read on the card, the resolver falls back to the catalog's oldest printing (Base Set, or Neo's Special Darkness Energy), and a symbol-only add is far likelier to be the newest.
-  const newest =
-    frameRead.energyType !== undefined &&
+  // why: a Wrong card fix renames a later misread of the same symbol, and the renamed card was not named by it.
+  const energyType = match === read ? frameRead.energyType : undefined
+  const newestYear =
+    energyType !== undefined &&
     !lockedSet &&
     !visualPickOf(resolvedByName) &&
     printingEvidence(game, bottomHint, lockedSet, resolvedByName.printing) === "none"
-      ? newestPrinting(game, resolvedByName.alternates)
+      ? newestSetYear(game, resolvedByName.alternates)
       : undefined
-  const resolved = newest
+  // why: a year steers the resolver's own tie order (unstamped, priced, finish) to that year's printings without counting as a read.
+  const resolved = newestYear
     ? resolveScannedPrinting(
         game,
         match.name,
-        { setCode: newest.setCode, collectorNumber: newest.collectorNumber },
-        { finish: resolvedByName.finish, condition: ctx.condition },
+        { copyrightYear: newestYear },
+        { finish: starredJustBefore ? "foil" : effectiveFinish, condition: ctx.condition },
         lookup,
       )
     : resolvedByName
   const judgment = judgeScanFrame({
     game,
     profile,
-    frame: frameRead,
+    frame: { ...frameRead, energyType },
     match,
     bottomHint,
     lockedSet,
