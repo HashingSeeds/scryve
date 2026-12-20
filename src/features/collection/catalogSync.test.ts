@@ -15,6 +15,7 @@ import {
   scanHintForCard,
   syncCatalogPrintingsAndPrices,
 } from "./catalogSync"
+import { systemCommerceCapabilities } from "./systemCapabilities"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
 import { cardTypeSection } from "../../../convex/lib/games/deckSections"
 import {
@@ -261,6 +262,46 @@ describe("catalogSync", () => {
     expect(sentUrls[0]).toMatch(/\/datasets\/mtg\/prices\.json$/)
     expect(sentUrls[1]).toMatch(/\/datasets\/mtg\/prices\.json$/)
     expect(sentUrls[2]).toMatch(/\/datasets\/mtg\/prices\.json\?t=2000$/)
+  })
+
+  it("refetches the Pokémon pack past an earlier revision's fresh check and ETag", async () => {
+    const revision = systemCommerceCapabilities("pokemon").printingsPackRevision
+    const sent: { url: string; etag?: string }[] = []
+    const mockFetch = jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString()
+      sent.push({
+        url,
+        etag: (init?.headers as Record<string, string> | undefined)?.["If-None-Match"],
+      })
+      if (url.includes("/prices.json")) return new Response(null, { status: 304 })
+      return new Response(
+        JSON.stringify({
+          version: "v2",
+          sets: { svp: "Scarlet & Violet Promos" },
+          rows: [["svp-105", "svp-105", "Armarouge ex", "svp", "105/225", "c", 1, 0, ""]],
+        }),
+        { status: 200, headers: { etag: '"new"' } },
+      )
+    }) as unknown as typeof fetch
+    const pikachu = {
+      game: "pokemon",
+      printingId: "old",
+      cardId: "old",
+      name: "Pikachu",
+      nameNormalized: "pikachu",
+      setCode: "svp",
+      collectorNumber: "1",
+      finishes: ["nonfoil" as const],
+    }
+    catalogDb.replacePrintings("pokemon", [pikachu], "v1")
+    catalogDb.setMeta("pokemon:printings_signatures2_checked_at", "1000")
+    catalogDb.setMeta("pokemon:printings_signatures2_etag", '"old"')
+
+    await syncCatalogPrintingsAndPrices("pokemon", { fetcher: mockFetch, now: 2000 })
+
+    expect(sent[0]).toEqual({ url: expect.stringMatching(`printings\\.json\\?v=${revision}$`) })
+    expect(catalogDb.getPrinting("pokemon", "svp-105")).toBeDefined()
+    expect(catalogDb.getMeta(`pokemon:printings_${revision}_etag`)).toBe('"new"')
   })
 
   it("falls back to preview origin when prod returns 404 in prerelease builds", async () => {
