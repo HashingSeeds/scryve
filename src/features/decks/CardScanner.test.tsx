@@ -3718,6 +3718,7 @@ describe("printing review offered in development builds", () => {
           name: "フシギダネ",
           printingId: "ja:SV2a-001",
           setCode: "sv2a",
+          language: "ja",
           retailCents: 20,
         }),
       )

@@ -129,10 +129,13 @@ async function fetchTcgdexJaSets(fetcher: Fetch): Promise<TcgdexJaSetDetail[]> {
     const payload = objectRecord(
       await fetchJsonWithRetry(`${TCGDEX_JA_BASE_URL}/sets/${encodeURIComponent(id)}`, fetcher),
     )
-    if (!payload) return undefined
+    if (!payload) throw new Error(`TCGdex Japanese set detail missing for ${id}`)
     const name = stringValue(payload.name)
-    const rawCards = Array.isArray(payload.cards) ? payload.cards : []
-    if (!name || rawCards.length === 0) return undefined
+    if (!name || !Array.isArray(payload.cards)) {
+      throw new Error(`TCGdex Japanese set detail malformed for ${id}`)
+    }
+    const rawCards = payload.cards
+    if (rawCards.length === 0) return undefined
     const abbrev = objectRecord(payload.abbreviation)
     const cardCount = objectRecord(payload.cardCount)
     const cards: TcgdexJaSetCard[] = []
@@ -180,11 +183,14 @@ function summarizeProductPrices(rows: readonly TcgcsvPrice[]): {
     return current === undefined ? candidate : Math.min(current, candidate)
   }
 
+  const positiveCents = (value: number | undefined) => {
+    const parsed = parsePriceCents(value)
+    return parsed !== undefined && parsed > 0 ? parsed : undefined
+  }
+
   for (const row of rows) {
     const cents =
-      parsePriceCents(row.marketPrice) ??
-      parsePriceCents(row.midPrice) ??
-      parsePriceCents(row.lowPrice)
+      positiveCents(row.marketPrice) ?? positiveCents(row.midPrice) ?? positiveCents(row.lowPrice)
     const sub = row.subTypeName.toLowerCase()
     if (sub.includes("reverse")) {
       finishes.add("reverse_holo")

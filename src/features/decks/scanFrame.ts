@@ -120,6 +120,7 @@ export function readScanFrame(input: {
   // why: the printed symbol names only the type, so it stands in for text only when no text read a card, and an upside-down card samples the wrong end.
   const energyType =
     profile === "pokemon_tcg" &&
+    game !== "pokemon-ja" &&
     nameIndex &&
     !outsideCatalog &&
     !textRead &&

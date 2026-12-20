@@ -253,4 +253,29 @@ describe("pokemonJaPrintingsAndPrices", () => {
     expect(printingsPack.rows.find((row) => row[0] === "ja:tcg:566347")).toBeUndefined()
     expect(pricesPack.prices["ja:SV2a-003"]?.[1]).toBe(450)
   })
+
+  it("fails closed when a listed set detail is unavailable, and falls back from zero marketPrice to positive midPrice", async () => {
+    const missingSetFetcher: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url === `${TCGDEX_JA_BASE_URL}/sets/SV2a`) {
+        return new Response("Not Found", { status: 404 })
+      }
+      return mockFetcher(input, init)
+    }
+    await expect(buildPokemonJaPrintingsAndPrices(missingSetFetcher)).rejects.toThrow(
+      "TCGdex Japanese set detail missing for SV2a",
+    )
+
+    const zeroPriceFetcher: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url === `${TCGCSV_BASE_URL}/${TCGCSV_POKEMON_JA_CATEGORY_ID}/23599/prices`) {
+        return jsonResponse({
+          results: [{ productId: 566346, subTypeName: "Normal", marketPrice: 0, midPrice: 1.25 }],
+        })
+      }
+      return mockFetcher(input, init)
+    }
+    const { pricesPack } = await buildPokemonJaPrintingsAndPrices(zeroPriceFetcher)
+    expect(pricesPack.prices["ja:SV2a-001"]?.[0]).toBe(125)
+  })
 })

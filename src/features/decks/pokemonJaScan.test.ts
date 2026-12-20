@@ -282,4 +282,29 @@ describe("Japanese Pokémon catalog lookup and scanner matching", () => {
     )
     catalogDb.clearAll()
   })
+
+  it("does not synthesize English Basic Energy names in pokemon-ja mode", () => {
+    const jaEnergy = readScanFrame({
+      game: "pokemon-ja",
+      profile: "pokemon_tcg",
+      nameIndex: cardNameIndex(["フシギダネ"]),
+      photo: {
+        width: 1000,
+        height: 1400,
+        lines: [],
+        energy: {
+          center: "f0dc28",
+          body: "f0dc28",
+          lower: "f0dc28",
+        },
+      },
+      framing: {
+        view: { width: 1000, height: 1400 },
+        frame: { x: 0, y: 0, width: 1000, height: 1400 },
+      },
+      upsideDown: false,
+    })
+    expect(jaEnergy.energyType).toBeUndefined()
+    expect(jaEnergy.read).toBeUndefined()
+  })
 })

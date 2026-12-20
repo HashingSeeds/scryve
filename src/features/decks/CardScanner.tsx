@@ -362,6 +362,7 @@ function ScanSession({
     __DEV__ && process.env.EXPO_PUBLIC_POKEMON_JA_PILOT === "1"
       ? localizedCatalogGame(game, "ja")
       : game
+  const defaultCatalogLanguage = catalogGame === "pokemon-ja" ? "ja" : "en"
   const catalogSync = useCatalogSync(catalogGame, showPrereleaseHud)
   const effectiveNameIndex = useMemo(() => {
     if (catalogGame === game) return nameIndex
@@ -905,7 +906,7 @@ function ScanSession({
         collectorNumber: resolved.printing?.collectorNumber ?? bottomHint.collectorNumber,
         finish: resolved.finish,
         condition,
-        language: bottomHint.language ?? "en",
+        language: bottomHint.language ?? defaultCatalogLanguage,
         imageUrl: resolved.printing?.smallImageUrl ?? resolved.printing?.imageUrl,
         retailCents: resolved.price.retailCents,
         buylistCents: resolved.price.buylistCents,
