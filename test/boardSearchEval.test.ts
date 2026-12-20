@@ -138,7 +138,8 @@ describe("board-search-eval harness", () => {
       ],
     }
 
-    const { regressions, improvements } = compareBoardReports(baseline, regressed)
+    const { regressions, improvements, compared } = compareBoardReports(baseline, regressed)
+    expect(compared).toBe(2)
     expect(improvements).toEqual([])
     expect(regressions).toEqual(
       expect.arrayContaining([
@@ -153,10 +154,74 @@ describe("board-search-eval harness", () => {
           dimension: "prefixSurvival",
         }),
         expect.objectContaining({
+          suite: "cards/cards",
+          query: "double tokens",
+          dimension: "excerpt",
+        }),
+        expect.objectContaining({
           suite: "rules/rules",
           query: "blocker tapped by attacker",
           dimension: "excerpt",
         }),
+      ]),
+    )
+  })
+
+  it("catches #2 -> #3 rank drops, card text-excerpt fallback to type line, and empty/missing baseline comparisons", () => {
+    const baseRank2 = evaluateBoardCase(
+      { query: "double tokens", cards: ["Doubling Season"] },
+      "cards",
+      () => [
+        cardRow("Other Card", "Sorcery"),
+        cardRow("Doubling Season", "Creates twice that many tokens.", true),
+      ],
+      (row) => row.target?.kind === "card" && row.target.card.name === "Doubling Season",
+    )
+    const baseline: BoardPracticeReport = {
+      previewChars: RULE_PREVIEW_CHARS,
+      suites: [summarizeBoardSuite("cards", "cards", [baseRank2])],
+    }
+
+    const droppedTo3AndTypeLine = evaluateBoardCase(
+      { query: "double tokens", cards: ["Doubling Season"] },
+      "cards",
+      () => [
+        cardRow("Other Card", "Sorcery"),
+        cardRow("Second Card", "Instant"),
+        cardRow("Doubling Season", "Enchantment", false),
+      ],
+      (row) => row.target?.kind === "card" && row.target.card.name === "Doubling Season",
+    )
+    const current: BoardPracticeReport = {
+      previewChars: RULE_PREVIEW_CHARS,
+      suites: [summarizeBoardSuite("cards", "cards", [droppedTo3AndTypeLine])],
+    }
+
+    const { regressions } = compareBoardReports(baseline, current)
+    expect(regressions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          suite: "cards/cards",
+          query: "double tokens",
+          dimension: "finalRank",
+        }),
+        expect.objectContaining({
+          suite: "cards/cards",
+          query: "double tokens",
+          dimension: "excerpt",
+        }),
+      ]),
+    )
+
+    const emptyComparison = compareBoardReports(baseline, {
+      previewChars: RULE_PREVIEW_CHARS,
+      suites: [],
+    })
+    expect(emptyComparison.compared).toBe(0)
+    expect(emptyComparison.regressions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ suite: "cards/cards", query: "*" }),
+        expect.objectContaining({ suite: "*", query: "*" }),
       ]),
     )
   })

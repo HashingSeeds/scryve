@@ -231,37 +231,55 @@ export function summarizeBoardSuite(
 export function compareBoardReports(
   baseline: BoardPracticeReport,
   current: BoardPracticeReport,
-): { regressions: BoardRegression[]; improvements: BoardRegression[] } {
+  options: { allowSubset?: boolean } = {},
+): { regressions: BoardRegression[]; improvements: BoardRegression[]; compared: number } {
   const regressions: BoardRegression[] = []
   const improvements: BoardRegression[] = []
   const currentSuites = new Map(current.suites.map((suite) => [suite.id, suite]))
+  let compared = 0
 
   for (const baseSuite of baseline.suites) {
     const nowSuite = currentSuites.get(baseSuite.id)
-    if (!nowSuite) continue
+    if (!nowSuite) {
+      if (!options.allowSubset) {
+        regressions.push({
+          suite: baseSuite.id,
+          query: "*",
+          dimension: "finalRank",
+          detail: "suite missing from current run",
+        })
+      }
+      continue
+    }
     const nowCases = new Map(nowSuite.cases.map((item) => [item.query, item]))
 
     for (const baseCase of baseSuite.cases) {
       const nowCase = nowCases.get(baseCase.query)
-      if (!nowCase) continue
+      if (!nowCase) {
+        if (!options.allowSubset) {
+          regressions.push({
+            suite: baseSuite.id,
+            query: baseCase.query,
+            dimension: "finalRank",
+            detail: "case missing from current run",
+          })
+        }
+        continue
+      }
+      compared++
 
       const baseRank = baseCase.finalRank || Infinity
       const nowRank = nowCase.finalRank || Infinity
-      if (baseCase.inTop3 && !nowCase.inTop3) {
+      if (baseCase.inTop3 && nowRank > baseRank) {
         regressions.push({
           suite: baseSuite.id,
           query: baseCase.query,
           dimension: "finalRank",
-          detail: `dropped out of top ${TOP} (#${baseCase.finalRank} -> ${nowCase.finalRank ? `#${nowCase.finalRank}` : "miss"})`,
+          detail: nowCase.inTop3
+            ? `ranked worse in top ${TOP} (#${baseCase.finalRank} -> #${nowCase.finalRank})`
+            : `dropped out of top ${TOP} (#${baseCase.finalRank} -> ${nowCase.finalRank ? `#${nowCase.finalRank}` : "miss"})`,
         })
-      } else if (baseCase.isFirst && !nowCase.isFirst) {
-        regressions.push({
-          suite: baseSuite.id,
-          query: baseCase.query,
-          dimension: "finalRank",
-          detail: `lost #1 (#1 -> ${nowCase.finalRank ? `#${nowCase.finalRank}` : "miss"})`,
-        })
-      } else if (nowRank < baseRank && nowCase.inTop3) {
+      } else if (nowCase.inTop3 && nowRank < baseRank) {
         improvements.push({
           suite: baseSuite.id,
           query: baseCase.query,
@@ -318,11 +336,36 @@ export function compareBoardReports(
             detail: `gained clause "${baseCase.excerpt.expectedClause}" within first ${current.previewChars} emitted chars`,
           })
         }
+      } else if (baseCase.excerpt.hasTextExcerpt !== undefined) {
+        if (baseCase.excerpt.hasTextExcerpt && !nowCase.excerpt.hasTextExcerpt) {
+          regressions.push({
+            suite: baseSuite.id,
+            query: baseCase.query,
+            dimension: "excerpt",
+            detail: "lost card text excerpt (fell back to type line or miss)",
+          })
+        } else if (!baseCase.excerpt.hasTextExcerpt && nowCase.excerpt.hasTextExcerpt) {
+          improvements.push({
+            suite: baseSuite.id,
+            query: baseCase.query,
+            dimension: "excerpt",
+            detail: "gained card text excerpt",
+          })
+        }
       }
     }
   }
 
-  return { regressions, improvements }
+  if (compared === 0) {
+    regressions.push({
+      suite: "*",
+      query: "*",
+      dimension: "finalRank",
+      detail: "no overlapping baseline cases to compare",
+    })
+  }
+
+  return { regressions, improvements, compared }
 }
 
 function isRowRelevant(
@@ -387,6 +430,10 @@ async function main() {
   const ruleCases = filterCase(
     JSON.parse(readFileSync(ruleCasesPath, "utf8")) as RulePracticeCase[],
   )
+  if (cardCases.length === 0 && ruleCases.length === 0)
+    throw new Error(
+      caseFilter ? `No cases matched --case "${values.case}"` : "No practice cases loaded",
+    )
 
   const cardsText = values.cards
     ? readFileSync(values.cards, "utf8")
@@ -509,9 +556,11 @@ async function main() {
 
   if (values.against) {
     const baseline = JSON.parse(readFileSync(values.against, "utf8")) as BoardPracticeReport
-    const { regressions, improvements } = compareBoardReports(baseline, report)
+    const { regressions, improvements, compared } = compareBoardReports(baseline, report, {
+      allowSubset: Boolean(caseFilter),
+    })
     console.log(
-      `against ${values.against}: improvements ${improvements.length} · regressions ${regressions.length}`,
+      `against ${values.against}: compared ${compared} · improvements ${improvements.length} · regressions ${regressions.length}`,
     )
     for (const item of improvements)
       console.log(`  improved [${item.suite}/${item.dimension}] ${item.query}: ${item.detail}`)

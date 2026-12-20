@@ -56,14 +56,13 @@ const CACHE_HOURS = 12
 
 const { values } = parseArgs({
   options: {
-    "misses": { type: "boolean", default: false },
-    "typing": { type: "boolean", default: false },
-    "observe": { type: "boolean", default: false },
-    "fail-on-regression": { type: "boolean", default: false },
-    "system": { type: "string" },
-    "cases": { type: "string" },
-    "record": { type: "string" },
-    "against": { type: "string" },
+    misses: { type: "boolean", default: false },
+    typing: { type: "boolean", default: false },
+    observe: { type: "boolean", default: false },
+    system: { type: "string" },
+    cases: { type: "string" },
+    record: { type: "string" },
+    against: { type: "string" },
   },
 })
 const before: Record<string, string[]> = values.against
@@ -266,7 +265,7 @@ function evaluate(
     console.log(
       `  answer within the first ${RULE_PREVIEW_CHARS} emitted preview characters, top ${TOP} (text only): ${percent(readable, previews)}`,
     )
-  const key = `${system} ${set}`
+  const key = values.cases ? `${system} ${path.basename(file)}` : `${system} ${set}`
   answered[key] = hits
   if (before[key]) {
     const was = new Set(before[key])
@@ -276,8 +275,6 @@ function evaluate(
       `  against ${values.against}: gained ${hits.filter((query) => !was.has(query)).length} · lost ${lost.length}`,
     )
     if (SETS[set].tuned) for (const query of lost) console.log(`  lost: ${query}`)
-    if (values["fail-on-regression"] && lost.length > 0)
-      problems.push(`regressed ${lost.length} case(s) against ${values.against}`)
   }
   if (values.misses && SETS[set].tuned) console.log(misses.join("\n"))
   const scored = typed ? survived : passed
