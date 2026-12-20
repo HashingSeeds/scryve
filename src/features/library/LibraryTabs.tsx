@@ -50,9 +50,6 @@ export function LibraryTabs({
   const eventsEntry = useEventsEntry()
   const showEvents = Boolean(eventsEntry) || initial === "events"
   const [tab, setTab] = useState(initial)
-  useEffect(() => {
-    if (focus) setTab(initial)
-  }, [focus, initial])
   const [focused, setFocused] = useState(true)
   useFocusEffect(
     useCallback(() => {
@@ -72,6 +69,24 @@ export function LibraryTabs({
       COLLECTION_GAMES.find((id) => id === decksSystem) ??
       playSystemId(localGameRepository.loadActiveGame()?.system),
   )
+  const openedRef = useRef(opened)
+  openedRef.current = opened
+  const myCardsSystemRef = useRef(myCardsSystem)
+  myCardsSystemRef.current = myCardsSystem
+  const selectTab = useCallback((next: AppTab) => {
+    if (
+      next === "search" &&
+      !openedRef.current.has("search") &&
+      myCardsSystemRef.current !== "all"
+    ) {
+      setSearchGame(myCardsSystemRef.current)
+    }
+    setOpened((current) => (current.has(next) ? current : new Set([...current, next])))
+    setTab(next)
+  }, [])
+  useEffect(() => {
+    if (focus) selectTab(initial)
+  }, [focus, initial, selectTab])
   useFocusEffect(
     useCallback(() => {
       if (tab === "cards") captureAnalytics("deck_used", { feature: "library" })
@@ -135,17 +150,7 @@ export function LibraryTabs({
           <LazyEventsTab back={back} headerRight={headerUtility} inTabBar />
         </View>
       ) : null}
-      <AppTabBar
-        tab={tab}
-        showEvents={showEvents}
-        onSelect={(next) => {
-          if (next === "search" && !opened.has("search") && myCardsSystem !== "all") {
-            setSearchGame(myCardsSystem)
-          }
-          setOpened((current) => (current.has(next) ? current : new Set([...current, next])))
-          setTab(next)
-        }}
-      />
+      <AppTabBar tab={tab} showEvents={showEvents} onSelect={selectTab} />
     </View>
   )
 }

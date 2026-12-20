@@ -248,11 +248,19 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
   }, [scanner.open, liveRevision, sync.version, scanGame])
 
   function startScanning(place?: { binderId: string | undefined }) {
+    if (place) setSavedInto(place.binderId)
     if (game === "all") {
-      setScanner({ open: true, game: DEFAULT_SCAN_GAME, openGamePicker: true })
+      const binder = place?.binderId
+        ? listBinders().find((candidate) => candidate.id === place.binderId)
+        : undefined
+      const scopedGame = COLLECTION_GAMES.find((id) => id === binder?.game)
+      setScanner({
+        open: true,
+        game: scopedGame ?? DEFAULT_SCAN_GAME,
+        openGamePicker: !scopedGame,
+      })
       return
     }
-    if (place) setSavedInto(place.binderId)
     setScanner({ open: true, game, openGamePicker: false })
   }
 
@@ -501,8 +509,15 @@ function CollectionView({
     setDialog(next)
   }
 
+  const openBinderGame = COLLECTION_GAMES.find((id) => id === openBinder?.game)
+  const importExportGame: CollectionGame | undefined = isAll ? openBinderGame : concreteGame
+  const scanGameForPlace = isAll ? openBinderGame : concreteGame
+  const scanUnavailableLabel = scanGameForPlace
+    ? collectionGameLabel(scanGameForPlace)
+    : systemLabel
+
   function startScanning() {
-    if (!isAll && !capabilities.scanning) {
+    if (scanGameForPlace && !systemCommerceCapabilities(scanGameForPlace).scanning) {
       setScanUnavailableOpen(true)
       return
     }
@@ -542,11 +557,15 @@ function CollectionView({
   }
 
   const collectionActions = (): DeckAction[] => [
-    {
-      id: "import-export",
-      label: translate("decks:collection.importExport"),
-      onPress: () => closeMenu(() => openDialog({ kind: "importExport" })),
-    },
+    ...(importExportGame
+      ? [
+          {
+            id: "import-export",
+            label: translate("decks:collection.importExport"),
+            onPress: () => closeMenu(() => openDialog({ kind: "importExport" })),
+          },
+        ]
+      : []),
     {
       id: "trade",
       label: translate("decks:collection.trade"),
@@ -577,19 +596,30 @@ function CollectionView({
         ]
       : []),
   ]
-  const moveActions = (ids: readonly string[]): DeckAction[] => [
-    ...placeActions(
-      places,
-      (binderId) => placeTotals.get(binderId)?.cards ?? 0,
-      "move",
-      (binderId) => closeMenu(() => moveTo(ids, binderId)),
-    ),
-    {
-      id: "move-new",
-      label: translate("decks:collection.newPlace"),
-      onPress: () => closeMenu(() => openDialog({ kind: "name", moveIds: ids })),
-    },
-  ]
+  const moveActions = (ids: readonly string[]): DeckAction[] => {
+    const idSet = new Set(ids)
+    const selectedGames = new Set<string>()
+    for (const { entry } of allValued) {
+      if (idSet.has(entry.id)) selectedGames.add(entry.game)
+    }
+    const compatiblePlaces = places.filter(
+      (binder) =>
+        !binder.game || [...selectedGames].every((selectedGame) => binder.game === selectedGame),
+    )
+    return [
+      ...placeActions(
+        compatiblePlaces,
+        (binderId) => placeTotals.get(binderId)?.cards ?? 0,
+        "move",
+        (binderId) => closeMenu(() => moveTo(ids, binderId)),
+      ),
+      {
+        id: "move-new",
+        label: translate("decks:collection.newPlace"),
+        onPress: () => closeMenu(() => openDialog({ kind: "name", moveIds: ids })),
+      },
+    ]
+  }
 
   const placeRow = (binderId: string | undefined) => {
     const total = placeTotals.get(binderId)
@@ -1243,7 +1273,7 @@ function CollectionView({
         </DialogCard>
       ) : null}
 
-      {dialog?.kind === "importExport" ? (
+      {dialog?.kind === "importExport" && importExportGame ? (
         <DialogCard
           visible
           onClose={() => setDialog(undefined)}
@@ -1278,7 +1308,7 @@ function CollectionView({
               onPress={() => {
                 const { imported, skipped } = importCollectionText(
                   importText,
-                  concreteGame,
+                  importExportGame,
                   openPlace?.binderId,
                 )
                 setImportText("")
@@ -1291,18 +1321,22 @@ function CollectionView({
               testID="collection-export-copy"
               tx="decks:collection.exportCopy"
               onPress={() => {
-                void Clipboard.setStringAsync(
-                  exportCollectionCsv(entries.map(({ entry }) => entry)),
-                ).then(() => setImportMessage(translate("decks:collection.exportCopied")))
+                const scopedEntries = entries
+                  .filter(({ entry }) => entry.game === importExportGame)
+                  .map(({ entry }) => entry)
+                void Clipboard.setStringAsync(exportCollectionCsv(scopedEntries)).then(() =>
+                  setImportMessage(translate("decks:collection.exportCopied")),
+                )
               }}
             />
             <Button
               testID="collection-export-list-copy"
               tx="decks:collection.copyList"
               onPress={() => {
-                void Clipboard.setStringAsync(
-                  exportCollectionText(entries.map(({ entry }) => entry)),
-                ).then(
+                const scopedEntries = entries
+                  .filter(({ entry }) => entry.game === importExportGame)
+                  .map(({ entry }) => entry)
+                void Clipboard.setStringAsync(exportCollectionText(scopedEntries)).then(
                   (copied) => {
                     if (copied) setImportMessage(translate("account:settings.copied"))
                   },
@@ -1407,7 +1441,7 @@ function CollectionView({
           <Text
             size="sm"
             tone="dim"
-            text={translate("decks:collection.scanUnavailableBody", { game: systemLabel })}
+            text={translate("decks:collection.scanUnavailableBody", { game: scanUnavailableLabel })}
           />
           <Button
             testID="collection-scan-unavailable-close"

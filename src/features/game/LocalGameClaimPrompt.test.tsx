@@ -9,7 +9,7 @@ import {
   createNextMatchGame,
   defaultCommandContext,
 } from "./domain"
-import { LocalGameClaimPrompt } from "./LocalGameClaimPrompt"
+import { LocalGameClaimPrompt, registerActiveHistorySurface } from "./LocalGameClaimPrompt"
 import { LocalGameRepository } from "./localPersistence"
 import { MemoryStorage } from "../../../test/support/memoryStorage"
 
@@ -301,5 +301,24 @@ describe("LocalGameClaimPrompt", () => {
       </ThemeProvider>,
     )
     expect(view.getByTestId("claim-games-dialog")).toBeTruthy()
+  })
+
+  it("opens when History is the active tab under /cards and closes once another tab takes focus", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    repository.archiveGame(finishedGame(1))
+    mockPathname = "/cards"
+    const view = setup(repository)
+    expect(view.queryByTestId("claim-games-dialog")).toBeNull()
+
+    let release: (() => void) | undefined
+    act(() => {
+      release = registerActiveHistorySurface()
+    })
+    expect(view.getByTestId("claim-games-dialog")).toBeTruthy()
+
+    act(() => {
+      release?.()
+    })
+    expect(view.queryByTestId("claim-games-dialog")).toBeNull()
   })
 })

@@ -8,6 +8,7 @@ import {
   ConnectedHistorySource,
   type ConnectedHistoryFeed,
 } from "@/features/connected/ConnectedHistorySource"
+import { registerActiveHistorySurface } from "@/features/game/LocalGameClaimPrompt"
 import { claimableLocalGames, localGameVisibleTo } from "@/features/game/localGameClaims"
 import { localGameRepository } from "@/features/game/localPersistence"
 import type { BackAction } from "@/features/game/useBackToBoard"
@@ -74,6 +75,7 @@ export function HistoryTab({
       if (active) captureAnalytics("stats_viewed", { surface: "history" })
     }, [active]),
   )
+  useEffect(() => (active ? registerActiveHistorySurface() : undefined), [active])
   const auth = useAuthAccess()
   // why: the claim picker stays closed while a game is running, so the link would do nothing.
   const [gameRunning, setGameRunning] = useState(() => localGameRepository.hasRunningGame())
@@ -97,6 +99,7 @@ export function HistoryTab({
   const ownerId = signedIn ? auth.userId : undefined
   const hasPastGames =
     ownerId !== undefined && !gameRunning && claimableLocalGames(history, ownerId).length > 0
+  const openAddMatch = () => router.push("/connected/decks/match")
   return (
     <>
       {connectedSignedIn ? (
@@ -122,7 +125,7 @@ export function HistoryTab({
         {...(ownerId !== undefined && hasPastGames
           ? { onAddPastGames: () => localGameRepository.reopenClaims(ownerId) }
           : {})}
-        {...(signedIn ? { onAddMatch: () => router.push("/connected/decks/match") } : {})}
+        {...(signedIn ? { onAddMatch: openAddMatch } : {})}
         headerNotice={auth.configured ? <SessionRecoveryBanner surface="history" /> : undefined}
         connected={
           connectedSignedIn && auth.userId !== undefined && connected?.ownerId === auth.userId

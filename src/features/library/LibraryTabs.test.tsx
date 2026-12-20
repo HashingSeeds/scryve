@@ -178,10 +178,44 @@ describe("LibraryTabs deck navigation", () => {
     act(() => mockTabBar.mock.lastCall?.[0].onSelect("events"))
     expect(mockEventsTab).toHaveBeenCalled()
   })
+
+  it("opens Search visibly when a focus shortcut switches tabs on an already-mounted LibraryTabs", () => {
+    mockPrerelease = true
+    try {
+      const view = render(
+        <LibraryTabs
+          initial="cards"
+          focus="1"
+          back={{ label: "Back", onPress: jest.fn() }}
+          cardsGame="pokemon"
+        />,
+      )
+      expect(mockTabBar.mock.lastCall?.[0].tab).toBe("cards")
+
+      view.rerender(
+        <LibraryTabs
+          initial="search"
+          focus="2"
+          back={{ label: "Back", onPress: jest.fn() }}
+          cardsGame="pokemon"
+        />,
+      )
+
+      expect(mockTabBar.mock.lastCall?.[0].tab).toBe("search")
+      const latestSearch = [...mockCollection.mock.calls]
+        .reverse()
+        .find(([props]) => props.surface === "search")?.[0]
+      expect(latestSearch).toEqual(expect.objectContaining({ surface: "search", game: "pokemon" }))
+    } finally {
+      mockPrerelease = false
+    }
+  })
 })
 
 // why: the scanner lives in the collection; remounting it per game dismissed and re-presented the scanner Modal.
 test("switching the cards game keeps the collection mounted", () => {
+  mockCollection.mockClear()
+  mockCollectionMounted.mockClear()
   mockPrerelease = true
   try {
     render(

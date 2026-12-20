@@ -11,7 +11,7 @@ import type { CollectionGame } from "@/features/collection/systemCapabilities"
 import { cardCountLabel } from "@/features/decks/deckCopy"
 import { deckCoverFromCards, DeckCoverThumb } from "@/features/decks/DeckCoverThumb"
 import { guestDeckRouteId, useGuestDecks } from "@/features/decks/guestDeck"
-import type { MyDecks } from "@/features/decks/LocalDeckChoicesSource"
+import type { AccountDeckSnapshot } from "@/features/decks/MyDecksAccountSource"
 import { formatName, gameName } from "@/features/game/playSystems"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -23,7 +23,6 @@ import { DEFAULT_DECK_GAME } from "../../../convex/lib/deckGames"
 
 type MyDeckItem = {
   id: string
-  deckKey?: string
   name: string
   game: string
   format: string
@@ -34,11 +33,14 @@ type MyDeckItem = {
   built: boolean
 }
 
-/** why: lazy, because the deck source reaches Clerk, which jest-expo can't parse, and only signed-in shelves need it. */
-function AccountDecks(props: { ownerId: string; onChange: (decks: MyDecks) => void }) {
-  const { MyDecksSource } =
-    require("@/features/decks/LocalDeckChoicesSource") as typeof import("@/features/decks/LocalDeckChoicesSource")
-  return <MyDecksSource {...props} />
+/** why: lazy, because the account deck source reaches Clerk, which jest-expo can't parse, and only signed-in shelves need it. */
+function AccountDecks(props: {
+  ownerId: string
+  onChange: (snapshot: AccountDeckSnapshot) => void
+}) {
+  const { MyDecksAccountSource } =
+    require("@/features/decks/MyDecksAccountSource") as typeof import("@/features/decks/MyDecksAccountSource")
+  return <MyDecksAccountSource {...props} />
 }
 
 export function MyDecksSection({
@@ -55,7 +57,7 @@ export function MyDecksSection({
   const { themed, theme } = useAppTheme()
   const guestDecks = useGuestDecks()
   const collectionRevision = useCollectionRevision()
-  const [accountDecks, setAccountDecks] = useState<MyDecks>()
+  const [accountState, setAccountState] = useState<AccountDeckSnapshot>()
 
   const builtKeys = useMemo(() => {
     void collectionRevision
@@ -63,31 +65,28 @@ export function MyDecksSection({
   }, [collectionRevision])
 
   const rows = useMemo<MyDeckItem[]>(() => {
-    const synced = ownerId && Array.isArray(accountDecks) ? accountDecks : []
+    const synced = ownerId && accountState?.ownerId === ownerId ? accountState.decks : []
     const syncedKeys = new Set(
       synced.flatMap((deck) => (deck.deckKey !== undefined ? [deck.deckKey] : [])),
     )
     const accountItems: MyDeckItem[] = synced.map((deck) => ({
       id: String(deck._id),
-      deckKey: deck.deckKey,
       name: deck.name,
       game: deck.game ?? DEFAULT_DECK_GAME,
       format: deck.format,
       coverImageUrl: deck.coverImageUrl,
-      coverCardId: deck.coverCardId,
       cardQuantity: deck.cardQuantity,
       updatedAt: deck.updatedAt,
       built: Boolean(deck.deckKey && builtKeys.has(deck.deckKey)),
     }))
     const localItems: MyDeckItem[] = guestDecks
-      .filter((guest) => !guest.movedFromAccount && !syncedKeys.has(guest.deckKey ?? guest.localId))
+      .filter((guest) => !syncedKeys.has(guest.deckKey ?? guest.localId))
       .map((guest) => {
         const game = guest.deck.game ?? DEFAULT_DECK_GAME
         const cover = deckCoverFromCards(game, guest.deck.format, guest.deck.cards)
         const key = guest.deckKey ?? guest.localId
         return {
           id: guestDeckRouteId(guest.localId),
-          deckKey: key,
           name: guest.deck.name,
           game,
           format: guest.deck.format,
@@ -101,11 +100,11 @@ export function MyDecksSection({
     return [...accountItems, ...localItems]
       .filter((item) => system === "all" || item.game === system)
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
-  }, [accountDecks, builtKeys, guestDecks, ownerId, system])
+  }, [accountState, builtKeys, guestDecks, ownerId, system])
 
   return (
     <View testID="my-cards-decks-section">
-      {ownerId ? <AccountDecks ownerId={ownerId} onChange={setAccountDecks} /> : null}
+      {ownerId ? <AccountDecks ownerId={ownerId} onChange={setAccountState} /> : null}
       <SectionHeader
         label={translate("decks:shelf.title")}
         count={rows.length || undefined}
