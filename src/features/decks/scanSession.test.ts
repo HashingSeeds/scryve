@@ -5,6 +5,11 @@ import { join } from "node:path"
 import { catalogDb } from "@/storage/catalogDb"
 
 import type { CollectorScanProfile } from "./cardScan"
+import {
+  buildFaceSignatureDescriptors,
+  FACE_SIGNATURE_COLS,
+  FACE_SIGNATURE_ROWS,
+} from "./faceSignature"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
 import { hydrateCatalog } from "../../../scripts/replay/match"
 import { replaySession, type SessionFrame } from "../../../scripts/replay/session"
@@ -22,6 +27,17 @@ const CORNERS = [
 ]
 const ZEROS = "0000000000000000"
 const ONES = "ffffffffffffffff"
+const BASE_CELLS = Array.from(
+  { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
+  (_, i) => 64 + (i % FACE_SIGNATURE_COLS) * 4 + Math.floor(i / FACE_SIGNATURE_COLS) * 2,
+)
+const HOLO_CELLS = BASE_CELLS.map((value, i) => {
+  const row = Math.floor(i / FACE_SIGNATURE_COLS)
+  const col = i % FACE_SIGNATURE_COLS
+  return row >= 13 && row <= 18 && col >= 16 && col <= 21 ? Math.max(0, value - 80) : value
+})
+const [BASE_FACE, HOLO_FACE] = buildFaceSignatureDescriptors([BASE_CELLS, HOLO_CELLS])
+const HOLO_LIVE_SIGNATURE = HOLO_CELLS.map((value) => value.toString(16).padStart(2, "0")).join("")
 
 const line = (text: string, y: number) => ({
   text,
@@ -115,8 +131,24 @@ beforeAll(async () => {
     ["base1-98", "Fire Energy", "bs", "98/102"],
     ["sve-002", "Fire Energy", "sve", "002/24"],
     ["sve-010", "Fire Energy", "sve", "010/24"],
+    ["sve-018", "Fire Energy", "sve", "018/24", "", BASE_FACE],
+    ["sve-018-holo", "Fire Energy", "sve", "018/24", "Cosmos Holo", HOLO_FACE],
     ["mee-002", "Fire Energy", "mee", "002/16"],
-  ].map(([id, name, set, code], index) => [id, id, name, set, code, "U", 1, index + 1, ""])
+  ].map(([id, name, set, code, variant = "", faceSignature = ""], index) => [
+    id,
+    id,
+    name,
+    set,
+    code,
+    "U",
+    1,
+    index + 1,
+    "",
+    "",
+    variant,
+    "",
+    faceSignature,
+  ])
   writeFileSync(
     join(dir, "pokemon", "printings.json"),
     JSON.stringify({
@@ -422,6 +454,50 @@ describe("Basic Energy named by its symbol", () => {
       [450, strip("MEE EN")],
     ])
     expect(outcome.adds).toMatchObject([{ name: "Fire Energy", printingId: "mee-002" }])
+  })
+
+  it("never lets a weaker copyright year overwrite a stronger set read", () => {
+    const strip = (text: string) => ({ ...symbol, bottomLines: [line(text, 1150)] })
+    const outcome = pokemon([
+      [0, strip("SVE EN")],
+      [150, strip("SVE EN")],
+      [300, strip("©2025 Pokémon")],
+    ])
+    expect(outcome.adds).toMatchObject([{ name: "Fire Energy", printingId: "sve-002" }])
+  })
+
+  it("keeps a printing confirmed across the initial two frames from being overwritten by a weaker read", () => {
+    const strip = (text: string) => ({ ...symbol, bottomLines: [line(text, 1150)] })
+    const outcome = pokemon([
+      [0, strip("SVE EN")],
+      [150, strip("002")],
+      [300, strip("©2025 Pokémon")],
+    ])
+    expect(outcome.adds).toMatchObject([
+      { name: "Fire Energy", printingId: "sve-002", printing: "confirmed", upgrades: 0 },
+    ])
+  })
+
+  it("holds a set-and-number upgrade with sibling variants against weaker reads and allows face disambiguation", () => {
+    const strip = (text: string) => ({ ...symbol, bottomLines: [line(text, 1150)] })
+    const held = pokemon([
+      [0, symbol],
+      [150, symbol],
+      [300, strip("SVE EN 018/24")],
+      [450, strip("SVE EN")],
+      [600, strip("©2025 Pokémon")],
+    ])
+    expect(held.adds).toMatchObject([{ name: "Fire Energy", printingId: "sve-018", upgrades: 1 }])
+
+    const disambiguated = pokemon([
+      [0, symbol],
+      [150, symbol],
+      [300, strip("SVE EN 018/24")],
+      [450, { ...symbol, signature: HOLO_LIVE_SIGNATURE }],
+    ])
+    expect(disambiguated.adds).toMatchObject([
+      { name: "Fire Energy", printingId: "sve-018-holo", printing: "confirmed", upgrades: 2 },
+    ])
   })
 
   it("never lets the symbol replace a card the text read", () => {

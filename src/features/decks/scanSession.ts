@@ -44,6 +44,13 @@ export const visualPickOf = (resolved: {
 }): VisualPick | undefined =>
   resolved.signatureSelected ? "signature" : resolved.artHashSelected ? "art" : undefined
 
+export const isSymbolOnlyPrinting = (
+  judgment: Pick<ScanFrameJudgment, "typeOnly" | "printing" | "evidence">,
+): true | undefined =>
+  judgment.typeOnly && judgment.printing !== "confirmed" && judgment.evidence !== "setAndNumber"
+    ? true
+    : undefined
+
 export type LastAccepted = {
   id: number
   name: string
@@ -194,9 +201,11 @@ export function noteAccepted(
     card.finish === starred.finish,
   )
   state.starredAccept = undefined
+  const { symbolOnly, ...rest } = card
   state.lastAccepted = {
-    ...card,
+    ...rest,
     acceptedAt: now,
+    ...(symbolOnly && card.evidence !== "setAndNumber" ? { symbolOnly: true as const } : {}),
     ...(foilStar || card.foilStar ? { foilStar: true } : {}),
   }
 }
@@ -271,11 +280,16 @@ export function planUpgrade(
     Boolean(bottomHint.isFirstEdition) &&
     gameFinishes.includes("first_ed")
   // why: a later frame that reads only the number still holds the card whose artist an earlier frame read.
-  const lastEvidence = last.symbolOnly ? "none" : last.evidence
-  const earlierArtist = lastEvidence === "artist" ? lastPrinting?.artist : undefined
+  const earlierArtist = last.evidence === "artist" ? lastPrinting?.artist : undefined
   const evidence = printingEvidence(game, { artist: earlierArtist, ...bottomHint }, lockedSet)
-  const wantsPrintingRefine =
-    PRINTING_EVIDENCE_RANK[evidence] > PRINTING_EVIDENCE_RANK[lastEvidence]
+  const refinesEvidence = (next: PrintingEvidence) =>
+    PRINTING_EVIDENCE_RANK[next] > PRINTING_EVIDENCE_RANK[last.evidence] ||
+    Boolean(
+      last.symbolOnly &&
+      next !== "none" &&
+      PRINTING_EVIDENCE_RANK[next] >= PRINTING_EVIDENCE_RANK[last.evidence],
+    )
+  const wantsPrintingRefine = refinesEvidence(evidence)
   // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
   const wantsArtRefine = Boolean(
     (input.artHash || input.faceSignature) && last.printingId && !last.symbolOnly,
@@ -317,8 +331,8 @@ export function planUpgrade(
   const readEvidence =
     wantsPrintingRefine && nextPrinting
       ? printingEvidence(game, hint, lockedSet, nextPrinting)
-      : lastEvidence
-  const readImproved = PRINTING_EVIDENCE_RANK[readEvidence] > PRINTING_EVIDENCE_RANK[lastEvidence]
+      : last.evidence
+  const readImproved = wantsPrintingRefine && refinesEvidence(readEvidence)
   const printingChanged = Boolean(
     nextPrinting?.printingId &&
     nextPrinting.printingId !== last.printingId &&
@@ -347,8 +361,10 @@ export function planUpgrade(
       : certainty?.printing === "ambiguous"
         ? { printing: "ambiguous", viablePrintings: certainty.viablePrintings }
         : undefined
-  // why: only a read that leaves one printing proves it; a set or year alone still leaves the symbol's guess.
-  const symbolOnly = refinedTo?.printing === "confirmed" ? undefined : last.symbolOnly
+  const symbolOnly =
+    refinedTo?.printing === "confirmed" || nextEvidence === "setAndNumber"
+      ? undefined
+      : last.symbolOnly
   const nextLanguage = language ?? last.language
   if (nextFinish === last.finish && !printingChanged)
     return {

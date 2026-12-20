@@ -102,6 +102,7 @@ import {
   holdCameraAdd,
   holdCorrection,
   IN_FRAME_UPGRADE_WINDOW_MS,
+  isSymbolOnlyPrinting,
   newScanSession,
   nextUpsideDown,
   noteAccepted,
@@ -878,7 +879,7 @@ function ScanSession({
         evidence: judgment.evidence,
         bottomLines: step.bottomLines,
         visualPick: visualPickOf(resolved),
-        symbolOnly: judgment.typeOnly,
+        symbolOnly: isSymbolOnlyPrinting(judgment),
       },
     )
     holdCameraAdd(scan, frameKey, scanId)
