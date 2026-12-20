@@ -34,7 +34,6 @@ const DATASET_CACHE = "public, max-age=86400"
 // why: prices.json refreshes every 2h; a 24h edge cache hid fresh stock and prices for up to a day.
 const PRICES_DATASET_CACHE = "public, max-age=1800"
 const PRICES_DATASET_KEY_PATTERN = /^datasets\/[^/]+\/prices\.json$/
-// why: clients check the manifest on use; a long edge copy would hide a new pointer for hours.
 const MANIFEST_CACHE = "public, max-age=300"
 const PACK_CACHE = "public, max-age=31536000, immutable"
 const MANIFEST_KEY_PATTERN = /^datasets\/([a-z]+)\/manifest\.json$/
@@ -99,7 +98,8 @@ function datasetKey(pathname: string): string | undefined {
 
 async function gunzipJson(bytes: Uint8Array): Promise<unknown> {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))
-  return await new Response(stream).json()
+  const json = await readBoundedBody(stream, MAX_REQUEST_BYTES, "Manifest is too large")
+  return JSON.parse(new TextDecoder().decode(json)) as unknown
 }
 
 /** why: a manifest switches every client at once, so it may only name packs that are already stored. */
@@ -262,7 +262,6 @@ async function putDataset(request: Request, env: Env, key: string): Promise<Resp
       cacheControl: datasetCacheControl(key),
     },
     customMetadata: { uploadedAt: new Date().toISOString() },
-    // why: a pack id names its content, so the first upload stays and clients holding its URL keep it.
     ...(PACK_KEY_PATTERN.test(key) ? { onlyIf: { etagDoesNotMatch: "*" } } : {}),
   })
   if (!object) {

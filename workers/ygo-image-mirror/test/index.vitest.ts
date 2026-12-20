@@ -226,6 +226,9 @@ describe("Pokémon catalog manifest", () => {
   it("switches the manifest only to packs that are stored and keeps older pack URLs", async () => {
     const manifest = { printings: PRINTINGS_ID, prices: PRICES_ID, pricesAsOf: 1 }
     expect((await put(manifestPath, await gzip({ printings: "x" }))).status).toBe(400)
+    expect((await put(manifestPath, await gzip({ printings: "x".repeat(10_000) }))).status).toBe(
+      400,
+    )
     expect((await put(printingsPath, await gzip({ rows: [1] }))).status).toBe(200)
     expect((await put(manifestPath, await gzip(manifest))).status).toBe(409)
     expect((await worker.fetch(new Request(`${ORIGIN}${manifestPath}`), env)).status).toBe(404)
