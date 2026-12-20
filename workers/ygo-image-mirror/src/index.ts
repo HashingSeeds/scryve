@@ -102,7 +102,6 @@ async function gunzipJson(bytes: Uint8Array): Promise<unknown> {
   return JSON.parse(new TextDecoder().decode(json)) as unknown
 }
 
-/** why: a manifest switches every client at once, so it may only name packs that are already stored. */
 async function requireManifestPacks(env: Env, key: string, bytes: Uint8Array): Promise<void> {
   let manifest
   try {

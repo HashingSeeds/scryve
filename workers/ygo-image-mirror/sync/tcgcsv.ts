@@ -266,7 +266,10 @@ export async function publishCatalogPacks(
   const uploaded: CatalogPackKind[] = []
   for (const kind of ["printings", "prices"] as const) {
     const path = catalogPackPath(game, kind, manifest[kind])
-    const stored = await fetcher(`${origin}${path}`, { method: "HEAD" })
+    const stored = await fetcher(`${origin}${path}`, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(30_000),
+    })
     if (stored.ok) continue
     if (stored.status !== 404)
       throw new Error(`Mirror returned status ${stored.status} for ${path}`)
