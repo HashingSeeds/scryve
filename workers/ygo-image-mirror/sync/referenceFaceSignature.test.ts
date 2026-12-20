@@ -182,6 +182,12 @@ describe("referenceFaceSignature persistent cache", () => {
     const updated = await fetchReferenceFaceGrid(fetcher, url, { cache, extract })
     expect(updated).toEqual(makeGrid(20))
     expect(extractCount).toBe(2)
+
+    now += 2_000
+    mode = "not-modified"
+    await fetchReferenceFaceGrid(fetcher, url, { cache, extract })
+    expect(lastHeaders?.["If-None-Match"]).toBe('"v2"')
+    expect(lastHeaders?.["If-Modified-Since"]).toBeUndefined()
   })
 
   it("never caches missing or blank images and reuses last good reference on transient failure", async () => {

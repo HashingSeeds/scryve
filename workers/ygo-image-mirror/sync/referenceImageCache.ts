@@ -278,8 +278,8 @@ export class ReferenceImageCache<T> {
 
       this.entries.set(url, {
         value: extracted,
-        etag: nextEtag,
-        lastModified: nextLastModified,
+        etag: response.headers?.get("etag") ?? undefined,
+        lastModified: response.headers?.get("last-modified") ?? undefined,
         contentSha256,
         checkedAt: now,
       })
