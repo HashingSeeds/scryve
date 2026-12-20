@@ -24,6 +24,8 @@ const POKEMON_MEGA_PREFIX = /^MEGA\s+(?=M\s*[A-Z])/i
 const POKEMON_GLUED_MEGA = /^M([A-Z][a-z]{2,})/
 const POKEMON_GLUED_SUFFIX = /([a-z])(VMAX|VSTAR|EX|GX|V)\b/g
 const POKEMON_HP_NOISE = /\b(?:HP\s*\d{2,3}|\d{2,3}\s*HP)\b/gi
+const POKEMON_GARBLED_BASIC_ENERGY = /^basic\s+\S{1,2}\s+energy(?:\s+\d{1,3})?$/i
+const POKEMON_GARBLED_SINGLE_CHAR_ENERGY = /^(?!r\s)\S\s+energy(?:\s+\d{1,3})?$/i
 const POKEMON_ILLUSTRATOR = /\bIllus\.?\s+([A-Za-z0-9][A-Za-z0-9 .'-]{1,40})/i
 const COPYRIGHT_YEAR = /[©®]\s*((?:19|20)\d{2})\b/
 // why: Vision often reads "©" as "0", "O", "C", or "B" before Pokémon's bottom copyright line ("02022 Poke", "B2022 Pokémon").
@@ -596,6 +598,16 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
     stopWordSimilarity: 0.8,
     extractHint: extractPokemonHint,
     titleVariants: (line) => {
+      const trimmed = line.trim()
+      const cleanedRaw = cleanNameLine(line, MANA_COSTS)
+      if (
+        POKEMON_GARBLED_BASIC_ENERGY.test(trimmed) ||
+        POKEMON_GARBLED_BASIC_ENERGY.test(cleanedRaw) ||
+        POKEMON_GARBLED_SINGLE_CHAR_ENERGY.test(trimmed) ||
+        POKEMON_GARBLED_SINGLE_CHAR_ENERGY.test(cleanedRaw)
+      ) {
+        return []
+      }
       const pokemonClean = cleanNameLine(stripPokemonTitleNoise(line), MANA_COSTS)
       const leading: string[] = []
       if (pokemonClean) {
@@ -603,7 +615,9 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
         const withoutTrailing = pokemonClean.replace(/\s+\d{1,3}$/, "").trim()
         if (withoutTrailing !== pokemonClean) leading.push(withoutTrailing)
       }
-      return defaultTitleVariants(line, leading)
+      return defaultTitleVariants(line, leading).filter(
+        (candidate) => !POKEMON_GARBLED_SINGLE_CHAR_ENERGY.test(candidate),
+      )
     },
   },
   yugioh: {
