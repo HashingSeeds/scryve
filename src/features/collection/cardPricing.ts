@@ -223,6 +223,11 @@ export function valueCollectionEntries<
     const ids = printingIdsByCatalogGame.get(catalogGame)
     if (ids) ids.push(entry.printingId)
     else printingIdsByCatalogGame.set(catalogGame, [entry.printingId])
+    if (catalogGame !== game) {
+      const baseIds = printingIdsByCatalogGame.get(game)
+      if (baseIds) baseIds.push(entry.printingId)
+      else printingIdsByCatalogGame.set(game, [entry.printingId])
+    }
   }
   const pricesByCatalogGame = new Map<string, Map<string, CatalogPrice[]>>()
   for (const [catalogGame, printingIds] of printingIdsByCatalogGame) {
@@ -239,7 +244,13 @@ export function valueCollectionEntries<
     const cacheKey = `${catalogGame}\u0000${entry.printingId}\u0000${entry.finish}\u0000${entry.condition}`
     let summary = summaryCache.get(cacheKey)
     if (!summary) {
-      const rows = pricesByCatalogGame.get(catalogGame)?.get(entry.printingId)
+      const localizedRows = pricesByCatalogGame.get(catalogGame)?.get(entry.printingId)
+      const rows =
+        localizedRows && localizedRows.length > 0
+          ? localizedRows
+          : catalogGame !== game
+            ? pricesByCatalogGame.get(game)?.get(entry.printingId)
+            : undefined
       summary = rows ? summarizePrintingPrices(rows, entry.finish, entry.condition) : {}
       summaryCache.set(cacheKey, summary)
     }

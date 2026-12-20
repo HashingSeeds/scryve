@@ -2068,7 +2068,7 @@ function ScanSession({
       {pickingPrinting ? (
         <PrintingPickerSheet
           visible
-          game={catalogGame}
+          game={localizedCatalogGame(game, pickingPrinting.card.language)}
           cardName={pickingPrinting.card.name}
           cardId={pickingPrinting.card.cardId}
           selectedPrintingId={pickingPrinting.card.printingId}

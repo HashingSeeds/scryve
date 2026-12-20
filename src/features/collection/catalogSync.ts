@@ -1066,15 +1066,15 @@ export async function checkCatalogAvailable(
         undefined,
         fetcher,
       )
-      if (response.status !== "ok") return false
+      if (response.status !== "ok") return { available: false, cacheable: true }
       decodeCatalogManifest(response.data)
-      return true
+      return { available: true, cacheable: true }
     } catch {
-      return false
+      return { available: false, cacheable: false }
     }
   })()
-    .then((available) => {
-      catalogAvailabilityCache.set(cacheKey, { available, checkedAt: now })
+    .then(({ available, cacheable }) => {
+      if (cacheable) catalogAvailabilityCache.set(cacheKey, { available, checkedAt: now })
       return available
     })
     .finally(() => {
