@@ -497,7 +497,6 @@ export default defineSchema({
     items: v.array(pullListItemValidator),
     createdAt: v.number(),
     updatedAt: v.number(),
-    closedAt: v.optional(v.number()),
   })
     .index("by_token", ["token"])
     .index("by_owner", ["ownerUserId"]),

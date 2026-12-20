@@ -138,7 +138,7 @@ async function loadPullListByToken(ctx: QueryCtx, token: string) {
     .query("pullLists")
     .withIndex("by_token", (q) => q.eq("token", token))
     .unique()
-  if (!doc || doc.closedAt !== undefined) return null
+  if (!doc) return null
   const identity = await ctx.auth.getUserIdentity()
   const viewer = identity
     ? await ctx.db
@@ -170,7 +170,7 @@ async function loadEditablePullListItem(ctx: MutationCtx, token: string, itemId:
     .query("pullLists")
     .withIndex("by_token", (q) => q.eq("token", token))
     .unique()
-  if (!doc || doc.closedAt !== undefined) {
+  if (!doc) {
     throw new ConvexError({
       code: "pull_list_not_found",
       message: "This pull list is no longer available",
@@ -265,12 +265,6 @@ export const create = mutation({
     })
     return { token, id }
   },
-})
-
-/** why: anyone with the unguessable link may read the pull list without signing in. */
-export const byToken = query({
-  args: { token: v.string() },
-  handler: async (ctx, args) => loadPullListByToken(ctx, args.token),
 })
 
 /** why: resolves either a store pull list or a shared deck in one query so neither lookup can mask the other or mislabel revoked links. */
@@ -444,7 +438,7 @@ export const claimImport = mutation({
       .query("pullLists")
       .withIndex("by_token", (q) => q.eq("token", args.token))
       .unique()
-    if (!pullList || pullList.closedAt !== undefined) {
+    if (!pullList) {
       throw new ConvexError({
         code: "pull_list_not_found",
         message: "This pull list is no longer available",

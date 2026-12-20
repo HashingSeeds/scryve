@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Platform, Pressable, TouchableOpacity, View } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 import { useMutation, useQuery } from "convex/react"
@@ -14,13 +14,11 @@ import { DeckActionsSheet } from "@/components/DeckActionsSheet"
 import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
 import { Icon, PressableIcon } from "@/components/Icon"
 import { List } from "@/components/List"
-import { LoadingProgress } from "@/components/LoadingProgress"
 import { SectionHeader } from "@/components/NumberLane"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
-import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import { collectionGameLabel } from "@/features/collection/collectionGames"
 import { supportsCardScanning } from "@/features/collection/systemCapabilities"
 import {
@@ -51,7 +49,10 @@ import { CONDITION_MULTIPLIERS, type CardCondition } from "../../convex/lib/card
 import { nameSearchKey } from "../../convex/lib/games/cards"
 import type { PullListItem } from "../../convex/lib/pullLists"
 
-export type PullListView = NonNullable<FunctionReturnType<typeof api.pullLists.byToken>>
+export type PullListView = Extract<
+  FunctionReturnType<typeof api.pullLists.resolveSharedLink>,
+  { kind: "pullList" }
+>["pullList"]
 
 type PendingPullOp =
   | { id: number; itemId: string; kind: "delta"; delta: number }
@@ -87,82 +88,12 @@ type PullListRowData =
   | { kind: "item"; id: string; item: PullListItem; done: boolean }
 
 type PullListScreenProps = {
-  token: string
-  pullList?: PullListView
+  pullList: PullListView
   onBack: () => void
 }
 
-export function PullListScreen(props: PullListScreenProps) {
-  if (props.pullList) {
-    return <PullListContent pullList={props.pullList} onBack={props.onBack} />
-  }
-  return (
-    <ConvexQueryBoundary
-      resetKey={props.token}
-      fallback={({ retry }) => (
-        <PullListFrame onBack={props.onBack} status="unavailable">
-          <Text tone="dim" tx="decks:pullList.loadFailed" />
-          <Button tx="common:retry" onPress={retry} />
-        </PullListFrame>
-      )}
-    >
-      <PullListQuery {...props} />
-    </ConvexQueryBoundary>
-  )
-}
-
-function PullListQuery({ token, onBack }: PullListScreenProps) {
-  const pullList = useQuery(api.pullLists.byToken, { token })
-  if (pullList === undefined) return <PullListFrame onBack={onBack} status="loading" />
-  if (pullList === null)
-    return (
-      <PullListFrame onBack={onBack} status="unavailable">
-        <Text testID="pull-list-unavailable" tone="dim" tx="decks:pullList.unavailable" />
-      </PullListFrame>
-    )
+export function PullListScreen({ pullList, onBack }: PullListScreenProps) {
   return <PullListContent pullList={pullList} onBack={onBack} />
-}
-
-function PullListFrame({
-  onBack,
-  status,
-  children,
-}: {
-  onBack: () => void
-  status: "loading" | "unavailable"
-  children?: ReactNode
-}) {
-  const { themed, theme } = useAppTheme()
-  return (
-    <Screen
-      preset="fixed"
-      safeAreaEdges={["bottom"]}
-      backgroundColor={theme.colors.surface}
-      contentContainerStyle={$screen}
-    >
-      <Header
-        title=""
-        backgroundColor={theme.colors.surface}
-        LeftActionComponent={<HeaderBack fallback="connected/decks/index" onPress={onBack} />}
-      />
-      <LoadingProgress
-        state={status}
-        edge="bottom"
-        accessibilityText={translate(
-          status === "loading" ? "decks:pullList.loading" : "decks:pullList.unavailable",
-        )}
-      />
-      <View style={themed($message)}>
-        {status === "loading" ? (
-          <View style={themed($titleSkeleton)}>
-            <View style={themed($nameLine)} />
-            <View style={themed($metaLine)} />
-          </View>
-        ) : null}
-        {children}
-      </View>
-    </Screen>
-  )
 }
 
 function formatCondition(condition: string | undefined): string {
@@ -736,28 +667,6 @@ function PullListItemRow({
 }
 
 const $screen: ViewStyle = { flex: 1, width: "100%" }
-const $message: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flex: 1,
-  gap: spacing.sm,
-  padding: spacing.md,
-  width: "100%",
-  maxWidth: 720,
-  alignSelf: "center",
-})
-const $titleSkeleton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  gap: spacing.xs,
-  paddingTop: spacing.sm,
-})
-const $nameLine: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  height: 24,
-  width: "55%",
-  backgroundColor: colors.separator,
-})
-const $metaLine: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  height: 12,
-  width: "45%",
-  backgroundColor: colors.separator,
-})
 const $topBlock: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   width: "100%",
   maxWidth: 720,

@@ -30,6 +30,14 @@ const lightningBolt = {
   collectorNumber: "123",
 }
 
+async function resolvePullList(
+  actor: Pick<ReturnType<typeof makeConvexTest>, "query">,
+  token: string,
+) {
+  const result = await actor.query(api.pullLists.resolveSharedLink, { token })
+  return result.kind === "pullList" ? result.pullList : null
+}
+
 describe("pull lists", () => {
   it("requires authentication to create and validates inputs and bounds", async () => {
     const t = makeConvexTest()
@@ -127,7 +135,7 @@ describe("pull lists", () => {
       game: "mtg",
       items: [{ id: "bulk-1", name: "Island", quantity: MAX_PULL_LIST_QUANTITY }],
     })
-    const loadedBulk = await owner.query(api.pullLists.byToken, { token: highQuantity.token })
+    const loadedBulk = await resolvePullList(owner, highQuantity.token)
     expect(loadedBulk?.items[0].quantity).toBe(MAX_PULL_LIST_QUANTITY)
 
     const created = await owner.mutation(api.pullLists.create, {
@@ -144,7 +152,7 @@ describe("pull lists", () => {
     })
     expect(SHARE_TOKEN.test(created.token)).toBe(true)
 
-    const loaded = await owner.query(api.pullLists.byToken, { token: created.token })
+    const loaded = await resolvePullList(owner, created.token)
     expect(loaded).toMatchObject({
       token: created.token,
       title: "Friday LGS",
@@ -169,10 +177,10 @@ describe("pull lists", () => {
       items: [solRing],
     })
 
-    expect(await t.query(api.pullLists.byToken, { token: "not-a-valid-token" })).toBeNull()
-    expect(await t.query(api.pullLists.byToken, { token: "z".repeat(43) })).toBeNull()
+    expect(await resolvePullList(t, "not-a-valid-token")).toBeNull()
+    expect(await resolvePullList(t, "z".repeat(43))).toBeNull()
 
-    const anonymousView = await t.query(api.pullLists.byToken, { token })
+    const anonymousView = await resolvePullList(t, token)
     expect(anonymousView).toMatchObject({
       token,
       title: "Atraxa missing",
@@ -182,12 +190,12 @@ describe("pull lists", () => {
     expect(anonymousView).not.toHaveProperty("ownerUserId")
     expect(anonymousView).not.toHaveProperty("sourceDeckKey")
 
-    const otherUserView = await guest.query(api.pullLists.byToken, { token })
+    const otherUserView = await resolvePullList(guest, token)
     expect(otherUserView?.isOwner).toBe(false)
     expect(otherUserView).not.toHaveProperty("ownerUserId")
     expect(otherUserView).not.toHaveProperty("sourceDeckKey")
 
-    const ownerView = await owner.query(api.pullLists.byToken, { token })
+    const ownerView = await resolvePullList(owner, token)
     expect(ownerView).toMatchObject({
       isOwner: true,
       sourceDeckKey: "deck-atraxa",
@@ -239,14 +247,14 @@ describe("pull lists", () => {
     expect(repeat).toEqual({ itemId: lightningBolt.id, pulled: 2 })
 
     await t.mutation(api.pullLists.setPulled, { token, itemId: solRing.id, pulled: 1 })
-    const after = await t.query(api.pullLists.byToken, { token })
+    const after = await resolvePullList(t, token)
     expect(after?.items.map((item) => [item.id, item.pulled])).toEqual([
       [solRing.id, 1],
       [lightningBolt.id, 2],
     ])
 
     await t.mutation(api.pullLists.setPulled, { token, itemId: solRing.id, pulled: 0 })
-    const unchecked = await t.query(api.pullLists.byToken, { token })
+    const unchecked = await resolvePullList(t, token)
     expect(unchecked?.items[0].pulled).toBe(0)
   })
 
@@ -266,10 +274,10 @@ describe("pull lists", () => {
     await expect(stranger.mutation(api.pullLists.revoke, { token })).rejects.toThrow(
       "Pull list not found",
     )
-    expect(await t.query(api.pullLists.byToken, { token })).not.toBeNull()
+    expect(await resolvePullList(t, token)).not.toBeNull()
 
     await owner.mutation(api.pullLists.revoke, { token })
-    expect(await t.query(api.pullLists.byToken, { token })).toBeNull()
+    expect(await resolvePullList(t, token)).toBeNull()
     await expect(
       t.mutation(api.pullLists.setPulled, { token, itemId: solRing.id, pulled: 1 }),
     ).rejects.toThrow("no longer available")
@@ -345,7 +353,7 @@ describe("pull lists", () => {
         delta: 1,
       }),
     ])
-    const afterConcurrent = await t.query(api.pullLists.byToken, { token })
+    const afterConcurrent = await resolvePullList(t, token)
     expect(afterConcurrent?.items[0].pulled).toBe(2)
 
     const clampedHigh = await t.mutation(api.pullLists.adjustItemPulled, {

@@ -28,14 +28,14 @@ export interface ToBuyEntry {
 }
 
 const KEY_PREFIX = "scryve.cards.toBuy.v1"
+const APPLIED_KEY_PREFIX = "scryve.cards.toBuyApplied.v1"
 const MAX_APPLIED_DEDUCTION_BATCH_IDS = 64
 const keyFor = (game: CollectionGame, scope = currentCollectionScope()) =>
   scope === LOCAL_COLLECTION_SCOPE ? `${KEY_PREFIX}.${game}` : `${KEY_PREFIX}.${scope}.${game}`
-
-interface StoredToBuyPayload {
-  entries: ToBuyEntry[]
-  appliedBatchIds?: string[]
-}
+const appliedKeyFor = (game: CollectionGame, scope = currentCollectionScope()) =>
+  scope === LOCAL_COLLECTION_SCOPE
+    ? `${APPLIED_KEY_PREFIX}.${game}`
+    : `${APPLIED_KEY_PREFIX}.${scope}.${game}`
 
 const listeners = new Set<() => void>()
 let globalRevision = 0
@@ -74,54 +74,55 @@ function subscribeToBuy(listener: () => void) {
   }
 }
 
-function parsePayload(raw: string | undefined): {
-  entries: ToBuyEntry[]
-  appliedBatchIds: string[]
-} {
-  if (!raw) return { entries: [], appliedBatchIds: [] }
+function parseJson(raw: string | undefined): unknown {
+  if (!raw) return undefined
   try {
-    const parsed = JSON.parse(raw) as unknown
-    if (Array.isArray(parsed)) {
-      return { entries: parsed as ToBuyEntry[], appliedBatchIds: [] }
-    }
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      Array.isArray((parsed as StoredToBuyPayload).entries)
-    ) {
-      const payload = parsed as StoredToBuyPayload
-      const appliedBatchIds = Array.isArray(payload.appliedBatchIds)
-        ? payload.appliedBatchIds.filter(
-            (id): id is string => typeof id === "string" && id.length > 0,
-          )
-        : []
-      return { entries: payload.entries, appliedBatchIds }
-    }
-    return { entries: [], appliedBatchIds: [] }
+    return JSON.parse(raw) as unknown
   } catch {
-    return { entries: [], appliedBatchIds: [] }
+    return undefined
   }
 }
 
-function readPayload(game: CollectionGame) {
-  return parsePayload(storage.getString(keyFor(game)))
+function parse(raw: string | undefined): ToBuyEntry[] {
+  const parsed = parseJson(raw)
+  if (Array.isArray(parsed)) return parsed as ToBuyEntry[]
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    Array.isArray((parsed as { entries?: unknown }).entries)
+  ) {
+    return (parsed as { entries: ToBuyEntry[] }).entries
+  }
+  return []
 }
 
-function writePayload(
-  game: CollectionGame,
-  entries: readonly ToBuyEntry[],
-  appliedBatchIds: readonly string[],
-): void {
-  if (appliedBatchIds.length === 0) {
-    storage.set(keyFor(game), JSON.stringify(entries))
-    return
+function readAppliedBatchIds(game: CollectionGame): string[] {
+  const ids: string[] = []
+  const parsedApplied = parseJson(storage.getString(appliedKeyFor(game)))
+  if (Array.isArray(parsedApplied)) {
+    for (const id of parsedApplied) {
+      if (typeof id === "string" && id.length > 0 && !ids.includes(id)) ids.push(id)
+    }
   }
-  const bounded = appliedBatchIds.slice(-MAX_APPLIED_DEDUCTION_BATCH_IDS)
-  storage.set(keyFor(game), JSON.stringify({ entries, appliedBatchIds: bounded }))
+  const mainRaw = storage.getString(keyFor(game))
+  if (mainRaw && mainRaw.startsWith("{")) {
+    const parsedMain = parseJson(mainRaw) as { appliedBatchIds?: unknown } | undefined
+    if (Array.isArray(parsedMain?.appliedBatchIds)) {
+      for (const id of parsedMain.appliedBatchIds) {
+        if (typeof id === "string" && id.length > 0 && !ids.includes(id)) ids.push(id)
+      }
+    }
+  }
+  return ids
+}
+
+function writeAppliedBatchIds(game: CollectionGame, ids: readonly string[]): void {
+  const bounded = ids.slice(-MAX_APPLIED_DEDUCTION_BATCH_IDS)
+  storage.set(appliedKeyFor(game), JSON.stringify(bounded))
 }
 
 export function listToBuy(game: CollectionGame): ToBuyEntry[] {
-  return readPayload(game).entries
+  return parse(storage.getString(keyFor(game)))
 }
 
 // why: adding the same printing twice just wants another copy, not a second row; prefer an open row over a bought one with the same printing.
@@ -172,8 +173,7 @@ export function addMissingToToBuy(
   game: CollectionGame,
   cards: readonly Omit<ToBuyEntry, "id" | "addedAt" | "done">[],
 ): number {
-  const payload = readPayload(game)
-  const list = payload.entries.slice()
+  const list = listToBuy(game).slice()
   let added = 0
   for (const card of cards) {
     if (card.quantity <= 0) continue
@@ -199,7 +199,7 @@ export function addMissingToToBuy(
     if (card.condition === undefined) delete entry.condition
     list.push(entry)
   }
-  if (added > 0) writePayload(game, list, payload.appliedBatchIds)
+  if (added > 0) storage.set(keyFor(game), JSON.stringify(list))
   return added
 }
 
@@ -207,8 +207,7 @@ export function addToToBuy(
   game: CollectionGame,
   card: Omit<ToBuyEntry, "id" | "addedAt" | "done">,
 ): void {
-  const payload = readPayload(game)
-  const list = payload.entries
+  const list = listToBuy(game)
   const existing = findToBuyEntry(list, card)
   const next = existing
     ? list.map((entry) => {
@@ -232,7 +231,7 @@ export function addToToBuy(
           return entry
         })(),
       ]
-  writePayload(game, next, payload.appliedBatchIds)
+  storage.set(keyFor(game), JSON.stringify(next))
 }
 
 export function setToBuyCondition(
@@ -241,49 +240,47 @@ export function setToBuyCondition(
   condition: CardCondition | undefined,
   priceCents?: number,
 ): void {
-  const payload = readPayload(game)
-  writePayload(
-    game,
-    payload.entries.map((entry) => {
-      if (entry.id !== id) return entry
-      const next: ToBuyEntry = { ...entry }
-      if (condition === undefined) delete next.condition
-      else next.condition = condition
-      if (priceCents !== undefined && priceCents > 0) next.priceCents = priceCents
-      return next
-    }),
-    payload.appliedBatchIds,
+  storage.set(
+    keyFor(game),
+    JSON.stringify(
+      listToBuy(game).map((entry) => {
+        if (entry.id !== id) return entry
+        const next: ToBuyEntry = { ...entry }
+        if (condition === undefined) delete next.condition
+        else next.condition = condition
+        if (priceCents !== undefined && priceCents > 0) next.priceCents = priceCents
+        return next
+      }),
+    ),
   )
 }
 
 export function setToBuyDone(game: CollectionGame, id: string, done: boolean): void {
-  const payload = readPayload(game)
-  writePayload(
-    game,
-    payload.entries.map((entry) => (entry.id === id ? { ...entry, done } : entry)),
-    payload.appliedBatchIds,
+  storage.set(
+    keyFor(game),
+    JSON.stringify(listToBuy(game).map((entry) => (entry.id === id ? { ...entry, done } : entry))),
   )
 }
 
 // why: moving bought copies into the collection drops every moved row in one write, so mid-batch notifies can't show a half-moved list.
 export function removeToBuyEntries(game: CollectionGame, ids: ReadonlySet<string>): void {
-  const payload = readPayload(game)
-  const next = payload.entries.filter((entry) => !ids.has(entry.id))
-  if (next.length === payload.entries.length) return
-  writePayload(game, next, payload.appliedBatchIds)
+  const list = listToBuy(game)
+  const next = list.filter((entry) => !ids.has(entry.id))
+  if (next.length === list.length) return
+  storage.set(keyFor(game), JSON.stringify(next))
 }
 
 // why: stepping down to zero is removing, so the list needs no separate remove control.
 export function changeToBuyQuantity(game: CollectionGame, id: string, delta: number): void {
-  const payload = readPayload(game)
-  writePayload(
-    game,
-    payload.entries.flatMap((entry) => {
-      if (entry.id !== id) return [entry]
-      const quantity = entry.quantity + delta
-      return quantity > 0 ? [{ ...entry, quantity }] : []
-    }),
-    payload.appliedBatchIds,
+  storage.set(
+    keyFor(game),
+    JSON.stringify(
+      listToBuy(game).flatMap((entry) => {
+        if (entry.id !== id) return [entry]
+        const quantity = entry.quantity + delta
+        return quantity > 0 ? [{ ...entry, quantity }] : []
+      }),
+    ),
   )
 }
 
@@ -301,7 +298,7 @@ function toBuyRequiresSpecificPrinting(entry: ToBuyEntry): boolean {
   return Boolean(entry.printingId || entry.setCode || entry.collectorNumber)
 }
 
-/** why: importing pulled cards deducts only imported copies, consumes exact source rows even if marked bought, and records batchId atomically with the updated rows so crash-retries never double-deduct. */
+/** why: importing pulled cards deducts only imported copies, consumes exact source rows even if marked bought, and records batchId under a separate key before updating the bare entries array so rollbacks stay compatible and crash-retries never double-deduct. */
 export function deductToBuyQuantities(
   game: CollectionGame,
   deductions: readonly ToBuyDeduction[],
@@ -309,9 +306,9 @@ export function deductToBuyQuantities(
 ): void {
   const normalizedBatchId = batchId?.trim() || undefined
   if (deductions.length === 0 && !normalizedBatchId) return
-  const payload = readPayload(game)
-  if (normalizedBatchId && payload.appliedBatchIds.includes(normalizedBatchId)) return
-  const list = payload.entries.map((entry) => ({ ...entry }))
+  const appliedBatchIds = normalizedBatchId ? readAppliedBatchIds(game) : []
+  if (normalizedBatchId && appliedBatchIds.includes(normalizedBatchId)) return
+  const list = listToBuy(game).map((entry) => ({ ...entry }))
 
   let changed = false
   for (const deduction of deductions) {
@@ -368,12 +365,12 @@ export function deductToBuyQuantities(
     }
   }
 
-  if (!changed && !normalizedBatchId) return
+  if (normalizedBatchId) {
+    writeAppliedBatchIds(game, [...appliedBatchIds, normalizedBatchId])
+  }
+  if (!changed) return
   const next = list.filter((entry) => entry.quantity > 0)
-  const nextApplied = normalizedBatchId
-    ? [...payload.appliedBatchIds, normalizedBatchId]
-    : payload.appliedBatchIds
-  writePayload(game, next, nextApplied)
+  storage.set(keyFor(game), JSON.stringify(next))
 }
 
 export function useToBuyRevision(game: CollectionGame | "all"): number {

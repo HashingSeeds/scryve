@@ -68,7 +68,7 @@ function SharedTokenResolver({ token, access }: { token: string; access: CloudAc
     return <SharedLinkFrame status="loading" />
   }
   if (resolved.kind === "pullList") {
-    return <PullListScreen token={token} pullList={resolved.pullList} onBack={leaveSharedDeck} />
+    return <PullListScreen pullList={resolved.pullList} onBack={leaveSharedDeck} />
   }
   if (resolved.kind === "deck") {
     return (

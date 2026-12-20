@@ -30,7 +30,7 @@ import {
 } from "../../convex/lib/pullLists"
 
 const token = "p".repeat(43)
-let mockPullList: PullListView | null | undefined
+let mockPullList: PullListView
 let mockServerImportState: { imported: ServerImportedCount[] } | undefined
 let mockSetPulled: jest.Mock
 let mockAdjustItemPulled: jest.Mock
@@ -42,7 +42,7 @@ jest.mock("convex/react", () => ({
   useQuery: (reference: string, args: unknown) => {
     if (args === "skip") return undefined
     if (reference === "pullLists.myImportState") return mockServerImportState
-    return mockPullList
+    return undefined
   },
   useMutation: (reference: string) => {
     if (reference === "pullLists.revoke") return mockRevoke
@@ -57,7 +57,6 @@ jest.mock("convex/react", () => ({
 jest.mock("../../convex/_generated/api", () => ({
   api: {
     pullLists: {
-      byToken: "pullLists.byToken",
       myImportState: "pullLists.myImportState",
       setPulled: "pullLists.setPulled",
       adjustItemPulled: "pullLists.adjustItemPulled",
@@ -133,10 +132,10 @@ const basePullList: PullListView = {
   updatedAt: 1_700_000_000_000,
 }
 
-function renderScreen(onBack = jest.fn(), pullList?: PullListView) {
+function renderScreen(onBack = jest.fn(), pullList: PullListView = mockPullList) {
   return render(
     <ThemeProvider initialContext="light">
-      <PullListScreen token={token} pullList={pullList} onBack={onBack} />
+      <PullListScreen pullList={pullList} onBack={onBack} />
     </ThemeProvider>,
   )
 }
@@ -193,12 +192,6 @@ beforeEach(() => {
     },
   )
   mockRevoke = jest.fn(async () => null)
-})
-
-it("shows unavailable state when the pull list is missing or revoked", () => {
-  mockPullList = null
-  const view = renderScreen()
-  expect(view.getByTestId("pull-list-unavailable")).toBeTruthy()
 })
 
 it("shows progress, splits remaining and pulled sections, and hides owner controls for guests", () => {
@@ -472,7 +465,7 @@ it("deducts only imported quantities from To buy, removes fulfilled rows, and im
   }
   view.rerender(
     <ThemeProvider initialContext="light">
-      <PullListScreen token={token} pullList={updatedList} onBack={jest.fn()} />
+      <PullListScreen pullList={updatedList} onBack={jest.fn()} />
     </ThemeProvider>,
   )
   expect(view.getByTestId("pull-list-add-found")).toHaveTextContent("Add 2 found to collection")
@@ -826,12 +819,6 @@ it("rejects pull lists that exceed item count, quantity, or byte limits without 
     reason: "tooLarge",
     maxBytes: MAX_PULL_LIST_BYTES,
   })
-})
-
-it("renders directly when supplied a pre-resolved pullList prop", () => {
-  mockPullList = null
-  const view = renderScreen(jest.fn(), basePullList)
-  expect(view.getByTestId("pull-list-title").props.children).toBe("Friday LGS Run")
 })
 
 it("lets the owner add found cards into the source built deck by default", async () => {

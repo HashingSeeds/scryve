@@ -873,9 +873,14 @@ describe("account deletion", () => {
       requestId: request.requestId,
     })
 
-    expect(await t.query(api.pullLists.byToken, { token: ownerList.token })).toBeNull()
-    expect(await t.query(api.pullLists.byToken, { token: otherList.token })).toMatchObject({
-      title: "Other pull list",
+    expect(await t.query(api.pullLists.resolveSharedLink, { token: ownerList.token })).toEqual({
+      kind: "unavailable",
+    })
+    expect(
+      await t.query(api.pullLists.resolveSharedLink, { token: otherList.token }),
+    ).toMatchObject({
+      kind: "pullList",
+      pullList: { title: "Other pull list" },
     })
   })
 

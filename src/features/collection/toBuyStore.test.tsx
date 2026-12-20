@@ -208,7 +208,7 @@ describe("toBuyStore", () => {
     })
   })
 
-  it("ignores repeated To buy deductions with the same batchId atomically", () => {
+  it("ignores repeated To buy deductions with the same batchId while keeping the main storage key a bare array", () => {
     addToToBuy("mtg", {
       name: "Lightning Bolt",
       cardId: "ora-bolt",
@@ -228,6 +228,11 @@ describe("toBuyStore", () => {
 
     deductToBuyQuantities("mtg", deduction, "batch-op-1")
     expect(listToBuy("mtg")[0].quantity).toBe(3)
+    const rawMain = storage.getString("scryve.cards.toBuy.v1.mtg")
+    expect(Array.isArray(JSON.parse(rawMain!))).toBe(true)
+    expect(JSON.parse(storage.getString("scryve.cards.toBuyApplied.v1.mtg")!)).toEqual([
+      "batch-op-1",
+    ])
 
     deductToBuyQuantities("mtg", deduction, "batch-op-1")
     expect(listToBuy("mtg")[0].quantity).toBe(3)
@@ -235,6 +240,7 @@ describe("toBuyStore", () => {
     addToToBuy("mtg", { name: "Forest", quantity: 1 })
     deductToBuyQuantities("mtg", deduction, "batch-op-1")
     expect(listToBuy("mtg").find((row) => row.id === entry.id)?.quantity).toBe(3)
+    expect(Array.isArray(JSON.parse(storage.getString("scryve.cards.toBuy.v1.mtg")!))).toBe(true)
   })
 
   it("deducts from an exact source To buy row even after the user marks it Bought", () => {
