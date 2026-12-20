@@ -1,6 +1,11 @@
 name: sync One Piece printings and prices
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - workers/ygo-image-mirror/sync/onePiecePrintingsAndPrices.ts
   schedule:
     - cron: "11 9 * * *"
   workflow_dispatch:

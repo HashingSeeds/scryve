@@ -1,6 +1,11 @@
 name: sync Yu-Gi-Oh printings and prices
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - workers/ygo-image-mirror/sync/ygoPrintingsAndPrices.ts
   schedule:
     - cron: "47 */6 * * *"
   workflow_dispatch:

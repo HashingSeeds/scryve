@@ -1,6 +1,11 @@
 name: sync Magic printings and prices
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - workers/ygo-image-mirror/sync/mtgPrintingsAndPrices.ts
   schedule:
     - cron: "17 */2 * * *"
   workflow_dispatch:
