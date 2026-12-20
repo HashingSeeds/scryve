@@ -846,6 +846,38 @@ describe("account deletion", () => {
     expect(await t.run((ctx) => ctx.db.get(failed.requestId))).toMatchObject({ status: "failed" })
   })
 
+  it("deletes only the owner's pull lists during account deletion", async () => {
+    const t = makeConvexTest()
+    const owner = t.withIdentity({ subject: "pull-list-deletion-owner" })
+    const other = t.withIdentity({ subject: "pull-list-deletion-other" })
+    await owner.mutation(api.users.syncCurrent, { displayName: "Owner" })
+    await other.mutation(api.users.syncCurrent, { displayName: "Other" })
+
+    const item = { id: "row-1", name: "Sol Ring", quantity: 1 }
+    const ownerList = await owner.mutation(api.pullLists.create, {
+      title: "Owner pull list",
+      game: "mtg",
+      items: [item],
+    })
+    const otherList = await other.mutation(api.pullLists.create, {
+      title: "Other pull list",
+      game: "mtg",
+      items: [item],
+    })
+
+    const request = await owner.mutation(api.accountDeletion.requestCurrentAccountDeletion, {
+      confirmation: "DELETE",
+    })
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
+    })
+
+    expect(await t.query(api.pullLists.byToken, { token: ownerList.token })).toBeNull()
+    expect(await t.query(api.pullLists.byToken, { token: otherList.token })).toMatchObject({
+      title: "Other pull list",
+    })
+  })
+
   it("fails before changing data when Clerk deletion is not configured", async () => {
     delete process.env.CLERK_SECRET_KEY
     const t = makeConvexTest()

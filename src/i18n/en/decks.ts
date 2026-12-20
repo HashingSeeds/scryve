@@ -696,6 +696,10 @@ const decks = {
     catalogHint: "Search the catalog to add cards",
     // Trailing action that copies the To buy list as text, ready to paste into a store.
     copyList: "Copy list",
+    // Trailing action beside Copy list on the To buy tab: creates a shareable checklist link for a game store employee to pull these cards.
+    sharePullList: "Pull list",
+    // Shown when a signed-out player tries to create a shareable store pull list from To buy.
+    signInToSharePullList: "Sign in to share a pull list.",
     // Marks a To buy card as bought.
     markBought: "Mark {{card}} as bought",
     // Desired condition option on a To buy card when any condition is acceptable.
@@ -1707,6 +1711,82 @@ const decks = {
     linkSuggest: "Anyone with the link can suggest edits.",
     modeSuggest: "Suggestions welcome",
     modeView: "View only",
+    // Radio option in Share deck: creates a checklist link a game-store employee can open without signing in and check off cards as they pull them.
+    modePullList: "Store pull list",
+    linkPullList: "Anyone with the link can check off cards as they pull them.",
+  },
+  // Shareable store pull list opened on /deck/<token>: a store employee checks off or scans cards as they pull them, and the owner can add found cards to their collection.
+  pullList: {
+    // Fallback title and card-preview section label for a store pull list.
+    title: "Store pull list",
+    // Screen reader label while the pull list loads.
+    loading: "Loading pull list",
+    // Shown when the pull list was revoked or does not exist.
+    unavailable: "This pull list is no longer available.",
+    loadFailed: "Could not load this pull list.",
+    // Live progress summary, e.g. "3 of 12 pulled".
+    progress: "{{pulled}} of {{total}} pulled",
+    // Remaining copies count shown beside progress, e.g. "9 left".
+    remainingCount: "{{count}} left",
+    // Shown when every copy on the pull list has been pulled.
+    allPulled: "All pulled",
+    // Placeholder for the instant search/filter input at the top of the pull list.
+    searchPlaceholder: "Search cards on this list",
+    // Accessibility label for the camera icon button that opens card scanning for the pull list.
+    scanAction: "Scan cards to pull",
+    // Empty scanner readout before any card is scanned in pull-list mode.
+    scanPrompt: "Scan cards to mark them pulled.",
+    // Banner shown when a scanned card matches an unpulled item on the pull list, e.g. "Pulled: Sol Ring (1/1)".
+    scanMatched: "Pulled: {{card}} ({{ratio}})",
+    // Non-blocking feedback when a scanned card is on the pull list but all copies are already pulled.
+    scanAlreadyPulled: "Already pulled: {{card}}",
+    // Non-blocking feedback when a scanned card is not on the pull list.
+    scanNotOnList: "Not on this list: {{card}}",
+    // Section heading over cards that still have copies left to pull.
+    remaining: "Remaining",
+    // Section heading over cards whose needed copies have all been pulled.
+    pulled: "Pulled",
+    // Shown when a search filter matches no items on the pull list.
+    noMatches: "No matching cards",
+    // Accessibility label for marking a card pulled.
+    markPulled: "Mark {{card}} as pulled",
+    // Accessibility label for unchecking a pulled card.
+    unmarkPulled: "Mark {{card}} as not pulled",
+    // Accessibility label for increasing pulled copies of a card.
+    increasePulled: "Pull another {{card}}",
+    // Accessibility label for decreasing pulled copies of a card.
+    decreasePulled: "Unpull one {{card}}",
+    // Error notice when updating an item fails.
+    updateFailed: "Could not update this card. Try again.",
+    // Owner menu action to share or copy the pull list link again.
+    shareLink: "Share link",
+    // Text sent with the pull list link in the system share sheet.
+    shareMessage: "{{title}} pull list on Scryve: {{url}}",
+    shareFailed: "Could not share this pull list.",
+    // Owner action to delete/deactivate the pull list link.
+    revoke: "Revoke link",
+    revokeTitle: "Revoke this pull list?",
+    revokeBody: "Anyone with this link will no longer be able to view or update it.",
+    revokeConfirm: "Revoke",
+    revokeFailed: "Could not revoke this pull list.",
+    // Owner bottom bar button to add all pulled cards to their collection.
+    addFound_one: "Add {{count}} found to collection",
+    addFound_other: "Add {{count}} found to collection",
+    // Confirmation notice after adding found cards to the owner's collection.
+    addedToCollection_one: "Added {{count}} card to your collection.",
+    addedToCollection_other: "Added {{count}} cards to your collection.",
+    // Title of the confirmation sheet where the owner reviews pulled cards before adding them to their collection.
+    confirmTitle: "Add found cards",
+    // Subtitle explaining the owner can uncheck cards they passed on at the register.
+    confirmSubtitle: "Uncheck any cards you skipped before adding to your collection.",
+    // Button that opens a newly created pull list right away so the owner can track progress.
+    openList: "Open pull list",
+    // Error when creating a pull list fails.
+    createFailed: "Could not create pull list.",
+    // Notice when a deck has no cards to include in a pull list.
+    emptyDeck: "Add cards to this deck before creating a pull list.",
+    // Notice after creating a pull list and sharing or copying its link.
+    createdNotice: "Pull list link ready.",
   },
   suggestions: {
     title: "Suggestions",

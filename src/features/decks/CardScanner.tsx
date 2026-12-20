@@ -180,6 +180,11 @@ export type ScannedPrintingPayload = {
   buylistCents?: number
 }
 
+export type ScanMatchFeedback = {
+  kind: "matched" | "already" | "notFound"
+  message: string
+}
+
 type ScannedCard = CardNameMatch & {
   id: number
   alternates: string[]
@@ -211,6 +216,7 @@ type ScanStatus =
   | "same"
   | { error: string }
   | { alreadyInDeck: string }
+  | { feedback: string; tone: ScanMatchFeedback["kind"] }
 
 type AcceptOptions = {
   evidence?: PrintingEvidence
@@ -250,10 +256,11 @@ function offersPrintingReview() {
 }
 
 function statusText(status: ScanStatus) {
-  if (typeof status === "object")
-    return "error" in status
-      ? status.error
-      : translate("decks:cardScan.alreadyInDeck", { card: status.alreadyInDeck })
+  if (typeof status === "object") {
+    if ("error" in status) return status.error
+    if ("feedback" in status) return status.feedback
+    return translate("decks:cardScan.alreadyInDeck", { card: status.alreadyInDeck })
+  }
   return translate(`decks:cardScan.${status}`)
 }
 
@@ -293,6 +300,7 @@ type CardScannerProps = {
   removeCard?: (name: string, scanId?: number) => void
   onRead?: (scan: CardScan, match: string | undefined) => void
   onScanPrinting?: (scan: ScannedPrintingPayload) => void
+  onMatchScan?: (scan: ScannedPrintingPayload) => ScanMatchFeedback
   onUpdatePrinting?: (id: number, update: ScannedPrintingUpdate) => boolean | void
   editsLanguage?: boolean
   instantLocalLookup?: boolean
@@ -337,6 +345,7 @@ function ScanSession({
   removeCard,
   onRead,
   onScanPrinting,
+  onMatchScan,
   onUpdatePrinting,
   editsLanguage = false,
   instantLocalLookup = false,
@@ -601,6 +610,53 @@ function ScanSession({
     }: AcceptOptions = {},
   ) {
     const id = nextId.current++
+    if (onMatchScan) {
+      const outcome = onMatchScan({
+        id,
+        name: card.name,
+        cardId: card.cardId,
+        printingId: card.printingId,
+        setCode: card.setCode,
+        collectorNumber: card.collectorNumber,
+        finish: card.finish,
+        condition: card.condition,
+        language: card.language,
+        imageUrl: card.imageUrl,
+        retailCents: card.retailCents,
+        buylistCents: card.buylistCents,
+      })
+      const acceptedAt = Date.now()
+      lastAcceptedAt.current = acceptedAt
+      diagnostics.recordAccept({ name: card.name, at: acceptedAt, explicitRepeat })
+      noteAccepted(
+        scanState.current,
+        {
+          id,
+          name: card.name,
+          printingId: card.printingId,
+          setCode: card.setCode,
+          collectorNumber: card.collectorNumber,
+          finish: card.finish,
+          condition: card.condition,
+          evidence,
+          visualPick,
+          ...(symbolOnly ? { symbolOnly: true as const } : {}),
+          language: card.language,
+        },
+        acceptedAt,
+      )
+      setStatus({ feedback: outcome.message, tone: outcome.kind })
+      if (outcome.kind === "matched") {
+        scanHaptic("added")
+        const matchedScanned: ScannedCard = { ...card, id, state: "added" }
+        setAdded((current) => [matchedScanned, ...current])
+        confirm(matchedScanned)
+        lookups.current.set(id, Promise.resolve({ imageUrl: card.imageUrl }))
+        return id
+      }
+      scanHaptic("skipped")
+      return undefined
+    }
     const scanned: ScannedCard = {
       ...card,
       id,
@@ -905,9 +961,13 @@ function ScanSession({
     }
     const { frameKey, resolved, bottomHint, judgment } = step
     // why: the card counts as in the deck from here, before add() puts it in addedRef.
-    setStatus(
-      singleton && !BASIC_LANDS.has(step.match.name) ? { alreadyInDeck: step.match.name } : "same",
-    )
+    if (!onMatchScan) {
+      setStatus(
+        singleton && !BASIC_LANDS.has(step.match.name)
+          ? { alreadyInDeck: step.match.name }
+          : "same",
+      )
+    }
     const alternates = effectiveNameIndex
       ? closestNamesFromCardTop(
           effectiveNameIndex,
@@ -1020,9 +1080,11 @@ function ScanSession({
     )
   }
 
-  // why: a warning like a set-lock rejection is about the card still in view, so its repeat frames keep it.
+  // why: a warning like a set-lock rejection or pull-list match feedback is about the card still in view, so its repeat frames keep it.
   function keepErrorOr(next: ScanStatus) {
-    setStatus((current) => (typeof current === "object" && "error" in current ? current : next))
+    setStatus((current) =>
+      typeof current === "object" && ("error" in current || "feedback" in current) ? current : next,
+    )
   }
 
   function heldCardStatus(name: string): ScanStatus {
@@ -1742,9 +1804,11 @@ function ScanSession({
                           size="sm"
                           style={[$onCameraDim, $readoutText]}
                           tx={
-                            onScanPrinting
-                              ? "decks:collection.emptySession"
-                              : "decks:cardScan.empty"
+                            onMatchScan
+                              ? "decks:pullList.scanPrompt"
+                              : onScanPrinting
+                                ? "decks:collection.emptySession"
+                                : "decks:cardScan.empty"
                           }
                         />
                       </View>
@@ -1754,7 +1818,43 @@ function ScanSession({
                   <View
                     style={[$hintSlot, { minHeight: 2 * $sizeStyles.sm.lineHeight * fontScale }]}
                   >
-                    {pausedOnSame ? (
+                    {typeof status === "object" && "feedback" in status ? (
+                      <TouchableOpacity
+                        testID="card-scan-match-feedback"
+                        accessibilityRole="button"
+                        style={[
+                          $samePill,
+                          {
+                            borderColor:
+                              status.tone === "matched"
+                                ? theme.colors.tint
+                                : status.tone === "already"
+                                  ? CAMERA_WARN
+                                  : ON_CAMERA_DIM,
+                          },
+                        ]}
+                        hitSlop={PILL_HIT_SLOP}
+                        onPress={addAnother}
+                      >
+                        {status.tone === "matched" ? (
+                          <Icon icon="check" size={14} color={theme.colors.tint} />
+                        ) : null}
+                        <Text
+                          size="sm"
+                          weight="medium"
+                          numberOfLines={1}
+                          style={{
+                            color:
+                              status.tone === "matched"
+                                ? theme.colors.tint
+                                : status.tone === "already"
+                                  ? CAMERA_WARN
+                                  : ON_CAMERA,
+                          }}
+                          text={status.feedback}
+                        />
+                      </TouchableOpacity>
+                    ) : pausedOnSame ? (
                       <TouchableOpacity
                         testID="card-scan-same-pill"
                         accessibilityRole="button"

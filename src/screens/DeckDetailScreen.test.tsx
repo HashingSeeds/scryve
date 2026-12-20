@@ -189,6 +189,7 @@ const mockDeleteVersion = jest.fn(async () => null)
 const mockUpdateDeck = jest.fn(async () => null)
 const mockArchiveDeck = jest.fn(async () => null)
 const mockShareDeck = jest.fn(async () => ({ token: "t".repeat(43) }))
+const mockCreatePullList = jest.fn(async () => ({ token: "p".repeat(43), id: "pl-1" }))
 const mockUnshareDeck = jest.fn(async () => null)
 jest.mock("@/features/auth/config", () => ({
   ...jest.requireActual("@/features/auth/config"),
@@ -349,6 +350,7 @@ jest.mock("convex/react", () => ({
     if (reference === "decks.setBringingVersion") return mockSetBringingVersion
     if (reference === "decks.share") return mockShareDeck
     if (reference === "decks.unshare") return mockUnshareDeck
+    if (reference === "pullLists.create") return mockCreatePullList
     return mockArchiveDeck
   },
   useAction: (reference: string) => {
@@ -394,6 +396,7 @@ jest.mock("../../convex/_generated/api", () => ({
     },
     deckStats: { games: "deckStats.games", summary: "deckStats.summary" },
     deckSuggestions: { pendingCount: "deckSuggestions.pendingCount" },
+    pullLists: { create: "pullLists.create" },
     integrationManifest: { list: "integrationManifest.list" },
     cards: {
       search: "cards.search",
@@ -2508,6 +2511,39 @@ describe("DeckDetailScreen", () => {
     })
     fireEvent.press(view.getByTestId("share-deck-confirm"))
     expect(mockShareDeck).toHaveBeenCalledWith({ deckId: "deck-1", mode: "view" })
+  })
+
+  it("creates a store pull list from the share sheet and lets the owner open it", async () => {
+    mockCreatePullList.mockClear()
+    mockStatsPush.mockClear()
+    mockDetail.value = loadedDetail
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <DeckDetailScreen deckId="deck-1" onBack={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("deck-settings-button"))
+    fireEvent.press(view.getByTestId("deck-action-share"))
+    fireEvent.press(view.getByTestId("share-mode-pull"))
+    fireEvent.press(view.getByTestId("share-deck-confirm"))
+
+    await waitFor(() =>
+      expect(mockCreatePullList).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: loadedDetail.deck.name,
+          game: "mtg",
+          items: expect.arrayContaining([
+            expect.objectContaining({ name: "Sol Ring", quantity: 1 }),
+          ]),
+        }),
+      ),
+    )
+    await waitFor(() => expect(view.getByTestId("deck-open-pull-list")).toBeTruthy())
+    fireEvent.press(view.getByTestId("deck-open-pull-list"))
+    expect(mockStatsPush).toHaveBeenCalledWith({
+      pathname: "/deck/[token]",
+      params: { token: "p".repeat(43) },
+    })
   })
 
   it("stops sharing a shared deck", async () => {

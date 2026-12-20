@@ -11,7 +11,7 @@ import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
-export type ShareMode = "view" | "suggest"
+export type ShareMode = "view" | "suggest" | "pull"
 
 export function ShareDeckSheet({
   visible,
@@ -51,6 +51,13 @@ export function ShareDeckSheet({
           detailTx="decks:shared.linkView"
           selected={mode === "view"}
           onPress={() => setMode("view")}
+        />
+        <ModeRow
+          testID="share-mode-pull"
+          labelTx="decks:shared.modePullList"
+          detailTx="decks:shared.linkPullList"
+          selected={mode === "pull"}
+          onPress={() => setMode("pull")}
         />
       </View>
       {error ? <AlertNote text={error} /> : null}

@@ -551,6 +551,15 @@ export const processUserLinkedData = internalMutation({
         await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
         return null
       }
+      const pullLists = await ctx.db
+        .query("pullLists")
+        .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))
+        .take(USER_DATA_BATCH_SIZE)
+      if (pullLists.length) {
+        for (const pullList of pullLists) await ctx.db.delete(pullList._id)
+        await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
+        return null
+      }
       const history = await ctx.db
         .query("gameHistoryEntries")
         .withIndex("by_user_and_finished_at", (q) => q.eq("userId", request.userId!))

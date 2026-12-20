@@ -23,7 +23,13 @@ import {
   pinnedDeck,
   versionFingerprint,
 } from "./lib/deckKeys"
-import { sharedDeckKey, sharedDeckVersion, sharedSeatDeck, shareMode } from "./lib/deckShares"
+import {
+  sharedDeckKey,
+  sharedDeckVersion,
+  sharedSeatDeck,
+  shareMode,
+  shareToken,
+} from "./lib/deckShares"
 import { deckHasPartners, deckStartingValue } from "./lib/deckStartingValue"
 import {
   deckHead,
@@ -1928,15 +1934,6 @@ export const statsForKey = query({
     }
   },
 })
-
-function shareToken() {
-  const bytes = new Uint8Array(32)
-  crypto.getRandomValues(bytes)
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "")
-}
 
 async function endShares(ctx: MutationCtx, deckId: Id<"decks">) {
   for (const link of await ctx.db

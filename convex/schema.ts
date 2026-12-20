@@ -14,6 +14,7 @@ import {
   freeMulligansValidator,
 } from "./lib/mulligans"
 import { deckLabelValidator, resultOpponentValidator } from "./lib/opponentDecks"
+import { pullListItemValidator } from "./lib/pullLists"
 import { storedSyncRecordValidator } from "./lib/sync"
 import { customCounterValidator, pokemonBoardValidator, seatRollValidator } from "./lib/table"
 import { modeSetupValidator, tableModesValidator } from "./lib/tableModes"
@@ -485,6 +486,21 @@ export default defineSchema({
   })
     .index("by_token", ["token"])
     .index("by_deck", ["deckId"]),
+
+  // why: embedded array is safe because create caps items at MAX_PULL_LIST_ITEMS.
+  pullLists: defineTable({
+    ownerUserId: v.id("users"),
+    token: v.string(),
+    title: v.string(),
+    game: v.string(),
+    sourceDeckKey: v.optional(v.string()),
+    items: v.array(pullListItemValidator),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    closedAt: v.optional(v.number()),
+  })
+    .index("by_token", ["token"])
+    .index("by_owner", ["ownerUserId"]),
 
   deckSuggestions: defineTable({
     deckId: v.id("decks"),

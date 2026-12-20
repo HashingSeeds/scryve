@@ -1,4 +1,5 @@
-import { act, fireEvent, render } from "@testing-library/react-native"
+import { Share } from "react-native"
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 
 import { Text } from "@/components/Text"
 import { ThemeProvider } from "@/theme/context"
@@ -18,13 +19,30 @@ import {
   useToBuyRevision,
 } from "./toBuyStore"
 
+const mockConvexMutation = jest.fn()
+
+jest.mock("@/features/auth/config", () => ({
+  readPublicCloudConfig: () => ({
+    configured: true,
+    value: {
+      clerkPublishableKey: "pk_test_Y2xlcmsuZXhhbXBsZS5jb20k",
+      convexUrl: "https://example.convex.cloud",
+      inviteOrigin: "https://scryve.app",
+    },
+  }),
+}))
+
 jest.mock("convex/react", () => ({
-  useConvex: () => ({ action: jest.fn().mockResolvedValue([]) }),
+  useConvex: () => ({
+    action: jest.fn().mockResolvedValue([]),
+    mutation: (...args: unknown[]) => mockConvexMutation(...args),
+  }),
   useAction: () => jest.fn(),
   useConvexConnectionState: () => ({ isWebSocketConnected: true }),
 }))
 
 beforeEach(() => {
+  mockConvexMutation.mockReset()
   setCollectionScope(LOCAL_COLLECTION_SCOPE)
   clear()
 })
@@ -33,7 +51,14 @@ jest.mock("@/features/game/systemVisibility", () => ({
   VISIBLE_SYSTEM_IDS: ["mtg", "pokemon"],
 }))
 
-function renderCards(game: "mtg" | "pokemon" = "mtg") {
+function renderCards(
+  game: "all" | "mtg" | "pokemon" = "mtg",
+  options?: {
+    canSharePullList?: boolean
+    onRequestSignIn?: (reason: string) => void
+    onOpenPullList?: (token: string) => void
+  },
+) {
   return render(
     <ThemeProvider initialContext="dark">
       <CardsCollection
@@ -42,6 +67,9 @@ function renderCards(game: "mtg" | "pokemon" = "mtg") {
         format="commander"
         back={{ label: "Play", onPress: jest.fn() }}
         onGameChange={jest.fn()}
+        canSharePullList={options?.canSharePullList}
+        onRequestSignIn={options?.onRequestSignIn}
+        onOpenPullList={options?.onOpenPullList}
       />
     </ThemeProvider>,
   )
@@ -462,4 +490,109 @@ it("stores, updates, and clears desired condition on To buy entries", () => {
   addToToBuy("mtg", { name: "Sol Ring", printingId: "cmm-410", quantity: 1 })
   expect(listToBuy("mtg")[0].done).toBe(false)
   expect(listToBuy("mtg")[0].condition).toBeUndefined()
+})
+
+it("shares a store pull list from the To buy tab and requires sign-in when signed out", async () => {
+  addToToBuy("mtg", {
+    name: "Sol Ring",
+    printingId: "cmm-410",
+    setCode: "cmm",
+    quantity: 2,
+    condition: "LP",
+  })
+
+  const onRequestSignIn = jest.fn()
+  const signedOutView = renderCards("mtg", { canSharePullList: false, onRequestSignIn })
+  fireEvent.press(signedOutView.getByTestId("collection-tabs-buy"))
+  fireEvent.press(signedOutView.getByTestId("collection-share-pull-list"))
+  expect(signedOutView.getByTestId("collection-pull-list-error")).toBeTruthy()
+  expect(onRequestSignIn).toHaveBeenCalledTimes(1)
+  expect(mockConvexMutation).not.toHaveBeenCalled()
+  signedOutView.unmount()
+
+  const token = "toBuyPullListToken1234567890123456789012345"
+  mockConvexMutation.mockResolvedValueOnce({ token, itemCount: 1 })
+  const shareSpy = jest.spyOn(Share, "share").mockResolvedValueOnce({ action: Share.sharedAction })
+  const onOpenPullList = jest.fn()
+
+  const view = renderCards("mtg", { canSharePullList: true, onOpenPullList })
+  fireEvent.press(view.getByTestId("collection-tabs-buy"))
+  fireEvent.press(view.getByTestId("collection-share-pull-list"))
+
+  await waitFor(() => {
+    expect(view.getByTestId("collection-pull-list-notice")).toBeTruthy()
+  })
+  expect(mockConvexMutation).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      game: "mtg",
+      items: [expect.objectContaining({ name: "Sol Ring", quantity: 2, condition: "LP" })],
+    }),
+  )
+  fireEvent.press(view.getByTestId("collection-open-pull-list"))
+  expect(onOpenPullList).toHaveBeenCalledWith(token)
+
+  shareSpy.mockRestore()
+})
+
+it("scopes To buy pull list creation under All to a single game directly or via picker when multiple games remain", async () => {
+  addToToBuy("mtg", { name: "Sol Ring", printingId: "cmm-410", quantity: 1 })
+  const [boughtSol] = listToBuy("mtg")
+  setToBuyDone("mtg", boughtSol.id, true)
+  addToToBuy("pokemon", { name: "Pikachu", printingId: "base1-58", quantity: 2 })
+
+  const singleToken = "singleGamePullListToken12345678901234567890"
+  mockConvexMutation.mockResolvedValueOnce({ token: singleToken, itemCount: 1 })
+  const shareSpy = jest.spyOn(Share, "share").mockResolvedValue({ action: Share.sharedAction })
+  const onOpenPullList = jest.fn()
+
+  const singleView = renderCards("all", { canSharePullList: true, onOpenPullList })
+  fireEvent.press(singleView.getByTestId("collection-tabs-buy"))
+  fireEvent.press(singleView.getByTestId("collection-share-pull-list"))
+
+  await waitFor(() => {
+    expect(singleView.getByTestId("collection-pull-list-notice")).toBeTruthy()
+  })
+  expect(singleView.queryByTestId("deck-action-pull-list-game-pokemon")).toBeNull()
+  expect(mockConvexMutation).toHaveBeenCalledTimes(1)
+  expect(mockConvexMutation).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      game: "pokemon",
+      items: [expect.objectContaining({ name: "Pikachu", quantity: 2 })],
+    }),
+  )
+  singleView.unmount()
+
+  mockConvexMutation.mockReset()
+  addToToBuy("mtg", { name: "Arcane Signet", printingId: "cmm-367", quantity: 1 })
+
+  const multiToken = "multiGamePullListToken123456789012345678901"
+  mockConvexMutation.mockResolvedValueOnce({ token: multiToken, itemCount: 1 })
+
+  const multiView = renderCards("all", { canSharePullList: true, onOpenPullList })
+  fireEvent.press(multiView.getByTestId("collection-tabs-buy"))
+  fireEvent.press(multiView.getByTestId("collection-share-pull-list"))
+
+  expect(mockConvexMutation).not.toHaveBeenCalled()
+  expect(multiView.getByTestId("deck-action-pull-list-game-mtg")).toBeTruthy()
+  expect(multiView.getByTestId("deck-action-pull-list-game-pokemon")).toBeTruthy()
+
+  fireEvent.press(multiView.getByTestId("deck-action-pull-list-game-pokemon"))
+
+  await waitFor(() => {
+    expect(multiView.getByTestId("collection-pull-list-notice")).toBeTruthy()
+  })
+  expect(mockConvexMutation).toHaveBeenCalledTimes(1)
+  expect(mockConvexMutation).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      game: "pokemon",
+      items: [expect.objectContaining({ name: "Pikachu", quantity: 2 })],
+    }),
+  )
+  fireEvent.press(multiView.getByTestId("collection-open-pull-list"))
+  expect(onOpenPullList).toHaveBeenCalledWith(multiToken)
+
+  shareSpy.mockRestore()
 })
