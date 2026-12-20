@@ -280,7 +280,8 @@ export function planUpgrade(
     Boolean(bottomHint.isFirstEdition) &&
     gameFinishes.includes("first_ed")
   // why: a later frame that reads only the number still holds the card whose artist an earlier frame read.
-  const earlierArtist = last.evidence === "artist" ? lastPrinting?.artist : undefined
+  const earlierArtist =
+    !last.symbolOnly && last.evidence === "artist" ? lastPrinting?.artist : undefined
   const evidence = printingEvidence(game, { artist: earlierArtist, ...bottomHint }, lockedSet)
   const refinesEvidence = (next: PrintingEvidence) =>
     PRINTING_EVIDENCE_RANK[next] > PRINTING_EVIDENCE_RANK[last.evidence] ||

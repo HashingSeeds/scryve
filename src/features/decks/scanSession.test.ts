@@ -129,12 +129,12 @@ beforeAll(async () => {
     ["tcg:515539", "Boss's Orders [Cyrus]", "prz", "132/172"],
     ["tcg:boss-202", "Boss's Orders", "ssh", "172/202"],
     ["base1-98", "Fire Energy", "bs", "98/102"],
-    ["sve-002", "Fire Energy", "sve", "002/24"],
+    ["sve-002", "Fire Energy", "sve", "002/24", "", "", "Keiji Kinebuchi"],
     ["sve-010", "Fire Energy", "sve", "010/24"],
     ["sve-018", "Fire Energy", "sve", "018/24", "", BASE_FACE],
     ["sve-018-holo", "Fire Energy", "sve", "018/24", "Cosmos Holo", HOLO_FACE],
     ["mee-002", "Fire Energy", "mee", "002/16"],
-  ].map(([id, name, set, code, variant = "", faceSignature = ""], index) => [
+  ].map(([id, name, set, code, variant = "", faceSignature = "", artist = ""], index) => [
     id,
     id,
     name,
@@ -144,7 +144,7 @@ beforeAll(async () => {
     1,
     index + 1,
     "",
-    "",
+    artist,
     variant,
     "",
     faceSignature,
@@ -497,6 +497,27 @@ describe("Basic Energy named by its symbol", () => {
     ])
     expect(disambiguated.adds).toMatchObject([
       { name: "Fire Energy", printingId: "sve-018-holo", printing: "confirmed", upgrades: 2 },
+    ])
+  })
+
+  it("does not carry a guessed printing's artist onto a blank frame or block a later year read", () => {
+    const strip = (text: string) => ({ ...symbol, bottomLines: [line(text, 1150)] })
+    const blankFollowUp = pokemon([
+      [0, strip("©2023 Pokémon")],
+      [150, strip("©2023 Pokémon")],
+      [300, symbol],
+    ])
+    expect(blankFollowUp.adds).toMatchObject([
+      { name: "Fire Energy", printingId: "sve-002", printing: "ambiguous", upgrades: 0 },
+    ])
+
+    const yearRefine = pokemon([
+      [0, strip("©2023 Pokémon")],
+      [150, strip("©2023 Pokémon")],
+      [300, strip("©2025 Pokémon")],
+    ])
+    expect(yearRefine.adds).toMatchObject([
+      { name: "Fire Energy", printingId: "mee-002", upgrades: 1 },
     ])
   })
 
