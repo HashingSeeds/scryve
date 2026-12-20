@@ -183,6 +183,10 @@ type DeckScan = { copyId: string; slot: DeckScanSlot; card: SearchCard; entry?: 
 
 export type CardSearchCollection = {
   actions: ReactNode
+  headerTitle?: string
+  onHeaderTitlePress?: () => void
+  ownedOnlySearch?: boolean
+  hideGameFilters?: boolean
   /** why: System and Sort live in the filter dialog with the filter rules, per the page design. */
   filterExtras?: ReactNode
   /** why: non-default collection filter choices (such as Sort) count on the Filters chip and clear with Clear all. */
@@ -374,6 +378,7 @@ type CardSearchProps = {
   presentation?: "modal" | "screen"
   onGameChange?: (game: CollectionGame) => void
   back?: BackAction
+  headerUtility?: ReactNode
   collection?: CardSearchCollection
   deckKey?: string
 }
@@ -411,6 +416,7 @@ export function CardSearch({
   presentation = "modal",
   onGameChange,
   back,
+  headerUtility,
   collection,
   deckKey,
 }: CardSearchProps) {
@@ -434,7 +440,9 @@ export function CardSearch({
         item.id !== side?.id &&
         !(item.id === "commander" && picksCommander(game, format)),
     )
-  const source = cardSource(systemDefinition(game)?.integration.capabilities.cardCatalog.provider)
+  const source = collection?.hideGameFilters
+    ? undefined
+    : cardSource(systemDefinition(game)?.integration.capabilities.cardCatalog.provider)
   const filtersCards = source !== undefined
   const showsColors = source === SCRYFALL_SOURCE
   const imageCredit = systemDefinition(game)?.integration.rights.imageCredit
@@ -686,6 +694,7 @@ export function CardSearch({
     (filtersCards ? pickedFilters + colorFilters.length : 0) + (collection?.extraFilterCount ?? 0)
   const filterSectionGroups = filterGroups(cardFilters)
   const searchRequested =
+    !collection?.ownedOnlySearch &&
     !finishing &&
     (text.length >= 2 || (filtersCards && (pickedColors || (changedFilters && pickedFilters > 0))))
   const [checkingDeck, setCheckingDeck] = useState(false)
@@ -1583,7 +1592,9 @@ export function CardSearch({
   const filtersOwned = pickedFilters > 0 || colorFilters.length > 0
   // why: parseCardQuery moves `r:` into `picked.rarity`, while the card file only holds one printing's rarity; online, rarity searches follow the resolved printings instead.
   const syntaxSearch = Boolean(
-    collection && (SCRYFALL_SYNTAX.test(text) || (!offline && picked.rarity?.length)),
+    collection &&
+    !collection.ownedOnlySearch &&
+    (SCRYFALL_SYNTAX.test(text) || (!offline && picked.rarity?.length)),
   )
   const printingScoped =
     syntaxSearch && (isPrintingScopedSyntax(query) || Boolean(picked.rarity?.length))
@@ -1653,7 +1664,7 @@ export function CardSearch({
     game === "gundam" ? card.cardId : card.name
   const ownedKeys = new Set(ownedItems?.map(({ owned }) => catalogKey(owned.entry)))
   const shownCards = collection
-    ? collection.hideSearch
+    ? collection.hideSearch || collection.ownedOnlySearch
       ? undefined
       : catalogResults?.filter((card) =>
           printingScoped
@@ -1896,12 +1907,16 @@ export function CardSearch({
     </TextField>
   )
 
-  const switchesGame = Boolean(onGameChange && !choosingCommander)
+  const switchesGame = Boolean(
+    (collection?.onHeaderTitlePress || onGameChange) && !choosingCommander,
+  )
   const headerTitle = choosingCommander
     ? translate("systems:section.commander")
-    : switchesGame
-      ? collectionGameLabel(game)
-      : translate(lookup ? "decks:cardSearch.lookupTitle" : "decks:cardSearch.title")
+    : collection?.headerTitle
+      ? collection.headerTitle
+      : switchesGame
+        ? collectionGameLabel(game)
+        : translate(lookup ? "decks:cardSearch.lookupTitle" : "decks:cardSearch.title")
 
   const content = (
     <>
@@ -1923,7 +1938,11 @@ export function CardSearch({
               <Icon icon="chevronDown" size={16} color={theme.colors.textDim} />
             ) : undefined
           }
-          onTitlePress={switchesGame ? () => setChoosingGame(true) : undefined}
+          onTitlePress={
+            switchesGame
+              ? (collection?.onHeaderTitlePress ?? (() => setChoosingGame(true)))
+              : undefined
+          }
           LeftActionComponent={
             back ? (
               <HeaderBack testID="card-search-back" {...back} />
@@ -1955,6 +1974,7 @@ export function CardSearch({
                   onPress={() => setFiltersOpen(true)}
                 />
               ) : null}
+              {headerUtility}
             </View>
           }
           backgroundColor={theme.colors.surface}

@@ -5,10 +5,11 @@ import { LegendList } from "@legendapp/list/react-native"
 
 import { BottomActionBar } from "@/components/BottomActionBar"
 import { EmptyState } from "@/components/EmptyState"
-import { Header } from "@/components/Header"
+import { Header, HeaderBack } from "@/components/Header"
 import { LoadingProgress } from "@/components/LoadingProgress"
 import { Screen } from "@/components/Screen"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
+import type { BackAction } from "@/features/game/useBackToBoard"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { $styles } from "@/theme/styles"
@@ -32,6 +33,8 @@ export function EventFrame<Row>({
   access,
   loading = false,
   onBack,
+  back,
+  inTabBar = false,
   footer,
   headerAction,
   blockedAction,
@@ -45,6 +48,8 @@ export function EventFrame<Row>({
   >
   loading?: boolean
   onBack: () => void
+  back?: BackAction
+  inTabBar?: boolean
   footer?: ReactNode
   headerAction?: ReactElement
   blockedAction?: ReactNode
@@ -55,8 +60,17 @@ export function EventFrame<Row>({
   const blocked = access && !access.ready && !access.loading
   const waiting = loading || access?.loading
   return (
-    <Screen preset="fixed" safeAreaEdges={["bottom"]} contentContainerStyle={$frame}>
-      <Header title={title} onBack={onBack} RightActionComponent={headerAction} />
+    <Screen
+      preset="fixed"
+      safeAreaEdges={inTabBar ? [] : ["bottom"]}
+      contentContainerStyle={$frame}
+    >
+      <Header
+        title={title}
+        LeftActionComponent={back ? <HeaderBack testID="events-back" {...back} /> : undefined}
+        onBack={back ? undefined : onBack}
+        RightActionComponent={headerAction}
+      />
       {blocked ? (
         <>
           <EmptyState

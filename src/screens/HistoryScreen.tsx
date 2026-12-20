@@ -9,12 +9,14 @@ import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet
 import { $dialogActions, $dialogButton, DialogCard } from "@/components/DialogCard"
 import { EmptyState } from "@/components/EmptyState"
 import { FilterPill, FilterGroup, FilterButton } from "@/components/FilterPill"
-import { Header } from "@/components/Header"
+import { Header, HeaderBack } from "@/components/Header"
 import { Screen } from "@/components/Screen"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
+import { TextAction } from "@/components/TextAction"
 import type { ConnectedHistoryFeed } from "@/features/connected/ConnectedHistorySource"
 import type { LocalGameSummary } from "@/features/game/types"
+import type { BackAction } from "@/features/game/useBackToBoard"
 import { type TxKeyPath } from "@/i18n"
 import { formatConjunction, formatList, formatSigned, formatTime, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -57,6 +59,9 @@ import {
 export interface HistoryScreenProps {
   games: LocalGameSummary[]
   onBack: () => void
+  back?: BackAction
+  headerRight?: ReactNode
+  inTabBar?: boolean
   onSelectLocal: (gameId: string) => void
   onSelectConnected: (publicId: string) => void
   onSelectManual: (publicId: string) => void
@@ -290,6 +295,9 @@ function ConnectedHistoryStatus({
 export function HistoryScreen({
   games,
   onBack,
+  back,
+  headerRight,
+  inTabBar = false,
   onSelectLocal,
   onSelectConnected,
   onSelectManual,
@@ -447,12 +455,31 @@ export function HistoryScreen({
   ]
 
   return (
-    <Screen preset="fixed" safeAreaEdges={["bottom"]} contentContainerStyle={themed($screen)}>
+    <Screen
+      preset="fixed"
+      safeAreaEdges={inTabBar ? [] : ["bottom"]}
+      contentContainerStyle={themed($screen)}
+    >
       <Header
         title={titleVisible ? translate("play:history.title") : ""}
-        onBack={onBack}
-        rightTx={addChoices.length > 0 ? "play:history.add" : undefined}
-        onRightPress={onlyAdd ?? (() => setAddOpen(true))}
+        LeftActionComponent={back ? <HeaderBack testID="history-back" {...back} /> : undefined}
+        onBack={back ? undefined : onBack}
+        rightTx={!headerRight && addChoices.length > 0 ? "play:history.add" : undefined}
+        onRightPress={!headerRight ? (onlyAdd ?? (() => setAddOpen(true))) : undefined}
+        RightActionComponent={
+          headerRight ? (
+            <View style={themed($headerRight)}>
+              {addChoices.length > 0 ? (
+                <TextAction
+                  testID="history-add-button"
+                  tx="play:history.add"
+                  onPress={onlyAdd ?? (() => setAddOpen(true))}
+                />
+              ) : null}
+              {headerRight}
+            </View>
+          ) : undefined
+        }
       />
       <SectionList
         testID="history-list"
@@ -843,4 +870,9 @@ const $dot: ThemedStyle<ViewStyle> = ({ colors }) => ({
   height: DOT_SIZE,
   borderRadius: DOT_SIZE / 2,
   backgroundColor: colors.separator,
+})
+const $headerRight: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xxs,
 })

@@ -22,5 +22,5 @@ export default function DecksRoute() {
         : boardBack,
     [boardBack, lobbyId],
   )
-  return <LibraryTabs initial="decks" back={back} decksSystem={system} />
+  return <LibraryTabs initial="cards" back={back} decksSystem={system} />
 }

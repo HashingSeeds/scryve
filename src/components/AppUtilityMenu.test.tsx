@@ -4,7 +4,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 import { setNearbyOnly } from "@/features/lan/nearbyOnly"
 import { ThemeProvider } from "@/theme/context"
 
-import { AppUtilityMenu } from "./AppUtilityMenu"
+import { AppUtilityHeaderButton, AppUtilityMenu } from "./AppUtilityMenu"
 import { GameMenuBackdrop } from "./GameRadialMenu"
 import { mockHardwareBack } from "../../test/support/hardwareBack"
 
@@ -305,5 +305,31 @@ describe("AppUtilityMenu", () => {
 
     expect(onOpenHeightChange).toHaveBeenCalledTimes(1)
     expect(onOpenHeightChange).toHaveBeenCalledWith(0)
+  })
+
+  it("opens the header utility sheet without History or Events and runs an item", () => {
+    const onSettings = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <AppUtilityHeaderButton
+          utility={{
+            onAccount: jest.fn(),
+            onSettings,
+            onSupport: jest.fn(),
+          }}
+        />
+      </ThemeProvider>,
+    )
+
+    fireEvent.press(view.getByTestId("app-utility-header-button"))
+    expect(view.queryByTestId("utility-history-button")).toBeNull()
+    expect(view.queryByTestId("utility-events-button")).toBeNull()
+    expect(view.getByTestId("utility-account-button")).toBeTruthy()
+    expect(view.getByTestId("utility-settings-button")).toBeTruthy()
+    expect(view.getByTestId("utility-support-button")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("utility-settings-button"))
+    expect(onSettings).toHaveBeenCalledTimes(1)
+    expect(view.queryByTestId("utility-settings-button")).toBeNull()
   })
 })

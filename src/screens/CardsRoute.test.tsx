@@ -6,7 +6,7 @@ import DecksRoute from "@/app/connected/decks"
 import { ThemeProvider } from "@/theme/context"
 
 const mockAction = jest.fn()
-let mockParams: { system?: string; focus?: string } = {}
+let mockParams: { system?: string; focus?: string; tab?: "cards" | "search" } = {}
 jest.mock("convex/react", () => ({
   useConvex: () => ({ action: mockAction, query: jest.fn().mockResolvedValue([]) }),
   useAction: () => jest.fn(),
@@ -23,7 +23,7 @@ jest.mock("expo-router", () => ({
   useLocalSearchParams: () => mockParams,
 }))
 
-it("searches the game picked on the standalone Cards screen", async () => {
+it("searches the game picked on the standalone Search tab", async () => {
   jest.useFakeTimers()
   mockAction.mockResolvedValue([])
   const view = render(
@@ -58,31 +58,31 @@ it("offers no rules from a card search with no results", async () => {
   expect(view.queryByText("Search rules")).toBeNull()
 })
 
-it("switches to Decks and back in place, keeping the search", () => {
+it("switches to My cards and back to Search in place, keeping the search", () => {
   const view = render(
     <ThemeProvider initialContext="dark">
       <CardsRoute />
     </ThemeProvider>,
   )
   fireEvent.changeText(view.getByTestId("card-search-input"), "bolt")
-  fireEvent.press(view.getByTestId("app-tab-decks"))
-  expect(view.getByTestId("deck-search-input")).toBeTruthy()
-  expect(view.queryByTestId("card-search-input")).toBeNull()
   fireEvent.press(view.getByTestId("app-tab-cards"))
+  expect(view.getByTestId("collection-place-all")).toBeTruthy()
+  expect(view.queryByTestId("card-search-input")).toBeNull()
+  fireEvent.press(view.getByTestId("app-tab-search"))
   expect(view.getByText("bolt")).toBeTruthy()
-  expect(view.queryByTestId("deck-search-input")).toBeNull()
+  expect(view.queryByTestId("collection-place-all")).toBeNull()
   expect(router.push).not.toHaveBeenCalled()
   expect(router.replace).not.toHaveBeenCalled()
 })
 
-it("returns to the Cards tab when a new focus param arrives from a quick action", () => {
+it("returns to the Search tab when a new focus param arrives from a quick action", () => {
   mockParams = {}
   const view = render(
     <ThemeProvider initialContext="dark">
       <CardsRoute />
     </ThemeProvider>,
   )
-  fireEvent.press(view.getByTestId("app-tab-decks"))
+  fireEvent.press(view.getByTestId("app-tab-cards"))
   expect(view.queryByTestId("card-search-input")).toBeNull()
 
   mockParams = { focus: "1" }
@@ -95,7 +95,7 @@ it("returns to the Cards tab when a new focus param arrives from a quick action"
   mockParams = {}
 })
 
-it("opens Cards on the game the deck shelf is filtered to", async () => {
+it("opens Search on the game My cards is filtered to", async () => {
   jest.useFakeTimers()
   mockAction.mockResolvedValue([])
   mockParams = { system: "pokemon" }
@@ -105,7 +105,7 @@ it("opens Cards on the game the deck shelf is filtered to", async () => {
         <DecksRoute />
       </ThemeProvider>,
     )
-    fireEvent.press(view.getByTestId("app-tab-cards"))
+    fireEvent.press(view.getByTestId("app-tab-search"))
     fireEvent.changeText(view.getByTestId("card-search-input"), "pikachu")
     await act(async () => jest.advanceTimersByTime(400))
     expect(mockAction).toHaveBeenCalledWith(

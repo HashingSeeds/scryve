@@ -2,6 +2,7 @@ import type { ComponentProps } from "react"
 import { router } from "expo-router"
 import { act, render } from "@testing-library/react-native"
 
+import type { AppTab } from "@/components/AppTabBar"
 import type { DeckLibrary } from "@/features/decks/DeckLibrary"
 
 import { LibraryTabs } from "./LibraryTabs"
@@ -12,6 +13,12 @@ const mockFocusCallbacks = new Set<() => (() => void) | void>()
 const mockDeckLibrary = jest.fn(
   (_props: { onAddDeck: () => void; onSelect: (deck: DeckSelection) => void }) => null,
 )
+const mockTabBar = jest.fn(
+  (_props: { tab: AppTab; showEvents?: boolean; onSelect: (tab: AppTab) => void }) => null,
+)
+const mockHistoryTab = jest.fn((_props: { active?: boolean }) => null)
+const mockEventsTab = jest.fn(() => null)
+let mockEventsEntry: (() => void) | undefined
 
 jest.mock("expo-router", () => ({
   router: { navigate: jest.fn(), push: jest.fn() },
@@ -21,14 +28,37 @@ jest.mock("expo-router", () => ({
 }))
 
 jest.mock("@/components/AppTabBar", () => ({
-  AppTabBar: () => null,
+  AppTabBar: (props: { tab: AppTab; showEvents?: boolean; onSelect: (tab: AppTab) => void }) =>
+    mockTabBar(props),
+}))
+
+jest.mock("@/components/AppUtilityMenu", () => ({
+  AppUtilityHeaderButton: () => null,
 }))
 
 jest.mock("@/features/auth/useAccountEntry", () => ({
   useAccountEntry: () => ({ accountEntry: "sign-in", onAccount: jest.fn() }),
 }))
 
-type CollectionProps = { game: string; onGameChange: (game: string) => void }
+jest.mock("@/features/events/openEvents", () => ({
+  useEventsEntry: () => mockEventsEntry,
+}))
+
+jest.mock("@/features/history/HistoryTab", () => ({
+  HistoryTab: (props: { active?: boolean }) => mockHistoryTab(props),
+}))
+
+jest.mock("@/features/events/EventsTab", () => ({
+  EventsTab: () => mockEventsTab(),
+}))
+
+type CollectionProps = {
+  surface?: "myCards" | "search"
+  game: string
+  onGameChange: (game: string) => void
+  onSelectDeck?: (deck: DeckSelection) => void
+  onAddDeck?: () => void
+}
 const mockCollection = jest.fn((_props: CollectionProps) => undefined)
 const mockCollectionMounted = jest.fn()
 jest.mock("@/features/collection/CardsCollection", () => {
@@ -87,10 +117,14 @@ describe("LibraryTabs deck navigation", () => {
     jest.clearAllMocks()
     mockFocusCallbacks.clear()
     mockDeckLibrary.mockClear()
+    mockTabBar.mockClear()
+    mockHistoryTab.mockClear()
+    mockEventsTab.mockClear()
+    mockEventsEntry = undefined
   })
 
   it("uses router.navigate and ignores duplicate taps until focus returns", () => {
-    render(<LibraryTabs initial="decks" back={{ label: "Back", onPress: jest.fn() }} />)
+    render(<LibraryTabs initial="cards" back={{ label: "Back", onPress: jest.fn() }} />)
     const blur = simulateFocusCycle()
     const props = mockDeckLibrary.mock.lastCall?.[0]
     expect(props).toBeDefined()
@@ -129,6 +163,21 @@ describe("LibraryTabs deck navigation", () => {
       }),
     )
   })
+
+  it("mounts History and Events tabs lazily on selection and passes showEvents", () => {
+    mockEventsEntry = jest.fn()
+    render(<LibraryTabs initial="cards" back={{ label: "Back", onPress: jest.fn() }} />)
+    expect(mockTabBar.mock.lastCall?.[0].showEvents).toBe(true)
+    expect(mockHistoryTab).not.toHaveBeenCalled()
+    expect(mockEventsTab).not.toHaveBeenCalled()
+
+    act(() => mockTabBar.mock.lastCall?.[0].onSelect("history"))
+    expect(mockHistoryTab).toHaveBeenCalled()
+    expect(mockEventsTab).not.toHaveBeenCalled()
+
+    act(() => mockTabBar.mock.lastCall?.[0].onSelect("events"))
+    expect(mockEventsTab).toHaveBeenCalled()
+  })
 })
 
 // why: the scanner lives in the collection; remounting it per game dismissed and re-presented the scanner Modal.
@@ -138,9 +187,17 @@ test("switching the cards game keeps the collection mounted", () => {
     render(
       <LibraryTabs initial="cards" back={{ label: "Back", onPress: jest.fn() }} cardsGame="mtg" />,
     )
-    act(() => mockCollection.mock.lastCall?.[0].onGameChange("pokemon"))
+    const myCardsCall = mockCollection.mock.calls.find(
+      ([props]) => props.surface === "myCards",
+    )?.[0]
+    expect(myCardsCall?.game).toBe("mtg")
 
-    expect(mockCollection.mock.lastCall?.[0].game).toBe("pokemon")
+    act(() => myCardsCall?.onGameChange("pokemon"))
+
+    const latestMyCards = [...mockCollection.mock.calls]
+      .reverse()
+      .find(([props]) => props.surface === "myCards")?.[0]
+    expect(latestMyCards?.game).toBe("pokemon")
     expect(mockCollectionMounted).toHaveBeenCalledTimes(1)
   } finally {
     mockPrerelease = false

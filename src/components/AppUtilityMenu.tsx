@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { PressableProps, TextStyle, ViewStyle } from "react-native"
-import { Pressable, StyleSheet, View } from "react-native"
+import { Pressable, ScrollView, StyleSheet, View } from "react-native"
 import Animated, {
   interpolate,
   useAnimatedStyle,
@@ -21,13 +21,16 @@ import type { ThemedStyle } from "@/theme/types"
 import { useCloseOnBack } from "@/utils/useCloseOnBack"
 import { motionDuration, useReducedMotion } from "@/utils/useReducedMotion"
 
+import { HeaderIcon } from "./Header"
 import { Icon, type IconTypes } from "./Icon"
+import { Sheet } from "./Sheet"
+import { $sheetScroll, $sheetScrollContent } from "./sheetStyles"
 import { Text, type TextProps } from "./Text"
 
 export type AccountEntry = "account" | "signIn"
 
 export type AppUtilityActions = {
-  onHistory: () => void
+  onHistory?: () => void
   onSettings: () => void
   onSupport: () => void
   onAccount: () => void
@@ -201,6 +204,62 @@ export function AppUtilityMenu({
   )
 }
 
+export function AppUtilityHeaderButton({
+  utility,
+  testID = "app-utility-header-button",
+}: {
+  utility: AppUtilityActions
+  testID?: string
+}) {
+  const { themed } = useAppTheme()
+  const [open, setOpen] = useState(false)
+  const pending = useRef<() => void>(undefined)
+  const updateReady = useAppUpdate().status === "ready"
+  const storeUpdate = useStoreUpdate()
+  const label = translate(
+    storeUpdate
+      ? "common:appMenu.menuStoreUpdate"
+      : updateReady
+        ? "common:appMenu.menuUpdateReady"
+        : "common:appMenu.menu",
+  )
+
+  return (
+    <>
+      <View>
+        <HeaderIcon testID={testID} icon="account" label={label} onPress={() => setOpen(true)} />
+        {storeUpdate || updateReady ? (
+          <View pointerEvents="none" testID="app-utility-header-dot" style={themed($headerDot)} />
+        ) : null}
+      </View>
+      <Sheet
+        visible={open}
+        testID="app-utility-sheet"
+        onClose={() => setOpen(false)}
+        onDismissed={() => {
+          const action = pending.current
+          pending.current = undefined
+          action?.()
+        }}
+      >
+        <ScrollView
+          style={themed($sheetScroll)}
+          contentContainerStyle={themed($sheetScrollContent)}
+        >
+          <AppUtilityItems
+            {...utility}
+            showEvents={false}
+            choose={(action) => {
+              pending.current = action
+              setOpen(false)
+            }}
+          />
+        </ScrollView>
+      </Sheet>
+    </>
+  )
+}
+
 export function AppUtilityItems({
   onDecks,
   onHistory,
@@ -208,9 +267,11 @@ export function AppUtilityItems({
   onSupport,
   onAccount,
   accountEntry = "account",
+  showEvents = true,
   choose,
 }: AppUtilityActions & {
   onDecks?: () => void
+  showEvents?: boolean
   choose: (action: () => void) => void
 }) {
   const { themed } = useAppTheme()
@@ -236,17 +297,19 @@ export function AppUtilityItems({
         <MenuItem
           testID="utility-decks-button"
           icon="decks"
-          tx="common:appNavigation.decks"
+          tx="common:appNavigation.myCards"
           onPress={() => choose(onDecks)}
         />
       ) : null}
-      <MenuItem
-        testID="utility-history-button"
-        icon="history"
-        tx="common:appMenu.history"
-        onPress={() => choose(onHistory)}
-      />
-      {openEvents ? (
+      {onHistory ? (
+        <MenuItem
+          testID="utility-history-button"
+          icon="history"
+          tx="common:appMenu.history"
+          onPress={() => choose(onHistory)}
+        />
+      ) : null}
+      {showEvents && openEvents ? (
         <MenuItem
           testID="utility-events-button"
           icon="events"
@@ -391,6 +454,15 @@ const $updateDot: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
   position: "absolute",
   top: 7,
   end: 7,
+  width: 8,
+  height: 8,
+  borderRadius: radius.full,
+  backgroundColor: colors.tint,
+})
+const $headerDot: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
+  position: "absolute",
+  top: 9,
+  end: 9,
   width: 8,
   height: 8,
   borderRadius: radius.full,

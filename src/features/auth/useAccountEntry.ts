@@ -10,6 +10,7 @@ export function useAccountEntry() {
     auth.isSignedIn || (auth.configured && loadAccountDeletionReceiptToken() !== undefined)
   return {
     accountEntry: opensAccount ? "account" : "signIn",
+    ownerId: auth.configured && auth.isSignedIn ? auth.userId : undefined,
     onAccount: () => (opensAccount ? router.push("/account") : auth.openAuth()),
-  } satisfies { accountEntry: AccountEntry; onAccount: () => void }
+  } satisfies { accountEntry: AccountEntry; ownerId: string | undefined; onAccount: () => void }
 }

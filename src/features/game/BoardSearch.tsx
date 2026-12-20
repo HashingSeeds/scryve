@@ -599,7 +599,7 @@ function screenLabelsFor(accountEntry: AccountEntry): Record<BoardScreen, string
     settings: translate("common:appMenu.settings"),
     events: translate("events:title"),
     support: translate("common:appMenu.support"),
-    decks: translate("common:appNavigation.decks"),
+    decks: translate("common:appNavigation.myCards"),
     join: translate("board:gameSheet.join"),
     host: translate("board:gameSheet.host"),
   }

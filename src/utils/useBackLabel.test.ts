@@ -55,7 +55,8 @@ describe("useBackLabel", () => {
 
   it("names where back falls back to when nothing is under it", () => {
     expect(labelOver()).toBe("Play")
-    expect(labelOver(undefined, "connected/decks/index")).toBe("Decks")
+    expect(labelOver(undefined, "connected/decks/index")).toBe("My cards")
+    expect(labelOver("cards")).toBe("Search")
     expect(renderHook(() => useBackLabel()).result.current).toBe("Play")
   })
 

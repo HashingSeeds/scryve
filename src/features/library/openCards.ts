@@ -3,6 +3,6 @@ export function openCards(game: string | undefined, scan?: "scan") {
   const { router } = require("expo-router") as typeof import("expo-router")
   router.push({
     pathname: "/cards",
-    params: { ...(game ? { game } : {}), ...(scan ? { scan } : {}) },
+    params: { tab: "cards", ...(game ? { game } : {}), ...(scan ? { scan } : {}) },
   })
 }

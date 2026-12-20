@@ -26,6 +26,10 @@ const common = {
     more: "More",
     moreUpdateReady: "More, update ready",
     moreStoreUpdate: "More, app update available",
+    // Top-right header button on the main tabs that opens Account, Settings, and Support.
+    menu: "Menu",
+    menuUpdateReady: "Menu, update ready",
+    menuStoreUpdate: "Menu, app update available",
     updateApp: "Update app",
     history: "History",
     settings: "Settings",
@@ -41,6 +45,14 @@ const common = {
     decks: "Decks",
     // Bottom bar tab that opens card lookup and the collection.
     cards: "Cards",
+    // Bottom bar tab and board pentagon button that opens the player's decks, binders, and collection.
+    myCards: "My cards",
+    // Bottom bar tab that opens card search and lookup.
+    search: "Search",
+    // Bottom bar tab that opens game history and stats.
+    history: "History",
+    // Bottom bar tab that opens events.
+    events: "Events",
     // The Play tab.
     play: "Play",
     // The labels below sit beside a back chevron and name the screen it returns to.
