@@ -982,4 +982,27 @@ describe("multi-select", () => {
     fireEvent.press(busyView.getByTestId("deck-version-button"))
     expect(onVersion).not.toHaveBeenCalled()
   })
+
+  it("keeps a long-pressed row checked when press fires on finger-up and still lets a later tap uncheck it", () => {
+    const view = render(<SelectableDeck />)
+    const row = view.getByTestId("deck-card-row-main:forest")
+
+    fireEvent(row, "pressIn")
+    fireEvent(row, "longPress")
+    expect(view.getByTestId("deck-card-row-main:forest").props.accessibilityState).toEqual({
+      checked: true,
+    })
+
+    fireEvent.press(view.getByTestId("deck-card-row-main:forest"))
+    expect(view.getByTestId("deck-card-row-main:forest").props.accessibilityState).toEqual({
+      checked: true,
+    })
+    expect(view.getByText("1 selected")).toBeTruthy()
+
+    fireEvent(view.getByTestId("deck-card-row-main:forest"), "pressIn")
+    fireEvent.press(view.getByTestId("deck-card-row-main:forest"))
+    expect(view.getByTestId("deck-card-row-main:forest").props.accessibilityState).toEqual({
+      checked: false,
+    })
+  })
 })

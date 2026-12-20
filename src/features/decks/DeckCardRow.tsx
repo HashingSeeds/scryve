@@ -1,3 +1,4 @@
+import { useRef } from "react"
 import { TouchableOpacity, View } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 import Svg, { Path } from "react-native-svg"
@@ -59,6 +60,7 @@ export function DeckCardRow({
 }) {
   const { themed, theme } = useAppTheme()
   const selecting = selected !== undefined
+  const suppressNextPressRef = useRef(false)
   const rowLabel = withCardMetaLabel(
     translate("decks:cardQuantity", {
       quantity: card.quantity,
@@ -74,8 +76,25 @@ export function DeckCardRow({
         accessibilityLabel={issue ? formatList([rowLabel, issue]) : rowLabel}
         testID={testID ?? `deck-card-row-${printingKey(card)}`}
         style={themed($cardLink)}
-        onPress={() => onFocus(card)}
-        onLongPress={!selecting && onLongPress ? () => onLongPress(card) : undefined}
+        onPressIn={() => {
+          suppressNextPressRef.current = false
+        }}
+        onPress={() => {
+          if (suppressNextPressRef.current) {
+            suppressNextPressRef.current = false
+            return
+          }
+          onFocus(card)
+        }}
+        onLongPress={
+          onLongPress
+            ? () => {
+                if (selecting) return
+                suppressNextPressRef.current = true
+                onLongPress(card)
+              }
+            : undefined
+        }
       >
         <CardImage
           game={game}

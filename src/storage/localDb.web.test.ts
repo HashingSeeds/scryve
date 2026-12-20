@@ -612,4 +612,14 @@ describe("web local card database", () => {
     localCardDb.clearAll()
     expect(localCardDb.getTransferReceipt("op-web-clear")).toBeUndefined()
   })
+
+  it("prunes web transfer receipts to the 128 newest entries", () => {
+    for (let i = 0; i < 140; i++) {
+      localCardDb.setTransferReceipt(`op-cap-${i}`, `[{"i":${i}}]`, 1000 + i)
+    }
+    expect(localCardDb.getTransferReceipt("op-cap-0")).toBeUndefined()
+    expect(localCardDb.getTransferReceipt("op-cap-11")).toBeUndefined()
+    expect(localCardDb.getTransferReceipt("op-cap-12")).toBe('[{"i":12}]')
+    expect(localCardDb.getTransferReceipt("op-cap-139")).toBe('[{"i":139}]')
+  })
 })

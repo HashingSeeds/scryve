@@ -4503,5 +4503,101 @@ describe("DeckDetailScreen", () => {
         expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
       ])
     })
+
+    it("stops before source write when journal transition save fails and replays original sourceOperationId from destination retry", async () => {
+      const targetLocal = saveGuestDeck({
+        name: "Jeskai",
+        game: "mtg",
+        format: "modern",
+        cards: [],
+      })
+      const realSave = storageUtils.save
+      let saveCall = 0
+      const saveSpy = jest.spyOn(storageUtils, "save").mockImplementation((key, value) => {
+        saveCall += 1
+        if (saveCall === 2) return false
+        return realSave(key, value)
+      })
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      fireEvent.press(
+        within(view.getByTestId("deck-move-selected-sheet")).getByTestId(
+          `deck-action-deck-local-${targetLocal.localId}`,
+        ),
+      )
+
+      await waitFor(() => expect(view.getByTestId("deck-transfer-retry")).toBeTruthy())
+      expect(mockSyncVersionWrite).not.toHaveBeenCalled()
+      const key = accountTransferKey(undefined, "deck-1")
+      const persisted = loadPersistedTransfer(key)
+      expect(persisted?.stage).toBe("destination")
+      saveSpy.mockRestore()
+      view.unmount()
+
+      mockDetail.value = {
+        ...mockDetail.value,
+        version: {
+          ...mainVersion,
+          _id: "version-1",
+          versionNumber: 1,
+          name: "v1",
+          syncRevision: 2,
+        },
+        cards: [solRing],
+      }
+
+      const reopened = renderDetail()
+      fireEvent.press(reopened.getByTestId("deck-transfer-retry"))
+
+      await waitFor(() =>
+        expect(reopened.getByTestId("deck-moved-notice")).toHaveTextContent(
+          "Moved 2 cards to Jeskai",
+        ),
+      )
+      expect(mockSyncVersionWrite).toHaveBeenCalledTimes(1)
+      expect(mockSyncVersionWrite).toHaveBeenCalledWith(
+        expect.objectContaining({
+          deckId: "deck-1",
+          versionId: "version-1",
+          expectedRevision: 0,
+          operationId: persisted?.sourceOperationId,
+        }),
+      )
+      expect(loadPersistedTransfer(key)).toBeUndefined()
+    })
+
+    it("clears pending transfer and unlocks the deck when the source version no longer exists", async () => {
+      const key = accountTransferKey(undefined, "deck-1")
+      const boltCard = { ...bolt, board: "main" as const }
+      savePersistedTransfer(key, {
+        schemaVersion: 1,
+        kind: "deck",
+        stage: "source_removal",
+        sourceVersionId: "deleted-version-99",
+        sourceExpectedRevision: 0,
+        sourceOperationId: "op-src-missing-ver",
+        destinationOperationId: "op-dest-missing-ver",
+        targetKind: "local",
+        targetId: "local-any",
+        targetName: "Jeskai",
+        deltas: [{ key: "main:scry-bolt", quantity: 2 }],
+        movingCards: [boltCard],
+        count: 2,
+        createdAt: 100,
+      })
+
+      const view = renderDetail()
+      expect(view.getByTestId("deck-transfer-recovery")).toBeTruthy()
+      fireEvent.press(view.getByTestId("deck-transfer-retry"))
+
+      await waitFor(() => expect(loadPersistedTransfer(key)).toBeUndefined())
+      expect(view.queryByTestId("deck-transfer-recovery")).toBeNull()
+      expect(view.queryByText("This deck changed while moving. No cards were moved.")).toBeNull()
+      expect(mockSyncVersionWrite).not.toHaveBeenCalled()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      expect(view.getByTestId("deck-selection-done")).toBeTruthy()
+    })
   })
 })

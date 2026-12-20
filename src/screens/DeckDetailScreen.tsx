@@ -1567,7 +1567,12 @@ function DeckDetailContent({
         targetDeckKey,
         sourceWriteUnknown: true,
       }
-      savePersistedTransfer(transferKey, record)
+      if (!savePersistedTransfer(transferKey, record)) {
+        setPendingTransfer(record)
+        multiSelect.exit()
+        setError(translate("decks:multiSelect.moveFailed"))
+        return
+      }
       const sourceResult = await commitSourceCardsRemoval({
         sourceVersionId: snapshot.versionId as DeckVersionRef,
         sourceExpectedRevision: snapshot.revision,
@@ -1732,7 +1737,12 @@ function DeckDetailContent({
         count: placeCommit.totalCopies,
         sourceWriteUnknown: true,
       }
-      savePersistedTransfer(transferKey, record)
+      if (!savePersistedTransfer(transferKey, record)) {
+        setPendingTransfer(record)
+        multiSelect.exit()
+        setError(translate("decks:multiSelect.moveFailed"))
+        return
+      }
       const sourceResult = await commitSourceCardsRemoval({
         sourceVersionId: snapshot.versionId as DeckVersionRef,
         sourceExpectedRevision: snapshot.revision,
@@ -1865,14 +1875,14 @@ function DeckDetailContent({
             setError(resumed.message)
             return
           }
-          record = { ...record, stage: "source_removal", sourceWriteUnknown: false }
+          record = { ...record, stage: "source_removal", sourceWriteUnknown: true }
           savePersistedTransfer(transferKey, record)
           setPendingTransfer(record)
         } else if (
           record.targetKind === "local" &&
           isLocalDestinationCommitted(record.targetId, record.destinationOperationId)
         ) {
-          record = { ...record, stage: "source_removal", sourceWriteUnknown: false }
+          record = { ...record, stage: "source_removal", sourceWriteUnknown: true }
           savePersistedTransfer(transferKey, record)
           setPendingTransfer(record)
         } else if (record.targetKind === "place") {
@@ -1883,7 +1893,7 @@ function DeckDetailContent({
               ...record,
               stage: "source_removal",
               count: movedTotal,
-              sourceWriteUnknown: false,
+              sourceWriteUnknown: true,
             }
             savePersistedTransfer(transferKey, record)
             setPendingTransfer(record)
@@ -1910,6 +1920,14 @@ function DeckDetailContent({
       }
       const snapshot = view.committedSnapshot
       if (!snapshot || snapshot.versionId !== record.sourceVersionId) {
+        if (
+          view.hasVersionRows &&
+          !view.versionRows.some((row) => row._id === record.sourceVersionId)
+        ) {
+          clearPersistedTransfer(transferKey)
+          setPendingTransfer(undefined)
+          return
+        }
         setError(translate("decks:multiSelect.sourceChanged"))
         return
       }

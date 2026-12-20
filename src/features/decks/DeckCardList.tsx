@@ -464,7 +464,7 @@ export function DeckCardList({
               needed={tagsMissing ? meta?.needed : undefined}
               selected={selectedKeys ? selectedKeys.has(printingKey(item)) : undefined}
               onFocus={selecting ? (onToggleCard ?? onFocus) : onFocus}
-              onLongPress={!selecting ? onStartSelection : undefined}
+              onLongPress={onStartSelection}
             />
           )
         }}
