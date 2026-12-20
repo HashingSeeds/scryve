@@ -2,10 +2,11 @@ import { Platform } from "react-native"
 import * as Application from "expo-application"
 
 import { affiliateLinksEnabled } from "@/features/collection/storeLinks"
-import type { LocalSettings } from "@/features/game/localPersistence"
+import type { LaunchDestination, LocalSettings } from "@/features/game/localPersistence"
 import { counterLabel, playFormatLabel, playSystemShortLabel } from "@/features/game/playSystems"
 import { readAppInfo } from "@/features/updates/appInfo"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
+import type { TxKeyPath } from "@/i18n"
 import { formatNumber, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { analyticsEnabled } from "@/utils/analytics"
@@ -38,6 +39,11 @@ export interface SettingsOptions {
   appIcon: boolean
   blockedPlayers: boolean
   notifications?: { feedbackReplies: boolean; renewalReminders?: boolean }
+}
+
+export const LAUNCH_DESTINATION_TX: Record<LaunchDestination, TxKeyPath> = {
+  play: "account:settings.launchDestination.play",
+  decks: "common:appNavigation.myCards",
 }
 
 export function defaultGameLabel({ defaultSystem, defaultFormat }: LocalSettings) {
@@ -77,7 +83,7 @@ export function settingsItems(
     {
       id: "openTo",
       title: translate("account:settings.openScryveTo"),
-      value: translate(`account:settings.launchDestination.${settings.launchDestination}`),
+      value: translate(LAUNCH_DESTINATION_TX[settings.launchDestination]),
     },
     Platform.OS !== "web" && {
       id: "haptics",

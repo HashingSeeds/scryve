@@ -36,7 +36,6 @@ export default {
     openScryveTo: "Scryve를 열 때 표시할 화면",
     launchDestination: {
       play: "플레이",
-      decks: "덱",
     },
     game: "게임",
     chooseGame: "새 게임 시작 설정",

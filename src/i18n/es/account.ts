@@ -36,7 +36,6 @@ export default {
     openScryveTo: "Al abrir Scryve, mostrar",
     launchDestination: {
       play: "Jugar",
-      decks: "Mazos",
     },
     game: "Juego",
     chooseGame: "Empezar partidas nuevas con",

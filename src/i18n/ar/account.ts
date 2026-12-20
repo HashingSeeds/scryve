@@ -36,7 +36,6 @@ export default {
     openScryveTo: "عند فتح Scryve، عرض",
     launchDestination: {
       play: "اللعب",
-      decks: "المجموعات",
     },
     game: "اللعبة",
     chooseGame: "بدء المباريات الجديدة على",
