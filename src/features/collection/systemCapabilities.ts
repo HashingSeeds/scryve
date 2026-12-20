@@ -59,7 +59,6 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<
   },
   pokemon: {
     printingsAndPrices: true,
-    // why: bypass the weekly check and day-long CDN cache once for corrected Battle Academy links and signatures.
     printingsPackRevision: "signatures3",
     scanning: true,
     scanProfile: "pokemon_tcg",
