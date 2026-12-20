@@ -374,7 +374,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     val image = frame.image
     val now = SystemClock.elapsedRealtime()
     val heat = heat()
-    if (!active && showingCard) lose()
+    if (!active && showingCard) lose(notifyTimer = false)
     if (!active || image == null || now - lastFrameAt < msBetweenReads(heat)) {
       frame.close()
       return
@@ -424,7 +424,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
           InputImage.IMAGE_FORMAT_NV21,
         )
         val task = recognizer.process(input)
-        task.addOnSuccessListener { text ->
+        task.addOnSuccessListener(analysisExecutor) { text ->
           if (text.text.isNotBlank()) {
             bandCompletedAt.compareAndSet(index, 0L, SystemClock.elapsedRealtime())
           }
@@ -649,9 +649,9 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     return detection
   }
 
-  private fun lose() {
+  private fun lose(notifyTimer: Boolean = true) {
     showingCard = false
-    acquisitionTimer.onCardLost()
+    if (notifyTimer) acquisitionTimer.onCardLost()
     outline.show(null)
   }
 

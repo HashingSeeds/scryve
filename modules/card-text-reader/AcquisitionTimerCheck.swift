@@ -66,6 +66,15 @@ struct AcquisitionTimerCheck {
     expectEq("card2 band0 from outline", snapCard2?.firstBandOcrMs?[0], 40)
     expectEq("card2 band1 from outline", snapCard2?.firstBandOcrMs?[1], 90)
 
+    // Second held-card frame in an outline-anchored cycle must NOT latch a bogus firstOutlineMs.
+    let c2Held = timer.beginFrame(atMs: 9_150, sceneChanged: false, bandCount: 2)
+    let o2Held = timer.recordOutline(cycleId: c2Held, atMs: 9_160, bandCount: 2)
+    expectNil("held outline-cycle frame emits no outlineMs", o2Held.firstOutlineMs)
+    expectNil(
+      "held outline-cycle frame emits no snapshot",
+      timer.finishFrame(cycleId: o2Held.cycleId, newlyLatchedOutlineMs: o2Held.firstOutlineMs, bandCompletedAtMs: [9_180, 9_190])
+    )
+
     // Card 3 after another onCardLost()
     timer.onCardLost()
     let c3Frame = timer.beginFrame(atMs: 12_000, sceneChanged: false, bandCount: 2)

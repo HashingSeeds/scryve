@@ -111,7 +111,9 @@ class CardAcquisitionTimer {
       firstBandOcrMs = MutableList(maxOf(0, bandCount)) { null }
       return OutlineRecord(this.cycleId, null)
     }
-    if (cycleId != activeCycleId || firstOutlineMs != null) return OutlineRecord(cycleId, null)
+    if (cycleId != activeCycleId || startSignal == AcquisitionStartSignal.OUTLINE || firstOutlineMs != null) {
+      return OutlineRecord(cycleId, null)
+    }
     val elapsed = maxOf(0L, atMs - startedAtMs)
     firstOutlineMs = elapsed
     return OutlineRecord(cycleId, elapsed)

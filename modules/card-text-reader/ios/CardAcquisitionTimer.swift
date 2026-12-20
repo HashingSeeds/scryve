@@ -108,7 +108,9 @@ final class CardAcquisitionTimer {
       firstBandOcrMs = Array(repeating: nil, count: max(0, bandCount))
       return (self.cycleId, nil)
     }
-    guard cycleId == activeCycleId, firstOutlineMs == nil else { return (cycleId, nil) }
+    guard cycleId == activeCycleId, startSignal != .outline, firstOutlineMs == nil else {
+      return (cycleId, nil)
+    }
     let elapsed = max(0, atMs - startedAtMs)
     firstOutlineMs = elapsed
     return (cycleId, elapsed)

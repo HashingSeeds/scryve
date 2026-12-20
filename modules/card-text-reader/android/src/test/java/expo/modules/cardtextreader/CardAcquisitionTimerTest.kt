@@ -56,6 +56,11 @@ class CardAcquisitionTimerTest {
     assertNull(snap2.firstOutlineMs)
     assertEquals(listOf(40L, 90L), snap2.firstBandOcrMs)
 
+    val c2Held = timer.beginFrame(atMs = 9_150L, sceneChanged = false, bandCount = 2)
+    val o2Held = timer.recordOutline(c2Held, atMs = 9_160L, bandCount = 2)
+    assertNull(o2Held.firstOutlineMs)
+    assertNull(timer.finishFrame(o2Held.cycleId, newlyLatchedOutlineMs = o2Held.firstOutlineMs, bandCompletedAtMs = listOf(9_180L, 9_190L)))
+
     timer.onCardLost()
     val c3 = timer.beginFrame(atMs = 12_000L, sceneChanged = false, bandCount = 2)
     val o3 = timer.recordOutline(c3, atMs = 12_010L, bandCount = 2)
