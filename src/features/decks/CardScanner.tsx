@@ -39,6 +39,7 @@ import { listCardPrintings, lookupPrintingPrice } from "@/features/collection/ca
 import {
   createScanCatalogLookup,
   resolveScannedPrinting,
+  syncCatalogPrintingsAndPrices,
   useCatalogAvailable,
   useCatalogSync,
 } from "@/features/collection/catalogSync"
@@ -86,6 +87,7 @@ import type { DeckScanSlot } from "./deckScanSlot"
 import {
   dismissLanguageMismatchHint,
   newLanguageMismatchHintState,
+  stepChineseComingSoonHint,
   stepLanguageMismatchHint,
 } from "./languageMismatchHint"
 import {
@@ -127,12 +129,24 @@ import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 import {
   CardTextCamera,
+  downloadJapaneseOcr,
+  getJapaneseOcrStatus,
   prepareScanHaptics,
   scanHaptic,
   supportsJapaneseCardText,
   type CardCameraCapabilities,
   type CardPhotoText,
+  type JapaneseOcrStatus,
 } from "../../../modules/card-text-reader"
+
+let pokemonLanguageIntent = 0
+function nextPokemonLanguageIntent() {
+  pokemonLanguageIntent += 1
+  return pokemonLanguageIntent
+}
+function isLatestPokemonLanguageIntent(intent: number) {
+  return pokemonLanguageIntent === intent
+}
 
 export type CardScan = { rowsFromCardTop: string[][]; photo: CardPhotoText; framing: ScanFraming }
 export type ScannedCardAdd =
@@ -380,10 +394,58 @@ function ScanSession({
     storage,
   )
   const jaCatalogGame = localizedCatalogGame(game, "ja")
-  const supportsJaCatalog = jaCatalogGame !== game && supportsJapaneseCardText()
+  const hasPokemonLanguagePicker = jaCatalogGame !== game
+  const supportsJaCatalog = hasPokemonLanguagePicker && supportsJapaneseCardText()
   const pokemonJaAvailable = useCatalogAvailable(jaCatalogGame, supportsJaCatalog)
+  const jaCatalogSync = useCatalogSync(jaCatalogGame, false)
+  const jaCatalogReady =
+    supportsJaCatalog && jaCatalogSync.version >= 0 && catalogDb.hasPrintings(jaCatalogGame)
+  const [jaOcrStatus, setJaOcrStatus] = useState<JapaneseOcrStatus>(() =>
+    !supportsJaCatalog ? "unavailable" : Platform.OS === "ios" ? "ready" : "notDownloaded",
+  )
+  const [jaDownloading, setJaDownloading] = useState(false)
+  const [jaDownloadFailed, setJaDownloadFailed] = useState(false)
+  const [choosingCatalogLanguage, setChoosingCatalogLanguage] = useState(false)
+  useEffect(() => {
+    if (!supportsJaCatalog) {
+      setJaOcrStatus("unavailable")
+      return
+    }
+    let cancelled = false
+    getJapaneseOcrStatus()
+      .then((next) => {
+        if (!cancelled) setJaOcrStatus(next)
+      })
+      .catch(() => {
+        if (!cancelled) setJaOcrStatus("unavailable")
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [supportsJaCatalog, choosingCatalogLanguage])
+  useEffect(() => {
+    if (!supportsJaCatalog || jaDownloading || jaOcrStatus !== "downloading") return
+    let cancelled = false
+    const timer = setInterval(() => {
+      getJapaneseOcrStatus()
+        .then((next) => {
+          if (!cancelled && next !== "downloading") setJaOcrStatus(next)
+        })
+        .catch(() => {
+          if (!cancelled) setJaOcrStatus("failed")
+        })
+    }, 1000)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [supportsJaCatalog, jaDownloading, jaOcrStatus])
+  const jaBothReady = supportsJaCatalog && jaOcrStatus === "ready" && jaCatalogReady
+  const showJaOption = supportsJaCatalog && pokemonJaAvailable && jaOcrStatus !== "unavailable"
+  const jaIsDownloading = jaDownloading || jaOcrStatus === "downloading"
+  const jaIsFailed = !jaIsDownloading && (jaDownloadFailed || jaOcrStatus === "failed")
   const pokemonScanLanguage: "en" | "ja" =
-    supportsJaCatalog && pokemonJaAvailable && savedPokemonLanguage === "ja" ? "ja" : "en"
+    jaBothReady && savedPokemonLanguage === "ja" ? "ja" : "en"
   const catalogGame = supportsJaCatalog && pokemonScanLanguage === "ja" ? jaCatalogGame : game
   const defaultCatalogLanguage = catalogGame === "pokemon-ja" ? "ja" : "en"
   const catalogSync = useCatalogSync(catalogGame, showPrereleaseHud || catalogGame === "pokemon-ja")
@@ -394,6 +456,59 @@ function ScanSession({
   }, [catalogGame, catalogSync.version, game, nameIndex])
   const languageHintState = useRef(newLanguageMismatchHintState())
   const [showLanguageHint, setShowLanguageHint] = useState(false)
+  const chineseHintState = useRef(newLanguageMismatchHintState())
+  const [showChineseHint, setShowChineseHint] = useState(false)
+  function applyPokemonScanLanguage(next: "en" | "ja") {
+    nextPokemonLanguageIntent()
+    setSavedPokemonLanguage(next)
+    scanState.current = newScanSession()
+    dismissLanguageMismatchHint(languageHintState.current)
+    setShowLanguageHint(false)
+    dismissLanguageMismatchHint(chineseHintState.current)
+    setShowChineseHint(false)
+    setStatus("looking")
+  }
+  async function startJapaneseDownload() {
+    if (jaIsDownloading) return
+    const intent = nextPokemonLanguageIntent()
+    setJaDownloading(true)
+    setJaDownloadFailed(false)
+    try {
+      const currentOcr = await getJapaneseOcrStatus()
+      if (currentOcr === "unavailable") {
+        setJaOcrStatus("unavailable")
+        setJaDownloadFailed(true)
+        return
+      }
+      if (currentOcr !== "ready") {
+        setJaOcrStatus("downloading")
+        await downloadJapaneseOcr()
+      }
+      if (!catalogDb.hasPrintings(jaCatalogGame)) {
+        await syncCatalogPrintingsAndPrices(jaCatalogGame)
+      }
+      const verifiedOcr = await getJapaneseOcrStatus()
+      setJaOcrStatus(verifiedOcr)
+      if (verifiedOcr === "ready" && catalogDb.hasPrintings(jaCatalogGame)) {
+        if (isLatestPokemonLanguageIntent(intent)) {
+          applyPokemonScanLanguage("ja")
+          setChoosingCatalogLanguage(false)
+        }
+      } else {
+        setJaDownloadFailed(true)
+      }
+    } catch {
+      setJaDownloadFailed(true)
+      setJaOcrStatus("failed")
+      getJapaneseOcrStatus()
+        .then((next) => {
+          if (next !== "downloading") setJaOcrStatus(next)
+        })
+        .catch(() => {})
+    } finally {
+      setJaDownloading(false)
+    }
+  }
   const [lastPhoto, setLastPhoto] = useState<CardPhotoText>()
   const view = useRef<LayoutRectangle>(undefined)
   const [frame, setFrame] = useState<LayoutRectangle>()
@@ -1037,6 +1152,16 @@ function ScanSession({
       lines: hintLines,
     })
     if (triggeredLanguageHint) setShowLanguageHint(true)
+    const triggeredChineseHint = stepChineseComingSoonHint(chineseHintState.current, {
+      enabled: hasPokemonLanguagePicker,
+      unmatchedSteady: step.kind === "unread" && !scan.held,
+      lines: hintLines,
+    })
+    if (triggeredChineseHint) setShowChineseHint(true)
+    if (step.kind === "locked") {
+      dismissLanguageMismatchHint(chineseHintState.current)
+      setShowChineseHint(false)
+    }
     if (match) {
       const named = cardRead.current
       cardRead.current =
@@ -1561,6 +1686,7 @@ function ScanSession({
     !settingsSheet &&
     !choosingInto &&
     !choosingGame &&
+    !choosingCatalogLanguage &&
     !closing &&
     !reviewing
   useEffect(() => {
@@ -1814,7 +1940,7 @@ function ScanSession({
                         <Text size="xs" weight="medium" style={$onCamera} text={systemLabel} />
                       </View>
                     )}
-                    {supportsJaCatalog && pokemonJaAvailable ? (
+                    {hasPokemonLanguagePicker ? (
                       <TouchableOpacity
                         testID="card-scan-catalog-language"
                         accessibilityRole="button"
@@ -1834,14 +1960,7 @@ function ScanSession({
                           ],
                         ]}
                         hitSlop={PILL_HIT_SLOP}
-                        onPress={() => {
-                          const next = pokemonScanLanguage === "ja" ? "en" : "ja"
-                          setSavedPokemonLanguage(next)
-                          scanState.current = newScanSession()
-                          dismissLanguageMismatchHint(languageHintState.current)
-                          setShowLanguageHint(false)
-                          setStatus("looking")
-                        }}
+                        onPress={() => setChoosingCatalogLanguage(true)}
                       >
                         <Text
                           size="xs"
@@ -1855,6 +1974,7 @@ function ScanSession({
                               : "decks:cardScan.catalogLanguageEn"
                           }
                         />
+                        <Icon icon="chevronDown" size={14} color={theme.colors.tint} />
                       </TouchableOpacity>
                     ) : null}
                   </View>
@@ -1989,21 +2109,20 @@ function ScanSession({
                           text={statusText(status)}
                         />
                       </TouchableOpacity>
-                    ) : showLanguageHint &&
-                      supportsJaCatalog &&
-                      pokemonJaAvailable &&
-                      catalogGame === game ? (
+                    ) : showLanguageHint && showJaOption && catalogGame === game ? (
                       <TouchableOpacity
                         testID="card-scan-language-hint"
                         accessibilityRole="button"
                         style={[$samePill, { borderColor: theme.colors.tint }]}
                         hitSlop={PILL_HIT_SLOP}
                         onPress={() => {
-                          setSavedPokemonLanguage("ja")
-                          scanState.current = newScanSession()
-                          dismissLanguageMismatchHint(languageHintState.current)
-                          setShowLanguageHint(false)
-                          setStatus("looking")
+                          if (jaBothReady) {
+                            applyPokemonScanLanguage("ja")
+                          } else {
+                            dismissLanguageMismatchHint(languageHintState.current)
+                            setShowLanguageHint(false)
+                            setChoosingCatalogLanguage(true)
+                          }
                         }}
                       >
                         <Text
@@ -2014,6 +2133,14 @@ function ScanSession({
                           tx="decks:cardScan.switchToJapaneseHint"
                         />
                       </TouchableOpacity>
+                    ) : showChineseHint && hasPokemonLanguagePicker ? (
+                      <Text
+                        testID="card-scan-chinese-hint"
+                        size="sm"
+                        numberOfLines={2}
+                        style={$hint}
+                        tx="decks:cardScan.chineseComingSoonHint"
+                      />
                     ) : (
                       <Text size="sm" numberOfLines={2} style={$hint} text={statusText(status)} />
                     )}
@@ -2320,6 +2447,71 @@ function ScanSession({
             pendingGame.current = undefined
             if (next) switchGame(next)
           }}
+        />
+      ) : null}
+      {hasPokemonLanguagePicker ? (
+        <DeckActionsSheet
+          testID="card-scan-catalog-language-sheet"
+          visible={choosingCatalogLanguage}
+          header={<Text preset="subheading" tx="decks:cardScan.catalogLanguage" />}
+          actions={[
+            {
+              id: "catalog-language-en",
+              label: translate("decks:cardScan.catalogLanguageEn"),
+              selected: pokemonScanLanguage === "en",
+              onPress: () => {
+                nextPokemonLanguageIntent()
+                setChoosingCatalogLanguage(false)
+                if (
+                  pokemonScanLanguage !== "en" ||
+                  (showJaOption && savedPokemonLanguage === "ja")
+                ) {
+                  applyPokemonScanLanguage("en")
+                }
+              },
+            },
+            ...(showJaOption
+              ? [
+                  {
+                    id: "catalog-language-ja",
+                    label: translate("decks:cardScan.catalogLanguageJa"),
+                    selected: pokemonScanLanguage === "ja",
+                    blocked: jaIsDownloading
+                      ? translate("decks:cardScan.downloadingLanguage")
+                      : undefined,
+                    detail:
+                      pokemonScanLanguage === "ja" || jaIsDownloading
+                        ? undefined
+                        : jaBothReady
+                          ? translate("decks:cardScan.availableOffline")
+                          : jaIsFailed
+                            ? translate("decks:cardScan.retryDownloadLanguage")
+                            : translate("decks:cardScan.downloadLanguage"),
+                    onPress: () => {
+                      if (jaBothReady) {
+                        setChoosingCatalogLanguage(false)
+                        if (pokemonScanLanguage !== "ja") applyPokemonScanLanguage("ja")
+                      } else {
+                        void startJapaneseDownload()
+                      }
+                    },
+                  },
+                ]
+              : []),
+            {
+              id: "catalog-language-zhs",
+              label: "简体中文",
+              blocked: translate("decks:cardScan.comingSoon"),
+              onPress: () => {},
+            },
+            {
+              id: "catalog-language-zht",
+              label: "繁體中文",
+              blocked: translate("decks:cardScan.comingSoon"),
+              onPress: () => {},
+            },
+          ]}
+          onClose={() => setChoosingCatalogLanguage(false)}
         />
       ) : null}
       {into ? (

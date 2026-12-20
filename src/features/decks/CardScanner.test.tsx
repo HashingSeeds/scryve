@@ -35,6 +35,12 @@ let mockQueueText: typeof mockOnText
 let mockGuide: unknown
 let mockCameraProps: Record<string, unknown> = {}
 let mockSupportsJapaneseCardText = true
+let mockJapaneseOcrStatus: "notDownloaded" | "downloading" | "ready" | "unavailable" | "failed" =
+  "ready"
+let mockGetJapaneseOcrStatusOverride: (() => Promise<typeof mockJapaneseOcrStatus>) | undefined
+let mockDownloadJapaneseOcr: () => Promise<void> = async () => {
+  mockJapaneseOcrStatus = "ready"
+}
 jest.mock("../../../modules/card-text-reader", () => ({
   CardTextCamera: (props: {
     onText: NonNullable<typeof mockOnText>
@@ -61,6 +67,13 @@ jest.mock("../../../modules/card-text-reader", () => ({
     const os = (require("react-native") as typeof import("react-native")).Platform.OS
     return (os === "ios" || os === "android") && mockSupportsJapaneseCardText
   },
+  getJapaneseOcrStatus: async () => {
+    const os = (require("react-native") as typeof import("react-native")).Platform.OS
+    if (!((os === "ios" || os === "android") && mockSupportsJapaneseCardText)) return "unavailable"
+    if (mockGetJapaneseOcrStatusOverride) return mockGetJapaneseOcrStatusOverride()
+    return mockJapaneseOcrStatus
+  },
+  downloadJapaneseOcr: async () => mockDownloadJapaneseOcr(),
 }))
 jest.mock("./cardTextLayout", () => ({
   cardIsUpsideDown: () => false,
@@ -3701,17 +3714,32 @@ describe("printing review offered in development builds", () => {
   describe("Japanese Pokémon opt-in pilot", () => {
     afterEach(() => {
       mockSupportsJapaneseCardText = true
+      mockJapaneseOcrStatus = "ready"
+      mockGetJapaneseOcrStatusOverride = undefined
+      mockDownloadJapaneseOcr = async () => {
+        mockJapaneseOcrStatus = "ready"
+      }
       storage.remove("decks.pokemonScannerLanguage.v1")
       catalogDb.clearAll()
     })
 
-    test("hides Japanese language toggle when pokemon-ja catalog is unavailable", () => {
+    test("shows English and disabled Chinese options in language picker when pokemon-ja catalog is unavailable", () => {
       catalogDb.clearAll()
       const en = renderPrintingScanner(undefined, {
         game: "pokemon",
         nameIndex: cardNameIndex(["Bulbasaur"]),
       })
-      expect(en.view.queryByTestId("card-scan-catalog-language")).toBeNull()
+      fireEvent.press(en.view.getByTestId("card-scan-catalog-language"))
+      expect(en.view.getByTestId("card-scan-catalog-language-sheet")).toBeTruthy()
+      const enOption = en.view.getByTestId("deck-action-catalog-language-en")
+      expect(enOption.props.accessibilityState).toEqual({ disabled: false, selected: true })
+      expect(en.view.queryByTestId("deck-action-catalog-language-ja")).toBeNull()
+      const zhsOption = en.view.getByTestId("deck-action-catalog-language-zhs")
+      expect(zhsOption.props.accessibilityState).toEqual({ disabled: true, selected: undefined })
+      expect(zhsOption.props.accessibilityHint).toBe("Coming soon")
+      const zhtOption = en.view.getByTestId("deck-action-catalog-language-zht")
+      expect(zhtOption.props.accessibilityState).toEqual({ disabled: true, selected: undefined })
+      expect(zhtOption.props.accessibilityHint).toBe("Coming soon")
       en.view.unmount()
     })
 
@@ -3825,6 +3853,7 @@ describe("printing review offered in development builds", () => {
         nameIndex: cardNameIndex(["Bulbasaur"]),
       })
       fireEvent.press(ja.view.getByTestId("card-scan-catalog-language"))
+      fireEvent.press(ja.view.getByTestId("deck-action-catalog-language-ja"))
       sendCard("フシギダネ", "G SV2a 001/165 C")
       sendCard("フシギダネ", "G SV2a 001/165 C")
       expect(ja.onScanPrinting).toHaveBeenCalledWith(
@@ -3957,6 +3986,7 @@ describe("printing review offered in development builds", () => {
       expect(enBands[1]?.languages).toBeUndefined()
 
       fireEvent.press(scanner.view.getByTestId("card-scan-catalog-language"))
+      fireEvent.press(scanner.view.getByTestId("deck-action-catalog-language-ja"))
       const jaBands = mockCameraProps.ocrBands as Array<{
         level?: string
         fallback?: boolean
@@ -3971,7 +4001,7 @@ describe("printing review offered in development builds", () => {
       scanner.view.unmount()
     })
 
-    test("keeps Android English mode Latin-only and scopes Japanese OCR to the name band only after opt-in", () => {
+    test("keeps Android English mode Latin-only and scopes Japanese OCR to the name band only after opt-in", async () => {
       const originalOs = Platform.OS
       Object.defineProperty(Platform, "OS", { configurable: true, value: "android" })
       mockSupportsJapaneseCardText = true
@@ -4009,7 +4039,11 @@ describe("printing review offered in development builds", () => {
         expect(enBands[0]?.languages).toBeUndefined()
         expect(enBands[1]?.languages).toBeUndefined()
 
+        await act(async () => {
+          await Promise.resolve()
+        })
         fireEvent.press(scanner.view.getByTestId("card-scan-catalog-language"))
+        fireEvent.press(scanner.view.getByTestId("deck-action-catalog-language-ja"))
 
         const jaBands = mockCameraProps.ocrBands as Array<{
           level?: string
@@ -4066,7 +4100,15 @@ describe("printing review offered in development builds", () => {
             nameIndex: cardNameIndex(["Bulbasaur"]),
           })
 
-          expect(scanner.view.queryByTestId("card-scan-catalog-language")).toBeNull()
+          fireEvent.press(scanner.view.getByTestId("card-scan-catalog-language"))
+          expect(scanner.view.queryByTestId("deck-action-catalog-language-ja")).toBeNull()
+          expect(
+            scanner.view.getByTestId("deck-action-catalog-language-zhs").props.accessibilityState,
+          ).toEqual({ disabled: true, selected: undefined })
+          expect(
+            scanner.view.getByTestId("deck-action-catalog-language-zht").props.accessibilityState,
+          ).toEqual({ disabled: true, selected: undefined })
+          fireEvent.press(scanner.view.getByTestId("deck-action-catalog-language-en"))
           const bands = mockCameraProps.ocrBands as Array<{ languages?: readonly string[] }>
           expect(bands[0]?.languages).toBeUndefined()
 
@@ -4111,6 +4153,316 @@ describe("printing review offered in development builds", () => {
         }
       },
     )
+
+    test("shows nonblocking Chinese coming-soon hint only after repeated strong Chinese-specific evidence", () => {
+      catalogDb.clearAll()
+      const scanner = renderScanner({
+        game: "pokemon",
+        singleton: false,
+        nameIndex: cardNameIndex(["Bulbasaur", "Ditto"]),
+      })
+
+      const sendLines = (top: string, bottom: string) =>
+        act(() =>
+          mockOnText?.({
+            nativeEvent: {
+              width: 960,
+              height: 1280,
+              lines: [
+                {
+                  text: top,
+                  x: 0.1,
+                  y: 0.05,
+                  width: 0.4,
+                  height: 0.05,
+                  angle: 0,
+                  confidence: 1,
+                },
+              ],
+              bottomLines: [
+                {
+                  text: bottom,
+                  x: 0.1,
+                  y: 0.9,
+                  width: 0.5,
+                  height: 0.04,
+                  angle: 0,
+                  confidence: 1,
+                },
+              ],
+            },
+          }),
+        )
+
+      for (let i = 0; i < 4; i += 1) sendLines("百變怪 HP 60", "121/103")
+      expect(scanner.view.queryByTestId("card-scan-chinese-hint")).toBeNull()
+      expect(scanner.addCards).not.toHaveBeenCalled()
+
+      sendLines("基礎 百變怪 HP 60", "SV4aF 121/103")
+      sendLines("基礎 百變怪 HP 60", "SV4aF 121/103")
+      expect(scanner.view.queryByTestId("card-scan-chinese-hint")).toBeNull()
+
+      sendLines("基礎 百變怪 HP 60", "SV4aF 121/103")
+      expect(scanner.view.getByTestId("card-scan-chinese-hint")).toBeTruthy()
+      expect(scanner.view.queryByTestId("card-scan-language-hint")).toBeNull()
+      expect(scanner.addCards).not.toHaveBeenCalled()
+      expect(storage.getString("decks.pokemonScannerLanguage.v1")).toBeUndefined()
+
+      scanner.view.unmount()
+    })
+
+    test("handles single Japanese download flow: Download, Downloading, Retry on failure, Available offline, and selected checkmark", async () => {
+      catalogDb.clearAll()
+      catalogDb.replacePrintings(
+        "pokemon-ja",
+        [
+          {
+            game: "pokemon-ja",
+            printingId: "ja:SV2a-025",
+            cardId: "ja:SV2a-025",
+            name: "ピカチュウ",
+            nameNormalized: "ピカチュウ",
+            setCode: "sv2a",
+            setName: "ポケモンカード151",
+            collectorNumber: "025/165",
+            finishes: ["nonfoil"],
+          },
+        ],
+        "2026-01-01",
+      )
+      const originalOs = Platform.OS
+      Object.defineProperty(Platform, "OS", { configurable: true, value: "android" })
+      mockJapaneseOcrStatus = "notDownloaded"
+      let rejectDownload: (() => void) | undefined
+      let resolveDownload: (() => void) | undefined
+      mockDownloadJapaneseOcr = () =>
+        new Promise<void>((resolve, reject) => {
+          resolveDownload = () => {
+            mockJapaneseOcrStatus = "ready"
+            resolve()
+          }
+          rejectDownload = () => {
+            mockJapaneseOcrStatus = "failed"
+            reject(new Error("download failed"))
+          }
+        })
+
+      try {
+        const scanner = renderScanner({
+          game: "pokemon",
+          singleton: false,
+          nameIndex: cardNameIndex(["Bulbasaur"]),
+        })
+        await act(async () => {
+          await Promise.resolve()
+        })
+
+        fireEvent.press(scanner.view.getByTestId("card-scan-catalog-language"))
+        await act(async () => {
+          await Promise.resolve()
+        })
+        const jaOption = scanner.view.getByTestId("deck-action-catalog-language-ja")
+        expect(jaOption.props.accessibilityHint).toBe("Download")
+        expect(storage.getString("decks.pokemonScannerLanguage.v1")).toBeUndefined()
+
+        fireEvent.press(jaOption)
+        await act(async () => {
+          await Promise.resolve()
+        })
+        expect(
+          scanner.view.getByTestId("deck-action-catalog-language-ja").props.accessibilityHint,
+        ).toBe("Downloading...")
+        expect(
+          scanner.view.getByTestId("deck-action-catalog-language-ja").props.accessibilityState,
+        ).toEqual({ disabled: true, selected: false })
+        expect(storage.getString("decks.pokemonScannerLanguage.v1")).toBeUndefined()
+
+        await act(async () => {
+          rejectDownload?.()
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+        expect(
+          scanner.view.getByTestId("deck-action-catalog-language-ja").props.accessibilityHint,
+        ).toBe("Retry")
+        expect(storage.getString("decks.pokemonScannerLanguage.v1")).toBeUndefined()
+
+        fireEvent.press(scanner.view.getByTestId("deck-action-catalog-language-ja"))
+        await act(async () => {
+          await Promise.resolve()
+        })
+        await act(async () => {
+          resolveDownload?.()
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+        expect(storage.getString("decks.pokemonScannerLanguage.v1")).toBe("ja")
+
+        fireEvent.press(scanner.view.getByTestId("card-scan-catalog-language"))
+        expect(
+          scanner.view.getByTestId("deck-action-catalog-language-ja").props.accessibilityState,
+        ).toEqual({ disabled: false, selected: true })
+
+        fireEvent.press(scanner.view.getByTestId("deck-action-catalog-language-en"))
+        fireEvent.press(scanner.view.getByTestId("card-scan-catalog-language"))
+        expect(
+          scanner.view.getByTestId("deck-action-catalog-language-ja").props.accessibilityHint,
+        ).toBe("Available offline")
+
+        scanner.view.unmount()
+      } finally {
+        Object.defineProperty(Platform, "OS", { configurable: true, value: originalOs })
+      }
+    })
+
+    test("recovers from in-flight shared download on reopen, failed status refresh after rejection, and respects later English choice", async () => {
+      jest.useFakeTimers()
+      catalogDb.clearAll()
+      catalogDb.replacePrintings(
+        "pokemon-ja",
+        [
+          {
+            game: "pokemon-ja",
+            printingId: "ja:SV2a-025",
+            cardId: "ja:SV2a-025",
+            name: "ピカチュウ",
+            nameNormalized: "ピカチュウ",
+            setCode: "sv2a",
+            setName: "ポケモンカード151",
+            collectorNumber: "025/165",
+            finishes: ["nonfoil"],
+          },
+        ],
+        "2026-01-01",
+      )
+      const originalOs = Platform.OS
+      Object.defineProperty(Platform, "OS", { configurable: true, value: "android" })
+      mockJapaneseOcrStatus = "downloading"
+
+      try {
+        const reopened = renderScanner({
+          game: "pokemon",
+          singleton: false,
+          nameIndex: cardNameIndex(["Bulbasaur"]),
+        })
+        await act(async () => {
+          await Promise.resolve()
+        })
+        fireEvent.press(reopened.view.getByTestId("card-scan-catalog-language"))
+        await act(async () => {
+          await Promise.resolve()
+        })
+        expect(
+          reopened.view.getByTestId("deck-action-catalog-language-ja").props.accessibilityHint,
+        ).toBe("Downloading...")
+
+        mockJapaneseOcrStatus = "ready"
+        await act(async () => {
+          jest.advanceTimersByTime(1000)
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+        expect(
+          reopened.view.getByTestId("deck-action-catalog-language-ja").props.accessibilityHint,
+        ).toBe("Available offline")
+        reopened.view.unmount()
+
+        mockJapaneseOcrStatus = "notDownloaded"
+        let finishLateDownload: (() => void) | undefined
+        mockDownloadJapaneseOcr = () =>
+          new Promise<void>((resolve) => {
+            finishLateDownload = () => {
+              mockJapaneseOcrStatus = "ready"
+              resolve()
+            }
+          })
+        const late = renderScanner({
+          game: "pokemon",
+          singleton: false,
+          nameIndex: cardNameIndex(["Bulbasaur"]),
+        })
+        await act(async () => {
+          await Promise.resolve()
+        })
+        fireEvent.press(late.view.getByTestId("card-scan-catalog-language"))
+        await act(async () => {
+          await Promise.resolve()
+        })
+        fireEvent.press(late.view.getByTestId("deck-action-catalog-language-ja"))
+        await act(async () => {
+          await Promise.resolve()
+        })
+        fireEvent.press(late.view.getByTestId("deck-action-catalog-language-en"))
+        await act(async () => {
+          finishLateDownload?.()
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+        expect(storage.getString("decks.pokemonScannerLanguage.v1")).toBeUndefined()
+        late.view.unmount()
+
+        mockJapaneseOcrStatus = "notDownloaded"
+        let statusCalls = 0
+        mockGetJapaneseOcrStatusOverride = async () => {
+          statusCalls += 1
+          if (statusCalls >= 4) throw new Error("status check failed")
+          return mockJapaneseOcrStatus
+        }
+        mockDownloadJapaneseOcr = async () => {
+          throw new Error("download rejected")
+        }
+        const retryable = renderScanner({
+          game: "pokemon",
+          singleton: false,
+          nameIndex: cardNameIndex(["Bulbasaur"]),
+        })
+        await act(async () => {
+          await Promise.resolve()
+        })
+        fireEvent.press(retryable.view.getByTestId("card-scan-catalog-language"))
+        await act(async () => {
+          await Promise.resolve()
+        })
+        fireEvent.press(retryable.view.getByTestId("deck-action-catalog-language-ja"))
+        await act(async () => {
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+        expect(
+          retryable.view.getByTestId("deck-action-catalog-language-ja").props.accessibilityHint,
+        ).toBe("Retry")
+        expect(
+          retryable.view.getByTestId("deck-action-catalog-language-ja").props.accessibilityState,
+        ).toEqual({ disabled: false, selected: false })
+        retryable.view.unmount()
+
+        storage.set("decks.pokemonScannerLanguage.v1", "ja")
+        let resolveDeferredStatus:
+          | ((value: "notDownloaded" | "downloading" | "ready" | "unavailable" | "failed") => void)
+          | undefined
+        mockGetJapaneseOcrStatusOverride = () =>
+          new Promise((resolve) => {
+            resolveDeferredStatus = resolve
+          })
+        const deferred = renderScanner({
+          game: "pokemon",
+          singleton: false,
+          nameIndex: cardNameIndex(["Bulbasaur"]),
+        })
+        fireEvent.press(deferred.view.getByTestId("card-scan-catalog-language"))
+        fireEvent.press(deferred.view.getByTestId("deck-action-catalog-language-en"))
+        expect(storage.getString("decks.pokemonScannerLanguage.v1")).toBe("en")
+        await act(async () => {
+          resolveDeferredStatus?.("ready")
+          await Promise.resolve()
+        })
+        expect(storage.getString("decks.pokemonScannerLanguage.v1")).toBe("en")
+        deferred.view.unmount()
+      } finally {
+        jest.useRealTimers()
+        Object.defineProperty(Platform, "OS", { configurable: true, value: originalOs })
+      }
+    })
   })
 })
 
