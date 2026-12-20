@@ -297,6 +297,7 @@ function extractPokemonRuleBoxSuffix(joined: string): CollectorHint["ruleBoxSuff
 function extractPokemonHint(raw: readonly string[]): CollectorHint {
   const joined = raw.join("\n")
   let setCode: string | undefined
+  let noisySveSet = false
   const candidateSetCodes = new Set<string>()
   let collectorNumber: string | undefined
   let collectorDenominator: string | undefined
@@ -360,9 +361,13 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
     if ((!setCode || (setCode === "sve" && !collectorNumber)) && !collectorDenominator) {
       const noisySve = POKEMON_NOISY_SVE_PILL.exec(cleaned)
       if (noisySve) {
-        setCode ??= "sve"
-        if (!collectorNumber && noisySve[1]) {
-          collectorNumber = noisySve[1].replace(/^0+/, "").toLowerCase()
+        if (!setCode) {
+          setCode = "sve"
+          noisySveSet = true
+        }
+        const normalized = noisySve[1]?.replace(/^0+/, "").toLowerCase()
+        if (!collectorNumber && normalized) {
+          collectorNumber = normalized
         }
       }
     }
@@ -389,14 +394,19 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
     }
   }
 
+  if (noisySveSet && collectorDenominator) {
+    setCode = undefined
+  }
+
   if (!collectorNumber && setCode) {
     if (setCode === "sve") {
       for (const line of raw) {
         const cleaned = line.replace(COPYRIGHT_TAIL, "").replace(POKEMON_COPYRIGHT_NOISE, "").trim()
         const padded = POKEMON_SVE_PADDED_NUMBER.exec(cleaned)
         const digits = padded?.[1] ?? padded?.[2]
-        if (digits) {
-          collectorNumber = digits.replace(/^0+/, "").toLowerCase()
+        const normalized = digits?.replace(/^0+/, "").toLowerCase()
+        if (normalized) {
+          collectorNumber = normalized
           break
         }
       }

@@ -404,6 +404,11 @@ describe("collectorHintFromCardBottom", () => {
       collectorNumber: "1002",
     })
     expect(collectorHintFromCardBottom(["SVEI 002/198"], "pokemon_tcg").setCode).toBeUndefined()
+    expect(collectorHintFromCardBottom(["SVEI", "002/198"], "pokemon_tcg")).toMatchObject({
+      collectorNumber: "2",
+      collectorDenominator: "198",
+    })
+    expect(collectorHintFromCardBottom(["SVEI", "002/198"], "pokemon_tcg").setCode).toBeUndefined()
   })
 
   it("parses Yu-Gi-Oh! set codes, 8-digit passcodes, copyright year, and 1st Edition markers without matching stats", () => {
