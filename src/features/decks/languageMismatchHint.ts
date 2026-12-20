@@ -1,13 +1,18 @@
 const CYRILLIC_OR_HANGUL = /[\u0400-\u04ff\uac00-\ud7af]/g
 const KANA_CHARS = /[\u3041-\u3096\u30a1-\u30fa]/g
+const HAN_CHARS = /[\u4e00-\u9fff]/g
 const JA_SET_CODE = /\b(?:sv|sm|xy|bw|s|m)\d{1,2}[a-z]?\b/i
+const ZH_SET_CODE = /\b(?:csm?\d+[a-z]?c?|csv\d+[a-z]?c?|cbb\d+c?|(?:sv|sm|s)\d{1,2}[a-z]?f)\b/i
 const COLLECTOR_FRACTION = /\b\d{1,3}\s*\/\s*\d{2,3}\b/
 const POKEMON_HP = /\bHP\s*\d{2,3}\b/i
 const POKEMON_JA_TERMS =
   /たね|進化|トレーナーズ|グッズ|サポート|スタジアム|エネルギー|ワザ|弱点|抵抗力|にげる|基本/
+const POKEMON_ZH_TERMS =
+  /基础|基礎|宝可梦|寶可夢|训练家|訓練家|支援者|竞技场|競技場|能量|撤退|招式|阶段|階段|基本能量/
 
 const MAX_CYRILLIC_OR_HANGUL = 2
 const MIN_KANA_CHARS = 2
+const MIN_HAN_CHARS = 2
 export const LANGUAGE_MISMATCH_STREAK_THRESHOLD = 3
 
 export interface LanguageMismatchHintState {
@@ -61,6 +66,60 @@ export function stepLanguageMismatchHint(
     return false
   }
   if (!hasStrongJapanesePokemonEvidence(input.lines)) {
+    state.streak = 0
+    return false
+  }
+  state.streak += 1
+  if (state.streak < LANGUAGE_MISMATCH_STREAK_THRESHOLD) return false
+  state.shown = true
+  state.active = true
+  return true
+}
+
+export function hasStrongChinesePokemonEvidence(lines: readonly string[]): boolean {
+  if (lines.length === 0) return false
+  let hanCount = 0
+  let hasChineseSpecificCue = false
+  let hasPokemonStructure = false
+  for (const line of lines) {
+    if ((line.match(CYRILLIC_OR_HANGUL)?.length ?? 0) > MAX_CYRILLIC_OR_HANGUL) {
+      return false
+    }
+    if (KANA_CHARS.test(line)) {
+      return false
+    }
+    hanCount += line.match(HAN_CHARS)?.length ?? 0
+    const zhTerm = POKEMON_ZH_TERMS.test(line)
+    const zhSet = ZH_SET_CODE.test(line)
+    if (zhTerm || zhSet) {
+      hasChineseSpecificCue = true
+      hasPokemonStructure = true
+    } else if (!hasPokemonStructure && (COLLECTOR_FRACTION.test(line) || POKEMON_HP.test(line))) {
+      hasPokemonStructure = true
+    }
+  }
+  return hanCount >= MIN_HAN_CHARS && hasChineseSpecificCue && hasPokemonStructure
+}
+
+export function stepChineseComingSoonHint(
+  state: LanguageMismatchHintState,
+  input: {
+    enabled: boolean
+    unmatchedSteady: boolean
+    lines: readonly string[]
+  },
+): boolean {
+  if (!input.enabled) {
+    state.streak = 0
+    state.active = false
+    return false
+  }
+  if (state.shown) return false
+  if (!input.unmatchedSteady) {
+    state.streak = 0
+    return false
+  }
+  if (!hasStrongChinesePokemonEvidence(input.lines)) {
     state.streak = 0
     return false
   }

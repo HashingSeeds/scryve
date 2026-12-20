@@ -568,12 +568,24 @@ const decks = {
     newScans: "New scans",
     // Title of the sheet that picks the printed language of the card just scanned.
     language: "Language",
-    // Accessibility label for the scanner toggle that picks which card language catalog to scan.
+    // Title and accessibility label for the Pokémon scanner sheet that picks which card language catalog to scan.
     catalogLanguage: "Card language",
     catalogLanguageEn: "English",
     catalogLanguageJa: "Japanese",
+    // Subtitle under disabled language options in the Pokémon card scanner language picker.
+    comingSoon: "Coming soon",
+    // Subtitle under an undownloaded language option in the Pokémon card scanner language picker.
+    downloadLanguage: "Download",
+    // Subtitle under a language option in the Pokémon card scanner language picker while its OCR or catalog is downloading.
+    downloadingLanguage: "Downloading...",
+    // Subtitle under a language option in the Pokémon card scanner language picker after a download fails.
+    retryDownloadLanguage: "Retry",
+    // Subtitle under a downloaded, unselected language option in the Pokémon card scanner language picker.
+    availableOffline: "Available offline",
     // Shown once in the Pokémon scanner when an unmatched card looks Japanese. Tapping switches the scanner to Japanese.
     switchToJapaneseHint: "Japanese card? Switch to Japanese",
+    // Shown once in the Pokémon scanner when an unmatched card looks Chinese. Nonblocking informational hint.
+    chineseComingSoonHint: "Chinese card scanning is coming soon.",
     // Accessibility label for the +1 button that adds another copy of the card just scanned.
     addCopy: "Add another copy",
     setLock: "Set",
