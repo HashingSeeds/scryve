@@ -300,7 +300,9 @@ describe("catalogSync", () => {
 
     await syncCatalogPrintingsAndPrices("pokemon", { fetcher: mockFetch, now: 2000 })
 
-    expect(sent[0]).toEqual({ url: expect.stringMatching(`printings\\.json\\?v=${revision}$`) })
+    expect(sent.find(({ url }) => url.includes("/printings.json"))).toEqual({
+      url: expect.stringMatching(`printings\\.json\\?v=${revision}$`),
+    })
     expect(catalogDb.getPrinting("pokemon", "svp-105")).toBeDefined()
     expect(catalogDb.getMeta(`pokemon:printings_${revision}_etag`)).toBe('"new"')
   })
