@@ -3,7 +3,6 @@ export type CatalogPackKind = "printings" | "prices"
 export interface CatalogManifest {
   printings: string
   prices: string
-  // why: the publisher checked prices at this time even when their pack id did not change.
   pricesAsOf: number
 }
 

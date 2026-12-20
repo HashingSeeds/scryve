@@ -253,11 +253,6 @@ async function putDataset(request: Request, env: Env, key: string): Promise<Resp
       : await readBoundedBody(request.body, MAX_DATASET_BYTES, "Dataset is too large")
   if (bytes.byteLength > MAX_DATASET_BYTES) throw new RequestFailure(413, "Dataset is too large")
   if (!isGzip(bytes)) throw new RequestFailure(415, "Dataset must be gzip")
-  if (PACK_KEY_PATTERN.test(key)) {
-    // why: a pack id names its content, so the first upload stays and clients holding its URL keep it.
-    const existing = await env.YGO_IMAGES.head(key)
-    if (existing) return noStoreJson({ key, bytes: existing.size, etag: existing.httpEtag })
-  }
   if (MANIFEST_KEY_PATTERN.test(key)) await requireManifestPacks(env, key, bytes)
 
   const object = await env.YGO_IMAGES.put(key, bytes, {
@@ -267,7 +262,14 @@ async function putDataset(request: Request, env: Env, key: string): Promise<Resp
       cacheControl: datasetCacheControl(key),
     },
     customMetadata: { uploadedAt: new Date().toISOString() },
+    // why: a pack id names its content, so the first upload stays and clients holding its URL keep it.
+    ...(PACK_KEY_PATTERN.test(key) ? { onlyIf: { etagDoesNotMatch: "*" } } : {}),
   })
+  if (!object) {
+    const existing = await env.YGO_IMAGES.head(key)
+    if (!existing) throw new RequestFailure(409, "Dataset changed during upload")
+    return noStoreJson({ key, bytes: existing.size, etag: existing.httpEtag })
+  }
   await archivePricesHistory(env, key, bytes)
   log("info", "dataset_uploaded", { key, bytes: object.size })
   return noStoreJson({ key, bytes: object.size, etag: object.httpEtag })
