@@ -9,6 +9,7 @@ import com.google.android.gms.common.moduleinstall.ModuleInstall
 import com.google.android.gms.common.moduleinstall.ModuleInstallClient
 import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import com.google.android.gms.common.moduleinstall.ModuleInstallStatusUpdate
+import com.google.android.gms.dynamite.DynamiteModule
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
@@ -65,6 +66,29 @@ internal fun isJapaneseCardTextSupported(context: Context?): Boolean {
   }.getOrDefault(false)
 }
 
+internal fun isJapaneseOcrModuleInstalled(context: Context): Boolean {
+  return runCatching {
+    val moduleId = JapaneseTextRecognizerOptions.Builder().build().moduleId
+    DynamiteModule.getRemoteVersion(context, moduleId) > 0 ||
+      DynamiteModule.getLocalVersion(context, moduleId) > 0
+  }.getOrDefault(false)
+}
+
+internal fun resolveJapaneseOcrCheckStatus(
+  supported: Boolean,
+  closed: Boolean,
+  currentState: JapaneseModelState,
+  moduleInstalled: Boolean,
+): String {
+  if (!supported || closed) return JapaneseOcrStatusValue.UNAVAILABLE
+  return when (currentState) {
+    JapaneseModelState.READY -> JapaneseOcrStatusValue.READY
+    JapaneseModelState.DOWNLOADING -> JapaneseOcrStatusValue.DOWNLOADING
+    JapaneseModelState.FAILED -> JapaneseOcrStatusValue.FAILED
+    else -> if (moduleInstalled) JapaneseOcrStatusValue.READY else JapaneseOcrStatusValue.NOT_DOWNLOADED
+  }
+}
+
 internal class JapaneseOcrController(
   context: Context,
   private val clock: () -> Long = SystemClock::elapsedRealtime,
@@ -101,7 +125,10 @@ internal class JapaneseOcrController(
     }.getOrNull()?.also { recognizer = it }
   }
 
-  /** Checks actual installed availability without triggering any model download. */
+  /**
+   * Checks installed availability without instantiating TextRecognition.getClient(...)
+   * (why: MobileVisionBase preloads and triggers a GMS module download on construction).
+   */
   fun checkStatus(): Task<String> {
     if (!isJapaneseCardTextSupported(appContext)) {
       synchronized(lock) {
@@ -112,7 +139,6 @@ internal class JapaneseOcrController(
       }
       return Tasks.forResult(JapaneseOcrStatusValue.UNAVAILABLE)
     }
-    val activeRecognizer: TextRecognizer
     synchronized(lock) {
       if (closed) return Tasks.forResult(JapaneseOcrStatusValue.UNAVAILABLE)
       when (state) {
@@ -121,36 +147,22 @@ internal class JapaneseOcrController(
         JapaneseModelState.FAILED -> return Tasks.forResult(JapaneseOcrStatusValue.FAILED)
         else -> Unit
       }
-      activeRecognizer = getOrCreateRecognizerLocked()
-        ?: return Tasks.forResult(JapaneseOcrStatusValue.UNAVAILABLE)
     }
 
-    val installClient = runCatching { ModuleInstall.getClient(appContext) }.getOrNull()
-      ?: return Tasks.forResult(JapaneseOcrStatusValue.UNAVAILABLE)
-
-    val source = TaskCompletionSource<String>()
-    installClient.areModulesAvailable(activeRecognizer)
-      .addOnSuccessListener { response ->
-        if (response.areModulesAvailable()) {
-          synchronized(lock) {
-            if (!closed) state = JapaneseModelState.READY
-          }
-          source.trySetResult(JapaneseOcrStatusValue.READY)
-        } else {
-          val current = synchronized(lock) { state }
-          source.trySetResult(
-            when (current) {
-              JapaneseModelState.DOWNLOADING -> JapaneseOcrStatusValue.DOWNLOADING
-              JapaneseModelState.FAILED -> JapaneseOcrStatusValue.FAILED
-              else -> JapaneseOcrStatusValue.NOT_DOWNLOADED
-            },
-          )
-        }
+    val installed = isJapaneseOcrModuleInstalled(appContext)
+    val status = synchronized(lock) {
+      val resolved = resolveJapaneseOcrCheckStatus(
+        supported = true,
+        closed = closed,
+        currentState = state,
+        moduleInstalled = installed,
+      )
+      if (!closed && resolved == JapaneseOcrStatusValue.READY) {
+        state = JapaneseModelState.READY
       }
-      .addOnFailureListener {
-        source.trySetResult(JapaneseOcrStatusValue.UNAVAILABLE)
-      }
-    return source.task
+      resolved
+    }
+    return Tasks.forResult(status)
   }
 
   /**
@@ -174,7 +186,7 @@ internal class JapaneseOcrController(
       if (closed) {
         return Tasks.forException(IllegalStateException("Japanese OCR controller is closed"))
       }
-      if (state == JapaneseModelState.READY && recognizer != null) {
+      if (state == JapaneseModelState.READY && getOrCreateRecognizerLocked() != null) {
         return Tasks.forResult(Unit)
       }
       activeDownloadTask?.let { return it.task }
@@ -209,7 +221,7 @@ internal class JapaneseOcrController(
   private fun ensureReadyForFrame(nowMs: Long): TextRecognizer? {
     synchronized(lock) {
       if (closed) return null
-      if (state == JapaneseModelState.READY) return recognizer
+      if (state == JapaneseModelState.READY) return getOrCreateRecognizerLocked()
       if (state == JapaneseModelState.CHECKING || state == JapaneseModelState.DOWNLOADING) {
         return null
       }
