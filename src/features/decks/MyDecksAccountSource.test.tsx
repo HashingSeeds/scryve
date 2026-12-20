@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { render } from "@testing-library/react-native"
 
 import {
@@ -60,7 +60,11 @@ jest.mock("@/features/decks/decksSyncWrites", () => ({
 }))
 
 jest.mock("@/features/decks/localDeckSync", () => ({
-  useLocalDeckLeftovers: () => ({ localIds: mockLeftoverIds, error: false, retry: jest.fn() }),
+  useLocalDeckLeftovers: () => ({
+    localIds: new Set(mockLeftoverIds),
+    error: false,
+    retry: jest.fn(),
+  }),
 }))
 
 describe("MyDecksAccountSource", () => {
@@ -131,5 +135,18 @@ describe("MyDecksAccountSource", () => {
       hiddenLocalIds: new Set(),
       decks: [],
     })
+  })
+
+  it("does not trigger a render loop when useLocalDeckLeftovers returns a fresh Set each render", () => {
+    mockLeftoverIds = new Set(["local-1", "local-2"])
+    let renders = 0
+    function Parent() {
+      renders += 1
+      const [, setSnapshot] = useState<AccountDeckSnapshot>()
+      return <MyDecksAccountSource ownerId="owner-a" onChange={setSnapshot} />
+    }
+
+    render(<Parent />)
+    expect(renders).toBeLessThan(5)
   })
 })

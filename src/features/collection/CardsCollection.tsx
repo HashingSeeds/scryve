@@ -382,7 +382,8 @@ function CollectionView({
   const systemLabel = isAll
     ? translate("decks:collection.allGames")
     : collectionGameLabel(concreteGame)
-  const [tradeGame, setTradeGame] = useState<CollectionGame>()
+  const [tradeOpen, setTradeOpen] = useState(false)
+  const [tradeGame, setTradeGame] = useState<CollectionGame>(concreteGame)
   const [scanUnavailableOpen, setScanUnavailableOpen] = useState(false)
   const [buyCheckoutOpen, setBuyCheckoutOpen] = useState(false)
   const [buyPicks, setBuyPicks] = useState<StorePicks>(NO_STORE_PICKS)
@@ -568,8 +569,12 @@ function CollectionView({
       label: translate("decks:collection.trade"),
       onPress: () =>
         closeMenu(() => {
-          if (scopedGame) setTradeGame(scopedGame)
-          else setMenu({ kind: "tradeGame" })
+          if (scopedGame) {
+            setTradeGame(scopedGame)
+            setTradeOpen(true)
+          } else {
+            setMenu({ kind: "tradeGame" })
+          }
         }),
     },
     ...(openBinder
@@ -601,7 +606,11 @@ function CollectionView({
     COLLECTION_GAMES.map((id) => ({
       id: `trade-game-${id}`,
       label: collectionGameLabel(id),
-      onPress: () => closeMenu(() => setTradeGame(id)),
+      onPress: () =>
+        closeMenu(() => {
+          setTradeGame(id)
+          setTradeOpen(true)
+        }),
     }))
 
   const moveActions = (ids: readonly string[]): DeckAction[] => {
@@ -1418,9 +1427,9 @@ function CollectionView({
       ) : null}
 
       <TradeCalculatorModal
-        visible={tradeGame !== undefined}
-        game={tradeGame ?? concreteGame}
-        onClose={() => setTradeGame(undefined)}
+        visible={tradeOpen}
+        game={tradeGame}
+        onClose={() => setTradeOpen(false)}
       />
       {checkoutGame && toBuyCheckoutItems.length > 0 ? (
         <StoreCheckoutSheet

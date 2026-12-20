@@ -49,7 +49,13 @@ function useMergedAccountDecks(
       })
   }, [scopedOnline, syncEnabled, synced.decks, synced.metadata, writes.metadata])
 
-  return { decks, hiddenLocalIds: leftovers.localIds }
+  const hiddenKey = [...leftovers.localIds].sort().join("\0")
+  const hiddenLocalIds = useMemo<ReadonlySet<string>>(
+    () => new Set(hiddenKey ? hiddenKey.split("\0") : []),
+    [hiddenKey],
+  )
+
+  return { decks, hiddenLocalIds }
 }
 
 function AccountDecksQuery({

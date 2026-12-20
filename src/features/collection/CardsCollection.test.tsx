@@ -1154,7 +1154,13 @@ it("scopes Import & export and Trade to a concrete game and preserves open binde
   expect(view.getByTestId("deck-action-trade-game-pokemon")).toBeTruthy()
   fireEvent.press(view.getByTestId("deck-action-trade-game-pokemon"))
   fireEvent.changeText(view.getByTestId("trade-search-input"), "Pikachu")
-  expect(view.getByText("Pikachu · BASE1 · #58")).toBeTruthy()
+  fireEvent.press(view.getByText("Pikachu · BASE1 · #58"))
+  fireEvent.press(view.getByText("Back"))
+
+  fireEvent.press(view.getByTestId("collection-actions-button"))
+  fireEvent.press(view.getByTestId("deck-action-trade"))
+  fireEvent.press(view.getByTestId("deck-action-trade-game-pokemon"))
+  expect(view.getByText("Pikachu")).toBeTruthy()
   fireEvent.press(view.getByText("Back"))
 
   fireEvent.press(view.getByTestId(`collection-place-${sharedBinder.id}`))
