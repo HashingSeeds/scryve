@@ -1,5 +1,6 @@
 import { lookupPrintingPrice, preferredFinish } from "@/features/collection/cardPricing"
 import {
+  catalogSetYears,
   resolveScannedPrinting,
   type ResolvedScanPrinting,
   type ScanCatalogLookup,
@@ -43,6 +44,13 @@ export const visualPickOf = (resolved: {
 }): VisualPick | undefined =>
   resolved.signatureSelected ? "signature" : resolved.artHashSelected ? "art" : undefined
 
+export const isSymbolOnlyPrinting = (
+  judgment: Pick<ScanFrameJudgment, "typeOnly" | "printing" | "evidence">,
+): true | undefined =>
+  judgment.typeOnly && judgment.printing !== "confirmed" && judgment.evidence !== "setAndNumber"
+    ? true
+    : undefined
+
 export type LastAccepted = {
   id: number
   name: string
@@ -54,6 +62,8 @@ export type LastAccepted = {
   evidence: PrintingEvidence
   visualPick?: VisualPick
   foilStar?: boolean
+  // why: a symbol names only the type, so its printing is a default that no face match may confirm and any later read may replace.
+  symbolOnly?: true
   language: string
   acceptedAt: number
 }
@@ -191,9 +201,11 @@ export function noteAccepted(
     card.finish === starred.finish,
   )
   state.starredAccept = undefined
+  const { symbolOnly, ...rest } = card
   state.lastAccepted = {
-    ...card,
+    ...rest,
     acceptedAt: now,
+    ...(symbolOnly && card.evidence !== "setAndNumber" ? { symbolOnly: true as const } : {}),
     ...(foilStar || card.foilStar ? { foilStar: true } : {}),
   }
 }
@@ -268,12 +280,21 @@ export function planUpgrade(
     Boolean(bottomHint.isFirstEdition) &&
     gameFinishes.includes("first_ed")
   // why: a later frame that reads only the number still holds the card whose artist an earlier frame read.
-  const earlierArtist = last.evidence === "artist" ? lastPrinting?.artist : undefined
+  const earlierArtist =
+    !last.symbolOnly && last.evidence === "artist" ? lastPrinting?.artist : undefined
   const evidence = printingEvidence(game, { artist: earlierArtist, ...bottomHint }, lockedSet)
-  const wantsPrintingRefine =
-    PRINTING_EVIDENCE_RANK[evidence] > PRINTING_EVIDENCE_RANK[last.evidence]
+  const refinesEvidence = (next: PrintingEvidence) =>
+    PRINTING_EVIDENCE_RANK[next] > PRINTING_EVIDENCE_RANK[last.evidence] ||
+    Boolean(
+      last.symbolOnly &&
+      next !== "none" &&
+      PRINTING_EVIDENCE_RANK[next] >= PRINTING_EVIDENCE_RANK[last.evidence],
+    )
+  const wantsPrintingRefine = refinesEvidence(evidence)
   // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
-  const wantsArtRefine = Boolean((input.artHash || input.faceSignature) && last.printingId)
+  const wantsArtRefine = Boolean(
+    (input.artHash || input.faceSignature) && last.printingId && !last.symbolOnly,
+  )
   const language =
     ctx.canUpdateLanguage !== false && bottomHint.language && bottomHint.language !== last.language
       ? bottomHint.language
@@ -290,6 +311,8 @@ export function planUpgrade(
   const hint = wantsPrintingRefine
     ? { artist: earlierArtist, ...bottomHint }
     : { setCode: last.setCode, collectorNumber: last.collectorNumber }
+  // why: a foil star or language upgrade resolves against the symbol's guessed set and number, where a face match would only pick among that guess's siblings.
+  const visualMatch = !last.symbolOnly || wantsPrintingRefine
   const refined = resolveScannedPrinting(
     game,
     input.name,
@@ -298,8 +321,8 @@ export function planUpgrade(
       setLock: lockedSet || undefined,
       finish: targetFinish,
       condition: last.condition,
-      artHash: input.artHash,
-      faceSignature: input.faceSignature,
+      artHash: visualMatch ? input.artHash : undefined,
+      faceSignature: visualMatch ? input.faceSignature : undefined,
     },
     input.lookup,
   )
@@ -310,7 +333,7 @@ export function planUpgrade(
     wantsPrintingRefine && nextPrinting
       ? printingEvidence(game, hint, lockedSet, nextPrinting)
       : last.evidence
-  const readImproved = PRINTING_EVIDENCE_RANK[readEvidence] > PRINTING_EVIDENCE_RANK[last.evidence]
+  const readImproved = wantsPrintingRefine && refinesEvidence(readEvidence)
   const printingChanged = Boolean(
     nextPrinting?.printingId &&
     nextPrinting.printingId !== last.printingId &&
@@ -339,6 +362,10 @@ export function planUpgrade(
       : certainty?.printing === "ambiguous"
         ? { printing: "ambiguous", viablePrintings: certainty.viablePrintings }
         : undefined
+  const symbolOnly =
+    refinedTo?.printing === "confirmed" || nextEvidence === "setAndNumber"
+      ? undefined
+      : last.symbolOnly
   const nextLanguage = language ?? last.language
   if (nextFinish === last.finish && !printingChanged)
     return {
@@ -348,6 +375,7 @@ export function planUpgrade(
         language: nextLanguage,
         visualPick,
         evidence: nextEvidence,
+        symbolOnly,
         foilStar: nextFoilStar ? true : undefined,
       },
       refined: refinedTo,
@@ -364,6 +392,7 @@ export function planUpgrade(
       collectorNumber: committed?.collectorNumber ?? last.collectorNumber,
       visualPick,
       evidence: nextEvidence,
+      symbolOnly,
       foilStar: nextFoilStar ? true : undefined,
     },
     refined: refinedTo,
@@ -391,6 +420,16 @@ function rememberReadSet(
     return
   }
   state.readSets = [setCode, ...state.readSets.filter((code) => code !== setCode)]
+}
+
+function newestSetYear(game: string, printings: readonly CatalogPrinting[]) {
+  const years = catalogSetYears(game)
+  let newest: number | undefined
+  for (const printing of printings) {
+    const year = years.get(printing.setCode)
+    if (year !== undefined && (newest === undefined || year > newest)) newest = year
+  }
+  return newest
 }
 
 // why: the catalog lists some printings of one card under a bracketed name ("Boss's Orders [Ghetsis]" beside "Boss's Orders"), so a held card read under its other name and number is the card already added.
@@ -535,11 +574,31 @@ export function stepScanSession(
     !ctx.finishLocked &&
     effectiveFinish !== "foil" &&
     starMatches(state, firstResolved.printing, now)
-  const resolved = starredJustBefore ? resolve("foil") : firstResolved
+  const resolvedByName = starredJustBefore ? resolve("foil") : firstResolved
+  // why: with nothing read on the card, the resolver falls back to the catalog's oldest printing (Base Set, or Neo's Special Darkness Energy), and a symbol-only add is far likelier to be the newest.
+  // why: a Wrong card fix renames a later misread of the same symbol, and the renamed card was not named by it.
+  const energyType = match === read ? frameRead.energyType : undefined
+  const newestYear =
+    energyType !== undefined &&
+    !lockedSet &&
+    !visualPickOf(resolvedByName) &&
+    printingEvidence(game, bottomHint, lockedSet, resolvedByName.printing) === "none"
+      ? newestSetYear(game, resolvedByName.alternates)
+      : undefined
+  // why: a year steers the resolver's own tie order (unstamped, priced, finish) to that year's printings without counting as a read.
+  const resolved = newestYear
+    ? resolveScannedPrinting(
+        game,
+        match.name,
+        { copyrightYear: newestYear },
+        { finish: starredJustBefore ? "foil" : effectiveFinish, condition: ctx.condition },
+        lookup,
+      )
+    : resolvedByName
   const judgment = judgeScanFrame({
     game,
     profile,
-    frame: frameRead,
+    frame: { ...frameRead, energyType },
     match,
     bottomHint,
     lockedSet,

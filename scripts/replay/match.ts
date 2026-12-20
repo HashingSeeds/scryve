@@ -7,11 +7,12 @@ import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import { catalogGame } from "./game"
 import { decodeMtgPricesPack, decodeMtgPrintingsPack } from "../../convex/lib/cardPricing"
-import type { CardPhotoText } from "../../modules/card-text-reader"
+import type { CardEnergySample, CardPhotoText } from "../../modules/card-text-reader"
 import { normalizePrintingName } from "../../src/features/collection/cardPricing"
 import {
   createScanCatalogLookup,
   resolveScannedPrinting,
+  storeCatalogSetYears,
   syncCatalogPrintingsAndPrices,
 } from "../../src/features/collection/catalogSync"
 import { cardNameIndex, type CardNameIndex } from "../../src/features/decks/cardNameMatch"
@@ -46,6 +47,7 @@ export type ReplayRecord = {
   bottomLines: ReplayLine[]
   artHash?: string
   signature?: string
+  energy?: CardEnergySample
 }
 
 export type PhotoDecision = ScanDecision & {
@@ -96,6 +98,7 @@ function hydrateFromDir(game: string, dir: string) {
   pack.printings.length = 0
   catalogDb.replacePrintings(game, rows, pack.version)
   rows.length = 0
+  storeCatalogSetYears(game, pack.setYears)
   const pricePack = decodeMtgPricesPack(
     JSON.parse(gunzipIfPacked(readFileSync(join(dir, "prices.json"))).toString("utf8")),
   )
@@ -155,6 +158,7 @@ export function toPhoto(record: ReplayRecord): CardPhotoText {
     cardCorners: record.cardCorners,
     artHash: record.artHash,
     signature: record.signature,
+    energy: record.energy,
     nativeScan: 2,
   } as unknown as CardPhotoText
 }

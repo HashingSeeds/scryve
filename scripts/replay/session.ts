@@ -7,6 +7,7 @@ import type { CollectorScanProfile } from "../../src/features/decks/cardScan"
 import { readScanFrame } from "../../src/features/decks/scanFrame"
 import {
   holdCameraAdd,
+  isSymbolOnlyPrinting,
   newScanSession,
   nextUpsideDown,
   noteAccepted,
@@ -129,6 +130,7 @@ export function replaySession(
         condition: ctx.condition,
         evidence: judgment.evidence,
         visualPick: visualPickOf(resolved),
+        symbolOnly: isSymbolOnlyPrinting(judgment),
         language: add.language,
       },
       frame.at,

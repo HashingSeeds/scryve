@@ -102,6 +102,7 @@ import {
   holdCameraAdd,
   holdCorrection,
   IN_FRAME_UPGRADE_WINDOW_MS,
+  isSymbolOnlyPrinting,
   newScanSession,
   nextUpsideDown,
   noteAccepted,
@@ -204,6 +205,7 @@ type AcceptOptions = {
   bottomLines?: readonly string[]
   visualPick?: VisualPick
   explicitRepeat?: boolean
+  symbolOnly?: boolean
 }
 
 const ALTERNATE_COUNT = 5
@@ -419,6 +421,7 @@ function ScanSession({
     printingEdited: number
     finishEdited: number
     collectorFallbacks: number
+    energySymbolAdds: number
     tokenSkipped: number
     sizeRejected: number
     usedZoom: boolean
@@ -432,6 +435,7 @@ function ScanSession({
     printingEdited: 0,
     finishEdited: 0,
     collectorFallbacks: 0,
+    energySymbolAdds: 0,
     tokenSkipped: 0,
     sizeRejected: 0,
     usedZoom: false,
@@ -543,7 +547,13 @@ function ScanSession({
 
   function add(
     card: Omit<ScannedCard, "id" | "state">,
-    { evidence = "setAndNumber", bottomLines, visualPick, explicitRepeat }: AcceptOptions = {},
+    {
+      evidence = "setAndNumber",
+      bottomLines,
+      visualPick,
+      explicitRepeat,
+      symbolOnly,
+    }: AcceptOptions = {},
   ) {
     const id = nextId.current++
     const scanned: ScannedCard = {
@@ -596,6 +606,7 @@ function ScanSession({
         condition: card.condition,
         evidence,
         visualPick,
+        ...(symbolOnly ? { symbolOnly: true as const } : {}),
         language: card.language,
       },
       acceptedAt,
@@ -868,10 +879,12 @@ function ScanSession({
         evidence: judgment.evidence,
         bottomLines: step.bottomLines,
         visualPick: visualPickOf(resolved),
+        symbolOnly: isSymbolOnlyPrinting(judgment),
       },
     )
     holdCameraAdd(scan, frameKey, scanId)
     if (scanId === undefined) return
+    if (judgment.typeOnly) session.current.energySymbolAdds += 1
     cameraAdds.current.set(scanId, {
       card: judgment.card,
       printing: judgment.printing,
@@ -1262,6 +1275,7 @@ function ScanSession({
       printing_edited_count: session.current.printingEdited,
       finish_edited_count: session.current.finishEdited,
       collector_fallback_count: session.current.collectorFallbacks,
+      energy_symbol_add_count: session.current.energySymbolAdds,
       token_skipped_count: session.current.tokenSkipped,
       size_rejected_count: session.current.sizeRejected,
       camera_add_count: cameraTallies.length,

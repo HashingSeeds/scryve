@@ -194,6 +194,10 @@ export function catalogSplitCardIds(game: string): Set<string> {
 
 const setYearsCache = new Map<string, { raw: string | undefined; map: Map<string, number> }>()
 
+export function storeCatalogSetYears(game: string, setYears: Record<string, number>) {
+  catalogDb.setMeta(metaKey(game, META_SET_YEARS), JSON.stringify(setYears))
+}
+
 export function catalogSetYears(game: string): Map<string, number> {
   const raw = catalogDb.getMeta(metaKey(game, META_SET_YEARS))
   const cached = setYearsCache.get(game)
@@ -326,7 +330,7 @@ async function storePrintingsPack(game: string, data: unknown) {
   await catalogDb.replacePrintingsAsync(game, rows, version)
   rows.length = 0
   catalogDb.setMeta(metaKey(game, META_SPLIT_CARD_IDS), JSON.stringify(splitCardIds))
-  catalogDb.setMeta(metaKey(game, META_SET_YEARS), JSON.stringify(setYears))
+  storeCatalogSetYears(game, setYears)
   updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
 }
 

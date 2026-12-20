@@ -77,6 +77,7 @@ const SCAN_COUNT_KEYS = [
   "printing_edited_count",
   "finish_edited_count",
   "collector_fallback_count",
+  "energy_symbol_add_count",
   "token_skipped_count",
   "size_rejected_count",
   "camera_add_count",
