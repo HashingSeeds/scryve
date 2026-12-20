@@ -1741,6 +1741,19 @@ const decks = {
     moved_other: "Moved {{count}} cards to {{target}}",
     // Error message if moving selected cards to another deck fails.
     moveFailed: "Couldn’t move those cards.",
+    // Shown when the destination deck changed on another device before a move could finish.
+    targetChanged: "That deck changed on another device. Try again.",
+    // Shown when the source deck changed or switched version during a move, after undoing the destination change.
+    sourceChanged: "This deck changed while moving. No cards were moved.",
+    // Shown when none of the selected cards have physical copies in this deck's collection place.
+    noCopiesInDeck: "None of the selected cards are in this deck’s copies.",
+    // Shown when moving physical copies to another collection place fails.
+    placeMoveFailed: "Couldn’t move those copies in your collection.",
+    // Shown when cards reached {{target}}, removing them from this deck failed, and automatic rollback also failed.
+    partialTransferRecovery:
+      "Moved to {{target}}, but couldn’t finish removing them from this deck.",
+    // Button label to retry removing moved cards from the source deck without adding them to the destination again.
+    retryRemove: "Finish removing",
   },
 }
 

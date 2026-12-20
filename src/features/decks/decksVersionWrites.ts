@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react"
+import { useCallback, useEffect, useMemo } from "react"
 import { randomUUID } from "expo-crypto"
 import { useValue } from "@legendapp/state/react"
 import { useConvex, type ConvexReactClient } from "convex/react"
@@ -287,6 +287,18 @@ export function versionWriteOutbox(
     limits: VERSION_OUTBOX_LIMITS,
     sender,
   })
+}
+
+export function queuedVersionWriteDeckIds(
+  ownerId: string,
+  deploymentUrl?: string,
+  local: DurableStringStorage = cardKvStorage,
+): ReadonlySet<string> {
+  const { pending, failures } = versionWriteOutbox(ownerId, local, deploymentUrl).getState()
+  return new Set<string>([
+    ...pending.map((write) => String(write.deckId)),
+    ...failures.map((failure) => String(failure.action.deckId)),
+  ])
 }
 
 export interface VersionWriteOptions {
@@ -659,6 +671,14 @@ export function useDeckVersionWrites(
   )
   useEffect(() => (ready ? controller?.start() : undefined), [controller, ready])
   const snapshot = useValue(() => controller?.state$.get() ?? emptySnapshot)
+  const mappedVersion = useCallback(
+    (versionId: string) => controller?.mappedVersion(versionId) ?? versionId,
+    [controller],
+  )
+  const mappedVersionId = useCallback(
+    (provisionalId: ProvisionalVersionId) => controller?.mappedVersionId(provisionalId),
+    [controller],
+  )
   return {
     ...snapshot,
     update: (
@@ -683,8 +703,7 @@ export function useDeckVersionWrites(
     ) => controller?.renameVersion(deckId, versionId, patch, expectedRevision),
     deleteVersion: (deckId: string, versionId: string, expectedRevision: number) =>
       controller?.deleteVersion(deckId, versionId, expectedRevision),
-    mappedVersion: (versionId: string) => controller?.mappedVersion(versionId) ?? versionId,
-    mappedVersionId: (provisionalId: ProvisionalVersionId) =>
-      controller?.mappedVersionId(provisionalId),
+    mappedVersion,
+    mappedVersionId,
   }
 }

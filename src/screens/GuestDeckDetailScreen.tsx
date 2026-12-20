@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import * as Clipboard from "expo-clipboard"
+import { randomUUID } from "expo-crypto"
 import { useFocusEffect } from "expo-router"
 import { useConvex, useConvexConnectionState, useQuery } from "convex/react"
 
@@ -28,7 +29,10 @@ import {
   deleteBinderKeepingCards,
   useCollectionRevision,
 } from "@/features/collection/collectionStore"
-import { moveDeckCardsFromPlace, planDeckCollectionAdd } from "@/features/collection/deckOwnership"
+import {
+  buildDeckOwnershipIndex,
+  moveDeckCardsFromPlace,
+} from "@/features/collection/deckOwnership"
 import { loadCardDetails } from "@/features/decks/cardDetailsCache"
 import { choosesBackground, getCommanderWarnings } from "@/features/decks/commanderSelection"
 import { countCardChanges } from "@/features/decks/deckBuild"
@@ -52,9 +56,23 @@ import {
   NewPlaceDialog,
   type MoveTargetDeck,
 } from "@/features/decks/DeckMoveSelectedSheet"
-import { addSelectedCardsToToBuy, mergeCardsIntoTargetDeck } from "@/features/decks/deckMultiSelect"
+import { addSelectedCardsToToBuy } from "@/features/decks/deckMultiSelect"
 import { DeckSyncRepository } from "@/features/decks/decksSync"
 import { allRecord } from "@/features/decks/deckStatLines"
+import { queuedVersionWriteDeckIds } from "@/features/decks/decksVersionWrites"
+import {
+  commitLocalDestination,
+  commitPlaceDestination,
+  commitSyncedDestination,
+  mergeAccountDeckTargets,
+  removeKeysFromCards,
+  rollbackLocalDestination,
+  rollbackPlaceDestination,
+  rollbackSyncedDestination,
+  type LiveAccountDeckTarget,
+  type PendingSourceRemoval,
+  type SyncVersionWriteArgs,
+} from "@/features/decks/deckTransfer"
 import { DeckVersionCompareSheet } from "@/features/decks/DeckVersionCompareSheet"
 import { type DeckVersionRename, DeckVersionsDialogs } from "@/features/decks/DeckVersionsDialogs"
 import { DeckView } from "@/features/decks/DeckView"
@@ -122,6 +140,8 @@ type GuestDeckDetailScreenProps = {
 }
 type GuestCard = GuestDeckPayload["cards"][number]
 
+const EMPTY_DECK_CARDS: readonly DeckCard[] = []
+
 function deckOf({ undo: _undo, commanderSelected: _selected, ...deck }: GuestDraft) {
   return deck
 }
@@ -175,6 +195,8 @@ export function GuestDeckDetailScreen({
   const [chosen, setChosen] = useState(restored?.version)
   const active = versions.find((version) => version.number === chosen) ?? versions.at(-1)
   const activeNumber = active?.number ?? latestNumber
+  const activeNumberRef = useRef(activeNumber)
+  activeNumberRef.current = activeNumber
   const saved = useMemo(
     () => (stored ? versionList(stored, activeNumber) : undefined),
     [stored, activeNumber],
@@ -212,6 +234,8 @@ export function GuestDeckDetailScreen({
   const [deleting, setDeleting] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [movingBusy, setMovingBusy] = useState(false)
+  const [pendingSourceRemoval, setPendingSourceRemoval] = useState<PendingSourceRemoval>()
+  const [liveAccountDecks, setLiveAccountDecks] = useState<LiveAccountDeckTarget[]>([])
   const syncingElsewhere = useLocalDeckSyncing(localId)
   const deckSync = useLocalDeckSyncAction({
     access,
@@ -306,28 +330,77 @@ export function GuestDeckDetailScreen({
     { deckKey, name: deckName, game: focusedGame },
     prereleaseBuild() ? focusedCard : undefined,
   )
-  const activeCards: readonly DeckCard[] = (draft ?? stored?.deck)?.cards ?? []
+  const activeCards: readonly DeckCard[] = (draft ?? stored?.deck)?.cards ?? EMPTY_DECK_CARDS
   const activeFormat = (draft ?? stored?.deck)?.format ?? ""
   const syncInFlightEarly = syncing || syncingElsewhere || deckSync.busy
   const canOpenCollectionEarly = prereleaseBuild()
-  const canEditCardsEarly = !syncInFlightEarly && !movingBusy
-  const canSelect = activeCards.length > 0 && (canEditCardsEarly || canOpenCollectionEarly)
+  const canEditCardsEarly = !syncInFlightEarly && !movingBusy && !pendingSourceRemoval
+  const canSelect =
+    activeCards.length > 0 && !pendingSourceRemoval && (canEditCardsEarly || canOpenCollectionEarly)
   const multiSelect = useDeckMultiSelect(activeCards, canSelect)
+  const exitSelection = multiSelect.exit
+  const previousActiveNumberRef = useRef(activeNumber)
+  useEffect(() => {
+    if (previousActiveNumberRef.current !== activeNumber) {
+      exitSelection()
+    }
+    previousActiveNumberRef.current = activeNumber
+  }, [activeNumber, exitSelection])
   const selectionCollectionRevision = useCollectionRevision(
     multiSelect.selecting && canOpenCollectionEarly,
   )
-  const selectedMissingCount = useMemo(() => {
+  const ownershipIndex = useMemo(() => {
     void selectionCollectionRevision
-    if (!multiSelect.selecting || !canOpenCollectionEarly || multiSelect.selectedCards.length === 0)
-      return 0
-    return planDeckCollectionAdd(focusedGame, multiSelect.selectedCards).missingCards
+    if (!multiSelect.selecting || !canOpenCollectionEarly) return undefined
+    return buildDeckOwnershipIndex(focusedGame, activeCards, deckKey)
   }, [
     selectionCollectionRevision,
     multiSelect.selecting,
     canOpenCollectionEarly,
     focusedGame,
-    multiSelect.selectedCards,
+    activeCards,
+    deckKey,
   ])
+  const hasSelectedMissing = useMemo(
+    () =>
+      ownershipIndex ? ownershipIndex.hasMissingForSelection(multiSelect.selectedCards) : false,
+    [ownershipIndex, multiSelect.selectedCards],
+  )
+  const hasDeckPlaceCopies = useMemo(
+    () => (ownershipIndex ? ownershipIndex.hasCopiesInDeckPlace(multiSelect.selectedCards) : false),
+    [ownershipIndex, multiSelect.selectedCards],
+  )
+  useEffect(() => {
+    if (
+      !multiSelect.selecting ||
+      !canEditCardsEarly ||
+      offline ||
+      !access?.ready ||
+      typeof client?.query !== "function"
+    ) {
+      return
+    }
+    let cancelled = false
+    void client
+      .query(api.decks.listMine, {})
+      .then((result) => {
+        if (cancelled || !result || !Array.isArray(result.decks)) return
+        setLiveAccountDecks(
+          result.decks.map((item) => ({
+            deckId: String(item._id),
+            deckKey: item.deckKey,
+            name: item.name,
+            format: item.format,
+            game: item.game ?? DEFAULT_DECK_GAME,
+            updatedAt: item.updatedAt,
+          })),
+        )
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [multiSelect.selecting, canEditCardsEarly, offline, access?.ready, client])
   const targetDecks = useMemo<MoveTargetDeck[]>(() => {
     if (!multiSelect.selecting || !canEditCardsEarly) return []
     const localTargets: MoveTargetDeck[] = loadGuestDecks()
@@ -345,31 +418,40 @@ export function GuestDeckDetailScreen({
           ? translate("decks:actions.editsSyncing")
           : undefined,
       }))
-    const canQuerySynced =
-      Boolean(access?.ownerId) &&
+    const canUseSynced =
+      Boolean(access?.ownerId || access?.ready) &&
       typeof client?.query === "function" &&
       typeof client?.mutation === "function"
-    const syncedTargets: MoveTargetDeck[] = canQuerySynced
-      ? new DeckSyncRepository(access!.ownerId!, cardKvStorage, client.url)
-          .loadMetadata()
-          .filter((item) => !item.deleted && item.game === focusedGame)
-          .sort((a, b) => b.updatedAt - a.updatedAt)
-          .map((item) => ({
-            id: item.deckId,
-            kind: "synced" as const,
-            deckKey: item.deckKey ?? item.deckId,
-            name: item.name,
-            format: item.format,
-            blocked:
-              offline || !access?.ready
-                ? (access?.message ?? translate("account:cloud.reconnect"))
-                : undefined,
-          }))
+    const cachedMetadata = access?.ownerId
+      ? new DeckSyncRepository(access.ownerId, cardKvStorage, client?.url).loadMetadata()
+      : []
+    const queuedSyncedDeckIds = access?.ownerId
+      ? queuedVersionWriteDeckIds(access.ownerId, client?.url)
+      : new Set<string>()
+    const syncedTargets = canUseSynced
+      ? mergeAccountDeckTargets({
+          game: focusedGame,
+          liveDecks: liveAccountDecks,
+          cachedMetadata,
+          queuedVersionDeckIds: queuedSyncedDeckIds,
+          connectionBlocked:
+            offline || !access?.ready
+              ? (access?.message ?? translate("account:cloud.reconnect"))
+              : undefined,
+        })
       : []
     return [...localTargets, ...syncedTargets]
-  }, [multiSelect.selecting, canEditCardsEarly, localId, focusedGame, access, client, offline])
+  }, [
+    multiSelect.selecting,
+    canEditCardsEarly,
+    localId,
+    focusedGame,
+    access,
+    client,
+    offline,
+    liveAccountDecks,
+  ])
   const canMoveSelected = useMemo(() => {
-    void selectionCollectionRevision
     if (!multiSelect.selecting || multiSelect.selectedCards.length === 0 || !activeFormat)
       return false
     return hasMoveSelectedTargets({
@@ -380,9 +462,9 @@ export function GuestDeckDetailScreen({
       targetDecks,
       canEditCards: canEditCardsEarly,
       canOpenCollection: canOpenCollectionEarly,
+      hasDeckPlaceCopies,
     })
   }, [
-    selectionCollectionRevision,
     multiSelect.selecting,
     multiSelect.selectedCards,
     activeFormat,
@@ -391,6 +473,7 @@ export function GuestDeckDetailScreen({
     targetDecks,
     canEditCardsEarly,
     canOpenCollectionEarly,
+    hasDeckPlaceCopies,
   ])
 
   if (!stored && !draft) {
@@ -562,95 +645,302 @@ export function GuestDeckDetailScreen({
       setMovedNotice({ count, target: label })
     }
   }
+  const commitSourceCardsRemoval = (input: {
+    sourceVersionNumber: number
+    sourceUpdatedAt: number | undefined
+    remainingCards: DeckCard[]
+  }): { status: "ok" } | { status: "conflict" } | { status: "error"; message: string } => {
+    if (activeNumberRef.current !== input.sourceVersionNumber) {
+      return { status: "conflict" }
+    }
+    if (isLocalDeckSyncing(localId)) {
+      return { status: "error", message: translate("decks:actions.editsSyncing") }
+    }
+    const latest = loadGuestDeck(localId)
+    if (
+      !latest ||
+      (input.sourceUpdatedAt !== undefined && latest.updatedAt !== input.sourceUpdatedAt)
+    ) {
+      return { status: "conflict" }
+    }
+    try {
+      const baseDeck = saved ?? deckOf(current)
+      const listToSave: GuestDeckPayload = { ...baseDeck, cards: input.remainingCards }
+      const written = saveGuestDeck(listToSave, {
+        localId,
+        version: input.sourceVersionNumber,
+      })
+      baseRef.current = listToSave
+      revisionRef.current = { localId: written.localId, updatedAt: written.updatedAt }
+      const latestDraft = draftRef.current ?? current
+      const nextDraft: GuestDraft = {
+        ...latestDraft,
+        cards: input.remainingCards,
+        undo: undefined,
+      }
+      setDraft(nextDraft)
+      keepDraft(localId, nextDraft, listToSave, revisionRef.current, input.sourceVersionNumber)
+      return { status: "ok" }
+    } catch (cause) {
+      return {
+        status: "error",
+        message:
+          cause instanceof Error ? cause.message : translate("decks:guestStorage.saveFailed"),
+      }
+    }
+  }
   const moveSelectedToDeck = async (target: MoveTargetDeck) => {
     if (!canEditCardsEarly || !multiSelect.selectedKeys || multiSelect.selectedCards.length === 0)
       return
-    const movingCards = multiSelect.selectedCards
-    const movingKeys = new Set(multiSelect.selectedKeys)
-    const count = totalQuantity(movingCards)
-    setMovingBusy(true)
-    setError(undefined)
-    try {
-      let targetDeckKey: string | undefined = target.deckKey
-      if (target.kind === "local") {
-        const storedTarget = loadGuestDeck(target.id)
-        if (!storedTarget) {
-          setError(translate("decks:detail.notFound"))
-          return
-        }
-        const merged = mergeCardsIntoTargetDeck(storedTarget.deck.cards, movingCards, {
-          game: storedTarget.deck.game ?? game,
-          format: storedTarget.deck.format,
-        })
-        if ("error" in merged) {
-          setError(merged.error)
-          return
-        }
-        saveGuestDeck(
-          { ...storedTarget.deck, cards: merged.cards },
-          { localId: storedTarget.localId },
-        )
-        targetDeckKey = storedTarget.deckKey ?? storedTarget.localId
-      } else {
-        if (typeof client?.query !== "function" || typeof client?.mutation !== "function") {
-          setError(translate("decks:multiSelect.moveFailed"))
-          return
-        }
-        const targetDetail = await client.query(api.decks.detail, {
-          deckId: target.id as Id<"decks">,
-        })
-        if (!targetDetail) {
-          setError(translate("decks:detail.notFound"))
-          return
-        }
-        const merged = mergeCardsIntoTargetDeck(targetDetail.cards, movingCards, {
-          game: targetDetail.deck.game ?? game,
-          format: targetDetail.deck.format,
-        })
-        if ("error" in merged) {
-          setError(merged.error)
-          return
-        }
-        await client.mutation(api.decks.saveVersion, {
-          deckId: target.id as Id<"decks">,
-          ...(targetDetail.version ? { versionId: targetDetail.version._id } : {}),
-          cards: merged.cards,
-        })
-        targetDeckKey = targetDetail.deck.deckKey ?? target.deckKey
-      }
-      const editError = edit({ type: "removeMany", keys: movingKeys, undo: false }, rules)
-      if (editError) {
-        setError(editError)
+    if (isLocalDeckSyncing(localId)) {
+      setError(translate("decks:actions.editsSyncing"))
+      return
+    }
+    if (target.kind === "local" && isLocalDeckSyncing(target.id)) {
+      setError(translate("decks:actions.editsSyncing"))
+      return
+    }
+    if (target.kind === "synced") {
+      if (offline || !access?.ready) {
+        setError(access?.message ?? translate("account:cloud.reconnect"))
         return
       }
       if (
-        canOpenCollection &&
-        deckKey &&
-        targetDeckKey &&
-        deckPlace(deckKey) &&
-        deckPlace(targetDeckKey)
+        access?.ownerId &&
+        queuedVersionWriteDeckIds(access.ownerId, client?.url).has(target.id)
       ) {
-        moveDeckCardsFromPlace(game, deckKey, movingCards, targetDeckKey)
+        setError(translate("decks:actions.editsSyncing"))
+        return
       }
+      if (typeof client?.query !== "function" || typeof client?.mutation !== "function") {
+        setError(translate("decks:multiSelect.moveFailed"))
+        return
+      }
+    }
+    const sourceVersionNumber = activeNumber
+    const sourceUpdatedAt = revisionRef.current?.updatedAt ?? stored?.updatedAt
+    const movingCards = multiSelect.selectedCards
+    const movingKeys = new Set(multiSelect.selectedKeys)
+    const count = totalQuantity(movingCards)
+    const remainingCards = removeKeysFromCards(current.cards, movingKeys)
+    setMovingBusy(true)
+    setError(undefined)
+    try {
+      let localCommit: ReturnType<typeof commitLocalDestination> | undefined
+      let syncedCommit: Awaited<ReturnType<typeof commitSyncedDestination>> | undefined
+      let targetDeckKey: string | undefined = target.deckKey
+      const writeSyncedVersion = (args: SyncVersionWriteArgs) =>
+        client.mutation(api.decks.syncVersionWrite, args)
+      if (target.kind === "local") {
+        localCommit = commitLocalDestination({
+          targetLocalId: target.id,
+          movingCards,
+          fallbackGame: game,
+        })
+        if (localCommit.status !== "ok") {
+          setError(localCommit.message)
+          return
+        }
+        targetDeckKey = localCommit.targetDeckKey
+      } else {
+        syncedCommit = await commitSyncedDestination({
+          queryDetail: (id) => client.query(api.decks.detail, { deckId: id }),
+          writeVersion: writeSyncedVersion,
+          targetDeckId: target.id as Id<"decks">,
+          targetDeckKey: target.deckKey,
+          movingCards,
+          fallbackGame: game,
+        })
+        if (syncedCommit.status === "conflict") {
+          setError(translate("decks:multiSelect.targetChanged"))
+          return
+        }
+        if (syncedCommit.status !== "ok") {
+          setError(syncedCommit.message)
+          return
+        }
+        targetDeckKey = syncedCommit.targetDeckKey
+      }
+      const sourceResult = commitSourceCardsRemoval({
+        sourceVersionNumber,
+        sourceUpdatedAt,
+        remainingCards,
+      })
+      if (sourceResult.status === "ok") {
+        if (
+          canOpenCollection &&
+          deckKey &&
+          targetDeckKey &&
+          deckPlace(deckKey) &&
+          deckPlace(targetDeckKey)
+        ) {
+          try {
+            moveDeckCardsFromPlace(game, deckKey, movingCards, targetDeckKey)
+          } catch {
+            // why: both decklists already committed; physical copy move is best-effort.
+          }
+        }
+        multiSelect.exit()
+        setMovedNotice({ count, target: target.name })
+        return
+      }
+      const rolledBack =
+        localCommit?.status === "ok"
+          ? rollbackLocalDestination(localCommit)
+          : syncedCommit?.status === "ok"
+            ? await rollbackSyncedDestination({
+                writeVersion: writeSyncedVersion,
+                commit: syncedCommit,
+              })
+            : false
+      if (rolledBack) {
+        setError(
+          sourceResult.status === "conflict"
+            ? translate("decks:multiSelect.sourceChanged")
+            : sourceResult.message,
+        )
+        return
+      }
+      setPendingSourceRemoval({
+        operationId: randomUUID(),
+        sourceVersionId: String(sourceVersionNumber),
+        movingKeys,
+        movingCards,
+        targetName: target.name,
+        targetDeckKey,
+        count,
+        kind: "deck",
+      })
       multiSelect.exit()
-      setMovedNotice({ count, target: target.name })
     } catch (cause) {
       setError(convexErrorMessage(cause, translate("decks:multiSelect.moveFailed")))
     } finally {
       setMovingBusy(false)
     }
   }
-  const moveSelectedToPlace = (binderId: string | undefined, label: string) => {
-    if (!canEditCardsEarly || !deckKey || !multiSelect.selectedKeys) return
+  const moveSelectedToPlace = (
+    binderId: string | undefined,
+    label: string,
+    newPlaceName?: string,
+  ) => {
+    if (
+      !canEditCardsEarly ||
+      !deckKey ||
+      !multiSelect.selectedKeys ||
+      multiSelect.selectedCards.length === 0
+    ) {
+      return
+    }
+    if (isLocalDeckSyncing(localId)) {
+      setError(translate("decks:actions.editsSyncing"))
+      return
+    }
+    const sourceVersionNumber = activeNumber
+    const sourceUpdatedAt = revisionRef.current?.updatedAt ?? stored?.updatedAt
     const movingCards = multiSelect.selectedCards
     const movingKeys = new Set(multiSelect.selectedKeys)
-    const count = totalQuantity(movingCards)
-    const editError = edit({ type: "removeMany", keys: movingKeys, undo: false }, rules)
-    setError(editError)
-    if (editError) return
-    moveDeckCardsFromPlace(game, deckKey, movingCards, binderId)
+    const remainingCards = removeKeysFromCards(current.cards, movingKeys)
+    setError(undefined)
+    const placeCommit = commitPlaceDestination({
+      game,
+      sourceDeckKey: deckKey,
+      movingCards,
+      targetBinderId: binderId,
+      newPlaceName,
+    })
+    if (placeCommit.status === "empty") {
+      setError(translate("decks:multiSelect.noCopiesInDeck"))
+      return
+    }
+    if (placeCommit.status !== "ok") {
+      setError(placeCommit.message)
+      return
+    }
+    const targetLabel = placeCommit.targetLabel ?? label
+    const sourceResult = commitSourceCardsRemoval({
+      sourceVersionNumber,
+      sourceUpdatedAt,
+      remainingCards,
+    })
+    if (sourceResult.status === "ok") {
+      multiSelect.exit()
+      setMovedNotice({ count: placeCommit.totalCopies, target: targetLabel })
+      return
+    }
+    const rolledBack = rollbackPlaceDestination({
+      game,
+      sourceDeckKey: deckKey,
+      commit: placeCommit,
+    })
+    if (rolledBack) {
+      setError(
+        sourceResult.status === "conflict"
+          ? translate("decks:multiSelect.sourceChanged")
+          : sourceResult.message,
+      )
+      return
+    }
+    setPendingSourceRemoval({
+      operationId: randomUUID(),
+      sourceVersionId: String(sourceVersionNumber),
+      movingKeys,
+      movingCards,
+      targetName: targetLabel,
+      count: placeCommit.totalCopies,
+      kind: "place",
+    })
     multiSelect.exit()
-    setMovedNotice({ count, target: label })
+  }
+  const retryPendingSourceRemoval = () => {
+    if (!pendingSourceRemoval || movingBusy) return
+    const sourceVersionNumber = Number(pendingSourceRemoval.sourceVersionId)
+    if (activeNumberRef.current !== sourceVersionNumber) {
+      setError(translate("decks:multiSelect.sourceChanged"))
+      return
+    }
+    const latest = loadGuestDeck(localId)
+    if (!latest) {
+      setError(translate("decks:detail.notFound"))
+      return
+    }
+    const currentList = versionList(latest, sourceVersionNumber)
+    const remainingCards = removeKeysFromCards(currentList.cards, pendingSourceRemoval.movingKeys)
+    setError(undefined)
+    const result = commitSourceCardsRemoval({
+      sourceVersionNumber,
+      sourceUpdatedAt: latest.updatedAt,
+      remainingCards,
+    })
+    if (result.status !== "ok") {
+      setError(
+        result.status === "conflict"
+          ? translate("decks:multiSelect.sourceChanged")
+          : result.message,
+      )
+      return
+    }
+    if (
+      pendingSourceRemoval.kind === "deck" &&
+      canOpenCollection &&
+      deckKey &&
+      pendingSourceRemoval.targetDeckKey &&
+      deckPlace(deckKey) &&
+      deckPlace(pendingSourceRemoval.targetDeckKey)
+    ) {
+      try {
+        moveDeckCardsFromPlace(
+          game,
+          deckKey,
+          pendingSourceRemoval.movingCards,
+          pendingSourceRemoval.targetDeckKey,
+        )
+      } catch {
+        // why: both decklists already committed; physical copy move is best-effort.
+      }
+    }
+    const { count, targetName } = pendingSourceRemoval
+    setPendingSourceRemoval(undefined)
+    setMovedNotice({ count, target: targetName })
   }
   const removeSelected = () => {
     if (!canEditCardsEarly || !multiSelect.selectedKeys) return
@@ -812,13 +1102,16 @@ export function GuestDeckDetailScreen({
         note={current.note ?? ""}
         changes={changes}
         busy={movingBusy}
-        editingDisabled={syncing || syncingElsewhere}
-        detailsDisabled={dirty}
+        editingDisabled={syncing || syncingElsewhere || Boolean(pendingSourceRemoval)}
+        detailsDisabled={dirty || Boolean(pendingSourceRemoval)}
         version={
           versions.length >= 2 && active
             ? {
                 label: translate("decks:deckView.versionShort", { number: active.number }),
-                onPress: dirty ? undefined : () => setSheet("playingNext"),
+                onPress:
+                  dirty || multiSelect.selecting || movingBusy || Boolean(pendingSourceRemoval)
+                    ? undefined
+                    : () => setSheet("playingNext"),
               }
             : undefined
         }
@@ -865,9 +1158,7 @@ export function GuestDeckDetailScreen({
                 onToggleCard: multiSelect.toggleCard,
                 onToggleSection: multiSelect.toggleSection,
                 onMarkOwned:
-                  canOpenCollection && selectedMissingCount > 0
-                    ? openAddSelectedToCollection
-                    : undefined,
+                  canOpenCollection && hasSelectedMissing ? openAddSelectedToCollection : undefined,
                 onPutInToBuy:
                   canOpenCollection && isPlaySystemId(game) ? putSelectedInToBuy : undefined,
                 onMoveTo: canMoveSelected ? () => setSheet("moveSelected") : undefined,
@@ -881,6 +1172,7 @@ export function GuestDeckDetailScreen({
             : undefined
         }
         error={
+          pendingSourceRemoval ||
           deckSync.busy ||
           deckSync.error ||
           addedToCollection !== undefined ||
@@ -890,6 +1182,22 @@ export function GuestDeckDetailScreen({
           error ||
           conflict ? (
             <>
+              {pendingSourceRemoval ? (
+                <>
+                  <AlertNote
+                    testID="deck-transfer-recovery"
+                    text={translate("decks:multiSelect.partialTransferRecovery", {
+                      target: pendingSourceRemoval.targetName,
+                    })}
+                  />
+                  <Button
+                    testID="deck-transfer-retry"
+                    tx="decks:multiSelect.retryRemove"
+                    disabled={movingBusy}
+                    onPress={retryPendingSourceRemoval}
+                  />
+                </>
+              ) : null}
               {deckSync.busy ? <Text size="xs" tone="dim" tx="decks:localSync.syncing" /> : null}
               {deckSync.error ? (
                 <Text
@@ -1008,7 +1316,7 @@ export function GuestDeckDetailScreen({
           canOpenCollection={canOpenCollection}
           onMoveToSection={moveSelectedToSection}
           onMoveToDeck={(target) => void moveSelectedToDeck(target)}
-          onMoveToPlace={moveSelectedToPlace}
+          onMoveToPlace={(binderId, label) => moveSelectedToPlace(binderId, label)}
           onNewPlace={() => setSheet("newPlace")}
           onClose={() => setSheet(undefined)}
           onDismissed={sheets.onDismissed}
@@ -1017,8 +1325,7 @@ export function GuestDeckDetailScreen({
       {sheets.shown === "newPlace" ? (
         <NewPlaceDialog
           visible
-          game={game}
-          onCreated={(binder) => moveSelectedToPlace(binder.id, binder.name)}
+          onSubmitName={(name) => moveSelectedToPlace(undefined, name, name)}
           onClose={() => setSheet(undefined)}
         />
       ) : null}
@@ -1093,8 +1400,17 @@ export function GuestDeckDetailScreen({
         }))}
         activeId={String(activeNumber)}
         error={error}
-        chooseDisabled={dirty}
-        newDisabled={dirty || syncing || syncingElsewhere}
+        chooseDisabled={
+          dirty || multiSelect.selecting || movingBusy || Boolean(pendingSourceRemoval)
+        }
+        newDisabled={
+          dirty ||
+          syncing ||
+          syncingElsewhere ||
+          multiSelect.selecting ||
+          movingBusy ||
+          Boolean(pendingSourceRemoval)
+        }
         copyFromLabel={
           active && deckVersionLabel({ ...active, versionNumber: active.number }, latestNumber)
         }

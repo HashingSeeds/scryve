@@ -1497,5 +1497,11 @@ export default {
     moved_many: "تم نقل {{count}} بطاقةً إلى {{target}}",
     moved_other: "تم نقل {{count}} بطاقة إلى {{target}}",
     moveFailed: "تعذّر نقل تلك البطاقات.",
+    targetChanged: "تغيّرت تلك المجموعة على جهاز آخر. حاول مجددًا.",
+    sourceChanged: "تغيّرت هذه المجموعة أثناء النقل. لم تُنقل أي بطاقات.",
+    noCopiesInDeck: "لا توجد أي من البطاقات المحددة ضمن نسخ هذه المجموعة.",
+    placeMoveFailed: "تعذّر نقل تلك النسخ في مقتنياتك.",
+    partialTransferRecovery: "نُقلت إلى {{target}}، لكن تعذّر إكمال إزالتها من هذه المجموعة.",
+    retryRemove: "أكمل الإزالة",
   },
 } satisfies LocaleNamespace

@@ -197,7 +197,14 @@ export function DeckView({
             game={game}
             format={format}
             cards={cardsUnavailable ? [] : cards}
-            version={version}
+            version={
+              version
+                ? {
+                    label: version.label,
+                    onPress: selecting || busy ? undefined : version.onPress,
+                  }
+                : undefined
+            }
             record={
               deckKey && record?.games
                 ? {

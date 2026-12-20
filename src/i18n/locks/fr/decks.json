@@ -1096,5 +1096,11 @@
   "multiSelect.moveAnotherDeck": "aa9c1f781281.84a2e1cce423",
   "multiSelect.moveOtherPlaces": "087fb8ec8a5d.43a10d065bca",
   "multiSelect.moved": "e00aa9d59e14.23561aa448d4",
-  "multiSelect.moveFailed": "41618b60d353.768936290b13"
+  "multiSelect.moveFailed": "41618b60d353.768936290b13",
+  "multiSelect.targetChanged": "187a60a2ce19.e8016d78200a",
+  "multiSelect.sourceChanged": "681614e97548.6e4c65c4d0c4",
+  "multiSelect.noCopiesInDeck": "cb25a03dcc18.f692182e49b2",
+  "multiSelect.placeMoveFailed": "52be9e03ff51.776061e32722",
+  "multiSelect.partialTransferRecovery": "af3d5cef21ea.e7438a887ad7",
+  "multiSelect.retryRemove": "517bea26df5f.3d924e5e740f"
 }

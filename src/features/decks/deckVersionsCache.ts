@@ -821,6 +821,7 @@ const emptySnapshot: DeckVersionCacheSnapshot = {
   cards: undefined,
   capacity: undefined,
 }
+const emptyKnownCards: Record<string, KnownCardEntry> = {}
 
 export function useDeckVersionCache(
   enabled: boolean,
@@ -860,6 +861,6 @@ export function useDeckVersionCache(
     [controller, deckId],
   )
   const snapshot = useSelector(() => (controller ? controller.snapshot(deckId) : emptySnapshot))
-  const knownCards = useSelector(() => controller?.knownCards() ?? {})
+  const knownCards = useSelector(() => controller?.knownCards() ?? emptyKnownCards)
   return { ...snapshot, knownCards, record, recordCapacity, refresh, readCards }
 }

@@ -1267,5 +1267,12 @@ export default {
     moveOtherPlaces: "その他の場所",
     moved_other: "{{count}}枚のカードを{{target}}に移動しました",
     moveFailed: "カードを移動できませんでした。",
+    targetChanged: "そのデッキが別のデバイスで変更されました。もう一度お試しください。",
+    sourceChanged: "移動中にこのデッキが変更されました。カードは移動されていません。",
+    noCopiesInDeck: "選択したカードは、このデッキの所持カードに含まれていません。",
+    placeMoveFailed: "コレクション内の所持カードを移動できませんでした。",
+    partialTransferRecovery:
+      "{{target}}に移動しましたが、このデッキから外す処理を完了できませんでした。",
+    retryRemove: "外す処理を完了",
   },
 } satisfies LocaleNamespace

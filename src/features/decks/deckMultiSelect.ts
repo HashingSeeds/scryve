@@ -145,7 +145,7 @@ export function addSelectedCardsToToBuy(game: CollectionGame, cards: readonly De
         cardId,
         setCode: resolved?.setCode,
         collectorNumber: resolved?.collectorNumber,
-        quantity: item.missing > 0 ? item.missing : item.needed,
+        quantity: item.needed,
         priceCents,
       }
     }),

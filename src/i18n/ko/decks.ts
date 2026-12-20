@@ -1251,5 +1251,11 @@ export default {
     moveOtherPlaces: "다른 곳",
     moved_other: "카드 {{count}}장을 {{target}}(으)로 이동했습니다",
     moveFailed: "해당 카드를 이동하지 못했습니다.",
+    targetChanged: "해당 덱이 다른 기기에서 변경되었습니다. 다시 시도하세요.",
+    sourceChanged: "이동 중 이 덱이 변경되었습니다. 이동된 카드가 없습니다.",
+    noCopiesInDeck: "선택한 카드 중 이 덱의 보유 카드에 포함된 카드가 없습니다.",
+    placeMoveFailed: "컬렉션에서 해당 보유 카드를 이동하지 못했습니다.",
+    partialTransferRecovery: "{{target}}(으)로 이동했지만 이 덱에서 제거를 완료하지 못했습니다.",
+    retryRemove: "제거 완료하기",
   },
 } satisfies LocaleNamespace

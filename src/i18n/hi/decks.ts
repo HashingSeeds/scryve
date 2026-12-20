@@ -1301,5 +1301,12 @@ export default {
     moved_one: "{{count}} कार्ड {{target}} में मूव किया गया",
     moved_other: "{{count}} कार्ड {{target}} में मूव किए गए",
     moveFailed: "वे कार्ड मूव नहीं हो पाए।",
+    targetChanged: "वह डेक दूसरे डिवाइस पर बदल गया। फिर से कोशिश करें।",
+    sourceChanged: "मूव करते समय यह डेक बदल गया। कोई कार्ड मूव नहीं हुआ।",
+    noCopiesInDeck: "चुने गए कार्ड में से कोई भी इस डेक की कॉपियों में नहीं है।",
+    placeMoveFailed: "आपके कलेक्शन में वे कॉपियाँ मूव नहीं हो सकीं।",
+    partialTransferRecovery:
+      "{{target}} में मूव हो गए, लेकिन इन्हें इस डेक से हटाना पूरा नहीं हो सका।",
+    retryRemove: "हटाना पूरा करें",
   },
 } satisfies LocaleNamespace

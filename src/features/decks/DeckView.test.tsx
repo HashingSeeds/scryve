@@ -958,4 +958,28 @@ describe("multi-select", () => {
     expect(view.queryByTestId("deck-selection-done")).toBeNull()
     expect(view.queryByTestId("deck-selection-bar")).toBeNull()
   })
+
+  it("disables version switching while selecting or busy", () => {
+    const onVersion = jest.fn()
+    const selectingView = renderDeckView({
+      version: { label: "v2", onPress: onVersion },
+      multiSelect: {
+        selectedKeys: new Set(["main:forest"]),
+        selectedCount: 1,
+        onStart: jest.fn(),
+        onExit: jest.fn(),
+        onToggleCard: jest.fn(),
+        onToggleSection: jest.fn(),
+      },
+    })
+    fireEvent.press(selectingView.getByTestId("deck-version-button"))
+    expect(onVersion).not.toHaveBeenCalled()
+
+    const busyView = renderDeckView({
+      busy: true,
+      version: { label: "v2", onPress: onVersion },
+    })
+    fireEvent.press(busyView.getByTestId("deck-version-button"))
+    expect(onVersion).not.toHaveBeenCalled()
+  })
 })

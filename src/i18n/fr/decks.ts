@@ -1383,5 +1383,12 @@ export default {
     moved_many: "{{count}} de cartes déplacées vers {{target}}",
     moved_other: "{{count}} cartes déplacées vers {{target}}",
     moveFailed: "Impossible de déplacer ces cartes.",
+    targetChanged: "Ce deck a été modifié sur un autre appareil. Réessayez.",
+    sourceChanged: "Ce deck a été modifié pendant le déplacement. Aucune carte n’a été déplacée.",
+    noCopiesInDeck: "Aucune carte sélectionnée n’est dans les exemplaires de ce deck.",
+    placeMoveFailed: "Impossible de déplacer ces exemplaires dans votre collection.",
+    partialTransferRecovery:
+      "Cartes déplacées vers {{target}}, mais impossible de terminer leur retrait de ce deck.",
+    retryRemove: "Terminer le retrait",
   },
 } satisfies LocaleNamespace

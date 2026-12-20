@@ -6,7 +6,6 @@ import { DialogCard } from "@/components/DialogCard"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import {
-  createBinder,
   deckPlace,
   listBinders,
   listCollectionEntries,
@@ -36,6 +35,7 @@ export function hasMoveSelectedTargets({
   targetDecks,
   canEditCards,
   canOpenCollection,
+  hasDeckPlaceCopies,
 }: {
   game: string
   format: string
@@ -44,11 +44,14 @@ export function hasMoveSelectedTargets({
   targetDecks: readonly MoveTargetDeck[]
   canEditCards: boolean
   canOpenCollection: boolean
+  hasDeckPlaceCopies?: boolean
 }): boolean {
   if (!canEditCards || selectedCards.length === 0) return false
   if (validMoveSections(game, format, selectedCards).length > 0) return true
   if (targetDecks.length > 0) return true
-  if (canOpenCollection && deckKey && deckPlace(deckKey)) {
+  if (!canOpenCollection) return false
+  if (hasDeckPlaceCopies !== undefined) return hasDeckPlaceCopies
+  if (deckKey && deckPlace(deckKey)) {
     return planDeckPlaceMoves(game, deckKey, selectedCards).totalCopies > 0
   }
   return false
@@ -196,13 +199,11 @@ export function DeckMoveSelectedSheet({
 
 export function NewPlaceDialog({
   visible,
-  game,
-  onCreated,
+  onSubmitName,
   onClose,
 }: {
   visible: boolean
-  game: string
-  onCreated: (binder: { id: string; name: string }) => void
+  onSubmitName: (name: string) => void
   onClose: () => void
 }) {
   const [name, setName] = useState("")
@@ -230,10 +231,9 @@ export function NewPlaceDialog({
         onPress={() => {
           const trimmed = name.trim()
           if (!trimmed) return
-          const created = createBinder({ kind: "binder", name: trimmed, game })
           setName("")
           onClose()
-          onCreated({ id: created.id, name: created.name })
+          onSubmitName(trimmed)
         }}
       />
     </DialogCard>

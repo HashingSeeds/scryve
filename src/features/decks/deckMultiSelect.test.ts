@@ -112,7 +112,7 @@ describe("deckMultiSelect", () => {
   })
 
   describe("addSelectedCardsToToBuy", () => {
-    it("adds missing copies when partially owned and deck quantity when already owned", () => {
+    it("always adds the selected deck quantity regardless of ownership and deduplicates repeats", () => {
       catalogDb.replacePrintings(
         "mtg",
         [
@@ -184,7 +184,7 @@ describe("deckMultiSelect", () => {
         { name: "Sol Ring", quantity: 1, oracleId: "ora-sol", scryfallId: "scry-sol" },
       ]
 
-      expect(addSelectedCardsToToBuy("mtg", selected)).toBe(4)
+      expect(addSelectedCardsToToBuy("mtg", selected)).toBe(5)
       expect(listToBuy("mtg")).toEqual([
         expect.objectContaining({
           name: "Lightning Bolt",
@@ -192,7 +192,7 @@ describe("deckMultiSelect", () => {
           cardId: "ora-bolt",
           setCode: "fdn",
           collectorNumber: "100",
-          quantity: 3,
+          quantity: 4,
           priceCents: 250,
         }),
         expect.objectContaining({

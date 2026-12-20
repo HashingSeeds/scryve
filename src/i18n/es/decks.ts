@@ -1371,5 +1371,12 @@ export default {
     moved_many: "Se movieron {{count}} cartas a {{target}}",
     moved_other: "Se movieron {{count}} cartas a {{target}}",
     moveFailed: "No se pudieron mover esas cartas.",
+    targetChanged: "Ese mazo cambió en otro dispositivo. Inténtalo de nuevo.",
+    sourceChanged: "Este mazo cambió al mover las cartas. No se movió ninguna.",
+    noCopiesInDeck: "Ninguna de las cartas seleccionadas está entre las copias de este mazo.",
+    placeMoveFailed: "No se pudieron mover esas copias en tu colección.",
+    partialTransferRecovery:
+      "Se movieron a {{target}}, pero no se pudieron terminar de quitar de este mazo.",
+    retryRemove: "Terminar de quitar",
   },
 } satisfies LocaleNamespace

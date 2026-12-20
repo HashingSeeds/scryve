@@ -394,9 +394,81 @@ export function planDeckCollectionAdd(
   }
 }
 
+export interface DeckPlaceMoveSnapshot {
+  cardId: string
+  printingId: string
+  finish: string
+  condition: string
+  language: string
+  quantity: number
+}
+
 export interface DeckPlaceMovePlan {
   totalCopies: number
   moves: CopyMove[]
+  snapshots: DeckPlaceMoveSnapshot[]
+}
+
+export interface DeckOwnershipIndex {
+  hasMissingForSelection: (selected: readonly DeckCard[]) => boolean
+  hasCopiesInDeckPlace: (selected: readonly DeckCard[]) => boolean
+}
+
+export function buildDeckOwnershipIndex(
+  game: string,
+  cards: readonly DeckCard[],
+  deckKey?: string,
+): DeckOwnershipIndex {
+  const identities = resolveDeckCardIdentities(game, cards)
+  const queryIds = new Set<string>()
+  for (const resolved of identities.values()) {
+    queryIds.add(resolved.cardId)
+    queryIds.add(resolved.nameKey)
+  }
+  const ownedMap =
+    queryIds.size > 0 ? ownedQuantitiesByCardId(game, [...queryIds]) : new Map<string, number>()
+
+  const deckPlaceCardIds = new Set<string>()
+  if (deckKey && deckPlace(deckKey)) {
+    for (const entry of listCollectionEntries({ game, binderId: deckKey })) {
+      if (entry.quantity > 0) deckPlaceCardIds.add(entry.cardId)
+    }
+  }
+
+  return {
+    hasMissingForSelection(selected) {
+      if (selected.length === 0) return false
+      const neededByCardId = new Map<string, { needed: number; nameKey: string }>()
+      for (const card of selected) {
+        if (card.quantity <= 0) continue
+        const resolved = identities.get(card)
+        if (!resolved) continue
+        const existing = neededByCardId.get(resolved.cardId)
+        if (existing) existing.needed += card.quantity
+        else
+          neededByCardId.set(resolved.cardId, { needed: card.quantity, nameKey: resolved.nameKey })
+      }
+      for (const [cardId, info] of neededByCardId) {
+        const owned =
+          (ownedMap.get(cardId) ?? 0) +
+          (neededByCardId.has(info.nameKey) ? 0 : (ownedMap.get(info.nameKey) ?? 0))
+        if (info.needed > owned) return true
+      }
+      return false
+    },
+    hasCopiesInDeckPlace(selected) {
+      if (deckPlaceCardIds.size === 0 || selected.length === 0) return false
+      for (const card of selected) {
+        if (card.quantity <= 0) continue
+        const resolved = identities.get(card)
+        if (!resolved) continue
+        if (deckPlaceCardIds.has(resolved.cardId) || deckPlaceCardIds.has(resolved.nameKey)) {
+          return true
+        }
+      }
+      return false
+    },
+  }
 }
 
 export function planDeckPlaceMoves(
@@ -404,48 +476,124 @@ export function planDeckPlaceMoves(
   deckKey: string,
   cards: readonly DeckCard[],
 ): DeckPlaceMovePlan {
-  if (cards.length === 0 || !deckPlace(deckKey)) return { totalCopies: 0, moves: [] }
+  if (cards.length === 0 || !deckPlace(deckKey)) {
+    return { totalCopies: 0, moves: [], snapshots: [] }
+  }
   const needs = deckNeeds(game, cards)
-  if (needs.size === 0) return { totalCopies: 0, moves: [] }
+  if (needs.size === 0) return { totalCopies: 0, moves: [], snapshots: [] }
 
   const entriesByCardId = new Map<string, StoredCollectionEntry[]>()
+  const entryById = new Map<string, StoredCollectionEntry>()
   const remainingById = new Map<string, number>()
   for (const entry of listCollectionEntries({ game, binderId: deckKey })) {
     const list = entriesByCardId.get(entry.cardId) ?? []
     list.push(entry)
     entriesByCardId.set(entry.cardId, list)
+    entryById.set(entry.id, entry)
     remainingById.set(entry.id, entry.quantity)
   }
 
-  const moves: CopyMove[] = []
+  const movedByEntryId = new Map<string, number>()
+  const movedOrder: string[] = []
   let totalCopies = 0
+
+  const allocate = (entry: StoredCollectionEntry, want: number) => {
+    const available = remainingById.get(entry.id) ?? 0
+    if (available <= 0 || want <= 0) return 0
+    const quantity = Math.min(want, available)
+    remainingById.set(entry.id, available - quantity)
+    if (!movedByEntryId.has(entry.id)) movedOrder.push(entry.id)
+    movedByEntryId.set(entry.id, (movedByEntryId.get(entry.id) ?? 0) + quantity)
+    totalCopies += quantity
+    return quantity
+  }
+
   for (const [cardId, need] of needs) {
-    const statedPrintings = new Set(
-      need.cards.flatMap((card) => {
-        const id = card.scryfallId ?? card.printingId
-        return id ? [id] : []
-      }),
-    )
     const candidates = [
       ...(entriesByCardId.get(cardId) ?? []),
       ...(needs.has(need.nameKey) ? [] : (entriesByCardId.get(need.nameKey) ?? [])),
-    ].sort(
-      (a, b) =>
-        Number(statedPrintings.has(b.printingId)) - Number(statedPrintings.has(a.printingId)),
-    )
-    let left = need.needed
-    for (const entry of candidates) {
+    ]
+    let shortfall = 0
+    for (const card of need.cards) {
+      let left = card.quantity
+      const statedId = card.scryfallId ?? card.printingId
+      if (statedId) {
+        for (const entry of candidates) {
+          if (left <= 0) break
+          if (entry.printingId !== statedId) continue
+          left -= allocate(entry, left)
+        }
+      }
+      shortfall += left
+    }
+    if (shortfall > 0) {
+      for (const entry of candidates) {
+        if (shortfall <= 0) break
+        shortfall -= allocate(entry, shortfall)
+      }
+    }
+  }
+
+  const moves: CopyMove[] = []
+  const snapshots: DeckPlaceMoveSnapshot[] = []
+  for (const id of movedOrder) {
+    const quantity = movedByEntryId.get(id) ?? 0
+    if (quantity <= 0) continue
+    moves.push({ id, quantity })
+    const entry = entryById.get(id)
+    if (entry) {
+      snapshots.push({
+        cardId: entry.cardId,
+        printingId: entry.printingId,
+        finish: entry.finish,
+        condition: entry.condition,
+        language: entry.language,
+        quantity,
+      })
+    }
+  }
+  return { totalCopies, moves, snapshots }
+}
+
+export function restoreMovedPlaceCopies(
+  game: string,
+  fromBinderId: string | undefined,
+  toBinderId: string | undefined,
+  snapshots: readonly DeckPlaceMoveSnapshot[],
+  now?: number,
+): number {
+  if (snapshots.length === 0 || fromBinderId === toBinderId) return 0
+  const entries = listCollectionEntries({ game, binderId: fromBinderId })
+  const remainingById = new Map<string, number>()
+  for (const entry of entries) remainingById.set(entry.id, entry.quantity)
+
+  const moves: CopyMove[] = []
+  let restored = 0
+  for (const snapshot of snapshots) {
+    let left = snapshot.quantity
+    for (const entry of entries) {
       if (left <= 0) break
+      if (
+        entry.cardId !== snapshot.cardId ||
+        entry.printingId !== snapshot.printingId ||
+        entry.finish !== snapshot.finish ||
+        entry.condition !== snapshot.condition ||
+        entry.language !== snapshot.language
+      ) {
+        continue
+      }
       const available = remainingById.get(entry.id) ?? 0
       if (available <= 0) continue
       const quantity = Math.min(left, available)
       left -= quantity
       remainingById.set(entry.id, available - quantity)
       moves.push({ id: entry.id, quantity })
-      totalCopies += quantity
+      restored += quantity
     }
   }
-  return { totalCopies, moves }
+  if (moves.length === 0) return 0
+  moveCollectionCopies(moves, toBinderId, now)
+  return restored
 }
 
 export function moveDeckCardsFromPlace(
