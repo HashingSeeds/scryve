@@ -1,7 +1,10 @@
 import { writeFileSync } from "node:fs"
 
+import { catalogGame } from "./game"
+import { systemCommerceCapabilities } from "../../src/features/collection/systemCapabilities"
 import {
   cardScanSpec,
+  COLLECTOR_LANGUAGES,
   scanOcrBands,
   type CollectorScanProfile,
 } from "../../src/features/decks/cardScan"
@@ -17,6 +20,9 @@ writeFileSync(
     cardAspect: spec.cardAspect,
     bands: scanOcrBands(spec, "ios"),
     artBand: spec.artBand,
+    foilLanguages: systemCommerceCapabilities(catalogGame(profile)).foilStarDetection
+      ? COLLECTOR_LANGUAGES
+      : undefined,
   }),
 )
 console.log(`scripts/replay/.${profile}-${mode}-spec.json`)

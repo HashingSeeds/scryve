@@ -12,8 +12,8 @@ decisions are keyed by sha256, and scoring joins a truth map by hash afterwards.
 
 ```sh
 # 1. compile the CLI (shares CardArtHash.swift with the camera module)
-xcrun swiftc -O scripts/replay/main.swift modules/card-text-reader/ios/CardArtHash.swift \
-  -o /tmp/cardphoto-replay
+xcrun swiftc -O scripts/replay/main.swift scripts/replay/foilStar.swift \
+  modules/card-text-reader/ios/CardArtHash.swift -o /tmp/cardphoto-replay
 
 # 2. emit the band spec for a profile (band definitions live in TypeScript)
 pnpm tsx scripts/replay/spec.ts onepiece           # writes scripts/replay/.onepiece-raw-spec.json
@@ -43,6 +43,10 @@ with no catalog pack reports `catalog: "missing"` in decisions instead of guessi
 Use game IDs (`mtg`, `pokemon`, `ygo`, `onepiece`, `gundam`) for catalog directories and truth.
 Truth keys are photo SHA-256 digests. With `--photos`, filenames also work as a fallback.
 The local pack builder uses ImageMagick `convert` to hash reference images for parallel printings.
+
+Each OCR line carries `foilStar: true` when the camera's foil-star check passes. `foilStar.swift` is a
+verbatim copy of that check with an upright-image pixel lookup; `test/config/replayParity.test.ts` fails
+when the two drift.
 
 ## Decision shape
 
@@ -136,8 +140,8 @@ outlines on raw photos and glare or holo reflections that shift luminance and sa
   Decisions state this in `reason`. Session replay covers multi-frame sequences.
 - No framing guide: rectangle detection applies aspect rejection only; live scanning also
   rejects cards outside the guide or too small in frame.
-- No foil-star luma signature: photos report no foil reading, so finish is always nonfoil
-  unless the code resolves a foil-only printing.
+- Foil star from recordings: the check runs on recorded previews, not the camera's own buffers,
+  so its hit rate can differ from a live scan.
 - Orientation: live buffers are sensor-landscape (`.right`); the harness tries each
   orientation per photo, which can only widen detection, never narrow it.
 - The CLI pins its Vision request parameters to the module's (`test/config/replayParity.test.ts`)

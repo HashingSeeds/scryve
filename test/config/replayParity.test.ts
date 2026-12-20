@@ -6,6 +6,18 @@ const moduleSource = readFileSync("modules/card-text-reader/ios/CardTextCameraVi
 const artHashSource = readFileSync("modules/card-text-reader/ios/CardArtHash.swift", "utf8")
 const replaySource = readFileSync("scripts/replay/main.swift", "utf8")
 const cueSource = readFileSync("scripts/replay/pokemonCues.swift", "utf8")
+const foilSource = readFileSync("scripts/replay/foilStar.swift", "utf8")
+
+function trimmedLines(source: string, from: string, to: string) {
+  const start = source.indexOf(from)
+  const end = source.indexOf(to, start)
+  expect(start).toBeGreaterThan(-1)
+  expect(end).toBeGreaterThan(start)
+  return source
+    .slice(start, end + to.length)
+    .split("\n")
+    .map((line) => line.trim())
+}
 
 function moduleConstant(name: string) {
   const match = moduleSource.match(new RegExp(`(?:private )?let ${name}(?::[^=]*)? = ([^\\n]+)`))
@@ -119,6 +131,27 @@ describe("replay parity with the camera module", () => {
     expect(cueSource).toContain("let sourceCorners: [CuePoint]?")
     expect(cueSource).toContain("let corners = record.sourceCorners ?? record.cardCorners")
     expect(cueSource).toContain("sampledWidth = Double(working.width)")
+  })
+
+  it("runs a verbatim copy of the camera's foil-star check", () => {
+    for (const [from, to] of [
+      [
+        "var refSamples: [Int] = []",
+        "return !hasBlob || gapW <= 5 || (hRatio >= 0.30 && areaRatio >= 0.06)",
+      ],
+      ["let text = candidate.string", "let langBox = toFull(langRel)"],
+      [
+        "let capH = Double(setBox.height) * Double(bufW)",
+        "guard capH >= 12.0 else { return false }",
+      ],
+      ["let defaultFoilLanguages = [", "]"],
+      ["let baseIgnoredSetTokens: Set<String> = [", "]"],
+      ["struct FoilMatcher {", "\n}"],
+    ]) {
+      expect(trimmedLines(foilSource, from, to)).toEqual(trimmedLines(moduleSource, from, to))
+    }
+    expect(replaySource).toContain("accurate: level == .accurate")
+    expect(moduleSource).toContain("accurate: level == .accurate")
   })
 
   it("hashes detected pokemon faces through the pod's 24x32 grid", () => {

@@ -34,7 +34,10 @@ struct ReplaySpec: Decodable {
   let bands: [ReplayBand]
   let artBand: [String: Double]?
   let cardAspect: Double
+  let foilLanguages: [String]?
 }
+
+var replayFoilMatcher = FoilMatcher.make(languages: defaultFoilLanguages)
 
 func parseReplayBands(_ bands: [ReplayBand]) -> [OcrBand] {
   parseOcrBands(bands.map { band in
@@ -58,6 +61,7 @@ struct ReplayLine: Codable {
   let height: Double
   let angle: Double
   let confidence: Double
+  var foilStar: Bool?
 }
 
 struct ReplayDetection: Codable {
@@ -94,7 +98,7 @@ func loadCGImage(_ url: URL) -> (CGImage, Data)? {
   return (image, data)
 }
 
-func imageGray(_ image: CGImage) -> (bytes: [UInt8], width: Int, height: Int)? {
+func imageGray(_ image: CGImage) -> GrayImage? {
   let width = image.width
   let height = image.height
   guard let context = CGContext(
@@ -170,6 +174,7 @@ func detectCard(
 // Mirrors CardTextCameraView.recognize.
 func recognize(
   _ image: CGImage,
+  gray: GrayImage?,
   orientation: CGImagePropertyOrientation,
   region: CGRect,
   level: VNRequestTextRecognitionLevel
@@ -198,7 +203,16 @@ func recognize(
       width: box.width * width,
       height: box.height * height,
       angle: atan2(dy, dx) * 180 / .pi,
-      confidence: Double(candidate.confidence)
+      confidence: Double(candidate.confidence),
+      foilStar: gray.flatMap {
+        detectFoilStar(
+          $0,
+          region: region,
+          candidate: candidate,
+          accurate: level == .accurate,
+          foilMatcher: replayFoilMatcher
+        ) ? true : nil
+      }
     )
   }
 }
@@ -206,6 +220,7 @@ func recognize(
 // Reads card-relative OCR bands when the whole image is the card (crop or rectified preview).
 func readFullCardBands(_ image: CGImage, spec: ReplaySpec) throws -> ([ReplayLine], [ReplayLine]) {
   let bands = parseReplayBands(spec.bands)
+  let gray = imageGray(image)
   var lines: [ReplayLine] = []
   var bottomLines: [ReplayLine] = []
   for (index, band) in bands.enumerated() {
@@ -222,6 +237,7 @@ func readFullCardBands(_ image: CGImage, spec: ReplaySpec) throws -> ([ReplayLin
     )
     var bandLines = try recognize(
       image,
+      gray: gray,
       orientation: .up,
       region: region,
       level: useFast ? .fast : .accurate
@@ -231,6 +247,7 @@ func readFullCardBands(_ image: CGImage, spec: ReplaySpec) throws -> ([ReplayLin
       if bandLines.isEmpty || bestConfidence < Double(replayFastConfidenceFloor) {
         bandLines = try recognize(
           image,
+          gray: gray,
           orientation: .up,
           region: region,
           level: .accurate
@@ -304,7 +321,8 @@ func mirrorReplayLine(_ line: ReplayLine, width: Double, height: Double) -> Repl
     width: line.width,
     height: line.height,
     angle: line.angle + 180,
-    confidence: line.confidence
+    confidence: line.confidence,
+    foilStar: line.foilStar
   )
 }
 
@@ -341,6 +359,7 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
     guard let found, let rectified = rectifyCard(image, found) else {
       let fallbackLines = try recognize(
         image,
+        gray: imageGray(image),
         orientation: .up,
         region: CGRect(x: 0, y: 0, width: 1, height: 1),
         level: .fast
@@ -441,6 +460,7 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
   guard let card else {
     let fallbackLines = try recognize(
       workingImage,
+      gray: imageGray(workingImage),
       orientation: .up,
       region: CGRect(x: 0, y: 0, width: 1, height: 1),
       level: .fast
@@ -480,6 +500,7 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
   }
   func readBands(
     _ image: CGImage,
+    _ gray: GrayImage?,
     _ corners: (topLeft: CGPoint, topRight: CGPoint, bottomLeft: CGPoint, bottomRight: CGPoint),
     orientation: CGImagePropertyOrientation
   ) throws -> ([ReplayLine], [ReplayLine]) {
@@ -499,6 +520,7 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
       let allowAccurateFallback = band.fallback ?? fastByDefault
       var bandLines = try recognize(
         image,
+        gray: gray,
         orientation: orientation,
         region: region,
         level: useFast ? .fast : .accurate
@@ -506,7 +528,13 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
       if useFast && allowAccurateFallback {
         let bestConfidence = bandLines.map(\.confidence).max() ?? 0
         if bandLines.isEmpty || bestConfidence < Double(replayFastConfidenceFloor) {
-          bandLines = try recognize(image, orientation: orientation, region: region, level: .accurate)
+          bandLines = try recognize(
+            image,
+            gray: gray,
+            orientation: orientation,
+            region: region,
+            level: .accurate
+          )
         }
       }
       if index == 0 {
@@ -519,6 +547,7 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
   }
   (lines, bottomLines) = try readBands(
     workingImage,
+    gray,
     (card.topLeft, card.topRight, card.bottomLeft, card.bottomRight),
     orientation: .up
   )
@@ -528,8 +557,8 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
   if lines.isEmpty && bottomLines.isEmpty {
     if let rotated = rotate180(workingImage) {
       let rotatedCard = mirroredCorners(card)
-      let (rotatedLines, rotatedBottom) = try readBands(rotated, rotatedCard, orientation: .up)
       let rotatedGray = imageGray(rotated)
+      let (rotatedLines, rotatedBottom) = try readBands(rotated, rotatedGray, rotatedCard, orientation: .up)
       let width = Double(workingImage.width)
       let height = Double(workingImage.height)
       func mirrorLine(_ line: ReplayLine) -> ReplayLine {
@@ -540,7 +569,8 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
           width: line.width,
           height: line.height,
           angle: line.angle + 180,
-          confidence: line.confidence
+          confidence: line.confidence,
+          foilStar: line.foilStar
         )
       }
       lines = rotatedLines.map(mirrorLine)
@@ -669,6 +699,7 @@ func replayMain() {
       fputs("bad --spec\n", stderr)
       exit(2)
     }
+    replayFoilMatcher = FoilMatcher.make(languages: spec.foilLanguages ?? defaultFoilLanguages)
     var urls: [URL] = []
     for path in paths {
       let url = URL(fileURLWithPath: path)
