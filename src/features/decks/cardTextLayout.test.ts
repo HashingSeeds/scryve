@@ -1,4 +1,9 @@
-import { cardIsUpsideDown, framedRowsFromCardTop, outlinedCardInView } from "./cardTextLayout"
+import {
+  cardIsUpsideDown,
+  framedLinesFromCardBottom,
+  framedRowsFromCardTop,
+  outlinedCardInView,
+} from "./cardTextLayout"
 
 const framing = {
   view: { width: 400, height: 600 },
@@ -78,6 +83,41 @@ describe("framedRowsFromCardTop", () => {
       ],
     }
     expect(framedRowsFromCardTop(photo, framing)).toEqual([["Escape Tunnel"]])
+  })
+
+  it("drops background text above an off-center guide frame when no outline is detected", () => {
+    const lowerFraming = {
+      view: { width: 500, height: 950 },
+      frame: { x: 70, y: 340, width: 360, height: 500 },
+    }
+    const photo = {
+      width: 500,
+      height: 950,
+      lines: [line("Y BOOSTER", 250, 250), line("Switch", 140, 355), line("194/198", 140, 820)],
+    }
+    expect(framedRowsFromCardTop(photo, lowerFraming)).toEqual([["Switch"], ["194/198"]])
+    expect(framedLinesFromCardBottom(photo, lowerFraming)).toEqual(["194/198"])
+  })
+
+  it("keeps legitimate text near the edges of an off-center guide frame", () => {
+    const lowerFraming = {
+      view: { width: 500, height: 950 },
+      frame: { x: 70, y: 340, width: 360, height: 500 },
+    }
+    const photo = {
+      width: 500,
+      height: 950,
+      lines: [
+        line("Top Edge", 85, 345),
+        line("Right Edge", 420, 580),
+        line("Bottom Edge", 250, 835),
+      ],
+    }
+    expect(framedRowsFromCardTop(photo, lowerFraming)).toEqual([
+      ["Top Edge"],
+      ["Right Edge"],
+      ["Bottom Edge"],
+    ])
   })
 })
 

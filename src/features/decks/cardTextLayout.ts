@@ -46,20 +46,25 @@ function framedPieces(photo: CardPhotoText, framing: ScanFraming) {
   const view = sideways ? { width: framing.view.height, height: framing.view.width } : framing.view
   const scale = Math.max(view.width / photo.width, view.height / photo.height)
   const frameCenterOffset = {
-    x: Math.abs(framing.frame.x + framing.frame.width / 2 - framing.view.width / 2),
-    y: Math.abs(framing.frame.y + framing.frame.height / 2 - framing.view.height / 2),
-  }
-  const halfFrame = {
-    x: (framing.frame.width / 2 + frameCenterOffset.x) / scale,
-    y: (framing.frame.height / 2 + frameCenterOffset.y) / scale,
+    x: (framing.frame.x + framing.frame.width / 2 - framing.view.width / 2) / scale,
+    y: (framing.frame.y + framing.frame.height / 2 - framing.view.height / 2) / scale,
   }
   const half = sideways
-    ? { x: halfFrame.y * FRAME_MARGIN, y: halfFrame.x * FRAME_MARGIN }
-    : { x: halfFrame.x * FRAME_MARGIN, y: halfFrame.y * FRAME_MARGIN }
+    ? {
+        x: (framing.frame.height / 2 / scale + Math.abs(frameCenterOffset.y)) * FRAME_MARGIN,
+        y: (framing.frame.width / 2 / scale + Math.abs(frameCenterOffset.x)) * FRAME_MARGIN,
+      }
+    : {
+        x: (framing.frame.width / 2 / scale) * FRAME_MARGIN,
+        y: (framing.frame.height / 2 / scale) * FRAME_MARGIN,
+      }
+  const center = sideways
+    ? { x: photo.width / 2, y: photo.height / 2 }
+    : { x: photo.width / 2 + frameCenterOffset.x, y: photo.height / 2 + frameCenterOffset.y }
   const centered = photo.lines.map((line) => ({
     line,
-    x: line.x + line.width / 2 - photo.width / 2,
-    y: line.y + line.height / 2 - photo.height / 2,
+    x: line.x + line.width / 2 - center.x,
+    y: line.y + line.height / 2 - center.y,
   }))
   const { cardCorners } = photo
   const framed = cardCorners
@@ -77,8 +82,8 @@ function framedPieces(photo: CardPhotoText, framing: ScanFraming) {
 
 /**
  * why: OCR can split a title into pieces, so a row reads as its joined pieces, then its
- * first piece alone. A phone lying flat can save the photo turned 90° or 180° from the locked portrait
- * preview, so the frame is matched symmetrically around the photo's center.
+ * first piece alone. A phone lying flat can save the photo turned 90° from the locked portrait
+ * preview, so sideways photos still match symmetrically around the photo's center.
  */
 export function framedRowsFromCardTop(photo: CardPhotoText, framing: ScanFraming): string[][] {
   const { framed, downTheCard, acrossTheCard } = framedPieces(photo, framing)
