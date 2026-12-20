@@ -251,12 +251,15 @@ export async function publishCatalogPacks(
   token: string,
   game: string,
   packs: BuiltPacks,
+  options?: { legacy?: boolean },
 ): Promise<
   | { status: "unsupported" }
   | { status: "published"; manifest: CatalogManifest; uploaded: CatalogPackKind[] }
 > {
-  await uploadDatasetPack(fetcher, origin, token, printingsPackPath(game), packs.printings.gzip)
-  await uploadDatasetPack(fetcher, origin, token, pricesPackPath(game), packs.prices.gzip)
+  if (options?.legacy !== false) {
+    await uploadDatasetPack(fetcher, origin, token, printingsPackPath(game), packs.printings.gzip)
+    await uploadDatasetPack(fetcher, origin, token, pricesPackPath(game), packs.prices.gzip)
+  }
 
   const manifest: CatalogManifest = {
     printings: catalogPackId(packs.printings.pack, ["version"]),

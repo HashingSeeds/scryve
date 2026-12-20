@@ -434,7 +434,6 @@ export async function buildPokemonJaPrintingsAndPrices(
 }
 
 export async function runPokemonJaPrintingsAndPricesSync(options: SyncOptions) {
-  const origin = mirrorOrigin(options.mirrorBaseUrl)
   const fetcher = options.fetch ?? fetch
   const report = options.report ?? ((entry) => console.log(JSON.stringify(entry)))
   const minPrintings = options.minPrintings ?? MIN_JA_PRINTINGS
@@ -472,6 +471,9 @@ export async function runPokemonJaPrintingsAndPricesSync(options: SyncOptions) {
     }
   }
 
+  const origin = mirrorOrigin(options.mirrorBaseUrl)
+  if (!options.mirrorToken) throw new Error("YGO_MIRROR_TOKEN is required")
+
   const publishResult = await publishCatalogPacks(
     fetcher,
     origin,
@@ -481,6 +483,7 @@ export async function runPokemonJaPrintingsAndPricesSync(options: SyncOptions) {
       printings: { pack: printingsPack, gzip: printingsGzip },
       prices: { pack: pricesPack, gzip: pricesGzip },
     },
+    { legacy: false },
   )
   if (publishResult.status !== "published") {
     report({
@@ -507,11 +510,14 @@ export async function runPokemonJaPrintingsAndPricesSync(options: SyncOptions) {
 }
 
 async function main() {
-  const mirrorBaseUrl = process.env.YGO_MIRROR_BASE_URL
-  const mirrorToken = process.env.YGO_MIRROR_UPLOAD_TOKEN ?? ""
-  const dryRun = process.env.DRY_RUN === "1" || process.env.DRY_RUN === "true"
-  if (!mirrorBaseUrl) throw new Error("YGO_MIRROR_BASE_URL is required")
-  if (!dryRun && !mirrorToken) throw new Error("YGO_MIRROR_UPLOAD_TOKEN is required")
+  const mirrorBaseUrl = process.env.YGO_MIRROR_BASE_URL ?? ""
+  const mirrorToken = process.env.YGO_MIRROR_TOKEN ?? process.env.YGO_MIRROR_UPLOAD_TOKEN ?? ""
+  const dryRun =
+    process.argv.includes("--dry-run") ||
+    process.env.DRY_RUN === "1" ||
+    process.env.DRY_RUN === "true"
+  if (!dryRun && !mirrorBaseUrl) throw new Error("YGO_MIRROR_BASE_URL is required")
+  if (!dryRun && !mirrorToken) throw new Error("YGO_MIRROR_TOKEN is required")
   await runPokemonJaPrintingsAndPricesSync({ mirrorBaseUrl, mirrorToken, dryRun })
 }
 

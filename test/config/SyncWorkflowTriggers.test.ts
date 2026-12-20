@@ -18,6 +18,11 @@ const SYNC_PRICE_WORKFLOWS: readonly WorkflowSpec[] = [
     ],
   },
   {
+    file: ".github/workflows/sync-pokemon-ja-prices.yml",
+    concurrencyGroup: "sync-pokemon-ja-prices-production",
+    expectedPaths: ["workers/ygo-image-mirror/sync/pokemonJaPrintingsAndPrices.ts"],
+  },
+  {
     file: ".github/workflows/sync-onepiece-prices.yml",
     concurrencyGroup: "sync-onepiece-prices-production",
     expectedPaths: ["workers/ygo-image-mirror/sync/onePiecePrintingsAndPrices.ts"],
