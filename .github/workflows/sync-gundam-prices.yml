@@ -1,6 +1,11 @@
 name: sync Gundam printings and prices
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - workers/ygo-image-mirror/sync/gundamPrintingsAndPrices.ts
   schedule:
     - cron: "19 9 * * *"
   workflow_dispatch:

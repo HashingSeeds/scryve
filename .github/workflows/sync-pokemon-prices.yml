@@ -1,6 +1,13 @@
 name: sync Pokemon printings and prices
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - workers/ygo-image-mirror/sync/pokemonPrintingsAndPrices.ts
+      - workers/ygo-image-mirror/sync/referenceFaceSignature.ts
+      - src/features/decks/faceSignature.ts
   schedule:
     - cron: "37 */6 * * *"
   workflow_dispatch:
