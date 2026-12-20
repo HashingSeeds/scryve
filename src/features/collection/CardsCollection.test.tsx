@@ -3,24 +3,25 @@ import * as Clipboard from "expo-clipboard"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 
 import { OFFLINE_AFTER_MS } from "@/features/connected/boardSyncSignal"
+import { saveGuestDeck } from "@/features/decks/guestDeck"
 import { parseMagicCards, type MagicCards } from "@/features/decks/localMagicSearch"
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
 import { clear } from "@/utils/storage"
 
-import { CardsCollection } from "./CardsCollection"
+import { CardsCollection, type CollectionSystem } from "./CardsCollection"
 import { syncCatalogPrintingsAndPrices } from "./catalogSync"
 import {
   addCollectionCard,
   applySyncedRecords,
+  buildDeck,
   createBinder,
   listBinders,
   listCollectionEntries,
   LOCAL_COLLECTION_SCOPE,
   setCollectionScope,
 } from "./collectionStore"
-import type { CollectionGame } from "./systemCapabilities"
 import { addToToBuy, listToBuy } from "./toBuyStore"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
 
@@ -39,15 +40,18 @@ jest.mock("@/features/decks/useCardNameIndex", () => ({ useCardNameIndex: () => 
 let mockMagicCards: MagicCards | undefined
 jest.mock("@/features/decks/useMagicCards", () => ({ useMagicCards: () => mockMagicCards }))
 const mockScannerMounted = jest.fn()
+const mockScannerProps = jest.fn()
 jest.mock("@/features/decks/CardScanner", () => {
   const { Pressable, Text } = jest.requireActual("react-native")
   const { useEffect } = jest.requireActual("react")
-  function CardScanner({
-    onClose,
-    onScanPrinting,
-    onGameChange,
-    into,
-  }: Pick<CardScannerProps, "onClose" | "onScanPrinting" | "onGameChange" | "into">) {
+  function CardScanner(
+    props: Pick<
+      CardScannerProps,
+      "game" | "openGamePicker" | "onClose" | "onScanPrinting" | "onGameChange" | "into"
+    >,
+  ) {
+    const { onClose, onScanPrinting, onGameChange, into } = props
+    mockScannerProps(props)
     useEffect(() => mockScannerMounted(), [])
     return (
       <>
@@ -91,29 +95,45 @@ const solRing = {
 }
 
 function renderCards(
-  game: "mtg" | "pokemon" | "ygo" | "lorcana" | "fab" | "riftbound" = "mtg",
+  game: CollectionSystem = "mtg",
   scan?: boolean,
+  options?: {
+    surface?: "myCards" | "search"
+    onSelectDeck?: jest.Mock
+    onAddDeck?: jest.Mock
+    onGameChange?: jest.Mock
+  },
 ) {
+  const surface = options?.surface ?? "myCards"
   const view = render(
     <ThemeProvider initialContext="dark">
       <CardsCollection
         active
+        surface={surface}
         game={game}
-        format="commander"
+        format={game === "all" ? undefined : "commander"}
         back={{ label: "Play", onPress: jest.fn() }}
-        onGameChange={jest.fn()}
+        onGameChange={options?.onGameChange ?? jest.fn()}
+        onSelectDeck={options?.onSelectDeck}
+        onAddDeck={options?.onAddDeck}
         scan={scan}
       />
     </ThemeProvider>,
   )
-  // why: the Places landing lives behind the Catalog tab, and place-row tests need it first.
   const withTabs = Object.assign(view, {
     goToPlaces() {
-      fireEvent.press(view.getByTestId("collection-tabs-places"))
+      if (surface === "myCards") fireEvent.press(view.getByTestId("collection-tabs-places"))
       return withTabs
     },
   })
   return withTabs
+}
+
+function renderSearch(
+  game: "mtg" | "pokemon" | "ygo" | "lorcana" | "fab" | "riftbound" = "mtg",
+  scan?: boolean,
+) {
+  return renderCards(game, scan, { surface: "search" })
 }
 
 function choose(view: ReturnType<typeof renderCards>, action: string) {
@@ -127,6 +147,7 @@ beforeEach(() => {
   mockMagicCards = undefined
   clear()
   mockAction.mockReset()
+  mockScannerProps.mockReset()
   catalogDb.clearAll()
   catalogDb.replacePrintings(
     "mtg",
@@ -284,8 +305,7 @@ it("lists owned matches first and adds a catalog card to the open place", async 
     expect(listCollectionEntries({ binderId: binder.id })).toEqual([
       expect.objectContaining({ printingId: "cmm-410", quantity: 1 }),
     ])
-    // why: the tab is labeled Catalog, so after adding the card only the section header disappears.
-    expect(view.getAllByText("Catalog")).toHaveLength(1)
+    expect(view.queryByText("Catalog")).toBeNull()
   } finally {
     jest.useRealTimers()
   }
@@ -296,7 +316,7 @@ it("counts an owned match as a result when the catalog has none", async () => {
   mockAction.mockResolvedValue([])
   jest.useFakeTimers()
   try {
-    const view = renderCards()
+    const view = renderSearch()
     fireEvent.changeText(view.getByTestId("card-search-input"), "sol")
     await act(async () => jest.advanceTimersByTime(400))
 
@@ -327,8 +347,8 @@ it("narrows owned cards to the picked filters", async () => {
     collectorNumber: "161",
   })
   mockAction.mockResolvedValue([])
-  const view = renderCards()
-  // why: Catalog hides owned rows idle, so a picked filter must still surface the narrowed owned rows.
+  const view = renderSearch()
+  // why: Search hides owned rows idle, so a picked filter must still surface the narrowed owned rows.
   expect(view.queryByText("Sol Ring")).toBeNull()
 
   fireEvent.press(view.getByTestId("collection-filter-button"))
@@ -339,7 +359,7 @@ it("narrows owned cards to the picked filters", async () => {
 
   expect(view.getByText("Lightning Bolt")).toBeTruthy()
   expect(view.queryByText("Sol Ring")).toBeNull()
-  // why: active filters hide the idle Catalog landing summary just like typed search text does.
+  // why: active filters hide the idle Search landing summary just like typed search text does.
   expect(view.queryByText("Search the catalog to add cards")).toBeNull()
   expect(view.getByTestId("collection-filter-button").props.accessibilityLabel).toBe("Filters (1)")
 })
@@ -347,7 +367,7 @@ it("narrows owned cards to the picked filters", async () => {
 it.each(["pokemon", "ygo", "lorcana", "fab", "riftbound"] as const)(
   "hides Magic color identity filters for %s",
   (game) => {
-    const view = renderCards(game)
+    const view = renderSearch(game)
     fireEvent.press(view.getByTestId("collection-filter-button"))
 
     expect(view.getByTestId("collection-filter-system")).toBeTruthy()
@@ -366,7 +386,7 @@ it("hides collection.summary when filters are active and restores it on Clear al
   )
   addCollectionCard(solRing)
   mockAction.mockResolvedValue([])
-  const view = renderCards()
+  const view = renderSearch()
   expect(view.getByText("Search the catalog to add cards")).toBeTruthy()
   expect(view.getByTestId("collection-filter-button").props.accessibilityLabel).toBe("Filters")
 
@@ -390,34 +410,22 @@ it("hides collection.summary when filters are active and restores it on Clear al
   expect(view.getByTestId("collection-filter-button").props.accessibilityLabel).toBe("Filters")
 })
 
-it("shows Places cleanly without unmounting tabs, and preserves active query when switching to To buy", async () => {
+it("switches between Places and To buy without unmounting tabs", () => {
   const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
   addCollectionCard({ ...solRing, binderId: binder.id })
-  mockAction.mockResolvedValue([
-    { scryfallId: "cmm-410", oracleId: "ora-sol", name: "Sol Ring", typeLine: "Artifact" },
-  ])
-  jest.useFakeTimers()
-  try {
-    const view = renderCards()
-    const tabsNode = view.getByTestId("collection-tabs")
-    fireEvent.changeText(view.getByTestId("card-search-input"), "sol")
-    await act(async () => jest.advanceTimersByTime(400))
-    expect(view.getByText("Sol Ring")).toBeTruthy()
+  const view = renderCards()
+  const tabsNode = view.getByTestId("collection-tabs")
+  expect(view.getByTestId("collection-place-all")).toBeTruthy()
+  expect(view.getByTestId(`collection-place-${binder.id}`)).toBeTruthy()
 
-    fireEvent.press(view.getByTestId("collection-tabs-buy"))
-    expect(view.getByTestId("collection-tabs")).toBe(tabsNode)
-    expect(view.queryByText("Sol Ring")).toBeNull()
-    fireEvent.press(view.getByTestId("collection-tabs-catalog"))
-    expect(view.getByText("Sol Ring")).toBeTruthy()
+  fireEvent.press(view.getByTestId("collection-tabs-buy"))
+  expect(view.getByTestId("collection-tabs")).toBe(tabsNode)
+  expect(view.getByTestId("collection-buy-total")).toBeTruthy()
 
-    fireEvent.press(view.getByTestId("collection-tabs-places"))
-    expect(view.getByTestId("collection-tabs")).toBe(tabsNode)
-    expect(view.getByTestId("collection-place-all")).toBeTruthy()
-    expect(view.getByTestId(`collection-place-${binder.id}`)).toBeTruthy()
-    expect(view.queryByText("Sol Ring")).toBeNull()
-  } finally {
-    jest.useRealTimers()
-  }
+  fireEvent.press(view.getByTestId("collection-tabs-places"))
+  expect(view.getByTestId("collection-tabs")).toBe(tabsNode)
+  expect(view.getByTestId("collection-place-all")).toBeTruthy()
+  expect(view.getByTestId(`collection-place-${binder.id}`)).toBeTruthy()
 })
 
 it("opens straight into the scanner when asked to scan", () => {
@@ -470,7 +478,7 @@ it("leaves the drill-in and its adds behind when switching tabs", () => {
   fireEvent.press(view.getByTestId(`collection-place-${binder.id}`))
   expect(view.getByText("Trade binder")).toBeTruthy()
 
-  fireEvent.press(view.getByTestId("collection-tabs-catalog"))
+  fireEvent.press(view.getByTestId("collection-tabs-buy"))
   expect(view.queryByTestId("collection-summary")).toBeNull()
   expect(view.queryByText("Sol Ring")).toBeNull()
   expect(view.queryByText("Trade binder")).toBeNull()
@@ -508,7 +516,7 @@ it("revalues the list when a price sync keeps the same row count", async () => {
 
 it("keeps the scanner mounted when it switches games", () => {
   function Collection() {
-    const [game, setGame] = useState<CollectionGame>("mtg")
+    const [game, setGame] = useState<CollectionSystem>("mtg")
     return (
       <ThemeProvider initialContext="dark">
         <CardsCollection
@@ -589,18 +597,18 @@ it("marks a card on the To buy list with its count and totals the To buy tab", a
   ])
   jest.useFakeTimers()
   try {
-    const view = renderCards()
-    expect(within(view.getByTestId("collection-tabs-buy")).queryByText("0")).toBeNull()
-    fireEvent.changeText(view.getByTestId("card-search-input"), "sol")
+    const search = renderSearch()
+    fireEvent.changeText(search.getByTestId("card-search-input"), "sol")
     await act(async () => jest.advanceTimersByTime(400))
-    fireEvent.press(view.getByText("Sol Ring"))
+    fireEvent.press(search.getByText("Sol Ring"))
 
-    fireEvent.press(await view.findByTestId("card-focus-buy"))
-    expect(view.getByText("1×")).toBeTruthy()
-    fireEvent.press(view.getByTestId("card-focus-buy"))
-    expect(view.getByText("2×")).toBeTruthy()
-    fireEvent.press(view.getByTestId("card-focus-close"))
+    fireEvent.press(await search.findByTestId("card-focus-buy"))
+    expect(search.getByText("1×")).toBeTruthy()
+    fireEvent.press(search.getByTestId("card-focus-buy"))
+    expect(search.getByText("2×")).toBeTruthy()
+    fireEvent.press(search.getByTestId("card-focus-close"))
 
+    const view = renderCards()
     expect(within(view.getByTestId("collection-tabs-buy")).getByText("2")).toBeTruthy()
     fireEvent.press(view.getByTestId("collection-tabs-buy"))
     expect(view.getByText("2×")).toBeTruthy()
@@ -795,7 +803,7 @@ it("preserves the search result printing id without borrowing an older catalog p
   ])
   jest.useFakeTimers()
   try {
-    const view = renderCards()
+    const view = renderSearch()
     fireEvent.changeText(view.getByTestId("card-search-input"), "sol")
     await act(async () => jest.advanceTimersByTime(400))
 
@@ -834,15 +842,17 @@ it("does not show Copied when clipboard write returns false or rejects", async (
   expect(within(view.getByTestId("collection-copy-list")).queryByText("Copied")).toBeNull()
 })
 
-it("adds the same Pokémon printing from Catalog and To buy without splitting the row", async () => {
+it("adds the same Pokémon printing from Search and To buy without splitting the row", async () => {
   const card = { game: "pokemon", name: "Pikachu", cardId: "pikachu", printingId: "base1-58" }
   mockAction.mockResolvedValue([card])
-  const view = renderCards("pokemon")
-  fireEvent.changeText(view.getByTestId("card-search-input"), "pika")
-  fireEvent.press(await view.findByText("Pikachu"))
-  fireEvent.press(await view.findByTestId("card-focus-buy"))
+  const search = renderSearch("pokemon")
+  fireEvent.changeText(search.getByTestId("card-search-input"), "pika")
+  fireEvent.press(await search.findByText("Pikachu"))
+  fireEvent.press(await search.findByTestId("card-focus-buy"))
   expect(listToBuy("pokemon")).toMatchObject([{ printingId: card.printingId, quantity: 1 }])
-  fireEvent.press(view.getByTestId("card-focus-close"))
+  fireEvent.press(search.getByTestId("card-focus-close"))
+
+  const view = renderCards("pokemon")
   fireEvent.press(view.getByTestId("collection-tabs-buy"))
   fireEvent.press(view.getByText("Pikachu"))
   fireEvent.press(await view.findByTestId("card-focus-buy"))
@@ -967,7 +977,7 @@ it("does not flash the offline notice during a brief reconnect while searching a
     )
     mockConnection.isWebSocketConnected = false
 
-    const view = renderCards()
+    const view = renderSearch()
     fireEvent.changeText(view.getByTestId("card-search-input"), "Sol")
     await act(async () => {})
     act(() => jest.advanceTimersByTime(OFFLINE_AFTER_MS - 1))
@@ -978,6 +988,7 @@ it("does not flash the offline notice during a brief reconnect while searching a
       <ThemeProvider initialContext="dark">
         <CardsCollection
           active
+          surface="search"
           game="mtg"
           format="commander"
           back={{ label: "Play", onPress: jest.fn() }}
@@ -1025,4 +1036,159 @@ it("opens store checkout from the To buy tab for supported systems", () => {
 
   expect(view.getByTestId("store-checkout-sheet")).toBeTruthy()
   expect(view.queryByTestId("store-checkout-add-to-buy")).toBeNull()
+})
+
+it("merges decks into My cards under All, omits duplicate Built decks, and opens scanner game picker from All", () => {
+  const onSelectDeck = jest.fn()
+  const onAddDeck = jest.fn()
+  const deck = saveGuestDeck({
+    name: "Picard",
+    game: "mtg",
+    format: "commander",
+    cards: [{ name: "Sol Ring", quantity: 1 }],
+  })
+  const deckKey = deck.deckKey ?? deck.localId
+  buildDeck({ deckKey, name: "Picard", game: "mtg" }, [])
+  addCollectionCard({ ...solRing, quantity: 2 })
+  addCollectionCard({
+    game: "pokemon",
+    cardId: "pika",
+    printingId: "base1-58",
+    name: "Pikachu",
+    setCode: "base1",
+    collectorNumber: "58",
+    quantity: 1,
+  })
+  addToToBuy("mtg", { name: "Sol Ring", printingId: "cmm-410", quantity: 1 })
+  addToToBuy("pokemon", { name: "Pikachu", printingId: "base1-58", quantity: 1 })
+
+  const view = renderCards("all", false, { onSelectDeck, onAddDeck })
+  expect(view.getByTestId("my-cards-decks-section")).toBeTruthy()
+  expect(view.getByText("Picard")).toBeTruthy()
+  expect(view.getByText(/Built/)).toBeTruthy()
+  expect(view.queryByText("Built decks")).toBeNull()
+  expect(within(view.getByTestId("collection-place-all")).getByText("All cards")).toBeTruthy()
+  expect(within(view.getByTestId("collection-place-all")).getByText("3")).toBeTruthy()
+  expect(within(view.getByTestId("collection-tabs-buy")).getByText("2")).toBeTruthy()
+
+  fireEvent.press(view.getByTestId("my-cards-add-deck"))
+  expect(onAddDeck).toHaveBeenCalledTimes(1)
+
+  fireEvent.press(view.getByText("Picard"))
+  expect(onSelectDeck).toHaveBeenCalledWith(expect.objectContaining({ name: "Picard" }))
+
+  fireEvent.press(view.getByTestId("collection-scan-button"))
+  expect(mockScannerProps).toHaveBeenLastCalledWith(
+    expect.objectContaining({ game: "mtg", openGamePicker: true }),
+  )
+})
+
+it("filters Move destinations to places compatible with every selected card under All", () => {
+  const mtgBinder = createBinder({ kind: "binder", name: "Magic Trades", game: "mtg" })
+  const pokeBinder = createBinder({ kind: "binder", name: "Pokemon Trades", game: "pokemon" })
+  const sharedBinder = createBinder({ kind: "binder", name: "Shared Box" })
+  addCollectionCard({ ...solRing, quantity: 1 })
+  addCollectionCard({
+    game: "pokemon",
+    cardId: "pika",
+    printingId: "base1-58",
+    name: "Pikachu",
+    setCode: "base1",
+    collectorNumber: "58",
+    quantity: 1,
+  })
+
+  const view = renderCards("all")
+  fireEvent.press(view.getByTestId("collection-place-all"))
+
+  fireEvent.press(view.getByTestId("collection-select"))
+  fireEvent.press(view.getByText("Sol Ring"))
+  fireEvent.press(view.getByTestId("collection-move-selected"))
+  expect(view.getByTestId(`deck-action-move-${mtgBinder.id}`)).toBeTruthy()
+  expect(view.getByTestId(`deck-action-move-${sharedBinder.id}`)).toBeTruthy()
+  expect(view.queryByTestId(`deck-action-move-${pokeBinder.id}`)).toBeNull()
+  fireEvent.press(view.getByTestId("sheet-swipe-down"))
+
+  fireEvent.press(view.getByText("Pikachu"))
+  fireEvent.press(view.getByTestId("collection-move-selected"))
+  expect(view.getByTestId(`deck-action-move-${sharedBinder.id}`)).toBeTruthy()
+  expect(view.queryByTestId(`deck-action-move-${mtgBinder.id}`)).toBeNull()
+  expect(view.queryByTestId(`deck-action-move-${pokeBinder.id}`)).toBeNull()
+})
+
+it("scopes Import & export and Trade to a concrete game and preserves open binder when scanning under All", () => {
+  catalogDb.replacePrintings(
+    "pokemon",
+    [
+      {
+        game: "pokemon",
+        printingId: "base1-58",
+        cardId: "pika",
+        name: "Pikachu",
+        nameNormalized: "pikachu",
+        setCode: "base1",
+        setName: "Base Set",
+        collectorNumber: "58",
+        finishes: ["nonfoil"],
+      },
+    ],
+    "v1",
+  )
+  const pokeBinder = createBinder({ kind: "binder", name: "Pokemon Binder", game: "pokemon" })
+  const sharedBinder = createBinder({ kind: "binder", name: "Universal Box" })
+  addCollectionCard({
+    game: "pokemon",
+    cardId: "pika",
+    printingId: "base1-58",
+    name: "Pikachu",
+    setCode: "base1",
+    collectorNumber: "58",
+    binderId: pokeBinder.id,
+    quantity: 1,
+  })
+
+  const view = renderCards("all")
+  fireEvent.press(view.getByTestId("collection-actions-button"))
+  expect(view.queryByTestId("deck-action-import-export")).toBeNull()
+  fireEvent.press(view.getByTestId("deck-action-trade"))
+  expect(view.getByTestId("deck-action-trade-game-pokemon")).toBeTruthy()
+  fireEvent.press(view.getByTestId("deck-action-trade-game-pokemon"))
+  fireEvent.changeText(view.getByTestId("trade-search-input"), "Pikachu")
+  fireEvent.press(view.getByText("Pikachu · BASE1 · #58"))
+  fireEvent.press(view.getByText("Back"))
+
+  fireEvent.press(view.getByTestId("collection-actions-button"))
+  fireEvent.press(view.getByTestId("deck-action-trade"))
+  fireEvent.press(view.getByTestId("deck-action-trade-game-pokemon"))
+  expect(view.getByText("Pikachu")).toBeTruthy()
+  fireEvent.press(view.getByText("Back"))
+
+  fireEvent.press(view.getByTestId(`collection-place-${sharedBinder.id}`))
+  fireEvent.press(view.getByTestId("collection-scan-button"))
+  expect(mockScannerProps).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      game: "mtg",
+      openGamePicker: true,
+      into: expect.objectContaining({ title: "Scan into Universal Box" }),
+    }),
+  )
+  fireEvent.press(view.getByTestId("card-scanner-close"))
+  fireEvent.press(view.getByTestId("card-search-back"))
+
+  fireEvent.press(view.getByTestId(`collection-place-${pokeBinder.id}`))
+  fireEvent.press(view.getByTestId("collection-actions-button"))
+  expect(view.getByTestId("deck-action-import-export")).toBeTruthy()
+  fireEvent.press(view.getByTestId("deck-action-trade"))
+  fireEvent.changeText(view.getByTestId("trade-search-input"), "Pikachu")
+  expect(view.getByText("Pikachu · BASE1 · #58")).toBeTruthy()
+  fireEvent.press(view.getByText("Back"))
+
+  fireEvent.press(view.getByTestId("collection-scan-button"))
+  expect(mockScannerProps).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      game: "pokemon",
+      openGamePicker: true,
+      into: expect.objectContaining({ title: "Scan into Pokemon Binder" }),
+    }),
+  )
 })

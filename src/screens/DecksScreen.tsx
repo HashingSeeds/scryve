@@ -46,6 +46,7 @@ import { loadedMagicCards } from "@/features/decks/useMagicCards"
 import { formatName, gameName } from "@/features/game/playSystems"
 import { isSystemVisible } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
+import type { TxKeyPath } from "@/i18n"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -754,6 +755,8 @@ export function DecksScreen({
   access,
   headerNotice,
   pickableIds,
+  titleTx = "decks:shelf.title",
+  headerRight,
 }: {
   back: BackAction
   initialSystem?: string
@@ -764,6 +767,8 @@ export function DecksScreen({
   access?: CloudAccess
   headerNotice?: ReactNode
   pickableIds?: ReadonlySet<string>
+  titleTx?: TxKeyPath
+  headerRight?: ReactNode
 }) {
   const { theme, themed } = useAppTheme()
   const { format, setGame, setFormat, colors, setColors, colorMatch, setColorMatch } =
@@ -877,16 +882,19 @@ export function DecksScreen({
       contentContainerStyle={themed($screen)}
     >
       <Header
-        titleTx="decks:shelf.title"
+        titleTx={titleTx}
         LeftActionComponent={<HeaderBack testID="decks-back" {...back} />}
         backgroundColor={theme.colors.surface}
         RightActionComponent={
-          <HeaderIcon
-            testID="decks-add-deck"
-            icon="plus"
-            label={translate("decks:shelf.addDeck")}
-            onPress={onAddDeck}
-          />
+          <View style={$headerRight}>
+            <HeaderIcon
+              testID="decks-add-deck"
+              icon="plus"
+              label={translate("decks:shelf.addDeck")}
+              onPress={onAddDeck}
+            />
+            {headerRight}
+          </View>
         }
       />
       <View style={themed($content)}>
@@ -1218,3 +1226,4 @@ const $syncHomeLane: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   marginStart: spacing.sm,
 })
 const $syncDisabled: ViewStyle = { opacity: 0.4 }
+const $headerRight: ViewStyle = { flexDirection: "row", alignItems: "center" }

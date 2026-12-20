@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { Pressable, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
@@ -19,7 +19,11 @@ import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
-import type { CollectionGame } from "@/features/collection/systemCapabilities"
+import {
+  supportsCardScanning,
+  systemCommerceCapabilities,
+  type CollectionGame,
+} from "@/features/collection/systemCapabilities"
 import {
   addToToBuy,
   changeToBuyQuantity,
@@ -38,14 +42,17 @@ import {
 } from "@/features/decks/CardScanner"
 import { CardSearch, type CardSearchCollection } from "@/features/decks/CardSearchScreen"
 import { cardDetailsKey } from "@/features/decks/deckCards"
+import { MyDecksSection } from "@/features/decks/MyDecksSection"
 import type { SearchCard } from "@/features/decks/searchCardEntry"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
 import { LocalGameRepository } from "@/features/game/localPersistence"
+import { playSystemFormat } from "@/features/game/playSystems"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import type { TxKeyPath } from "@/i18n"
 import { formatCopies, formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
+import type { DeckSelection } from "@/screens/DecksScreen"
 import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -94,9 +101,11 @@ import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import { addScannedCopy, changeScannedCopy } from "./scannedCopies"
 import { NO_STORE_PICKS, type StorePicks } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
-import { systemCommerceCapabilities } from "./systemCapabilities"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
+
+export type CollectionSystem = CollectionGame | "all"
+export type CollectionSurface = "myCards" | "search"
 
 type SortMode = "value" | "valueLow" | "name" | "recent"
 const SORTS = [
@@ -106,6 +115,8 @@ const SORTS = [
   { id: "recent", tx: "decks:collection.sortRecent" },
 ] as const satisfies readonly { id: SortMode; tx: string }[]
 
+const DEFAULT_SCAN_GAME: CollectionGame =
+  COLLECTION_GAMES.find((id) => supportsCardScanning(id)) ?? "mtg"
 const SCAN_INTO_KEY = "scryve.collection.scanInto.v1"
 const EMPTY_ENTRIES: readonly ValuedCollectionEntry<StoredCollectionEntry>[] = []
 
@@ -116,14 +127,15 @@ const COLLECTION_SYNC_TEXT = {
 } as const satisfies Record<NonNullable<CollectionSyncStatus>, TxKeyPath>
 
 type Opened = { kind: "all" } | { kind: "place"; binderId: string | undefined }
-type Menu = { kind: "actions" } | { kind: "move"; ids: readonly string[] }
+type Menu = { kind: "actions" } | { kind: "move"; ids: readonly string[] } | { kind: "tradeGame" }
 type Dialog =
   { kind: "name"; binder?: StoredBinder; moveIds?: readonly string[] } | { kind: "importExport" }
+type ScopedToBuy = { game: CollectionGame; entry: ToBuyEntry }
 
-function listPlaces(game: CollectionGame) {
+function listPlaces(game: CollectionSystem) {
   const here = (kind: "binder" | "deck") =>
     listBinders(kind)
-      .filter((binder) => !binder.game || binder.game === game)
+      .filter((binder) => game === "all" || !binder.game || binder.game === game)
       .sort((a, b) => a.createdAt - b.createdAt)
   return [...here("binder"), ...here("deck")]
 }
@@ -147,23 +159,47 @@ function placeActions(
 }
 
 type CollectionProps = {
-  game: CollectionGame
-  format: string
+  surface?: CollectionSurface
+  game: CollectionSystem
+  format?: string
   back: BackAction
-  onGameChange: (game: CollectionGame) => void
-  /** why: the Cards tab stays mounted behind Decks and other screens, and the collection prompt is a native modal that would show over them. */
+  onGameChange: (game: CollectionSystem) => void
+  headerUtility?: ReactNode
+  ownerId?: string
+  onSelectDeck?: (deck: DeckSelection) => void
+  onAddDeck?: () => void
+  /** why: tabs stay mounted behind other screens, and the collection prompt is a native modal that would show over them. */
   active: boolean
 }
 
 // why: switching games inside the scanner keeps its Modal presented; only the collection view behind it remounts per game.
 export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: boolean }) {
-  const { game, onGameChange } = props
+  const { game, onGameChange, surface = "myCards" } = props
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
   const liveRevision = useCollectionRevision()
-  const sync = useCatalogSync(game, true)
-  const [scanning, setScanning] = useState(
-    Boolean(scan && systemCommerceCapabilities(game).scanning),
-  )
+  const [scanner, setScanner] = useState<{
+    open: boolean
+    game: CollectionGame
+    openGamePicker: boolean
+  }>(() => {
+    if (!scan) {
+      return {
+        open: false,
+        game: game === "all" ? DEFAULT_SCAN_GAME : game,
+        openGamePicker: false,
+      }
+    }
+    if (game === "all") {
+      return { open: true, game: DEFAULT_SCAN_GAME, openGamePicker: true }
+    }
+    return {
+      open: Boolean(systemCommerceCapabilities(game).scanning),
+      game,
+      openGamePicker: false,
+    }
+  })
+  const scanGame = scanner.open ? scanner.game : game === "all" ? DEFAULT_SCAN_GAME : game
+  const sync = useCatalogSync(scanGame, true)
   const collectionScope = currentCollectionScope()
   const scanIntoKey =
     collectionScope === LOCAL_COLLECTION_SCOPE
@@ -171,36 +207,36 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
       : `${SCAN_INTO_KEY}.${collectionScope}`
   const [savedInto, setSavedInto] = useMMKVString(scanIntoKey, storage)
   const scanEntryIdByScanId = useRef(new Map<number, string>())
-  const nameIndex = useCardNameIndex(game, deviceId, scanning)
+  const nameIndex = useCardNameIndex(scanGame, deviceId, scanner.open)
 
   // why: another device can delete the place being scanned into; scans then go to Unsorted.
   const into = useMemo(() => {
     void liveRevision
     return listBinders().find(
-      (binder) => binder.id === savedInto && (!binder.game || binder.game === game),
+      (binder) => binder.id === savedInto && (!binder.game || binder.game === scanGame),
     )
-  }, [liveRevision, savedInto, game])
+  }, [liveRevision, savedInto, scanGame])
 
   const intoPlaces = useMemo(() => {
     void liveRevision
-    return scanning ? listPlaces(game) : []
-  }, [liveRevision, scanning, game])
+    return scanner.open ? listPlaces(scanGame) : []
+  }, [liveRevision, scanner.open, scanGame])
 
   // why: counted once per scanning game from the list the view already read; re-listing after every scan slowed the scanner.
   const intoCounts = useMemo(() => {
     const counts = new Map<string | undefined, number>()
-    if (!scanning) return counts
-    const placeIds = new Set(listPlaces(game).map((binder) => binder.id))
-    for (const { entry } of valuedCollection(game)) {
+    if (!scanner.open) return counts
+    const placeIds = new Set(listPlaces(scanGame).map((binder) => binder.id))
+    for (const { entry } of valuedCollection(scanGame)) {
       // why: a card in a place another device deleted counts as Unsorted, as the collection shows it.
       const place = entry.binderId && placeIds.has(entry.binderId) ? entry.binderId : undefined
       counts.set(place, (counts.get(place) ?? 0) + entry.quantity)
     }
     return counts
-  }, [scanning, game])
+  }, [scanner.open, scanGame])
 
   const scannedTotalCents = useMemo(() => {
-    if (!scanning) return undefined
+    if (!scanner.open) return undefined
     void liveRevision
     void sync.version
     // why: each scan is one copy, though its entry may hold copies owned before this scan.
@@ -208,39 +244,59 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
       const entry = getCollectionEntry(id)
       return entry ? [{ ...entry, quantity: 1 }] : []
     })
-    return valueCollectionEntries(game, scanned).totals.retailCents
-  }, [scanning, liveRevision, sync.version, game])
+    return valueCollectionEntries(scanGame, scanned).totals.retailCents
+  }, [scanner.open, liveRevision, sync.version, scanGame])
 
   function startScanning(place?: { binderId: string | undefined }) {
     if (place) setSavedInto(place.binderId)
-    setScanning(true)
+    if (game === "all") {
+      const binder = place?.binderId
+        ? listBinders().find((candidate) => candidate.id === place.binderId)
+        : undefined
+      const scopedGame = COLLECTION_GAMES.find((id) => id === binder?.game)
+      setScanner({
+        open: true,
+        game: scopedGame && supportsCardScanning(scopedGame) ? scopedGame : DEFAULT_SCAN_GAME,
+        openGamePicker: true,
+      })
+      return
+    }
+    setScanner({ open: true, game, openGamePicker: false })
   }
 
   function finishScanning() {
     scanEntryIdByScanId.current.clear()
-    setScanning(false)
+    setScanner((current) => ({ ...current, open: false, openGamePicker: false }))
   }
 
-  function scanIntoPlace(scan: ScannedPrintingPayload) {
-    scanEntryIdByScanId.current.set(scan.id, addScannedCopy(game, scan, into?.id))
+  function scanIntoPlace(scanPayload: ScannedPrintingPayload) {
+    scanEntryIdByScanId.current.set(scanPayload.id, addScannedCopy(scanGame, scanPayload, into?.id))
   }
 
   function updateScannedPrinting(scanId: number, update: ScannedPrintingUpdate) {
     const entryId = scanEntryIdByScanId.current.get(scanId)
-    const nextId = entryId ? changeScannedCopy(game, entryId, update) : undefined
+    const nextId = entryId ? changeScannedCopy(scanGame, entryId, update) : undefined
     if (nextId) scanEntryIdByScanId.current.set(scanId, nextId)
     return Boolean(nextId)
   }
 
   return (
     <>
-      <CollectionView key={game} {...props} scanning={scanning} onScan={startScanning} />
-      {scanning ? (
+      <CollectionView
+        key={`${surface}:${game}`}
+        {...props}
+        surface={surface}
+        scanning={scanner.open}
+        onScan={startScanning}
+      />
+      {scanner.open ? (
         <CardScanner
-          game={game}
+          game={scanGame}
+          openGamePicker={scanner.openGamePicker}
           onGameChange={(next) => {
             scanEntryIdByScanId.current.clear()
-            onGameChange(next)
+            setScanner((current) => ({ ...current, game: next, openGamePicker: false }))
+            if (game !== "all") onGameChange(next)
           }}
           nameIndex={nameIndex}
           singleton={false}
@@ -273,10 +329,15 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
 }
 
 function CollectionView({
+  surface = "myCards",
   game,
   format,
   back,
   onGameChange,
+  headerUtility,
+  ownerId,
+  onSelectDeck,
+  onAddDeck,
   active,
   scanning,
   onScan,
@@ -285,54 +346,70 @@ function CollectionView({
   onScan: (place?: { binderId: string | undefined }) => void
 }) {
   const { themed, theme } = useAppTheme()
+  const isSearch = surface === "search"
+  const isAll = !isSearch && game === "all"
+  const concreteGame: CollectionGame = game === "all" ? DEFAULT_SCAN_GAME : game
+  const activeFormat = format ?? playSystemFormat(concreteGame)
+  const activeGames = useMemo<readonly CollectionGame[]>(
+    () => (isAll ? COLLECTION_GAMES : [concreteGame]),
+    [isAll, concreteGame],
+  )
   const liveRevision = useCollectionRevision()
-  const sync = useCatalogSync(game, true)
+  const sync = useCatalogSync(concreteGame, true)
   const collectionSync = useCollectionSyncStatus()
 
-  const [tab, setTab] = useState<"catalog" | "places" | "buy">("catalog")
+  const [tab, setTab] = useState<"places" | "buy">("places")
   const [searchReset, setSearchReset] = useState(0)
-  const toBuyRevision = useToBuyRevision(game)
-  const [toBuyCopiedAt, setToBuyCopiedAt] = useState<{ game: CollectionGame; revision: number }>()
-  const [movedBought, setMovedBought] = useState<{ game: CollectionGame; copies: number }>()
+  const toBuyRevision = useToBuyRevision(isAll ? "all" : concreteGame)
+  const [toBuyCopiedAt, setToBuyCopiedAt] = useState<{
+    game: CollectionSystem
+    revision: number
+  }>()
+  const [movedBought, setMovedBought] = useState<{ game: CollectionSystem; copies: number }>()
   const movedBoughtCopies = movedBought?.game === game ? movedBought.copies : undefined
   const [view, setView] = useState<Opened>()
   const [selection, setSelection] = useState<ReadonlySet<string>>()
   const [sort, setSort] = useState<SortMode>("value")
   const [menu, setMenu] = useState<Menu>()
+  const [systemSheetOpen, setSystemSheetOpen] = useState(false)
   const afterSheet = useRef<() => void>(undefined)
   const [dialog, setDialog] = useState<Dialog>()
   const [placeName, setPlaceName] = useState("")
   const [importText, setImportText] = useState("")
   const [importMessage, setImportMessage] = useState<string>()
-  const capabilities = systemCommerceCapabilities(game)
-  const systemLabel = collectionGameLabel(game)
+  const capabilities = systemCommerceCapabilities(concreteGame)
+  const showValue = isAll || capabilities.printingsAndPrices
+  const systemLabel = isAll
+    ? translate("decks:collection.allGames")
+    : collectionGameLabel(concreteGame)
   const [tradeOpen, setTradeOpen] = useState(false)
+  const [tradeGame, setTradeGame] = useState<CollectionGame>(concreteGame)
   const [scanUnavailableOpen, setScanUnavailableOpen] = useState(false)
   const [buyCheckoutOpen, setBuyCheckoutOpen] = useState(false)
   const [buyPicks, setBuyPicks] = useState<StorePicks>(NO_STORE_PICKS)
   const [editingEntry, setEditingEntry] = useState<StoredCollectionEntry>()
-  // why: a To buy row names the card; tapping it opens the same dialog Catalog uses, so the player can see what they queued.
-  const [buyFocus, setBuyFocus] = useState<ToBuyEntry>()
-  const [conditionFocus, setConditionFocus] = useState<ToBuyEntry>()
+  // why: a To buy row names the card; tapping it opens the same dialog Search uses, so the player can see what they queued.
+  const [buyFocus, setBuyFocus] = useState<ScopedToBuy>()
+  const [conditionFocus, setConditionFocus] = useState<ScopedToBuy>()
   const buyFocusSheet = useSheetPresence(buyFocus)
   const shownBuyFocus = buyFocusSheet.shown
   const buyFocusDetails = useCardDetails(
     shownBuyFocus
       ? {
-          detailKey: cardDetailsKey(shownBuyFocus, game),
-          name: shownBuyFocus.name,
-          game,
-          printingId: shownBuyFocus.printingId,
-          catalogCardId: shownBuyFocus.cardId ?? shownBuyFocus.printingId,
+          detailKey: cardDetailsKey(shownBuyFocus.entry, shownBuyFocus.game),
+          name: shownBuyFocus.entry.name,
+          game: shownBuyFocus.game,
+          printingId: shownBuyFocus.entry.printingId,
+          catalogCardId: shownBuyFocus.entry.cardId ?? shownBuyFocus.entry.printingId,
         }
       : undefined,
   )
   const buyFocusPrinting = shownBuyFocus
     ? resolveCardPrinting(
-        game,
+        shownBuyFocus.game,
         {
-          name: shownBuyFocus.name,
-          printingId: shownBuyFocus.printingId,
+          name: shownBuyFocus.entry.name,
+          printingId: shownBuyFocus.entry.printingId,
         },
         { match: "statedOnly" },
       ).printing
@@ -345,8 +422,8 @@ function CollectionView({
 
   const places = useMemo(() => {
     void revision
-    return listPlaces(game)
-  }, [revision, game])
+    return listPlaces(isSearch ? concreteGame : game)
+  }, [revision, isSearch, concreteGame, game])
   const nameOf = (binderId: string | undefined) =>
     places.find((binder) => binder.id === binderId)?.name ?? translate("decks:collection.unsorted")
   // why: another device can delete a place while this one still has cards in it; those cards show as Unsorted.
@@ -363,8 +440,8 @@ function CollectionView({
   const allValued = useMemo(() => {
     void revision
     void sync.version
-    return valuedCollection(game)
-  }, [revision, sync.version, game])
+    return activeGames.flatMap((id) => valuedCollection(id))
+  }, [revision, sync.version, activeGames])
 
   const placeTotals = useMemo(() => {
     const totals = new Map<string | undefined, { cards: number; retailCents: number }>()
@@ -433,8 +510,12 @@ function CollectionView({
     setDialog(next)
   }
 
+  const openBinderGame = COLLECTION_GAMES.find((id) => id === openBinder?.game)
+  const scopedGame: CollectionGame | undefined = isAll ? openBinderGame : concreteGame
+  const importExportGame = scopedGame
+
   function startScanning() {
-    if (!capabilities.scanning) {
+    if (!isAll && !capabilities.scanning) {
       setScanUnavailableOpen(true)
       return
     }
@@ -452,10 +533,10 @@ function CollectionView({
   }
 
   function addFromCatalog(card: SearchCard) {
-    const resolved = resolveCardPrinting(game, searchPrintingRef(card))
+    const resolved = resolveCardPrinting(concreteGame, searchPrintingRef(card))
     const printing = resolved.printing
     addCollectionCard({
-      game,
+      game: concreteGame,
       cardId: printing?.cardId ?? ("oracleId" in card ? card.oracleId : card.cardId),
       printingId: printing?.printingId ?? resolved.statedId ?? `name:${resolved.nameKey}`,
       name: printing?.name ?? card.name,
@@ -474,15 +555,27 @@ function CollectionView({
   }
 
   const collectionActions = (): DeckAction[] => [
-    {
-      id: "import-export",
-      label: translate("decks:collection.importExport"),
-      onPress: () => closeMenu(() => openDialog({ kind: "importExport" })),
-    },
+    ...(importExportGame
+      ? [
+          {
+            id: "import-export",
+            label: translate("decks:collection.importExport"),
+            onPress: () => closeMenu(() => openDialog({ kind: "importExport" })),
+          },
+        ]
+      : []),
     {
       id: "trade",
       label: translate("decks:collection.trade"),
-      onPress: () => closeMenu(() => setTradeOpen(true)),
+      onPress: () =>
+        closeMenu(() => {
+          if (scopedGame) {
+            setTradeGame(scopedGame)
+            setTradeOpen(true)
+          } else {
+            setMenu({ kind: "tradeGame" })
+          }
+        }),
     },
     ...(openBinder
       ? [
@@ -509,19 +602,41 @@ function CollectionView({
         ]
       : []),
   ]
-  const moveActions = (ids: readonly string[]): DeckAction[] => [
-    ...placeActions(
-      places,
-      (binderId) => placeTotals.get(binderId)?.cards ?? 0,
-      "move",
-      (binderId) => closeMenu(() => moveTo(ids, binderId)),
-    ),
-    {
-      id: "move-new",
-      label: translate("decks:collection.newPlace"),
-      onPress: () => closeMenu(() => openDialog({ kind: "name", moveIds: ids })),
-    },
-  ]
+  const tradeGameActions = (): DeckAction[] =>
+    COLLECTION_GAMES.map((id) => ({
+      id: `trade-game-${id}`,
+      label: collectionGameLabel(id),
+      onPress: () =>
+        closeMenu(() => {
+          setTradeGame(id)
+          setTradeOpen(true)
+        }),
+    }))
+
+  const moveActions = (ids: readonly string[]): DeckAction[] => {
+    const idSet = new Set(ids)
+    const selectedGames = new Set<string>()
+    for (const { entry } of allValued) {
+      if (idSet.has(entry.id)) selectedGames.add(entry.game)
+    }
+    const compatiblePlaces = places.filter(
+      (binder) =>
+        !binder.game || [...selectedGames].every((selectedGame) => binder.game === selectedGame),
+    )
+    return [
+      ...placeActions(
+        compatiblePlaces,
+        (binderId) => placeTotals.get(binderId)?.cards ?? 0,
+        "move",
+        (binderId) => closeMenu(() => moveTo(ids, binderId)),
+      ),
+      {
+        id: "move-new",
+        label: translate("decks:collection.newPlace"),
+        onPress: () => closeMenu(() => openDialog({ kind: "name", moveIds: ids })),
+      },
+    ]
+  }
 
   const placeRow = (binderId: string | undefined) => {
     const total = placeTotals.get(binderId)
@@ -532,14 +647,14 @@ function CollectionView({
         name={nameOf(binderId)}
         cards={total?.cards ?? 0}
         retailCents={total?.retailCents ?? 0}
-        showValue={capabilities.printingsAndPrices}
+        showValue={showValue}
         onPress={() => openView({ kind: "place", binderId })}
       />
     )
   }
 
   const selected = selection ?? new Set<string>()
-  const myCardsHeading = translate("decks:collection.myCards")
+  const allCardsHeading = translate("decks:collection.allCards")
   const entriesSummary = (
     <>
       <View style={themed($summary)}>
@@ -547,7 +662,7 @@ function CollectionView({
           <Text
             preset="subheading"
             numberOfLines={1}
-            text={openPlace ? nameOf(openPlace.binderId) : myCardsHeading}
+            text={openPlace ? nameOf(openPlace.binderId) : allCardsHeading}
           />
           <Text
             testID="collection-summary"
@@ -556,13 +671,13 @@ function CollectionView({
             numberOfLines={1}
             text={joinParts([
               translate("decks:cardCount", { count: totals.cards }),
-              capabilities.printingsAndPrices ? formatCurrency(totals.retailCents, "USD") : "",
-              capabilities.printingsAndPrices && totals.buylistCents > 0
+              showValue ? formatCurrency(totals.retailCents, "USD") : "",
+              showValue && totals.buylistCents > 0
                 ? translate("decks:collection.buylistTotal", {
                     total: formatCurrency(totals.buylistCents, "USD"),
                   })
                 : "",
-              !capabilities.printingsAndPrices
+              !showValue
                 ? translate("decks:collection.pricingUnavailable", { game: systemLabel })
                 : "",
               sync.syncing ? translate("decks:collection.syncingPrices") : "",
@@ -582,7 +697,7 @@ function CollectionView({
           size="sm"
           tone="dim"
           tx={
-            capabilities.scanning
+            isAll || capabilities.scanning
               ? "decks:collection.emptyCollection"
               : "decks:collection.emptyCollectionNoScan"
           }
@@ -590,20 +705,20 @@ function CollectionView({
       ) : null}
     </>
   )
-  const toBuyList = useMemo(() => {
+  const toBuyItems = useMemo<ScopedToBuy[]>(() => {
     void toBuyRevision
-    return listToBuy(game)
-  }, [game, toBuyRevision])
-  const toBuyRemaining = useMemo(() => toBuyList.filter((entry) => !entry.done), [toBuyList])
-  const boughtEntries = useMemo(() => toBuyList.filter((entry) => entry.done), [toBuyList])
-  const toBuyCopies = toBuyRemaining.reduce((sum, entry) => sum + entry.quantity, 0)
+    return activeGames.flatMap((id) => listToBuy(id).map((entry) => ({ game: id, entry })))
+  }, [activeGames, toBuyRevision])
+  const toBuyRemaining = useMemo(() => toBuyItems.filter(({ entry }) => !entry.done), [toBuyItems])
+  const boughtItems = useMemo(() => toBuyItems.filter(({ entry }) => entry.done), [toBuyItems])
+  const toBuyCopies = toBuyRemaining.reduce((sum, { entry }) => sum + entry.quantity, 0)
   const toBuyTotal = toBuyRemaining.reduce(
-    (sum, entry) => sum + (entry.priceCents ?? 0) * entry.quantity,
+    (sum, { entry }) => sum + (entry.priceCents ?? 0) * entry.quantity,
     0,
   )
   const toBuyCopied = toBuyCopiedAt?.game === game && toBuyCopiedAt.revision === toBuyRevision
   const copyToBuyList = () => {
-    const lines = toBuyRemaining.map((entry) =>
+    const lines = toBuyRemaining.map(({ entry }) =>
       joinParts([
         entry.quantity > 1 ? `${formatCopies(entry.quantity)} ${entry.name}` : entry.name,
         entry.setCode ? entry.setCode.toUpperCase() : "",
@@ -619,8 +734,12 @@ function CollectionView({
       () => {},
     )
   }
-  function addPrintingToBuy({ name }: { name: string }, printing: BuyPrinting) {
-    addToToBuy(game, {
+  function addPrintingToBuy(
+    targetGame: CollectionGame,
+    { name }: { name: string },
+    printing: BuyPrinting,
+  ) {
+    addToToBuy(targetGame, {
       ...printing,
       name,
       quantity: 1,
@@ -629,46 +748,59 @@ function CollectionView({
   }
   // why: adding and removing are separate transactions so a failed add never loses bought rows.
   function moveBoughtToCollection() {
-    if (boughtEntries.length === 0) return
-    const resolved = resolveCardPrintings(
-      game,
-      boughtEntries.map((entry) => ({
-        name: entry.name,
-        cardId: entry.cardId,
-        printingId: entry.printingId,
-      })),
-      { match: "keepStated" },
-    )
-    const inputs = boughtEntries.map((entry, index) => {
-      const match = resolved[index]
-      const printing = match.printing
-      return {
-        game,
-        cardId: printing?.cardId ?? entry.cardId ?? `name:${match.nameKey}`,
-        printingId: printing?.printingId ?? match.statedId ?? `name:${match.nameKey}`,
-        name: printing?.name ?? entry.name,
-        setCode: printing?.setCode ?? entry.setCode ?? "",
-        collectorNumber: printing?.collectorNumber ?? entry.collectorNumber ?? "",
-        finish: preferredFinish(printing),
-        ...(entry.condition ? { condition: entry.condition } : {}),
-        quantity: entry.quantity,
-        imageUrl: printing?.imageUrl,
-        smallImageUrl: printing?.smallImageUrl,
-      }
-    })
-    addCollectionCards(inputs)
-    removeToBuyEntries(game, new Set(boughtEntries.map((entry) => entry.id)))
-    setMovedBought({
-      game,
-      copies: inputs.reduce((sum, input) => sum + (input.quantity ?? 1), 0),
-    })
+    if (boughtItems.length === 0) return
+    const byGame = new Map<CollectionGame, ToBuyEntry[]>()
+    for (const item of boughtItems) {
+      const list = byGame.get(item.game) ?? []
+      list.push(item.entry)
+      byGame.set(item.game, list)
+    }
+    let movedCopies = 0
+    for (const [entryGame, gameBought] of byGame) {
+      const resolved = resolveCardPrintings(
+        entryGame,
+        gameBought.map((entry) => ({
+          name: entry.name,
+          cardId: entry.cardId,
+          printingId: entry.printingId,
+        })),
+        { match: "keepStated" },
+      )
+      const inputs = gameBought.map((entry, index) => {
+        const match = resolved[index]
+        const printing = match.printing
+        return {
+          game: entryGame,
+          cardId: printing?.cardId ?? entry.cardId ?? `name:${match.nameKey}`,
+          printingId: printing?.printingId ?? match.statedId ?? `name:${match.nameKey}`,
+          name: printing?.name ?? entry.name,
+          setCode: printing?.setCode ?? entry.setCode ?? "",
+          collectorNumber: printing?.collectorNumber ?? entry.collectorNumber ?? "",
+          finish: preferredFinish(printing),
+          ...(entry.condition ? { condition: entry.condition } : {}),
+          quantity: entry.quantity,
+          imageUrl: printing?.imageUrl,
+          smallImageUrl: printing?.smallImageUrl,
+        }
+      })
+      addCollectionCards(inputs)
+      removeToBuyEntries(entryGame, new Set(gameBought.map((entry) => entry.id)))
+      movedCopies += inputs.reduce((sum, input) => sum + (input.quantity ?? 1), 0)
+    }
+    setMovedBought({ game, copies: movedCopies })
   }
-  function printingCount({ name }: { name: string }, printing: BuyPrinting) {
-    return toBuyQuantity(toBuyList, { name, printingId: printing.printingId })
+  function printingCount(
+    targetGame: CollectionGame,
+    { name }: { name: string },
+    printing: BuyPrinting,
+  ) {
+    const gameList = toBuyItems.filter((item) => item.game === targetGame).map((item) => item.entry)
+    return toBuyQuantity(gameList, { name, printingId: printing.printingId })
   }
-  function pickToBuyCondition(entry: ToBuyEntry, nextCondition: CardCondition | undefined) {
+  function pickToBuyCondition(target: ScopedToBuy, nextCondition: CardCondition | undefined) {
+    const { game: entryGame, entry } = target
     const printing = entry.printingId
-      ? resolveCardPrinting(game, {
+      ? resolveCardPrinting(entryGame, {
           name: entry.name,
           cardId: entry.cardId,
           printingId: entry.printingId,
@@ -676,56 +808,74 @@ function CollectionView({
       : undefined
     const priceCents = printing
       ? lookupPrintingPrice(
-          game,
+          entryGame,
           printing.printingId,
           preferredFinish(printing),
           nextCondition ?? "NM",
         ).retailCents
       : undefined
-    setToBuyCondition(game, entry.id, nextCondition, priceCents)
+    setToBuyCondition(entryGame, entry.id, nextCondition, priceCents)
     setConditionFocus(undefined)
   }
-  function renderBuyRow(entry: ToBuyEntry) {
+  function renderBuyRow(item: ScopedToBuy) {
+    const { game: entryGame, entry } = item
     return (
       <ToBuyRow
-        key={entry.id}
+        key={`${entryGame}:${entry.id}`}
         entry={entry}
+        gameLabel={isAll ? collectionGameLabel(entryGame) : undefined}
         onToggle={() => {
           setMovedBought(undefined)
-          setToBuyDone(game, entry.id, !entry.done)
+          setToBuyDone(entryGame, entry.id, !entry.done)
         }}
-        onChangeQuantity={(delta) => changeToBuyQuantity(game, entry.id, delta)}
-        onEditCondition={() => setConditionFocus(entry)}
-        onShow={() => setBuyFocus(entry)}
+        onChangeQuantity={(delta) => changeToBuyQuantity(entryGame, entry.id, delta)}
+        onEditCondition={() => setConditionFocus(item)}
+        onShow={() => setBuyFocus(item)}
       />
     )
   }
+  const remainingGames = useMemo(
+    () => [...new Set(toBuyRemaining.map((item) => item.game))],
+    [toBuyRemaining],
+  )
+  const checkoutGame: CollectionGame | undefined = isAll
+    ? remainingGames.length === 1
+      ? remainingGames[0]
+      : undefined
+    : concreteGame
+  const checkoutCapabilities = checkoutGame ? systemCommerceCapabilities(checkoutGame) : undefined
   const toBuyCheckoutItems = useMemo<DeckOwnershipItem[]>(
     () =>
-      toBuyRemaining.map((entry) => ({
-        name: entry.name,
-        cardId: entry.cardId ?? `name:${normalizePrintingName(entry.name)}`,
-        printingId: entry.printingId,
-        card: {
+      toBuyRemaining
+        .filter((item) => item.game === checkoutGame)
+        .map(({ entry }) => ({
           name: entry.name,
-          quantity: entry.quantity,
-          ...(entry.cardId ? { cardId: entry.cardId } : {}),
-          ...(entry.printingId ? { printingId: entry.printingId } : {}),
-          ...(entry.setCode ? { setCode: entry.setCode } : {}),
-          ...(entry.collectorNumber ? { collectorNumber: entry.collectorNumber } : {}),
-        },
-        needed: entry.quantity,
-        owned: 0,
-        missing: entry.quantity,
-      })),
-    [toBuyRemaining],
+          cardId: entry.cardId ?? `name:${normalizePrintingName(entry.name)}`,
+          printingId: entry.printingId,
+          card: {
+            name: entry.name,
+            quantity: entry.quantity,
+            ...(entry.cardId ? { cardId: entry.cardId } : {}),
+            ...(entry.printingId ? { printingId: entry.printingId } : {}),
+            ...(entry.setCode ? { setCode: entry.setCode } : {}),
+            ...(entry.collectorNumber ? { collectorNumber: entry.collectorNumber } : {}),
+          },
+          needed: entry.quantity,
+          owned: 0,
+          missing: entry.quantity,
+        })),
+    [toBuyRemaining, checkoutGame],
   )
   const canCheckoutToBuy = useMemo(() => {
     void sync.version
-    return (
-      capabilities.stores.length > 0 && catalogDb.hasPrintings(game) && catalogDb.hasPrices(game)
+    return Boolean(
+      checkoutGame &&
+      checkoutCapabilities &&
+      checkoutCapabilities.stores.length > 0 &&
+      catalogDb.hasPrintings(checkoutGame) &&
+      catalogDb.hasPrices(checkoutGame),
     )
-  }, [capabilities.stores.length, game, sync.version])
+  }, [checkoutCapabilities, checkoutGame, sync.version])
   const buySummary = (
     <>
       <View style={themed($summary)}>
@@ -758,7 +908,7 @@ function CollectionView({
           onPress={() => setBuyCheckoutOpen(true)}
         />
       ) : null}
-      {capabilities.stores.length === 0 ? (
+      {!isAll && capabilities.stores.length === 0 ? (
         <Text
           testID="collection-to-buy-checkout-unavailable"
           size="xs"
@@ -766,7 +916,7 @@ function CollectionView({
           text={translate("decks:collection.toBuyCheckoutUnavailable", { game: systemLabel })}
         />
       ) : null}
-      {toBuyList.length === 0 ? (
+      {toBuyItems.length === 0 ? (
         <Text size="sm" tone="dim" tx="decks:collection.emptyToBuy" />
       ) : null}
       {movedBoughtCopies !== undefined ? (
@@ -779,10 +929,10 @@ function CollectionView({
         />
       ) : null}
       {toBuyRemaining.map(renderBuyRow)}
-      {boughtEntries.length > 0 ? (
+      {boughtItems.length > 0 ? (
         <SectionHeader
           label={translate("decks:collection.bought")}
-          count={boughtEntries.length}
+          count={boughtItems.length}
           style={themed($placesHeader)}
           action={
             <TextAction
@@ -793,65 +943,10 @@ function CollectionView({
           }
         />
       ) : null}
-      {boughtEntries.map(renderBuyRow)}
+      {boughtItems.map(renderBuyRow)}
     </>
   )
-  const summary = view ? (
-    entriesSummary
-  ) : tab === "buy" ? (
-    buySummary
-  ) : tab === "places" ? (
-    <>
-      <PlaceRow
-        testID="collection-place-all"
-        name={myCardsHeading}
-        detail={
-          !capabilities.printingsAndPrices ||
-          totals.buylistCents > 0 ||
-          sync.syncing ||
-          collectionSync
-            ? joinParts([
-                !capabilities.printingsAndPrices
-                  ? translate("decks:collection.pricingUnavailable", { game: systemLabel })
-                  : "",
-                capabilities.printingsAndPrices && totals.buylistCents > 0
-                  ? translate("decks:collection.buylistTotal", {
-                      total: formatCurrency(totals.buylistCents, "USD"),
-                    })
-                  : "",
-                sync.syncing ? translate("decks:collection.syncingPrices") : "",
-                collectionSync ? translate(COLLECTION_SYNC_TEXT[collectionSync]) : "",
-              ])
-            : undefined
-        }
-        cards={totals.cards}
-        retailCents={totals.retailCents}
-        showValue={capabilities.printingsAndPrices}
-        onPress={() => openView({ kind: "all" })}
-      />
-      <SectionHeader
-        label={translate("decks:collection.places")}
-        style={themed($placesHeader)}
-        action={
-          <TextAction
-            testID="collection-new-place"
-            tx="decks:collection.addPlace"
-            accessibilityLabel={translate("decks:collection.newPlace")}
-            onPress={() => openDialog({ kind: "name" })}
-          />
-        }
-      />
-      {placeRow(undefined)}
-      {places.filter((binder) => binder.kind === "binder").map((binder) => placeRow(binder.id))}
-      {places.some((binder) => binder.kind === "deck") ? (
-        <SectionHeader
-          label={translate("decks:collection.builtDecks")}
-          style={themed($placesHeader)}
-        />
-      ) : null}
-      {places.filter((binder) => binder.kind === "deck").map((binder) => placeRow(binder.id))}
-    </>
-  ) : (
+  const searchSummary = (
     <View style={themed($catalogLanding)}>
       <Icon icon="search" size={40} color={theme.colors.textDim} />
       {entries.length === 0 ? (
@@ -869,19 +964,85 @@ function CollectionView({
       )}
     </View>
   )
+  const placesSummary = (
+    <>
+      {onSelectDeck && onAddDeck ? (
+        <MyDecksSection
+          system={game}
+          ownerId={ownerId}
+          onSelect={onSelectDeck}
+          onAddDeck={onAddDeck}
+        />
+      ) : null}
+      <View style={onSelectDeck && onAddDeck ? themed($placesHeader) : undefined}>
+        <PlaceRow
+          testID="collection-place-all"
+          name={allCardsHeading}
+          detail={
+            !showValue || totals.buylistCents > 0 || sync.syncing || collectionSync
+              ? joinParts([
+                  !showValue
+                    ? translate("decks:collection.pricingUnavailable", { game: systemLabel })
+                    : "",
+                  showValue && totals.buylistCents > 0
+                    ? translate("decks:collection.buylistTotal", {
+                        total: formatCurrency(totals.buylistCents, "USD"),
+                      })
+                    : "",
+                  sync.syncing ? translate("decks:collection.syncingPrices") : "",
+                  collectionSync ? translate(COLLECTION_SYNC_TEXT[collectionSync]) : "",
+                ])
+              : undefined
+          }
+          cards={totals.cards}
+          retailCents={totals.retailCents}
+          showValue={showValue}
+          onPress={() => openView({ kind: "all" })}
+        />
+      </View>
+      <SectionHeader
+        label={translate("decks:collection.places")}
+        style={themed($placesHeader)}
+        action={
+          <TextAction
+            testID="collection-new-place"
+            tx="decks:collection.addPlace"
+            accessibilityLabel={translate("decks:collection.newPlace")}
+            onPress={() => openDialog({ kind: "name" })}
+          />
+        }
+      />
+      {placeRow(undefined)}
+      {places.filter((binder) => binder.kind === "binder").map((binder) => placeRow(binder.id))}
+    </>
+  )
+  const summary = isSearch
+    ? searchSummary
+    : view
+      ? entriesSummary
+      : tab === "buy"
+        ? buySummary
+        : placesSummary
 
+  const systemOptions = isSearch
+    ? COLLECTION_GAMES.map((id) => ({ id, label: collectionGameLabel(id) }))
+    : [
+        { id: "all", label: translate("decks:collection.allGames") },
+        ...COLLECTION_GAMES.map((id) => ({ id, label: collectionGameLabel(id) })),
+      ]
   const filterExtras = (
     <>
       <SelectField
         testID="collection-filter-system"
         label={translate("decks:shelf.system")}
         field="system"
-        options={COLLECTION_GAMES.map((id) => ({
-          id,
-          label: collectionGameLabel(id),
-        }))}
-        value={game}
+        options={systemOptions}
+        value={isSearch ? concreteGame : game}
         onSelect={(value) => {
+          if (!isSearch && value === "all") {
+            onGameChange("all")
+            return
+          }
           const next = COLLECTION_GAMES.find((id) => id === value)
           if (next) onGameChange(next)
         }}
@@ -900,11 +1061,10 @@ function CollectionView({
     </>
   )
 
-  const tabs = (
+  const tabs = isSearch ? undefined : (
     <Tabs
       testID="collection-tabs"
       tabs={[
-        { id: "catalog", label: translate("decks:collection.catalog") },
         { id: "places", label: translate("decks:collection.places") },
         {
           id: "buy",
@@ -914,7 +1074,6 @@ function CollectionView({
       ]}
       selectedId={tab}
       onSelect={(id) => {
-        // why: a drill-in stays open across a tab switch, so Catalog would keep adding into the binder.
         openView(undefined)
         setToBuyCopiedAt(undefined)
         setMovedBought(undefined)
@@ -924,9 +1083,14 @@ function CollectionView({
     />
   )
 
-  const buying = tab === "buy" && !view
+  const buying = !isSearch && tab === "buy" && !view
+  const hideSearch = !isSearch && !view
   const layer: CardSearchCollection = {
     priceOrder: sort === "value" ? "desc" : sort === "valueLow" ? "asc" : undefined,
+    headerTitle: isSearch ? undefined : systemLabel,
+    onHeaderTitlePress: isSearch ? undefined : () => setSystemSheetOpen(true),
+    ownedOnlySearch: isAll,
+    hideGameFilters: isAll,
     actions: (
       <>
         <HeaderIcon
@@ -935,12 +1099,14 @@ function CollectionView({
           label={translate("decks:cardSearch.scanLabel")}
           onPress={startScanning}
         />
-        <HeaderIcon
-          testID="collection-actions-button"
-          icon="more"
-          label={translate("decks:collection.actions")}
-          onPress={() => setMenu({ kind: "actions" })}
-        />
+        {!isSearch ? (
+          <HeaderIcon
+            testID="collection-actions-button"
+            icon="more"
+            label={translate("decks:collection.actions")}
+            onPress={() => setMenu({ kind: "actions" })}
+          />
+        ) : null}
       </>
     ),
     filterExtras,
@@ -949,33 +1115,43 @@ function CollectionView({
     searchReset,
     tabs,
     summary,
-    // why: the To buy tab is a plain list; its cards are added from Catalog's card dialog.
-    hideSearch: buying,
-    entries: buying ? EMPTY_ENTRIES : entries,
-    // why: Catalog is a search landing; owned rows live in the Places drill-ins until a search matches them.
-    entriesOnSearch: !view,
-    onBuy: addPrintingToBuy,
-    toBuyCount: printingCount,
+    hideSearch,
+    entries: hideSearch ? EMPTY_ENTRIES : entries,
+    // why: Search hides owned rows until a search or filter matches them; drill-ins show every owned row right away.
+    entriesOnSearch: isSearch,
+    onBuy: (card, printing) => addPrintingToBuy(concreteGame, card, printing),
+    toBuyCount: (card, printing) => printingCount(concreteGame, card, printing),
     rowState: buying ? toBuyRevision : selection,
-    renderEntry: ({ entry, retailCents }) => (
-      <CollectionEntryRow
-        entry={entry}
-        retailCents={retailCents * entry.quantity}
-        place={openPlace ? undefined : nameOf(entry.binderId)}
-        selected={selection ? selection.has(entry.id) : undefined}
-        onPress={() => {
-          if (!selection) return setEditingEntry(entry)
-          const next = new Set(selection)
-          if (!next.delete(entry.id)) next.add(entry.id)
-          setSelection(next)
-        }}
-      />
-    ),
+    renderEntry: ({ entry, retailCents }) => {
+      const entryGame = COLLECTION_GAMES.find((id) => id === entry.game)
+      const placeLabel = openPlace
+        ? isAll && entryGame
+          ? collectionGameLabel(entryGame)
+          : undefined
+        : joinParts([
+            isAll && entryGame ? collectionGameLabel(entryGame) : "",
+            nameOf(entry.binderId),
+          ])
+      return (
+        <CollectionEntryRow
+          entry={entry}
+          retailCents={retailCents * entry.quantity}
+          place={placeLabel || undefined}
+          selected={selection ? selection.has(entry.id) : undefined}
+          onPress={() => {
+            if (!selection) return setEditingEntry(entry)
+            const next = new Set(selection)
+            if (!next.delete(entry.id)) next.add(entry.id)
+            setSelection(next)
+          }}
+        />
+      )
+    },
     catalogDetail: (card) => {
-      const printing = resolveCardPrinting(game, searchPrintingRef(card)).printing
+      const printing = resolveCardPrinting(concreteGame, searchPrintingRef(card)).printing
       if (!printing) return undefined
       const retailCents = lookupPrintingPrice(
-        game,
+        concreteGame,
         printing.printingId,
         preferredFinish(printing),
         "NM",
@@ -1006,17 +1182,18 @@ function CollectionView({
     <View style={$flex1}>
       {active && !scanning ? <CollectionClaimPrompt /> : null}
       <CardSearch
-        game={game}
-        format={format}
+        game={concreteGame}
+        format={activeFormat}
         presentation="screen"
         back={
           view
             ? {
-                label: translate("decks:cardSearch.lookupTitle"),
+                label: translate("common:appNavigation.myCards"),
                 onPress: () => openView(undefined),
               }
             : back
         }
+        headerUtility={headerUtility}
         collection={layer}
         onGameChange={(next) => onGameChange(next)}
         onClose={back.onPress}
@@ -1034,10 +1211,44 @@ function CollectionView({
         </View>
       ) : null}
 
+      {!isSearch ? (
+        <DeckActionsSheet
+          testID="card-search-system-sheet"
+          visible={systemSheetOpen}
+          actions={[
+            {
+              id: "system-all",
+              label: translate("decks:collection.allGames"),
+              selected: isAll,
+              onPress: () => {
+                setSystemSheetOpen(false)
+                if (!isAll) onGameChange("all")
+              },
+            },
+            ...COLLECTION_GAMES.map((id) => ({
+              id: `system-${id}`,
+              label: collectionGameLabel(id),
+              selected: !isAll && id === concreteGame,
+              onPress: () => {
+                setSystemSheetOpen(false)
+                if (game !== id) onGameChange(id)
+              },
+            })),
+          ]}
+          onClose={() => setSystemSheetOpen(false)}
+        />
+      ) : null}
+
       <DeckActionsSheet
         testID="collection-menu"
         visible={menu !== undefined}
-        actions={menu?.kind === "move" ? moveActions(menu.ids) : collectionActions()}
+        actions={
+          menu?.kind === "move"
+            ? moveActions(menu.ids)
+            : menu?.kind === "tradeGame"
+              ? tradeGameActions()
+              : collectionActions()
+        }
         onClose={() => closeMenu()}
         onDismissed={() => {
           const then = afterSheet.current
@@ -1073,7 +1284,11 @@ function CollectionView({
                 renameBinder(dialog.binder.id, placeName)
                 return
               }
-              const created = createBinder({ kind: "binder", name: placeName, game })
+              const created = createBinder({
+                kind: "binder",
+                name: placeName,
+                ...(isAll ? {} : { game: concreteGame }),
+              })
               if (dialog.moveIds) moveTo(dialog.moveIds, created.id)
               else openView({ kind: "place", binderId: created.id })
             }}
@@ -1081,7 +1296,7 @@ function CollectionView({
         </DialogCard>
       ) : null}
 
-      {dialog?.kind === "importExport" ? (
+      {dialog?.kind === "importExport" && importExportGame ? (
         <DialogCard
           visible
           onClose={() => setDialog(undefined)}
@@ -1116,7 +1331,7 @@ function CollectionView({
               onPress={() => {
                 const { imported, skipped } = importCollectionText(
                   importText,
-                  game,
+                  importExportGame,
                   openPlace?.binderId,
                 )
                 setImportText("")
@@ -1129,18 +1344,22 @@ function CollectionView({
               testID="collection-export-copy"
               tx="decks:collection.exportCopy"
               onPress={() => {
-                void Clipboard.setStringAsync(
-                  exportCollectionCsv(entries.map(({ entry }) => entry)),
-                ).then(() => setImportMessage(translate("decks:collection.exportCopied")))
+                const scopedEntries = entries
+                  .filter(({ entry }) => entry.game === importExportGame)
+                  .map(({ entry }) => entry)
+                void Clipboard.setStringAsync(exportCollectionCsv(scopedEntries)).then(() =>
+                  setImportMessage(translate("decks:collection.exportCopied")),
+                )
               }}
             />
             <Button
               testID="collection-export-list-copy"
               tx="decks:collection.copyList"
               onPress={() => {
-                void Clipboard.setStringAsync(
-                  exportCollectionText(entries.map(({ entry }) => entry)),
-                ).then(
+                const scopedEntries = entries
+                  .filter(({ entry }) => entry.game === importExportGame)
+                  .map(({ entry }) => entry)
+                void Clipboard.setStringAsync(exportCollectionText(scopedEntries)).then(
                   (copied) => {
                     if (copied) setImportMessage(translate("account:settings.copied"))
                   },
@@ -1207,11 +1426,15 @@ function CollectionView({
         </PrintingPickerSheet>
       ) : null}
 
-      <TradeCalculatorModal visible={tradeOpen} game={game} onClose={() => setTradeOpen(false)} />
-      {toBuyCheckoutItems.length > 0 ? (
+      <TradeCalculatorModal
+        visible={tradeOpen}
+        game={tradeGame}
+        onClose={() => setTradeOpen(false)}
+      />
+      {checkoutGame && toBuyCheckoutItems.length > 0 ? (
         <StoreCheckoutSheet
           visible={buyCheckoutOpen}
-          game={game}
+          game={checkoutGame}
           items={toBuyCheckoutItems}
           picks={buyPicks}
           onPicksChange={setBuyPicks}
@@ -1220,8 +1443,12 @@ function CollectionView({
           changeCardLabel={(card) => translate("decks:cardSearch.showCard", { card: card.name })}
           onChangeCard={(card) => {
             const found = card.printingId
-              ? toBuyRemaining.find((entry) => entry.printingId === card.printingId)
-              : toBuyRemaining.find((entry) => entry.name === card.name)
+              ? toBuyRemaining.find(
+                  (item) => item.game === checkoutGame && item.entry.printingId === card.printingId,
+                )
+              : toBuyRemaining.find(
+                  (item) => item.game === checkoutGame && item.entry.name === card.name,
+                )
             if (found) setBuyFocus(found)
           }}
           onClose={() => setBuyCheckoutOpen(false)}
@@ -1249,14 +1476,14 @@ function CollectionView({
       </DialogCard>
       {shownBuyFocus ? (
         <CardFocusDialog
-          key={shownBuyFocus.id}
+          key={`${shownBuyFocus.game}:${shownBuyFocus.entry.id}`}
           card={{
-            game,
-            cardId: shownBuyFocus.cardId ?? shownBuyFocus.printingId,
-            printingId: shownBuyFocus.printingId,
-            setCode: shownBuyFocus.setCode,
-            collectorNumber: shownBuyFocus.collectorNumber,
-            name: shownBuyFocus.name,
+            game: shownBuyFocus.game,
+            cardId: shownBuyFocus.entry.cardId ?? shownBuyFocus.entry.printingId,
+            printingId: shownBuyFocus.entry.printingId,
+            setCode: shownBuyFocus.entry.setCode,
+            collectorNumber: shownBuyFocus.entry.collectorNumber,
+            name: shownBuyFocus.entry.name,
             imageUrl: buyFocusPrinting?.imageUrl,
             smallImageUrl: buyFocusPrinting?.smallImageUrl,
             quantity: 0,
@@ -1270,10 +1497,12 @@ function CollectionView({
           onClose={() => setBuyFocus(undefined)}
           onDismissed={buyFocusSheet.onDismissed}
           showQuantity={false}
-          format={format}
+          format={playSystemFormat(shownBuyFocus.game)}
           pricing="dim"
-          onBuy={(printing) => addPrintingToBuy(shownBuyFocus, printing)}
-          toBuyCount={(printing) => printingCount(shownBuyFocus, printing)}
+          onBuy={(printing) => addPrintingToBuy(shownBuyFocus.game, shownBuyFocus.entry, printing)}
+          toBuyCount={(printing) =>
+            printingCount(shownBuyFocus.game, shownBuyFocus.entry, printing)
+          }
         />
       ) : null}
       <DialogCard
@@ -1283,13 +1512,13 @@ function CollectionView({
         {conditionFocus ? (
           <View testID="collection-to-buy-condition-dialog" style={themed($dialogButtons)}>
             <Text preset="subheading" tx="decks:collection.conditionLabel" />
-            <Text size="sm" tone="dim" numberOfLines={1} text={conditionFocus.name} />
+            <Text size="sm" tone="dim" numberOfLines={1} text={conditionFocus.entry.name} />
             <View style={themed($conditionGrid)}>
               <ChoiceButton
                 testID="collection-to-buy-condition-option-any"
                 compact
                 tx="decks:collection.anyCondition"
-                selected={conditionFocus.condition === undefined}
+                selected={conditionFocus.entry.condition === undefined}
                 onPress={() => pickToBuyCondition(conditionFocus, undefined)}
               />
               {(["NM", "LP", "MP", "HP", "DMG"] as const).map((option) => (
@@ -1298,7 +1527,7 @@ function CollectionView({
                   testID={`collection-to-buy-condition-option-${option}`}
                   compact
                   tx={`decks:cardScan.condition.${option}`}
-                  selected={conditionFocus.condition === option}
+                  selected={conditionFocus.entry.condition === option}
                   onPress={() => pickToBuyCondition(conditionFocus, option)}
                 />
               ))}
@@ -1312,12 +1541,14 @@ function CollectionView({
 
 function ToBuyRow({
   entry,
+  gameLabel,
   onToggle,
   onChangeQuantity,
   onEditCondition,
   onShow,
 }: {
   entry: ToBuyEntry
+  gameLabel?: string
   onToggle: () => void
   onChangeQuantity: (delta: number) => void
   onEditCondition: () => void
@@ -1325,6 +1556,7 @@ function ToBuyRow({
 }) {
   const { themed, theme } = useAppTheme()
   const detail = joinParts([
+    gameLabel ?? "",
     entry.setCode ? entry.setCode.toUpperCase() : "",
     entry.collectorNumber ? `#${entry.collectorNumber}` : "",
   ])
@@ -1474,7 +1706,7 @@ const $dialogHeader: ViewStyle = {
   justifyContent: "space-between",
 }
 const $placesHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({ marginTop: spacing.md })
-// why: the Catalog landing is empty by design, so the hint fills it in without a section of its own.
+// why: the Search landing is empty by design, so the hint fills it in without a section of its own.
 const $catalogLanding: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   alignItems: "center",
   gap: spacing.sm,

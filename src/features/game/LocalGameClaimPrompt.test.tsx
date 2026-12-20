@@ -9,7 +9,7 @@ import {
   createNextMatchGame,
   defaultCommandContext,
 } from "./domain"
-import { LocalGameClaimPrompt } from "./LocalGameClaimPrompt"
+import { LocalGameClaimPrompt, registerActiveHistorySurface } from "./LocalGameClaimPrompt"
 import { LocalGameRepository } from "./localPersistence"
 import { MemoryStorage } from "../../../test/support/memoryStorage"
 
@@ -161,12 +161,19 @@ describe("LocalGameClaimPrompt", () => {
       )
       mockPathname = "/history"
     })
+    let releaseHistory: (() => void) | undefined
+    act(() => {
+      releaseHistory = registerActiveHistorySurface()
+    })
     view.rerender(
       <ThemeProvider initialContext="dark">
         <LocalGameClaimPrompt repository={repository} />
       </ThemeProvider>,
     )
     expect(view.getByTestId("claim-games-dialog")).toBeTruthy()
+    act(() => {
+      releaseHistory?.()
+    })
   })
 
   it("stays open with an error when saving fails, and the retry finishes the claim", () => {
@@ -301,5 +308,32 @@ describe("LocalGameClaimPrompt", () => {
       </ThemeProvider>,
     )
     expect(view.getByTestId("claim-games-dialog")).toBeTruthy()
+  })
+
+  it("opens only while History is the active tab under /cards or /history and closes once another tab takes focus", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    repository.archiveGame(finishedGame(1))
+    mockPathname = "/history"
+    const view = setup(repository)
+    expect(view.queryByTestId("claim-games-dialog")).toBeNull()
+
+    mockPathname = "/cards"
+    view.rerender(
+      <ThemeProvider initialContext="dark">
+        <LocalGameClaimPrompt repository={repository} />
+      </ThemeProvider>,
+    )
+    expect(view.queryByTestId("claim-games-dialog")).toBeNull()
+
+    let release: (() => void) | undefined
+    act(() => {
+      release = registerActiveHistorySurface()
+    })
+    expect(view.getByTestId("claim-games-dialog")).toBeTruthy()
+
+    act(() => {
+      release?.()
+    })
+    expect(view.queryByTestId("claim-games-dialog")).toBeNull()
   })
 })

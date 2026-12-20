@@ -9,6 +9,7 @@ import {
 } from "@/features/game/domain"
 import { localGameRepository } from "@/features/game/localPersistence"
 import type { HistoryScreen } from "@/screens/HistoryScreen"
+import { ThemeProvider } from "@/theme/context"
 import { storage } from "@/utils/storage"
 
 const mockHistoryProps = jest.fn()
@@ -21,6 +22,13 @@ jest.mock("@/features/async/ConvexQueryBoundary", () => ({
 jest.mock("@/features/connected/ConnectedHistorySource", () => ({
   ConnectedHistorySource: () => null,
 }))
+jest.mock("@/features/auth/CloudScreen", () => ({ CloudScreen: () => null }))
+jest.mock("convex/react", () => ({
+  useConvex: () => ({ action: jest.fn(), query: jest.fn().mockResolvedValue([]) }),
+  useAction: () => jest.fn(),
+  useConvexConnectionState: () => ({ isWebSocketConnected: true }),
+}))
+jest.mock("@/features/decks/useCardNameIndex", () => ({ useCardNameIndex: () => undefined }))
 jest.mock("@/screens/HistoryScreen", () => ({
   HistoryScreen: (props: Parameters<typeof HistoryScreen>[0]) => {
     mockHistoryProps(props)
@@ -80,13 +88,21 @@ describe("history route", () => {
   })
 
   it("offers past games when no game is running", () => {
-    render(<HistoryRoute />)
+    render(
+      <ThemeProvider initialContext="dark">
+        <HistoryRoute />
+      </ThemeProvider>,
+    )
     expect(lastProps().onAddPastGames).toBeInstanceOf(Function)
   })
 
   it("hides the past games link while a game is running", () => {
     localGameRepository.saveActiveGame(runningGame())
-    render(<HistoryRoute />)
+    render(
+      <ThemeProvider initialContext="dark">
+        <HistoryRoute />
+      </ThemeProvider>,
+    )
     expect(lastProps().onAddPastGames).toBeUndefined()
   })
 })

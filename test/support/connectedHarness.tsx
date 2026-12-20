@@ -348,6 +348,7 @@ export function createClerkMock() {
 
 export function createConvexReactMock() {
   return {
+    useAction: () => jest.fn(),
     useConvex: () => undefined,
     useConvexAuth: () => ({
       isAuthenticated: connectedHarness.convexAuthenticated,
@@ -384,6 +385,7 @@ export function createConvexReactMock() {
       if (name.includes("listMine"))
         return connectedHarness.decks === undefined ? undefined : { decks: connectedHarness.decks }
       if (name.includes("totalsByKey")) return []
+      if (name.includes("integrationManifest.list")) return undefined
       if (name.includes("entitlements.current"))
         return { fullHistory: false, unlimitedDecks: false, deckAnalytics: false }
       return connectedHarness.projection
@@ -446,13 +448,26 @@ const connectedApi = {
     connectedHistory: "games.connectedHistory",
     migrateMyHistoryEntries: "games.migrateMyHistoryEntries",
   },
-  decks: { listMine: "decks.listMine", selectForSeat: "decks.selectForSeat" },
+  cards: {
+    byId: "cards.byId",
+    byCatalogId: "cards.byCatalogId",
+    byPokemonReference: "cards.byPokemonReference",
+    search: "cards.search",
+    searchPrintings: "cards.searchPrintings",
+  },
+  decks: {
+    listMine: "decks.listMine",
+    selectForSeat: "decks.selectForSeat",
+    changesSince: "decks.changesSince",
+    syncHead: "decks.syncHead",
+  },
   deckStats: { totalsByKey: "deckStats.totalsByKey" },
   moderation: {
     reportPlayer: "moderation.reportPlayer",
     blockPlayer: "moderation.blockPlayer",
   },
   entitlements: { current: "entitlements.current" },
+  integrationManifest: { list: "integrationManifest.list" },
 }
 
 export function createGeneratedApiMock() {

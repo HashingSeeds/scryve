@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { Pressable, ScrollView, View } from "react-native"
 import { usePathname } from "expo-router"
@@ -328,7 +328,37 @@ function useClaimsReopened(repository: LocalGameRepository) {
   return count
 }
 
-const CLAIM_PROMPT_ROUTES = new Set(["/", "/history"])
+const CLAIM_PROMPT_ROUTES = new Set(["/"])
+
+let activeHistorySurfaces = 0
+const historySurfaceListeners = new Set<() => void>()
+
+export function registerActiveHistorySurface() {
+  activeHistorySurfaces += 1
+  for (const listener of historySurfaceListeners) listener()
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    activeHistorySurfaces = Math.max(0, activeHistorySurfaces - 1)
+    for (const listener of historySurfaceListeners) listener()
+  }
+}
+
+function subscribeHistorySurface(listener: () => void) {
+  historySurfaceListeners.add(listener)
+  return () => {
+    historySurfaceListeners.delete(listener)
+  }
+}
+
+function useHistorySurfaceActive() {
+  return useSyncExternalStore(
+    subscribeHistorySurface,
+    () => activeHistorySurfaces > 0,
+    () => false,
+  )
+}
 
 export function LocalGameClaimPrompt({
   repository = localGameRepository,
@@ -337,6 +367,7 @@ export function LocalGameClaimPrompt({
 }) {
   const auth = useAuthAccess()
   const pathname = usePathname()
+  const historyActive = useHistorySurfaceActive()
   const running = useLocalGameRunning(repository)
   const reopened = useClaimsReopened(repository)
   const ownerId = auth.configured && auth.isLoaded && auth.isSignedIn ? auth.userId : undefined
@@ -351,7 +382,7 @@ export function LocalGameClaimPrompt({
     auth.authVisible ||
     auth.authDismissing ||
     running ||
-    !CLAIM_PROMPT_ROUTES.has(pathname)
+    (!CLAIM_PROMPT_ROUTES.has(pathname) && !historyActive)
   )
     return null
   return <ClaimPicker key={`${ownerId}:${reopened}`} ownerId={ownerId} repository={repository} />

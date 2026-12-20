@@ -1,3 +1,4 @@
+import type { ReactElement } from "react"
 import { TouchableOpacity, View } from "react-native"
 
 import { Button, PlusAccessory } from "@/components/Button"
@@ -5,6 +6,7 @@ import { EmptyState } from "@/components/EmptyState"
 import { SectionHeader } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
+import type { BackAction } from "@/features/game/useBackToBoard"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -30,6 +32,9 @@ export function EventListScreen({
   access,
   events,
   onBack,
+  back,
+  headerRight,
+  inTabBar = false,
   onNew,
   onJoin,
   onOpen,
@@ -38,6 +43,9 @@ export function EventListScreen({
   access: CloudAccess
   events: readonly EventListItem[] | undefined
   onBack: () => void
+  back?: BackAction
+  headerRight?: ReactElement
+  inTabBar?: boolean
   onNew: () => void
   onJoin: () => void
   onOpen: (eventId: string) => void
@@ -66,6 +74,9 @@ export function EventListScreen({
       access={access}
       loading={events === undefined}
       onBack={onBack}
+      back={back}
+      headerAction={headerRight}
+      inTabBar={inTabBar}
       footer={
         <View style={themed($actions)}>
           <Button

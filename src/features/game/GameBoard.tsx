@@ -184,7 +184,7 @@ export function useBoardChrome({
       },
       {
         kind: "decks",
-        label: translate("common:appNavigation.decks"),
+        label: translate("common:appNavigation.myCards"),
         disabled: !decksEnabled,
         onPress: fromMenu(showDecks),
       },

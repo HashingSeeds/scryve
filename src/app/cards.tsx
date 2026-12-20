@@ -11,20 +11,22 @@ import { translate } from "@/i18n/translate"
 const leave = () => (router.canGoBack() ? router.back() : router.replace("/"))
 
 export default function CardsRoute() {
-  const { game, deckId, scan, focus, replace, query } = useLocalSearchParams<{
+  const { game, deckId, scan, focus, replace, query, tab } = useLocalSearchParams<{
     game?: string
     deckId?: string
     scan?: "scan"
     focus?: string
     replace?: string
     query?: string
+    tab?: "cards" | "search"
   }>()
   const host = useDeckSearchHost(deckId)
   const back = useBackToBoard()
   if (host) return <DeckCardsRoute key={host.game} host={host} replace={replace} query={query} />
+  const initial = tab === "cards" || scan === "scan" ? "cards" : "search"
   return (
     <LibraryTabs
-      initial="cards"
+      initial={initial}
       focus={focus}
       back={back}
       cardsGame={game}

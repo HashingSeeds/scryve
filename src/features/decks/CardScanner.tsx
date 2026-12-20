@@ -286,6 +286,7 @@ type CardScannerProps = {
   instantLocalLookup?: boolean
   sessionTotalCents?: number
   initialSetLock?: string
+  openGamePicker?: boolean
   into?: { title: string; options: readonly DeckAction[] }
   deck?: ScanDeck
   onClose: () => void
@@ -294,6 +295,7 @@ type CardScannerProps = {
 // why: a game switch remounts only the session inside, so the Modal stays presented instead of sliding away and back.
 export function CardScanner(props: CardScannerProps) {
   const requestCloseRef = useRef<() => void>(undefined)
+  const [initialPickerOpen, setInitialPickerOpen] = useState(Boolean(props.openGamePicker))
   useEffect(() => {
     void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(
       () => undefined,
@@ -302,7 +304,13 @@ export function CardScanner(props: CardScannerProps) {
   }, [])
   return (
     <Modal visible animationType="slide" onRequestClose={() => requestCloseRef.current?.()}>
-      <ScanSession key={props.game} {...props} requestCloseRef={requestCloseRef} />
+      <ScanSession
+        key={props.game}
+        {...props}
+        openGamePicker={initialPickerOpen}
+        onGamePickerClosed={() => setInitialPickerOpen(false)}
+        requestCloseRef={requestCloseRef}
+      />
     </Modal>
   )
 }
@@ -322,11 +330,16 @@ function ScanSession({
   instantLocalLookup = false,
   sessionTotalCents,
   initialSetLock,
+  openGamePicker = false,
+  onGamePickerClosed,
   into,
   deck,
   onClose,
   requestCloseRef,
-}: CardScannerProps & { requestCloseRef: RefObject<(() => void) | undefined> }) {
+}: CardScannerProps & {
+  onGamePickerClosed?: () => void
+  requestCloseRef: RefObject<(() => void) | undefined>
+}) {
   const [permission, requestPermission] = useCameraPermissions()
   const [settings] = useMMKVString(LOCAL_KEYS.settings, storage)
   const showStats = syncStatsEnabled(settings)
@@ -373,14 +386,16 @@ function ScanSession({
   const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock">()
   const [pickingLanguage, setPickingLanguage] = useState<ScannedCard>()
   const [choosingInto, setChoosingInto] = useState(false)
-  const [choosingGame, setChoosingGame] = useState(false)
-  const pendingGame = useRef<CollectionGame>(undefined)
-  const afterSheet = useRef<() => void>(undefined)
-  const systemLabel = collectionGameLabel(game)
   const scannableSystems = useMemo(
     () => COLLECTION_GAMES.filter((id) => supportsCardScanning(id)),
     [],
   )
+  const [choosingGame, setChoosingGame] = useState(
+    Boolean(openGamePicker && onGameChange && scannableSystems.length > 1),
+  )
+  const pendingGame = useRef<CollectionGame>(undefined)
+  const afterSheet = useRef<() => void>(undefined)
+  const systemLabel = collectionGameLabel(game)
   const [setLockDraft, setSetLockDraft] = useState(initialSetLock?.toUpperCase() ?? "")
   const scanState = useRef(newScanSession())
   const frameSignature = useRef<string>(undefined)
@@ -1960,9 +1975,13 @@ function ScanSession({
             onPress: () => {
               if (id !== game) pendingGame.current = id
               setChoosingGame(false)
+              onGamePickerClosed?.()
             },
           }))}
-          onClose={() => setChoosingGame(false)}
+          onClose={() => {
+            setChoosingGame(false)
+            onGamePickerClosed?.()
+          }}
           onDismissed={() => {
             const next = pendingGame.current
             pendingGame.current = undefined

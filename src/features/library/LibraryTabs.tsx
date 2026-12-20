@@ -1,19 +1,33 @@
-import { Activity, memo, useCallback, useEffect, useRef, useState } from "react"
+import {
+  Activity,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react"
 import type { ViewStyle } from "react-native"
 import { View } from "react-native"
 import { router, useFocusEffect } from "expo-router"
 
 import { AppTabBar, type AppTab } from "@/components/AppTabBar"
+import { AppUtilityHeaderButton } from "@/components/AppUtilityMenu"
 import { useAccountEntry } from "@/features/auth/useAccountEntry"
-import { CardsCollection } from "@/features/collection/CardsCollection"
+import { CardsCollection, type CollectionSystem } from "@/features/collection/CardsCollection"
 import { COLLECTION_GAMES } from "@/features/collection/collectionGames"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
 import { CardSearch } from "@/features/decks/CardSearchScreen"
 import { DeckLibrary } from "@/features/decks/DeckLibrary"
+import { useEventsEntry } from "@/features/events/openEvents"
 import { localGameRepository } from "@/features/game/localPersistence"
-import { isPlaySystemId, playSystemFormat, playSystemId } from "@/features/game/playSystems"
+import { playSystemFormat, playSystemId } from "@/features/game/playSystems"
 import type { BackAction } from "@/features/game/useBackToBoard"
+import { HistoryTab } from "@/features/history/HistoryTab"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
+import type { DeckSelection } from "@/screens/DecksScreen"
+import type { HistorySource } from "@/screens/historyEntries"
 import { captureAnalytics } from "@/utils/analytics"
 
 export function LibraryTabs({
@@ -22,6 +36,7 @@ export function LibraryTabs({
   back,
   decksSystem,
   cardsGame,
+  historySource,
   scan,
 }: {
   initial: AppTab
@@ -29,12 +44,12 @@ export function LibraryTabs({
   back: BackAction
   decksSystem?: string
   cardsGame?: string
+  historySource?: HistorySource
   scan?: boolean
 }) {
+  const eventsEntry = useEventsEntry()
+  const showEvents = Boolean(eventsEntry) || initial === "events"
   const [tab, setTab] = useState(initial)
-  useEffect(() => {
-    if (focus) setTab(initial)
-  }, [focus, initial])
   const [focused, setFocused] = useState(true)
   useFocusEffect(
     useCallback(() => {
@@ -44,73 +59,118 @@ export function LibraryTabs({
   )
   const [opened, setOpened] = useState<ReadonlySet<AppTab>>(() => new Set([initial]))
   const account = useAccountEntry()
-  const [cardsSystem, setCardsSystem] = useState<CollectionGame>(
+  const [myCardsSystem, setMyCardsSystem] = useState<CollectionSystem>(() => {
+    const requested = decksSystem ?? (initial === "cards" ? cardsGame : undefined)
+    return COLLECTION_GAMES.find((id) => id === requested) ?? "all"
+  })
+  const [searchGame, setSearchGame] = useState<CollectionGame>(
     () =>
       COLLECTION_GAMES.find((id) => id === cardsGame) ??
+      COLLECTION_GAMES.find((id) => id === decksSystem) ??
       playSystemId(localGameRepository.loadActiveGame()?.system),
   )
-  const shelfSystem = useRef<string>(undefined)
-  const rememberShelfSystem = useCallback((system: string) => {
-    shelfSystem.current = system
+  const openedRef = useRef(opened)
+  openedRef.current = opened
+  const myCardsSystemRef = useRef(myCardsSystem)
+  myCardsSystemRef.current = myCardsSystem
+  const selectTab = useCallback((next: AppTab) => {
+    if (
+      next === "search" &&
+      !openedRef.current.has("search") &&
+      myCardsSystemRef.current !== "all"
+    ) {
+      setSearchGame(myCardsSystemRef.current)
+    }
+    setOpened((current) => (current.has(next) ? current : new Set([...current, next])))
+    setTab(next)
   }, [])
+  useEffect(() => {
+    if (focus) selectTab(initial)
+  }, [focus, initial, selectTab])
   useFocusEffect(
     useCallback(() => {
-      if (tab === "decks") captureAnalytics("deck_used", { feature: "library" })
+      if (tab === "cards") captureAnalytics("deck_used", { feature: "library" })
     }, [tab]),
   )
 
+  const utility = useMemo(
+    () => ({
+      accountEntry: account.accountEntry,
+      onAccount: account.onAccount,
+      onSettings: () => router.push("/settings"),
+      onSupport: () => router.push("/support"),
+    }),
+    [account.accountEntry, account.onAccount],
+  )
+  const headerUtility = useMemo(() => <AppUtilityHeaderButton utility={utility} />, [utility])
+  const historyOpened = opened.has("history")
+  const eventsOpened = showEvents && opened.has("events")
+
   return (
     <View style={$fill}>
-      {TABS.map((id) => (
+      {PRELOADED_TABS.map((id) => (
         // why: a tab not yet opened renders at idle priority while hidden, so its first tap only shows it; once opened it stays mounted, since hiding it again would drop its Convex subscriptions.
         <Activity key={id} mode={opened.has(id) ? "visible" : "hidden"}>
           <View style={tab === id ? $fill : $hidden}>
-            {id === "decks" ? (
-              <DecksTab
-                back={back}
-                initialSystem={decksSystem}
-                onSystemChange={rememberShelfSystem}
-              />
-            ) : (
-              <CardsTab
+            {id === "cards" ? (
+              <MyCardsTab
                 active={focused && tab === "cards"}
                 back={back}
-                system={cardsSystem}
+                system={myCardsSystem}
                 scan={scan}
-                onSystemChange={setCardsSystem}
+                ownerId={account.ownerId}
+                headerUtility={headerUtility}
+                onSystemChange={setMyCardsSystem}
+              />
+            ) : (
+              <SearchTab
+                active={focused && tab === "search"}
+                back={back}
+                system={searchGame}
+                headerUtility={headerUtility}
+                onSystemChange={setSearchGame}
               />
             )}
           </View>
         </Activity>
       ))}
-      <AppTabBar
-        tab={tab}
-        onSelect={(next) => {
-          if (next === "cards" && !opened.has("cards") && isPlaySystemId(shelfSystem.current))
-            setCardsSystem(shelfSystem.current)
-          setOpened((current) => (current.has(next) ? current : new Set([...current, next])))
-          setTab(next)
-        }}
-        utility={{
-          accountEntry: account.accountEntry,
-          onAccount: account.onAccount,
-          onHistory: () => router.push("/history"),
-          onSettings: () => router.push("/settings"),
-          onSupport: () => router.push("/support"),
-        }}
-      />
+      {historyOpened ? (
+        <View style={tab === "history" ? $fill : $hidden}>
+          <HistoryTab
+            back={back}
+            headerRight={headerUtility}
+            initialSource={historySource}
+            inTabBar
+            active={focused && tab === "history"}
+          />
+        </View>
+      ) : null}
+      {eventsOpened ? (
+        <View style={tab === "events" ? $fill : $hidden}>
+          <LazyEventsTab back={back} headerRight={headerUtility} inTabBar />
+        </View>
+      ) : null}
+      <AppTabBar tab={tab} showEvents={showEvents} onSelect={selectTab} />
     </View>
   )
 }
 
-const DecksTab = memo(function DecksTab({
+const MyCardsTab = memo(function MyCardsTab({
+  active,
   back,
-  initialSystem,
+  system,
+  scan,
+  ownerId,
+  headerUtility,
   onSystemChange,
 }: {
+  active: boolean
   back: BackAction
-  initialSystem?: string
-  onSystemChange: (system: string) => void
+  system: CollectionSystem
+  scan?: boolean
+  ownerId?: string
+  headerUtility: ReactElement
+  onSystemChange: (system: CollectionSystem) => void
 }) {
   const navigating = useRef(false)
   useFocusEffect(
@@ -121,64 +181,114 @@ const DecksTab = memo(function DecksTab({
       }
     }, []),
   )
+  const onAddDeck = useCallback(() => {
+    if (navigating.current) return
+    navigating.current = true
+    router.navigate("/connected/decks/add")
+  }, [])
+  const onSelectDeck = useCallback((deck: DeckSelection) => {
+    if (navigating.current) return
+    navigating.current = true
+    router.navigate({
+      pathname: "/connected/decks/[deckId]",
+      params: {
+        deckId: deck.deckId,
+        ...(deck.reviewChanges ? { reviewChanges: "true" } : {}),
+        deckName: deck.name,
+        deckGame: deck.game,
+        deckFormat: deck.format,
+        ...(deck.cardQuantity !== undefined ? { deckCardQuantity: String(deck.cardQuantity) } : {}),
+      },
+    })
+  }, [])
+
+  if (prereleaseBuild()) {
+    return (
+      <CardsCollection
+        surface="myCards"
+        active={active}
+        back={back}
+        game={system}
+        scan={scan}
+        ownerId={ownerId}
+        headerUtility={headerUtility}
+        onGameChange={onSystemChange}
+        onAddDeck={onAddDeck}
+        onSelectDeck={onSelectDeck}
+      />
+    )
+  }
+
   return (
     <DeckLibrary
-      initialSystem={initialSystem}
+      initialSystem={system === "all" ? undefined : system}
       back={back}
-      onAddDeck={() => {
-        if (navigating.current) return
-        navigating.current = true
-        router.navigate("/connected/decks/add")
+      titleTx="common:appNavigation.myCards"
+      headerRight={headerUtility}
+      onAddDeck={onAddDeck}
+      onSystemChange={(next) => {
+        if (next === "all") onSystemChange("all")
+        else {
+          const found = COLLECTION_GAMES.find((id) => id === next)
+          if (found) onSystemChange(found)
+        }
       }}
-      onSystemChange={onSystemChange}
-      onSelect={(deck) => {
-        if (navigating.current) return
-        navigating.current = true
-        router.navigate({
-          pathname: "/connected/decks/[deckId]",
-          params: {
-            deckId: deck.deckId,
-            ...(deck.reviewChanges ? { reviewChanges: "true" } : {}),
-            deckName: deck.name,
-            deckGame: deck.game,
-            deckFormat: deck.format,
-            ...(deck.cardQuantity !== undefined
-              ? { deckCardQuantity: String(deck.cardQuantity) }
-              : {}),
-          },
-        })
-      }}
+      onSelect={onSelectDeck}
     />
   )
 })
 
-const CardsTab = memo(function CardsTab({
+const SearchTab = memo(function SearchTab({
   active,
   back,
   system,
-  scan,
+  headerUtility,
   onSystemChange,
 }: {
   active: boolean
   back: BackAction
   system: CollectionGame
-  scan?: boolean
+  headerUtility: ReactElement
   onSystemChange: (system: CollectionGame) => void
 }) {
   const shared = {
     game: system,
     format: playSystemFormat(system),
     back,
-    onGameChange: onSystemChange,
+    headerUtility,
   }
   return prereleaseBuild() ? (
-    <CardsCollection {...shared} scan={scan} active={active} />
+    <CardsCollection
+      surface="search"
+      {...shared}
+      onGameChange={(next) => {
+        if (next !== "all") onSystemChange(next)
+      }}
+      active={active}
+    />
   ) : (
-    <CardSearch key={system} {...shared} presentation="screen" onClose={back.onPress} />
+    <CardSearch
+      key={system}
+      {...shared}
+      onGameChange={onSystemChange}
+      presentation="screen"
+      onClose={back.onPress}
+    />
   )
 })
 
-const TABS: readonly AppTab[] = ["decks", "cards"]
+const PRELOADED_TABS: readonly ("cards" | "search")[] = ["cards", "search"]
+
+/** why: lazy, because EventsTab reaches CloudScreen and Clerk, which jest-expo can't parse when testing other tabs. */
+function LazyEventsTab(props: {
+  back: BackAction
+  headerRight?: ReactElement
+  inTabBar?: boolean
+}) {
+  const { EventsTab } =
+    require("@/features/events/EventsTab") as typeof import("@/features/events/EventsTab")
+  return <EventsTab {...props} />
+}
 
 const $fill: ViewStyle = { flex: 1 }
 const $hidden: ViewStyle = { display: "none" }

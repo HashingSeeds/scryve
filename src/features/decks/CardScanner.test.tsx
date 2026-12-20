@@ -3604,3 +3604,30 @@ describe("printing review offered in development builds", () => {
     expect(reviews()).toEqual([])
   })
 })
+
+describe("CardScanner openGamePicker", () => {
+  test("opens the game picker sheet immediately and keeps it closed after switching games", () => {
+    function Harness() {
+      const [game, setGame] = useState("mtg")
+      return (
+        <ThemeProvider initialContext="dark">
+          <CardScanner
+            game={game}
+            openGamePicker
+            onGameChange={setGame}
+            nameIndex={nameIndex}
+            singleton={false}
+            copiesInDeck={() => 0}
+            addCards={async (names) => names.map(() => ({}))}
+            onClose={jest.fn()}
+          />
+        </ThemeProvider>
+      )
+    }
+    const view = render(<Harness />)
+    expect(view.getByTestId("card-scan-system-sheet")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("deck-action-scan-system-pokemon"))
+    expect(view.queryByTestId("card-scan-system-sheet")).toBeNull()
+  })
+})

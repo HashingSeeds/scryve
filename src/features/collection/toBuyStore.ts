@@ -32,10 +32,12 @@ const keyFor = (game: CollectionGame, scope = currentCollectionScope()) =>
 
 const listeners = new Set<() => void>()
 let globalRevision = 0
+let anyRevision = 0
 const gameRevisions = new Map<string, number>()
 let lastScope = currentCollectionScope()
 
 function notify(game?: string) {
+  anyRevision += 1
   if (game) gameRevisions.set(game, (gameRevisions.get(game) ?? 0) + 1)
   else globalRevision += 1
   for (const listener of listeners) listener()
@@ -238,10 +240,10 @@ export function changeToBuyQuantity(game: CollectionGame, id: string, delta: num
   )
 }
 
-export function useToBuyRevision(game: CollectionGame): number {
+export function useToBuyRevision(game: CollectionGame | "all"): number {
   return useSyncExternalStore(
     subscribeToBuy,
-    () => globalRevision + (gameRevisions.get(game) ?? 0),
-    () => globalRevision + (gameRevisions.get(game) ?? 0),
+    () => (game === "all" ? anyRevision : globalRevision + (gameRevisions.get(game) ?? 0)),
+    () => (game === "all" ? anyRevision : globalRevision + (gameRevisions.get(game) ?? 0)),
   )
 }
