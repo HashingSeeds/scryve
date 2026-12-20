@@ -859,7 +859,6 @@ function ScanSession({
       : []
     rejectedBySetLock.current.delete(step.match.name)
     if (frameRead.usedCollectorFallback) session.current.collectorFallbacks += 1
-    if (judgment.typeOnly) session.current.energySymbolAdds += 1
     const scanId = accept(
       {
         ...step.match,
@@ -884,6 +883,7 @@ function ScanSession({
     )
     holdCameraAdd(scan, frameKey, scanId)
     if (scanId === undefined) return
+    if (judgment.typeOnly) session.current.energySymbolAdds += 1
     cameraAdds.current.set(scanId, {
       card: judgment.card,
       printing: judgment.printing,

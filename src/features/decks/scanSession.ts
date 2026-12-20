@@ -296,6 +296,8 @@ export function planUpgrade(
   const hint = wantsPrintingRefine
     ? { artist: earlierArtist, ...bottomHint }
     : { setCode: last.setCode, collectorNumber: last.collectorNumber }
+  // why: a foil star or language upgrade resolves against the symbol's guessed set and number, where a face match would only pick among that guess's siblings.
+  const visualMatch = !last.symbolOnly || wantsPrintingRefine
   const refined = resolveScannedPrinting(
     game,
     input.name,
@@ -304,8 +306,8 @@ export function planUpgrade(
       setLock: lockedSet || undefined,
       finish: targetFinish,
       condition: last.condition,
-      artHash: input.artHash,
-      faceSignature: input.faceSignature,
+      artHash: visualMatch ? input.artHash : undefined,
+      faceSignature: visualMatch ? input.faceSignature : undefined,
     },
     input.lookup,
   )
