@@ -23,11 +23,7 @@ import { useCardRulingsSearch } from "@/features/rules/cardRulings"
 import {
   type ComprehensiveRules,
   excerptSegments,
-  normalizeRuleNumber,
   RULE_PREVIEW_LINES,
-  ruleContext,
-  rulePreviewText,
-  ruleReferences,
   searchRules,
 } from "@/features/rules/comprehensiveRules"
 import { gameRules, type GameRules, openRules, RULES_TEXT_IN_APP } from "@/features/rules/gameRules"
@@ -49,6 +45,7 @@ import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import { boardCardMatches, boardCardRows, needsMagicText } from "./boardCardSearch"
 import {
+  boardRuleRows,
   boardSearchRows,
   type BoardScreen,
   type BoardSearchHit,
@@ -640,49 +637,10 @@ function useRuleHits(
   return useMemo(() => {
     if (!source || !query) return []
     const needle = query.trim().toLowerCase()
-    const ruleNumber = normalizeRuleNumber(needle)
-    const ruleRows = loaded
-      ? searchRules(loaded, query, 10).flatMap((result): BoardSearchHit[] => {
-          if (result.kind === "term") {
-            // why: a glossary entry opens at the rule it cites, as it does in Rules; one that cites none has nowhere to go.
-            const citedId =
-              result.entry.ruleId ??
-              ruleReferences(result.entry.text, source.references).find(
-                (part) => typeof part !== "string",
-              )?.id
-            return citedId
-              ? [
-                  {
-                    key: `term:${result.entry.term}`,
-                    title: result.entry.term,
-                    value: citedId,
-                    detail: result.entry.text,
-                    detailSegments: excerptSegments(result.entry.text),
-                    exact: result.entry.term.toLowerCase() === needle,
-                    target: { kind: "rule", ruleId: citedId },
-                  },
-                ]
-              : []
-          }
-          const context = ruleContext(loaded, result.rule.id)
-          const heading = context?.topic ?? context?.section.title
-          const preview = rulePreviewText(context?.group ?? [result.rule], result.rule)
-          return [
-            {
-              key: `rule:${result.rule.id}`,
-              title: heading ?? result.rule.id,
-              value: heading ? result.rule.id : undefined,
-              detail: preview,
-              detailSegments: excerptSegments(preview, result.matched, result.partial),
-              exact: Boolean(ruleNumber),
-              target: { kind: "rule", ruleId: result.rule.id },
-            },
-          ]
-        })
+    const orderedRules = loaded
+      ? boardRuleRows(loaded, searchRules(loaded, query, 10), query, source.references)
       : []
-    const exact = ruleRows.findIndex((hit) => hit.key.toLowerCase() === `term:${needle}`)
-    const orderedRules =
-      exact > 0 ? [ruleRows[exact], ...ruleRows.filter((_, index) => index !== exact)] : ruleRows
+    const hasExactTerm = orderedRules[0]?.key.toLowerCase() === `term:${needle}`
     const toBoardRuling = (hit: (typeof rulingHits)[number]): BoardSearchHit => ({
       key: `ruling:${hit.card.cardId}:${hit.rulingKey}`,
       tag: "ruling",
@@ -696,9 +654,9 @@ function useRuleHits(
     const strongRulings = rulingHits.filter((hit) => hit.complete).map(toBoardRuling)
     const otherRulings = rulingHits.filter((hit) => !hit.complete).map(toBoardRuling)
     return [
-      ...(exact >= 0 ? [orderedRules[0]] : []),
+      ...(hasExactTerm ? [orderedRules[0]] : []),
       ...strongRulings,
-      ...(exact >= 0 ? orderedRules.slice(1) : orderedRules),
+      ...(hasExactTerm ? orderedRules.slice(1) : orderedRules),
       ...otherRulings,
     ]
   }, [loaded, query, source, rulingHits])
