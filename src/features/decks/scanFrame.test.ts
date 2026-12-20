@@ -226,6 +226,82 @@ describe("shared frame judgment", () => {
     })
     expect(frame.read?.name).toBe(name)
   })
+
+  it("ignores background packaging above an off-center guide frame while keeping real cards inside it", () => {
+    const lowerFraming = {
+      view: { width: 500, height: 950 },
+      frame: { x: 70, y: 340, width: 360, height: 500 },
+    }
+    const at = (text: string, x: number, y: number) => ({
+      text,
+      x: x - 50,
+      y: y - 10,
+      width: 100,
+      height: 20,
+      angle: 0,
+      confidence: 1,
+    })
+    const pokemonIndex = cardNameIndex(["G Booster", "Switch"])
+    const backgroundOnly = readScanFrame({
+      game: "pokemon",
+      profile: "pokemon_tcg",
+      nameIndex: pokemonIndex,
+      photo: { width: 500, height: 950, lines: [at("Y BOOSTER", 250, 250)] },
+      framing: lowerFraming,
+      upsideDown: false,
+    })
+    expect(backgroundOnly.read).toBeUndefined()
+
+    const realGBooster = readScanFrame({
+      game: "pokemon",
+      profile: "pokemon_tcg",
+      nameIndex: pokemonIndex,
+      photo: {
+        width: 500,
+        height: 950,
+        lines: [at("G Booster", 200, 390), at("92/101", 200, 810)],
+      },
+      framing: lowerFraming,
+      upsideDown: false,
+    })
+    expect(realGBooster.read?.name).toBe("G Booster")
+    expect(realGBooster.frameHint).toMatchObject({
+      collectorNumber: "92",
+      collectorDenominator: "101",
+    })
+
+    const magicControl = readScanFrame({
+      game: "mtg",
+      profile: "magic",
+      nameIndex: cardNameIndex(["Lightning Bolt"]),
+      photo: {
+        width: 500,
+        height: 950,
+        lines: [at("Y BOOSTER", 250, 250), at("Lightning Bolt", 200, 380)],
+      },
+      framing: lowerFraming,
+      upsideDown: false,
+    })
+    expect(magicControl.read?.name).toBe("Lightning Bolt")
+
+    const onepieceControl = readScanFrame({
+      game: "onepiece",
+      profile: "onepiece",
+      nameIndex: cardNameIndex(["Trafalgar Law"]),
+      photo: {
+        width: 500,
+        height: 950,
+        lines: [at("Y BOOSTER", 250, 250), at("Trafalgar Law", 200, 680), at("OP01-002", 340, 820)],
+      },
+      framing: lowerFraming,
+      upsideDown: false,
+    })
+    expect(onepieceControl.read?.name).toBe("Trafalgar Law")
+    expect(onepieceControl.frameHint).toMatchObject({
+      setCode: "op01",
+      collectorNumber: "OP01-002",
+    })
+  })
 })
 
 function pack(
