@@ -393,6 +393,9 @@ function rememberReadSet(
   state.readSets = [setCode, ...state.readSets.filter((code) => code !== setCode)]
 }
 
+// why: the catalog lists some printings of one card under a suffixed name ("Boss's Orders [Ghetsis]", "Boss's Orders - Darkrai Deck"), so a held card read under its other name and same number is the card already added.
+const catalogBaseName = (name: string) => name.replace(/\s+(\[[^\]]*\]|\([^)]*\)|- .+)$/, "")
+
 // why: applyUpgrade runs mid-frame, because a foil star upgrade and a held-card upgrade in one frame must see each other's commit.
 export function stepScanSession(
   state: ScanSessionState,
@@ -563,8 +566,19 @@ export function stepScanSession(
     }
   }
   const held = state.held
-  if (held && sameScanFrame(profile, held, frameKey)) {
-    const refinedFrameKey = frameKey === match.name ? held : frameKey
+  const last = state.lastAccepted
+  const heldUnderOtherName = Boolean(
+    held &&
+    last &&
+    last.id === state.heldScanId &&
+    last.name !== match.name &&
+    catalogBaseName(last.name) === catalogBaseName(match.name) &&
+    last.collectorNumber &&
+    bottomHint.collectorNumber &&
+    collectorKey(last.collectorNumber) === collectorKey(bottomHint.collectorNumber),
+  )
+  if (held && (sameScanFrame(profile, held, frameKey) || heldUnderOtherName)) {
+    const refinedFrameKey = frameKey === match.name || heldUnderOtherName ? held : frameKey
     if (held !== refinedFrameKey) {
       state.seenAt.delete(held)
       const scanId = state.scanIdByKey.get(held)

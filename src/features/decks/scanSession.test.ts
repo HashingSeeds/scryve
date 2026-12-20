@@ -107,6 +107,9 @@ beforeAll(async () => {
     ["sv2-12", "Pikachu", "pal", "012/193"],
     ["sv6-12", "Phantump", "twm", "012/167"],
     ["tcg:570363", "Phantump", "twm", "012/167"],
+    ["sv02-172", "Boss's Orders", "pal", "172/193"],
+    ["tcg:538754", "Boss's Orders [Ghetsis]", "prz", "172/193"],
+    ["tcg:515539", "Boss's Orders [Cyrus]", "prz", "132/172"],
   ].map(([id, name, set, code], index) => [id, id, name, set, code, "U", 1, index + 1, ""])
   writeFileSync(
     join(dir, "pokemon", "printings.json"),
@@ -377,6 +380,40 @@ describe("Pokémon names several cards share", () => {
   it("still adds a read number whose stamped variants share it", () => {
     const outcome = pokemon([0, 150, 300].map((at) => [at, card("Phantump", "012/167", loose)]))
     expect(outcome.adds).toMatchObject([{ name: "Phantump", collectorNumber: "012/167" }])
+  })
+})
+
+describe("Pokémon printings the catalog names apart", () => {
+  const pokemon = (frames: [at: number, frame: Frame][]) => replay(frames, "pokemon_tcg")
+  const ghetsis = card("Boss's Orders [Ghetsis]", "PAL EN 172/193")
+  const plain = card("Boss's Orders", "PAL EN 172/193")
+
+  it("holds a card read under its other catalog name and number instead of adding it again", () => {
+    const outcome = pokemon([0, 150, 300, 450].map((at, i) => [at, i < 2 ? ghetsis : plain]))
+    expect(outcome.adds).toMatchObject([{ name: "Boss's Orders [Ghetsis]" }])
+    expect(kinds(outcome).slice(1)).toEqual(["held", "held", "held"])
+  })
+
+  it("adds it again once the card leaves the frame, or when the number differs", () => {
+    const represented = pokemon([
+      [0, ghetsis],
+      ...[150, 300, 450, 600].map((at): [number, Frame] => [at, blank]),
+      [750, plain],
+      [900, plain],
+    ])
+    expect(represented.adds.map((add) => add.name)).toEqual([
+      "Boss's Orders [Ghetsis]",
+      "Boss's Orders",
+    ])
+    const cyrus = pokemon([
+      [0, ghetsis],
+      [150, card("Boss's Orders [Cyrus]", "132/172")],
+      [300, card("Boss's Orders [Cyrus]", "132/172")],
+    ])
+    expect(cyrus.adds.map((add) => add.name)).toEqual([
+      "Boss's Orders [Ghetsis]",
+      "Boss's Orders [Cyrus]",
+    ])
   })
 })
 
