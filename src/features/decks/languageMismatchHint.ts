@@ -1,5 +1,6 @@
 const CYRILLIC_OR_HANGUL = /[\u0400-\u04ff\uac00-\ud7af]/g
 const KANA_CHARS = /[\u3041-\u3096\u30a1-\u30fa]/g
+const HAS_KANA = /[\u3041-\u3096\u30a1-\u30fa]/
 const HAN_CHARS = /[\u4e00-\u9fff]/g
 const JA_SET_CODE = /\b(?:sv|sm|xy|bw|s|m)\d{1,2}[a-z]?\b/i
 const ZH_SET_CODE = /\b(?:csm?\d+[a-z]?c?|csv\d+[a-z]?c?|cbb\d+c?|(?:sv|sm|s)\d{1,2}[a-z]?f)\b/i
@@ -85,7 +86,7 @@ export function hasStrongChinesePokemonEvidence(lines: readonly string[]): boole
     if ((line.match(CYRILLIC_OR_HANGUL)?.length ?? 0) > MAX_CYRILLIC_OR_HANGUL) {
       return false
     }
-    if (KANA_CHARS.test(line)) {
+    if (HAS_KANA.test(line)) {
       return false
     }
     hanCount += line.match(HAN_CHARS)?.length ?? 0

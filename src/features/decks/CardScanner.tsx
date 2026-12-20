@@ -139,6 +139,15 @@ import {
   type JapaneseOcrStatus,
 } from "../../../modules/card-text-reader"
 
+let pokemonLanguageIntent = 0
+function nextPokemonLanguageIntent() {
+  pokemonLanguageIntent += 1
+  return pokemonLanguageIntent
+}
+function isLatestPokemonLanguageIntent(intent: number) {
+  return pokemonLanguageIntent === intent
+}
+
 export type CardScan = { rowsFromCardTop: string[][]; photo: CardPhotoText; framing: ScanFraming }
 export type ScannedCardAdd =
   | { imageUrl?: string; slot?: DeckScanSlot }
@@ -396,7 +405,6 @@ function ScanSession({
   )
   const [jaDownloading, setJaDownloading] = useState(false)
   const [jaDownloadFailed, setJaDownloadFailed] = useState(false)
-  const jaDownloadIntentRef = useRef(0)
   const [choosingCatalogLanguage, setChoosingCatalogLanguage] = useState(false)
   useEffect(() => {
     if (!supportsJaCatalog) {
@@ -451,7 +459,7 @@ function ScanSession({
   const chineseHintState = useRef(newLanguageMismatchHintState())
   const [showChineseHint, setShowChineseHint] = useState(false)
   function applyPokemonScanLanguage(next: "en" | "ja") {
-    jaDownloadIntentRef.current += 1
+    nextPokemonLanguageIntent()
     setSavedPokemonLanguage(next)
     scanState.current = newScanSession()
     dismissLanguageMismatchHint(languageHintState.current)
@@ -462,7 +470,7 @@ function ScanSession({
   }
   async function startJapaneseDownload() {
     if (jaIsDownloading) return
-    const intent = ++jaDownloadIntentRef.current
+    const intent = nextPokemonLanguageIntent()
     setJaDownloading(true)
     setJaDownloadFailed(false)
     try {
@@ -482,7 +490,7 @@ function ScanSession({
       const verifiedOcr = await getJapaneseOcrStatus()
       setJaOcrStatus(verifiedOcr)
       if (verifiedOcr === "ready" && catalogDb.hasPrintings(jaCatalogGame)) {
-        if (jaDownloadIntentRef.current === intent) {
+        if (isLatestPokemonLanguageIntent(intent)) {
           applyPokemonScanLanguage("ja")
           setChoosingCatalogLanguage(false)
         }
@@ -2452,9 +2460,14 @@ function ScanSession({
               label: translate("decks:cardScan.catalogLanguageEn"),
               selected: pokemonScanLanguage === "en",
               onPress: () => {
-                jaDownloadIntentRef.current += 1
+                nextPokemonLanguageIntent()
                 setChoosingCatalogLanguage(false)
-                if (pokemonScanLanguage !== "en") applyPokemonScanLanguage("en")
+                if (
+                  pokemonScanLanguage !== "en" ||
+                  (showJaOption && savedPokemonLanguage === "ja")
+                ) {
+                  applyPokemonScanLanguage("en")
+                }
               },
             },
             ...(showJaOption

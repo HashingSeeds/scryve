@@ -4435,6 +4435,29 @@ describe("printing review offered in development builds", () => {
           retryable.view.getByTestId("deck-action-catalog-language-ja").props.accessibilityState,
         ).toEqual({ disabled: false, selected: false })
         retryable.view.unmount()
+
+        storage.set("decks.pokemonScannerLanguage.v1", "ja")
+        let resolveDeferredStatus:
+          | ((value: "notDownloaded" | "downloading" | "ready" | "unavailable" | "failed") => void)
+          | undefined
+        mockGetJapaneseOcrStatusOverride = () =>
+          new Promise((resolve) => {
+            resolveDeferredStatus = resolve
+          })
+        const deferred = renderScanner({
+          game: "pokemon",
+          singleton: false,
+          nameIndex: cardNameIndex(["Bulbasaur"]),
+        })
+        fireEvent.press(deferred.view.getByTestId("card-scan-catalog-language"))
+        fireEvent.press(deferred.view.getByTestId("deck-action-catalog-language-en"))
+        expect(storage.getString("decks.pokemonScannerLanguage.v1")).toBe("en")
+        await act(async () => {
+          resolveDeferredStatus?.("ready")
+          await Promise.resolve()
+        })
+        expect(storage.getString("decks.pokemonScannerLanguage.v1")).toBe("en")
+        deferred.view.unmount()
       } finally {
         jest.useRealTimers()
         Object.defineProperty(Platform, "OS", { configurable: true, value: originalOs })

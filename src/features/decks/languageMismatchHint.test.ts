@@ -97,6 +97,8 @@ describe("languageMismatchHint", () => {
     expect(hasStrongChinesePokemonEvidence(["基本", "弱点", "HP 60"])).toBe(false)
     expect(hasStrongChinesePokemonEvidence(["ピカチュウ", "HP 60", "SV2a 025/165"])).toBe(false)
     expect(hasStrongChinesePokemonEvidence(["ピカチュウ", "基礎", "HP 60"])).toBe(false)
+    expect(hasStrongChinesePokemonEvidence(["ピ基礎", "HP 60"])).toBe(false)
+    expect(hasStrongChinesePokemonEvidence(["ピ基礎", "HP 60"])).toBe(false)
     expect(hasStrongChinesePokemonEvidence(["Ditto", "HP 60", "121/103"])).toBe(false)
     expect(hasStrongChinesePokemonEvidence(["Pikachu", "HP 60", "025/165"])).toBe(false)
   })
