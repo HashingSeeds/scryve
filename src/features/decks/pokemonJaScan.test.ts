@@ -472,12 +472,13 @@ describe("Japanese Pokémon catalog lookup and scanner matching", () => {
     catalogDb.clearAll()
   })
 
-  it("enables Japanese OCR capability only on iOS with the native card text reader", () => {
-    expect(supportsJapaneseCardText("ios", true)).toBe(true)
-    expect(supportsJapaneseCardText("ios", false)).toBe(false)
-    expect(supportsJapaneseCardText("android", true)).toBe(false)
-    expect(supportsJapaneseCardText("android", false)).toBe(false)
-    expect(supportsJapaneseCardText("web", false)).toBe(false)
-    expect(supportsJapaneseCardText("web", true)).toBe(false)
+  it("enables Japanese OCR capability on iOS and capable Android binaries, while gating old Android and web", () => {
+    expect(supportsJapaneseCardText("ios", true, false)).toBe(true)
+    expect(supportsJapaneseCardText("ios", false, false)).toBe(false)
+    expect(supportsJapaneseCardText("android", true, true)).toBe(true)
+    expect(supportsJapaneseCardText("android", true, false)).toBe(false)
+    expect(supportsJapaneseCardText("android", false, true)).toBe(false)
+    expect(supportsJapaneseCardText("web", false, false)).toBe(false)
+    expect(supportsJapaneseCardText("web", true, true)).toBe(false)
   })
 })

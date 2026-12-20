@@ -57,9 +57,10 @@ jest.mock("../../../modules/card-text-reader", () => ({
   },
   scanHaptic: jest.fn(),
   prepareScanHaptics: jest.fn(),
-  supportsJapaneseCardText: () =>
-    (require("react-native") as typeof import("react-native")).Platform.OS === "ios" &&
-    mockSupportsJapaneseCardText,
+  supportsJapaneseCardText: () => {
+    const os = (require("react-native") as typeof import("react-native")).Platform.OS
+    return (os === "ios" || os === "android") && mockSupportsJapaneseCardText
+  },
 }))
 jest.mock("./cardTextLayout", () => ({
   cardIsUpsideDown: () => false,
@@ -3970,8 +3971,65 @@ describe("printing review offered in development builds", () => {
       scanner.view.unmount()
     })
 
+    test("keeps Android English mode Latin-only and scopes Japanese OCR to the name band only after opt-in", () => {
+      const originalOs = Platform.OS
+      Object.defineProperty(Platform, "OS", { configurable: true, value: "android" })
+      mockSupportsJapaneseCardText = true
+      try {
+        catalogDb.clearAll()
+        catalogDb.replacePrintings(
+          "pokemon-ja",
+          [
+            {
+              game: "pokemon-ja",
+              printingId: "ja:SV2a-025",
+              cardId: "ja:SV2a-025",
+              name: "ピカチュウ",
+              nameNormalized: "ピカチュウ",
+              setCode: "sv2a",
+              setName: "ポケモンカード151",
+              collectorNumber: "025/165",
+              finishes: ["nonfoil"],
+            },
+          ],
+          "2026-01-01",
+        )
+
+        const scanner = renderScanner({
+          game: "pokemon",
+          singleton: false,
+          nameIndex: cardNameIndex(["Bulbasaur"]),
+        })
+
+        const enBands = mockCameraProps.ocrBands as Array<{
+          level?: string
+          fallback?: boolean
+          languages?: readonly string[]
+        }>
+        expect(enBands[0]?.languages).toBeUndefined()
+        expect(enBands[1]?.languages).toBeUndefined()
+
+        fireEvent.press(scanner.view.getByTestId("card-scan-catalog-language"))
+
+        const jaBands = mockCameraProps.ocrBands as Array<{
+          level?: string
+          fallback?: boolean
+          languages?: readonly string[]
+        }>
+        expect(jaBands[0]).toMatchObject({
+          level: "accurate",
+          fallback: false,
+          languages: ["ja-JP", "en-US"],
+        })
+        expect(jaBands[1]?.languages).toBeUndefined()
+        scanner.view.unmount()
+      } finally {
+        Object.defineProperty(Platform, "OS", { configurable: true, value: originalOs })
+      }
+    })
+
     test.each([
-      { label: "Android", os: "android" as const, nativeReader: true },
+      { label: "old or incapable Android", os: "android" as const, nativeReader: false },
       { label: "web", os: "web" as const, nativeReader: false },
       { label: "iOS without native reader", os: "ios" as const, nativeReader: false },
     ])(

@@ -7,6 +7,10 @@ class CardTextReaderModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("CardTextReader")
 
+    Constant("supportsJapaneseCardText") {
+      isJapaneseCardTextSupported(appContext.reactContext)
+    }
+
     View(CardTextCameraView::class) {
       Events("onText", "onCapabilities")
 
