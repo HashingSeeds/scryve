@@ -617,9 +617,13 @@ function ScanSession({
         id,
         name: card.name,
         cardId: card.cardId,
-        printingId: card.printingId,
-        setCode: card.setCode,
-        collectorNumber: card.collectorNumber,
+        ...(symbolOnly
+          ? {}
+          : {
+              printingId: card.printingId,
+              setCode: card.setCode,
+              collectorNumber: card.collectorNumber,
+            }),
         finish: card.finish,
         condition: card.condition,
         language: card.language,
@@ -785,9 +789,48 @@ function ScanSession({
       if (refined.printing === "confirmed") tally.printing = "confirmed"
       else tally.viablePrintings = refined.viablePrintings
     }
+    const confirmedPrinting = refined?.printing === "confirmed" || next.evidence === "setAndNumber"
+    const finishMatchUpgrade = (id: number, upgradedCard: Omit<ScannedCard, "id" | "state">) => {
+      if (!onMatchScan) return
+      if (!confirmedPrinting) {
+        unmatchedSymbolScans.current.set(id, upgradedCard)
+        return
+      }
+      unmatchedSymbolScans.current.delete(id)
+      const outcome = onMatchScan({
+        id,
+        name: upgradedCard.name,
+        cardId: upgradedCard.cardId,
+        printingId: upgradedCard.printingId,
+        setCode: upgradedCard.setCode,
+        collectorNumber: upgradedCard.collectorNumber,
+        finish: upgradedCard.finish,
+        condition: upgradedCard.condition,
+        language: upgradedCard.language,
+        imageUrl: upgradedCard.imageUrl,
+        retailCents: upgradedCard.retailCents,
+        buylistCents: upgradedCard.buylistCents,
+      })
+      setStatus({ feedback: outcome.message, tone: outcome.kind })
+      if (outcome.kind === "matched") {
+        matchedScanIds.current.add(id)
+        scanHaptic("added")
+        const matchedScanned: ScannedCard = { ...upgradedCard, id, state: "added" }
+        setAdded((current) => [matchedScanned, ...current])
+        confirm(matchedScanned)
+        lookups.current.set(id, Promise.resolve({ imageUrl: upgradedCard.imageUrl }))
+        holdCameraAdd(scan, scan.held ?? scan.lastFrameKey ?? last.name, id)
+        return
+      }
+      scanHaptic("skipped")
+    }
     if (!change && !language) {
       scan.lastAccepted = next
       noteRefined()
+      if (onMatchScan && !matchedScanIds.current.has(last.id)) {
+        const pendingSymbolCard = unmatchedSymbolScans.current.get(last.id)
+        if (pendingSymbolCard) finishMatchUpgrade(last.id, pendingSymbolCard)
+      }
       return
     }
     const committed =
@@ -835,44 +878,8 @@ function ScanSession({
         return
       }
       const pendingSymbolCard = unmatchedSymbolScans.current.get(last.id)
-      if (!pendingSymbolCard || !committed) return
-      const upgradedCard: Omit<ScannedCard, "id" | "state"> = {
-        ...pendingSymbolCard,
-        ...scannerUpdate,
-      }
-      const confirmedPrinting =
-        refined?.printing === "confirmed" || next.evidence === "setAndNumber"
-      if (!confirmedPrinting) {
-        unmatchedSymbolScans.current.set(last.id, upgradedCard)
-        return
-      }
-      unmatchedSymbolScans.current.delete(last.id)
-      const outcome = onMatchScan({
-        id: last.id,
-        name: upgradedCard.name,
-        cardId: upgradedCard.cardId,
-        printingId: upgradedCard.printingId,
-        setCode: upgradedCard.setCode,
-        collectorNumber: upgradedCard.collectorNumber,
-        finish: upgradedCard.finish,
-        condition: upgradedCard.condition,
-        language: upgradedCard.language,
-        imageUrl: upgradedCard.imageUrl,
-        retailCents: upgradedCard.retailCents,
-        buylistCents: upgradedCard.buylistCents,
-      })
-      setStatus({ feedback: outcome.message, tone: outcome.kind })
-      if (outcome.kind === "matched") {
-        matchedScanIds.current.add(last.id)
-        scanHaptic("added")
-        const matchedScanned: ScannedCard = { ...upgradedCard, id: last.id, state: "added" }
-        setAdded((current) => [matchedScanned, ...current])
-        confirm(matchedScanned)
-        lookups.current.set(last.id, Promise.resolve({ imageUrl: upgradedCard.imageUrl }))
-        holdCameraAdd(scan, scan.held ?? scan.lastFrameKey ?? last.name, last.id)
-        return
-      }
-      scanHaptic("skipped")
+      if (!pendingSymbolCard || (!committed && !pendingSymbolCard.printingId)) return
+      finishMatchUpgrade(last.id, { ...pendingSymbolCard, ...scannerUpdate })
       return
     }
     const revision = (printingEditRevision.current.get(last.id) ?? 0) + 1
