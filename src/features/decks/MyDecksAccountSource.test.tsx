@@ -35,6 +35,8 @@ let mockWrites = {
   }>,
 }
 
+let mockLeftoverIds = new Set<string>()
+
 jest.mock("convex/react", () => ({
   useQuery: () => mockOnlineMine,
 }))
@@ -57,15 +59,21 @@ jest.mock("@/features/decks/decksSyncWrites", () => ({
   useDeckMetadataWrites: () => mockWrites,
 }))
 
+jest.mock("@/features/decks/localDeckSync", () => ({
+  useLocalDeckLeftovers: () => ({ localIds: mockLeftoverIds, error: false, retry: jest.fn() }),
+}))
+
 describe("MyDecksAccountSource", () => {
   beforeEach(() => {
     mockSyncEnabled = true
     mockOnlineMine = undefined
     mockSynced = { decks: [], metadata: [], loading: false }
     mockWrites = { metadata: [] }
+    mockLeftoverIds = new Set()
   })
 
-  it("applies pending offline renames and hides pending offline deletes from the sync snapshot", () => {
+  it("applies pending offline renames, hides pending deletes, and forwards reconciled leftover ids", () => {
+    mockLeftoverIds = new Set(["local-reconciled"])
     mockSynced = {
       decks: [
         { _id: "d1", name: "Old Name", format: "commander", game: "mtg", updatedAt: 10 },
@@ -95,6 +103,7 @@ describe("MyDecksAccountSource", () => {
 
     expect(onChange).toHaveBeenLastCalledWith({
       ownerId: "owner-a",
+      hiddenLocalIds: new Set(["local-reconciled"]),
       decks: [
         expect.objectContaining({
           _id: "d1",
@@ -119,6 +128,7 @@ describe("MyDecksAccountSource", () => {
 
     expect(onChange).toHaveBeenLastCalledWith({
       ownerId: "owner-b",
+      hiddenLocalIds: new Set(),
       decks: [],
     })
   })

@@ -8,12 +8,14 @@ import {
 } from "@/features/connected/useConnectedProfile"
 import { isDeckSyncEnabled, useDeckSync, type DeckShelfItem } from "@/features/decks/decksSync"
 import { useDeckMetadataWrites } from "@/features/decks/decksSyncWrites"
+import { useLocalDeckLeftovers } from "@/features/decks/localDeckSync"
 
 import { api } from "../../../convex/_generated/api"
 
 export type AccountDeckSnapshot = {
   ownerId: string
   decks: readonly DeckShelfItem[]
+  hiddenLocalIds: ReadonlySet<string>
 }
 
 function useMergedAccountDecks(
@@ -24,9 +26,10 @@ function useMergedAccountDecks(
   const syncEnabled = useMemo(() => isDeckSyncEnabled(), [])
   const scopedOnline = onlineMine && onlineMine.ownerId === ownerId ? onlineMine : undefined
   const synced = useDeckSync(syncEnabled, ownerId, ready, scopedOnline)
+  const leftovers = useLocalDeckLeftovers(synced, ownerId, ready)
   const writes = useDeckMetadataWrites(syncEnabled, ownerId, ready)
 
-  return useMemo<readonly DeckShelfItem[]>(() => {
+  const decks = useMemo<readonly DeckShelfItem[]>(() => {
     if (!syncEnabled) return scopedOnline?.decks ?? []
     const syncedMeta = new Map(synced.metadata.map((deck) => [String(deck.deckId), deck]))
     const pendingMeta = new Map(writes.metadata.map((deck) => [String(deck.deckId), deck]))
@@ -45,6 +48,8 @@ function useMergedAccountDecks(
         }
       })
   }, [scopedOnline, syncEnabled, synced.decks, synced.metadata, writes.metadata])
+
+  return { decks, hiddenLocalIds: leftovers.localIds }
 }
 
 function AccountDecksQuery({
@@ -57,10 +62,10 @@ function AccountDecksQuery({
   const profile = useConnectedProfile()
   const ready = profile.status === "ready"
   const onlineMine = useQuery(api.decks.listMine, ready ? {} : "skip")
-  const decks = useMergedAccountDecks(ownerId, ready, onlineMine)
+  const { decks, hiddenLocalIds } = useMergedAccountDecks(ownerId, ready, onlineMine)
   useEffect(() => {
-    onChange({ ownerId, decks })
-  }, [decks, onChange, ownerId])
+    onChange({ ownerId, decks, hiddenLocalIds })
+  }, [decks, hiddenLocalIds, onChange, ownerId])
   return null
 }
 
@@ -71,10 +76,10 @@ function AccountDecksCached({
   ownerId: string
   onChange: (snapshot: AccountDeckSnapshot) => void
 }) {
-  const decks = useMergedAccountDecks(ownerId, false)
+  const { decks, hiddenLocalIds } = useMergedAccountDecks(ownerId, false)
   useEffect(() => {
-    onChange({ ownerId, decks })
-  }, [decks, onChange, ownerId])
+    onChange({ ownerId, decks, hiddenLocalIds })
+  }, [decks, hiddenLocalIds, onChange, ownerId])
   return null
 }
 

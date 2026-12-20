@@ -328,7 +328,7 @@ function useClaimsReopened(repository: LocalGameRepository) {
   return count
 }
 
-const CLAIM_PROMPT_ROUTES = new Set(["/", "/history"])
+const CLAIM_PROMPT_ROUTES = new Set(["/"])
 
 let activeHistorySurfaces = 0
 const historySurfaceListeners = new Set<() => void>()

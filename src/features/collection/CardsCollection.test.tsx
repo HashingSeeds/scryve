@@ -1116,14 +1116,46 @@ it("filters Move destinations to places compatible with every selected card unde
   expect(view.queryByTestId(`deck-action-move-${pokeBinder.id}`)).toBeNull()
 })
 
-it("scopes Import & export to a concrete game and preserves open binder when scanning under All", () => {
+it("scopes Import & export and Trade to a concrete game and preserves open binder when scanning under All", () => {
+  catalogDb.replacePrintings(
+    "pokemon",
+    [
+      {
+        game: "pokemon",
+        printingId: "base1-58",
+        cardId: "pika",
+        name: "Pikachu",
+        nameNormalized: "pikachu",
+        setCode: "base1",
+        setName: "Base Set",
+        collectorNumber: "58",
+        finishes: ["nonfoil"],
+      },
+    ],
+    "v1",
+  )
   const pokeBinder = createBinder({ kind: "binder", name: "Pokemon Binder", game: "pokemon" })
   const sharedBinder = createBinder({ kind: "binder", name: "Universal Box" })
+  addCollectionCard({
+    game: "pokemon",
+    cardId: "pika",
+    printingId: "base1-58",
+    name: "Pikachu",
+    setCode: "base1",
+    collectorNumber: "58",
+    binderId: pokeBinder.id,
+    quantity: 1,
+  })
 
   const view = renderCards("all")
   fireEvent.press(view.getByTestId("collection-actions-button"))
   expect(view.queryByTestId("deck-action-import-export")).toBeNull()
-  fireEvent.press(view.getByTestId("sheet-swipe-down"))
+  fireEvent.press(view.getByTestId("deck-action-trade"))
+  expect(view.getByTestId("deck-action-trade-game-pokemon")).toBeTruthy()
+  fireEvent.press(view.getByTestId("deck-action-trade-game-pokemon"))
+  fireEvent.changeText(view.getByTestId("trade-search-input"), "Pikachu")
+  expect(view.getByText("Pikachu · BASE1 · #58")).toBeTruthy()
+  fireEvent.press(view.getByText("Back"))
 
   fireEvent.press(view.getByTestId(`collection-place-${sharedBinder.id}`))
   fireEvent.press(view.getByTestId("collection-scan-button"))
@@ -1134,18 +1166,22 @@ it("scopes Import & export to a concrete game and preserves open binder when sca
       into: expect.objectContaining({ title: "Scan into Universal Box" }),
     }),
   )
+  fireEvent.press(view.getByTestId("card-scanner-close"))
   fireEvent.press(view.getByTestId("card-search-back"))
 
   fireEvent.press(view.getByTestId(`collection-place-${pokeBinder.id}`))
   fireEvent.press(view.getByTestId("collection-actions-button"))
   expect(view.getByTestId("deck-action-import-export")).toBeTruthy()
-  fireEvent.press(view.getByTestId("sheet-swipe-down"))
+  fireEvent.press(view.getByTestId("deck-action-trade"))
+  fireEvent.changeText(view.getByTestId("trade-search-input"), "Pikachu")
+  expect(view.getByText("Pikachu · BASE1 · #58")).toBeTruthy()
+  fireEvent.press(view.getByText("Back"))
 
   fireEvent.press(view.getByTestId("collection-scan-button"))
   expect(mockScannerProps).toHaveBeenLastCalledWith(
     expect.objectContaining({
       game: "pokemon",
-      openGamePicker: false,
+      openGamePicker: true,
       into: expect.objectContaining({ title: "Scan into Pokemon Binder" }),
     }),
   )

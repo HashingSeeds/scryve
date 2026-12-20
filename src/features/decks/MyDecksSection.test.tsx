@@ -46,7 +46,7 @@ describe("MyDecksSection", () => {
     mockSnapshots = new Map()
   })
 
-  it("keeps movedFromAccount device decks visible once no live account deck shares their key", () => {
+  it("keeps movedFromAccount and unreconciled device copies visible while hiding reconciled leftovers", () => {
     const moved = saveGuestDeck(
       {
         name: "Moved to Device",
@@ -57,7 +57,7 @@ describe("MyDecksSection", () => {
       { movedFromAccount: true },
     )
     const liveKey = "shared-key"
-    saveGuestDeck(
+    const reconciled = saveGuestDeck(
       {
         name: "Still Synced Copy",
         game: "mtg",
@@ -66,8 +66,18 @@ describe("MyDecksSection", () => {
       },
       { deckKey: liveKey, movedFromAccount: true },
     )
+    saveGuestDeck(
+      {
+        name: "Newer Device Edits",
+        game: "mtg",
+        format: "commander",
+        cards: [{ name: "Sol Ring", quantity: 1 }],
+      },
+      { deckKey: liveKey },
+    )
     mockSnapshots.set("owner-a", {
       ownerId: "owner-a",
+      hiddenLocalIds: new Set([reconciled.localId]),
       decks: [
         {
           _id: "deck-live" as never,
@@ -84,6 +94,7 @@ describe("MyDecksSection", () => {
     const view = renderSection({ ownerId: "owner-a" })
     expect(view.getByText("Moved to Device")).toBeTruthy()
     expect(view.getByText("Account Version")).toBeTruthy()
+    expect(view.getByText("Newer Device Edits")).toBeTruthy()
     expect(view.queryByText("Still Synced Copy")).toBeNull()
     expect(moved.movedFromAccount).toBe(true)
   })
@@ -91,6 +102,7 @@ describe("MyDecksSection", () => {
   it("does not leak the previous account's decks when switching ownerId", () => {
     mockSnapshots.set("owner-a", {
       ownerId: "owner-a",
+      hiddenLocalIds: new Set(),
       decks: [
         {
           _id: "deck-a" as never,

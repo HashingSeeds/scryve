@@ -65,10 +65,9 @@ export function MyDecksSection({
   }, [collectionRevision])
 
   const rows = useMemo<MyDeckItem[]>(() => {
-    const synced = ownerId && accountState?.ownerId === ownerId ? accountState.decks : []
-    const syncedKeys = new Set(
-      synced.flatMap((deck) => (deck.deckKey !== undefined ? [deck.deckKey] : [])),
-    )
+    const activeAccount = ownerId && accountState?.ownerId === ownerId ? accountState : undefined
+    const synced = activeAccount?.decks ?? []
+    const hiddenLocalIds = activeAccount?.hiddenLocalIds
     const accountItems: MyDeckItem[] = synced.map((deck) => ({
       id: String(deck._id),
       name: deck.name,
@@ -80,7 +79,7 @@ export function MyDecksSection({
       built: Boolean(deck.deckKey && builtKeys.has(deck.deckKey)),
     }))
     const localItems: MyDeckItem[] = guestDecks
-      .filter((guest) => !syncedKeys.has(guest.deckKey ?? guest.localId))
+      .filter((guest) => !hiddenLocalIds?.has(guest.localId))
       .map((guest) => {
         const game = guest.deck.game ?? DEFAULT_DECK_GAME
         const cover = deckCoverFromCards(game, guest.deck.format, guest.deck.cards)

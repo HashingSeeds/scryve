@@ -127,7 +127,7 @@ const COLLECTION_SYNC_TEXT = {
 } as const satisfies Record<NonNullable<CollectionSyncStatus>, TxKeyPath>
 
 type Opened = { kind: "all" } | { kind: "place"; binderId: string | undefined }
-type Menu = { kind: "actions" } | { kind: "move"; ids: readonly string[] }
+type Menu = { kind: "actions" } | { kind: "move"; ids: readonly string[] } | { kind: "tradeGame" }
 type Dialog =
   { kind: "name"; binder?: StoredBinder; moveIds?: readonly string[] } | { kind: "importExport" }
 type ScopedToBuy = { game: CollectionGame; entry: ToBuyEntry }
@@ -256,8 +256,8 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
       const scopedGame = COLLECTION_GAMES.find((id) => id === binder?.game)
       setScanner({
         open: true,
-        game: scopedGame ?? DEFAULT_SCAN_GAME,
-        openGamePicker: !scopedGame,
+        game: scopedGame && supportsCardScanning(scopedGame) ? scopedGame : DEFAULT_SCAN_GAME,
+        openGamePicker: true,
       })
       return
     }
@@ -382,7 +382,7 @@ function CollectionView({
   const systemLabel = isAll
     ? translate("decks:collection.allGames")
     : collectionGameLabel(concreteGame)
-  const [tradeOpen, setTradeOpen] = useState(false)
+  const [tradeGame, setTradeGame] = useState<CollectionGame>()
   const [scanUnavailableOpen, setScanUnavailableOpen] = useState(false)
   const [buyCheckoutOpen, setBuyCheckoutOpen] = useState(false)
   const [buyPicks, setBuyPicks] = useState<StorePicks>(NO_STORE_PICKS)
@@ -510,14 +510,11 @@ function CollectionView({
   }
 
   const openBinderGame = COLLECTION_GAMES.find((id) => id === openBinder?.game)
-  const importExportGame: CollectionGame | undefined = isAll ? openBinderGame : concreteGame
-  const scanGameForPlace = isAll ? openBinderGame : concreteGame
-  const scanUnavailableLabel = scanGameForPlace
-    ? collectionGameLabel(scanGameForPlace)
-    : systemLabel
+  const scopedGame: CollectionGame | undefined = isAll ? openBinderGame : concreteGame
+  const importExportGame = scopedGame
 
   function startScanning() {
-    if (scanGameForPlace && !systemCommerceCapabilities(scanGameForPlace).scanning) {
+    if (!isAll && !capabilities.scanning) {
       setScanUnavailableOpen(true)
       return
     }
@@ -569,7 +566,11 @@ function CollectionView({
     {
       id: "trade",
       label: translate("decks:collection.trade"),
-      onPress: () => closeMenu(() => setTradeOpen(true)),
+      onPress: () =>
+        closeMenu(() => {
+          if (scopedGame) setTradeGame(scopedGame)
+          else setMenu({ kind: "tradeGame" })
+        }),
     },
     ...(openBinder
       ? [
@@ -596,6 +597,13 @@ function CollectionView({
         ]
       : []),
   ]
+  const tradeGameActions = (): DeckAction[] =>
+    COLLECTION_GAMES.map((id) => ({
+      id: `trade-game-${id}`,
+      label: collectionGameLabel(id),
+      onPress: () => closeMenu(() => setTradeGame(id)),
+    }))
+
   const moveActions = (ids: readonly string[]): DeckAction[] => {
     const idSet = new Set(ids)
     const selectedGames = new Set<string>()
@@ -1225,7 +1233,13 @@ function CollectionView({
       <DeckActionsSheet
         testID="collection-menu"
         visible={menu !== undefined}
-        actions={menu?.kind === "move" ? moveActions(menu.ids) : collectionActions()}
+        actions={
+          menu?.kind === "move"
+            ? moveActions(menu.ids)
+            : menu?.kind === "tradeGame"
+              ? tradeGameActions()
+              : collectionActions()
+        }
         onClose={() => closeMenu()}
         onDismissed={() => {
           const then = afterSheet.current
@@ -1404,9 +1418,9 @@ function CollectionView({
       ) : null}
 
       <TradeCalculatorModal
-        visible={tradeOpen}
-        game={concreteGame}
-        onClose={() => setTradeOpen(false)}
+        visible={tradeGame !== undefined}
+        game={tradeGame ?? concreteGame}
+        onClose={() => setTradeGame(undefined)}
       />
       {checkoutGame && toBuyCheckoutItems.length > 0 ? (
         <StoreCheckoutSheet
@@ -1441,7 +1455,7 @@ function CollectionView({
           <Text
             size="sm"
             tone="dim"
-            text={translate("decks:collection.scanUnavailableBody", { game: scanUnavailableLabel })}
+            text={translate("decks:collection.scanUnavailableBody", { game: systemLabel })}
           />
           <Button
             testID="collection-scan-unavailable-close"
