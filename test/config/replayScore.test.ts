@@ -478,4 +478,68 @@ describe("multilingual replay benchmark fixtures (synthetic)", () => {
     expect(report).not.toContain("Secret Japanese Card")
     expect(report).not.toContain("JP-001")
   })
+
+  it("computes median accurately for even- and odd-sized timing buckets", () => {
+    const summary = summarizeBenchmark(
+      [
+        decision({
+          image: "e1",
+          profile: "pokemon_tcg",
+          decision: "accept",
+          name: "A",
+          durationMs: 10,
+        }),
+        decision({
+          image: "e2",
+          profile: "pokemon_tcg",
+          decision: "accept",
+          name: "B",
+          durationMs: 20,
+        }),
+        decision({
+          image: "o1",
+          profile: "pokemon_tcg",
+          decision: "accept",
+          name: "C",
+          durationMs: 10,
+        }),
+        decision({
+          image: "o2",
+          profile: "pokemon_tcg",
+          decision: "accept",
+          name: "D",
+          durationMs: 20,
+        }),
+        decision({
+          image: "o3",
+          profile: "pokemon_tcg",
+          decision: "accept",
+          name: "E",
+          durationMs: 40,
+        }),
+      ],
+      {
+        e1: { game: "pokemon", name: "A" },
+        e2: { game: "pokemon", name: "B" },
+        o1: { game: "pokemon", name: "C" },
+        o2: { game: "pokemon", name: "D" },
+        o3: { game: "pokemon", name: "E" },
+      },
+      undefined,
+      {
+        e1: { difficulty: "standard", split: "practice", group: "g1", language: "ja" },
+        e2: { difficulty: "standard", split: "practice", group: "g2", language: "ja" },
+        o1: { difficulty: "hard", split: "practice", group: "g3", language: "ja" },
+        o2: { difficulty: "hard", split: "practice", group: "g4", language: "ja" },
+        o3: { difficulty: "hard", split: "practice", group: "g5", language: "ja" },
+      },
+      "practice",
+    )
+    const even = [...summary.rows.values()].find((row) => row.difficulty === "standard")?.bucket
+    const odd = [...summary.rows.values()].find((row) => row.difficulty === "hard")?.bucket
+    expect(even?.medianMs).toBe(15)
+    expect(even?.p95Ms).toBe(20)
+    expect(odd?.medianMs).toBe(20)
+    expect(odd?.p95Ms).toBe(40)
+  })
 })

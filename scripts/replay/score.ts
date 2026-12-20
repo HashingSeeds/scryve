@@ -309,6 +309,13 @@ function benchmarkBucket(): BenchmarkBucket {
   }
 }
 
+function median(sorted: number[]): number | null {
+  if (!sorted.length) return null
+  const mid = Math.floor(sorted.length / 2)
+  const value = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+  return Math.round(value * 100) / 100
+}
+
 function percentile(sorted: number[], p: number): number | null {
   if (!sorted.length) return null
   const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * p) - 1)
@@ -470,7 +477,7 @@ export function summarizeBenchmark(
     if (row.durations.length) {
       const sorted = [...row.durations].sort((a, b) => a - b)
       row.bucket.timedCases = sorted.length
-      row.bucket.medianMs = percentile(sorted, 0.5)
+      row.bucket.medianMs = median(sorted)
       row.bucket.p95Ms = percentile(sorted, 0.95)
     }
     finalized.set(key, {
