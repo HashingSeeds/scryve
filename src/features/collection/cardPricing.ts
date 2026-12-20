@@ -20,7 +20,17 @@ export function pricesAreStale(
   return asOf !== undefined && now - asOf >= maxAgeMs
 }
 
+const JAPANESE_SCRIPT = /[\u3040-\u30ff\u4e00-\u9fff]/
+
 export function normalizePrintingName(name: string): string {
+  if (JAPANESE_SCRIPT.test(name)) {
+    return name
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/['’]/g, "")
+      .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]+/g, " ")
+      .trim()
+  }
   return name
     .normalize("NFD")
     .replace(/\p{M}/gu, "")

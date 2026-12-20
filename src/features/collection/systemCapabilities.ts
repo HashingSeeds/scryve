@@ -148,8 +148,10 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<
 }
 
 export function systemCommerceCapabilities(game: string | undefined): SystemCommerceCapabilities {
-  if (!game || !(game in SYSTEM_COMMERCE_CAPABILITIES)) return DEFAULT_CAPABILITIES
-  return SYSTEM_COMMERCE_CAPABILITIES[game as CollectionGame]
+  if (!game) return DEFAULT_CAPABILITIES
+  const key = game === "pokemon-ja" ? "pokemon" : game
+  if (!(key in SYSTEM_COMMERCE_CAPABILITIES)) return DEFAULT_CAPABILITIES
+  return SYSTEM_COMMERCE_CAPABILITIES[key as CollectionGame]
 }
 
 export function supportsCardScanning(game: string | undefined): boolean {

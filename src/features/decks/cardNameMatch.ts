@@ -70,6 +70,7 @@ export function nameFromYugiohEffect(
 }
 
 const NON_ASCII = /[^\x00-\x7f]/
+const JAPANESE_SCRIPT = /[\u3040-\u30ff\u4e00-\u9fff]/
 
 function foldAccents(text: string) {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/æ/g, "ae")
@@ -77,6 +78,13 @@ function foldAccents(text: string) {
 
 /** why: the Magic file keys 30k names on load, and Unicode normalization is slow on Hermes. */
 export function matchKey(text: string) {
+  if (NON_ASCII.test(text) && JAPANESE_SCRIPT.test(text)) {
+    return text
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]+/g, " ")
+      .trim()
+  }
   const folded = NON_ASCII.test(text) ? foldAccents(text) : text.toLowerCase()
   return folded.replace(/[^a-z0-9]+/g, " ").trim()
 }

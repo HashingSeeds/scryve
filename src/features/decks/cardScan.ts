@@ -92,6 +92,8 @@ const POKEMON_NOISY_SVE_PILL =
 const POKEMON_SVE_PADDED_NUMBER = /^(?:-\s*)?(?:1(0[0-2]\d)|(0\d{2}))(?:\s*[★☆*•·+.,-].*)?$/
 const POKEMON_BARE_PROMO_NUMBER = /^0*([1-9]\d{0,3})(?:\s*[★☆*•·+.,-].*|\s+[CURMSLTBP])?$/i
 const STANDALONE_SET_TOKEN = /\b([A-Z][A-Z0-9]{2,4})\b/g
+// why: Japanese Pokémon sets print mixed-case alphanumeric set codes like "SV2a", "S12a", "SM12a", "sv4a" that ALL-CAPS STANDALONE_SET_TOKEN misses.
+const POKEMON_JA_SET_TOKEN = /\b((?:SV|SM|XY|BW|S|M)\d{1,2}[a-zA-Z]?)\b/g
 const SET_AND_NUMBER = new RegExp(
   `\\b([A-Z][A-Z0-9]{2,4})\\b(?:\\s*[•·★*.-]?\\s*(?:${LANG_PATTERN}|[CURMSLTBP]))?\\s*[•·★*.#/-]?\\s*0*([1-9]\\d{0,3}[a-zA-Z]?)\\b`,
 )
@@ -391,6 +393,9 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
       if (!IGNORED_SET_TOKENS.has(token)) {
         candidateSetCodes.add(token.toLowerCase())
       }
+    }
+    for (const tokenMatch of cleaned.matchAll(POKEMON_JA_SET_TOKEN)) {
+      candidateSetCodes.add(tokenMatch[1].toLowerCase())
     }
   }
 
