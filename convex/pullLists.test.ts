@@ -430,4 +430,87 @@ describe("pull lists", () => {
       kind: "unavailable",
     })
   })
+
+  it("claims synced pull-list imports idempotently across retries and second devices", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "claim-import-owner")
+    const stranger = await signedIn(t, "claim-import-stranger")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Synced import run",
+      game: "mtg",
+      items: [solRing, lightningBolt],
+    })
+
+    expect(await t.query(api.pullLists.myImportState, { token })).toEqual({ imported: [] })
+    expect(await owner.query(api.pullLists.myImportState, { token })).toEqual({ imported: [] })
+
+    await t.mutation(api.pullLists.setPulled, { token, itemId: lightningBolt.id, pulled: 2 })
+
+    await expect(
+      t.mutation(api.pullLists.claimImport, {
+        token,
+        operationId: "op-unauth",
+        requests: [{ itemId: lightningBolt.id, upToPulled: 2 }],
+      }),
+    ).rejects.toThrow("Authentication required")
+
+    await expect(
+      stranger.mutation(api.pullLists.claimImport, {
+        token,
+        operationId: "op-stranger",
+        requests: [{ itemId: lightningBolt.id, upToPulled: 2 }],
+      }),
+    ).rejects.toThrow("Only the pull list owner")
+
+    const firstClaim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-device-1",
+      requests: [
+        { itemId: lightningBolt.id, upToPulled: 4 },
+        { itemId: solRing.id, upToPulled: 1 },
+      ],
+    })
+    expect(firstClaim).toEqual({
+      operationId: "op-device-1",
+      granted: [{ itemId: lightningBolt.id, quantity: 2 }],
+      imported: [{ itemId: lightningBolt.id, quantity: 2 }],
+    })
+
+    const replayClaim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-device-1",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 4 }],
+    })
+    expect(replayClaim).toEqual(firstClaim)
+
+    const secondDeviceClaim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-device-2",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 2 }],
+    })
+    expect(secondDeviceClaim).toEqual({
+      operationId: "op-device-2",
+      granted: [],
+      imported: [{ itemId: lightningBolt.id, quantity: 2 }],
+    })
+
+    expect(await owner.query(api.pullLists.myImportState, { token })).toEqual({
+      imported: [{ itemId: lightningBolt.id, quantity: 2 }],
+    })
+
+    await t.mutation(api.pullLists.setPulled, { token, itemId: lightningBolt.id, pulled: 3 })
+    const deltaClaim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-device-2-delta",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 3 }],
+    })
+    expect(deltaClaim).toEqual({
+      operationId: "op-device-2-delta",
+      granted: [{ itemId: lightningBolt.id, quantity: 1 }],
+      imported: [{ itemId: lightningBolt.id, quantity: 3 }],
+    })
+
+    await owner.mutation(api.pullLists.revoke, { token })
+    expect(await owner.query(api.pullLists.myImportState, { token })).toEqual({ imported: [] })
+  })
 })

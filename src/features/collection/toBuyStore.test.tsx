@@ -208,6 +208,81 @@ describe("toBuyStore", () => {
     })
   })
 
+  it("ignores repeated To buy deductions with the same batchId atomically", () => {
+    addToToBuy("mtg", {
+      name: "Lightning Bolt",
+      cardId: "ora-bolt",
+      printingId: "fdn-123",
+      quantity: 4,
+    })
+    const [entry] = listToBuy("mtg")
+    const deduction = [
+      {
+        id: entry.id,
+        name: "Lightning Bolt",
+        cardId: "ora-bolt",
+        printingId: "fdn-123",
+        quantity: 1,
+      },
+    ]
+
+    deductToBuyQuantities("mtg", deduction, "batch-op-1")
+    expect(listToBuy("mtg")[0].quantity).toBe(3)
+
+    deductToBuyQuantities("mtg", deduction, "batch-op-1")
+    expect(listToBuy("mtg")[0].quantity).toBe(3)
+
+    addToToBuy("mtg", { name: "Forest", quantity: 1 })
+    deductToBuyQuantities("mtg", deduction, "batch-op-1")
+    expect(listToBuy("mtg").find((row) => row.id === entry.id)?.quantity).toBe(3)
+  })
+
+  it("deducts from an exact source To buy row even after the user marks it Bought", () => {
+    addToToBuy("mtg", {
+      name: "Lightning Bolt",
+      cardId: "ora-bolt",
+      printingId: "fdn-123",
+      quantity: 4,
+    })
+    addToToBuy("mtg", {
+      name: "Arcane Signet",
+      cardId: "ora-signet",
+      printingId: "cmm-367",
+      quantity: 1,
+    })
+    const [bolt, signet] = listToBuy("mtg")
+    setToBuyDone("mtg", bolt.id, true)
+    setToBuyDone("mtg", signet.id, true)
+
+    deductToBuyQuantities(
+      "mtg",
+      [
+        {
+          id: bolt.id,
+          name: "Lightning Bolt",
+          cardId: "ora-bolt",
+          printingId: "fdn-123",
+          quantity: 1,
+        },
+        {
+          id: signet.id,
+          name: "Arcane Signet",
+          cardId: "ora-signet",
+          printingId: "cmm-367",
+          quantity: 1,
+        },
+      ],
+      "batch-bought-1",
+    )
+
+    const remaining = listToBuy("mtg")
+    expect(remaining.find((row) => row.id === signet.id)).toBeUndefined()
+    expect(remaining.find((row) => row.id === bolt.id)).toMatchObject({
+      quantity: 3,
+      done: true,
+    })
+  })
+
   it("isolates To buy lists per collection scope and preserves legacy local data", () => {
     storage.set(
       "scryve.cards.toBuy.v1.mtg",

@@ -17,20 +17,24 @@ import {
   listCollectionEntries,
   useCollectionRevision,
 } from "@/features/collection/collectionStore"
-import type { CollectionGame } from "@/features/collection/systemCapabilities"
-import type { ToBuyDeduction } from "@/features/collection/toBuyStore"
 import {
   importPullListFinds,
+  pendingPullListToBuyCount,
+  PullListToBuySyncError,
   readPullListImportLedger,
   reconcilePendingPullListToBuy,
   unimportedPullListItems,
   usePullListImportRevision,
+  type ClaimImportFn,
+  type ReconcileToBuyFn,
+  type ServerImportedCount,
 } from "@/features/decks/pullList"
 import { formatCopies } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { accessibleForeground } from "@/utils/colorContrast"
+import { convexErrorMessage } from "@/utils/convexError"
 
 import type { PullListItem } from "../../../convex/lib/pullLists"
 
@@ -45,6 +49,10 @@ export function PullListConfirmSheet({
   game,
   sourceDeckKey,
   items,
+  serverImported,
+  importStateReady = true,
+  hasPendingUpdates = false,
+  claimImport,
   reconcileToBuy,
   onClose,
   onDismissed,
@@ -56,7 +64,11 @@ export function PullListConfirmSheet({
   game: string
   sourceDeckKey?: string
   items: readonly PullListItem[]
-  reconcileToBuy?: (targetGame: CollectionGame, deductions: readonly ToBuyDeduction[]) => void
+  serverImported?: readonly ServerImportedCount[]
+  importStateReady?: boolean
+  hasPendingUpdates?: boolean
+  claimImport?: ClaimImportFn
+  reconcileToBuy?: ReconcileToBuyFn
   onClose: () => void
   onDismissed?: () => void
   onAdded?: (count: number) => void
@@ -67,6 +79,7 @@ export function PullListConfirmSheet({
   const [pickedPlace, setPickedPlace] = useState<PlaceChoice>()
   const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(NONE)
   const [error, setError] = useState<string>()
+  const [submitting, setSubmitting] = useState(false)
 
   if (!visible && (pickedPlace !== undefined || unchecked.size > 0 || error !== undefined)) {
     setPickedPlace(undefined)
@@ -76,15 +89,17 @@ export function PullListConfirmSheet({
 
   const unimported = useMemo(() => {
     void ledgerRevision
-    return unimportedPullListItems(token, items)
-  }, [items, ledgerRevision, token])
+    return unimportedPullListItems(token, items, serverImported)
+  }, [items, ledgerRevision, serverImported, token])
+
+  const pendingClaim = useMemo(() => {
+    void ledgerRevision
+    return readPullListImportLedger(token).pendingClaim
+  }, [ledgerRevision, token])
 
   const pendingToBuyCount = useMemo(() => {
     void ledgerRevision
-    return readPullListImportLedger(token).pendingToBuy.reduce(
-      (sum, entry) => sum + entry.quantity,
-      0,
-    )
+    return pendingPullListToBuyCount(token)
   }, [ledgerRevision, token])
 
   const places = useMemo(() => {
@@ -146,8 +161,38 @@ export function PullListConfirmSheet({
   const selectedEntries = unimported.filter(({ item }) => !unchecked.has(item.id))
   const selectedCount = selectedEntries.reduce((sum, entry) => sum + entry.quantity, 0)
   const allChecked = unimported.every(({ item }) => !unchecked.has(item.id))
-  const onlyPendingToBuy = unimported.length === 0 && pendingToBuyCount > 0
-  const nothingToImport = unimported.length === 0 && pendingToBuyCount === 0
+  const hasPendingClaim = Boolean(pendingClaim)
+  const onlyPendingToBuy = !hasPendingClaim && unimported.length === 0 && pendingToBuyCount > 0
+  const nothingToImport = !hasPendingClaim && unimported.length === 0 && pendingToBuyCount === 0
+
+  async function runImport(selections: typeof selectedEntries) {
+    if (submitting || hasPendingUpdates || !importStateReady) return
+    setSubmitting(true)
+    setError(undefined)
+    try {
+      const { importedCount } = await importPullListFinds({
+        token,
+        title,
+        game,
+        sourceDeckKey,
+        place: selectedPlace,
+        items,
+        selections,
+        claimImport,
+        reconcileToBuy,
+      })
+      if (importedCount > 0) onAdded?.(importedCount)
+      onClose()
+    } catch (cause) {
+      if (cause instanceof PullListToBuySyncError) {
+        setError(translate("decks:pullList.toBuySyncFailed"))
+      } else {
+        setError(convexErrorMessage(cause, translate("decks:pullList.importFailed")))
+      }
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   return (
     <Sheet
@@ -163,16 +208,18 @@ export function PullListConfirmSheet({
             size="sm"
             tone="dim"
             tx={
-              nothingToImport
-                ? "decks:pullList.alreadyAdded"
-                : onlyPendingToBuy
-                  ? "decks:pullList.pendingToBuyBody"
-                  : "decks:pullList.confirmSubtitle"
+              hasPendingClaim
+                ? "decks:pullList.pendingClaimBody"
+                : nothingToImport
+                  ? "decks:pullList.alreadyAdded"
+                  : onlyPendingToBuy
+                    ? "decks:pullList.pendingToBuyBody"
+                    : "decks:pullList.confirmSubtitle"
             }
           />
         </View>
         {error ? <AlertNote testID="pull-list-confirm-error" text={error} /> : null}
-        {unimported.length > 0 ? (
+        {!hasPendingClaim && unimported.length > 0 ? (
           <ScrollView
             style={themed($sheetScroll)}
             contentContainerStyle={themed($sheetScrollContent)}
@@ -250,7 +297,17 @@ export function PullListConfirmSheet({
             </View>
           </ScrollView>
         ) : null}
-        {nothingToImport ? (
+        {hasPendingClaim ? (
+          <Button
+            testID="pull-list-confirm-retry-claim"
+            preset="primary"
+            disabled={submitting || hasPendingUpdates || !importStateReady}
+            tx="decks:pullList.retryImport"
+            onPress={() => {
+              void runImport([])
+            }}
+          />
+        ) : nothingToImport ? (
           <Button
             testID="pull-list-confirm-close"
             preset="primary"
@@ -261,6 +318,7 @@ export function PullListConfirmSheet({
           <Button
             testID="pull-list-confirm-retry-to-buy"
             preset="primary"
+            disabled={submitting}
             tx="decks:pullList.retryToBuySync"
             onPress={() => {
               setError(undefined)
@@ -276,26 +334,11 @@ export function PullListConfirmSheet({
           <Button
             testID="pull-list-confirm-submit"
             preset="primary"
-            disabled={selectedCount === 0}
+            disabled={selectedCount === 0 || submitting || hasPendingUpdates || !importStateReady}
             text={translate("decks:addToCollection.confirm", { count: selectedCount })}
             onPress={() => {
               if (selectedEntries.length === 0 || selectedCount === 0) return
-              setError(undefined)
-              try {
-                const { importedCount } = importPullListFinds({
-                  token,
-                  title,
-                  game,
-                  sourceDeckKey,
-                  place: selectedPlace,
-                  selections: selectedEntries,
-                  reconcileToBuy,
-                })
-                if (importedCount > 0) onAdded?.(importedCount)
-                onClose()
-              } catch {
-                setError(translate("decks:pullList.toBuySyncFailed"))
-              }
+              void runImport(selectedEntries)
             }}
           />
         )}

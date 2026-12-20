@@ -14,8 +14,11 @@ import {
   buildDeckPullListItems,
   buildToBuyPullListItems,
   matchPullListScan,
+  resolvePullListCollectionInputs,
+  type ServerImportedCount,
 } from "@/features/decks/pullList"
 import { PullListConfirmSheet } from "@/features/decks/PullListConfirmSheet"
+import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 import { clear } from "@/utils/storage"
 
@@ -28,16 +31,23 @@ import {
 
 const token = "p".repeat(43)
 let mockPullList: PullListView | null | undefined
+let mockServerImportState: { imported: ServerImportedCount[] } | undefined
 let mockSetPulled: jest.Mock
 let mockAdjustItemPulled: jest.Mock
+let mockClaimImport: jest.Mock
 let mockRevoke: jest.Mock
 let lastScanHandler: ((scan: ScannedPrintingPayload) => ScanMatchFeedback) | undefined
 
 jest.mock("convex/react", () => ({
-  useQuery: () => mockPullList,
+  useQuery: (reference: string, args: unknown) => {
+    if (args === "skip") return undefined
+    if (reference === "pullLists.myImportState") return mockServerImportState
+    return mockPullList
+  },
   useMutation: (reference: string) => {
     if (reference === "pullLists.revoke") return mockRevoke
     if (reference === "pullLists.adjustItemPulled") return mockAdjustItemPulled
+    if (reference === "pullLists.claimImport") return mockClaimImport
     return mockSetPulled
   },
   useConvex: () => undefined,
@@ -48,8 +58,10 @@ jest.mock("../../convex/_generated/api", () => ({
   api: {
     pullLists: {
       byToken: "pullLists.byToken",
+      myImportState: "pullLists.myImportState",
       setPulled: "pullLists.setPulled",
       adjustItemPulled: "pullLists.adjustItemPulled",
+      claimImport: "pullLists.claimImport",
       revoke: "pullLists.revoke",
     },
   },
@@ -134,6 +146,7 @@ beforeEach(() => {
   clear()
   lastScanHandler = undefined
   mockPullList = basePullList
+  mockServerImportState = { imported: [] }
   mockSetPulled = jest.fn(async (_args: { itemId: string; pulled: number }) => ({
     itemId: _args.itemId,
     pulled: _args.pulled,
@@ -142,6 +155,43 @@ beforeEach(() => {
     itemId: _args.itemId,
     pulled: Math.max(0, _args.delta),
   }))
+  const claimedByItem = new Map<string, number>()
+  const ops = new Map<string, ServerImportedCount[]>()
+  mockClaimImport = jest.fn(
+    async (args: {
+      token: string
+      operationId: string
+      requests: Array<{ itemId: string; upToPulled: number }>
+    }) => {
+      const replay = ops.get(args.operationId)
+      if (replay) {
+        return {
+          operationId: args.operationId,
+          granted: replay,
+          imported: [...claimedByItem.entries()].map(([itemId, quantity]) => ({
+            itemId,
+            quantity,
+          })),
+        }
+      }
+      const granted: ServerImportedCount[] = []
+      for (const req of args.requests) {
+        const prev = claimedByItem.get(req.itemId) ?? 0
+        const delta = Math.max(0, req.upToPulled - prev)
+        if (delta > 0) {
+          claimedByItem.set(req.itemId, prev + delta)
+          granted.push({ itemId: req.itemId, quantity: delta })
+        }
+      }
+      ops.set(args.operationId, granted)
+      const imported = [...claimedByItem.entries()].map(([itemId, quantity]) => ({
+        itemId,
+        quantity,
+      }))
+      mockServerImportState = { imported }
+      return { operationId: args.operationId, granted, imported }
+    },
+  )
   mockRevoke = jest.fn(async () => null)
 })
 
@@ -375,8 +425,8 @@ it("deducts only imported quantities from To buy, removes fulfilled rows, and im
   fireEvent.press(view.getByTestId(`pull-list-confirm-place-${binder.id}`))
   fireEvent.press(view.getByTestId("pull-list-confirm-submit"))
 
+  await waitFor(() => expect(listCollectionEntries({ game: "mtg" })).toHaveLength(1))
   const entriesAfterFirst = listCollectionEntries({ game: "mtg" })
-  expect(entriesAfterFirst).toHaveLength(1)
   expect(entriesAfterFirst[0]).toMatchObject({
     name: "Lightning Bolt",
     quantity: 1,
@@ -401,8 +451,10 @@ it("deducts only imported quantities from To buy, removes fulfilled rows, and im
   fireEvent.press(view.getByTestId(`pull-list-confirm-place-${binder.id}`))
   fireEvent.press(view.getByTestId("pull-list-confirm-submit"))
 
+  await waitFor(() =>
+    expect(listToBuy("mtg").find((entry) => entry.name === "Arcane Signet")).toBeUndefined(),
+  )
   const toBuyAfterSecond = listToBuy("mtg")
-  expect(toBuyAfterSecond.find((entry) => entry.name === "Arcane Signet")).toBeUndefined()
   expect(toBuyAfterSecond.find((entry) => entry.name === "Lightning Bolt")).toMatchObject({
     quantity: 3,
     done: false,
@@ -428,17 +480,123 @@ it("deducts only imported quantities from To buy, removes fulfilled rows, and im
   fireEvent.press(view.getByTestId(`pull-list-confirm-place-${binder.id}`))
   fireEvent.press(view.getByTestId("pull-list-confirm-submit"))
 
-  const boltEntry = listCollectionEntries({ game: "mtg" }).find(
-    (entry) => entry.name === "Lightning Bolt",
+  await waitFor(() =>
+    expect(
+      listCollectionEntries({ game: "mtg" }).find((entry) => entry.name === "Lightning Bolt")
+        ?.quantity,
+    ).toBe(3),
   )
-  expect(boltEntry?.quantity).toBe(3)
   expect(listToBuy("mtg").find((entry) => entry.name === "Lightning Bolt")).toMatchObject({
     quantity: 1,
     done: false,
   })
 })
 
-it("retries failed To buy reconciliation without duplicating collection entries", () => {
+it("prevents a second device from re-importing cards already recorded in synced myImportState", () => {
+  mockPullList = {
+    ...basePullList,
+    isOwner: true,
+  }
+  mockServerImportState = {
+    imported: [
+      { itemId: "item-bolt", quantity: 1 },
+      { itemId: "item-signet", quantity: 1 },
+    ],
+  }
+
+  const view = renderScreen()
+  expect(view.getByTestId("pull-list-add-found")).toHaveTextContent("All found cards added")
+  expect(view.getByTestId("pull-list-add-found").props.accessibilityState).toMatchObject({
+    disabled: true,
+  })
+  expect(mockClaimImport).not.toHaveBeenCalled()
+})
+
+it("gates confirmation until pending optimistic pull mutations settle and never imports unconfirmed counts", async () => {
+  let resolveAdjust: (() => void) | undefined
+  mockAdjustItemPulled = jest.fn(
+    (_args: { itemId: string; delta: number }) =>
+      new Promise((resolve) => {
+        resolveAdjust = () => resolve({ itemId: _args.itemId, pulled: 2 })
+      }),
+  )
+  mockPullList = {
+    ...basePullList,
+    isOwner: true,
+  }
+
+  const view = renderScreen()
+  expect(view.getByTestId("pull-list-add-found")).toHaveTextContent("Add 2 found to collection")
+  expect(view.getByTestId("pull-list-add-found").props.accessibilityState).toMatchObject({
+    disabled: false,
+  })
+
+  fireEvent.press(view.getByTestId("pull-list-plus-item-bolt"))
+  expect(view.getByTestId("pull-list-count-item-bolt")).toHaveTextContent("2/4")
+  expect(view.getByTestId("pull-list-add-found")).toHaveTextContent("Add 2 found to collection")
+  expect(view.getByTestId("pull-list-add-found").props.accessibilityState).toMatchObject({
+    disabled: true,
+  })
+
+  await act(async () => {
+    resolveAdjust?.()
+  })
+  expect(view.getByTestId("pull-list-add-found").props.accessibilityState).toMatchObject({
+    disabled: false,
+  })
+})
+
+it("does not write to collection when claimImport fails and retries with the same operationId", async () => {
+  let failOnce = true
+  const seenOperationIds: string[] = []
+  const claimImport = jest.fn(
+    async (args: {
+      operationId: string
+      requests: Array<{ itemId: string; upToPulled: number }>
+    }) => {
+      seenOperationIds.push(args.operationId)
+      if (failOnce) {
+        failOnce = false
+        throw new Error("network unavailable")
+      }
+      return {
+        operationId: args.operationId,
+        granted: [{ itemId: "item-bolt", quantity: 1 }],
+        imported: [{ itemId: "item-bolt", quantity: 1 }],
+      }
+    },
+  )
+  const onClose = jest.fn()
+  const view = render(
+    <ThemeProvider initialContext="light">
+      <PullListConfirmSheet
+        visible
+        token={token}
+        title="Friday LGS Run"
+        game="mtg"
+        items={[basePullList.items[1]]}
+        claimImport={claimImport}
+        onClose={onClose}
+      />
+    </ThemeProvider>,
+  )
+
+  fireEvent.press(view.getByTestId("pull-list-confirm-submit"))
+  await waitFor(() => expect(view.getByTestId("pull-list-confirm-error")).toBeTruthy())
+  expect(listCollectionEntries({ game: "mtg" })).toHaveLength(0)
+  expect(onClose).not.toHaveBeenCalled()
+  expect(view.getByTestId("pull-list-confirm-retry-claim")).toBeTruthy()
+
+  fireEvent.press(view.getByTestId("pull-list-confirm-retry-claim"))
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+  expect(seenOperationIds).toHaveLength(2)
+  expect(seenOperationIds[0]).toBe(seenOperationIds[1])
+  expect(listCollectionEntries({ game: "mtg" })).toEqual([
+    expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
+  ])
+})
+
+it("retries failed To buy reconciliation without duplicating collection entries", async () => {
   addToToBuy("mtg", {
     name: "Lightning Bolt",
     cardId: "ora-bolt",
@@ -450,12 +608,13 @@ it("retries failed To buy reconciliation without duplicating collection entries"
     (
       game: Parameters<typeof deductToBuyQuantities>[0],
       deductions: Parameters<typeof deductToBuyQuantities>[1],
+      batchId?: string,
     ) => {
       if (failOnce) {
         failOnce = false
         throw new Error("storage busy")
       }
-      deductToBuyQuantities(game, deductions)
+      deductToBuyQuantities(game, deductions, batchId)
     },
   )
   const onClose = jest.fn()
@@ -474,8 +633,8 @@ it("retries failed To buy reconciliation without duplicating collection entries"
   )
 
   fireEvent.press(view.getByTestId("pull-list-confirm-submit"))
+  await waitFor(() => expect(view.getByTestId("pull-list-confirm-error")).toBeTruthy())
   expect(onClose).not.toHaveBeenCalled()
-  expect(view.getByTestId("pull-list-confirm-error")).toBeTruthy()
   expect(view.getByTestId("pull-list-confirm-retry-to-buy")).toBeTruthy()
   expect(listCollectionEntries({ game: "mtg" })).toEqual([
     expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
@@ -488,6 +647,129 @@ it("retries failed To buy reconciliation without duplicating collection entries"
     expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
   ])
   expect(listToBuy("mtg")[0].quantity).toBe(3)
+})
+
+it("builds a printing-agnostic pull item when a deck mixes multiple printings of the same card", () => {
+  const built = buildDeckPullListItems("mtg", [
+    {
+      name: "Sol Ring",
+      quantity: 1,
+      section: "main",
+      oracleId: "ora-sol",
+      scryfallId: "cmm-410",
+    },
+    {
+      name: "Sol Ring",
+      quantity: 1,
+      section: "main",
+      oracleId: "ora-sol",
+      scryfallId: "c21-263",
+    },
+  ])
+  expect(built.ok).toBe(true)
+  if (!built.ok) return
+  expect(built.items).toHaveLength(1)
+  expect(built.items[0]).toMatchObject({
+    name: "Sol Ring",
+    quantity: 2,
+    cardId: "ora-sol",
+  })
+  expect(built.items[0].printingId).toBeUndefined()
+  expect(built.items[0].setCode).toBeUndefined()
+  expect(built.items[0].collectorNumber).toBeUndefined()
+
+  const pullListItems = built.items.map((item) => ({ ...item, pulled: 0 }))
+  expect(
+    matchPullListScan(pullListItems, {
+      name: "Sol Ring",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+    }),
+  ).toMatchObject({ kind: "match", item: { name: "Sol Ring" } })
+  expect(
+    matchPullListScan(pullListItems, {
+      name: "Sol Ring",
+      cardId: "ora-sol",
+      printingId: "c21-263",
+    }),
+  ).toMatchObject({ kind: "match", item: { name: "Sol Ring" } })
+})
+
+it("resolves exact setCode and collectorNumber printings and preserves them when no catalog match exists", () => {
+  const catalogSpy = jest.spyOn(catalogDb, "findPrintingsByNamesBatch").mockReturnValue(
+    new Map([
+      [
+        "sol ring",
+        [
+          {
+            game: "mtg",
+            cardId: "ora-sol",
+            printingId: "cmm-410",
+            name: "Sol Ring",
+            nameNormalized: "sol ring",
+            setCode: "cmm",
+            collectorNumber: "410",
+            finishes: ["nonfoil"],
+          },
+          {
+            game: "mtg",
+            cardId: "ora-sol",
+            printingId: "c21-263",
+            name: "Sol Ring",
+            nameNormalized: "sol ring",
+            setCode: "c21",
+            collectorNumber: "263",
+            finishes: ["nonfoil"],
+          },
+        ],
+      ],
+    ]),
+  )
+
+  try {
+    const resolved = resolvePullListCollectionInputs("mtg", [
+      {
+        item: {
+          id: "row-exact",
+          name: "Sol Ring",
+          quantity: 1,
+          pulled: 1,
+          setCode: "c21",
+          collectorNumber: "263",
+        },
+        quantity: 1,
+      },
+      {
+        item: {
+          id: "row-unmatched",
+          name: "Sol Ring",
+          quantity: 1,
+          pulled: 1,
+          cardId: "ora-sol",
+          setCode: "lea",
+          collectorNumber: "270",
+        },
+        quantity: 1,
+      },
+    ])
+
+    expect(resolved[0]).toMatchObject({
+      printingId: "c21-263",
+      setCode: "c21",
+      collectorNumber: "263",
+      cardId: "ora-sol",
+    })
+    expect(resolved[1]).toMatchObject({
+      setCode: "lea",
+      collectorNumber: "270",
+      cardId: "ora-sol",
+      name: "Sol Ring",
+    })
+    expect(resolved[1].printingId).not.toBe("cmm-410")
+    expect(resolved[1].printingId).not.toBe("c21-263")
+  } finally {
+    catalogSpy.mockRestore()
+  }
 })
 
 it("rejects pull lists that exceed item count, quantity, or byte limits without truncating", () => {
@@ -552,7 +834,7 @@ it("renders directly when supplied a pre-resolved pullList prop", () => {
   expect(view.getByTestId("pull-list-title").props.children).toBe("Friday LGS Run")
 })
 
-it("lets the owner add found cards into the source built deck by default", () => {
+it("lets the owner add found cards into the source built deck by default", async () => {
   mockPullList = {
     ...basePullList,
     isOwner: true,
@@ -562,10 +844,10 @@ it("lets the owner add found cards into the source built deck by default", () =>
   fireEvent.press(view.getByTestId("pull-list-add-found"))
   fireEvent.press(view.getByTestId("pull-list-confirm-submit"))
 
+  await waitFor(() => expect(listCollectionEntries({ game: "mtg" })).toHaveLength(2))
   const built = deckPlace("deck-key-built")
   expect(built).toBeDefined()
   const entries = listCollectionEntries({ game: "mtg" })
-  expect(entries).toHaveLength(2)
   expect(entries.every((entry) => entry.binderId === built?.id)).toBe(true)
 })
 

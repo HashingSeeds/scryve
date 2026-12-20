@@ -30,6 +30,7 @@ import {
 } from "@/features/decks/CardScanner"
 import {
   matchPullListScan,
+  pendingPullListToBuyCount,
   readPullListImportLedger,
   sharePullListLink,
   unimportedPullListItems,
@@ -173,7 +174,12 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const { themed, theme } = useAppTheme()
   const setPulled = useMutation(api.pullLists.setPulled)
   const adjustItemPulled = useMutation(api.pullLists.adjustItemPulled)
+  const claimImport = useMutation(api.pullLists.claimImport)
   const revokePullList = useMutation(api.pullLists.revoke)
+  const serverImportState = useQuery(
+    api.pullLists.myImportState,
+    pullList.isOwner ? { token: pullList.token } : "skip",
+  )
   const ledgerRevision = usePullListImportRevision()
   const [query, setQuery] = useState("")
   const [pendingOps, setPendingOps] = useState<readonly PendingPullOp[]>([])
@@ -198,27 +204,40 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     () => applyPendingOps(pullList.items, pendingOps),
     [pullList.items, pendingOps],
   )
+  const hasPendingUpdates = pendingOps.length > 0
+  const importStateReady = !pullList.isOwner || serverImportState !== undefined
 
   const unimportedCount = useMemo(() => {
     void ledgerRevision
     if (!pullList.isOwner) return 0
-    return unimportedPullListItems(pullList.token, effectiveItems).reduce(
-      (sum, entry) => sum + entry.quantity,
-      0,
-    )
-  }, [effectiveItems, ledgerRevision, pullList.isOwner, pullList.token])
+    return unimportedPullListItems(
+      pullList.token,
+      pullList.items,
+      serverImportState?.imported,
+    ).reduce((sum, entry) => sum + entry.quantity, 0)
+  }, [
+    ledgerRevision,
+    pullList.isOwner,
+    pullList.items,
+    pullList.token,
+    serverImportState?.imported,
+  ])
+
+  const hasPendingClaim = useMemo(() => {
+    void ledgerRevision
+    if (!pullList.isOwner) return false
+    return Boolean(readPullListImportLedger(pullList.token).pendingClaim)
+  }, [ledgerRevision, pullList.isOwner, pullList.token])
 
   const pendingToBuyCount = useMemo(() => {
     void ledgerRevision
     if (!pullList.isOwner) return 0
-    return readPullListImportLedger(pullList.token).pendingToBuy.reduce(
-      (sum, entry) => sum + entry.quantity,
-      0,
-    )
+    return pendingPullListToBuyCount(pullList.token)
   }, [ledgerRevision, pullList.isOwner, pullList.token])
 
   const totalNeeded = effectiveItems.reduce((sum, item) => sum + item.quantity, 0)
   const totalPulled = effectiveItems.reduce((sum, item) => sum + item.pulled, 0)
+  const confirmedTotalPulled = pullList.items.reduce((sum, item) => sum + item.pulled, 0)
   const totalRemaining = Math.max(0, totalNeeded - totalPulled)
   const systemLabel = collectionGameLabel(pullList.game)
 
@@ -478,17 +497,24 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           <Button
             testID="pull-list-add-found"
             preset="primary"
-            disabled={unimportedCount === 0 && pendingToBuyCount === 0}
+            disabled={
+              hasPendingUpdates ||
+              !importStateReady ||
+              (unimportedCount === 0 && !hasPendingClaim && pendingToBuyCount === 0)
+            }
             text={
-              unimportedCount > 0
-                ? translate("decks:pullList.addFound", { count: unimportedCount })
-                : pendingToBuyCount > 0
-                  ? translate("decks:pullList.retryToBuySync")
-                  : totalPulled > 0
-                    ? translate("decks:pullList.allAdded")
-                    : translate("decks:pullList.addFound", { count: 0 })
+              hasPendingClaim
+                ? translate("decks:pullList.retryImport")
+                : unimportedCount > 0
+                  ? translate("decks:pullList.addFound", { count: unimportedCount })
+                  : pendingToBuyCount > 0
+                    ? translate("decks:pullList.retryToBuySync")
+                    : confirmedTotalPulled > 0
+                      ? translate("decks:pullList.allAdded")
+                      : translate("decks:pullList.addFound", { count: 0 })
             }
             onPress={() => {
+              if (hasPendingUpdates || !importStateReady) return
               setNotice(undefined)
               setConfirmOpen(true)
             }}
@@ -548,7 +574,13 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           title={pullList.title}
           game={pullList.game}
           sourceDeckKey={pullList.sourceDeckKey}
-          items={effectiveItems}
+          items={pullList.items}
+          serverImported={serverImportState?.imported}
+          importStateReady={importStateReady}
+          hasPendingUpdates={hasPendingUpdates}
+          claimImport={
+            pullList.isOwner ? (args) => claimImport({ token: pullList.token, ...args }) : undefined
+          }
           onAdded={(count) => {
             setNotice(translate("decks:pullList.addedToCollection", { count }))
           }}

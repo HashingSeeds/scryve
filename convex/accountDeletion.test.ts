@@ -946,6 +946,69 @@ describe("account deletion", () => {
     ).toBe(1)
   })
 
+  it("deletes owner pull-list import receipts while preserving other users' receipts", async () => {
+    const t = makeConvexTest()
+    const owner = t.withIdentity({ subject: "pull-import-delete-owner" })
+    const other = t.withIdentity({ subject: "pull-import-delete-other" })
+    const ownerId = await owner.mutation(api.users.syncCurrent, { displayName: "Import Owner" })
+    const otherId = await other.mutation(api.users.syncCurrent, { displayName: "Import Other" })
+
+    const ownerList = await owner.mutation(api.pullLists.create, {
+      title: "Owner import list",
+      game: "mtg",
+      items: [{ id: "row-1", name: "Sol Ring", quantity: 1 }],
+    })
+    const otherList = await other.mutation(api.pullLists.create, {
+      title: "Other import list",
+      game: "mtg",
+      items: [{ id: "row-1", name: "Sol Ring", quantity: 1 }],
+    })
+    await t.mutation(api.pullLists.setPulled, {
+      token: ownerList.token,
+      itemId: "row-1",
+      pulled: 1,
+    })
+    await t.mutation(api.pullLists.setPulled, {
+      token: otherList.token,
+      itemId: "row-1",
+      pulled: 1,
+    })
+    await owner.mutation(api.pullLists.claimImport, {
+      token: ownerList.token,
+      operationId: "op-owner-1",
+      requests: [{ itemId: "row-1", upToPulled: 1 }],
+    })
+    await other.mutation(api.pullLists.claimImport, {
+      token: otherList.token,
+      operationId: "op-other-1",
+      requests: [{ itemId: "row-1", upToPulled: 1 }],
+    })
+
+    const request = await owner.mutation(api.accountDeletion.requestCurrentAccountDeletion, {
+      confirmation: "DELETE",
+    })
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
+    })
+
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query("pullListImports")
+          .withIndex("by_owner", (q) => q.eq("ownerUserId", ownerId))
+          .collect(),
+      ),
+    ).toHaveLength(0)
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query("pullListImports")
+          .withIndex("by_owner", (q) => q.eq("ownerUserId", otherId))
+          .collect(),
+      ),
+    ).toHaveLength(1)
+  })
+
   it("fails before changing data when Clerk deletion is not configured", async () => {
     delete process.env.CLERK_SECRET_KEY
     const t = makeConvexTest()

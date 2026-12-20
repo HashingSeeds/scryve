@@ -1392,7 +1392,11 @@ export default {
     alreadyAdded: "Todas las cartas apartadas ya están en tu colección.",
     pendingToBuyBody:
       "Tus cartas están en tu colección. Vuelve a intentarlo para actualizar tu lista «Por comprar» sin añadir duplicados.",
+    pendingClaimBody:
+      "Una importación anterior no terminó de guardarse en este dispositivo. Vuelve a intentarlo para terminar de añadir esas cartas sin duplicados.",
     retryToBuySync: "Actualizar lista «Por comprar»",
+    retryImport: "Terminar de añadir cartas",
+    importFailed: "No se pudieron añadir estas cartas ahora mismo. Vuelve a intentarlo.",
     toBuySyncFailed:
       "Se añadieron las cartas a tu colección, pero no se pudo actualizar tu lista «Por comprar». Inténtalo de nuevo.",
     addedToCollection_one: "Se añadió {{count}} carta a tu colección.",

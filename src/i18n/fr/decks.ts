@@ -1405,7 +1405,11 @@ export default {
     alreadyAdded: "Toutes les cartes prélevées sont déjà dans votre collection.",
     pendingToBuyBody:
       "Vos cartes sont dans votre collection. Réessayez pour mettre à jour votre liste d’achats sans ajouter de doublons.",
+    pendingClaimBody:
+      "L’enregistrement d’un import précédent ne s’est pas terminé sur cet appareil. Réessayez pour finir d’ajouter ces cartes sans doublons.",
     retryToBuySync: "Mettre à jour la liste d’achats",
+    retryImport: "Finir d’ajouter les cartes",
+    importFailed: "Impossible d’ajouter ces cartes pour le moment. Réessayez.",
     toBuySyncFailed:
       "Les cartes ont été ajoutées à votre collection, mais votre liste d’achats n’a pas pu être mise à jour. Réessayez.",
     addedToCollection_one: "{{count}} carte ajoutée à votre collection.",

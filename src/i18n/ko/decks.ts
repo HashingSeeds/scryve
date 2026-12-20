@@ -1272,7 +1272,11 @@ export default {
     alreadyAdded: "찾은 카드가 이미 모두 컬렉션에 있습니다.",
     pendingToBuyBody:
       "카드가 컬렉션에 있습니다. 중복 추가 없이 구매 목록을 업데이트하려면 다시 시도하세요.",
+    pendingClaimBody:
+      "이 기기에서 이전 가져오기의 저장이 완료되지 않았습니다. 중복 없이 카드를 마저 추가하려면 다시 시도하세요.",
     retryToBuySync: "구매 목록 업데이트",
+    retryImport: "카드 추가 완료",
+    importFailed: "지금은 이 카드를 추가할 수 없습니다. 다시 시도하세요.",
     toBuySyncFailed:
       "카드가 컬렉션에 추가되었지만 구매 목록을 업데이트하지 못했습니다. 다시 시도하세요.",
     addedToCollection_other: "카드 {{count}}장을 컬렉션에 추가했습니다.",

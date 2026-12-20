@@ -1781,8 +1781,15 @@ const decks = {
     // Confirmation sheet message when cards were already added to the collection, and only the To buy list update needs retrying.
     pendingToBuyBody:
       "Your cards are in your collection. Retry to update your To buy list without adding duplicates.",
+    // Confirmation sheet message when a synced import was interrupted before finishing on this device.
+    pendingClaimBody:
+      "An earlier import did not finish saving on this device. Retry to finish adding those cards without duplicates.",
     // Button to retry updating the To buy list after cards were already imported into the collection.
     retryToBuySync: "Update To buy list",
+    // Button to retry finishing an interrupted synced pull-list import.
+    retryImport: "Finish adding cards",
+    // Error shown when syncing or claiming a pull-list import fails before adding cards to the collection.
+    importFailed: "Could not add these cards right now. Try again.",
     // Error shown when collection import succeeded but updating the local To buy list failed.
     toBuySyncFailed:
       "Cards were added to your collection, but your To buy list could not be updated. Try again.",

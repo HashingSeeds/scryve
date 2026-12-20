@@ -1288,7 +1288,11 @@ export default {
     alreadyAdded: "見つかったカードはすべてすでにコレクションに入っています。",
     pendingToBuyBody:
       "カードはコレクションに追加済みです。重複を追加せずに購入リストを更新するには、再試行してください。",
+    pendingClaimBody:
+      "前回のインポートがこのデバイスに最後まで保存されませんでした。再試行して、重複せずにカードの追加を完了してください。",
     retryToBuySync: "購入リストを更新",
+    retryImport: "カードの追加を完了",
+    importFailed: "これらのカードを今は追加できませんでした。もう一度お試しください。",
     toBuySyncFailed:
       "カードはコレクションに追加されましたが、購入リストを更新できませんでした。もう一度お試しください。",
     addedToCollection_other: "コレクションに{{count}}枚追加しました。",

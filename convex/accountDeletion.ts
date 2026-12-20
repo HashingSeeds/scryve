@@ -552,6 +552,15 @@ export const processUserLinkedData = internalMutation({
         await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
         return null
       }
+      const pullListImports = await ctx.db
+        .query("pullListImports")
+        .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))
+        .take(USER_DATA_BATCH_SIZE)
+      if (pullListImports.length) {
+        for (const record of pullListImports) await ctx.db.delete(record._id)
+        await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
+        return null
+      }
       const pullLists = await ctx.db
         .query("pullLists")
         .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))

@@ -502,6 +502,22 @@ export default defineSchema({
     .index("by_token", ["token"])
     .index("by_owner", ["ownerUserId"]),
 
+  // why: synced per-owner import receipt table with bounded recentOps so a second device cannot double-import the same pull list.
+  pullListImports: defineTable({
+    ownerUserId: v.id("users"),
+    token: v.string(),
+    imported: v.array(v.object({ itemId: v.string(), quantity: v.number() })),
+    recentOps: v.array(
+      v.object({
+        operationId: v.string(),
+        granted: v.array(v.object({ itemId: v.string(), quantity: v.number() })),
+      }),
+    ),
+    updatedAt: v.number(),
+  })
+    .index("by_owner_token", ["ownerUserId", "token"])
+    .index("by_owner", ["ownerUserId"]),
+
   deckSuggestions: defineTable({
     deckId: v.id("decks"),
     versionId: v.id("deckVersions"),
