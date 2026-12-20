@@ -422,9 +422,16 @@ export async function loadBaselineCatalogQuality(
   const pricesPack =
     pricesRes.status === "ok" && isPricesPack(pricesRes.data) ? pricesRes.data : undefined
 
-  return {
-    status: "loaded",
-    version: printingsRes.data.version,
-    metrics: measureCatalogQuality(printingsRes.data, pricesPack, siblingPolicy),
+  try {
+    return {
+      status: "loaded",
+      version: printingsRes.data.version,
+      metrics: measureCatalogQuality(printingsRes.data, pricesPack, siblingPolicy),
+    }
+  } catch (error) {
+    return {
+      status: "unavailable",
+      reason: error instanceof Error ? error.message : "Failed to measure baseline pack",
+    }
   }
 }

@@ -239,5 +239,15 @@ describe("catalogQuality", () => {
     )
     expect(unavailable.status).toBe("unavailable")
     expect(unavailable.reason).toContain("503")
+
+    const malformed = await loadBaselineCatalogQuality(
+      async () =>
+        new Response(JSON.stringify({ version: "v1", sets: {}, rows: [null] }), { status: 200 }),
+      "https://ygo-images.scryve.sow.care",
+      "/datasets/pokemon/printings.json",
+      "/datasets/pokemon/prices.json",
+      POKEMON_SIBLING_GROUP_POLICY,
+    )
+    expect(malformed.status).toBe("unavailable")
   })
 })
