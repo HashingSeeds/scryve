@@ -25,12 +25,14 @@ import {
   printingsPackPath,
   trimPriceTuple,
 } from "../../../convex/lib/cardPricing"
+import { ART_HASH_MATCH_DISTANCE, artHashDistance } from "../../../src/features/decks/artHash"
 import { CODE_CARD_ART_BAND } from "../../../src/features/decks/cardScan"
 
 import { mirrorOrigin } from "./index"
 
 const TCGCSV_ONE_PIECE_CATEGORY_ID = 68
 const CONCURRENCY = 8
+export const ART_HASH_AMBIGUITY_DISTANCE = Math.floor(ART_HASH_MATCH_DISTANCE / 2)
 export const MIN_PRINTINGS = 1_500
 export const MIN_PRICES = 1_000
 const ONE_PIECE_PRINTINGS_PATH = printingsPackPath("onepiece")
@@ -60,8 +62,12 @@ interface OnePieceCard {
   finishes: string[]
 }
 
-function printedName(name: string): string {
-  const stripped = name
+function printedName(name: string, code: string): string {
+  const withoutCode = name.replace(
+    new RegExp(`\\s+-\\s+${code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=\\s|$|\\[|\\()`, "i"),
+    " ",
+  )
+  const stripped = withoutCode
     .replace(/\s*\([^)]*\)/g, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -97,6 +103,74 @@ function priceCents(row: TcgcsvPrice | undefined): number | undefined {
     parsePriceCents(row.midPrice) ??
     parsePriceCents(row.lowPrice)
   )
+}
+
+export function canonicalArtHashes(
+  hashes: readonly (string | undefined)[],
+): (string | undefined)[] {
+  const parent = hashes.map((_, index) => index)
+  const find = (index: number): number => {
+    let root = index
+    while (parent[root] !== root) root = parent[root]
+    while (parent[index] !== index) {
+      const next = parent[index]
+      parent[index] = root
+      index = next
+    }
+    return root
+  }
+  const join = (left: number, right: number) => {
+    const leftRoot = find(left)
+    const rightRoot = find(right)
+    if (leftRoot !== rightRoot) parent[rightRoot] = leftRoot
+  }
+  for (let left = 0; left < hashes.length; left += 1) {
+    for (let right = left + 1; right < hashes.length; right += 1) {
+      const distance = artHashDistance(hashes[left] ?? "", hashes[right] ?? "")
+      if (distance !== undefined && distance <= ART_HASH_AMBIGUITY_DISTANCE) join(left, right)
+    }
+  }
+  const groups = new Map<number, number[]>()
+  for (let index = 0; index < hashes.length; index += 1) {
+    if (!hashes[index]) continue
+    const root = find(index)
+    groups.set(root, [...(groups.get(root) ?? []), index])
+  }
+  const result = [...hashes]
+  for (const members of groups.values()) {
+    if (members.length < 2) continue
+    let representative = hashes[members[0]]
+    let bestMax = Number.POSITIVE_INFINITY
+    let bestTotal = Number.POSITIVE_INFINITY
+    for (const candidateIndex of members) {
+      const candidate = hashes[candidateIndex]
+      if (!candidate) continue
+      let total = 0
+      let max = 0
+      let valid = true
+      for (const otherIndex of members) {
+        const distance = artHashDistance(candidate, hashes[otherIndex] ?? "")
+        if (distance === undefined) {
+          valid = false
+          break
+        }
+        total += distance
+        max = Math.max(max, distance)
+      }
+      if (
+        valid &&
+        (max < bestMax ||
+          (max === bestMax &&
+            (total < bestTotal || (total === bestTotal && candidate < (representative ?? "")))))
+      ) {
+        bestMax = max
+        bestTotal = total
+        representative = candidate
+      }
+    }
+    for (const index of members) result[index] = representative
+  }
+  return result
 }
 
 function summarizePrices(rows: readonly TcgcsvPrice[]): {
@@ -196,9 +270,10 @@ export async function buildOnePiecePrintingsAndPrices(
       const hashes: (string | undefined)[] = []
       for (const row of related) hashes.push(row[8] ? await readArtHash(row[8]) : undefined)
       if (hashes.some((hash) => !hash)) return
+      const canonical = canonicalArtHashes(hashes)
       related.forEach((row, i) => {
         row[10] ??= ""
-        row[11] = hashes[i] || undefined
+        row[11] = canonical[i] || undefined
       })
       hashedPrintings += related.length
     })
@@ -231,7 +306,7 @@ function cardsFromProduct(
   return [
     {
       productId: product.productId,
-      name: printedName(product.name),
+      name: printedName(product.name, code.collectorNumber),
       variant: printingVariant(product.name, setName),
       setCode: code.setCode,
       collectorNumber: code.collectorNumber,
