@@ -1,3 +1,5 @@
+import type { CardAcquisitionTiming } from "../../../modules/card-text-reader"
+
 const HEAT_ORDER = ["nominal", "fair", "serious", "critical"] as const
 export type ScanHeat = (typeof HEAT_ORDER)[number]
 
@@ -13,6 +15,14 @@ function gapBucket(gapMs: number): GapBucket {
 export type ScanDiagnosticsSummary = {
   processing_latency_ms?: number
   processing_sample_count: number
+  first_outline_latency_ms?: number
+  first_outline_sample_count: number
+  first_band0_ocr_latency_ms?: number
+  first_band0_ocr_sample_count: number
+  first_band1_ocr_latency_ms?: number
+  first_band1_ocr_sample_count: number
+  accept_latency_ms?: number
+  accept_latency_sample_count: number
   peak_heat?: ScanHeat
   heat_change_count?: number
   same_card_readd_after_blank_count: number
@@ -27,6 +37,14 @@ export type ScanDiagnosticsSummary = {
 export class ScanDiagnostics {
   private processingTotalMs = 0
   private processingSamples = 0
+  private firstOutlineTotalMs = 0
+  private firstOutlineSamples = 0
+  private firstBand0OcrTotalMs = 0
+  private firstBand0OcrSamples = 0
+  private firstBand1OcrTotalMs = 0
+  private firstBand1OcrSamples = 0
+  private acceptLatencyTotalMs = 0
+  private acceptLatencySamples = 0
   private lastHeat: ScanHeat | undefined
   private peakHeat: ScanHeat | undefined
   private heatChanges = 0
@@ -50,6 +68,27 @@ export class ScanDiagnostics {
     this.processingSamples += 1
   }
 
+  // why: binaries from before acquisition timing omit it, so those frames add no sample.
+  recordAcquisition(acquisition: CardAcquisitionTiming | undefined) {
+    if (!acquisition) return
+    const { firstOutlineMs, firstBandOcrMs } = acquisition
+    if (firstOutlineMs !== undefined && Number.isFinite(firstOutlineMs) && firstOutlineMs >= 0) {
+      this.firstOutlineTotalMs += firstOutlineMs
+      this.firstOutlineSamples += 1
+    }
+    if (!firstBandOcrMs) return
+    const band0 = firstBandOcrMs[0]
+    if (band0 !== undefined && band0 !== null && Number.isFinite(band0) && band0 >= 0) {
+      this.firstBand0OcrTotalMs += band0
+      this.firstBand0OcrSamples += 1
+    }
+    const band1 = firstBandOcrMs[1]
+    if (band1 !== undefined && band1 !== null && Number.isFinite(band1) && band1 >= 0) {
+      this.firstBand1OcrTotalMs += band1
+      this.firstBand1OcrSamples += 1
+    }
+  }
+
   observeHeat(heat: ScanHeat | undefined) {
     if (!heat || !HEAT_ORDER.includes(heat)) return
     if (this.lastHeat !== undefined && this.lastHeat !== heat) this.heatChanges += 1
@@ -70,11 +109,17 @@ export class ScanDiagnostics {
     name,
     at,
     explicitRepeat = false,
+    acceptLatencyMs,
   }: {
     name: string
     at: number
     explicitRepeat?: boolean
+    acceptLatencyMs?: number
   }) {
+    if (acceptLatencyMs !== undefined && Number.isFinite(acceptLatencyMs) && acceptLatencyMs >= 0) {
+      this.acceptLatencyTotalMs += acceptLatencyMs
+      this.acceptLatencySamples += 1
+    }
     const explicit = explicitRepeat || this.repeatTapPending
     this.repeatTapPending = false
     const previous = this.lastAdd
@@ -92,12 +137,35 @@ export class ScanDiagnostics {
   }
 
   summary(): ScanDiagnosticsSummary {
-    const { processingSamples, peakHeat } = this
+    const {
+      processingSamples,
+      firstOutlineSamples,
+      firstBand0OcrSamples,
+      firstBand1OcrSamples,
+      acceptLatencySamples,
+      peakHeat,
+    } = this
     return {
       ...(processingSamples > 0 && {
         processing_latency_ms: Math.round(this.processingTotalMs / processingSamples),
       }),
       processing_sample_count: processingSamples,
+      ...(firstOutlineSamples > 0 && {
+        first_outline_latency_ms: Math.round(this.firstOutlineTotalMs / firstOutlineSamples),
+      }),
+      first_outline_sample_count: firstOutlineSamples,
+      ...(firstBand0OcrSamples > 0 && {
+        first_band0_ocr_latency_ms: Math.round(this.firstBand0OcrTotalMs / firstBand0OcrSamples),
+      }),
+      first_band0_ocr_sample_count: firstBand0OcrSamples,
+      ...(firstBand1OcrSamples > 0 && {
+        first_band1_ocr_latency_ms: Math.round(this.firstBand1OcrTotalMs / firstBand1OcrSamples),
+      }),
+      first_band1_ocr_sample_count: firstBand1OcrSamples,
+      ...(acceptLatencySamples > 0 && {
+        accept_latency_ms: Math.round(this.acceptLatencyTotalMs / acceptLatencySamples),
+      }),
+      accept_latency_sample_count: acceptLatencySamples,
       ...(peakHeat !== undefined && {
         peak_heat: peakHeat,
         heat_change_count: this.heatChanges,

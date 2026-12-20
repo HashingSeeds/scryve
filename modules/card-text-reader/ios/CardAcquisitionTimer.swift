@@ -1,0 +1,129 @@
+import Foundation
+
+enum AcquisitionStartSignal: String {
+  case active
+  case sceneChanged
+}
+
+struct AcquisitionSnapshot {
+  let startSignal: AcquisitionStartSignal
+  let firstOutlineMs: Double?
+  let firstBandOcrMs: [Double?]?
+
+  func payload() -> [String: Any] {
+    var out: [String: Any] = ["startSignal": startSignal.rawValue]
+    if let firstOutlineMs {
+      out["firstOutlineMs"] = firstOutlineMs
+    }
+    if let firstBandOcrMs {
+      out["firstBandOcrMs"] = firstBandOcrMs.map { value -> Any in
+        value ?? NSNull()
+      }
+    }
+    return out
+  }
+}
+
+/// Tracks monotonic time from the exact native acquisition start signal (`active` or `sceneChanged`)
+/// to the first detected card outline and the first nonempty OCR read per configured band.
+final class CardAcquisitionTimer {
+  private let lock = NSLock()
+  private var cycleId = 0
+  private var activeCycleId: Int?
+  private var startSignal: AcquisitionStartSignal?
+  private var startedAtMs: Double = 0
+  private var firstOutlineMs: Double?
+  private var firstBandOcrMs: [Double?] = []
+
+  func reset() {
+    lock.lock()
+    defer { lock.unlock() }
+    cycleId += 1
+    activeCycleId = nil
+    startSignal = nil
+    startedAtMs = 0
+    firstOutlineMs = nil
+    firstBandOcrMs = []
+  }
+
+  /// Starts a new acquisition cycle on `sceneChanged` or when no cycle is active, and returns
+  /// the cycle token for this frame. Skipped/throttled frames do not call this method.
+  func beginFrame(atMs: Double, sceneChanged: Bool, bandCount: Int) -> Int {
+    lock.lock()
+    defer { lock.unlock() }
+    let count = max(0, bandCount)
+    if sceneChanged {
+      cycleId += 1
+      activeCycleId = cycleId
+      startSignal = .sceneChanged
+      startedAtMs = atMs
+      firstOutlineMs = nil
+      firstBandOcrMs = Array(repeating: nil, count: count)
+    } else if activeCycleId == nil || firstBandOcrMs.count != count {
+      cycleId += 1
+      activeCycleId = cycleId
+      startSignal = .active
+      startedAtMs = atMs
+      firstOutlineMs = nil
+      firstBandOcrMs = Array(repeating: nil, count: count)
+    }
+    return activeCycleId!
+  }
+
+  /// Latches `firstOutlineMs` once per cycle. Returns the elapsed ms only on the frame that latches it.
+  func recordOutline(cycleId: Int, atMs: Double) -> Double? {
+    lock.lock()
+    defer { lock.unlock() }
+    guard cycleId == activeCycleId, firstOutlineMs == nil else { return nil }
+    let elapsed = max(0, atMs - startedAtMs)
+    firstOutlineMs = elapsed
+    return elapsed
+  }
+
+  /// Latches `firstBandOcrMs[i]` once per band per cycle for each band with nonempty OCR text.
+  /// Returns a snapshot only if this frame newly latched an outline or at least one band.
+  func finishFrame(
+    cycleId: Int,
+    newlyLatchedOutlineMs: Double?,
+    bandHasText: [Bool],
+    atMs: Double
+  ) -> AcquisitionSnapshot? {
+    lock.lock()
+    defer { lock.unlock() }
+    guard cycleId == activeCycleId, let signal = startSignal else { return nil }
+
+    var newlyLatchedBands: [Double?]? = nil
+    if !bandHasText.isEmpty {
+      if firstBandOcrMs.count < bandHasText.count {
+        firstBandOcrMs.append(contentsOf: Array(repeating: nil, count: bandHasText.count - firstBandOcrMs.count))
+      }
+      let elapsed = max(0, atMs - startedAtMs)
+      var delta = [Double?](repeating: nil, count: bandHasText.count)
+      var anyNew = false
+      for index in 0..<bandHasText.count {
+        if bandHasText[index], firstBandOcrMs[index] == nil {
+          firstBandOcrMs[index] = elapsed
+          delta[index] = elapsed
+          anyNew = true
+        }
+      }
+      if anyNew {
+        newlyLatchedBands = delta
+      }
+    }
+
+    guard newlyLatchedOutlineMs != nil || newlyLatchedBands != nil else { return nil }
+    return AcquisitionSnapshot(
+      startSignal: signal,
+      firstOutlineMs: newlyLatchedOutlineMs,
+      firstBandOcrMs: newlyLatchedBands
+    )
+  }
+}
+
+func bandHasNonEmptyText(_ lines: [[String: Any]]) -> Bool {
+  lines.contains { item in
+    guard let text = item["text"] as? String else { return false }
+    return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+}

@@ -69,8 +69,15 @@ private enum Rejection: String {
 class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate {
   let onText = EventDispatcher()
   let onCapabilities = EventDispatcher()
-  var active = false
+  var active = false {
+    didSet {
+      if !active {
+        acquisitionTimer.reset()
+      }
+    }
+  }
   var guide: CGRect?
+  private let acquisitionTimer = CardAcquisitionTimer()
 
   private let session = AVCaptureSession()
   private let previewLayer: AVCaptureVideoPreviewLayer
@@ -186,6 +193,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let bands = parseOcrBands(raw) ?? defaultOcrBands
     frames.async { [weak self] in
       self?.ocrBands = bands
+      self?.acquisitionTimer.reset()
     }
   }
 
@@ -224,6 +232,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     frames.async { [weak self] in
       guard let self, token > self.acceptedToken else { return }
       self.acceptedToken = token
+      self.acquisitionTimer.reset()
       self.acceptedSignature = self.lastSignature
       self.waitingForSwap = self.acceptedSignature != nil
       self.sawMotion = false
@@ -260,6 +269,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
           DispatchQueue.main.async { [weak self] in self?.onCapabilities(capabilities) }
         }
       } else if self.session.isRunning {
+        self.acquisitionTimer.reset()
         self.applyTorch()
         self.session.stopRunning()
       }
@@ -491,8 +501,20 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let hashedBand = artBand
     let includeFaceSignatures = faceSignatures
     let includeEnergy = energySymbols
+    let frameStartMs = ProcessInfo.processInfo.systemUptime * 1000.0
+    let cycleId = acquisitionTimer.beginFrame(
+      atMs: frameStartMs,
+      sceneChanged: sceneChanged,
+      bandCount: bands.count
+    )
     // why: looking for the card only on the frames that are read keeps the phone from heating up.
     let (card, rectangles) = detect(buffer, aspect: aspect)
+    let newlyLatchedOutlineMs = card != nil
+      ? acquisitionTimer.recordOutline(
+        cycleId: cycleId,
+        atMs: ProcessInfo.processInfo.systemUptime * 1000.0
+      )
+      : nil
     show(card)
     let size = imageSize
     let matcher = foilMatcher
@@ -513,7 +535,9 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         artBand: hashedBand,
         faceSignatures: includeFaceSignatures,
         energySymbols: includeEnergy,
-        startedAt: frameAt
+        startedAtMs: frameStartMs,
+        cycleId: cycleId,
+        newlyLatchedOutlineMs: newlyLatchedOutlineMs
       )
       self?.frames.async { self?.reading = false }
     }
@@ -849,7 +873,9 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     artBand: OcrBand?,
     faceSignatures: Bool,
     energySymbols: Bool,
-    startedAt: Date
+    startedAtMs: Double,
+    cycleId: Int,
+    newlyLatchedOutlineMs: Double?
   ) {
     let width = Double(size.width)
     let height = Double(size.height)
@@ -925,7 +951,16 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         photo["energy"] = energy
       }
     }
-    photo["processingMs"] = Date().timeIntervalSince(startedAt) * 1000
+    let finishedAtMs = ProcessInfo.processInfo.systemUptime * 1000.0
+    photo["processingMs"] = max(0, finishedAtMs - startedAtMs)
+    if let acquisition = acquisitionTimer.finishFrame(
+      cycleId: cycleId,
+      newlyLatchedOutlineMs: newlyLatchedOutlineMs,
+      bandHasText: bandLines.map(bandHasNonEmptyText),
+      atMs: finishedAtMs
+    ) {
+      photo["acquisition"] = acquisition.payload()
+    }
     onText(photo)
   }
 
