@@ -83,9 +83,7 @@ const SET_AND_GLUED_LANG = new RegExp(`\\b([A-Z0-9]{3,5})\\s+[•·★*.-]?(${LA
 const POKEMON_GLUED_SET_LANG = new RegExp(
   `\\b([A-Z][A-Z0-9]{2})(?:(EN)(?=\\s+\\d|$)|(${LANG_PATTERN})(?=\\s+\\d))`,
 )
-// why: white-on-black promo/energy pills like "SVP" or "SVE" often OCR in lowercase on their own line ("svp" followed by "198 •4", or "sve" followed by "002").
 const POKEMON_PROMO_SET_LINE = /^(?:sve|svp|mep|swsh|sm|xy|bw|dp|hgss)$/i
-// why: on Scarlet & Violet Basic Energy cards, the "SVE" pill and "EN" language tag share an "E" that Vision frequently merges into "SVEN" ("SVEN 002", or "SVEN" on its own line above "002").
 const POKEMON_MERGED_SVE_EN = /\b(SVE)N(?=\s+\d|$)/
 const POKEMON_BARE_PROMO_NUMBER = /^0*([1-9]\d{0,3})(?:\s*[★☆*•·+.,-].*|\s+[CURMSLTBP])?$/i
 const STANDALONE_SET_TOKEN = /\b([A-Z][A-Z0-9]{2,4})\b/g

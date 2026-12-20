@@ -334,6 +334,10 @@ describe("collectorHintFromCardBottom", () => {
       setCode: "sve",
       collectorNumber: "2",
     })
+    expect(collectorHintFromCardBottom(["sve", "002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+    })
     expect(collectorHintFromCardBottom(["SVE FR 002"], "pokemon_tcg")).toEqual({
       setCode: "sve",
       collectorNumber: "2",
