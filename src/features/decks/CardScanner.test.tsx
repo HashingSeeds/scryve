@@ -26,6 +26,7 @@ import {
   type CardCameraCapabilities,
   type CardPhotoText,
 } from "../../../modules/card-text-reader"
+import energySamples from "../../../test/fixtures/energySamples.json"
 
 let mockOnText: ((event: { nativeEvent: CardPhotoText }) => void) | undefined
 let mockOnCapabilities: ((event: { nativeEvent: CardCameraCapabilities }) => void) | undefined
@@ -3856,5 +3857,170 @@ describe("CardScanner openGamePicker", () => {
 
     fireEvent.press(view.getByTestId("deck-action-scan-system-pokemon"))
     expect(view.queryByTestId("card-scan-system-sheet")).toBeNull()
+  })
+})
+
+describe("CardScanner onMatchScan symbol-only printing upgrade", () => {
+  test("re-runs onMatchScan when a symbol-only scan upgrades to a confirmed printing, and skips re-matching if already matched", () => {
+    catalogDb.clearAll()
+    catalogDb.replacePrintings(
+      "pokemon",
+      [
+        {
+          game: "pokemon",
+          printingId: "sve-2",
+          cardId: "card-fire-energy",
+          name: "Fire Energy",
+          nameNormalized: "fire energy",
+          setCode: "sve",
+          setName: "Scarlet & Violet Energies",
+          collectorNumber: "002",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "pokemon",
+          printingId: "mew-207",
+          cardId: "card-fire-energy",
+          name: "Fire Energy",
+          nameNormalized: "fire energy",
+          setCode: "mew",
+          setName: "151",
+          collectorNumber: "207/165",
+          finishes: ["foil"],
+        },
+      ],
+      "v1",
+    )
+
+    const pokemonIndex = cardNameIndex(["Fire Energy"])
+    const onMatchScan = jest.fn((scan: { printingId?: string; name: string }) => {
+      if (scan.printingId === "mew-207") {
+        return { kind: "matched" as const, message: `${scan.name} (1/1)` }
+      }
+      return { kind: "notFound" as const, message: `${scan.name} is not on this pull list` }
+    })
+
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardScanner
+          game="pokemon"
+          nameIndex={pokemonIndex}
+          singleton={false}
+          copiesInDeck={() => 0}
+          addCards={async (names) => names.map(() => ({}))}
+          onMatchScan={onMatchScan}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    const layout = { x: 0, y: 0, width: 400, height: 700 }
+    for (const laidOut of view.UNSAFE_getAllByType(View).filter((node) => node.props.onLayout))
+      fireEvent(laidOut, "layout", { nativeEvent: { layout }, persist: () => undefined })
+
+    const emitSymbolOnly = () =>
+      act(() =>
+        mockOnText?.({
+          nativeEvent: {
+            width: 960,
+            height: 1280,
+            lines: [],
+            bottomLines: [],
+            energy: energySamples.fire,
+          },
+        }),
+      )
+
+    emitSymbolOnly()
+    emitSymbolOnly()
+    expect(onMatchScan).toHaveBeenCalledTimes(1)
+    expect(onMatchScan).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: "Fire Energy", printingId: "sve-2" }),
+    )
+    expect(view.getByText("Fire Energy is not on this pull list")).toBeTruthy()
+
+    act(() =>
+      mockOnText?.({
+        nativeEvent: {
+          width: 960,
+          height: 1280,
+          lines: [],
+          bottomLines: [
+            {
+              text: "MEW EN 207/165",
+              x: 0,
+              y: 1100,
+              width: 240,
+              height: 24,
+              angle: 0,
+              confidence: 1,
+            },
+          ],
+          energy: energySamples.fire,
+        },
+      }),
+    )
+
+    expect(onMatchScan).toHaveBeenCalledTimes(2)
+    expect(onMatchScan).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        name: "Fire Energy",
+        printingId: "mew-207",
+        setCode: "mew",
+        collectorNumber: "207/165",
+      }),
+    )
+    expect(view.getByText("Fire Energy (1/1)")).toBeTruthy()
+    view.unmount()
+
+    const alreadyMatched = jest.fn((scan: { name: string }) => ({
+      kind: "matched" as const,
+      message: `${scan.name} (1/1)`,
+    }))
+    const secondView = render(
+      <ThemeProvider initialContext="dark">
+        <CardScanner
+          game="pokemon"
+          nameIndex={pokemonIndex}
+          singleton={false}
+          copiesInDeck={() => 0}
+          addCards={async (names) => names.map(() => ({}))}
+          onMatchScan={alreadyMatched}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    for (const laidOut of secondView
+      .UNSAFE_getAllByType(View)
+      .filter((node) => node.props.onLayout))
+      fireEvent(laidOut, "layout", { nativeEvent: { layout }, persist: () => undefined })
+
+    emitSymbolOnly()
+    emitSymbolOnly()
+    expect(alreadyMatched).toHaveBeenCalledTimes(1)
+
+    act(() =>
+      mockOnText?.({
+        nativeEvent: {
+          width: 960,
+          height: 1280,
+          lines: [],
+          bottomLines: [
+            {
+              text: "MEW EN 207/165",
+              x: 0,
+              y: 1100,
+              width: 240,
+              height: 24,
+              angle: 0,
+              confidence: 1,
+            },
+          ],
+          energy: energySamples.fire,
+        },
+      }),
+    )
+    expect(alreadyMatched).toHaveBeenCalledTimes(1)
+    secondView.unmount()
+    catalogDb.clearAll()
   })
 })

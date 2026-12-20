@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { ScrollView, TouchableOpacity, View } from "react-native"
 import type { ViewStyle } from "react-native"
 
@@ -18,6 +18,7 @@ import {
   useCollectionRevision,
 } from "@/features/collection/collectionStore"
 import {
+  flushPendingPullListAcks,
   importPullListFinds,
   pendingPullListToBuyCount,
   PullListToBuySyncError,
@@ -25,6 +26,7 @@ import {
   reconcilePendingPullListToBuy,
   unimportedPullListItems,
   usePullListImportRevision,
+  type AckImportFn,
   type ClaimImportFn,
   type ReconcileToBuyFn,
   type ServerImportedCount,
@@ -53,6 +55,7 @@ export function PullListConfirmSheet({
   importStateReady = true,
   hasPendingUpdates = false,
   claimImport,
+  ackImport,
   reconcileToBuy,
   onClose,
   onDismissed,
@@ -68,6 +71,7 @@ export function PullListConfirmSheet({
   importStateReady?: boolean
   hasPendingUpdates?: boolean
   claimImport?: ClaimImportFn
+  ackImport?: AckImportFn
   reconcileToBuy?: ReconcileToBuyFn
   onClose: () => void
   onDismissed?: () => void
@@ -101,6 +105,11 @@ export function PullListConfirmSheet({
     void ledgerRevision
     return pendingPullListToBuyCount(token)
   }, [ledgerRevision, token])
+
+  useEffect(() => {
+    if (!visible || !ackImport) return
+    void flushPendingPullListAcks(token, ackImport)
+  }, [ackImport, token, visible])
 
   const places = useMemo(() => {
     void revision
@@ -179,6 +188,7 @@ export function PullListConfirmSheet({
         items,
         selections,
         claimImport,
+        ackImport,
         reconcileToBuy,
       })
       if (importedCount > 0) onAdded?.(importedCount)

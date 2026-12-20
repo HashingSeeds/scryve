@@ -13,7 +13,10 @@ import type { ScanMatchFeedback, ScannedPrintingPayload } from "@/features/decks
 import {
   buildDeckPullListItems,
   buildToBuyPullListItems,
+  flushPendingPullListAcks,
+  importPullListFinds,
   matchPullListScan,
+  readPullListImportLedger,
   resolvePullListCollectionInputs,
   type ServerImportedCount,
 } from "@/features/decks/pullList"
@@ -35,6 +38,7 @@ let mockServerImportState: { imported: ServerImportedCount[] } | undefined
 let mockSetPulled: jest.Mock
 let mockAdjustItemPulled: jest.Mock
 let mockClaimImport: jest.Mock
+let mockAckImport: jest.Mock
 let mockRevoke: jest.Mock
 let lastScanHandler: ((scan: ScannedPrintingPayload) => ScanMatchFeedback) | undefined
 
@@ -48,6 +52,7 @@ jest.mock("convex/react", () => ({
     if (reference === "pullLists.revoke") return mockRevoke
     if (reference === "pullLists.adjustItemPulled") return mockAdjustItemPulled
     if (reference === "pullLists.claimImport") return mockClaimImport
+    if (reference === "pullLists.ackImport") return mockAckImport
     return mockSetPulled
   },
   useConvex: () => undefined,
@@ -61,6 +66,7 @@ jest.mock("../../convex/_generated/api", () => ({
       setPulled: "pullLists.setPulled",
       adjustItemPulled: "pullLists.adjustItemPulled",
       claimImport: "pullLists.claimImport",
+      ackImport: "pullLists.ackImport",
       revoke: "pullLists.revoke",
     },
   },
@@ -191,6 +197,10 @@ beforeEach(() => {
       return { operationId: args.operationId, granted, imported }
     },
   )
+  mockAckImport = jest.fn(async (args: { token: string; operationId: string }) => {
+    ops.delete(args.operationId)
+    return null
+  })
   mockRevoke = jest.fn(async () => null)
 })
 
@@ -854,4 +864,292 @@ it("lets the owner share or revoke the pull list", async () => {
   await waitFor(() => expect(mockRevoke).toHaveBeenCalledWith({ token }))
   expect(onBack).toHaveBeenCalled()
   shareSpy.mockRestore()
+})
+
+it("acknowledges committed import receipts and retries failed acks when reopening the sheet", async () => {
+  let failAckOnce = true
+  const ackedIds: string[] = []
+  const ackImport = jest.fn(async ({ operationId }: { operationId: string }) => {
+    if (failAckOnce) {
+      failAckOnce = false
+      throw new Error("offline")
+    }
+    ackedIds.push(operationId)
+    return null
+  })
+  const claimImport = jest.fn(async ({ operationId }: { operationId: string }) => ({
+    operationId,
+    granted: [{ itemId: "item-bolt", quantity: 1 }],
+    imported: [{ itemId: "item-bolt", quantity: 1 }],
+  }))
+  const onClose = jest.fn()
+
+  const view = render(
+    <ThemeProvider initialContext="light">
+      <PullListConfirmSheet
+        visible
+        token={token}
+        title="Friday LGS Run"
+        game="mtg"
+        items={[basePullList.items[1]]}
+        claimImport={claimImport}
+        ackImport={ackImport}
+        onClose={onClose}
+      />
+    </ThemeProvider>,
+  )
+
+  fireEvent.press(view.getByTestId("pull-list-confirm-submit"))
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+  expect(listCollectionEntries({ game: "mtg" })).toEqual([
+    expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
+  ])
+  const claimedOpId = claimImport.mock.calls[0][0].operationId
+  expect(readPullListImportLedger(token).pendingAckOpIds).toEqual([claimedOpId])
+
+  view.rerender(
+    <ThemeProvider initialContext="light">
+      <PullListConfirmSheet
+        visible={false}
+        token={token}
+        title="Friday LGS Run"
+        game="mtg"
+        items={[basePullList.items[1]]}
+        claimImport={claimImport}
+        ackImport={ackImport}
+        onClose={onClose}
+      />
+    </ThemeProvider>,
+  )
+  view.rerender(
+    <ThemeProvider initialContext="light">
+      <PullListConfirmSheet
+        visible
+        token={token}
+        title="Friday LGS Run"
+        game="mtg"
+        items={[basePullList.items[1]]}
+        claimImport={claimImport}
+        ackImport={ackImport}
+        onClose={onClose}
+      />
+    </ThemeProvider>,
+  )
+
+  await waitFor(() => expect(ackedIds).toEqual([claimedOpId]))
+  expect(readPullListImportLedger(token).pendingAckOpIds).toEqual([])
+})
+
+it("matches an open generic row when a printing-specific row of the same card is already pulled", () => {
+  const items = [
+    {
+      id: "sol-cmm",
+      name: "Sol Ring",
+      quantity: 1,
+      pulled: 1,
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      setCode: "cmm",
+      collectorNumber: "410",
+    },
+    {
+      id: "sol-generic",
+      name: "Sol Ring",
+      quantity: 1,
+      pulled: 0,
+      cardId: "ora-sol",
+    },
+  ]
+
+  expect(
+    matchPullListScan(items, {
+      name: "Sol Ring",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      setCode: "cmm",
+      collectorNumber: "410",
+    }),
+  ).toEqual({ kind: "match", item: items[1] })
+
+  expect(
+    matchPullListScan(
+      items.map((item) => ({ ...item, pulled: item.quantity })),
+      {
+        name: "Sol Ring",
+        cardId: "ora-sol",
+        printingId: "cmm-410",
+        setCode: "cmm",
+        collectorNumber: "410",
+      },
+    ),
+  ).toEqual({ kind: "already", item: items[0] })
+})
+
+it("assigns distinct fallback IDs to distinct non-Latin card names without catalog matches", () => {
+  const resolved = resolvePullListCollectionInputs("mtg", [
+    {
+      item: { id: "kr-1", name: "번개", quantity: 1, pulled: 1 },
+      quantity: 1,
+    },
+    {
+      item: { id: "kr-2", name: "태양 반지", quantity: 1, pulled: 1 },
+      quantity: 1,
+    },
+    {
+      item: {
+        id: "kr-3",
+        name: "번개",
+        quantity: 1,
+        pulled: 1,
+        setCode: "fdn",
+        collectorNumber: "123",
+      },
+      quantity: 1,
+    },
+    {
+      item: {
+        id: "kr-4",
+        name: "태양 반지",
+        quantity: 1,
+        pulled: 1,
+        setCode: "fdn",
+        collectorNumber: "123",
+      },
+      quantity: 1,
+    },
+  ])
+
+  expect(resolved[0].cardId).toBe("name:번개")
+  expect(resolved[0].printingId).toBe("name:번개")
+  expect(resolved[1].cardId).toBe("name:태양 반지")
+  expect(resolved[1].printingId).toBe("name:태양 반지")
+  expect(resolved[0].cardId).not.toBe(resolved[1].cardId)
+  expect(resolved[0].printingId).not.toBe(resolved[1].printingId)
+  expect(resolved[2].printingId).toBe("stated:번개:fdn:123")
+  expect(resolved[3].printingId).toBe("stated:태양 반지:fdn:123")
+})
+
+it("aborts cleanly without writing to the new scope if collection scope changes while claimImport is in flight", async () => {
+  setCollectionScope("account-a")
+  addToToBuy("mtg", {
+    name: "Lightning Bolt",
+    cardId: "ora-bolt",
+    printingId: "fdn-123",
+    quantity: 2,
+  })
+  setCollectionScope("account-b")
+  addToToBuy("mtg", {
+    name: "Lightning Bolt",
+    cardId: "ora-bolt",
+    printingId: "fdn-123",
+    quantity: 3,
+  })
+  setCollectionScope("account-a")
+
+  let resolveClaim:
+    | ((value: {
+        operationId: string
+        granted: ServerImportedCount[]
+        imported: ServerImportedCount[]
+      }) => void)
+    | undefined
+  const claimImport = jest.fn(
+    (args: { operationId: string }) =>
+      new Promise<{
+        operationId: string
+        granted: ServerImportedCount[]
+        imported: ServerImportedCount[]
+      }>((resolve) => {
+        resolveClaim = resolve
+        void args
+      }),
+  )
+  const ackImport = jest.fn(async () => null)
+
+  const item = basePullList.items[1]
+  const importPromise = importPullListFinds({
+    token,
+    title: "Friday LGS Run",
+    game: "mtg",
+    place: "unsorted",
+    items: [item],
+    selections: [{ item, quantity: 1 }],
+    claimImport,
+    ackImport,
+  })
+
+  await waitFor(() => expect(claimImport).toHaveBeenCalledTimes(1))
+  const opId = claimImport.mock.calls[0][0].operationId
+
+  setCollectionScope("account-b")
+  resolveClaim?.({
+    operationId: opId,
+    granted: [{ itemId: item.id, quantity: 1 }],
+    imported: [{ itemId: item.id, quantity: 1 }],
+  })
+
+  const result = await importPromise
+  expect(result).toEqual({ importedCount: 0, reconciledPending: false })
+  expect(ackImport).not.toHaveBeenCalled()
+  expect(listCollectionEntries({ game: "mtg" })).toHaveLength(0)
+  expect(listToBuy("mtg")[0].quantity).toBe(3)
+  expect(readPullListImportLedger(token).pendingClaim).toBeUndefined()
+
+  setCollectionScope("account-a")
+  expect(listCollectionEntries({ game: "mtg" })).toHaveLength(0)
+  expect(listToBuy("mtg")[0].quantity).toBe(2)
+  expect(readPullListImportLedger(token).pendingClaim).toMatchObject({
+    operationId: opId,
+    place: "unsorted",
+  })
+})
+
+it("keeps pending ack ids intact if collection scope changes while flushPendingPullListAcks is in flight", async () => {
+  setCollectionScope("account-a")
+  const item = basePullList.items[1]
+  const claimImport = jest.fn(async (args: { operationId: string }) => ({
+    operationId: args.operationId,
+    granted: [{ itemId: item.id, quantity: 1 }],
+    imported: [{ itemId: item.id, quantity: 1 }],
+  }))
+  const failingAck = jest.fn(async () => {
+    throw new Error("offline")
+  })
+
+  await importPullListFinds({
+    token,
+    title: "Friday LGS Run",
+    game: "mtg",
+    place: "unsorted",
+    items: [item],
+    selections: [{ item, quantity: 1 }],
+    claimImport,
+    ackImport: failingAck,
+  })
+
+  const opId = claimImport.mock.calls[0][0].operationId
+  expect(readPullListImportLedger(token).pendingAckOpIds).toEqual([opId])
+
+  let resolveAck: ((value: null) => void) | undefined
+  const slowAck = jest.fn(
+    () =>
+      new Promise<null>((resolve) => {
+        resolveAck = resolve
+      }),
+  )
+
+  const flushPromise = flushPendingPullListAcks(token, slowAck)
+  await waitFor(() => expect(slowAck).toHaveBeenCalledWith({ operationId: opId }))
+
+  setCollectionScope("account-b")
+  resolveAck?.(null)
+  await flushPromise
+
+  setCollectionScope("account-a")
+  expect(readPullListImportLedger(token).pendingAckOpIds).toEqual([opId])
+
+  const goodAck = jest.fn(async () => null)
+  await flushPendingPullListAcks(token, goodAck)
+  expect(goodAck).toHaveBeenCalledWith({ operationId: opId })
+  expect(readPullListImportLedger(token).pendingAckOpIds).toEqual([])
 })

@@ -3,6 +3,7 @@ import { api } from "./_generated/api"
 import { SHARE_TOKEN } from "./lib/deckShares"
 import {
   MAX_ACTIVE_PULL_LISTS_PER_USER,
+  MAX_PULL_LIST_BYTES,
   MAX_PULL_LIST_ITEMS,
   MAX_PULL_LIST_QUANTITY,
 } from "./lib/pullLists"
@@ -520,5 +521,85 @@ describe("pull lists", () => {
 
     await owner.mutation(api.pullLists.revoke, { token })
     expect(await owner.query(api.pullLists.myImportState, { token })).toEqual({ imported: [] })
+  })
+
+  it("keeps per-user active pull-list storage well below Convex's 16 MiB transaction read limit", () => {
+    const CONVEX_TRANSACTION_READ_LIMIT_BYTES = 16 * 1024 * 1024
+    expect(MAX_ACTIVE_PULL_LISTS_PER_USER * MAX_PULL_LIST_BYTES).toBeLessThan(
+      CONVEX_TRANSACTION_READ_LIMIT_BYTES / 2,
+    )
+  })
+
+  it("acknowledges import receipts and rejects new claims instead of evicting unacknowledged ones", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "ack-import-owner")
+    const stranger = await signedIn(t, "ack-import-stranger")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Ack receipt test",
+      game: "mtg",
+      items: [lightningBolt],
+    })
+    await t.mutation(api.pullLists.setPulled, { token, itemId: lightningBolt.id, pulled: 4 })
+
+    const firstClaim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-0",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 1 }],
+    })
+    expect(firstClaim.granted).toEqual([{ itemId: lightningBolt.id, quantity: 1 }])
+
+    for (let index = 1; index < 32; index += 1) {
+      await owner.mutation(api.pullLists.claimImport, {
+        token,
+        operationId: `op-${index}`,
+        requests: [{ itemId: lightningBolt.id, upToPulled: 1 }],
+      })
+    }
+
+    await expect(
+      owner.mutation(api.pullLists.claimImport, {
+        token,
+        operationId: "op-overflow",
+        requests: [{ itemId: lightningBolt.id, upToPulled: 2 }],
+      }),
+    ).rejects.toMatchObject({
+      data: { code: "pull_list_too_many_pending_imports" },
+    })
+
+    const replayedFirst = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-0",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 1 }],
+    })
+    expect(replayedFirst).toEqual(firstClaim)
+
+    await expect(
+      t.mutation(api.pullLists.ackImport, { token, operationId: "op-0" }),
+    ).rejects.toThrow("Authentication required")
+
+    await stranger.mutation(api.pullLists.ackImport, { token, operationId: "op-0" })
+    await expect(
+      owner.mutation(api.pullLists.claimImport, {
+        token,
+        operationId: "op-overflow",
+        requests: [{ itemId: lightningBolt.id, upToPulled: 2 }],
+      }),
+    ).rejects.toMatchObject({
+      data: { code: "pull_list_too_many_pending_imports" },
+    })
+
+    expect(await owner.mutation(api.pullLists.ackImport, { token, operationId: "op-0" })).toBeNull()
+    expect(await owner.mutation(api.pullLists.ackImport, { token, operationId: "op-0" })).toBeNull()
+
+    const afterAck = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-after-ack",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 2 }],
+    })
+    expect(afterAck).toEqual({
+      operationId: "op-after-ack",
+      granted: [{ itemId: lightningBolt.id, quantity: 1 }],
+      imported: [{ itemId: lightningBolt.id, quantity: 2 }],
+    })
   })
 })

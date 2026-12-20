@@ -13,8 +13,10 @@ import {
   MAX_PULL_LIST_ITEMS,
   MAX_PULL_LIST_QUANTITY,
   MAX_PULL_LIST_TITLE_LENGTH,
+  pullListImportQuantityValidator,
   pullListItemInputValidator,
   pullListPayloadBytes,
+  type PullListImportQuantity,
   type PullListItem,
   type PullListItemInput,
 } from "./lib/pullLists"
@@ -267,7 +269,6 @@ export const create = mutation({
   },
 })
 
-/** why: resolves either a store pull list or a shared deck in one query so neither lookup can mask the other or mislabel revoked links. */
 export const resolveSharedLink = query({
   args: { token: v.string() },
   handler: async (ctx, args) => {
@@ -363,20 +364,21 @@ export const revoke = mutation({
 
 export const myImportState = query({
   args: { token: v.string() },
+  returns: v.object({ imported: v.array(pullListImportQuantityValidator) }),
   handler: async (ctx, args) => {
     if (!SHARE_TOKEN.test(args.token)) {
-      return { imported: [] as { itemId: string; quantity: number }[] }
+      return { imported: [] as PullListImportQuantity[] }
     }
     const identity = await ctx.auth.getUserIdentity()
     if (!identity) {
-      return { imported: [] as { itemId: string; quantity: number }[] }
+      return { imported: [] as PullListImportQuantity[] }
     }
     const user = await ctx.db
       .query("users")
       .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
       .unique()
     if (!user) {
-      return { imported: [] as { itemId: string; quantity: number }[] }
+      return { imported: [] as PullListImportQuantity[] }
     }
     const doc = await ctx.db
       .query("pullListImports")
@@ -398,6 +400,11 @@ export const claimImport = mutation({
       }),
     ),
   },
+  returns: v.object({
+    operationId: v.string(),
+    granted: v.array(pullListImportQuantityValidator),
+    imported: v.array(pullListImportQuantityValidator),
+  }),
   handler: async (ctx, args) => {
     const user = await requireUser(ctx)
     if (!SHARE_TOKEN.test(args.token)) {
@@ -451,6 +458,14 @@ export const claimImport = mutation({
       })
     }
 
+    const currentRecentOps = existing?.recentOps ?? []
+    if (currentRecentOps.length >= MAX_RECENT_IMPORT_OPS) {
+      throw new ConvexError({
+        code: "pull_list_too_many_pending_imports",
+        message: "Too many pending imports; finish syncing before importing again",
+      })
+    }
+
     const serverItems = new Map(pullList.items.map((item) => [item.id, item]))
     const importedByItem = new Map(
       (existing?.imported ?? []).map((entry) => [entry.itemId, entry.quantity]),
@@ -467,7 +482,7 @@ export const claimImport = mutation({
       if (request.upToPulled > prev) requestedUpTo.set(request.itemId, request.upToPulled)
     }
 
-    const granted: Array<{ itemId: string; quantity: number }> = []
+    const granted: PullListImportQuantity[] = []
     for (const [itemId, upToPulled] of requestedUpTo) {
       const serverItem = serverItems.get(itemId)
       if (!serverItem) continue
@@ -480,12 +495,10 @@ export const claimImport = mutation({
       }
     }
 
-    const nextImported = [...importedByItem.entries()]
+    const nextImported: PullListImportQuantity[] = [...importedByItem.entries()]
       .filter(([, quantity]) => quantity > 0)
       .map(([itemId, quantity]) => ({ itemId, quantity }))
-    const nextRecentOps = [...(existing?.recentOps ?? []), { operationId, granted }].slice(
-      -MAX_RECENT_IMPORT_OPS,
-    )
+    const nextRecentOps = [...currentRecentOps, { operationId, granted }]
     const now = Date.now()
 
     if (existing) {
@@ -509,5 +522,36 @@ export const claimImport = mutation({
       granted,
       imported: nextImported,
     }
+  },
+})
+
+export const ackImport = mutation({
+  args: {
+    token: v.string(),
+    operationId: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx)
+    if (!SHARE_TOKEN.test(args.token)) return null
+    const operationId = args.operationId.trim()
+    if (!operationId || operationId.length > MAX_IMPORT_OPERATION_ID_LENGTH) {
+      throw new ConvexError({
+        code: "invalid_operation_id",
+        message: "Invalid import operation id",
+      })
+    }
+    const existing = await ctx.db
+      .query("pullListImports")
+      .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))
+      .unique()
+    if (!existing) return null
+    const nextRecentOps = existing.recentOps.filter((op) => op.operationId !== operationId)
+    if (nextRecentOps.length === existing.recentOps.length) return null
+    await ctx.db.patch(existing._id, {
+      recentOps: nextRecentOps,
+      updatedAt: Date.now(),
+    })
+    return null
   },
 })

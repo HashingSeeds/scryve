@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Platform, Pressable, TouchableOpacity, View } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 import { useMutation, useQuery } from "convex/react"
@@ -27,12 +27,15 @@ import {
   type ScannedPrintingPayload,
 } from "@/features/decks/CardScanner"
 import {
+  flushPendingPullListAcks,
   matchPullListScan,
   pendingPullListToBuyCount,
   readPullListImportLedger,
   sharePullListLink,
   unimportedPullListItems,
   usePullListImportRevision,
+  type AckImportFn,
+  type ClaimImportFn,
 } from "@/features/decks/pullList"
 import { PullListConfirmSheet } from "@/features/decks/PullListConfirmSheet"
 import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
@@ -106,6 +109,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const setPulled = useMutation(api.pullLists.setPulled)
   const adjustItemPulled = useMutation(api.pullLists.adjustItemPulled)
   const claimImport = useMutation(api.pullLists.claimImport)
+  const ackImport = useMutation(api.pullLists.ackImport)
   const revokePullList = useMutation(api.pullLists.revoke)
   const serverImportState = useQuery(
     api.pullLists.myImportState,
@@ -217,6 +221,20 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       focus.reset()
     }
   }, [focus, focus.shown, focusedItem])
+
+  const handleClaimImport = useCallback<ClaimImportFn>(
+    (args) => claimImport({ token: pullList.token, ...args }),
+    [claimImport, pullList.token],
+  )
+  const handleAckImport = useCallback<AckImportFn>(
+    (args) => ackImport({ token: pullList.token, ...args }),
+    [ackImport, pullList.token],
+  )
+
+  useEffect(() => {
+    if (!pullList.isOwner) return
+    void flushPendingPullListAcks(pullList.token, handleAckImport)
+  }, [handleAckImport, pullList.isOwner, pullList.token])
 
   const confirmPresence = useSheetPresence(confirmOpen ? "open" : undefined)
 
@@ -509,9 +527,8 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           serverImported={serverImportState?.imported}
           importStateReady={importStateReady}
           hasPendingUpdates={hasPendingUpdates}
-          claimImport={
-            pullList.isOwner ? (args) => claimImport({ token: pullList.token, ...args }) : undefined
-          }
+          claimImport={pullList.isOwner ? handleClaimImport : undefined}
+          ackImport={pullList.isOwner ? handleAckImport : undefined}
           onAdded={(count) => {
             setNotice(translate("decks:pullList.addedToCollection", { count }))
           }}

@@ -1,6 +1,9 @@
 import { makeConvexTest, type ConvexTestHarness } from "../test/convexTest"
 import { api, internal } from "./_generated/api"
-import { ACCOUNT_DELETION_PULL_LIST_BATCH_SIZE } from "./lib/pullLists"
+import {
+  ACCOUNT_DELETION_IMPORT_RECEIPT_BATCH_SIZE,
+  ACCOUNT_DELETION_PULL_LIST_BATCH_SIZE,
+} from "./lib/pullLists"
 
 const inviteToken = "d".repeat(43)
 const STALLED_MS = 16 * 60 * 1000
@@ -1004,6 +1007,66 @@ describe("account deletion", () => {
           .collect(),
       ),
     ).toHaveLength(0)
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query("pullListImports")
+          .withIndex("by_owner", (q) => q.eq("ownerUserId", otherId))
+          .collect(),
+      ),
+    ).toHaveLength(1)
+  })
+
+  it("deletes owner pull-list import receipts in bounded batches", async () => {
+    const t = makeConvexTest()
+    const owner = t.withIdentity({ subject: "pull-import-batch-owner" })
+    const other = t.withIdentity({ subject: "pull-import-batch-other" })
+    const ownerId = await owner.mutation(api.users.syncCurrent, { displayName: "Batch Owner" })
+    const otherId = await other.mutation(api.users.syncCurrent, { displayName: "Batch Other" })
+    const totalReceipts = ACCOUNT_DELETION_IMPORT_RECEIPT_BATCH_SIZE + 3
+
+    await t.run(async (ctx) => {
+      for (let index = 0; index < totalReceipts; index += 1) {
+        await ctx.db.insert("pullListImports", {
+          ownerUserId: ownerId,
+          token: `${String(index).padStart(3, "0")}${"e".repeat(40)}`,
+          imported: [{ itemId: "row-1", quantity: 1 }],
+          recentOps: [],
+          updatedAt: index + 1,
+        })
+      }
+      await ctx.db.insert("pullListImports", {
+        ownerUserId: otherId,
+        token: `999${"f".repeat(40)}`,
+        imported: [{ itemId: "row-1", quantity: 1 }],
+        recentOps: [],
+        updatedAt: 1,
+      })
+    })
+
+    const request = await owner.mutation(api.accountDeletion.requestCurrentAccountDeletion, {
+      confirmation: "DELETE",
+    })
+    const ownerReceiptCount = () =>
+      t.run(
+        async (ctx) =>
+          (
+            await ctx.db
+              .query("pullListImports")
+              .withIndex("by_owner", (q) => q.eq("ownerUserId", ownerId))
+              .collect()
+          ).length,
+      )
+
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
+    })
+    expect(await ownerReceiptCount()).toBe(3)
+
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
+    })
+    expect(await ownerReceiptCount()).toBe(0)
     expect(
       await t.run((ctx) =>
         ctx.db

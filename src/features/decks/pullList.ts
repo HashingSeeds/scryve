@@ -92,6 +92,8 @@ export type ClaimImportFn = (args: {
   requests: PullListClaimRequest[]
 }) => Promise<ClaimImportResponse>
 
+export type AckImportFn = (args: { operationId: string }) => Promise<unknown>
+
 export type ReconcileToBuyFn = (
   targetGame: CollectionGame,
   deductions: readonly ToBuyDeduction[],
@@ -102,6 +104,7 @@ export interface PullListImportLedger {
   importedByItem: Record<string, number>
   appliedOpIds: string[]
   pendingClaim?: PendingPullListClaim
+  pendingAckOpIds: string[]
   pendingToBuyBatches: PendingToBuyBatch[]
 }
 
@@ -117,6 +120,7 @@ const ledgerKey = (token: string, scope = currentCollectionScope()) =>
   `${IMPORT_LEDGER_PREFIX}.${scope}.${token}`
 
 const ledgerListeners = new Set<() => void>()
+const inFlightAckKeys = new Set<string>()
 let ledgerRevision = 0
 
 function notifyLedger() {
@@ -153,10 +157,13 @@ function isValidDeduction(entry: unknown): entry is PendingToBuyDeduction {
   )
 }
 
-export function readPullListImportLedger(token: string): PullListImportLedger {
-  const raw = localCardDb.getKv(ledgerKey(token))
+export function readPullListImportLedger(
+  token: string,
+  scope = currentCollectionScope(),
+): PullListImportLedger {
+  const raw = localCardDb.getKv(ledgerKey(token, scope))
   if (!raw) {
-    return { importedByItem: {}, appliedOpIds: [], pendingToBuyBatches: [] }
+    return { importedByItem: {}, appliedOpIds: [], pendingAckOpIds: [], pendingToBuyBatches: [] }
   }
   try {
     const parsed = JSON.parse(raw) as Partial<
@@ -172,6 +179,9 @@ export function readPullListImportLedger(token: string): PullListImportLedger {
     }
     const appliedOpIds = Array.isArray(parsed.appliedOpIds)
       ? parsed.appliedOpIds.filter((id): id is string => typeof id === "string" && id.length > 0)
+      : []
+    const pendingAckOpIds = Array.isArray(parsed.pendingAckOpIds)
+      ? parsed.pendingAckOpIds.filter((id): id is string => typeof id === "string" && id.length > 0)
       : []
     const pendingClaim =
       parsed.pendingClaim &&
@@ -218,30 +228,68 @@ export function readPullListImportLedger(token: string): PullListImportLedger {
       importedByItem,
       appliedOpIds,
       ...(pendingClaim ? { pendingClaim } : {}),
+      pendingAckOpIds,
       pendingToBuyBatches,
     }
   } catch {
-    return { importedByItem: {}, appliedOpIds: [], pendingToBuyBatches: [] }
+    return { importedByItem: {}, appliedOpIds: [], pendingAckOpIds: [], pendingToBuyBatches: [] }
   }
 }
 
-function writePullListImportLedger(token: string, ledger: PullListImportLedger): void {
+function writePullListImportLedger(
+  token: string,
+  ledger: PullListImportLedger,
+  scope = currentCollectionScope(),
+): void {
   if (
     Object.keys(ledger.importedByItem).length === 0 &&
     ledger.appliedOpIds.length === 0 &&
     !ledger.pendingClaim &&
+    ledger.pendingAckOpIds.length === 0 &&
     ledger.pendingToBuyBatches.length === 0
   ) {
-    localCardDb.deleteKv(ledgerKey(token))
+    localCardDb.deleteKv(ledgerKey(token, scope))
   } else {
     localCardDb.setKv(
-      ledgerKey(token),
+      ledgerKey(token, scope),
       JSON.stringify({
         ...ledger,
         appliedOpIds: ledger.appliedOpIds.slice(-MAX_APPLIED_OP_IDS),
       }),
     )
   }
+}
+
+export async function flushPendingPullListAcks(
+  token: string,
+  ackImport: AckImportFn,
+): Promise<void> {
+  const startingScope = currentCollectionScope()
+  const pendingOpIds = readPullListImportLedger(token, startingScope).pendingAckOpIds
+  if (pendingOpIds.length === 0) return
+
+  let changed = false
+  for (const operationId of pendingOpIds) {
+    if (currentCollectionScope() !== startingScope) break
+    const flightKey = `${startingScope}:${token}:${operationId}`
+    if (inFlightAckKeys.has(flightKey)) continue
+    inFlightAckKeys.add(flightKey)
+    try {
+      await ackImport({ operationId })
+      if (currentCollectionScope() !== startingScope) break
+      const latest = readPullListImportLedger(token, startingScope)
+      const nextPending = latest.pendingAckOpIds.filter((id) => id !== operationId)
+      if (nextPending.length !== latest.pendingAckOpIds.length) {
+        writePullListImportLedger(token, { ...latest, pendingAckOpIds: nextPending }, startingScope)
+        changed = true
+      }
+    } catch {
+      continue
+    } finally {
+      inFlightAckKeys.delete(flightKey)
+    }
+  }
+  if (changed && currentCollectionScope() === startingScope) notifyLedger()
 }
 
 export function mergedImportedByItem(
@@ -517,42 +565,44 @@ export function matchPullListScan(
     collectorNumber?: string
   },
 ): PullListScanMatch {
-  const pick = (predicate: (item: PullListItem) => boolean): PullListScanMatch | undefined => {
-    const matching = items.filter(predicate)
-    if (matching.length === 0) return undefined
-    const unpulled = matching.find((item) => item.pulled < item.quantity)
-    return unpulled ? { kind: "match", item: unpulled } : { kind: "already", item: matching[0] }
-  }
-
-  if (scan.printingId) {
-    const byPrinting = pick((item) => item.printingId === scan.printingId)
-    if (byPrinting) return byPrinting
-  }
   const scanSet = scan.setCode?.trim().toLowerCase()
   const scanCollector = scan.collectorNumber?.trim().toLowerCase()
+  const key = nameSearchKey(scan.name)
+
+  const tiers: PullListItem[][] = []
+  if (scan.printingId) {
+    tiers.push(items.filter((item) => item.printingId === scan.printingId))
+  }
   if (scanSet && scanCollector) {
-    const bySetCollector = pick(
-      (item) =>
-        !item.printingId &&
-        item.setCode?.trim().toLowerCase() === scanSet &&
-        item.collectorNumber?.trim().toLowerCase() === scanCollector,
+    tiers.push(
+      items.filter(
+        (item) =>
+          !item.printingId &&
+          item.setCode?.trim().toLowerCase() === scanSet &&
+          item.collectorNumber?.trim().toLowerCase() === scanCollector,
+      ),
     )
-    if (bySetCollector) return bySetCollector
   }
   if (scan.cardId) {
-    const byCardId = pick(
-      (item) => !rowRequiresSpecificPrinting(item) && item.cardId === scan.cardId,
+    tiers.push(
+      items.filter((item) => !rowRequiresSpecificPrinting(item) && item.cardId === scan.cardId),
     )
-    if (byCardId) return byCardId
   }
-  const key = nameSearchKey(scan.name)
   if (key) {
-    const byName = pick(
-      (item) => !rowRequiresSpecificPrinting(item) && nameSearchKey(item.name) === key,
+    tiers.push(
+      items.filter(
+        (item) => !rowRequiresSpecificPrinting(item) && nameSearchKey(item.name) === key,
+      ),
     )
-    if (byName) return byName
   }
-  return { kind: "notFound" }
+
+  let firstAlready: PullListItem | undefined
+  for (const matches of tiers) {
+    const open = matches.find((item) => item.pulled < item.quantity)
+    if (open) return { kind: "match", item: open }
+    if (!firstAlready && matches.length > 0) firstAlready = matches[0]
+  }
+  return firstAlready ? { kind: "already", item: firstAlready } : { kind: "notFound" }
 }
 
 function findExactSetCollectorPrinting(
@@ -631,10 +681,11 @@ export function resolvePullListCollectionInputs(
       }
       const setPart = item.setCode?.trim().toLowerCase() ?? ""
       const collectorPart = item.collectorNumber?.trim().toLowerCase() ?? ""
+      const fallbackNameKey = match.nameKey || item.name.trim().toLowerCase()
       return {
         game,
-        cardId: item.cardId ?? `name:${match.nameKey}`,
-        printingId: `stated:${match.nameKey}:${setPart}:${collectorPart}`,
+        cardId: item.cardId ?? `name:${fallbackNameKey}`,
+        printingId: `stated:${fallbackNameKey}:${setPart}:${collectorPart}`,
         name: item.name,
         setCode: item.setCode ?? "",
         collectorNumber: item.collectorNumber ?? "",
@@ -647,10 +698,11 @@ export function resolvePullListCollectionInputs(
     }
 
     const printing = match.printing
+    const fallbackNameKey = match.nameKey || item.name.trim().toLowerCase()
     return {
       game,
-      cardId: printing?.cardId ?? item.cardId ?? `name:${match.nameKey}`,
-      printingId: printing?.printingId ?? match.statedId ?? `name:${match.nameKey}`,
+      cardId: printing?.cardId ?? item.cardId ?? `name:${fallbackNameKey}`,
+      printingId: printing?.printingId ?? match.statedId ?? `name:${fallbackNameKey}`,
       name: printing?.name ?? item.name,
       setCode: printing?.setCode ?? item.setCode ?? "",
       collectorNumber: printing?.collectorNumber ?? item.collectorNumber ?? "",
@@ -698,6 +750,7 @@ function commitPullListOperation(args: {
   operationId: string
   granted: readonly UnimportedPullListItem[]
   serverImported?: readonly ServerImportedCount[]
+  queueAck?: boolean
 }): { importedCount: number; alreadyApplied: boolean } {
   let importedCount = 0
   let alreadyApplied = false
@@ -705,6 +758,10 @@ function commitPullListOperation(args: {
   localCardDb.transaction(() => {
     const ledger = readPullListImportLedger(args.token)
     const nextImported = { ...ledger.importedByItem }
+    const nextPendingAckOpIds =
+      args.queueAck && !ledger.pendingAckOpIds.includes(args.operationId)
+        ? [...ledger.pendingAckOpIds, args.operationId]
+        : ledger.pendingAckOpIds
     const mergeServerImported = () => {
       if (!args.serverImported) return
       for (const entry of args.serverImported) {
@@ -726,6 +783,7 @@ function commitPullListOperation(args: {
         ...(ledger.pendingClaim && ledger.pendingClaim.operationId !== args.operationId
           ? { pendingClaim: ledger.pendingClaim }
           : {}),
+        pendingAckOpIds: nextPendingAckOpIds,
         pendingToBuyBatches: ledger.pendingToBuyBatches,
       }
       writePullListImportLedger(args.token, nextLedger)
@@ -766,6 +824,7 @@ function commitPullListOperation(args: {
       ...(ledger.pendingClaim && ledger.pendingClaim.operationId !== args.operationId
         ? { pendingClaim: ledger.pendingClaim }
         : {}),
+      pendingAckOpIds: nextPendingAckOpIds,
       pendingToBuyBatches: nextPendingBatches,
     }
 
@@ -817,11 +876,20 @@ export async function importPullListFinds(args: {
   items: readonly PullListItem[]
   selections: readonly UnimportedPullListItem[]
   claimImport?: ClaimImportFn
+  ackImport?: AckImportFn
   reconcileToBuy?: ReconcileToBuyFn
 }): Promise<{ importedCount: number; reconciledPending: boolean }> {
+  const startingScope = currentCollectionScope()
   let importedCount = 0
 
   if (args.claimImport) {
+    if (args.ackImport) {
+      await flushPendingPullListAcks(args.token, args.ackImport)
+      if (currentCollectionScope() !== startingScope) {
+        return { importedCount: 0, reconciledPending: false }
+      }
+    }
+
     const ledger = readPullListImportLedger(args.token)
     let claim = ledger.pendingClaim
     if (!claim) {
@@ -850,6 +918,9 @@ export async function importPullListFinds(args: {
         operationId: claim.operationId,
         requests: claim.requests,
       })
+      if (currentCollectionScope() !== startingScope) {
+        return { importedCount: 0, reconciledPending: false }
+      }
       const itemById = new Map(args.items.map((item) => [item.id, item]))
       const grantedItems: UnimportedPullListItem[] = []
       for (const entry of claimed.granted) {
@@ -867,6 +938,7 @@ export async function importPullListFinds(args: {
         operationId: claimed.operationId,
         granted: grantedItems,
         serverImported: claimed.imported,
+        queueAck: Boolean(args.ackImport),
       })
       importedCount = committed.importedCount
     }
@@ -894,10 +966,19 @@ export async function importPullListFinds(args: {
   }
 
   let reconciledPending = false
+  let toBuyError: unknown
+  let toBuyFailed = false
   try {
     reconciledPending = reconcilePendingPullListToBuy(args.token, args.game, args.reconcileToBuy)
   } catch (cause) {
-    throw new PullListToBuySyncError(importedCount, cause)
+    toBuyFailed = true
+    toBuyError = cause
+  }
+  if (args.claimImport && args.ackImport && currentCollectionScope() === startingScope) {
+    await flushPendingPullListAcks(args.token, args.ackImport)
+  }
+  if (toBuyFailed) {
+    throw new PullListToBuySyncError(importedCount, toBuyError)
   }
   return { importedCount, reconciledPending }
 }
