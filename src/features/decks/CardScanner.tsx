@@ -364,8 +364,8 @@ function ScanSession({
       : game
   const catalogSync = useCatalogSync(catalogGame, showPrereleaseHud)
   const effectiveNameIndex = useMemo(() => {
-    if (catalogGame === game || catalogSync.version < 0) return nameIndex
-    const names = catalogDb.listPrintingNames(catalogGame)
+    if (catalogGame === game) return nameIndex
+    const names = catalogSync.version >= 0 ? catalogDb.listPrintingNames(catalogGame) : []
     return names.length > 0 ? cardNameIndex(names) : undefined
   }, [catalogGame, catalogSync.version, game, nameIndex])
   const [lastPhoto, setLastPhoto] = useState<CardPhotoText>()
@@ -721,7 +721,7 @@ function ScanSession({
     const price =
       change?.price ??
       (committed
-        ? lookupPrintingPrice(game, committed.printingId, nextFinish, last.condition)
+        ? lookupPrintingPrice(catalogGame, committed.printingId, nextFinish, last.condition)
         : undefined)
     if (__DEV__) {
       console.log(
@@ -856,7 +856,7 @@ function ScanSession({
         return
       case "unread":
         // why: glare can hide the name of a card that was already read, and that card is still the one in view.
-        if (!scan.held) setStatus(nameIndex ? "unsure" : "loading")
+        if (!scan.held) setStatus(effectiveNameIndex ? "unsure" : "loading")
         return
       case "held":
         return showSameCard(step.name)
@@ -883,8 +883,13 @@ function ScanSession({
     setStatus(
       singleton && !BASIC_LANDS.has(step.match.name) ? { alreadyInDeck: step.match.name } : "same",
     )
-    const alternates = nameIndex
-      ? closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1, scanProfile)
+    const alternates = effectiveNameIndex
+      ? closestNamesFromCardTop(
+          effectiveNameIndex,
+          rowsFromCardTop,
+          ALTERNATE_COUNT + 1,
+          scanProfile,
+        )
           .filter((name) => name !== step.match.name)
           .slice(0, ALTERNATE_COUNT)
       : []
@@ -1147,7 +1152,7 @@ function ScanSession({
       : undefined
     if (!printing) return
     const finish = copy.finish ?? target.finish
-    const price = lookupPrintingPrice(game, printing.printingId, finish, target.condition)
+    const price = lookupPrintingPrice(catalogGame, printing.printingId, finish, target.condition)
     editCard(target, {
       printing,
       finish,
@@ -1210,7 +1215,7 @@ function ScanSession({
     const lockedSet = setLock.trim().toUpperCase()
     const replacement = name
       ? resolveScannedPrinting(
-          game,
+          catalogGame,
           name,
           {},
           {
@@ -1367,14 +1372,14 @@ function ScanSession({
   const lastFinishChoices = useMemo(() => {
     if (!lastPrinting) return []
     const siblings = listCardPrintings(
-      game,
+      catalogGame,
       printingLevelIdentity
         ? { name: lastPrinting.name }
         : { name: lastPrinting.name, cardId: lastPrinting.cardId },
       { cardIdMayBePrinting: true },
     )
-    return finishChoicesForPrinting(game, lastPrinting, siblings, gameFinishes)
-  }, [game, lastPrinting, printingLevelIdentity, gameFinishes])
+    return finishChoicesForPrinting(catalogGame, lastPrinting, siblings, gameFinishes)
+  }, [catalogGame, lastPrinting, printingLevelIdentity, gameFinishes])
 
   function sectionLabel(id: string) {
     return deck?.sections.find((section) => section.id === id)?.label ?? id
@@ -1435,7 +1440,7 @@ function ScanSession({
                       lastFinishChoices.length
                   ]
                 const price = lookupPrintingPrice(
-                  game,
+                  catalogGame,
                   next.printing.printingId,
                   next.finish,
                   card.condition,
