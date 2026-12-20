@@ -7,6 +7,7 @@ import { DEFAULT_LOCAL_SETTINGS, localGameRepository } from "@/features/game/loc
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
+import { storage } from "@/utils/storage"
 import { resetReducedMotionCacheForTests } from "@/utils/useReducedMotion"
 
 import { cardNameIndex } from "./cardNameMatch"
@@ -3604,17 +3605,23 @@ describe("printing review offered in development builds", () => {
     expect(reviews()).toEqual([])
   })
 
-  describe("Japanese Pokémon dev opt-in pilot", () => {
-    const previousPilot = process.env.EXPO_PUBLIC_POKEMON_JA_PILOT
-
+  describe("Japanese Pokémon opt-in pilot", () => {
     afterEach(() => {
-      if (previousPilot === undefined) delete process.env.EXPO_PUBLIC_POKEMON_JA_PILOT
-      else process.env.EXPO_PUBLIC_POKEMON_JA_PILOT = previousPilot
+      storage.remove("decks.pokemonScannerLanguage.v1")
       catalogDb.clearAll()
     })
 
-    test("uses pokemon-ja names and prices on scan without falling back to English", async () => {
-      process.env.EXPO_PUBLIC_POKEMON_JA_PILOT = "1"
+    test("hides Japanese language toggle when pokemon-ja catalog is unavailable", () => {
+      catalogDb.clearAll()
+      const en = renderPrintingScanner(undefined, {
+        game: "pokemon",
+        nameIndex: cardNameIndex(["Bulbasaur"]),
+      })
+      expect(en.view.queryByTestId("card-scan-catalog-language")).toBeNull()
+      en.view.unmount()
+    })
+
+    test("uses pokemon-ja names and prices on explicit opt-in without falling back to English", async () => {
       catalogDb.clearAll()
       catalogDb.replacePrintings(
         "pokemon",
@@ -3668,15 +3675,6 @@ describe("printing review offered in development builds", () => {
             },
           }),
         )
-
-      const empty = renderPrintingScanner(undefined, {
-        game: "pokemon",
-        nameIndex: cardNameIndex(["Bulbasaur"]),
-      })
-      sendCard("Bulbasaur", "MEW EN 001/165")
-      sendCard("Bulbasaur", "MEW EN 001/165")
-      expect(empty.onScanPrinting).not.toHaveBeenCalled()
-      empty.view.unmount()
 
       catalogDb.replacePrintings(
         "pokemon-ja",
@@ -3732,6 +3730,7 @@ describe("printing review offered in development builds", () => {
         game: "pokemon",
         nameIndex: cardNameIndex(["Bulbasaur"]),
       })
+      fireEvent.press(ja.view.getByTestId("card-scan-catalog-language"))
       sendCard("フシギダネ", "G SV2a 001/165 C")
       sendCard("フシギダネ", "G SV2a 001/165 C")
       expect(ja.onScanPrinting).toHaveBeenCalledWith(
@@ -3761,6 +3760,74 @@ describe("printing review offered in development builds", () => {
         }),
       )
       ja.view.unmount()
+    })
+
+    test("shows language mismatch hint once after repeated steady Japanese frames and switches on tap", () => {
+      catalogDb.clearAll()
+      catalogDb.replacePrintings(
+        "pokemon-ja",
+        [
+          {
+            game: "pokemon-ja",
+            printingId: "ja:SV2a-025",
+            cardId: "ja:SV2a-025",
+            name: "ピカチュウ",
+            nameNormalized: "ピカチュウ",
+            setCode: "sv2a",
+            setName: "ポケモンカード151",
+            collectorNumber: "025/165",
+            finishes: ["nonfoil"],
+          },
+        ],
+        "2026-01-01",
+      )
+      const scanner = renderPrintingScanner(undefined, {
+        game: "pokemon",
+        nameIndex: cardNameIndex(["Bulbasaur"]),
+      })
+      const sendJaFrame = () =>
+        act(() =>
+          mockOnText?.({
+            nativeEvent: {
+              width: 960,
+              height: 1280,
+              lines: [
+                {
+                  text: "ピカチュウ",
+                  x: 0.1,
+                  y: 0.05,
+                  width: 0.4,
+                  height: 0.05,
+                  angle: 0,
+                  confidence: 1,
+                },
+              ],
+              bottomLines: [
+                {
+                  text: "SV2a 025/165",
+                  x: 0.05,
+                  y: 0.92,
+                  width: 0.35,
+                  height: 0.04,
+                  angle: 0,
+                  confidence: 1,
+                },
+              ],
+            },
+          }),
+        )
+
+      sendJaFrame()
+      sendJaFrame()
+      expect(scanner.view.queryByTestId("card-scan-language-hint")).toBeNull()
+
+      sendJaFrame()
+      expect(scanner.view.getByTestId("card-scan-language-hint")).toBeTruthy()
+
+      fireEvent.press(scanner.view.getByTestId("card-scan-language-hint"))
+      expect(scanner.view.queryByTestId("card-scan-language-hint")).toBeNull()
+      expect(storage.getString("decks.pokemonScannerLanguage.v1")).toBe("ja")
+      scanner.view.unmount()
     })
   })
 })

@@ -3,6 +3,7 @@ import { localCardDb } from "@/storage/localDb"
 
 import { resolveCardPrinting } from "./cardPricing"
 import { addCollectionCard, getCollectionEntry, updateCollectionEntry } from "./collectionStore"
+import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 
 export type ScannedCopy = Pick<
   ScannedPrintingPayload,
@@ -18,8 +19,9 @@ export type ScannedCopy = Pick<
 >
 
 export function addScannedCopy(game: string, scan: ScannedCopy, binderId: string | undefined) {
+  const catalogGame = localizedCatalogGame(game, scan.language)
   const resolved = resolveCardPrinting(
-    game,
+    catalogGame,
     { name: scan.name, printingId: scan.printingId, cardId: scan.cardId },
     { match: "keepStated" },
   )
@@ -48,8 +50,9 @@ export function changeScannedCopy(
 ): string | undefined {
   const current = getCollectionEntry(entryId)
   if (!current) return undefined
+  const catalogGame = localizedCatalogGame(game, update.language ?? current.language)
   const printing = resolveCardPrinting(
-    game,
+    catalogGame,
     { name: update.name, printingId: update.printingId },
     { match: "statedOnly" },
   ).printing

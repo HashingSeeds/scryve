@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { catalogDb } from "@/storage/catalogDb"
@@ -1030,4 +1030,83 @@ export function useCatalogSync(game: string, enabled = true) {
     printingsSyncing: supported && snapshot.printingsSyncing,
     version: snapshot.version,
   }
+}
+
+const catalogAvailabilityCache = new Map<string, { available: boolean; checkedAt: number }>()
+const inFlightAvailabilityChecks = new Map<string, Promise<boolean>>()
+
+export function clearCatalogAvailabilityCache() {
+  catalogAvailabilityCache.clear()
+  inFlightAvailabilityChecks.clear()
+}
+
+export async function checkCatalogAvailable(
+  game: string,
+  options: { fetcher?: typeof fetch; now?: number } = {},
+): Promise<boolean> {
+  if (!supportsCardPricing(game)) return false
+  if (catalogDb.hasPrintings(game)) return true
+  if (!CATALOG_MANIFEST_GAMES.has(game)) return false
+
+  const origins = pricingDatasetOrigins()
+  const now = options.now ?? Date.now()
+  const cacheKey = `${origins.join("\u0000")}\u0000${game}`
+  const cached = catalogAvailabilityCache.get(cacheKey)
+  if (cached && now - cached.checkedAt < MANIFEST_CHECK_MS) return cached.available
+
+  const existing = inFlightAvailabilityChecks.get(cacheKey)
+  if (existing) return existing
+
+  const fetcher = options.fetcher ?? fetch
+  const pending = (async () => {
+    try {
+      const response = await fetchJsonFromOrigins(
+        origins,
+        catalogManifestPath(game),
+        undefined,
+        fetcher,
+      )
+      if (response.status !== "ok") return false
+      decodeCatalogManifest(response.data)
+      return true
+    } catch {
+      return false
+    }
+  })()
+    .then((available) => {
+      catalogAvailabilityCache.set(cacheKey, { available, checkedAt: now })
+      return available
+    })
+    .finally(() => {
+      if (inFlightAvailabilityChecks.get(cacheKey) === pending) {
+        inFlightAvailabilityChecks.delete(cacheKey)
+      }
+    })
+  inFlightAvailabilityChecks.set(cacheKey, pending)
+  return pending
+}
+
+export function useCatalogAvailable(game: string, enabled = true): boolean {
+  const localAvailable = enabled && supportsCardPricing(game) && catalogDb.hasPrintings(game)
+  const [remoteAvailable, setRemoteAvailable] = useState(false)
+
+  useEffect(() => {
+    if (!enabled || localAvailable || !CATALOG_MANIFEST_GAMES.has(game)) {
+      setRemoteAvailable(false)
+      return
+    }
+    let cancelled = false
+    checkCatalogAvailable(game)
+      .then((available) => {
+        if (!cancelled) setRemoteAvailable(available)
+      })
+      .catch(() => {
+        if (!cancelled) setRemoteAvailable(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [enabled, game, localAvailable])
+
+  return localAvailable || remoteAvailable
 }

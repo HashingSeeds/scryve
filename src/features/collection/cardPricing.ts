@@ -6,6 +6,7 @@ import {
   type CardCondition,
   type CardFinish,
 } from "../../../convex/lib/cardPricing"
+import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 import { systemDefinition } from "../../../convex/lib/systems"
 
 export const PRICES_MAX_AGE_MS = 12 * 3_600_000
@@ -198,7 +199,13 @@ export interface ValuedCollectionEntry<
 }
 
 export function valueCollectionEntries<
-  T extends { printingId: string; finish: string; condition: string; quantity: number },
+  T extends {
+    printingId: string
+    finish: string
+    condition: string
+    quantity: number
+    language?: string
+  },
 >(
   game: string,
   entries: readonly T[],
@@ -209,10 +216,18 @@ export function valueCollectionEntries<
   if (entries.length === 0) {
     return { items: [], totals: { cards: 0, retailCents: 0, buylistCents: 0 } }
   }
-  const pricesByPrinting = catalogDb.getPricesBatch(
-    game,
-    entries.map((entry) => entry.printingId),
-  )
+  const printingIdsByCatalogGame = new Map<string, string[]>()
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i]
+    const catalogGame = localizedCatalogGame(game, entry.language)
+    const ids = printingIdsByCatalogGame.get(catalogGame)
+    if (ids) ids.push(entry.printingId)
+    else printingIdsByCatalogGame.set(catalogGame, [entry.printingId])
+  }
+  const pricesByCatalogGame = new Map<string, Map<string, CatalogPrice[]>>()
+  for (const [catalogGame, printingIds] of printingIdsByCatalogGame) {
+    pricesByCatalogGame.set(catalogGame, catalogDb.getPricesBatch(catalogGame, printingIds))
+  }
   const summaryCache = new Map<string, PrintingPriceSummary>()
   const items: ValuedCollectionEntry<T>[] = new Array(entries.length)
   let cards = 0
@@ -220,10 +235,11 @@ export function valueCollectionEntries<
   let buylistCents = 0
   for (let i = 0; i < entries.length; i += 1) {
     const entry = entries[i]
-    const cacheKey = `${entry.printingId}\u0000${entry.finish}\u0000${entry.condition}`
+    const catalogGame = localizedCatalogGame(game, entry.language)
+    const cacheKey = `${catalogGame}\u0000${entry.printingId}\u0000${entry.finish}\u0000${entry.condition}`
     let summary = summaryCache.get(cacheKey)
     if (!summary) {
-      const rows = pricesByPrinting.get(entry.printingId)
+      const rows = pricesByCatalogGame.get(catalogGame)?.get(entry.printingId)
       summary = rows ? summarizePrintingPrices(rows, entry.finish, entry.condition) : {}
       summaryCache.set(cacheKey, summary)
     }

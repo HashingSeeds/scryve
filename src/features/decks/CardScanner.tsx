@@ -39,6 +39,7 @@ import { listCardPrintings, lookupPrintingPrice } from "@/features/collection/ca
 import {
   createScanCatalogLookup,
   resolveScannedPrinting,
+  useCatalogAvailable,
   useCatalogSync,
 } from "@/features/collection/catalogSync"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
@@ -82,6 +83,11 @@ import {
 import { CardScanStats } from "./CardScanStats"
 import { outlinedCardInView, type ScanFraming } from "./cardTextLayout"
 import type { DeckScanSlot } from "./deckScanSlot"
+import {
+  dismissLanguageMismatchHint,
+  newLanguageMismatchHintState,
+  stepLanguageMismatchHint,
+} from "./languageMismatchHint"
 import {
   CAMERA_BACKING,
   CAMERA_WARN,
@@ -358,17 +364,25 @@ function ScanSession({
   const heatAvailable = Platform.OS !== "android" || Number(Platform.Version) >= 29
   const usesMtgFoilStar = Boolean(systemCaps.foilStarDetection)
   const printingLevelIdentity = Boolean(systemCaps.printingLevelIdentity)
-  const catalogGame =
-    __DEV__ && process.env.EXPO_PUBLIC_POKEMON_JA_PILOT === "1"
-      ? localizedCatalogGame(game, "ja")
-      : game
+  const [savedPokemonLanguage, setSavedPokemonLanguage] = useMMKVString(
+    "decks.pokemonScannerLanguage.v1",
+    storage,
+  )
+  const jaCatalogGame = localizedCatalogGame(game, "ja")
+  const supportsJaCatalog = jaCatalogGame !== game
+  const pokemonJaAvailable = useCatalogAvailable(jaCatalogGame, supportsJaCatalog)
+  const pokemonScanLanguage: "en" | "ja" =
+    supportsJaCatalog && pokemonJaAvailable && savedPokemonLanguage === "ja" ? "ja" : "en"
+  const catalogGame = supportsJaCatalog && pokemonScanLanguage === "ja" ? jaCatalogGame : game
   const defaultCatalogLanguage = catalogGame === "pokemon-ja" ? "ja" : "en"
-  const catalogSync = useCatalogSync(catalogGame, showPrereleaseHud)
+  const catalogSync = useCatalogSync(catalogGame, showPrereleaseHud || catalogGame === "pokemon-ja")
   const effectiveNameIndex = useMemo(() => {
     if (catalogGame === game) return nameIndex
     const names = catalogSync.version >= 0 ? catalogDb.listPrintingNames(catalogGame) : []
     return names.length > 0 ? cardNameIndex(names) : undefined
   }, [catalogGame, catalogSync.version, game, nameIndex])
+  const languageHintState = useRef(newLanguageMismatchHintState())
+  const [showLanguageHint, setShowLanguageHint] = useState(false)
   const [lastPhoto, setLastPhoto] = useState<CardPhotoText>()
   const view = useRef<LayoutRectangle>(undefined)
   const [frame, setFrame] = useState<LayoutRectangle>()
@@ -844,6 +858,16 @@ function ScanSession({
     const { match } = step
     const { rowsFromCardTop } = frameRead
     if (rowsFromCardTop.length) onRead?.({ rowsFromCardTop, photo, framing }, match?.name)
+    const hintLines = [
+      ...rowsFromCardTop.flat(),
+      ...(photo.bottomLines?.map((line) => line.text) ?? []),
+    ]
+    const triggeredLanguageHint = stepLanguageMismatchHint(languageHintState.current, {
+      enabled: supportsJaCatalog && pokemonJaAvailable && catalogGame === game,
+      unmatchedSteady: step.kind === "unread" && !scan.held,
+      lines: hintLines,
+    })
+    if (triggeredLanguageHint) setShowLanguageHint(true)
     if (__DEV__ && match) {
       const named = cardRead.current
       cardRead.current =
@@ -1610,6 +1634,49 @@ function ScanSession({
                         <Text size="xs" weight="medium" style={$onCamera} text={systemLabel} />
                       </View>
                     )}
+                    {supportsJaCatalog && pokemonJaAvailable ? (
+                      <TouchableOpacity
+                        testID="card-scan-catalog-language"
+                        accessibilityRole="button"
+                        accessibilityLabel={joinParts([
+                          translate("decks:cardScan.catalogLanguage"),
+                          translate(
+                            pokemonScanLanguage === "ja"
+                              ? "decks:cardScan.catalogLanguageJa"
+                              : "decks:cardScan.catalogLanguageEn",
+                          ),
+                        ])}
+                        style={[
+                          $systemPill,
+                          pokemonScanLanguage === "ja" && [
+                            $systemPillActive,
+                            { borderColor: theme.colors.tint },
+                          ],
+                        ]}
+                        hitSlop={PILL_HIT_SLOP}
+                        onPress={() => {
+                          const next = pokemonScanLanguage === "ja" ? "en" : "ja"
+                          setSavedPokemonLanguage(next)
+                          scanState.current = newScanSession()
+                          dismissLanguageMismatchHint(languageHintState.current)
+                          setShowLanguageHint(false)
+                          setStatus("looking")
+                        }}
+                      >
+                        <Text
+                          size="xs"
+                          weight="medium"
+                          style={
+                            pokemonScanLanguage === "ja" ? { color: theme.colors.tint } : $onCamera
+                          }
+                          tx={
+                            pokemonScanLanguage === "ja"
+                              ? "decks:cardScan.catalogLanguageJa"
+                              : "decks:cardScan.catalogLanguageEn"
+                          }
+                        />
+                      </TouchableOpacity>
+                    ) : null}
                   </View>
                   {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
                   <View
@@ -1702,6 +1769,31 @@ function ScanSession({
                           numberOfLines={1}
                           style={{ color: theme.colors.tint }}
                           text={statusText(status)}
+                        />
+                      </TouchableOpacity>
+                    ) : showLanguageHint &&
+                      supportsJaCatalog &&
+                      pokemonJaAvailable &&
+                      catalogGame === game ? (
+                      <TouchableOpacity
+                        testID="card-scan-language-hint"
+                        accessibilityRole="button"
+                        style={[$samePill, { borderColor: theme.colors.tint }]}
+                        hitSlop={PILL_HIT_SLOP}
+                        onPress={() => {
+                          setSavedPokemonLanguage("ja")
+                          scanState.current = newScanSession()
+                          dismissLanguageMismatchHint(languageHintState.current)
+                          setShowLanguageHint(false)
+                          setStatus("looking")
+                        }}
+                      >
+                        <Text
+                          size="sm"
+                          weight="medium"
+                          numberOfLines={1}
+                          style={{ color: theme.colors.tint }}
+                          tx="decks:cardScan.switchToJapaneseHint"
                         />
                       </TouchableOpacity>
                     ) : (
@@ -2097,7 +2189,12 @@ const $onCameraDim: TextStyle = { color: ON_CAMERA_DIM }
 const $onCameraWarn: TextStyle = { color: CAMERA_WARN }
 const $overlay: ViewStyle = { ...StyleSheet.absoluteFill, gap: spacing.xs }
 const $spacer: ViewStyle = { flex: 1 }
-const $systemBadgeSlot: ViewStyle = { alignItems: "center" }
+const $systemBadgeSlot: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: spacing.xs,
+}
 const $systemPill: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
@@ -2107,6 +2204,7 @@ const $systemPill: ViewStyle = {
   borderRadius: radius.full,
   backgroundColor: CAMERA_BACKING,
 }
+const $systemPillActive: ViewStyle = { borderWidth: 1 }
 const $readout: ViewStyle = {
   marginHorizontal: spacing.sm,
   borderRadius: radius.lg,
