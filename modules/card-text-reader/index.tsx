@@ -1,4 +1,4 @@
-import type { ViewProps } from "react-native"
+import { Platform, type ViewProps } from "react-native"
 import { requireNativeView, requireOptionalNativeModule } from "expo"
 import * as Haptics from "expo-haptics"
 
@@ -90,6 +90,14 @@ const nativeModule = requireOptionalNativeModule<CardTextReaderModule>("CardText
 
 /** why: null on web, Jest, and binaries built before the module existed. */
 export const canReadCardText = nativeModule !== null
+
+/** why: only iOS Vision (16.4+) has scoped Japanese OCR; Android ML Kit is Latin-only and web has no native reader. */
+export function supportsJapaneseCardText(
+  platform: string = Platform.OS,
+  hasNativeReader: boolean = canReadCardText,
+): boolean {
+  return platform === "ios" && hasNativeReader
+}
 
 /** why: binaries without the native haptic fall back to expo-haptics. */
 export function scanHaptic(kind: ScanHaptic) {

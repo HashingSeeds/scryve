@@ -129,6 +129,7 @@ import {
   CardTextCamera,
   prepareScanHaptics,
   scanHaptic,
+  supportsJapaneseCardText,
   type CardCameraCapabilities,
   type CardPhotoText,
 } from "../../../modules/card-text-reader"
@@ -379,7 +380,7 @@ function ScanSession({
     storage,
   )
   const jaCatalogGame = localizedCatalogGame(game, "ja")
-  const supportsJaCatalog = jaCatalogGame !== game
+  const supportsJaCatalog = jaCatalogGame !== game && supportsJapaneseCardText()
   const pokemonJaAvailable = useCatalogAvailable(jaCatalogGame, supportsJaCatalog)
   const pokemonScanLanguage: "en" | "ja" =
     supportsJaCatalog && pokemonJaAvailable && savedPokemonLanguage === "ja" ? "ja" : "en"
@@ -414,7 +415,7 @@ function ScanSession({
   const scanBands = useMemo(() => {
     const base = scanOcrBands(scanSpec, Platform.OS)
     const bands =
-      Platform.OS === "ios" && supportsJaCatalog && pokemonJaAvailable && base.length > 0
+      supportsJaCatalog && pokemonJaAvailable && base.length > 0
         ? [
             {
               ...base[0],
