@@ -94,6 +94,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   @Volatile var configuredOcrBands: List<ScanBand> = DEFAULT_SCAN_BANDS
   @Volatile var artBand: ScanBand? = null
   @Volatile var faceSignatures = true
+  @Volatile var energySymbols = false
 
   /** why: in view points, as React Native lays it out, not pixels. */
   @Volatile var guide: Box? = null
@@ -413,6 +414,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
           card.corners,
         )
       }
+      val energy = if (energySymbols) sampleEnergy(image, frame.width, frame.height, rotation, card.corners) else null
       Tasks.whenAllComplete(jobs.map { it.third })
         .addOnCompleteListener {
           try {
@@ -445,6 +447,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
             )
             if (artHash != null) photo["artHash"] = artHash
             if (faceSignatureFields != null) photo.putAll(faceSignatureFields)
+            if (energy != null) photo["energy"] = energy
             if (pendingSceneChanged) {
               photo["sceneChanged"] = true
               pendingSceneChanged = false
@@ -489,6 +492,31 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
           onText(photo)
         }
         .addOnCompleteListener { frame.close() }
+    }
+  }
+
+  // why: reads the luma copy and the frame's own chroma planes, so it must run before the frame closes.
+  private fun sampleEnergy(
+    image: android.media.Image,
+    sensorWidth: Int,
+    sensorHeight: Int,
+    rotation: Int,
+    corners: List<Point>,
+  ): Map<String, String>? {
+    val u = image.planes[1]
+    val v = image.planes[2]
+    val uBuffer = u.buffer
+    val vBuffer = v.buffer
+    return energySample(corners) { x, y, out ->
+      val (sx, sy) = sensorPoint(x.toFloat(), y.toFloat(), sensorWidth, sensorHeight, rotation)
+      val px = sx.roundToInt().coerceIn(0, sensorWidth - 1)
+      val py = sy.roundToInt().coerceIn(0, sensorHeight - 1)
+      val lumaIndex = py * planeRowStride + px
+      out[0] = if (lumaIndex in plane.indices) plane[lumaIndex].toInt() and 0xff else 0
+      val uIndex = (py / 2) * u.rowStride + (px / 2) * u.pixelStride
+      val vIndex = (py / 2) * v.rowStride + (px / 2) * v.pixelStride
+      out[1] = if (uIndex < uBuffer.limit()) uBuffer.get(uIndex).toInt() and 0xff else 128
+      out[2] = if (vIndex < vBuffer.limit()) vBuffer.get(vIndex).toInt() and 0xff else 128
     }
   }
 

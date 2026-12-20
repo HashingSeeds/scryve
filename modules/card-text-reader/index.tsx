@@ -74,6 +74,8 @@ type CardTextCameraProps = ViewProps & {
   cardAspect?: number
   artBand?: CardScanBand
   faceSignatures?: boolean
+  // why: the Basic Energy matcher's templates are Pokémon's, so only that scan profile asks for samples.
+  energySymbols?: boolean
   onText: (event: { nativeEvent: CardPhotoText }) => void
   onCapabilities?: (event: { nativeEvent: CardCameraCapabilities }) => void
 }

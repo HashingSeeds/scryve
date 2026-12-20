@@ -11,9 +11,10 @@ decisions are keyed by sha256, and scoring joins a truth map by hash afterwards.
 ## Run on the mini (macOS)
 
 ```sh
-# 1. compile the CLI (shares CardArtHash.swift with the camera module)
+# 1. compile the CLI (shares CardArtHash.swift and CardEnergySample.swift with the camera module)
 xcrun swiftc -O scripts/replay/main.swift scripts/replay/foilStar.swift \
-  modules/card-text-reader/ios/CardArtHash.swift -o /tmp/cardphoto-replay
+  modules/card-text-reader/ios/CardArtHash.swift \
+  modules/card-text-reader/ios/CardEnergySample.swift -o /tmp/cardphoto-replay
 
 # 2. emit the band spec for a profile (band definitions live in TypeScript)
 pnpm tsx scripts/replay/spec.ts onepiece           # writes scripts/replay/.onepiece-raw-spec.json
@@ -96,6 +97,24 @@ pnpm tsx --tsconfig scripts/replay/tsconfig.json scripts/replay/session.ts \
 Each output line lists the session's `adds` (printing after any upgrade, and `upgrades` applied)
 and each frame's step (`accept`, `held`, `cooldown`, `steady`, `unread`, `empty`, `locked`).
 Adds behave like the live queued-add path; the deck, haptics and Wrong card fixes are not replayed.
+
+## Basic Energy symbols
+
+Pokémon records carry `energy`: the camera's card-relative samples of the center symbol, the
+colored body around it, and the band below it (`CardEnergySample.swift`, ported to Kotlin with a
+parity test). When no text names a card, `src/features/decks/energySymbol.ts` matches the symbol
+against templates of clean catalog Basic Energy and names its type only. Two agreeing frames add
+`<Type> Energy` with no printing until a later frame reads the strip.
+
+The templates come from a crop-mode replay of clean card images named `<Type>-<card id>.png`:
+
+```sh
+pnpm tsx scripts/replay/spec.ts pokemon_tcg crop
+/tmp/cardphoto-replay --spec "$(cat scripts/replay/.pokemon_tcg-crop-spec.json)" \
+  --out /tmp/energy-templates.jsonl ~/path/to/template-images
+pnpm tsx scripts/replay/energyTemplates.ts --replay /tmp/energy-templates.jsonl \
+  --photos ~/path/to/template-images
+```
 
 ## Pokémon visual cue diagnostic (opt-in)
 

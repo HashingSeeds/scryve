@@ -95,6 +95,10 @@ public class CardTextReaderModule: Module {
       Prop("faceSignatures") { (view: CardTextCameraView, enabled: Bool?) in
         view.setFaceSignatures(enabled ?? true)
       }
+
+      Prop("energySymbols") { (view: CardTextCameraView, enabled: Bool?) in
+        view.setEnergySymbols(enabled ?? false)
+      }
     }
   }
 }

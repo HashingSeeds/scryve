@@ -1523,6 +1523,7 @@ function ScanSession({
                 cardAspect={scanSpec.cardAspect}
                 artBand={scanSpec.artBand}
                 faceSignatures={Boolean(systemCaps.faceSignatures)}
+                energySymbols={scanProfile === "pokemon_tcg"}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}
                 onText={(event) => {
                   const photo = event.nativeEvent
