@@ -570,19 +570,19 @@ async function syncFromManifest(
     const pricesUpdated = needsPrices || changed("prices")
     if (printingsUpdated || pricesUpdated) {
       updateCatalogSnapshot(game, { syncing: true, printingsSyncing: printingsUpdated })
-    }
-    try {
-      if (printingsUpdated) {
-        await storePrintingsPack(game, await loadPack("printings"))
-        catalogDb.setMeta(metaKey(game, META_PACK_ID.printings), manifest.printings)
-        updateCatalogSnapshot(game, { printingsSyncing: false })
+      try {
+        if (printingsUpdated) {
+          await storePrintingsPack(game, await loadPack("printings"))
+          catalogDb.setMeta(metaKey(game, META_PACK_ID.printings), manifest.printings)
+          updateCatalogSnapshot(game, { printingsSyncing: false })
+        }
+        if (pricesUpdated) {
+          await storePricesPack(game, await loadPack("prices"))
+          catalogDb.setMeta(metaKey(game, META_PACK_ID.prices), manifest.prices)
+        }
+      } finally {
+        updateCatalogSnapshot(game, { syncing: false, printingsSyncing: false })
       }
-      if (pricesUpdated) {
-        await storePricesPack(game, await loadPack("prices"))
-        catalogDb.setMeta(metaKey(game, META_PACK_ID.prices), manifest.prices)
-      }
-    } finally {
-      updateCatalogSnapshot(game, { syncing: false, printingsSyncing: false })
     }
     catalogDb.setMeta(metaKey(game, META_PRICES_AS_OF), String(manifest.pricesAsOf))
     if (!options.pricesOnly) {
