@@ -29,6 +29,7 @@ import {
   framedRowsFromCardTop,
   type ScanFraming,
 } from "./cardTextLayout"
+import { basicEnergyType } from "./energySymbol"
 import {
   artRefutesCode,
   fastExactGate,
@@ -95,6 +96,12 @@ export function readScanFrame(input: {
     frameHint,
     { profile, bottomLines: hasBottomLines ? hintLines : undefined, lookup: input.lookup },
   )
+  const textRead =
+    read ??
+    (profile === "yugioh" && nameIndex ? nameFromYugiohEffect(nameIndex, bottomLines) : undefined)
+  // why: the printed symbol names only the type, so it stands in for text only when no text read a card, and an upside-down card samples the wrong end.
+  const energyType =
+    !textRead && !input.upsideDown && photo.energy ? basicEnergyType(photo.energy) : undefined
   return {
     rowsFromCardTop,
     hasBottomLines,
@@ -105,11 +112,8 @@ export function readScanFrame(input: {
     peeking,
     sublineSuspect,
     usedCollectorFallback,
-    read:
-      read ??
-      (profile === "yugioh" && nameIndex
-        ? nameFromYugiohEffect(nameIndex, bottomLines)
-        : undefined),
+    energyType,
+    read: textRead ?? (energyType ? { name: `${energyType} Energy`, similarity: 0.99 } : undefined),
     // why: the art hash samples from the card's printed top, so an upside-down card hashes the wrong end.
     artHash: input.upsideDown ? undefined : photo.artHash,
     faceSignature: systemCommerceCapabilities(game).faceSignatures ? photo.signature : undefined,
@@ -138,7 +142,8 @@ export function judgeScanFrame(input: {
   frame: Pick<
     ScanFrameRead,
     "frameHint" | "rowsFromCardTop" | "hasBottomLines" | "artHash" | "peeking" | "sublineSuspect"
-  >
+  > &
+    Partial<Pick<ScanFrameRead, "energyType">>
   match: Pick<CardNameMatch, "similarity" | "matchedOneFace">
   bottomHint: CollectorHint
   lockedSet: string
@@ -183,8 +188,11 @@ export function judgeScanFrame(input: {
     ? new Set(resolved.alternates.map((row) => row.cardId ?? row.printingId)).size > 1
     : printingLevelIdentity &&
       new Set((inReadSet.length ? inReadSet : viableRows).map(collectorIdentity)).size > 1
+  // why: a Basic Energy named by its symbol alone never adds on one frame, but two agreeing frames add it with its printing left ambiguous.
+  const typeOnly = Boolean(frame.energyType)
   // why: one face of a split card is often a common word ("Start"), and a name several distinct cards share waits until collector evidence names one of them.
   const fastEligible =
+    !typeOnly &&
     !layoutSuspect &&
     !artRefuted &&
     (!ambiguousIdentity || (usesCollectorCodes && confirmedCode)) &&
@@ -197,17 +205,19 @@ export function judgeScanFrame(input: {
       confirmedCode,
       evidence,
     })
-  const voteSafe = safeVoteAdd({
-    printingLevelIdentity,
-    usesCollectorCodes,
-    collectorNumber: bottomHint.collectorNumber,
-    conflictingNames: frame.peeking.length,
-    sublineSuspect: frame.sublineSuspect,
-    codeInTitleBand: layoutSuspect,
-    artRefuted,
-    ambiguousIdentity,
-    confirmedCode,
-  })
+  const voteSafe =
+    typeOnly ||
+    safeVoteAdd({
+      printingLevelIdentity,
+      usesCollectorCodes,
+      collectorNumber: bottomHint.collectorNumber,
+      conflictingNames: frame.peeking.length,
+      sublineSuspect: frame.sublineSuspect,
+      codeInTitleBand: layoutSuspect,
+      artRefuted,
+      ambiguousIdentity,
+      confirmedCode,
+    })
   // why: Pokémon packs give each stamped or promo variant its own cardId, so variants sharing a name, set and number are one card in several printings.
   const viableCards = new Set(
     viableRows.map((row) =>

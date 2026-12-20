@@ -535,7 +535,14 @@ export function stepScanSession(
     !ctx.finishLocked &&
     effectiveFinish !== "foil" &&
     starMatches(state, firstResolved.printing, now)
-  const resolved = starredJustBefore ? resolve("foil") : firstResolved
+  const resolvedByName = starredJustBefore ? resolve("foil") : firstResolved
+  // why: a symbol names only the type, so with nothing read or matched on the card the catalog's first printing would pose as its own, and a later face match would only pick among that printing's siblings.
+  const typeOnly =
+    frameRead.energyType !== undefined &&
+    !lockedSet &&
+    !visualPickOf(resolvedByName) &&
+    printingEvidence(game, bottomHint, lockedSet, resolvedByName.printing) === "none"
+  const resolved = typeOnly ? { ...resolvedByName, printing: undefined, price: {} } : resolvedByName
   const judgment = judgeScanFrame({
     game,
     profile,

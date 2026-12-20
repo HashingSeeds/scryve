@@ -8,6 +8,7 @@ import type { CollectorScanProfile } from "./cardScan"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
 import { hydrateCatalog } from "../../../scripts/replay/match"
 import { replaySession, type SessionFrame } from "../../../scripts/replay/session"
+import energySamples from "../../../test/fixtures/energySamples.json"
 
 jest.mock("../../../modules/card-text-reader", () => ({}))
 
@@ -111,6 +112,9 @@ beforeAll(async () => {
     ["tcg:538754", "Boss's Orders [Ghetsis]", "prz", "172/193"],
     ["tcg:515539", "Boss's Orders [Cyrus]", "prz", "132/172"],
     ["tcg:boss-202", "Boss's Orders", "ssh", "172/202"],
+    ["base1-98", "Fire Energy", "bs", "98/102"],
+    ["sve-002", "Fire Energy", "sve", "002/24"],
+    ["sve-010", "Fire Energy", "sve", "010/24"],
   ].map(([id, name, set, code], index) => [id, id, name, set, code, "U", 1, index + 1, ""])
   writeFileSync(
     join(dir, "pokemon", "printings.json"),
@@ -381,6 +385,46 @@ describe("Pokémon names several cards share", () => {
   it("still adds a read number whose stamped variants share it", () => {
     const outcome = pokemon([0, 150, 300].map((at) => [at, card("Phantump", "012/167", loose)]))
     expect(outcome.adds).toMatchObject([{ name: "Phantump", collectorNumber: "012/167" }])
+  })
+})
+
+describe("Basic Energy named by its symbol", () => {
+  const pokemon = (frames: [at: number, frame: Frame][]) => replay(frames, "pokemon_tcg")
+  const symbol: Frame = { energy: energySamples.fire }
+
+  it("adds on two agreeing frames with no printing until the strip reads one", () => {
+    const outcome = pokemon([
+      [0, symbol],
+      [150, symbol],
+      [300, card("Fire Energy", "SVE EN 002", symbol)],
+    ])
+    expect(kinds(outcome)).toEqual(["steady", "accept", "held"])
+    expect(outcome.adds).toMatchObject([
+      { name: "Fire Energy", printingId: "sve-002", printing: "confirmed", upgrades: 1 },
+    ])
+    expect(pokemon([0, 150].map((at) => [at, symbol])).adds).toMatchObject([
+      { name: "Fire Energy", printingId: undefined, printing: "none" },
+    ])
+  })
+
+  it("never lets the symbol replace a card the text read", () => {
+    const outcome = pokemon([0, 150].map((at) => [at, card("Pikachu", "012/193", symbol)]))
+    expect(outcome.adds).toMatchObject([{ name: "Pikachu", printingId: "sv2-12" }])
+  })
+
+  it("adds another copy only once the first leaves the frame", () => {
+    const outcome = pokemon([
+      [0, symbol],
+      [150, symbol],
+      [300, blank],
+      [450, blank],
+      [600, symbol],
+      [750, symbol],
+      ...[900, 1050, 1200, 1350].map((at): [number, Frame] => [at, blank]),
+      [1500, symbol],
+      [1650, symbol],
+    ])
+    expect(outcome.adds.map((add) => add.at)).toEqual([150, 1650])
   })
 })
 

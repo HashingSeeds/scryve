@@ -21,6 +21,8 @@ export type CardRectangle = {
   rejected?: "shape" | "position" | "size"
 }
 
+export type CardEnergySample = { center: string; body: string; lower: string }
+
 export type CardScanBand = {
   top: number
   bottom: number
@@ -38,6 +40,8 @@ export type CardPhotoText = {
   signature?: string
   signatureCols?: number
   signatureRows?: number
+  // why: binaries from before the Basic Energy matcher omit this, so their frames stay OCR-only.
+  energy?: CardEnergySample
   // why: binaries from before configurable crops omit this, so a custom band is not treated as read.
   nativeScan?: number
   // why: binaries from before camera timing omit this, so processing latency has no sample there.

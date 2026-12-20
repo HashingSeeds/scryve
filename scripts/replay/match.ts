@@ -7,7 +7,7 @@ import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import { catalogGame } from "./game"
 import { decodeMtgPricesPack, decodeMtgPrintingsPack } from "../../convex/lib/cardPricing"
-import type { CardPhotoText } from "../../modules/card-text-reader"
+import type { CardEnergySample, CardPhotoText } from "../../modules/card-text-reader"
 import { normalizePrintingName } from "../../src/features/collection/cardPricing"
 import {
   createScanCatalogLookup,
@@ -46,6 +46,7 @@ export type ReplayRecord = {
   bottomLines: ReplayLine[]
   artHash?: string
   signature?: string
+  energy?: CardEnergySample
 }
 
 export type PhotoDecision = ScanDecision & {
@@ -155,6 +156,7 @@ export function toPhoto(record: ReplayRecord): CardPhotoText {
     cardCorners: record.cardCorners,
     artHash: record.artHash,
     signature: record.signature,
+    energy: record.energy,
     nativeScan: 2,
   } as unknown as CardPhotoText
 }

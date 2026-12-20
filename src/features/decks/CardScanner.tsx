@@ -419,6 +419,7 @@ function ScanSession({
     printingEdited: number
     finishEdited: number
     collectorFallbacks: number
+    energySymbolAdds: number
     tokenSkipped: number
     sizeRejected: number
     usedZoom: boolean
@@ -432,6 +433,7 @@ function ScanSession({
     printingEdited: 0,
     finishEdited: 0,
     collectorFallbacks: 0,
+    energySymbolAdds: 0,
     tokenSkipped: 0,
     sizeRejected: 0,
     usedZoom: false,
@@ -849,6 +851,7 @@ function ScanSession({
       : []
     rejectedBySetLock.current.delete(step.match.name)
     if (frameRead.usedCollectorFallback) session.current.collectorFallbacks += 1
+    if (frameRead.energyType) session.current.energySymbolAdds += 1
     const scanId = accept(
       {
         ...step.match,
@@ -1262,6 +1265,7 @@ function ScanSession({
       printing_edited_count: session.current.printingEdited,
       finish_edited_count: session.current.finishEdited,
       collector_fallback_count: session.current.collectorFallbacks,
+      energy_symbol_add_count: session.current.energySymbolAdds,
       token_skipped_count: session.current.tokenSkipped,
       size_rejected_count: session.current.sizeRejected,
       camera_add_count: cameraTallies.length,
