@@ -25,8 +25,8 @@ private const val MIN_EDGE_GRADIENT = 32f
 private const val MIN_SIDE_COVERAGE = 0.6f
 private const val MIN_CORNER_COVERAGE = 0.5f
 private const val MAX_OVERRUN_COVERAGE = 0.5f
-// why: overrun fallback (e.g. cards in binder pockets) requires a non-flat interior so empty pockets and flat noise are rejected.
 private const val MIN_OVERRUN_INTERIOR_STDDEV = 15f
+private const val MIN_OVERRUN_SIDE_LUMA_STEP = 8f
 private const val MAX_RECTANGLES = 6
 private const val CLEARLY_CLOSER_ASPECT = 0.02f
 
@@ -183,10 +183,9 @@ object CardDetector {
         if (sides.withIndex().all { (side, line) -> endsAtCorners(gradients, corners[side], corners[(side + 1) % 4], line) }) {
           cleanQuads += corners
         } else if (
-          // why: binder pocket seams and adjacent cards overrun corners; require consistent edge polarity
-          // and non-flat interior so empty binder pockets and noise do not trigger false outlines.
           sides.withIndex().all { (side, line) ->
-            coverage(gradients, corners[side], corners[(side + 1) % 4], line, 0.04f, 0.96f, signed = true) >= MIN_SIDE_COVERAGE
+            coverage(gradients, corners[side], corners[(side + 1) % 4], line, 0.04f, 0.96f, signed = true) >= MIN_SIDE_COVERAGE &&
+              sideLumaStep(luma, corners[side], corners[(side + 1) % 4], line) >= MIN_OVERRUN_SIDE_LUMA_STEP
           } &&
             interiorStdDev(luma, corners) >= MIN_OVERRUN_INTERIOR_STDDEV
         ) {
@@ -376,6 +375,29 @@ object CardDetector {
       }
     }
     return hits.toFloat() / samples
+  }
+
+  private fun sideLumaStep(luma: Luma, a: Point, b: Point, line: Line): Float {
+    val samples = 12
+    val offset = 4f
+    var sumPos = 0f
+    var sumNeg = 0f
+    var count = 0
+    for (n in 0 until samples) {
+      val t = 0.1f + 0.8f * n / (samples - 1)
+      val x = a.x + (b.x - a.x) * t
+      val y = a.y + (b.y - a.y) * t
+      val px1 = (x + offset * line.normalX).roundToInt()
+      val py1 = (y + offset * line.normalY).roundToInt()
+      val px2 = (x - offset * line.normalX).roundToInt()
+      val py2 = (y - offset * line.normalY).roundToInt()
+      if (px1 !in 0 until luma.width || py1 !in 0 until luma.height) continue
+      if (px2 !in 0 until luma.width || py2 !in 0 until luma.height) continue
+      sumPos += luma.values[py1 * luma.width + px1]
+      sumNeg += luma.values[py2 * luma.width + px2]
+      count++
+    }
+    return if (count > 0) abs(sumPos - sumNeg) / count else 0f
   }
 
   private fun interiorStdDev(luma: Luma, corners: List<Point>): Float {

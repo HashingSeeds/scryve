@@ -90,7 +90,6 @@ class CardDetectorTest {
   fun findsACardInABinderPocketWithContinuousSeams() {
     val card = card(60f, 70f, 120f)
     val luma = scene {
-      // why: 9-pocket binder seams run continuously past the card's corners.
       paint(box(59f, 0f, 2f, 320f), 90f)
       paint(box(179f, 0f, 2f, 320f), 90f)
       paint(box(0f, 69f, 240f, 2f), 90f)
@@ -112,6 +111,19 @@ class CardDetectorTest {
     }
 
     assertNull("empty binder pocket should not be detected", CardDetector.detect(luma, guide).card)
+  }
+
+  @Test
+  fun rejectsAnEmptyBinderPocketWithGlare() {
+    val luma = scene {
+      paint(box(59f, 0f, 2f, 320f), 90f)
+      paint(box(179f, 0f, 2f, 320f), 90f)
+      paint(box(0f, 69f, 240f, 2f), 90f)
+      paint(box(0f, 237f, 240f, 2f), 90f)
+      paint(box(95f, 130f, 50f, 50f), 200f)
+    }
+
+    assertNull("empty binder pocket with glare should not be detected", CardDetector.detect(luma, guide).card)
   }
 }
 
