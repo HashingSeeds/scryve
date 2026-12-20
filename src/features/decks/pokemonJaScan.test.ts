@@ -17,10 +17,12 @@ import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 describe("Japanese Pokémon catalog lookup and scanner matching", () => {
   it("preserves Japanese characters in normalizePrintingName and matchKey without changing English", () => {
     expect(normalizePrintingName("フシギダネ")).toBe("フシギダネ")
+    expect(normalizePrintingName("ﾌｼｷﾞﾀﾞﾈ")).toBe("フシギダネ")
     expect(normalizePrintingName("リザードンｅｘ")).toBe("リザードンex")
     expect(normalizePrintingName("Poké Ball")).toBe("poke ball")
 
     expect(matchKey("フシギダネ")).toBe("フシギダネ")
+    expect(matchKey("ﾌｼｷﾞﾀﾞﾈ")).toBe("フシギダネ")
     expect(matchKey("リザードンｅｘ")).toBe("リザードンex")
     expect(matchKey("Charizard ex")).toBe("charizard ex")
   })
@@ -38,11 +40,19 @@ describe("Japanese Pokémon catalog lookup and scanner matching", () => {
     expect(result.match?.similarity).toBe(1)
   })
 
-  it("extracts mixed-case Japanese set codes and collector ratios from bottom strips", () => {
-    const hint = collectorHintFromCardBottom(["G SV2a 001/165 C"], "pokemon_tcg")
-    expect(hint.collectorNumber).toBe("1")
-    expect(hint.collectorDenominator).toBe("165")
-    expect(hint.candidateSetCodes).toContain("sv2a")
+  it("extracts mixed-case and lowercase Japanese set codes and collector ratios from bottom strips", () => {
+    for (const [strip, expectedSet, expectedNum, expectedDenom] of [
+      ["G SV2a 001/165 C", "sv2a", "1", "165"],
+      ["G sv4a 001/190", "sv4a", "1", "190"],
+      ["G SV4a 001/190", "sv4a", "1", "190"],
+      ["F S12a 172/172", "s12a", "172", "172"],
+      ["C SM12a 041/173", "sm12a", "41", "173"],
+    ] as const) {
+      const hint = collectorHintFromCardBottom([strip], "pokemon_tcg")
+      expect(hint.collectorNumber).toBe(expectedNum)
+      expect(hint.collectorDenominator).toBe(expectedDenom)
+      expect(hint.candidateSetCodes).toContain(expectedSet)
+    }
   })
 
   it("reads Japanese Pokémon frames on pokemon-ja while preserving #1422 protection on English pokemon", () => {
@@ -112,6 +122,25 @@ describe("Japanese Pokémon catalog lookup and scanner matching", () => {
     })
     expect(koRead.bottomLines).toEqual([])
     expect(koRead.frameHint.collectorNumber).toBeUndefined()
+
+    const zhRead = readScanFrame({
+      game: "pokemon-ja",
+      profile: "pokemon_tcg",
+      nameIndex: jaIndex,
+      photo: {
+        width: 1000,
+        height: 1400,
+        lines: [
+          line("妙蛙种子", 0.1, 0.05, 0.4, 0.05),
+          line("G SV2a 001/165 C", 0.05, 0.92, 0.35, 0.04),
+        ],
+        bottomLines: [line("G SV2a 001/165 C", 0.05, 0.92, 0.35, 0.04)],
+      },
+      framing,
+      upsideDown: false,
+    })
+    expect(zhRead.bottomLines).toEqual([])
+    expect(zhRead.frameHint.collectorNumber).toBeUndefined()
   })
 
   it("loads a Japanese pack into catalogDb and resolves scan printing and price isolated from English", () => {

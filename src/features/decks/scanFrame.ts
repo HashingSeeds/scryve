@@ -48,6 +48,8 @@ export type PrintingCertainty = ReturnType<typeof printingCertainty>["printing"]
 
 const CYRILLIC_KANA_CJK_OR_HANGUL = /[\u0400-\u04ff\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/g
 const CYRILLIC_OR_HANGUL = /[\u0400-\u04ff\uac00-\ud7af]/g
+const HAN_SCRIPT = /[\u4e00-\u9fff]/g
+const KANA_SCRIPT = /[\u3040-\u30ff\uff65-\uff9f]/
 const HOMOGLYPHS_PER_ENGLISH_LINE = 2
 
 // why: Chinese and Japanese Pokémon sets number cards apart from English ones, and iOS OCR reads their text as Cyrillic runs, so without this a Chinese 121/103 adds the English card the catalog numbers 121/103.
@@ -57,8 +59,23 @@ function printedOutsideCatalog(
   lines: readonly string[],
 ) {
   if (profile !== "pokemon_tcg") return false
-  const pattern = game === "pokemon-ja" ? CYRILLIC_OR_HANGUL : CYRILLIC_KANA_CJK_OR_HANGUL
-  return lines.some((line) => (line.match(pattern)?.length ?? 0) > HOMOGLYPHS_PER_ENGLISH_LINE)
+  if (game === "pokemon-ja") {
+    if (
+      lines.some(
+        (line) => (line.match(CYRILLIC_OR_HANGUL)?.length ?? 0) > HOMOGLYPHS_PER_ENGLISH_LINE,
+      )
+    ) {
+      return true
+    }
+    const hasHanRun = lines.some(
+      (line) => (line.match(HAN_SCRIPT)?.length ?? 0) > HOMOGLYPHS_PER_ENGLISH_LINE,
+    )
+    const hasKana = lines.some((line) => KANA_SCRIPT.test(line))
+    return hasHanRun && !hasKana
+  }
+  return lines.some(
+    (line) => (line.match(CYRILLIC_KANA_CJK_OR_HANGUL)?.length ?? 0) > HOMOGLYPHS_PER_ENGLISH_LINE,
+  )
 }
 
 export function readScanFrame(input: {

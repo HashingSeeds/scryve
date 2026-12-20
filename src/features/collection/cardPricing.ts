@@ -20,7 +20,7 @@ export function pricesAreStale(
   return asOf !== undefined && now - asOf >= maxAgeMs
 }
 
-const JAPANESE_SCRIPT = /[\u3040-\u30ff\u4e00-\u9fff]/
+const JAPANESE_SCRIPT = /[\u3040-\u30ff\u4e00-\u9fff\uff65-\uff9f]/
 
 export function normalizePrintingName(name: string): string {
   if (JAPANESE_SCRIPT.test(name)) {

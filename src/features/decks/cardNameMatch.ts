@@ -70,7 +70,7 @@ export function nameFromYugiohEffect(
 }
 
 const NON_ASCII = /[^\x00-\x7f]/
-const JAPANESE_SCRIPT = /[\u3040-\u30ff\u4e00-\u9fff]/
+const JAPANESE_SCRIPT = /[\u3040-\u30ff\u4e00-\u9fff\uff65-\uff9f]/
 
 function foldAccents(text: string) {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/æ/g, "ae")

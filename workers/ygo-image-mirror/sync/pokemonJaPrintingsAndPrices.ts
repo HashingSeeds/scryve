@@ -212,11 +212,21 @@ function extractVariantTag(productName: string): string | undefined {
   return undefined
 }
 
+function collectorIdentityKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .split("/")
+    .map((segment) => (/^\d+$/.test(segment) ? segment.replace(/^0+/, "") || "0" : segment))
+    .join("/")
+}
+
 function indexJaGroupProducts(
   products: readonly TcgcsvProduct[],
   prices: readonly TcgcsvPrice[],
 ): {
-  baseByNumber: Map<string, MatchedJaProduct>
+  baseByCollector: Map<string, MatchedJaProduct | null>
+  baseByNumber: Map<string, MatchedJaProduct | null>
   variantsByNumber: Map<string, (MatchedJaProduct & { variant: string })[]>
 } {
   const pricesByProduct = new Map<number, TcgcsvPrice[]>()
@@ -226,7 +236,8 @@ function indexJaGroupProducts(
     pricesByProduct.set(price.productId, list)
   }
 
-  const baseByNumber = new Map<string, MatchedJaProduct>()
+  const baseByCollector = new Map<string, MatchedJaProduct | null>()
+  const baseByNumber = new Map<string, MatchedJaProduct | null>()
   const variantsByNumber = new Map<string, (MatchedJaProduct & { variant: string })[]>()
 
   for (const product of products) {
@@ -248,10 +259,12 @@ function indexJaGroupProducts(
       variantsByNumber.set(numKey, list)
       continue
     }
-    if (!baseByNumber.has(numKey)) baseByNumber.set(numKey, matched)
+    const fullKey = collectorIdentityKey(number)
+    baseByCollector.set(fullKey, baseByCollector.has(fullKey) ? null : matched)
+    baseByNumber.set(numKey, baseByNumber.has(numKey) ? null : matched)
   }
 
-  return { baseByNumber, variantsByNumber }
+  return { baseByCollector, baseByNumber, variantsByNumber }
 }
 
 export async function buildPokemonJaPrintingsAndPrices(
@@ -308,12 +321,17 @@ export async function buildPokemonJaPrintingsAndPrices(
     const groupIndex = group ? groupIndexes.get(group.groupId) : undefined
 
     for (const card of set.cards) {
+      const collectorNumber = pokemonJaCollectorNumber(set, card)
+      const fullKey = collectorIdentityKey(collectorNumber)
       const numKey = collectorNumerator(card.localId)
-      const matched = groupIndex?.baseByNumber.get(numKey)
+      const exactMatched = groupIndex?.baseByCollector.get(fullKey)
+      const matched =
+        exactMatched !== undefined
+          ? (exactMatched ?? undefined)
+          : (groupIndex?.baseByNumber.get(numKey) ?? undefined)
       if (matched) matchedCount += 1
 
       const stableCardId = pokemonJaPrintingId(card.id)
-      const collectorNumber = pokemonJaCollectorNumber(set, card)
       const imagePath = card.image ? `${card.image}/high.webp` : (matched?.imageUrl ?? "")
       const finishes = matched?.finishes ?? ["nonfoil"]
 
@@ -345,7 +363,6 @@ export async function buildPokemonJaPrintingsAndPrices(
         variantCount += 1
         rows.push([
           variantPrintingId,
-          // why: variants share the base Japanese card's stable identity while keeping their own exact printingId and price.
           stableCardId,
           card.name,
           setCode,
@@ -424,10 +441,24 @@ export async function runPokemonJaPrintingsAndPricesSync(options: SyncOptions) {
     }
   }
 
-  await publishCatalogPacks(fetcher, origin, options.mirrorToken, "pokemon-ja", {
-    printings: { pack: printingsPack, gzip: printingsGzip },
-    prices: { pack: pricesPack, gzip: pricesGzip },
-  })
+  const publishResult = await publishCatalogPacks(
+    fetcher,
+    origin,
+    options.mirrorToken,
+    "pokemon-ja",
+    {
+      printings: { pack: printingsPack, gzip: printingsGzip },
+      prices: { pack: pricesPack, gzip: pricesGzip },
+    },
+  )
+  if (publishResult.status !== "published") {
+    report({
+      event: "pokemon_ja_catalog_publish_unsupported",
+      printings: printingsPack.rows.length,
+      prices: pricedCount,
+    })
+    throw new Error("Mirror does not support pokemon-ja catalog manifest packs")
+  }
 
   report({
     event: "pokemon_ja_catalog_published",

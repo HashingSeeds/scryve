@@ -145,4 +145,67 @@ describe("pokemonJaPrintingsAndPrices", () => {
       uploadedPaths.some((entry) => entry.includes("/datasets/pokemon-ja/manifest.json")),
     ).toBe(true)
   })
+
+  it("refuses to report published when the mirror does not support manifest packs", async () => {
+    const events: string[] = []
+    const unsupportedFetcher: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url.startsWith("https://mirror.example.com/")) {
+        const pathname = new URL(url).pathname
+        if (pathname.includes("/packs/")) return new Response("Not Found", { status: 404 })
+        return new Response("ok", { status: 200 })
+      }
+      return mockFetcher(input, init)
+    }
+
+    await expect(
+      runPokemonJaPrintingsAndPricesSync({
+        mirrorBaseUrl: "https://mirror.example.com",
+        mirrorToken: "secret",
+        minPrintings: 1,
+        minPrices: 1,
+        fetch: unsupportedFetcher,
+        report: (entry) => events.push(String(entry.event ?? "")),
+      }),
+    ).rejects.toThrow("Mirror does not support pokemon-ja catalog manifest packs")
+
+    expect(events).toContain("pokemon_ja_catalog_publish_unsupported")
+    expect(events).not.toContain("pokemon_ja_catalog_published")
+  })
+
+  it("does not attach an arbitrary price when multiple base products share the same collector number", async () => {
+    const ambiguousFetcher: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url === `${TCGCSV_BASE_URL}/${TCGCSV_POKEMON_JA_CATEGORY_ID}/23599/products`) {
+        return jsonResponse({
+          results: [
+            {
+              productId: 566346,
+              name: "Bulbasaur - 001/165",
+              groupId: 23599,
+              extendedData: [{ name: "Number", value: "001/165" }],
+            },
+            {
+              productId: 566999,
+              name: "Bulbasaur Promo - 001/165",
+              groupId: 23599,
+              extendedData: [{ name: "Number", value: "001/165" }],
+            },
+          ],
+        })
+      }
+      if (url === `${TCGCSV_BASE_URL}/${TCGCSV_POKEMON_JA_CATEGORY_ID}/23599/prices`) {
+        return jsonResponse({
+          results: [
+            { productId: 566346, subTypeName: "Normal", marketPrice: 0.2 },
+            { productId: 566999, subTypeName: "Normal", marketPrice: 5.0 },
+          ],
+        })
+      }
+      return mockFetcher(input, init)
+    }
+
+    const { pricesPack } = await buildPokemonJaPrintingsAndPrices(ambiguousFetcher)
+    expect(pricesPack.prices["ja:SV2a-001"]).toBeUndefined()
+  })
 })

@@ -66,7 +66,12 @@ import { captureAnalytics } from "@/utils/analytics"
 import { storage } from "@/utils/storage"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
-import { closestNamesFromCardTop, type CardNameIndex, type CardNameMatch } from "./cardNameMatch"
+import {
+  cardNameIndex,
+  closestNamesFromCardTop,
+  type CardNameIndex,
+  type CardNameMatch,
+} from "./cardNameMatch"
 import {
   COLLECTOR_LANGUAGES,
   cardScanSpec,
@@ -113,6 +118,7 @@ import {
   type VisualPick,
 } from "./scanSession"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
+import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 import {
   CardTextCamera,
   prepareScanHaptics,
@@ -352,7 +358,16 @@ function ScanSession({
   const heatAvailable = Platform.OS !== "android" || Number(Platform.Version) >= 29
   const usesMtgFoilStar = Boolean(systemCaps.foilStarDetection)
   const printingLevelIdentity = Boolean(systemCaps.printingLevelIdentity)
-  useCatalogSync(game, showPrereleaseHud)
+  const catalogGame =
+    __DEV__ && process.env.EXPO_PUBLIC_POKEMON_JA_PILOT === "1"
+      ? localizedCatalogGame(game, "ja")
+      : game
+  const catalogSync = useCatalogSync(catalogGame, showPrereleaseHud)
+  const effectiveNameIndex = useMemo(() => {
+    if (catalogGame === game || catalogSync.version < 0) return nameIndex
+    const names = catalogDb.listPrintingNames(catalogGame)
+    return names.length > 0 ? cardNameIndex(names) : undefined
+  }, [catalogGame, catalogSync.version, game, nameIndex])
   const [lastPhoto, setLastPhoto] = useState<CardPhotoText>()
   const view = useRef<LayoutRectangle>(undefined)
   const [frame, setFrame] = useState<LayoutRectangle>()
@@ -701,7 +716,7 @@ function ScanSession({
     }
     const committed =
       change?.printing ??
-      (last.printingId ? catalogDb.getPrinting(game, last.printingId) : undefined)
+      (last.printingId ? catalogDb.getPrinting(catalogGame, last.printingId) : undefined)
     const nextFinish = change?.finish ?? next.finish
     const price =
       change?.price ??
@@ -794,9 +809,9 @@ function ScanSession({
     if (upsideDown !== cardUpsideDown) setCardUpsideDown(upsideDown)
     const framing = { view: view.current, frame }
     const frameRead = readScanFrame({
-      game,
+      game: catalogGame,
       profile: scanProfile,
-      nameIndex,
+      nameIndex: effectiveNameIndex,
       photo,
       framing,
       upsideDown,
@@ -812,9 +827,9 @@ function ScanSession({
     const step = stepScanSession(
       scan,
       {
-        game,
+        game: catalogGame,
         profile: scanProfile,
-        hasNameIndex: Boolean(nameIndex),
+        hasNameIndex: Boolean(effectiveNameIndex),
         lockedSet,
         finish,
         finishLocked,
@@ -1127,7 +1142,9 @@ function ScanSession({
   }
 
   function editCopy(target: ScannedCard, copy: { finish?: CardFinish; language?: string }) {
-    const printing = target.printingId ? catalogDb.getPrinting(game, target.printingId) : undefined
+    const printing = target.printingId
+      ? catalogDb.getPrinting(catalogGame, target.printingId)
+      : undefined
     if (!printing) return
     const finish = copy.finish ?? target.finish
     const price = lookupPrintingPrice(game, printing.printingId, finish, target.condition)
@@ -1343,9 +1360,9 @@ function ScanSession({
   const lastPrinting = useMemo(
     () =>
       showPrereleaseHud && last?.printingId
-        ? catalogDb.getPrinting(game, last.printingId)
+        ? catalogDb.getPrinting(catalogGame, last.printingId)
         : undefined,
-    [showPrereleaseHud, game, last?.printingId],
+    [showPrereleaseHud, catalogGame, last?.printingId],
   )
   const lastFinishChoices = useMemo(() => {
     if (!lastPrinting) return []
@@ -1792,7 +1809,7 @@ function ScanSession({
               game={game}
               source={
                 (previewing.printingId
-                  ? catalogDb.getPrinting(game, previewing.printingId)?.imageUrl
+                  ? catalogDb.getPrinting(catalogGame, previewing.printingId)?.imageUrl
                   : undefined) ?? previewing.imageUrl
               }
               style={$previewImage}
