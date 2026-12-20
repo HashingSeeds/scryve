@@ -94,6 +94,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   @Volatile var configuredOcrBands: List<ScanBand> = DEFAULT_SCAN_BANDS
   @Volatile var artBand: ScanBand? = null
   @Volatile var faceSignatures = true
+  @Volatile var energySymbols = false
 
   /** why: in view points, as React Native lays it out, not pixels. */
   @Volatile var guide: Box? = null
@@ -413,6 +414,11 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
           card.corners,
         )
       }
+      val energy = if (energySymbols) {
+        runCatching { sampleEnergy(image, frame.width, frame.height, rotation, card.corners) }.getOrNull()
+      } else {
+        null
+      }
       Tasks.whenAllComplete(jobs.map { it.third })
         .addOnCompleteListener {
           try {
@@ -445,6 +451,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
             )
             if (artHash != null) photo["artHash"] = artHash
             if (faceSignatureFields != null) photo.putAll(faceSignatureFields)
+            if (energy != null) photo["energy"] = energy
             if (pendingSceneChanged) {
               photo["sceneChanged"] = true
               pendingSceneChanged = false
@@ -490,6 +497,79 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
         }
         .addOnCompleteListener { frame.close() }
     }
+  }
+
+  // why: reads the luma copy and the frame's own chroma planes, so it must run before the frame closes.
+  private fun sampleEnergy(
+    image: android.media.Image,
+    sensorWidth: Int,
+    sensorHeight: Int,
+    rotation: Int,
+    corners: List<Point>,
+  ): Map<String, String>? {
+    if (
+      image.planes.size < 3 ||
+      sensorWidth < 2 ||
+      sensorHeight < 2 ||
+      plane.isEmpty() ||
+      planeRowStride <= 0
+    ) {
+      return null
+    }
+    val lumaPlane = plane
+    val lumaStride = planeRowStride
+    val lumaSize = lumaPlane.size
+    val u = image.planes[1]
+    val v = image.planes[2]
+    val uBuffer = u.buffer
+    val vBuffer = v.buffer
+    val uRowStride = u.rowStride
+    val uPixelStride = u.pixelStride
+    val vRowStride = v.rowStride
+    val vPixelStride = v.pixelStride
+    val uLimit = uBuffer.limit()
+    val vLimit = vBuffer.limit()
+    val maxX = sensorWidth - 1
+    val maxY = sensorHeight - 1
+    fun sensorX(ux: Double, uy: Double): Int {
+      val sx = when (rotation) {
+        90 -> uy
+        180 -> sensorWidth - ux
+        270 -> sensorWidth - uy
+        else -> ux
+      }
+      return sx.toFloat().roundToInt().coerceIn(0, maxX)
+    }
+    fun sensorY(ux: Double, uy: Double): Int {
+      val sy = when (rotation) {
+        90 -> sensorHeight - ux
+        180 -> sensorHeight - uy
+        270 -> ux
+        else -> uy
+      }
+      return sy.toFloat().roundToInt().coerceIn(0, maxY)
+    }
+    return energySample(
+      corners,
+      luma = { x, y ->
+        val px = sensorX(x, y)
+        val py = sensorY(x, y)
+        val lumaIndex = py * lumaStride + px
+        if (lumaIndex in 0 until lumaSize) lumaPlane[lumaIndex].toInt() and 0xff else 0
+      },
+      pixels = { x, y, out ->
+        val px = sensorX(x, y)
+        val py = sensorY(x, y)
+        val lumaIndex = py * lumaStride + px
+        out[0] = if (lumaIndex in 0 until lumaSize) lumaPlane[lumaIndex].toInt() and 0xff else 0
+        val cx = px ushr 1
+        val cy = py ushr 1
+        val uIndex = cy * uRowStride + cx * uPixelStride
+        val vIndex = cy * vRowStride + cx * vPixelStride
+        out[1] = if (uIndex in 0 until uLimit) uBuffer.get(uIndex).toInt() and 0xff else 128
+        out[2] = if (vIndex in 0 until vLimit) vBuffer.get(vIndex).toInt() and 0xff else 128
+      },
+    )
   }
 
   private fun extractLuma(frame: ImageProxy, rotation: Int): Luma {

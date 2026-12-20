@@ -2544,6 +2544,13 @@ test("tells native to compute face signatures for systems with them", () => {
   expect(mockCameraProps.faceSignatures).toBe(true)
 })
 
+test("enables native energy symbol sampling only for the Pokémon scan profile", () => {
+  renderScanner({ singleton: false, game: "mtg" })
+  expect(mockCameraProps.energySymbols).toBe(false)
+  renderScanner({ singleton: false, game: "pokemon" })
+  expect(mockCameraProps.energySymbols).toBe(true)
+})
+
 test("passes collector languages to native camera and cycles multi-level torch", () => {
   const { view } = renderScanner({ singleton: false })
   expect(mockCameraProps.foilLanguages).toContain("PH")

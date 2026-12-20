@@ -89,6 +89,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   private var ocrBands: [OcrBand] = defaultOcrBands
   private var artBand: OcrBand?
   private var faceSignatures = true
+  private var energySymbols = false
   private var accurateFallback = false
   private var foilMatcher = FoilMatcher.make(languages: defaultFoilLanguages)
   private var bulkMode = false
@@ -198,6 +199,12 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   func setFaceSignatures(_ enabled: Bool) {
     frames.async { [weak self] in
       self?.faceSignatures = enabled
+    }
+  }
+
+  func setEnergySymbols(_ enabled: Bool) {
+    frames.async { [weak self] in
+      self?.energySymbols = enabled
     }
   }
 
@@ -483,6 +490,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let bands = ocrBands
     let hashedBand = artBand
     let includeFaceSignatures = faceSignatures
+    let includeEnergy = energySymbols
     // why: looking for the card only on the frames that are read keeps the phone from heating up.
     let (card, rectangles) = detect(buffer, aspect: aspect)
     show(card)
@@ -504,6 +512,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         bands: bands,
         artBand: hashedBand,
         faceSignatures: includeFaceSignatures,
+        energySymbols: includeEnergy,
         startedAt: frameAt
       )
       self?.frames.async { self?.reading = false }
@@ -834,6 +843,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     bands: [OcrBand],
     artBand: OcrBand?,
     faceSignatures: Bool,
+    energySymbols: Bool,
     startedAt: Date
   ) {
     let width = Double(size.width)
@@ -904,6 +914,9 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       }) {
         for (key, value) in fields { photo[key] = value }
       }
+      if energySymbols, let energy = sampleEnergy(buffer, card: card) {
+        photo["energy"] = energy
+      }
     }
     photo["processingMs"] = Date().timeIntervalSince(startedAt) * 1000
     onText(photo)
@@ -941,6 +954,73 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       bottomLeft: card.bottomLeft,
       bottomRight: card.bottomRight,
       lumaAt: lumaAt
+    )
+  }
+
+  private func sampleEnergy(_ buffer: CVPixelBuffer, card: VNRectangleObservation) -> [String: String]? {
+    let format = CVPixelBufferGetPixelFormatType(buffer)
+    guard
+      format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        || format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+      CVPixelBufferGetPlaneCount(buffer) >= 2,
+      CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess
+    else { return nil }
+    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+    guard
+      let lumaBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 0),
+      let chromaBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 1)
+    else { return nil }
+    let luma = lumaBase.assumingMemoryBound(to: UInt8.self)
+    let chroma = chromaBase.assumingMemoryBound(to: UInt8.self)
+    let lumaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+    let chromaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+    let bufW = CVPixelBufferGetWidthOfPlane(buffer, 0)
+    let bufH = CVPixelBufferGetHeightOfPlane(buffer, 0)
+    let chromaW = CVPixelBufferGetWidthOfPlane(buffer, 1)
+    let chromaH = CVPixelBufferGetHeightOfPlane(buffer, 1)
+    guard
+      bufW > 0, bufH > 0, chromaW > 0, chromaH > 0,
+      lumaStride >= bufW, chromaStride >= chromaW * 2
+    else { return nil }
+    // why: the matcher's colors are full-range BT.601, while HD camera buffers default to video-range BT.709.
+    let videoRange = format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+    let isBT709: Bool = {
+      guard let matrix = CVBufferCopyAttachment(buffer, kCVImageBufferYCbCrMatrixKey, nil) else {
+        return false
+      }
+      return CFEqual(matrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+    }()
+    return energySample(
+      topLeft: card.topLeft,
+      topRight: card.topRight,
+      bottomLeft: card.bottomLeft,
+      bottomRight: card.bottomRight,
+      lumaAt: { vx, vy in
+        let bx = max(0, min(bufW - 1, Int(((1 - vy) * CGFloat(bufW - 1)).rounded())))
+        let by = max(0, min(bufH - 1, Int(((1 - vx) * CGFloat(bufH - 1)).rounded())))
+        let rawY = Int(luma[by * lumaStride + bx])
+        guard videoRange else { return rawY }
+        return max(0, min(255, (rawY - 16) * 255 / 219))
+      },
+      pixelAt: { vx, vy in
+        let bx = max(0, min(bufW - 1, Int(((1 - vy) * CGFloat(bufW - 1)).rounded())))
+        let by = max(0, min(bufH - 1, Int(((1 - vx) * CGFloat(bufH - 1)).rounded())))
+        let cx = min(chromaW - 1, bx * chromaW / bufW)
+        let cy = min(chromaH - 1, by * chromaH / bufH)
+        let rawY = Int(luma[by * lumaStride + bx])
+        let rawCb = Int(chroma[cy * chromaStride + cx * 2])
+        let rawCr = Int(chroma[cy * chromaStride + cx * 2 + 1])
+        let y = videoRange ? max(0, min(255, (rawY - 16) * 255 / 219)) : rawY
+        let cb = videoRange ? max(0, min(255, (rawCb - 128) * 255 / 224 + 128)) : rawCb
+        let cr = videoRange ? max(0, min(255, (rawCr - 128) * 255 / 224 + 128)) : rawCr
+        guard isBT709 else { return (y, cb, cr) }
+        let dCb = cb - 128
+        let dCr = cr - 128
+        let y601 = max(0, min(255, y + ((104 * dCb + 201 * dCr + 512) >> 10)))
+        let cb601 = max(0, min(255, 128 + ((1014 * dCb - 113 * dCr + 512) >> 10)))
+        let cr601 = max(0, min(255, 128 + ((-74 * dCb + 1007 * dCr + 512) >> 10)))
+        return (y601, cb601, cr601)
+      }
     )
   }
 

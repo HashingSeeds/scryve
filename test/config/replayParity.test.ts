@@ -1,12 +1,18 @@
 import { readFileSync } from "node:fs"
 
 import { summarize } from "../../scripts/replay/score"
+import { ENERGY_GRIDS } from "../../src/features/decks/energySymbol"
 
 const moduleSource = readFileSync("modules/card-text-reader/ios/CardTextCameraView.swift", "utf8")
 const artHashSource = readFileSync("modules/card-text-reader/ios/CardArtHash.swift", "utf8")
 const replaySource = readFileSync("scripts/replay/main.swift", "utf8")
 const cueSource = readFileSync("scripts/replay/pokemonCues.swift", "utf8")
 const foilSource = readFileSync("scripts/replay/foilStar.swift", "utf8")
+const energySwift = readFileSync("modules/card-text-reader/ios/CardEnergySample.swift", "utf8")
+const energyKotlin = readFileSync(
+  "modules/card-text-reader/android/src/main/java/expo/modules/cardtextreader/CardEnergySample.kt",
+  "utf8",
+)
 
 function trimmedLines(source: string, from: string, to: string) {
   const start = source.indexOf(from)
@@ -80,6 +86,32 @@ describe("replay parity with the camera module", () => {
     expect(replaySource).not.toMatch(/^func ocrBandRegion/m)
     expect(replaySource).not.toMatch(/^func artHash/m)
     expect(replaySource).not.toMatch(/^func faceSignature/m)
+  })
+
+  it("samples the Basic Energy grids the matcher reads, on both platforms", () => {
+    for (const [name, grid] of Object.entries(ENERGY_GRIDS)) {
+      const swift = energySwift.match(
+        new RegExp(
+          `let energy${name[0].toUpperCase()}${name.slice(1)}Grid = EnergyGrid\\(([^)]*)\\)`,
+        ),
+      )?.[1]
+      const kotlin = energyKotlin.match(
+        new RegExp(`ENERGY_${name.toUpperCase()}_GRID = EnergyGrid\\(([^)]*)\\)`),
+      )?.[1]
+      const swiftValues = swift?.split(",").map((part) => Number(part.split(":")[1]))
+      const kotlinValues = kotlin?.split(",").map(Number)
+      const { left, right, top, bottom, cols, rows } = grid
+      expect({ name, swift: swiftValues?.slice(0, 6) }).toEqual({
+        name,
+        swift: [left, right, top, bottom, cols, rows],
+      })
+      expect({ name, kotlin: kotlinValues }).toEqual({ name, kotlin: swiftValues })
+    }
+    expect(replaySource).toContain("energySample(")
+    expect(replaySource).not.toMatch(/^func energySample\(/m)
+    const rawMode = replaySource.slice(replaySource.indexOf("// why: a stored photo is upright"))
+    expect(rawMode).toContain("energy = energyImageSample(")
+    expect(rawMode).toContain("energy: energy")
   })
 
   it("runs the camera's full-frame OCR fallback when no card rectangle is found", () => {
@@ -159,7 +191,7 @@ describe("replay parity with the camera module", () => {
     expect(artHashSource).toContain("faceSignatureRows = 32")
     expect(replaySource).not.toMatch(/let (?:replay)?faceSignature(?:Cols|Rows)/)
     expect(replaySource).toMatch(
-      /if spec\.profile == "pokemon_tcg", let gray \{\s+signature = faceSignature\(/,
+      /if spec\.profile == "pokemon_tcg" \{\s+if let gray \{\s+signature = faceSignature\(/,
     )
   })
 })

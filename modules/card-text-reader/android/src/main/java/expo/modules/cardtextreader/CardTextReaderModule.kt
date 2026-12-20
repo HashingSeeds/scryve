@@ -70,6 +70,10 @@ class CardTextReaderModule : Module() {
         view.faceSignatures = enabled ?: true
       }
 
+      Prop("energySymbols") { view: CardTextCameraView, enabled: Boolean? ->
+        view.energySymbols = enabled ?: false
+      }
+
       OnViewDestroys { view -> view.release() }
     }
   }
