@@ -28,6 +28,7 @@ export type CardScanBand = {
   bottom: number
   level?: "fast" | "accurate"
   fallback?: boolean
+  languages?: readonly string[]
 }
 
 export type CardPhotoText = {
