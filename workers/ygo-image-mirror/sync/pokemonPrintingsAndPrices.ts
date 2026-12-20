@@ -248,10 +248,12 @@ function buildGroupMatcher(groups: readonly TcgcsvGroup[]) {
 
 const SUPPLEMENTAL_GROUP_RULES: readonly {
   match: RegExp
-  setCode: string
+  setCode?: string
   defaultVariant?: string
   prefixVariant?: string
+  stripDeckSuffix?: boolean
 }[] = [
+  { match: /^battle academy(?:\s+\d{4})?$/i, stripDeckSuffix: true },
   { match: /^blister exclusives$/i, setCode: "ble" },
   { match: /^miscellaneous cards & products$/i, setCode: "mcap" },
   {
@@ -302,7 +304,7 @@ function normalizeVariantTag(tag: string): string {
 
 export function parseSupplementalPokemonProduct(
   rawName: string,
-  rule: { defaultVariant?: string; prefixVariant?: string },
+  rule: { defaultVariant?: string; prefixVariant?: string; stripDeckSuffix?: boolean },
 ): { baseName: string; variant?: string } {
   let working = rawName.trim()
   const tags: string[] = []
@@ -326,6 +328,13 @@ export function parseSupplementalPokemonProduct(
   if (yearDash) {
     tags.unshift(yearDash[1])
     working = working.slice(0, yearDash.index).trim()
+  }
+  if (rule.stripDeckSuffix) {
+    const deckSuffix = /\s+-\s+([a-z][a-z\s]*?(?:\s+deck|\s+\d+))\s*$/i.exec(working)
+    if (deckSuffix) {
+      tags.unshift(deckSuffix[1].trim())
+      working = working.slice(0, deckSuffix.index).trim()
+    }
   }
   // why: TCGplayer appends " - 050/088" or " 094/165" to promo/variant titles; stripping it groups the variant under the base Pokémon name.
   working = working
@@ -591,14 +600,23 @@ export async function buildPokemonPrintingsAndPrices(
     string,
     { printingId: string; setCode: string; name: string; collectorNumber: string }[]
   >()
+  const baseCardsByNumeratorKey = new Map<
+    string,
+    { printingId: string; setCode: string; name: string; collectorNumber: string }[]
+  >()
   for (const set of tcgdexSets) {
     const setCode = pokemonSetCode(set)
     for (const card of set.cards) {
       const collectorNumber = pokemonCollectorNumber(set, card)
+      const entry = { printingId: card.id, setCode, name: card.name, collectorNumber }
       const key = `${normalizeName(card.name)}\u0000${collectorIdentityKey(collectorNumber)}`
       const list = baseCardsByKey.get(key) ?? []
-      list.push({ printingId: card.id, setCode, name: card.name, collectorNumber })
+      list.push(entry)
       baseCardsByKey.set(key, list)
+      const numKey = `${normalizeName(card.name)}\u0000${collectorNumerator(collectorNumber)}`
+      const numList = baseCardsByNumeratorKey.get(numKey) ?? []
+      numList.push(entry)
+      baseCardsByNumeratorKey.set(numKey, numList)
     }
   }
   const findBaseCard = (
@@ -607,17 +625,31 @@ export async function buildPokemonPrintingsAndPrices(
     preferredSetCode?: string,
     requirePreferredSet = false,
   ) => {
+    const normalizedBaseName = normalizeName(baseName)
     const hits =
-      baseCardsByKey.get(
-        `${normalizeName(baseName)}\u0000${collectorIdentityKey(collectorNumber)}`,
-      ) ?? []
-    if (hits.length === 0) return undefined
-    if (preferredSetCode) {
-      const sameSet = hits.find((hit) => hit.setCode === preferredSetCode)
-      if (sameSet) return sameSet
-      if (requirePreferredSet) return undefined
+      baseCardsByKey.get(`${normalizedBaseName}\u0000${collectorIdentityKey(collectorNumber)}`) ??
+      []
+    if (hits.length > 0) {
+      if (preferredSetCode) {
+        const sameSet = hits.find((hit) => hit.setCode === preferredSetCode)
+        if (sameSet) return sameSet
+        if (requirePreferredSet) return undefined
+      }
+      return hits.length === 1 ? hits[0] : undefined
     }
-    return hits.length === 1 ? hits[0] : undefined
+    if (!collectorNumber.includes("/")) {
+      const numHits =
+        baseCardsByNumeratorKey.get(
+          `${normalizedBaseName}\u0000${collectorNumerator(collectorNumber)}`,
+        ) ?? []
+      if (preferredSetCode) {
+        const sameSet = numHits.filter((hit) => hit.setCode === preferredSetCode)
+        if (sameSet.length === 1) return sameSet[0]
+        if (requirePreferredSet) return undefined
+      }
+      if (numHits.length === 1 && numHits[0]?.setCode === "svp") return numHits[0]
+    }
+    return undefined
   }
 
   const sets: Record<string, string> = {}
@@ -756,7 +788,11 @@ export async function buildPokemonPrintingsAndPrices(
     }
     const rule = SUPPLEMENTAL_GROUP_RULES.find((candidate) => candidate.match.test(group.name))
     const parserRule = rule
-      ? { ...rule, defaultVariant: rule.defaultVariant ?? group.name }
+      ? {
+          ...rule,
+          defaultVariant: rule.defaultVariant ?? group.name,
+          prefixVariant: rule.prefixVariant ?? (rule.stripDeckSuffix ? group.name : undefined),
+        }
       : { defaultVariant: group.name, prefixVariant: group.name }
     for (const product of payload.products) {
       if (emittedProductIds.has(product.productId)) continue

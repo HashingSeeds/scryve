@@ -12,6 +12,7 @@ import {
   priceCentsForFinish,
   type MtgPrintingTuple,
 } from "../../../convex/lib/cardPricing"
+import { FACE_SIGNATURE_COLS, FACE_SIGNATURE_ROWS } from "../../../src/features/decks/faceSignature"
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -812,6 +813,244 @@ describe("pokemonPrintingsAndPrices", () => {
     ).toEqual({
       baseName: "Quick Ball",
       variant: "North America Championships · Staff",
+    })
+    expect(
+      parseSupplementalPokemonProduct("Bisharp - Darkrai Deck", {
+        defaultVariant: "Battle Academy 2024",
+        prefixVariant: "Battle Academy 2024",
+        stripDeckSuffix: true,
+      }),
+    ).toEqual({
+      baseName: "Bisharp",
+      variant: "Battle Academy 2024 · Darkrai Deck",
+    })
+    expect(
+      parseSupplementalPokemonProduct("Fuecoco - Armarouge 1", {
+        defaultVariant: "Battle Academy 2024",
+        prefixVariant: "Battle Academy 2024",
+        stripDeckSuffix: true,
+      }),
+    ).toEqual({
+      baseName: "Fuecoco",
+      variant: "Battle Academy 2024 · Armarouge 1",
+    })
+    expect(
+      parseSupplementalPokemonProduct("Bisharp - Darkrai Deck", {
+        defaultVariant: "Miscellaneous Cards & Products",
+      }),
+    ).toEqual({
+      baseName: "Bisharp - Darkrai Deck",
+      variant: "Miscellaneous Cards & Products",
+    })
+  })
+
+  it("links Battle Academy 2024 deck-suffixed and bare SVP promos to base sets with face signatures", async () => {
+    const baRoutes: Record<string, unknown> = {
+      "https://api.tcgdex.net/v2/en/sets": [
+        { id: "svp", name: "SVP Black Star Promos", cardCount: { official: 225, total: 225 } },
+        { id: "sv02", name: "Paldea Evolved", cardCount: { official: 193, total: 279 } },
+      ],
+      "https://api.tcgdex.net/v2/en/sets/svp": {
+        id: "svp",
+        name: "SVP Black Star Promos",
+        abbreviation: { official: "SVP" },
+        cardCount: { official: 225, total: 225 },
+        releaseDate: "2023-03-31",
+        cards: [
+          {
+            id: "svp-105",
+            localId: "105",
+            name: "Armarouge ex",
+            image: "https://assets.tcgdex.net/en/sv/svp/105",
+          },
+          {
+            id: "svp-112",
+            localId: "112",
+            name: "Bisharp",
+            image: "https://assets.tcgdex.net/en/sv/svp/112",
+          },
+        ],
+      },
+      "https://api.tcgdex.net/v2/en/sets/sv02": {
+        id: "sv02",
+        name: "Paldea Evolved",
+        abbreviation: { official: "PAL" },
+        cardCount: { official: 193, total: 279 },
+        releaseDate: "2023-06-09",
+        cards: [
+          {
+            id: "sv02-172",
+            localId: "172",
+            name: "Boss's Orders",
+            image: "https://assets.tcgdex.net/en/sv/sv02/172",
+          },
+        ],
+      },
+      "https://tcgcsv.com/tcgplayer/3/groups": {
+        results: [
+          { groupId: 23120, name: "SV02: Paldea Evolved", abbreviation: "PAL" },
+          { groupId: 23520, name: "Battle Academy 2024", abbreviation: "BA24" },
+        ],
+      },
+      "https://tcgcsv.com/tcgplayer/3/23120/products": {
+        results: [
+          {
+            productId: 497544,
+            name: "Boss's Orders - 172/193",
+            cleanName: "Bosss Orders 172 193",
+            groupId: 23120,
+            imageUrl: "https://tcgplayer-cdn.tcgplayer.com/product/497544_200w.jpg",
+            extendedData: [
+              { name: "Number", value: "172/193" },
+              { name: "Rarity", value: "Rare" },
+            ],
+          },
+        ],
+      },
+      "https://tcgcsv.com/tcgplayer/3/23120/prices": {
+        results: [
+          { productId: 497544, subTypeName: "Holofoil", marketPrice: 0.29 },
+          { productId: 497544, subTypeName: "Reverse Holofoil", marketPrice: 0.58 },
+        ],
+      },
+      "https://tcgcsv.com/tcgplayer/3/23520/products": {
+        results: [
+          {
+            productId: 556445,
+            name: "Armarouge ex (Armarouge 60)",
+            cleanName: "Armarouge ex Armarouge 60",
+            groupId: 23520,
+            imageUrl: "https://tcgplayer-cdn.tcgplayer.com/product/556445_200w.jpg",
+            extendedData: [
+              { name: "Number", value: "105" },
+              { name: "Rarity", value: "Promo" },
+            ],
+          },
+          {
+            productId: 556815,
+            name: "Bisharp - Darkrai Deck",
+            cleanName: "Bisharp Darkrai Deck",
+            groupId: 23520,
+            imageUrl: "https://tcgplayer-cdn.tcgplayer.com/product/556815_200w.jpg",
+            extendedData: [
+              { name: "Number", value: "112" },
+              { name: "Rarity", value: "Promo" },
+            ],
+          },
+          {
+            productId: 556818,
+            name: "Boss's Orders - Darkrai Deck",
+            cleanName: "Bosss Orders Darkrai Deck",
+            groupId: 23520,
+            imageUrl: "https://tcgplayer-cdn.tcgplayer.com/product/556818_200w.jpg",
+            extendedData: [
+              { name: "Number", value: "172/193" },
+              { name: "Rarity", value: "Rare" },
+            ],
+          },
+          {
+            productId: 556825,
+            name: "Basic Darkness Energy - Darkrai Deck",
+            cleanName: "Basic Darkness Energy Darkrai Deck",
+            groupId: 23520,
+            imageUrl: "https://tcgplayer-cdn.tcgplayer.com/product/556825_200w.jpg",
+            extendedData: [{ name: "Number", value: "007" }],
+          },
+        ],
+      },
+      "https://tcgcsv.com/tcgplayer/3/23520/prices": {
+        results: [
+          { productId: 556445, subTypeName: "Holofoil", marketPrice: 2.69 },
+          { productId: 556815, subTypeName: "Normal", marketPrice: 0.26 },
+          { productId: 556818, subTypeName: "Normal", marketPrice: 1.22 },
+          { productId: 556825, subTypeName: "Normal", marketPrice: 0.14 },
+        ],
+      },
+    }
+
+    const distinctGrid = (seed: number) => {
+      const cells = Array.from(
+        { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
+        (_, i) =>
+          90 +
+          (i % FACE_SIGNATURE_COLS) * 4 +
+          Math.floor(i / FACE_SIGNATURE_COLS) * 2 +
+          ((i * 7) % 13),
+      )
+      for (let row = 4 + (seed % 4) * 4; row < 9 + (seed % 4) * 4; row += 1) {
+        for (let col = 1; col < 8; col += 1) cells[row * FACE_SIGNATURE_COLS + col] -= 90
+      }
+      return cells
+    }
+    const gridByUrl: Record<string, number[]> = {
+      "https://assets.tcgdex.net/en/sv/svp/105/high.webp": distinctGrid(1),
+      "https://tcgplayer-cdn.tcgplayer.com/product/556445_200w.jpg": distinctGrid(2),
+      "https://assets.tcgdex.net/en/sv/svp/112/high.webp": distinctGrid(3),
+      "https://tcgplayer-cdn.tcgplayer.com/product/556815_200w.jpg": distinctGrid(4),
+      "https://tcgplayer-cdn.tcgplayer.com/product/497544_200w.jpg": distinctGrid(5),
+      "https://tcgplayer-cdn.tcgplayer.com/product/556818_200w.jpg": distinctGrid(6),
+    }
+
+    const { printingsPack, pricesPack } = await buildPokemonPrintingsAndPrices(
+      mockFetcher(baRoutes),
+      () => {},
+      { readFaceGrid: async (url) => gridByUrl[url] },
+    )
+    const decoded = decodeMtgPrintingsPack(printingsPack)
+    const byId = new Map(decoded.printings.map((printing) => [printing.printingId, printing]))
+    const decodedPrices = decodeMtgPricesPack(pricesPack)
+    const priceById = new Map(decodedPrices.prices.map((price) => [price.printingId, price]))
+
+    expect(byId.get("svp-105")).toMatchObject({
+      printingId: "svp-105",
+      name: "Armarouge ex",
+      setCode: "svp",
+      collectorNumber: "105/225",
+      finishes: ["nonfoil"],
+    })
+    expect(byId.get("svp-105")?.faceSignature).toBeTruthy()
+    expect(byId.get("tcg:556445")).toMatchObject({
+      printingId: "tcg:556445",
+      name: "Armarouge ex",
+      setCode: "svp",
+      collectorNumber: "105/225",
+      variant: "Battle Academy 2024 · Armarouge 60",
+      finishes: ["foil"],
+      tcgplayerId: 556445,
+    })
+    expect(byId.get("tcg:556445")?.faceSignature).toBeTruthy()
+    expect(priceCentsForFinish(priceById.get("tcg:556445"), "foil")).toBe(269)
+
+    expect(byId.get("tcg:556815")).toMatchObject({
+      printingId: "tcg:556815",
+      name: "Bisharp",
+      setCode: "svp",
+      collectorNumber: "112/225",
+      variant: "Battle Academy 2024 · Darkrai Deck",
+      finishes: ["nonfoil"],
+    })
+    expect(byId.get("svp-112")?.faceSignature).toBeTruthy()
+    expect(byId.get("tcg:556815")?.faceSignature).toBeTruthy()
+
+    expect(byId.get("sv02-172")).toMatchObject({
+      finishes: ["foil", "reverse_holo"],
+    })
+    expect(byId.get("tcg:556818")).toMatchObject({
+      name: "Boss's Orders",
+      setCode: "pal",
+      collectorNumber: "172/193",
+      variant: "Battle Academy 2024 · Darkrai Deck",
+      finishes: ["nonfoil"],
+    })
+    expect(byId.get("sv02-172")?.faceSignature).toBeTruthy()
+    expect(byId.get("tcg:556818")?.faceSignature).toBeTruthy()
+
+    expect(byId.get("tcg:556825")).toMatchObject({
+      name: "Basic Darkness Energy",
+      setCode: "ba24",
+      collectorNumber: "007",
+      variant: "Battle Academy 2024 · Darkrai Deck",
+      finishes: ["nonfoil"],
     })
   })
 })
