@@ -7,6 +7,7 @@ import {
   catalogCardKingdomOutOfStock,
   catalogHasManaPoolPrices,
   catalogPricesAsOf,
+  catalogVersion,
   catalogSplitCardIds,
   createScanCatalogLookup,
   ensureCatalogSynced,
@@ -299,7 +300,9 @@ describe("catalogSync", () => {
 
     await syncCatalogPrintingsAndPrices("pokemon", { fetcher: mockFetch, now: 2000 })
 
-    expect(sent[0]).toEqual({ url: expect.stringMatching(`printings\\.json\\?v=${revision}$`) })
+    expect(sent.find(({ url }) => url.includes("/printings.json"))).toEqual({
+      url: expect.stringMatching(`printings\\.json\\?v=${revision}$`),
+    })
     expect(catalogDb.getPrinting("pokemon", "svp-105")).toBeDefined()
     expect(catalogDb.getMeta(`pokemon:printings_${revision}_etag`)).toBe('"new"')
   })
@@ -1308,5 +1311,149 @@ describe("catalogSync", () => {
     expect(law.printing?.printingId).toBe("tcg:453505")
     expect(catalogDb.getLocalCard("onepiece", "OP01-002")?.category).toBe("Leader")
     expect(cardTypeSection("onepiece", { category: "Leader" })).toBe("leader")
+  })
+
+  describe("Pokémon manifest", () => {
+    const PRINTINGS_A = "a".repeat(32)
+    const PRICES_A = "b".repeat(32)
+    const PRICES_B = "c".repeat(32)
+    const T = 1_000_000
+    const printingsPack = {
+      version: "v1",
+      sets: { svp: "Scarlet & Violet Promos" },
+      rows: [["svp-105", "svp-105", "Armarouge ex", "svp", "105/225", "c", 1, 0, ""]],
+    }
+    const pricesPack = (cents: number) => ({
+      version: "v1",
+      asOf: 1,
+      prices: { "svp-105": [cents] },
+    })
+
+    function mirror(options: { manifest?: object; failPath?: string }) {
+      const requested: string[] = []
+      const fetcher = jest.fn(async (input: string | URL | Request) => {
+        const url = typeof input === "string" ? input : input.toString()
+        const path = new URL(url).pathname
+        requested.push(path + new URL(url).search)
+        if (options.failPath && path.includes(options.failPath)) {
+          return new Response(null, { status: 500 })
+        }
+        if (path.endsWith("/manifest.json")) {
+          return options.manifest
+            ? Response.json(options.manifest)
+            : new Response(null, { status: 404 })
+        }
+        if (path.includes("/packs/printings-") || path.endsWith("/printings.json")) {
+          return Response.json(printingsPack)
+        }
+        if (path.endsWith(`/packs/prices-${PRICES_B}.json`)) return Response.json(pricesPack(250))
+        return Response.json(pricesPack(199))
+      }) as unknown as typeof fetch
+      return { fetcher, requested }
+    }
+
+    const price = () =>
+      catalogDb.getPricesForPrinting("pokemon", "svp-105").find((row) => row.source === "tcgplayer")
+        ?.retailCents
+
+    it("downloads only packs whose id changed and keeps prices fresh without replacing rows", async () => {
+      const first = mirror({
+        manifest: { printings: PRINTINGS_A, prices: PRICES_A, pricesAsOf: 10 },
+      })
+      await expect(
+        syncCatalogPrintingsAndPrices("pokemon", { fetcher: first.fetcher, now: T }),
+      ).resolves.toEqual({ printingsUpdated: true, pricesUpdated: true })
+      expect(first.requested).toEqual([
+        "/datasets/pokemon/manifest.json",
+        `/datasets/pokemon/packs/printings-${PRINTINGS_A}.json`,
+        `/datasets/pokemon/packs/prices-${PRICES_A}.json`,
+      ])
+      expect(catalogPricesAsOf("pokemon")).toBe(10)
+
+      await syncCatalogPrintingsAndPrices("pokemon", { fetcher: first.fetcher, now: T + 60_000 })
+      expect(first.requested).toHaveLength(3)
+
+      const version = catalogVersion("pokemon")
+      const unchanged = mirror({
+        manifest: { printings: PRINTINGS_A, prices: PRICES_A, pricesAsOf: 20 },
+      })
+      await expect(
+        syncCatalogPrintingsAndPrices("pokemon", {
+          fetcher: unchanged.fetcher,
+          now: T + 16 * 60_000,
+        }),
+      ).resolves.toEqual({ printingsUpdated: false, pricesUpdated: false })
+      expect(unchanged.requested).toEqual(["/datasets/pokemon/manifest.json"])
+      expect(catalogVersion("pokemon")).toBe(version)
+      expect(catalogPricesAsOf("pokemon")).toBe(20)
+
+      const repriced = mirror({
+        manifest: { printings: "d".repeat(32), prices: PRICES_B, pricesAsOf: 30 },
+      })
+      await expect(
+        ensureCheckoutPricesFresh("pokemon", {
+          force: true,
+          fetcher: repriced.fetcher,
+          now: T + 17 * 60_000,
+        }),
+      ).resolves.toEqual({ printingsUpdated: false, pricesUpdated: true })
+      expect(repriced.requested).toEqual([
+        `/datasets/pokemon/manifest.json?t=${T + 17 * 60_000}`,
+        `/datasets/pokemon/packs/prices-${PRICES_B}.json`,
+      ])
+      expect(price()).toBe(250)
+    })
+
+    it("reads the legacy packs when the manifest is missing and asks again after the cooldown", async () => {
+      const legacy = mirror({})
+      await expect(
+        syncCatalogPrintingsAndPrices("pokemon", { fetcher: legacy.fetcher, now: T }),
+      ).resolves.toEqual({ printingsUpdated: true, pricesUpdated: true })
+      expect([...new Set(legacy.requested.map((path) => path.split("?")[0]))]).toEqual([
+        "/datasets/pokemon/manifest.json",
+        "/datasets/pokemon/printings.json",
+        "/datasets/pokemon/prices.json",
+      ])
+
+      const requestedBefore = legacy.requested.length
+      await syncCatalogPrintingsAndPrices("pokemon", { fetcher: legacy.fetcher, now: T + 60_000 })
+      expect(legacy.requested).toHaveLength(requestedBefore)
+
+      const published = mirror({
+        manifest: { printings: PRINTINGS_A, prices: PRICES_B, pricesAsOf: 40 },
+      })
+      await syncCatalogPrintingsAndPrices("pokemon", {
+        fetcher: published.fetcher,
+        now: T + 16 * 60_000,
+      })
+      expect(published.requested[0]).toBe("/datasets/pokemon/manifest.json")
+      expect(price()).toBe(250)
+    })
+
+    it("keeps the catalog and falls back to the legacy pack when a manifest pack fails", async () => {
+      const first = mirror({
+        manifest: { printings: PRINTINGS_A, prices: PRICES_A, pricesAsOf: 10 },
+      })
+      await syncCatalogPrintingsAndPrices("pokemon", { fetcher: first.fetcher, now: T })
+      expect(catalogDb.getMeta("pokemon:prices_pack_id")).toBe(PRICES_A)
+
+      const broken = mirror({
+        manifest: { printings: PRINTINGS_A, prices: PRICES_B, pricesAsOf: 40 },
+        failPath: `/packs/prices-${PRICES_B}`,
+      })
+      await expect(
+        ensureCheckoutPricesFresh("pokemon", {
+          force: true,
+          fetcher: broken.fetcher,
+          now: T + 60_000,
+        }),
+      ).resolves.toMatchObject({ pricesUpdated: true })
+      expect(broken.requested.map((path) => path.split("?")[0])).toContain(
+        "/datasets/pokemon/prices.json",
+      )
+      expect(catalogDb.getPrinting("pokemon", "svp-105")).toBeDefined()
+      expect(price()).toBe(199)
+      expect(catalogDb.getMeta("pokemon:prices_pack_id")).toBe("")
+    })
   })
 })

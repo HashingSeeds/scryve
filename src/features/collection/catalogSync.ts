@@ -21,6 +21,13 @@ import {
   printingsPackPath,
   type CardFinish,
 } from "../../../convex/lib/cardPricing"
+import {
+  CATALOG_MANIFEST_GAMES,
+  catalogManifestPath,
+  type CatalogPackKind,
+  catalogPackPath,
+  decodeCatalogManifest,
+} from "../../../convex/lib/catalogManifest"
 import { pickClosestArtHash } from "../decks/artHash"
 import {
   collectorDenominatorKey,
@@ -48,6 +55,13 @@ const META_CK_OUT_OF_STOCK = "ck_out_of_stock"
 const META_PRICES_AS_OF = "prices_as_of"
 const META_CK_NAMES = "ck_names"
 const META_MANA_POOL_PRICED = "mana_pool_priced"
+const META_MANIFEST_CHECKED_AT = "manifest_checked_at"
+const META_MANIFEST_FAILED_AT = "manifest_failed_at"
+const META_PACK_ID: Record<CatalogPackKind, string> = {
+  printings: "printings_pack_id",
+  prices: "prices_pack_id",
+}
+const MANIFEST_CHECK_MS = 15 * 60_000
 
 function printingsMetaSuffix(game: string, field: "etag" | "checked_at"): string {
   const revision = systemCommerceCapabilities(game).printingsPackRevision ?? PRINTINGS_PACK_REVISION
@@ -108,7 +122,9 @@ async function fetchJsonFromOrigins(
   etag: string | undefined,
   fetcher: typeof fetch,
   forceBust?: number,
-): Promise<{ status: "not_modified" } | { status: "ok"; data: unknown; etag?: string }> {
+): Promise<
+  { status: "not_modified" } | { status: "ok"; data: unknown; etag?: string; origin: string }
+> {
   let lastStatus = 0
   const forcedPath =
     forceBust !== undefined ? `${path}${path.includes("?") ? "&" : "?"}t=${forceBust}` : path
@@ -128,6 +144,7 @@ async function fetchJsonFromOrigins(
         status: "ok",
         data: await response.json(),
         etag: response.headers.get("etag") ?? undefined,
+        origin: origins[index],
       }
     }
     lastStatus = response.status
@@ -242,6 +259,18 @@ export async function syncCatalogPrintingsAndPrices(
   const now = options.now ?? Date.now()
   const pricesMaxAgeMs = options.pricesMaxAgeMs ?? PRICES_MAX_AGE_MS
 
+  const manifestFailedAt = metaKey(game, META_MANIFEST_FAILED_AT)
+  if (CATALOG_MANIFEST_GAMES.has(game) && checkIsStale(manifestFailedAt, MANIFEST_CHECK_MS, now)) {
+    const fromManifest = await syncFromManifest(game, {
+      fetcher,
+      now,
+      force: Boolean(options.force),
+      pricesOnly: Boolean(options.pricesOnly),
+    })
+    if (fromManifest) return fromManifest
+    catalogDb.setMeta(manifestFailedAt, String(now))
+  }
+
   const printingsStale =
     !options.pricesOnly &&
     (options.force ||
@@ -265,6 +294,303 @@ export async function syncCatalogPrintingsAndPrices(
     })
   } finally {
     updateCatalogSnapshot(game, { syncing: false, printingsSyncing: false })
+  }
+}
+
+async function storePrintingsPack(game: string, data: unknown) {
+  const pack = decodeMtgPrintingsPack(data)
+  const version = pack.version
+  const splitCardIds = pack.splitCardIds
+  const setYears = pack.setYears
+  const rows: CatalogPrinting[] = pack.printings.map((item) => ({
+    game,
+    printingId: item.printingId,
+    cardId: item.cardId,
+    name: item.name,
+    nameNormalized: normalizePrintingName(item.name),
+    setCode: item.setCode,
+    setName: item.setName,
+    collectorNumber: item.collectorNumber,
+    rarity: item.rarity,
+    finishes: item.finishes,
+    tcgplayerId: item.tcgplayerId,
+    imageUrl: item.imageUrl,
+    smallImageUrl: item.smallImageUrl,
+    artist: item.artist,
+    variant: item.variant,
+    artHash: item.artHash,
+    faceSignature: item.faceSignature,
+  }))
+  pack.printings.length = 0
+  if (rows.length === 0) throw new Error("Catalog printings pack is empty")
+  await catalogDb.replacePrintingsAsync(game, rows, version)
+  rows.length = 0
+  catalogDb.setMeta(metaKey(game, META_SPLIT_CARD_IDS), JSON.stringify(splitCardIds))
+  catalogDb.setMeta(metaKey(game, META_SET_YEARS), JSON.stringify(setYears))
+  updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
+}
+
+async function storePricesPack(game: string, data: unknown) {
+  const pack = decodeMtgPricesPack(data)
+  const asOf = pack.asOf
+  const ckOutOfStock = pack.ckOutOfStock
+  const ckNames = pack.ckNames
+  const updatedAt = new Date(asOf).toISOString()
+  const rows: CatalogPrice[] = []
+  const conditionRows: CatalogStoreCondition[] = []
+  let hasManaPool = false
+  for (const entry of pack.prices) {
+    if (entry.usdCents !== undefined) {
+      rows.push({
+        game,
+        printingId: entry.printingId,
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: entry.usdCents,
+        updatedAt,
+      })
+    }
+    if (entry.usdFoilCents !== undefined) {
+      rows.push({
+        game,
+        printingId: entry.printingId,
+        finish: "foil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: entry.usdFoilCents,
+        updatedAt,
+      })
+    }
+    if (entry.usdEtchedCents !== undefined) {
+      rows.push({
+        game,
+        printingId: entry.printingId,
+        finish: "etched",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: entry.usdEtchedCents,
+        updatedAt,
+      })
+    }
+    if (entry.usdReverseHoloCents !== undefined) {
+      rows.push({
+        game,
+        printingId: entry.printingId,
+        finish: "reverse_holo",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: entry.usdReverseHoloCents,
+        updatedAt,
+      })
+    }
+    if (entry.usdFirstEdCents !== undefined) {
+      rows.push({
+        game,
+        printingId: entry.printingId,
+        finish: "first_ed",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: entry.usdFirstEdCents,
+        updatedAt,
+      })
+    }
+    if (entry.ckRetailCents !== undefined || entry.ckBuylistCents !== undefined) {
+      rows.push({
+        game,
+        printingId: entry.printingId,
+        finish: "nonfoil",
+        source: "cardkingdom",
+        currency: "USD",
+        retailCents: entry.ckRetailCents,
+        buylistCents: entry.ckBuylistCents,
+        ...(entry.ckQty !== undefined ? { stockQty: entry.ckQty } : {}),
+        updatedAt,
+      })
+    }
+    if (entry.ckFoilCents !== undefined || entry.ckFoilBuylistCents !== undefined) {
+      rows.push({
+        game,
+        printingId: entry.printingId,
+        finish: "foil",
+        source: "cardkingdom",
+        currency: "USD",
+        retailCents: entry.ckFoilCents,
+        buylistCents: entry.ckFoilBuylistCents,
+        ...(entry.ckFoilQty !== undefined ? { stockQty: entry.ckFoilQty } : {}),
+        updatedAt,
+      })
+    }
+    if (entry.eurCents !== undefined) {
+      rows.push({
+        game,
+        printingId: entry.printingId,
+        finish: "nonfoil",
+        source: "cardmarket",
+        currency: "EUR",
+        retailCents: entry.eurCents,
+        updatedAt,
+      })
+    }
+    if (entry.eurFoilCents !== undefined) {
+      rows.push({
+        game,
+        printingId: entry.printingId,
+        finish: "foil",
+        source: "cardmarket",
+        currency: "EUR",
+        retailCents: entry.eurFoilCents,
+        updatedAt,
+      })
+    }
+    let hasManaPoolLpPlus = false
+    for (const [finish, retailCents] of [
+      ["nonfoil", entry.mpCents],
+      ["foil", entry.mpFoilCents],
+      ["etched", entry.mpEtchedCents],
+    ] as const) {
+      if (retailCents === undefined) continue
+      hasManaPoolLpPlus = true
+      hasManaPool = true
+      rows.push({
+        game,
+        printingId: entry.printingId,
+        finish,
+        source: "manapool",
+        currency: "USD",
+        retailCents,
+        ...(entry.mpQty !== undefined ? { stockQty: entry.mpQty } : {}),
+        updatedAt,
+      })
+    }
+    if (!hasManaPoolLpPlus && entry.mpBelowLpCents !== undefined) {
+      hasManaPool = true
+      rows.push({
+        game,
+        printingId: entry.printingId,
+        finish: "nonfoil",
+        source: "manapool_below_lp",
+        currency: "USD",
+        retailCents: entry.mpBelowLpCents,
+        ...(entry.mpQty !== undefined ? { stockQty: entry.mpQty } : {}),
+        updatedAt,
+      })
+    }
+    if (
+      entry.ckNmCents !== undefined ||
+      entry.ckLpCents !== undefined ||
+      entry.ckAnyCents !== undefined
+    ) {
+      conditionRows.push({
+        game,
+        printingId: entry.printingId,
+        store: "cardkingdom",
+        ...(entry.ckNmCents !== undefined ? { nmCents: entry.ckNmCents } : {}),
+        ...(entry.ckNmQty !== undefined ? { nmQty: entry.ckNmQty } : {}),
+        ...(entry.ckLpCents !== undefined ? { lpCents: entry.ckLpCents } : {}),
+        ...(entry.ckLpQty !== undefined ? { lpQty: entry.ckLpQty } : {}),
+        ...(entry.ckAnyCents !== undefined ? { anyCents: entry.ckAnyCents } : {}),
+        ...(entry.ckAnyQty !== undefined ? { anyQty: entry.ckAnyQty } : {}),
+      })
+    }
+    if (entry.mpNmCents !== undefined || entry.mpAnyCents !== undefined) {
+      hasManaPool = true
+      const lpCandidates = [
+        entry.mpNmCents,
+        entry.mpCents,
+        entry.mpFoilCents,
+        entry.mpEtchedCents,
+      ].filter((value): value is number => value !== undefined && value > 0)
+      const lpCents = lpCandidates.length > 0 ? Math.min(...lpCandidates) : undefined
+      conditionRows.push({
+        game,
+        printingId: entry.printingId,
+        store: "manapool",
+        ...(entry.mpNmCents !== undefined ? { nmCents: entry.mpNmCents } : {}),
+        ...(lpCents !== undefined ? { lpCents } : {}),
+        ...(entry.mpAnyCents !== undefined ? { anyCents: entry.mpAnyCents } : {}),
+        ...(entry.mpQty !== undefined
+          ? { nmQty: entry.mpQty, lpQty: entry.mpQty, anyQty: entry.mpQty }
+          : {}),
+      })
+    }
+  }
+  pack.prices.length = 0
+  if (rows.length === 0) throw new Error("Catalog prices pack is empty")
+  await catalogDb.replacePricesAsync(game, rows)
+  rows.length = 0
+  await catalogDb.replaceStoreConditionsAsync(game, conditionRows)
+  conditionRows.length = 0
+  catalogDb.setMeta(metaKey(game, META_CK_OUT_OF_STOCK), JSON.stringify(ckOutOfStock))
+  catalogDb.setMeta(metaKey(game, META_CK_NAMES), JSON.stringify(ckNames))
+  catalogDb.setMeta(metaKey(game, META_MANA_POOL_PRICED), hasManaPool ? "1" : "0")
+  catalogDb.setMeta(metaKey(game, META_PRICES_AS_OF), String(asOf))
+  updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
+}
+
+async function syncFromManifest(
+  game: string,
+  options: { fetcher: typeof fetch; now: number; force: boolean; pricesOnly: boolean },
+): Promise<{ printingsUpdated: boolean; pricesUpdated: boolean } | undefined> {
+  const { fetcher, now } = options
+  const needsPrintings = !options.pricesOnly && !catalogDb.hasPrintings(game)
+  const needsPrices = !catalogDb.hasPrices(game)
+  if (
+    !options.force &&
+    !needsPrintings &&
+    !needsPrices &&
+    !checkIsStale(metaKey(game, META_MANIFEST_CHECKED_AT), MANIFEST_CHECK_MS, now)
+  ) {
+    return { printingsUpdated: false, pricesUpdated: false }
+  }
+  try {
+    const response = await fetchJsonFromOrigins(
+      pricingDatasetOrigins(),
+      catalogManifestPath(game),
+      undefined,
+      fetcher,
+      options.force ? now : undefined,
+    )
+    if (response.status !== "ok") return undefined
+    const manifest = decodeCatalogManifest(response.data)
+    const changed = (kind: CatalogPackKind) =>
+      catalogDb.getMeta(metaKey(game, META_PACK_ID[kind])) !== manifest[kind]
+    const loadPack = async (kind: CatalogPackKind) => {
+      const pack = await fetchJsonFromOrigins(
+        [response.origin],
+        catalogPackPath(game, kind, manifest[kind]),
+        undefined,
+        fetcher,
+      )
+      if (pack.status !== "ok") throw new Error("Catalog pack was not returned")
+      return pack.data
+    }
+
+    const printingsUpdated = !options.pricesOnly && (needsPrintings || changed("printings"))
+    const pricesUpdated = needsPrices || changed("prices")
+    if (printingsUpdated || pricesUpdated) {
+      updateCatalogSnapshot(game, { syncing: true, printingsSyncing: printingsUpdated })
+      try {
+        if (printingsUpdated) {
+          await storePrintingsPack(game, await loadPack("printings"))
+          catalogDb.setMeta(metaKey(game, META_PACK_ID.printings), manifest.printings)
+          updateCatalogSnapshot(game, { printingsSyncing: false })
+        }
+        if (pricesUpdated) {
+          await storePricesPack(game, await loadPack("prices"))
+          catalogDb.setMeta(metaKey(game, META_PACK_ID.prices), manifest.prices)
+        }
+      } finally {
+        updateCatalogSnapshot(game, { syncing: false, printingsSyncing: false })
+      }
+    }
+    catalogDb.setMeta(metaKey(game, META_PRICES_AS_OF), String(manifest.pricesAsOf))
+    if (!options.pricesOnly) {
+      catalogDb.setMeta(metaKey(game, META_MANIFEST_CHECKED_AT), String(now))
+    }
+    return { printingsUpdated, pricesUpdated }
+  } catch {
+    return undefined
   }
 }
 
@@ -301,40 +627,12 @@ async function fetchStaleCatalog(
         options.force ? now : undefined,
       )
       if (response.status === "ok") {
-        const pack = decodeMtgPrintingsPack(response.data)
-        const version = pack.version
-        const splitCardIds = pack.splitCardIds
-        const setYears = pack.setYears
-        const rows: CatalogPrinting[] = pack.printings.map((item) => ({
-          game,
-          printingId: item.printingId,
-          cardId: item.cardId,
-          name: item.name,
-          nameNormalized: normalizePrintingName(item.name),
-          setCode: item.setCode,
-          setName: item.setName,
-          collectorNumber: item.collectorNumber,
-          rarity: item.rarity,
-          finishes: item.finishes,
-          tcgplayerId: item.tcgplayerId,
-          imageUrl: item.imageUrl,
-          smallImageUrl: item.smallImageUrl,
-          artist: item.artist,
-          variant: item.variant,
-          artHash: item.artHash,
-          faceSignature: item.faceSignature,
-        }))
-        pack.printings.length = 0
-        if (rows.length === 0) throw new Error("Catalog printings pack is empty")
-        await catalogDb.replacePrintingsAsync(game, rows, version)
-        rows.length = 0
-        catalogDb.setMeta(metaKey(game, META_SPLIT_CARD_IDS), JSON.stringify(splitCardIds))
-        catalogDb.setMeta(metaKey(game, META_SET_YEARS), JSON.stringify(setYears))
+        await storePrintingsPack(game, response.data)
+        catalogDb.setMeta(metaKey(game, META_PACK_ID.printings), "")
         if (response.etag) {
           catalogDb.setMeta(metaKey(game, printingsMetaSuffix(game, "etag")), response.etag)
         }
         printingsUpdated = true
-        updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
       }
       catalogDb.setMeta(metaKey(game, printingsMetaSuffix(game, "checked_at")), String(now))
     } finally {
@@ -355,203 +653,10 @@ async function fetchStaleCatalog(
       options.force ? now : undefined,
     )
     if (response.status === "ok") {
-      const pack = decodeMtgPricesPack(response.data)
-      const asOf = pack.asOf
-      const ckOutOfStock = pack.ckOutOfStock
-      const ckNames = pack.ckNames
-      const updatedAt = new Date(asOf).toISOString()
-      const rows: CatalogPrice[] = []
-      const conditionRows: CatalogStoreCondition[] = []
-      let hasManaPool = false
-      for (const entry of pack.prices) {
-        if (entry.usdCents !== undefined) {
-          rows.push({
-            game,
-            printingId: entry.printingId,
-            finish: "nonfoil",
-            source: "tcgplayer",
-            currency: "USD",
-            retailCents: entry.usdCents,
-            updatedAt,
-          })
-        }
-        if (entry.usdFoilCents !== undefined) {
-          rows.push({
-            game,
-            printingId: entry.printingId,
-            finish: "foil",
-            source: "tcgplayer",
-            currency: "USD",
-            retailCents: entry.usdFoilCents,
-            updatedAt,
-          })
-        }
-        if (entry.usdEtchedCents !== undefined) {
-          rows.push({
-            game,
-            printingId: entry.printingId,
-            finish: "etched",
-            source: "tcgplayer",
-            currency: "USD",
-            retailCents: entry.usdEtchedCents,
-            updatedAt,
-          })
-        }
-        if (entry.usdReverseHoloCents !== undefined) {
-          rows.push({
-            game,
-            printingId: entry.printingId,
-            finish: "reverse_holo",
-            source: "tcgplayer",
-            currency: "USD",
-            retailCents: entry.usdReverseHoloCents,
-            updatedAt,
-          })
-        }
-        if (entry.usdFirstEdCents !== undefined) {
-          rows.push({
-            game,
-            printingId: entry.printingId,
-            finish: "first_ed",
-            source: "tcgplayer",
-            currency: "USD",
-            retailCents: entry.usdFirstEdCents,
-            updatedAt,
-          })
-        }
-        if (entry.ckRetailCents !== undefined || entry.ckBuylistCents !== undefined) {
-          rows.push({
-            game,
-            printingId: entry.printingId,
-            finish: "nonfoil",
-            source: "cardkingdom",
-            currency: "USD",
-            retailCents: entry.ckRetailCents,
-            buylistCents: entry.ckBuylistCents,
-            ...(entry.ckQty !== undefined ? { stockQty: entry.ckQty } : {}),
-            updatedAt,
-          })
-        }
-        if (entry.ckFoilCents !== undefined || entry.ckFoilBuylistCents !== undefined) {
-          rows.push({
-            game,
-            printingId: entry.printingId,
-            finish: "foil",
-            source: "cardkingdom",
-            currency: "USD",
-            retailCents: entry.ckFoilCents,
-            buylistCents: entry.ckFoilBuylistCents,
-            ...(entry.ckFoilQty !== undefined ? { stockQty: entry.ckFoilQty } : {}),
-            updatedAt,
-          })
-        }
-        if (entry.eurCents !== undefined) {
-          rows.push({
-            game,
-            printingId: entry.printingId,
-            finish: "nonfoil",
-            source: "cardmarket",
-            currency: "EUR",
-            retailCents: entry.eurCents,
-            updatedAt,
-          })
-        }
-        if (entry.eurFoilCents !== undefined) {
-          rows.push({
-            game,
-            printingId: entry.printingId,
-            finish: "foil",
-            source: "cardmarket",
-            currency: "EUR",
-            retailCents: entry.eurFoilCents,
-            updatedAt,
-          })
-        }
-        let hasManaPoolLpPlus = false
-        for (const [finish, retailCents] of [
-          ["nonfoil", entry.mpCents],
-          ["foil", entry.mpFoilCents],
-          ["etched", entry.mpEtchedCents],
-        ] as const) {
-          if (retailCents === undefined) continue
-          hasManaPoolLpPlus = true
-          hasManaPool = true
-          rows.push({
-            game,
-            printingId: entry.printingId,
-            finish,
-            source: "manapool",
-            currency: "USD",
-            retailCents,
-            ...(entry.mpQty !== undefined ? { stockQty: entry.mpQty } : {}),
-            updatedAt,
-          })
-        }
-        if (!hasManaPoolLpPlus && entry.mpBelowLpCents !== undefined) {
-          hasManaPool = true
-          rows.push({
-            game,
-            printingId: entry.printingId,
-            finish: "nonfoil",
-            source: "manapool_below_lp",
-            currency: "USD",
-            retailCents: entry.mpBelowLpCents,
-            ...(entry.mpQty !== undefined ? { stockQty: entry.mpQty } : {}),
-            updatedAt,
-          })
-        }
-        if (
-          entry.ckNmCents !== undefined ||
-          entry.ckLpCents !== undefined ||
-          entry.ckAnyCents !== undefined
-        ) {
-          conditionRows.push({
-            game,
-            printingId: entry.printingId,
-            store: "cardkingdom",
-            ...(entry.ckNmCents !== undefined ? { nmCents: entry.ckNmCents } : {}),
-            ...(entry.ckNmQty !== undefined ? { nmQty: entry.ckNmQty } : {}),
-            ...(entry.ckLpCents !== undefined ? { lpCents: entry.ckLpCents } : {}),
-            ...(entry.ckLpQty !== undefined ? { lpQty: entry.ckLpQty } : {}),
-            ...(entry.ckAnyCents !== undefined ? { anyCents: entry.ckAnyCents } : {}),
-            ...(entry.ckAnyQty !== undefined ? { anyQty: entry.ckAnyQty } : {}),
-          })
-        }
-        if (entry.mpNmCents !== undefined || entry.mpAnyCents !== undefined) {
-          hasManaPool = true
-          const lpCandidates = [
-            entry.mpNmCents,
-            entry.mpCents,
-            entry.mpFoilCents,
-            entry.mpEtchedCents,
-          ].filter((value): value is number => value !== undefined && value > 0)
-          const lpCents = lpCandidates.length > 0 ? Math.min(...lpCandidates) : undefined
-          conditionRows.push({
-            game,
-            printingId: entry.printingId,
-            store: "manapool",
-            ...(entry.mpNmCents !== undefined ? { nmCents: entry.mpNmCents } : {}),
-            ...(lpCents !== undefined ? { lpCents } : {}),
-            ...(entry.mpAnyCents !== undefined ? { anyCents: entry.mpAnyCents } : {}),
-            ...(entry.mpQty !== undefined
-              ? { nmQty: entry.mpQty, lpQty: entry.mpQty, anyQty: entry.mpQty }
-              : {}),
-          })
-        }
-      }
-      pack.prices.length = 0
-      if (rows.length === 0) throw new Error("Catalog prices pack is empty")
-      await catalogDb.replacePricesAsync(game, rows)
-      rows.length = 0
-      await catalogDb.replaceStoreConditionsAsync(game, conditionRows)
-      conditionRows.length = 0
-      catalogDb.setMeta(metaKey(game, META_CK_OUT_OF_STOCK), JSON.stringify(ckOutOfStock))
-      catalogDb.setMeta(metaKey(game, META_CK_NAMES), JSON.stringify(ckNames))
-      catalogDb.setMeta(metaKey(game, META_MANA_POOL_PRICED), hasManaPool ? "1" : "0")
-      catalogDb.setMeta(metaKey(game, META_PRICES_AS_OF), String(asOf))
+      await storePricesPack(game, response.data)
+      catalogDb.setMeta(metaKey(game, META_PACK_ID.prices), "")
       if (response.etag) catalogDb.setMeta(metaKey(game, META_PRICES_ETAG), response.etag)
       pricesUpdated = true
-      updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
     }
     catalogDb.setMeta(metaKey(game, META_PRICES_CHECKED_AT), String(now))
   }
