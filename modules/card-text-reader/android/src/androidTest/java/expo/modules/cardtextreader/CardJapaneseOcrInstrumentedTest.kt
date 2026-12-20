@@ -73,20 +73,19 @@ class CardJapaneseOcrInstrumentedTest {
         collectorText.text.contains("025/165"),
       )
 
-      // 3. Explicit Japanese opt-in on name band triggers on-demand Play Services model and reads Japanese
+      // 3. Explicit Japanese download resolves when ready (deduplicating concurrent calls)
+      val downloadA = controller.downloadModel()
+      val downloadB = controller.downloadModel()
+      Tasks.await(downloadA, 60, TimeUnit.SECONDS)
+      Tasks.await(downloadB, 60, TimeUnit.SECONDS)
+      assertEquals("Expected Japanese model to become READY", JapaneseModelState.READY, controller.state)
+      assertEquals(
+        JapaneseOcrStatusValue.READY,
+        Tasks.await(controller.checkStatus(), 15, TimeUnit.SECONDS),
+      )
+
       val jaBand = ScanBand(0f, 0.30f, level = ScanLevel.Accurate, fallback = false, languages = listOf("ja-JP", "en-US"))
       val jaImage = InputImage.fromBitmap(renderCardStrip("ピカチュウ"), 0)
-
-      // First call kicks off check/download and gracefully falls back to Latin without throwing
-      Tasks.await(controller.processBand(jaImage, jaBand, latin), 15, TimeUnit.SECONDS)
-
-      val deadline = SystemClock.elapsedRealtime() + 60_000L
-      while (controller.state != JapaneseModelState.READY && SystemClock.elapsedRealtime() < deadline) {
-        Thread.sleep(500)
-        Tasks.await(controller.processBand(jaImage, jaBand, latin), 15, TimeUnit.SECONDS)
-      }
-      assertEquals("Expected Japanese model to become READY", JapaneseModelState.READY, controller.state)
-
       val jaStart = SystemClock.elapsedRealtime()
       val jaText = Tasks.await(controller.processBand(jaImage, jaBand, latin), 15, TimeUnit.SECONDS)
       val jaMs = SystemClock.elapsedRealtime() - jaStart

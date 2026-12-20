@@ -1,5 +1,6 @@
 package expo.modules.cardtextreader
 
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -9,6 +10,34 @@ class CardTextReaderModule : Module() {
 
     Constant("supportsJapaneseCardText") {
       isJapaneseCardTextSupported(appContext.reactContext)
+    }
+
+    AsyncFunction("getJapaneseOcrStatus") { promise: Promise ->
+      val context = appContext.reactContext
+      if (context == null) {
+        promise.resolve(JapaneseOcrStatusValue.UNAVAILABLE)
+        return@AsyncFunction
+      }
+      JapaneseOcrController.shared(context).checkStatus()
+        .addOnSuccessListener { status -> promise.resolve(status) }
+        .addOnFailureListener { promise.resolve(JapaneseOcrStatusValue.UNAVAILABLE) }
+    }
+
+    AsyncFunction("downloadJapaneseOcr") { promise: Promise ->
+      val context = appContext.reactContext
+      if (context == null) {
+        promise.reject("JAPANESE_OCR_UNAVAILABLE", "Android context unavailable", null)
+        return@AsyncFunction
+      }
+      JapaneseOcrController.shared(context).downloadModel()
+        .addOnSuccessListener { promise.resolve(null) }
+        .addOnFailureListener { error ->
+          promise.reject(
+            "JAPANESE_OCR_DOWNLOAD_FAILED",
+            error.message ?: "Japanese OCR model download failed",
+            error,
+          )
+        }
     }
 
     View(CardTextCameraView::class) {

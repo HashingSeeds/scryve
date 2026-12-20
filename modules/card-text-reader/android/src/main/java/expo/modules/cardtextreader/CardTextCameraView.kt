@@ -66,7 +66,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   }
   private val outline = CardOutline(context)
   private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-  private val japaneseOcr = JapaneseOcrController(context)
+  private val japaneseOcr = JapaneseOcrController.shared(context)
   private val analysisExecutor = Executors.newSingleThreadExecutor()
   private val motionGate = CardMotionGate()
   private val acquisitionTimer = CardAcquisitionTimer()
@@ -677,7 +677,6 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     camera = null
     useCases?.let { group -> cameraProvider?.unbind(*group.useCases.toTypedArray()) }
     recognizer.close()
-    japaneseOcr.close()
     analysisExecutor.shutdown()
   }
 }

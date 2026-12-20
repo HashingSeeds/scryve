@@ -17,7 +17,11 @@ import {
   type MtgPrintingsPack,
 } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
-import { supportsJapaneseCardText } from "../../../modules/card-text-reader"
+import {
+  downloadJapaneseOcr,
+  getJapaneseOcrStatus,
+  supportsJapaneseCardText,
+} from "../../../modules/card-text-reader"
 import energySamples from "../../../test/fixtures/energySamples.json"
 
 describe("Japanese Pokémon catalog lookup and scanner matching", () => {
@@ -480,5 +484,37 @@ describe("Japanese Pokémon catalog lookup and scanner matching", () => {
     expect(supportsJapaneseCardText("android", false, true)).toBe(false)
     expect(supportsJapaneseCardText("web", false, false)).toBe(false)
     expect(supportsJapaneseCardText("web", true, true)).toBe(false)
+  })
+
+  it("reports Japanese OCR status and download contract across iOS, capable Android, old Android, and web", async () => {
+    await expect(getJapaneseOcrStatus("ios", true, null)).resolves.toBe("ready")
+    await expect(downloadJapaneseOcr("ios", true, null)).resolves.toBeUndefined()
+
+    await expect(getJapaneseOcrStatus("ios", false, null)).resolves.toBe("unavailable")
+    await expect(downloadJapaneseOcr("ios", false, null)).rejects.toThrow()
+    await expect(getJapaneseOcrStatus("android", true, {})).resolves.toBe("unavailable")
+    await expect(downloadJapaneseOcr("android", true, {})).rejects.toThrow()
+    await expect(getJapaneseOcrStatus("web", false, null)).resolves.toBe("unavailable")
+    await expect(downloadJapaneseOcr("web", false, null)).rejects.toThrow()
+
+    const getStatus = jest.fn(async () => "notDownloaded" as const)
+    const download = jest.fn(async () => undefined)
+    await expect(
+      getJapaneseOcrStatus("android", true, { getJapaneseOcrStatus: getStatus }),
+    ).resolves.toBe("notDownloaded")
+    expect(getStatus).toHaveBeenCalledTimes(1)
+    expect(download).not.toHaveBeenCalled()
+
+    await expect(
+      downloadJapaneseOcr("android", true, { downloadJapaneseOcr: download }),
+    ).resolves.toBeUndefined()
+    expect(download).toHaveBeenCalledTimes(1)
+
+    const failingDownload = jest.fn(async () => {
+      throw new Error("offline")
+    })
+    await expect(
+      downloadJapaneseOcr("android", true, { downloadJapaneseOcr: failingDownload }),
+    ).rejects.toThrow("offline")
   })
 })
