@@ -228,10 +228,27 @@ export function summarizeBoardSuite(
   }
 }
 
+export function filterBoardReport(
+  report: BoardPracticeReport,
+  caseFilter: string | undefined,
+): BoardPracticeReport {
+  if (!caseFilter) return report
+  const needle = caseFilter.trim().toLowerCase()
+  if (!needle) return report
+  return {
+    ...report,
+    suites: report.suites
+      .map((suite) => ({
+        ...suite,
+        cases: suite.cases.filter((item) => item.query.toLowerCase().includes(needle)),
+      }))
+      .filter((suite) => suite.cases.length > 0),
+  }
+}
+
 export function compareBoardReports(
   baseline: BoardPracticeReport,
   current: BoardPracticeReport,
-  options: { allowSubset?: boolean } = {},
 ): { regressions: BoardRegression[]; improvements: BoardRegression[]; compared: number } {
   const regressions: BoardRegression[] = []
   const improvements: BoardRegression[] = []
@@ -241,14 +258,12 @@ export function compareBoardReports(
   for (const baseSuite of baseline.suites) {
     const nowSuite = currentSuites.get(baseSuite.id)
     if (!nowSuite) {
-      if (!options.allowSubset) {
-        regressions.push({
-          suite: baseSuite.id,
-          query: "*",
-          dimension: "finalRank",
-          detail: "suite missing from current run",
-        })
-      }
+      regressions.push({
+        suite: baseSuite.id,
+        query: "*",
+        dimension: "finalRank",
+        detail: "suite missing from current run",
+      })
       continue
     }
     const nowCases = new Map(nowSuite.cases.map((item) => [item.query, item]))
@@ -256,14 +271,12 @@ export function compareBoardReports(
     for (const baseCase of baseSuite.cases) {
       const nowCase = nowCases.get(baseCase.query)
       if (!nowCase) {
-        if (!options.allowSubset) {
-          regressions.push({
-            suite: baseSuite.id,
-            query: baseCase.query,
-            dimension: "finalRank",
-            detail: "case missing from current run",
-          })
-        }
+        regressions.push({
+          suite: baseSuite.id,
+          query: baseCase.query,
+          dimension: "finalRank",
+          detail: "case missing from current run",
+        })
         continue
       }
       compared++
@@ -321,7 +334,14 @@ export function compareBoardReports(
       }
 
       if (baseCase.excerpt.expectedClause) {
-        if (baseCase.excerpt.clauseInWindow && !nowCase.excerpt.clauseInWindow) {
+        if (nowCase.excerpt.expectedClause !== baseCase.excerpt.expectedClause) {
+          regressions.push({
+            suite: baseSuite.id,
+            query: baseCase.query,
+            dimension: "excerpt",
+            detail: `expected clause changed ("${baseCase.excerpt.expectedClause}" -> ${nowCase.excerpt.expectedClause ? `"${nowCase.excerpt.expectedClause}"` : "none"})`,
+          })
+        } else if (baseCase.excerpt.clauseInWindow && !nowCase.excerpt.clauseInWindow) {
           regressions.push({
             suite: baseSuite.id,
             query: baseCase.query,
@@ -555,10 +575,11 @@ async function main() {
   }
 
   if (values.against) {
-    const baseline = JSON.parse(readFileSync(values.against, "utf8")) as BoardPracticeReport
-    const { regressions, improvements, compared } = compareBoardReports(baseline, report, {
-      allowSubset: Boolean(caseFilter),
-    })
+    const baseline = filterBoardReport(
+      JSON.parse(readFileSync(values.against, "utf8")) as BoardPracticeReport,
+      caseFilter,
+    )
+    const { regressions, improvements, compared } = compareBoardReports(baseline, report)
     console.log(
       `against ${values.against}: compared ${compared} · improvements ${improvements.length} · regressions ${regressions.length}`,
     )

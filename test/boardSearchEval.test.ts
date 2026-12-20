@@ -1,6 +1,7 @@
 import {
   compareBoardReports,
   evaluateBoardCase,
+  filterBoardReport,
   summarizeBoardSuite,
   type BoardPracticeReport,
 } from "../scripts/board-search-eval"
@@ -222,6 +223,64 @@ describe("board-search-eval harness", () => {
       expect.arrayContaining([
         expect.objectContaining({ suite: "cards/cards", query: "*" }),
         expect.objectContaining({ suite: "*", query: "*" }),
+      ]),
+    )
+  })
+
+  it("requires every filtered baseline case and flags changed expected clauses as incomparable", () => {
+    const firstRule = evaluateBoardCase(
+      {
+        query: "blocker tapped by attacker",
+        rules: ["506.4b"],
+        excerpt: "doesn’t remove it from combat",
+      },
+      "rules",
+      () => [ruleRow("506.4b", "Tapping a blocker doesn’t remove it from combat.")],
+      (row) => row.target?.kind === "rule" && row.target.ruleId === "506.4b",
+    )
+    const secondRule = evaluateBoardCase(
+      {
+        query: "tapped creature block",
+        rules: ["506.4b"],
+        excerpt: "doesn’t remove it from combat",
+      },
+      "rules",
+      () => [ruleRow("506.4b", "Tapping a blocker doesn’t remove it from combat.")],
+      (row) => row.target?.kind === "rule" && row.target.ruleId === "506.4b",
+    )
+    const baseline: BoardPracticeReport = {
+      previewChars: RULE_PREVIEW_CHARS,
+      suites: [summarizeBoardSuite("rules", "rules", [firstRule, secondRule])],
+    }
+
+    const changedClause = evaluateBoardCase(
+      {
+        query: "blocker tapped by attacker",
+        rules: ["506.4b"],
+        excerpt: "Tapping a blocker",
+      },
+      "rules",
+      () => [ruleRow("506.4b", "Tapping a blocker is still in combat.")],
+      (row) => row.target?.kind === "rule" && row.target.ruleId === "506.4b",
+    )
+    const current: BoardPracticeReport = {
+      previewChars: RULE_PREVIEW_CHARS,
+      suites: [summarizeBoardSuite("rules", "rules", [changedClause])],
+    }
+
+    const { regressions } = compareBoardReports(filterBoardReport(baseline, "tapped"), current)
+    expect(regressions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          suite: "rules/rules",
+          query: "tapped creature block",
+          dimension: "finalRank",
+        }),
+        expect.objectContaining({
+          suite: "rules/rules",
+          query: "blocker tapped by attacker",
+          dimension: "excerpt",
+        }),
       ]),
     )
   })
