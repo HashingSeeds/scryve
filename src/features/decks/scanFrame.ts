@@ -103,6 +103,7 @@ export function readScanFrame(input: {
   const energyType =
     profile === "pokemon_tcg" &&
     nameIndex &&
+    !outsideCatalog &&
     !textRead &&
     !frameHint.isToken &&
     !input.upsideDown &&

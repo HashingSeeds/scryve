@@ -427,6 +427,11 @@ describe("Basic Energy named by its symbol", () => {
     expect(outcome.adds).toMatchObject([{ name: "Pikachu", printingId: "sv2-12" }])
   })
 
+  it("never names a Chinese or Japanese Energy, which the English catalog lacks", () => {
+    const chinese = { ...symbol, lines: [line("基本能量 基本超能量", 900)] }
+    expect(pokemon([0, 150, 300].map((at) => [at, chinese])).adds).toEqual([])
+  })
+
   it("adds another copy only once the first leaves the frame", () => {
     const outcome = pokemon([
       [0, symbol],
