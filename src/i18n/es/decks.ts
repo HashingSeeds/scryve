@@ -1378,5 +1378,11 @@ export default {
     partialTransferRecovery:
       "Se movieron a {{target}}, pero no se pudieron terminar de quitar de este mazo.",
     retryRemove: "Terminar de quitar",
+    saveCardsBeforeMove: "Guarda o descarta primero los cambios en las cartas.",
+    interruptedTransferRecovery: "Se interrumpió un movimiento a {{target}}.",
+    resumeTransfer: "Terminar de mover",
+    physicalMoveRecovery:
+      "Se movieron las cartas a {{target}}, pero sus copias físicas siguen en este mazo.",
+    retryPhysicalMove: "Mover copias",
   },
 } satisfies LocaleNamespace

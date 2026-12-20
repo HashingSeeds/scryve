@@ -566,10 +566,11 @@ export function moveCollectionCopies(
   moves: readonly CopyMove[],
   binderId: string | undefined,
   now = Date.now(),
-): void {
-  if (moves.length === 0) return
-  moveEntries(moves, binderId, now)
-  notify()
+): MovedCollectionCopy[] {
+  if (moves.length === 0) return []
+  const moved = moveEntries(moves, binderId, now)
+  if (moved.length > 0) notify()
+  return moved
 }
 
 export interface CopyMove {
@@ -577,17 +578,76 @@ export interface CopyMove {
   quantity?: number
 }
 
+export interface MovedCollectionCopy {
+  sourceEntryId: string
+  targetEntryId: string
+  quantity: number
+  fromBinderId: string | undefined
+  toBinderId: string | undefined
+}
+
+export function revertMovedCollectionCopies(
+  moved: readonly MovedCollectionCopy[],
+  now = Date.now(),
+): boolean {
+  if (moved.length === 0) return false
+  const scope = activeScope
+  let reverted = false
+  try {
+    localCardDb.transaction(() => {
+      const neededByTarget = new Map<string, number>()
+      let expectedTotal = 0
+      for (const delta of moved) {
+        if (delta.quantity <= 0 || delta.fromBinderId === delta.toBinderId) return
+        expectedTotal += delta.quantity
+        neededByTarget.set(
+          delta.targetEntryId,
+          (neededByTarget.get(delta.targetEntryId) ?? 0) + delta.quantity,
+        )
+      }
+      if (expectedTotal <= 0) return
+      for (const delta of moved) {
+        const current = localCardDb.getCollectionEntry(delta.targetEntryId, { ownerScope: scope })
+        if (!current || current.binderId !== delta.toBinderId) return
+        if (current.quantity < (neededByTarget.get(delta.targetEntryId) ?? 0)) return
+      }
+      const byDestination = new Map<string | undefined, CopyMove[]>()
+      for (const delta of moved) {
+        const list = byDestination.get(delta.fromBinderId) ?? []
+        list.push({ id: delta.targetEntryId, quantity: delta.quantity })
+        byDestination.set(delta.fromBinderId, list)
+      }
+      const queued = new Map<string, SyncRecord>()
+      let restoredTotal = 0
+      for (const [destination, moves] of byDestination) {
+        const restored = moveEntries(moves, destination, now, queued)
+        restoredTotal += restored.reduce((sum, item) => sum + item.quantity, 0)
+      }
+      if (restoredTotal !== expectedTotal) {
+        throw new Error("Incomplete collection rollback")
+      }
+      enqueueSyncRecords(scope, [...queued.values()])
+      reverted = true
+    })
+  } catch {
+    return false
+  }
+  if (reverted) notify()
+  return reverted
+}
+
 function moveEntries(
   moves: readonly CopyMove[],
   binderId: string | undefined,
   now: number,
   sharedQueued?: Map<string, SyncRecord>,
-) {
+): MovedCollectionCopy[] {
   const scope = activeScope
   const isLocal = scope === LOCAL_COLLECTION_SCOPE
   const restrictions = isLocal ? readClaimRestrictions() : undefined
   const synced = !isLocal && !!readSyncState(scope)
   const queued = sharedQueued ?? new Map<string, SyncRecord>()
+  const moved: MovedCollectionCopy[] = []
   localCardDb.transaction(() => {
     for (const move of moves) {
       const entry = localCardDb.getCollectionEntry(move.id, { ownerScope: scope })
@@ -597,6 +657,13 @@ function moveEntries(
       // why: sync resolves conflicts per row. Merging two stacks lets a concurrent edit undo only the deletion or only the quantity increase.
       if (synced && quantity === entry.quantity) {
         putEntry({ ...entry, binderId, updatedAt: now }, queued)
+        moved.push({
+          sourceEntryId: entry.id,
+          targetEntryId: entry.id,
+          quantity,
+          fromBinderId: entry.binderId,
+          toBinderId: binderId,
+        })
         continue
       }
       const restricted = isLocal ? claimRestrictionOf(entry.id, restrictions) : undefined
@@ -618,6 +685,13 @@ function moveEntries(
           },
           queued,
         )
+        moved.push({
+          sourceEntryId: entry.id,
+          targetEntryId: stack.id,
+          quantity,
+          fromBinderId: entry.binderId,
+          toBinderId: binderId,
+        })
       } else if (rest > 0) {
         const split: StoredCollectionEntry = {
           ...entry,
@@ -630,8 +704,22 @@ function moveEntries(
         // why: a split is a copy of the stack it came from, so it inherits its claim decision.
         if (isLocal) restrictClaimLike(entry.id, split.id, restrictions)
         putEntry(split, queued)
+        moved.push({
+          sourceEntryId: entry.id,
+          targetEntryId: split.id,
+          quantity,
+          fromBinderId: entry.binderId,
+          toBinderId: binderId,
+        })
       } else {
         putEntry({ ...entry, binderId, updatedAt: now }, queued)
+        moved.push({
+          sourceEntryId: entry.id,
+          targetEntryId: entry.id,
+          quantity,
+          fromBinderId: entry.binderId,
+          toBinderId: binderId,
+        })
         continue
       }
       if (rest > 0) putEntry({ ...entry, quantity: rest, updatedAt: now }, queued)
@@ -639,6 +727,7 @@ function moveEntries(
     }
     if (!sharedQueued) enqueueSyncRecords(scope, [...queued.values()])
   })
+  return moved
 }
 
 /** why: the newest `updatedAt` wins and a tie goes to the server, as in `sync.push`, so every device keeps the same copy. Returns the keys that now match the server. */

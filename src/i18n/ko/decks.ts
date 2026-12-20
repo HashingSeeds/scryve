@@ -1257,5 +1257,10 @@ export default {
     placeMoveFailed: "컬렉션에서 해당 보유 카드를 이동하지 못했습니다.",
     partialTransferRecovery: "{{target}}(으)로 이동했지만 이 덱에서 제거를 완료하지 못했습니다.",
     retryRemove: "제거 완료하기",
+    saveCardsBeforeMove: "먼저 카드 변경 사항을 저장하거나 폐기하세요.",
+    interruptedTransferRecovery: "{{target}}(으)로의 이동이 중단되었습니다.",
+    resumeTransfer: "이동 완료하기",
+    physicalMoveRecovery: "카드를 {{target}}(으)로 이동했지만, 실물 카드는 아직 이 덱에 있습니다.",
+    retryPhysicalMove: "실물 카드 이동",
   },
 } satisfies LocaleNamespace

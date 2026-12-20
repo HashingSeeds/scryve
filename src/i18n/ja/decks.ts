@@ -1274,5 +1274,11 @@ export default {
     partialTransferRecovery:
       "{{target}}に移動しましたが、このデッキから外す処理を完了できませんでした。",
     retryRemove: "外す処理を完了",
+    saveCardsBeforeMove: "先にカードの変更を保存または破棄してください。",
+    interruptedTransferRecovery: "{{target}}への移動が中断されました。",
+    resumeTransfer: "移動を完了",
+    physicalMoveRecovery:
+      "カードを{{target}}に移動しましたが、実物のカードはまだこのデッキに残っています。",
+    retryPhysicalMove: "実物カードを移動",
   },
 } satisfies LocaleNamespace

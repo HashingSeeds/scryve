@@ -1390,5 +1390,11 @@ export default {
     partialTransferRecovery:
       "Cartes déplacées vers {{target}}, mais impossible de terminer leur retrait de ce deck.",
     retryRemove: "Terminer le retrait",
+    saveCardsBeforeMove: "Enregistrez ou abandonnez d’abord vos modifications de cartes.",
+    interruptedTransferRecovery: "Un déplacement vers {{target}} a été interrompu.",
+    resumeTransfer: "Terminer le déplacement",
+    physicalMoveRecovery:
+      "Cartes déplacées vers {{target}}, mais leurs exemplaires physiques sont toujours dans ce deck.",
+    retryPhysicalMove: "Déplacer les exemplaires",
   },
 } satisfies LocaleNamespace

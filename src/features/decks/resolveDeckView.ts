@@ -139,12 +139,17 @@ export function resolveDeckView(input: DeckViewInput) {
     (detail === undefined || staleSelection) && versionCache.cards !== undefined
       ? deckCardsFromRows(versionCache.cards)
       : undefined
-  const versionTarget = version
+  const committedSnapshot = version
     ? {
         versionId: version._id,
-        expectedRevision: overrideActive
-          ? input.committedOverride!.revision
-          : (version.syncRevision ?? 0),
+        revision: overrideActive ? input.committedOverride!.revision : (version.syncRevision ?? 0),
+        cards: storedCards,
+      }
+    : undefined
+  const versionTarget = committedSnapshot
+    ? {
+        versionId: committedSnapshot.versionId,
+        expectedRevision: committedSnapshot.revision,
       }
     : cachedVersion && versionCache.cards !== undefined
       ? {
@@ -244,6 +249,7 @@ export function resolveDeckView(input: DeckViewInput) {
     version,
     activeVersionId,
     matchVersionId,
+    committedSnapshot,
     versionTarget,
     displayCards,
     cards,

@@ -1754,6 +1754,17 @@ const decks = {
       "Moved to {{target}}, but couldn’t finish removing them from this deck.",
     // Button label to retry removing moved cards from the source deck without adding them to the destination again.
     retryRemove: "Finish removing",
+    // Shown when the player tries to move cards to another deck or place while this deck has unsaved card edits.
+    saveCardsBeforeMove: "Save or discard your card changes first.",
+    // Shown on reopen if a card move to {{target}} was interrupted before finishing.
+    interruptedTransferRecovery: "A move to {{target}} was interrupted.",
+    // Button label to resume an interrupted card move.
+    resumeTransfer: "Finish move",
+    // Shown when both decklists updated for {{target}}, but moving the physical collection copies failed.
+    physicalMoveRecovery:
+      "Moved cards to {{target}}, but their physical copies are still in this deck.",
+    // Button label to retry moving physical collection copies between built decks.
+    retryPhysicalMove: "Move copies",
   },
 }
 

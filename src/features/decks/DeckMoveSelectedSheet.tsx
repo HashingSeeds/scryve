@@ -66,6 +66,7 @@ export function DeckMoveSelectedSheet({
   targetDecks,
   canEditCards,
   canOpenCollection,
+  externalMoveBlocked,
   onMoveToSection,
   onMoveToDeck,
   onMoveToPlace,
@@ -81,6 +82,7 @@ export function DeckMoveSelectedSheet({
   targetDecks: readonly MoveTargetDeck[]
   canEditCards: boolean
   canOpenCollection: boolean
+  externalMoveBlocked?: string
   onMoveToSection: (section: string, label: string) => void
   onMoveToDeck: (target: MoveTargetDeck) => void
   onMoveToPlace: (binderId: string | undefined, label: string) => void
@@ -116,7 +118,7 @@ export function DeckMoveSelectedSheet({
           section: deckTitle,
           label: target.name,
           detail: formatName(game, target.format),
-          blocked: target.blocked,
+          blocked: externalMoveBlocked ?? target.blocked,
           onPress: () => {
             onClose()
             onMoveToDeck(target)
@@ -140,6 +142,7 @@ export function DeckMoveSelectedSheet({
         section: placeTitle,
         label: unsortedLabel,
         detail: translate("decks:cardCount", { count: counts.get(undefined) ?? 0 }),
+        blocked: externalMoveBlocked,
         onPress: () => {
           onClose()
           onMoveToPlace(undefined, unsortedLabel)
@@ -154,6 +157,7 @@ export function DeckMoveSelectedSheet({
           section: placeTitle,
           label: binder.name,
           detail: translate("decks:cardCount", { count: counts.get(binder.id) ?? 0 }),
+          blocked: externalMoveBlocked,
           onPress: () => {
             onClose()
             onMoveToPlace(binder.id, binder.name)
@@ -164,6 +168,7 @@ export function DeckMoveSelectedSheet({
         id: "place-new",
         section: placeTitle,
         label: translate("decks:collection.addPlace"),
+        blocked: externalMoveBlocked,
         onPress: onNewPlace,
       })
     }
@@ -178,6 +183,7 @@ export function DeckMoveSelectedSheet({
     format,
     targetDecks,
     canOpenCollection,
+    externalMoveBlocked,
     deckKey,
     onClose,
     onMoveToSection,

@@ -1308,5 +1308,11 @@ export default {
     partialTransferRecovery:
       "{{target}} में मूव हो गए, लेकिन इन्हें इस डेक से हटाना पूरा नहीं हो सका।",
     retryRemove: "हटाना पूरा करें",
+    saveCardsBeforeMove: "पहले कार्ड के बदलाव सेव करें या छोड़ें।",
+    interruptedTransferRecovery: "{{target}} में कार्ड मूव करना बीच में रुक गया।",
+    resumeTransfer: "मूव पूरा करें",
+    physicalMoveRecovery:
+      "कार्ड {{target}} में मूव हो गए, लेकिन उनकी फ़िज़िकल कॉपियाँ अब भी इस डेक में हैं।",
+    retryPhysicalMove: "कॉपियाँ मूव करें",
   },
 } satisfies LocaleNamespace

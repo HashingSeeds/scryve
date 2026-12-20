@@ -1503,5 +1503,11 @@ export default {
     placeMoveFailed: "تعذّر نقل تلك النسخ في مقتنياتك.",
     partialTransferRecovery: "نُقلت إلى {{target}}، لكن تعذّر إكمال إزالتها من هذه المجموعة.",
     retryRemove: "أكمل الإزالة",
+    saveCardsBeforeMove: "احفظ تغييرات البطاقات أو تجاهلها أولًا.",
+    interruptedTransferRecovery: "انقطع النقل إلى {{target}}.",
+    resumeTransfer: "إكمال النقل",
+    physicalMoveRecovery:
+      "نُقلت البطاقات إلى {{target}}، لكن نسخها المادية ما زالت في هذه المجموعة.",
+    retryPhysicalMove: "نقل النسخ",
   },
 } satisfies LocaleNamespace
