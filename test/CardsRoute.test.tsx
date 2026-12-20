@@ -73,7 +73,9 @@ it("opens cold as a lookup and leaves the deck's saved draft alone", () => {
   mockParams = { deckId: "deck-1", game: "mtg" }
   const view = renderRoute()
 
-  expect(view.getByTestId("app-tab-cards").props.accessibilityState).toEqual({ selected: true })
+  expect(view.getByTestId("app-tab-search").props.accessibilityState).toEqual(
+    expect.objectContaining({ selected: true }),
+  )
   expect(view.queryByText("Done")).toBeNull()
   fireEvent.changeText(view.getByTestId("card-search-input"), "Island")
   expect(view.queryByText("In this deck")).toBeNull()

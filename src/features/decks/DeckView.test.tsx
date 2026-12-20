@@ -67,7 +67,7 @@ it("keeps the back action available", () => {
   const onBack = jest.fn()
   const view = renderDeckView({ cards: [], onBack })
 
-  fireEvent.press(view.getByLabelText("Decks"))
+  fireEvent.press(view.getByLabelText("My cards"))
   expect(onBack).toHaveBeenCalledTimes(1)
 })
 

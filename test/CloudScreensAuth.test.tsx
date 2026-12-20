@@ -274,7 +274,7 @@ it("sends a nearby QR straight to nearby games, with no code form or sign-in", (
 it("loads the deck shelf without waiting on multiplayer username assignment", async () => {
   mockConvexAction.mockImplementation(() => new Promise<never>(() => undefined))
   const view = render(app(<DecksRoute />, true))
-  await waitFor(() => expect(view.getByText("No decks yet")).toBeTruthy())
+  await waitFor(() => expect(view.getByTestId("my-cards-decks-empty")).toBeTruthy())
   expect(view.queryByText("Choose your player username")).toBeNull()
   expect(mockOpenAuth).not.toHaveBeenCalled()
   expect(mockConvexAction).not.toHaveBeenCalled()
