@@ -628,6 +628,7 @@ async function fetchStaleCatalog(
       )
       if (response.status === "ok") {
         await storePrintingsPack(game, response.data)
+        catalogDb.setMeta(metaKey(game, META_PACK_ID.printings), "")
         if (response.etag) {
           catalogDb.setMeta(metaKey(game, printingsMetaSuffix(game, "etag")), response.etag)
         }
@@ -653,6 +654,7 @@ async function fetchStaleCatalog(
     )
     if (response.status === "ok") {
       await storePricesPack(game, response.data)
+      catalogDb.setMeta(metaKey(game, META_PACK_ID.prices), "")
       if (response.etag) catalogDb.setMeta(metaKey(game, META_PRICES_ETAG), response.etag)
       pricesUpdated = true
     }

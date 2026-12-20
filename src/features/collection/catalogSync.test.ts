@@ -1431,17 +1431,29 @@ describe("catalogSync", () => {
     })
 
     it("keeps the catalog and falls back to the legacy pack when a manifest pack fails", async () => {
+      const first = mirror({
+        manifest: { printings: PRINTINGS_A, prices: PRICES_A, pricesAsOf: 10 },
+      })
+      await syncCatalogPrintingsAndPrices("pokemon", { fetcher: first.fetcher, now: T })
+      expect(catalogDb.getMeta("pokemon:prices_pack_id")).toBe(PRICES_A)
+
       const broken = mirror({
         manifest: { printings: PRINTINGS_A, prices: PRICES_B, pricesAsOf: 40 },
         failPath: `/packs/prices-${PRICES_B}`,
       })
       await expect(
-        syncCatalogPrintingsAndPrices("pokemon", { fetcher: broken.fetcher, now: T }),
+        ensureCheckoutPricesFresh("pokemon", {
+          force: true,
+          fetcher: broken.fetcher,
+          now: T + 60_000,
+        }),
       ).resolves.toMatchObject({ pricesUpdated: true })
-      expect(broken.requested).toContain("/datasets/pokemon/prices.json")
+      expect(broken.requested.map((path) => path.split("?")[0])).toContain(
+        "/datasets/pokemon/prices.json",
+      )
       expect(catalogDb.getPrinting("pokemon", "svp-105")).toBeDefined()
       expect(price()).toBe(199)
-      expect(catalogDb.getMeta("pokemon:prices_pack_id")).toBeUndefined()
+      expect(catalogDb.getMeta("pokemon:prices_pack_id")).toBe("")
     })
   })
 })
