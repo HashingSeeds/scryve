@@ -36,7 +36,6 @@ export default {
     openScryveTo: "À l’ouverture de Scryve, afficher",
     launchDestination: {
       play: "Jouer",
-      decks: "Decks",
     },
     game: "Jeu",
     chooseGame: "Démarrer les nouvelles parties en",

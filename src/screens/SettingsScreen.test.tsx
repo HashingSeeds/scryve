@@ -395,6 +395,38 @@ describe("SettingsScreen", () => {
     )
   })
 
+  it("shows Play and My cards for launch destination while keeping the persisted decks value", () => {
+    const onSettingsChange = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <SettingsScreen
+          initialSettings={NO_SYSTEM_SETTINGS}
+          onBack={jest.fn()}
+          onSettingsChange={onSettingsChange}
+          onOpenAbout={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    expect(view.getByTestId("launch-destination-play")).toHaveTextContent("Play")
+    expect(view.getByTestId("launch-destination-decks")).toHaveTextContent("My cards")
+
+    fireEvent.press(view.getByTestId("launch-destination-decks"))
+    expect(onSettingsChange).toHaveBeenCalledWith(
+      expect.objectContaining({ launchDestination: "decks" }),
+    )
+
+    const options = { appIcon: false, blockedPlayers: false }
+    expect(
+      settingsItems(NO_SYSTEM_SETTINGS, options).find((item) => item.id === "openTo")?.value,
+    ).toBe("Play")
+    expect(
+      settingsItems({ ...NO_SYSTEM_SETTINGS, launchDestination: "decks" }, options).find(
+        (item) => item.id === "openTo",
+      )?.value,
+    ).toBe("My cards")
+  })
+
   it("hides the haptics switch on web, which has no haptics", () => {
     const platform = jest.replaceProperty(Platform, "OS", "web")
     try {

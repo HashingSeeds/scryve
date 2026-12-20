@@ -36,7 +36,6 @@ export default {
     openScryveTo: "Scryve起動時の表示",
     launchDestination: {
       play: "プレイ",
-      decks: "デッキ",
     },
     game: "ゲーム",
     chooseGame: "新しいゲームの初期設定",

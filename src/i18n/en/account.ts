@@ -39,7 +39,6 @@ const account = {
     launchDestination: {
       // The Play tab.
       play: "Play",
-      decks: "Decks",
     },
     game: "Game",
     // Heading of the picker for the game and format new games start with.

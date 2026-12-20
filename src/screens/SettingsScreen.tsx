@@ -19,6 +19,7 @@ import { counterLabel, defaultStartingLife, playSystemRules } from "@/features/g
 import { RENEWAL_REMINDER_DAYS, type PushKind } from "@/features/notifications/prefs"
 import {
   defaultGameLabel,
+  LAUNCH_DESTINATION_TX,
   type SettingsItemId,
   versionSummary,
 } from "@/features/settings/settingsItems"
@@ -214,7 +215,7 @@ export function SettingsScreen({
               key={destination}
               compact
               testID={`launch-destination-${destination}`}
-              tx={`account:settings.launchDestination.${destination}`}
+              tx={LAUNCH_DESTINATION_TX[destination]}
               selected={settings.launchDestination === destination}
               style={themed($choice)}
               onPress={() => update({ launchDestination: destination })}
