@@ -92,10 +92,8 @@ export function readScanFrame(input: {
   const framedBottomLines = photo.bottomLines?.length
     ? photo.bottomLines
     : framedLineObjectsFromCardBottom(photo, framing)
-  const outsideCatalog = printedOutsideCatalog(game, profile, [
-    ...rowsFromCardTop.flat(),
-    ...framedBottomLines.map((line) => line.text),
-  ])
+  const allLines = [...rowsFromCardTop.flat(), ...framedBottomLines.map((line) => line.text)]
+  const outsideCatalog = printedOutsideCatalog(game, profile, allLines)
   const hasBottomLines = !outsideCatalog && Boolean(photo.bottomLines?.length)
   const bottomLineObjects = outsideCatalog ? [] : framedBottomLines
   const bottomLines = bottomLineObjects.map((line) => line.text)
@@ -108,10 +106,12 @@ export function readScanFrame(input: {
   } = nameIndex
     ? namesFromCardTop(nameIndex, rowsFromCardTop, profile)
     : { match: undefined, peeking: [], sublineSuspect: false }
+  const allowCollectorFallback =
+    game !== "pokemon-ja" || Boolean(topRead) || allLines.some((line) => KANA_SCRIPT.test(line))
   const { read, usedCollectorFallback, recoveredHint } = reconcileReadWithHint(
     game,
     topRead,
-    frameHint,
+    allowCollectorFallback ? frameHint : { isToken: frameHint.isToken },
     { profile, bottomLines: hasBottomLines ? hintLines : undefined, lookup: input.lookup },
   )
   const textRead =

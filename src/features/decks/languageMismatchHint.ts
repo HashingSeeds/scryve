@@ -1,0 +1,76 @@
+const CYRILLIC_OR_HANGUL = /[\u0400-\u04ff\uac00-\ud7af]/g
+const KANA_CHARS = /[\u3041-\u3096\u30a1-\u30fa]/g
+const JA_SET_CODE = /\b(?:sv|sm|xy|bw|s|m)\d{1,2}[a-z]?\b/i
+const COLLECTOR_FRACTION = /\b\d{1,3}\s*\/\s*\d{2,3}\b/
+const POKEMON_HP = /\bHP\s*\d{2,3}\b/i
+const POKEMON_JA_TERMS =
+  /たね|進化|トレーナーズ|グッズ|サポート|スタジアム|エネルギー|ワザ|弱点|抵抗力|にげる|基本/
+
+const MAX_CYRILLIC_OR_HANGUL = 2
+const MIN_KANA_CHARS = 2
+export const LANGUAGE_MISMATCH_STREAK_THRESHOLD = 3
+
+export interface LanguageMismatchHintState {
+  streak: number
+  shown: boolean
+  active: boolean
+}
+
+export function newLanguageMismatchHintState(): LanguageMismatchHintState {
+  return { streak: 0, shown: false, active: false }
+}
+
+export function hasStrongJapanesePokemonEvidence(lines: readonly string[]): boolean {
+  if (lines.length === 0) return false
+  let kanaCount = 0
+  let hasStructuralCue = false
+  for (const line of lines) {
+    if ((line.match(CYRILLIC_OR_HANGUL)?.length ?? 0) > MAX_CYRILLIC_OR_HANGUL) {
+      return false
+    }
+    kanaCount += line.match(KANA_CHARS)?.length ?? 0
+    if (
+      !hasStructuralCue &&
+      (JA_SET_CODE.test(line) ||
+        COLLECTOR_FRACTION.test(line) ||
+        POKEMON_HP.test(line) ||
+        POKEMON_JA_TERMS.test(line))
+    ) {
+      hasStructuralCue = true
+    }
+  }
+  return kanaCount >= MIN_KANA_CHARS && hasStructuralCue
+}
+
+export function stepLanguageMismatchHint(
+  state: LanguageMismatchHintState,
+  input: {
+    enabled: boolean
+    unmatchedSteady: boolean
+    lines: readonly string[]
+  },
+): boolean {
+  if (!input.enabled) {
+    state.streak = 0
+    state.active = false
+    return false
+  }
+  if (state.shown) return false
+  if (!input.unmatchedSteady) {
+    state.streak = 0
+    return false
+  }
+  if (!hasStrongJapanesePokemonEvidence(input.lines)) {
+    state.streak = 0
+    return false
+  }
+  state.streak += 1
+  if (state.streak < LANGUAGE_MISMATCH_STREAK_THRESHOLD) return false
+  state.shown = true
+  state.active = true
+  return true
+}
+
+export function dismissLanguageMismatchHint(state: LanguageMismatchHintState) {
+  state.active = false
+}

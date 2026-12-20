@@ -1,5 +1,9 @@
-import { normalizePrintingName } from "@/features/collection/cardPricing"
-import { resolveScannedPrinting } from "@/features/collection/catalogSync"
+import { normalizePrintingName, valueCollectionEntries } from "@/features/collection/cardPricing"
+import {
+  checkCatalogAvailable,
+  clearCatalogAvailabilityCache,
+  resolveScannedPrinting,
+} from "@/features/collection/catalogSync"
 import { supportsCardPricing } from "@/features/collection/systemCapabilities"
 import { cardNameIndex, matchKey, namesFromCardTop } from "@/features/decks/cardNameMatch"
 import { collectorHintFromCardBottom } from "@/features/decks/cardScan"
@@ -317,5 +321,153 @@ describe("Japanese Pokémon catalog lookup and scanner matching", () => {
     })
     expect(jaEnergy.energyType).toBeUndefined()
     expect(jaEnergy.read).toBeUndefined()
+  })
+
+  it("checks pokemon-ja catalog availability from remote manifest and offline cache", async () => {
+    catalogDb.clearAll()
+    clearCatalogAvailabilityCache()
+
+    const missing = await checkCatalogAvailable("pokemon-ja", {
+      fetcher: (async () => ({ ok: false, status: 404 }) as Response) as typeof fetch,
+      now: 1000,
+    })
+    expect(missing).toBe(false)
+
+    clearCatalogAvailabilityCache()
+    const available = await checkCatalogAvailable("pokemon-ja", {
+      fetcher: (async () =>
+        ({
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({
+            printings: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            prices: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            pricesAsOf: 1700000000000,
+          }),
+        }) as unknown as Response) as typeof fetch,
+      now: 2000,
+    })
+    expect(available).toBe(true)
+
+    clearCatalogAvailabilityCache()
+    catalogDb.replacePrintings(
+      "pokemon-ja",
+      [
+        {
+          game: "pokemon-ja",
+          printingId: "ja:SV2a-001",
+          cardId: "ja:SV2a-001",
+          name: "フシギダネ",
+          nameNormalized: normalizePrintingName("フシギダネ"),
+          setCode: "sv2a",
+          setName: "ポケモンカード151",
+          collectorNumber: "001/165",
+          finishes: ["nonfoil"],
+        },
+      ],
+      "2026-01-01",
+    )
+    const offline = await checkCatalogAvailable("pokemon-ja", {
+      fetcher: (async () => {
+        throw new Error("offline")
+      }) as typeof fetch,
+      now: 3000,
+    })
+    expect(offline).toBe(true)
+    catalogDb.clearAll()
+  })
+
+  it("values saved Japanese Pokémon collection entries from pokemon-ja prices while keeping system pokemon", () => {
+    catalogDb.clearAll()
+    catalogDb.replacePrices("pokemon", [
+      {
+        game: "pokemon",
+        printingId: "sv03.5-001",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 100,
+        updatedAt: "2026-01-01",
+      },
+    ])
+    catalogDb.replacePrices("pokemon-ja", [
+      {
+        game: "pokemon-ja",
+        printingId: "ja:SV2a-001",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 450,
+        updatedAt: "2026-01-01",
+      },
+    ])
+
+    const valued = valueCollectionEntries("pokemon", [
+      { printingId: "sv03.5-001", finish: "nonfoil", condition: "NM", quantity: 1, language: "en" },
+      {
+        printingId: "ja:SV2a-001",
+        finish: "nonfoil",
+        condition: "NM",
+        quantity: 2,
+        language: "ja",
+      },
+    ])
+    expect(valued.items[0].retailCents).toBe(100)
+    expect(valued.items[1].retailCents).toBe(450)
+    expect(valued.totals.retailCents).toBe(1000)
+    catalogDb.clearAll()
+  })
+
+  it("blocks collector-only fallback on Chinese Ditto 121/103 in pokemon-ja mode", () => {
+    catalogDb.clearAll()
+    catalogDb.replacePrintings(
+      "pokemon-ja",
+      [
+        {
+          game: "pokemon-ja",
+          printingId: "ja:M6a-121",
+          cardId: "ja:M6a-121",
+          name: "メタモン",
+          nameNormalized: normalizePrintingName("メタモン"),
+          setCode: "m6a",
+          setName: "M6a",
+          collectorNumber: "121/103",
+          finishes: ["nonfoil"],
+        },
+      ],
+      "2026-01-01",
+    )
+    const framing = {
+      view: { width: 1000, height: 1400 },
+      frame: { x: 0, y: 0, width: 1000, height: 1400 },
+    }
+    const read = readScanFrame({
+      game: "pokemon-ja",
+      profile: "pokemon_tcg",
+      nameIndex: cardNameIndex(["メタモン"]),
+      photo: {
+        width: 1000,
+        height: 1400,
+        lines: [
+          { text: "百变怪", x: 0.1, y: 0.05, width: 0.4, height: 0.05, angle: 0, confidence: 1 },
+        ],
+        bottomLines: [
+          {
+            text: "m6a 121/103",
+            x: 0.05,
+            y: 0.92,
+            width: 0.35,
+            height: 0.04,
+            angle: 0,
+            confidence: 1,
+          },
+        ],
+      },
+      framing,
+      upsideDown: false,
+    })
+    expect(read.read).toBeUndefined()
+    catalogDb.clearAll()
   })
 })
