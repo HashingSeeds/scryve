@@ -1,4 +1,5 @@
-import { act, fireEvent, render } from "@testing-library/react-native"
+import { Share } from "react-native"
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 
 import { Text } from "@/components/Text"
 import { ThemeProvider } from "@/theme/context"
@@ -10,6 +11,7 @@ import {
   addMissingToToBuy,
   addToToBuy,
   changeToBuyQuantity,
+  deductToBuyQuantities,
   listToBuy,
   removeToBuyEntries,
   setToBuyCondition,
@@ -18,13 +20,30 @@ import {
   useToBuyRevision,
 } from "./toBuyStore"
 
+const mockConvexMutation = jest.fn()
+
+jest.mock("@/features/auth/config", () => ({
+  readPublicCloudConfig: () => ({
+    configured: true,
+    value: {
+      clerkPublishableKey: "pk_test_Y2xlcmsuZXhhbXBsZS5jb20k",
+      convexUrl: "https://example.convex.cloud",
+      inviteOrigin: "https://scryve.app",
+    },
+  }),
+}))
+
 jest.mock("convex/react", () => ({
-  useConvex: () => ({ action: jest.fn().mockResolvedValue([]) }),
+  useConvex: () => ({
+    action: jest.fn().mockResolvedValue([]),
+    mutation: (...args: unknown[]) => mockConvexMutation(...args),
+  }),
   useAction: () => jest.fn(),
   useConvexConnectionState: () => ({ isWebSocketConnected: true }),
 }))
 
 beforeEach(() => {
+  mockConvexMutation.mockReset()
   setCollectionScope(LOCAL_COLLECTION_SCOPE)
   clear()
 })
@@ -33,7 +52,14 @@ jest.mock("@/features/game/systemVisibility", () => ({
   VISIBLE_SYSTEM_IDS: ["mtg", "pokemon"],
 }))
 
-function renderCards(game: "mtg" | "pokemon" = "mtg") {
+function renderCards(
+  game: "all" | "mtg" | "pokemon" = "mtg",
+  options?: {
+    canSharePullList?: boolean
+    onRequestSignIn?: (reason: string) => void
+    onOpenPullList?: (token: string) => void
+  },
+) {
   return render(
     <ThemeProvider initialContext="dark">
       <CardsCollection
@@ -42,6 +68,9 @@ function renderCards(game: "mtg" | "pokemon" = "mtg") {
         format="commander"
         back={{ label: "Play", onPress: jest.fn() }}
         onGameChange={jest.fn()}
+        canSharePullList={options?.canSharePullList}
+        onRequestSignIn={options?.onRequestSignIn}
+        onOpenPullList={options?.onOpenPullList}
       />
     </ThemeProvider>,
   )
@@ -140,6 +169,124 @@ describe("toBuyStore", () => {
     expect(listToBuy("mtg")).toEqual([expect.objectContaining({ id: rhystic.id })])
 
     setSpy.mockRestore()
+  })
+
+  it("deducts imported quantities from open rows and removes fully satisfied rows", () => {
+    addToToBuy("mtg", {
+      name: "Lightning Bolt",
+      cardId: "ora-bolt",
+      printingId: "fdn-123",
+      quantity: 4,
+    })
+    addToToBuy("mtg", {
+      name: "Sol Ring",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      quantity: 1,
+    })
+    addToToBuy("mtg", {
+      name: "Sol Ring",
+      cardId: "ora-sol",
+      printingId: "c21-263",
+      quantity: 2,
+    })
+
+    deductToBuyQuantities("mtg", [
+      { name: "Lightning Bolt", cardId: "ora-bolt", printingId: "fdn-123", quantity: 1 },
+      { name: "Sol Ring", cardId: "ora-sol", printingId: "cmm-410", quantity: 1 },
+    ])
+
+    const remaining = listToBuy("mtg")
+    expect(remaining.find((entry) => entry.printingId === "fdn-123")).toMatchObject({
+      quantity: 3,
+      done: false,
+    })
+    expect(remaining.find((entry) => entry.printingId === "cmm-410")).toBeUndefined()
+    expect(remaining.find((entry) => entry.printingId === "c21-263")).toMatchObject({
+      quantity: 2,
+      done: false,
+    })
+  })
+
+  it("ignores repeated To buy deductions with the same batchId while keeping the main storage key a bare array", () => {
+    addToToBuy("mtg", {
+      name: "Lightning Bolt",
+      cardId: "ora-bolt",
+      printingId: "fdn-123",
+      quantity: 4,
+    })
+    const [entry] = listToBuy("mtg")
+    const deduction = [
+      {
+        id: entry.id,
+        name: "Lightning Bolt",
+        cardId: "ora-bolt",
+        printingId: "fdn-123",
+        quantity: 1,
+      },
+    ]
+
+    deductToBuyQuantities("mtg", deduction, "batch-op-1")
+    expect(listToBuy("mtg")[0].quantity).toBe(3)
+    const rawMain = storage.getString("scryve.cards.toBuy.v1.mtg")
+    expect(Array.isArray(JSON.parse(rawMain!))).toBe(true)
+    expect(JSON.parse(storage.getString("scryve.cards.toBuyApplied.v1.mtg")!)).toEqual([
+      "batch-op-1",
+    ])
+
+    deductToBuyQuantities("mtg", deduction, "batch-op-1")
+    expect(listToBuy("mtg")[0].quantity).toBe(3)
+
+    addToToBuy("mtg", { name: "Forest", quantity: 1 })
+    deductToBuyQuantities("mtg", deduction, "batch-op-1")
+    expect(listToBuy("mtg").find((row) => row.id === entry.id)?.quantity).toBe(3)
+    expect(Array.isArray(JSON.parse(storage.getString("scryve.cards.toBuy.v1.mtg")!))).toBe(true)
+  })
+
+  it("deducts from an exact source To buy row even after the user marks it Bought", () => {
+    addToToBuy("mtg", {
+      name: "Lightning Bolt",
+      cardId: "ora-bolt",
+      printingId: "fdn-123",
+      quantity: 4,
+    })
+    addToToBuy("mtg", {
+      name: "Arcane Signet",
+      cardId: "ora-signet",
+      printingId: "cmm-367",
+      quantity: 1,
+    })
+    const [bolt, signet] = listToBuy("mtg")
+    setToBuyDone("mtg", bolt.id, true)
+    setToBuyDone("mtg", signet.id, true)
+
+    deductToBuyQuantities(
+      "mtg",
+      [
+        {
+          id: bolt.id,
+          name: "Lightning Bolt",
+          cardId: "ora-bolt",
+          printingId: "fdn-123",
+          quantity: 1,
+        },
+        {
+          id: signet.id,
+          name: "Arcane Signet",
+          cardId: "ora-signet",
+          printingId: "cmm-367",
+          quantity: 1,
+        },
+      ],
+      "batch-bought-1",
+    )
+
+    const remaining = listToBuy("mtg")
+    expect(remaining.find((row) => row.id === signet.id)).toBeUndefined()
+    expect(remaining.find((row) => row.id === bolt.id)).toMatchObject({
+      quantity: 3,
+      done: true,
+    })
   })
 
   it("isolates To buy lists per collection scope and preserves legacy local data", () => {
@@ -462,4 +609,109 @@ it("stores, updates, and clears desired condition on To buy entries", () => {
   addToToBuy("mtg", { name: "Sol Ring", printingId: "cmm-410", quantity: 1 })
   expect(listToBuy("mtg")[0].done).toBe(false)
   expect(listToBuy("mtg")[0].condition).toBeUndefined()
+})
+
+it("shares a store pull list from the To buy tab and requires sign-in when signed out", async () => {
+  addToToBuy("mtg", {
+    name: "Sol Ring",
+    printingId: "cmm-410",
+    setCode: "cmm",
+    quantity: 2,
+    condition: "LP",
+  })
+
+  const onRequestSignIn = jest.fn()
+  const signedOutView = renderCards("mtg", { canSharePullList: false, onRequestSignIn })
+  fireEvent.press(signedOutView.getByTestId("collection-tabs-buy"))
+  fireEvent.press(signedOutView.getByTestId("collection-share-pull-list"))
+  expect(signedOutView.getByTestId("collection-pull-list-error")).toBeTruthy()
+  expect(onRequestSignIn).toHaveBeenCalledTimes(1)
+  expect(mockConvexMutation).not.toHaveBeenCalled()
+  signedOutView.unmount()
+
+  const token = "toBuyPullListToken1234567890123456789012345"
+  mockConvexMutation.mockResolvedValueOnce({ token, itemCount: 1 })
+  const shareSpy = jest.spyOn(Share, "share").mockResolvedValueOnce({ action: Share.sharedAction })
+  const onOpenPullList = jest.fn()
+
+  const view = renderCards("mtg", { canSharePullList: true, onOpenPullList })
+  fireEvent.press(view.getByTestId("collection-tabs-buy"))
+  fireEvent.press(view.getByTestId("collection-share-pull-list"))
+
+  await waitFor(() => {
+    expect(view.getByTestId("collection-pull-list-notice")).toBeTruthy()
+  })
+  expect(mockConvexMutation).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      game: "mtg",
+      items: [expect.objectContaining({ name: "Sol Ring", quantity: 2, condition: "LP" })],
+    }),
+  )
+  fireEvent.press(view.getByTestId("collection-open-pull-list"))
+  expect(onOpenPullList).toHaveBeenCalledWith(token)
+
+  shareSpy.mockRestore()
+})
+
+it("scopes To buy pull list creation under All to a single game directly or via picker when multiple games remain", async () => {
+  addToToBuy("mtg", { name: "Sol Ring", printingId: "cmm-410", quantity: 1 })
+  const [boughtSol] = listToBuy("mtg")
+  setToBuyDone("mtg", boughtSol.id, true)
+  addToToBuy("pokemon", { name: "Pikachu", printingId: "base1-58", quantity: 2 })
+
+  const singleToken = "singleGamePullListToken12345678901234567890"
+  mockConvexMutation.mockResolvedValueOnce({ token: singleToken, itemCount: 1 })
+  const shareSpy = jest.spyOn(Share, "share").mockResolvedValue({ action: Share.sharedAction })
+  const onOpenPullList = jest.fn()
+
+  const singleView = renderCards("all", { canSharePullList: true, onOpenPullList })
+  fireEvent.press(singleView.getByTestId("collection-tabs-buy"))
+  fireEvent.press(singleView.getByTestId("collection-share-pull-list"))
+
+  await waitFor(() => {
+    expect(singleView.getByTestId("collection-pull-list-notice")).toBeTruthy()
+  })
+  expect(singleView.queryByTestId("deck-action-pull-list-game-pokemon")).toBeNull()
+  expect(mockConvexMutation).toHaveBeenCalledTimes(1)
+  expect(mockConvexMutation).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      game: "pokemon",
+      items: [expect.objectContaining({ name: "Pikachu", quantity: 2 })],
+    }),
+  )
+  singleView.unmount()
+
+  mockConvexMutation.mockReset()
+  addToToBuy("mtg", { name: "Arcane Signet", printingId: "cmm-367", quantity: 1 })
+
+  const multiToken = "multiGamePullListToken123456789012345678901"
+  mockConvexMutation.mockResolvedValueOnce({ token: multiToken, itemCount: 1 })
+
+  const multiView = renderCards("all", { canSharePullList: true, onOpenPullList })
+  fireEvent.press(multiView.getByTestId("collection-tabs-buy"))
+  fireEvent.press(multiView.getByTestId("collection-share-pull-list"))
+
+  expect(mockConvexMutation).not.toHaveBeenCalled()
+  expect(multiView.getByTestId("deck-action-pull-list-game-mtg")).toBeTruthy()
+  expect(multiView.getByTestId("deck-action-pull-list-game-pokemon")).toBeTruthy()
+
+  fireEvent.press(multiView.getByTestId("deck-action-pull-list-game-pokemon"))
+
+  await waitFor(() => {
+    expect(multiView.getByTestId("collection-pull-list-notice")).toBeTruthy()
+  })
+  expect(mockConvexMutation).toHaveBeenCalledTimes(1)
+  expect(mockConvexMutation).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      game: "pokemon",
+      items: [expect.objectContaining({ name: "Pikachu", quantity: 2 })],
+    }),
+  )
+  fireEvent.press(multiView.getByTestId("collection-open-pull-list"))
+  expect(onOpenPullList).toHaveBeenCalledWith(multiToken)
+
+  shareSpy.mockRestore()
 })

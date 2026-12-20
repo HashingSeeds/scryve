@@ -180,6 +180,11 @@ export type ScannedPrintingPayload = {
   buylistCents?: number
 }
 
+export type ScanMatchFeedback = {
+  kind: "matched" | "already" | "notFound"
+  message: string
+}
+
 type ScannedCard = CardNameMatch & {
   id: number
   alternates: string[]
@@ -194,6 +199,7 @@ type ScannedCard = CardNameMatch & {
   retailCents?: number
   buylistCents?: number
   slot?: DeckScanSlot
+  symbolOnly?: boolean
   state: "adding" | "retrying" | "added" | "failed"
 }
 type CameraAddTally = {
@@ -211,6 +217,7 @@ type ScanStatus =
   | "same"
   | { error: string }
   | { alreadyInDeck: string }
+  | { feedback: string; tone: ScanMatchFeedback["kind"] }
 
 type AcceptOptions = {
   evidence?: PrintingEvidence
@@ -250,10 +257,11 @@ function offersPrintingReview() {
 }
 
 function statusText(status: ScanStatus) {
-  if (typeof status === "object")
-    return "error" in status
-      ? status.error
-      : translate("decks:cardScan.alreadyInDeck", { card: status.alreadyInDeck })
+  if (typeof status === "object") {
+    if ("error" in status) return status.error
+    if ("feedback" in status) return status.feedback
+    return translate("decks:cardScan.alreadyInDeck", { card: status.alreadyInDeck })
+  }
   return translate(`decks:cardScan.${status}`)
 }
 
@@ -293,6 +301,7 @@ type CardScannerProps = {
   removeCard?: (name: string, scanId?: number) => void
   onRead?: (scan: CardScan, match: string | undefined) => void
   onScanPrinting?: (scan: ScannedPrintingPayload) => void
+  onMatchScan?: (scan: ScannedPrintingPayload) => ScanMatchFeedback
   onUpdatePrinting?: (id: number, update: ScannedPrintingUpdate) => boolean | void
   editsLanguage?: boolean
   instantLocalLookup?: boolean
@@ -337,6 +346,7 @@ function ScanSession({
   removeCard,
   onRead,
   onScanPrinting,
+  onMatchScan,
   onUpdatePrinting,
   editsLanguage = false,
   instantLocalLookup = false,
@@ -438,6 +448,8 @@ function ScanSession({
   const waiting = useRef<ScannedCard[]>([])
   const batchTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const lookups = useRef(new Map<number, Promise<ScannedCardAdd>>())
+  const matchedScanIds = useRef(new Set<number>())
+  const unmatchedSymbolScans = useRef(new Map<number, Omit<ScannedCard, "id" | "state">>())
   const settleLookup = useRef(new Map<number, (result: ScannedCardAdd) => void>())
   const retries = useRef(new Map<number, number>())
   const retryTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>())
@@ -601,6 +613,65 @@ function ScanSession({
     }: AcceptOptions = {},
   ) {
     const id = nextId.current++
+    if (onMatchScan) {
+      const outcome = onMatchScan({
+        id,
+        name: card.name,
+        cardId: card.cardId,
+        ...(symbolOnly
+          ? {}
+          : {
+              printingId: card.printingId,
+              setCode: card.setCode,
+              collectorNumber: card.collectorNumber,
+            }),
+        finish: card.finish,
+        condition: card.condition,
+        language: card.language,
+        imageUrl: card.imageUrl,
+        retailCents: card.retailCents,
+        buylistCents: card.buylistCents,
+      })
+      const acceptedAt = Date.now()
+      lastAcceptedAt.current = acceptedAt
+      diagnostics.recordAccept({ name: card.name, at: acceptedAt, explicitRepeat })
+      noteAccepted(
+        scanState.current,
+        {
+          id,
+          name: card.name,
+          printingId: card.printingId,
+          setCode: card.setCode,
+          collectorNumber: card.collectorNumber,
+          finish: card.finish,
+          condition: card.condition,
+          evidence,
+          visualPick,
+          ...(symbolOnly ? { symbolOnly: true as const } : {}),
+          language: card.language,
+        },
+        acceptedAt,
+      )
+      setStatus({ feedback: outcome.message, tone: outcome.kind })
+      if (outcome.kind === "matched") {
+        matchedScanIds.current.add(id)
+        unmatchedSymbolScans.current.delete(id)
+        scanHaptic("added")
+        const matchedScanned: ScannedCard = {
+          ...card,
+          ...(symbolOnly ? { symbolOnly: true } : {}),
+          id,
+          state: "added",
+        }
+        setAdded((current) => [matchedScanned, ...current])
+        confirm(matchedScanned)
+        lookups.current.set(id, Promise.resolve({ imageUrl: card.imageUrl }))
+        return id
+      }
+      if (symbolOnly) unmatchedSymbolScans.current.set(id, card)
+      scanHaptic("skipped")
+      return undefined
+    }
     const scanned: ScannedCard = {
       ...card,
       id,
@@ -724,9 +795,57 @@ function ScanSession({
       if (refined.printing === "confirmed") tally.printing = "confirmed"
       else tally.viablePrintings = refined.viablePrintings
     }
+    const confirmedPrinting = refined?.printing === "confirmed" || next.evidence === "setAndNumber"
+    const finishMatchUpgrade = (id: number, upgradedCard: Omit<ScannedCard, "id" | "state">) => {
+      if (!onMatchScan) return
+      if (!confirmedPrinting) {
+        unmatchedSymbolScans.current.set(id, upgradedCard)
+        return
+      }
+      unmatchedSymbolScans.current.delete(id)
+      const outcome = onMatchScan({
+        id,
+        name: upgradedCard.name,
+        cardId: upgradedCard.cardId,
+        printingId: upgradedCard.printingId,
+        setCode: upgradedCard.setCode,
+        collectorNumber: upgradedCard.collectorNumber,
+        finish: upgradedCard.finish,
+        condition: upgradedCard.condition,
+        language: upgradedCard.language,
+        imageUrl: upgradedCard.imageUrl,
+        retailCents: upgradedCard.retailCents,
+        buylistCents: upgradedCard.buylistCents,
+      })
+      setStatus({ feedback: outcome.message, tone: outcome.kind })
+      if (outcome.kind === "matched") {
+        matchedScanIds.current.add(id)
+        scanHaptic("added")
+        const matchedScanned: ScannedCard = {
+          ...upgradedCard,
+          symbolOnly: undefined,
+          id,
+          state: "added",
+        }
+        setAdded((current) => [matchedScanned, ...current])
+        confirm(matchedScanned)
+        lookups.current.set(id, Promise.resolve({ imageUrl: upgradedCard.imageUrl }))
+        holdCameraAdd(scan, scan.held ?? scan.lastFrameKey ?? last.name, id)
+        return
+      }
+      scanHaptic("skipped")
+    }
     if (!change && !language) {
       scan.lastAccepted = next
       noteRefined()
+      if (onMatchScan) {
+        if (matchedScanIds.current.has(last.id)) {
+          if (confirmedPrinting) updateCard(last.id, { symbolOnly: undefined })
+        } else {
+          const pendingSymbolCard = unmatchedSymbolScans.current.get(last.id)
+          if (pendingSymbolCard) finishMatchUpgrade(last.id, pendingSymbolCard)
+        }
+      }
       return
     }
     const committed =
@@ -765,6 +884,21 @@ function ScanSession({
       retailCents: price?.retailCents,
       buylistCents: price?.buylistCents,
       language: next.language,
+    }
+    if (onMatchScan) {
+      scan.lastAccepted = next
+      noteRefined()
+      if (matchedScanIds.current.has(last.id)) {
+        updateCard(last.id, {
+          ...scannerUpdate,
+          ...(confirmedPrinting ? { symbolOnly: undefined } : {}),
+        })
+        return
+      }
+      const pendingSymbolCard = unmatchedSymbolScans.current.get(last.id)
+      if (!pendingSymbolCard || (!committed && !pendingSymbolCard.printingId)) return
+      finishMatchUpgrade(last.id, { ...pendingSymbolCard, ...scannerUpdate })
+      return
     }
     const revision = (printingEditRevision.current.get(last.id) ?? 0) + 1
     const queued = waiting.current.find((item) => item.id === last.id)
@@ -905,9 +1039,13 @@ function ScanSession({
     }
     const { frameKey, resolved, bottomHint, judgment } = step
     // why: the card counts as in the deck from here, before add() puts it in addedRef.
-    setStatus(
-      singleton && !BASIC_LANDS.has(step.match.name) ? { alreadyInDeck: step.match.name } : "same",
-    )
+    if (!onMatchScan) {
+      setStatus(
+        singleton && !BASIC_LANDS.has(step.match.name)
+          ? { alreadyInDeck: step.match.name }
+          : "same",
+      )
+    }
     const alternates = effectiveNameIndex
       ? closestNamesFromCardTop(
           effectiveNameIndex,
@@ -1020,9 +1158,11 @@ function ScanSession({
     )
   }
 
-  // why: a warning like a set-lock rejection is about the card still in view, so its repeat frames keep it.
+  // why: a warning like a set-lock rejection or pull-list match feedback is about the card still in view, so its repeat frames keep it.
   function keepErrorOr(next: ScanStatus) {
-    setStatus((current) => (typeof current === "object" && "error" in current ? current : next))
+    setStatus((current) =>
+      typeof current === "object" && ("error" in current || "feedback" in current) ? current : next,
+    )
   }
 
   function heldCardStatus(name: string): ScanStatus {
@@ -1133,6 +1273,7 @@ function ScanSession({
       imageUrl: printing.smallImageUrl ?? printing.imageUrl,
       retailCents: edit.retailCents,
       buylistCents: edit.buylistCents,
+      symbolOnly: undefined,
     }
     const queued = waiting.current.find((item) => item.id === target.id)
     if (queued) {
@@ -1190,9 +1331,13 @@ function ScanSession({
 
   // why: +1 on the bar adds the card just scanned again without holding it back in the frame.
   function addCopy(card: ScannedCard) {
-    const { id, state: _state, ...copy } = card
+    const { id, state: _state, symbolOnly, ...copy } = card
+    const pendingEdit = pendingEdits.current.get(id)
     // why: an edit still waiting on the first add is the printing the player chose, so the copy takes it.
-    accept({ ...copy, ...pendingEdits.current.get(id) }, { explicitRepeat: true })
+    accept(
+      { ...copy, ...pendingEdit },
+      { explicitRepeat: true, ...(symbolOnly && !pendingEdit ? { symbolOnly: true } : {}) },
+    )
     // why: the copy repeats a card already confirmed, so later frames must not refine its finish or printing.
     scanState.current.lastAccepted = undefined
   }
@@ -1742,9 +1887,11 @@ function ScanSession({
                           size="sm"
                           style={[$onCameraDim, $readoutText]}
                           tx={
-                            onScanPrinting
-                              ? "decks:collection.emptySession"
-                              : "decks:cardScan.empty"
+                            onMatchScan
+                              ? "decks:pullList.scanPrompt"
+                              : onScanPrinting
+                                ? "decks:collection.emptySession"
+                                : "decks:cardScan.empty"
                           }
                         />
                       </View>
@@ -1754,7 +1901,43 @@ function ScanSession({
                   <View
                     style={[$hintSlot, { minHeight: 2 * $sizeStyles.sm.lineHeight * fontScale }]}
                   >
-                    {pausedOnSame ? (
+                    {typeof status === "object" && "feedback" in status ? (
+                      <TouchableOpacity
+                        testID="card-scan-match-feedback"
+                        accessibilityRole="button"
+                        style={[
+                          $samePill,
+                          {
+                            borderColor:
+                              status.tone === "matched"
+                                ? theme.colors.tint
+                                : status.tone === "already"
+                                  ? CAMERA_WARN
+                                  : ON_CAMERA_DIM,
+                          },
+                        ]}
+                        hitSlop={PILL_HIT_SLOP}
+                        onPress={addAnother}
+                      >
+                        {status.tone === "matched" ? (
+                          <Icon icon="check" size={14} color={theme.colors.tint} />
+                        ) : null}
+                        <Text
+                          size="sm"
+                          weight="medium"
+                          numberOfLines={1}
+                          style={{
+                            color:
+                              status.tone === "matched"
+                                ? theme.colors.tint
+                                : status.tone === "already"
+                                  ? CAMERA_WARN
+                                  : ON_CAMERA,
+                          }}
+                          text={status.feedback}
+                        />
+                      </TouchableOpacity>
+                    ) : pausedOnSame ? (
                       <TouchableOpacity
                         testID="card-scan-same-pill"
                         accessibilityRole="button"

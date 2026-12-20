@@ -119,6 +119,8 @@ export function LibraryTabs({
                 system={myCardsSystem}
                 scan={scan}
                 ownerId={account.ownerId}
+                canSharePullList={Boolean(account.isSignedIn)}
+                onRequestSignIn={account.requestSignIn}
                 headerUtility={headerUtility}
                 onSystemChange={setMyCardsSystem}
               />
@@ -161,6 +163,8 @@ const MyCardsTab = memo(function MyCardsTab({
   system,
   scan,
   ownerId,
+  canSharePullList,
+  onRequestSignIn,
   headerUtility,
   onSystemChange,
 }: {
@@ -169,6 +173,8 @@ const MyCardsTab = memo(function MyCardsTab({
   system: CollectionSystem
   scan?: boolean
   ownerId?: string
+  canSharePullList: boolean
+  onRequestSignIn?: (reason: string) => void
   headerUtility: ReactElement
   onSystemChange: (system: CollectionSystem) => void
 }) {
@@ -202,6 +208,10 @@ const MyCardsTab = memo(function MyCardsTab({
     })
   }, [])
 
+  const onOpenPullList = useCallback((token: string) => {
+    router.push({ pathname: "/deck/[token]", params: { token } })
+  }, [])
+
   if (prereleaseBuild()) {
     return (
       <CardsCollection
@@ -211,6 +221,9 @@ const MyCardsTab = memo(function MyCardsTab({
         game={system}
         scan={scan}
         ownerId={ownerId}
+        canSharePullList={canSharePullList}
+        onRequestSignIn={onRequestSignIn}
+        onOpenPullList={onOpenPullList}
         headerUtility={headerUtility}
         onGameChange={onSystemChange}
         onAddDeck={onAddDeck}

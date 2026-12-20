@@ -1,0 +1,557 @@
+import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter"
+import { ConvexError, v } from "convex/values"
+
+import { components } from "./_generated/api"
+import type { MutationCtx, QueryCtx } from "./_generated/server"
+import { mutation, query } from "./_generated/server"
+import { loadSharedDeckByToken } from "./decks"
+import { requireUser } from "./lib/auth"
+import { SHARE_TOKEN, shareToken } from "./lib/deckShares"
+import {
+  MAX_ACTIVE_PULL_LISTS_PER_USER,
+  MAX_PULL_LIST_BYTES,
+  MAX_PULL_LIST_ITEMS,
+  MAX_PULL_LIST_QUANTITY,
+  MAX_PULL_LIST_TITLE_LENGTH,
+  pullListImportQuantityValidator,
+  pullListItemInputValidator,
+  pullListPayloadBytes,
+  type PullListImportQuantity,
+  type PullListItem,
+  type PullListItemInput,
+} from "./lib/pullLists"
+import { isSystemId } from "./lib/systems"
+
+const pullListRateLimiter = new RateLimiter(components.rateLimiter, {
+  createPullList: { kind: "token bucket", rate: 30, period: HOUR, capacity: 15 },
+  setPullListItem: { kind: "token bucket", rate: 180, period: MINUTE, capacity: 60 },
+})
+
+const MAX_ITEM_ID_LENGTH = 128
+const MAX_CARD_NAME_LENGTH = 200
+const MAX_FIELD_ID_LENGTH = 128
+const MAX_SHORT_META_LENGTH = 32
+const MAX_IMAGE_URL_LENGTH = 512
+const MAX_SOURCE_DECK_KEY_LENGTH = 128
+const MAX_IMPORT_OPERATION_ID_LENGTH = 128
+const MAX_RECENT_IMPORT_OPS = 32
+
+function optionalTrimmed(value: string | undefined, maxLength: number): string | undefined {
+  if (value === undefined) return undefined
+  const trimmed = value.trim()
+  if (!trimmed) return undefined
+  return trimmed.slice(0, maxLength)
+}
+
+function optionalHttpsUrl(value: string | undefined): string | undefined {
+  const trimmed = optionalTrimmed(value, MAX_IMAGE_URL_LENGTH)
+  if (!trimmed || !trimmed.startsWith("https://")) return undefined
+  return trimmed
+}
+
+function normalizeItems(inputs: readonly PullListItemInput[]): PullListItem[] {
+  if (inputs.length === 0) {
+    throw new ConvexError({
+      code: "empty_pull_list",
+      message: "Pull list must include at least one card",
+    })
+  }
+  if (inputs.length > MAX_PULL_LIST_ITEMS) {
+    throw new ConvexError({
+      code: "pull_list_too_large",
+      message: `Pull list cannot exceed ${MAX_PULL_LIST_ITEMS} items`,
+    })
+  }
+  const seenIds = new Set<string>()
+  return inputs.map((raw) => {
+    const id = raw.id.trim()
+    if (!id || id.length > MAX_ITEM_ID_LENGTH) {
+      throw new ConvexError({ code: "invalid_pull_list_item", message: "Invalid item id" })
+    }
+    if (seenIds.has(id)) {
+      throw new ConvexError({ code: "duplicate_pull_list_item", message: "Duplicate item id" })
+    }
+    seenIds.add(id)
+    const name = raw.name.trim()
+    if (!name || name.length > MAX_CARD_NAME_LENGTH) {
+      throw new ConvexError({ code: "invalid_pull_list_item", message: "Invalid card name" })
+    }
+    if (
+      !Number.isInteger(raw.quantity) ||
+      raw.quantity < 1 ||
+      raw.quantity > MAX_PULL_LIST_QUANTITY
+    ) {
+      throw new ConvexError({
+        code: "invalid_pull_list_quantity",
+        message: `Quantity must be between 1 and ${MAX_PULL_LIST_QUANTITY}`,
+      })
+    }
+    const pulled = raw.pulled ?? 0
+    if (!Number.isInteger(pulled) || pulled < 0 || pulled > raw.quantity) {
+      throw new ConvexError({
+        code: "invalid_pulled_count",
+        message: "Pulled count must be between 0 and quantity",
+      })
+    }
+    const cardId = optionalTrimmed(raw.cardId, MAX_FIELD_ID_LENGTH)
+    const printingId = optionalTrimmed(raw.printingId, MAX_FIELD_ID_LENGTH)
+    const setCode = optionalTrimmed(raw.setCode, MAX_SHORT_META_LENGTH)
+    const collectorNumber = optionalTrimmed(raw.collectorNumber, MAX_SHORT_META_LENGTH)
+    const condition = optionalTrimmed(raw.condition, MAX_SHORT_META_LENGTH)
+    const imageUrl = optionalHttpsUrl(raw.imageUrl)
+    const smallImageUrl = optionalHttpsUrl(raw.smallImageUrl)
+    return {
+      id,
+      name,
+      quantity: raw.quantity,
+      pulled,
+      ...(cardId ? { cardId } : {}),
+      ...(printingId ? { printingId } : {}),
+      ...(setCode ? { setCode } : {}),
+      ...(collectorNumber ? { collectorNumber } : {}),
+      ...(condition ? { condition } : {}),
+      ...(imageUrl ? { imageUrl } : {}),
+      ...(smallImageUrl ? { smallImageUrl } : {}),
+    }
+  })
+}
+
+async function generateUniqueToken(ctx: MutationCtx): Promise<string> {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const token = shareToken()
+    const [existingPullList, existingDeckShare] = await Promise.all([
+      ctx.db
+        .query("pullLists")
+        .withIndex("by_token", (q) => q.eq("token", token))
+        .unique(),
+      ctx.db
+        .query("deckShares")
+        .withIndex("by_token", (q) => q.eq("token", token))
+        .unique(),
+    ])
+    if (!existingPullList && !existingDeckShare) return token
+  }
+  throw new ConvexError({ code: "token_generation_failed", message: "Could not create link" })
+}
+
+async function loadPullListByToken(ctx: QueryCtx, token: string) {
+  if (!SHARE_TOKEN.test(token)) return null
+  const doc = await ctx.db
+    .query("pullLists")
+    .withIndex("by_token", (q) => q.eq("token", token))
+    .unique()
+  if (!doc) return null
+  const identity = await ctx.auth.getUserIdentity()
+  const viewer = identity
+    ? await ctx.db
+        .query("users")
+        .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
+        .unique()
+    : null
+  const isOwner = Boolean(viewer && doc.ownerUserId === viewer._id)
+  return {
+    token: doc.token,
+    title: doc.title,
+    game: doc.game,
+    ...(isOwner && doc.sourceDeckKey ? { sourceDeckKey: doc.sourceDeckKey } : {}),
+    isOwner,
+    items: doc.items,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  }
+}
+
+async function loadEditablePullListItem(ctx: MutationCtx, token: string, itemId: string) {
+  if (!SHARE_TOKEN.test(token)) {
+    throw new ConvexError({
+      code: "pull_list_not_found",
+      message: "This pull list is no longer available",
+    })
+  }
+  const doc = await ctx.db
+    .query("pullLists")
+    .withIndex("by_token", (q) => q.eq("token", token))
+    .unique()
+  if (!doc) {
+    throw new ConvexError({
+      code: "pull_list_not_found",
+      message: "This pull list is no longer available",
+    })
+  }
+  if (!(await pullListRateLimiter.limit(ctx, "setPullListItem", { key: doc._id })).ok) {
+    throw new ConvexError({
+      code: "rate_limited",
+      message: "Too many updates; try again in a moment",
+    })
+  }
+  const index = doc.items.findIndex((item) => item.id === itemId)
+  if (index === -1) {
+    throw new ConvexError({
+      code: "pull_list_item_not_found",
+      message: "Card not found on this pull list",
+    })
+  }
+  return { doc, index, item: doc.items[index] }
+}
+
+export const create = mutation({
+  args: {
+    title: v.string(),
+    game: v.string(),
+    sourceDeckKey: v.optional(v.string()),
+    items: v.array(pullListItemInputValidator),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx)
+    if (!(await pullListRateLimiter.limit(ctx, "createPullList", { key: user._id })).ok) {
+      throw new ConvexError({
+        code: "rate_limited",
+        message: "Too many pull lists created; try again later",
+      })
+    }
+    const title = args.title.trim()
+    if (!title || title.length > MAX_PULL_LIST_TITLE_LENGTH) {
+      throw new ConvexError({
+        code: "invalid_pull_list_title",
+        message: "Pull list title is invalid",
+      })
+    }
+    if (!isSystemId(args.game)) {
+      throw new ConvexError({ code: "invalid_game", message: "Game system is invalid" })
+    }
+    const sourceDeckKey = optionalTrimmed(args.sourceDeckKey, MAX_SOURCE_DECK_KEY_LENGTH)
+    const items = normalizeItems(args.items)
+    const bytes = pullListPayloadBytes({
+      title,
+      game: args.game,
+      ...(sourceDeckKey ? { sourceDeckKey } : {}),
+      items,
+    })
+    if (bytes > MAX_PULL_LIST_BYTES) {
+      throw new ConvexError({
+        code: "pull_list_too_large",
+        message: "Pull list exceeds the maximum size limit",
+      })
+    }
+
+    const existing = await ctx.db
+      .query("pullLists")
+      .withIndex("by_owner", (q) => q.eq("ownerUserId", user._id))
+      .order("asc")
+      .take(MAX_ACTIVE_PULL_LISTS_PER_USER + 1)
+    if (existing.length >= MAX_ACTIVE_PULL_LISTS_PER_USER) {
+      const overflow = existing.length - MAX_ACTIVE_PULL_LISTS_PER_USER + 1
+      for (const oldest of existing.slice(0, overflow)) {
+        const oldestImport = await ctx.db
+          .query("pullListImports")
+          .withIndex("by_owner_token", (q) =>
+            q.eq("ownerUserId", user._id).eq("token", oldest.token),
+          )
+          .unique()
+        if (oldestImport) await ctx.db.delete(oldestImport._id)
+        await ctx.db.delete(oldest._id)
+      }
+    }
+
+    const token = await generateUniqueToken(ctx)
+    const now = Date.now()
+    const id = await ctx.db.insert("pullLists", {
+      ownerUserId: user._id,
+      token,
+      title,
+      game: args.game,
+      ...(sourceDeckKey ? { sourceDeckKey } : {}),
+      items,
+      createdAt: now,
+      updatedAt: now,
+    })
+    return { token, id }
+  },
+})
+
+export const resolveSharedLink = query({
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
+    if (!SHARE_TOKEN.test(args.token)) return { kind: "unavailable" as const }
+    const pullList = await loadPullListByToken(ctx, args.token)
+    if (pullList) return { kind: "pullList" as const, pullList }
+    const deck = await loadSharedDeckByToken(ctx, args.token)
+    if (deck) return { kind: "deck" as const, deck }
+    return { kind: "unavailable" as const }
+  },
+})
+
+/** why: sets an explicit pulled count for single-copy check/uncheck toggles so two devices toggling to the same state agree. */
+export const setPulled = mutation({
+  args: {
+    token: v.string(),
+    itemId: v.string(),
+    pulled: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const { doc, index, item } = await loadEditablePullListItem(ctx, args.token, args.itemId)
+    if (!Number.isInteger(args.pulled) || args.pulled < 0 || args.pulled > item.quantity) {
+      throw new ConvexError({
+        code: "invalid_pulled_count",
+        message: "Pulled count is out of range",
+      })
+    }
+    if (item.pulled === args.pulled) {
+      return { itemId: item.id, pulled: item.pulled }
+    }
+    const nextItems = doc.items.slice()
+    nextItems[index] = { ...item, pulled: args.pulled }
+    await ctx.db.patch(doc._id, {
+      items: nextItems,
+      updatedAt: Date.now(),
+    })
+    return { itemId: item.id, pulled: args.pulled }
+  },
+})
+
+/** why: applies an atomic delta on the server so concurrent + taps or scans from two devices accumulate instead of overwriting. */
+export const adjustItemPulled = mutation({
+  args: {
+    token: v.string(),
+    itemId: v.string(),
+    delta: v.number(),
+  },
+  handler: async (ctx, args) => {
+    if (!Number.isInteger(args.delta) || args.delta === 0) {
+      throw new ConvexError({
+        code: "invalid_pulled_delta",
+        message: "Pulled adjustment must be a non-zero integer",
+      })
+    }
+    const { doc, index, item } = await loadEditablePullListItem(ctx, args.token, args.itemId)
+    const nextPulled = Math.max(0, Math.min(item.quantity, item.pulled + args.delta))
+    if (nextPulled === item.pulled) {
+      return { itemId: item.id, pulled: item.pulled }
+    }
+    const nextItems = doc.items.slice()
+    nextItems[index] = { ...item, pulled: nextPulled }
+    await ctx.db.patch(doc._id, {
+      items: nextItems,
+      updatedAt: Date.now(),
+    })
+    return { itemId: item.id, pulled: nextPulled }
+  },
+})
+
+export const revoke = mutation({
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx)
+    if (!SHARE_TOKEN.test(args.token)) {
+      throw new ConvexError({ code: "pull_list_not_found", message: "Pull list not found" })
+    }
+    const doc = await ctx.db
+      .query("pullLists")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .unique()
+    if (!doc || doc.ownerUserId !== user._id) {
+      throw new ConvexError({ code: "pull_list_not_found", message: "Pull list not found" })
+    }
+    const importRecord = await ctx.db
+      .query("pullListImports")
+      .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))
+      .unique()
+    if (importRecord) await ctx.db.delete(importRecord._id)
+    await ctx.db.delete(doc._id)
+    return null
+  },
+})
+
+export const myImportState = query({
+  args: { token: v.string() },
+  returns: v.object({ imported: v.array(pullListImportQuantityValidator) }),
+  handler: async (ctx, args) => {
+    if (!SHARE_TOKEN.test(args.token)) {
+      return { imported: [] as PullListImportQuantity[] }
+    }
+    const identity = await ctx.auth.getUserIdentity()
+    if (!identity) {
+      return { imported: [] as PullListImportQuantity[] }
+    }
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
+      .unique()
+    if (!user) {
+      return { imported: [] as PullListImportQuantity[] }
+    }
+    const doc = await ctx.db
+      .query("pullListImports")
+      .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))
+      .unique()
+    return { imported: doc?.imported ?? [] }
+  },
+})
+
+/** why: claims unimported pulled deltas atomically on the server with operationId idempotency so two signed-in devices or retries cannot double-import the same pull list. */
+export const claimImport = mutation({
+  args: {
+    token: v.string(),
+    operationId: v.string(),
+    requests: v.array(
+      v.object({
+        itemId: v.string(),
+        upToPulled: v.number(),
+      }),
+    ),
+  },
+  returns: v.object({
+    operationId: v.string(),
+    granted: v.array(pullListImportQuantityValidator),
+    imported: v.array(pullListImportQuantityValidator),
+  }),
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx)
+    if (!SHARE_TOKEN.test(args.token)) {
+      throw new ConvexError({
+        code: "pull_list_not_found",
+        message: "This pull list is no longer available",
+      })
+    }
+    const operationId = args.operationId.trim()
+    if (!operationId || operationId.length > MAX_IMPORT_OPERATION_ID_LENGTH) {
+      throw new ConvexError({
+        code: "invalid_operation_id",
+        message: "Invalid import operation id",
+      })
+    }
+    if (args.requests.length > MAX_PULL_LIST_ITEMS) {
+      throw new ConvexError({
+        code: "pull_list_too_large",
+        message: `Pull list cannot exceed ${MAX_PULL_LIST_ITEMS} items`,
+      })
+    }
+
+    const existing = await ctx.db
+      .query("pullListImports")
+      .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))
+      .unique()
+
+    const replay = existing?.recentOps.find((op) => op.operationId === operationId)
+    if (replay) {
+      return {
+        operationId,
+        granted: replay.granted,
+        imported: existing!.imported,
+      }
+    }
+
+    const pullList = await ctx.db
+      .query("pullLists")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .unique()
+    if (!pullList) {
+      throw new ConvexError({
+        code: "pull_list_not_found",
+        message: "This pull list is no longer available",
+      })
+    }
+    if (pullList.ownerUserId !== user._id) {
+      throw new ConvexError({
+        code: "pull_list_not_owner",
+        message: "Only the pull list owner can import found cards",
+      })
+    }
+
+    const currentRecentOps = existing?.recentOps ?? []
+    if (currentRecentOps.length >= MAX_RECENT_IMPORT_OPS) {
+      throw new ConvexError({
+        code: "pull_list_too_many_pending_imports",
+        message: "Too many pending imports; finish syncing before importing again",
+      })
+    }
+
+    const serverItems = new Map(pullList.items.map((item) => [item.id, item]))
+    const importedByItem = new Map(
+      (existing?.imported ?? []).map((entry) => [entry.itemId, entry.quantity]),
+    )
+    const requestedUpTo = new Map<string, number>()
+    for (const request of args.requests) {
+      if (!Number.isInteger(request.upToPulled) || request.upToPulled < 0) {
+        throw new ConvexError({
+          code: "invalid_pulled_count",
+          message: "Requested pull count is invalid",
+        })
+      }
+      const prev = requestedUpTo.get(request.itemId) ?? 0
+      if (request.upToPulled > prev) requestedUpTo.set(request.itemId, request.upToPulled)
+    }
+
+    const granted: PullListImportQuantity[] = []
+    for (const [itemId, upToPulled] of requestedUpTo) {
+      const serverItem = serverItems.get(itemId)
+      if (!serverItem) continue
+      const target = Math.min(serverItem.pulled, upToPulled)
+      const currentImported = importedByItem.get(itemId) ?? 0
+      const delta = Math.max(0, target - currentImported)
+      if (delta > 0) {
+        importedByItem.set(itemId, currentImported + delta)
+        granted.push({ itemId, quantity: delta })
+      }
+    }
+
+    const nextImported: PullListImportQuantity[] = [...importedByItem.entries()]
+      .filter(([, quantity]) => quantity > 0)
+      .map(([itemId, quantity]) => ({ itemId, quantity }))
+    const nextRecentOps = [...currentRecentOps, { operationId, granted }]
+    const now = Date.now()
+
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        imported: nextImported,
+        recentOps: nextRecentOps,
+        updatedAt: now,
+      })
+    } else {
+      await ctx.db.insert("pullListImports", {
+        ownerUserId: user._id,
+        token: args.token,
+        imported: nextImported,
+        recentOps: nextRecentOps,
+        updatedAt: now,
+      })
+    }
+
+    return {
+      operationId,
+      granted,
+      imported: nextImported,
+    }
+  },
+})
+
+export const ackImport = mutation({
+  args: {
+    token: v.string(),
+    operationId: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx)
+    if (!SHARE_TOKEN.test(args.token)) return null
+    const operationId = args.operationId.trim()
+    if (!operationId || operationId.length > MAX_IMPORT_OPERATION_ID_LENGTH) {
+      throw new ConvexError({
+        code: "invalid_operation_id",
+        message: "Invalid import operation id",
+      })
+    }
+    const existing = await ctx.db
+      .query("pullListImports")
+      .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))
+      .unique()
+    if (!existing) return null
+    const nextRecentOps = existing.recentOps.filter((op) => op.operationId !== operationId)
+    if (nextRecentOps.length === existing.recentOps.length) return null
+    await ctx.db.patch(existing._id, {
+      recentOps: nextRecentOps,
+      updatedAt: Date.now(),
+    })
+    return null
+  },
+})

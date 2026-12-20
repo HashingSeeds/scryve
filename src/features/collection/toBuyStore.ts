@@ -9,6 +9,7 @@ import {
 } from "./collectionStore"
 import type { CollectionGame } from "./systemCapabilities"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
+import { nameSearchKey } from "../../../convex/lib/games/cards"
 
 export interface ToBuyEntry {
   id: string
@@ -27,8 +28,14 @@ export interface ToBuyEntry {
 }
 
 const KEY_PREFIX = "scryve.cards.toBuy.v1"
+const APPLIED_KEY_PREFIX = "scryve.cards.toBuyApplied.v1"
+const MAX_APPLIED_DEDUCTION_BATCH_IDS = 64
 const keyFor = (game: CollectionGame, scope = currentCollectionScope()) =>
   scope === LOCAL_COLLECTION_SCOPE ? `${KEY_PREFIX}.${game}` : `${KEY_PREFIX}.${scope}.${game}`
+const appliedKeyFor = (game: CollectionGame, scope = currentCollectionScope()) =>
+  scope === LOCAL_COLLECTION_SCOPE
+    ? `${APPLIED_KEY_PREFIX}.${game}`
+    : `${APPLIED_KEY_PREFIX}.${scope}.${game}`
 
 const listeners = new Set<() => void>()
 let globalRevision = 0
@@ -67,14 +74,51 @@ function subscribeToBuy(listener: () => void) {
   }
 }
 
-function parse(raw: string | undefined): ToBuyEntry[] {
-  if (!raw) return []
+function parseJson(raw: string | undefined): unknown {
+  if (!raw) return undefined
   try {
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? (parsed as ToBuyEntry[]) : []
+    return JSON.parse(raw) as unknown
   } catch {
-    return []
+    return undefined
   }
+}
+
+function parse(raw: string | undefined): ToBuyEntry[] {
+  const parsed = parseJson(raw)
+  if (Array.isArray(parsed)) return parsed as ToBuyEntry[]
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    Array.isArray((parsed as { entries?: unknown }).entries)
+  ) {
+    return (parsed as { entries: ToBuyEntry[] }).entries
+  }
+  return []
+}
+
+function readAppliedBatchIds(game: CollectionGame): string[] {
+  const ids: string[] = []
+  const parsedApplied = parseJson(storage.getString(appliedKeyFor(game)))
+  if (Array.isArray(parsedApplied)) {
+    for (const id of parsedApplied) {
+      if (typeof id === "string" && id.length > 0 && !ids.includes(id)) ids.push(id)
+    }
+  }
+  const mainRaw = storage.getString(keyFor(game))
+  if (mainRaw && mainRaw.startsWith("{")) {
+    const parsedMain = parseJson(mainRaw) as { appliedBatchIds?: unknown } | undefined
+    if (Array.isArray(parsedMain?.appliedBatchIds)) {
+      for (const id of parsedMain.appliedBatchIds) {
+        if (typeof id === "string" && id.length > 0 && !ids.includes(id)) ids.push(id)
+      }
+    }
+  }
+  return ids
+}
+
+function writeAppliedBatchIds(game: CollectionGame, ids: readonly string[]): void {
+  const bounded = ids.slice(-MAX_APPLIED_DEDUCTION_BATCH_IDS)
+  storage.set(appliedKeyFor(game), JSON.stringify(bounded))
 }
 
 export function listToBuy(game: CollectionGame): ToBuyEntry[] {
@@ -238,6 +282,95 @@ export function changeToBuyQuantity(game: CollectionGame, id: string, delta: num
       }),
     ),
   )
+}
+
+export interface ToBuyDeduction {
+  id?: string
+  name: string
+  cardId?: string
+  printingId?: string
+  setCode?: string
+  collectorNumber?: string
+  quantity: number
+}
+
+function toBuyRequiresSpecificPrinting(entry: ToBuyEntry): boolean {
+  return Boolean(entry.printingId || entry.setCode || entry.collectorNumber)
+}
+
+/** why: importing pulled cards deducts only imported copies, consumes exact source rows even if marked bought, and records batchId under a separate key before updating the bare entries array so rollbacks stay compatible and crash-retries never double-deduct. */
+export function deductToBuyQuantities(
+  game: CollectionGame,
+  deductions: readonly ToBuyDeduction[],
+  batchId?: string,
+): void {
+  const normalizedBatchId = batchId?.trim() || undefined
+  if (deductions.length === 0 && !normalizedBatchId) return
+  const appliedBatchIds = normalizedBatchId ? readAppliedBatchIds(game) : []
+  if (normalizedBatchId && appliedBatchIds.includes(normalizedBatchId)) return
+  const list = listToBuy(game).map((entry) => ({ ...entry }))
+
+  let changed = false
+  for (const deduction of deductions) {
+    let remaining = Math.floor(deduction.quantity)
+    if (remaining <= 0) continue
+
+    const deductionNameKey = nameSearchKey(deduction.name)
+    const deductionSet = deduction.setCode?.trim().toLowerCase()
+    const deductionCollector = deduction.collectorNumber?.trim().toLowerCase()
+    const passes: Array<{ allowDone: boolean; matches: (entry: ToBuyEntry) => boolean }> = [
+      {
+        allowDone: true,
+        matches: (entry) => Boolean(deduction.id) && entry.id === deduction.id,
+      },
+      {
+        allowDone: false,
+        matches: (entry) =>
+          Boolean(deduction.printingId) && entry.printingId === deduction.printingId,
+      },
+      {
+        allowDone: false,
+        matches: (entry) =>
+          Boolean(deductionSet && deductionCollector) &&
+          !entry.printingId &&
+          entry.setCode?.trim().toLowerCase() === deductionSet &&
+          entry.collectorNumber?.trim().toLowerCase() === deductionCollector,
+      },
+      {
+        allowDone: false,
+        matches: (entry) =>
+          !toBuyRequiresSpecificPrinting(entry) &&
+          Boolean(deduction.cardId) &&
+          entry.cardId === deduction.cardId,
+      },
+      {
+        allowDone: false,
+        matches: (entry) =>
+          !toBuyRequiresSpecificPrinting(entry) &&
+          Boolean(deductionNameKey) &&
+          nameSearchKey(entry.name) === deductionNameKey,
+      },
+    ]
+
+    for (const pass of passes) {
+      if (remaining <= 0) break
+      for (const entry of list) {
+        if (remaining <= 0) break
+        if ((!pass.allowDone && entry.done) || entry.quantity <= 0 || !pass.matches(entry)) continue
+        const take = Math.min(entry.quantity, remaining)
+        entry.quantity -= take
+        remaining -= take
+        changed = true
+      }
+    }
+  }
+
+  if (normalizedBatchId) {
+    writeAppliedBatchIds(game, [...appliedBatchIds, normalizedBatchId])
+  }
+  if (!changed) return
+  const next = list.filter((entry) => entry.quantity > 0)
+  storage.set(keyFor(game), JSON.stringify(next))
 }
 
 export function useToBuyRevision(game: CollectionGame | "all"): number {

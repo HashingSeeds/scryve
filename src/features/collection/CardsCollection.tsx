@@ -2,8 +2,10 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { Pressable, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
+import { useConvex } from "convex/react"
 import { useMMKVString } from "react-native-mmkv"
 
+import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
 import { CardFocusDialog, type BuyPrinting } from "@/components/CardFocusDialog"
 import { ChoiceButton } from "@/components/ChoiceButton"
@@ -43,6 +45,11 @@ import {
 import { CardSearch, type CardSearchCollection } from "@/features/decks/CardSearchScreen"
 import { cardDetailsKey } from "@/features/decks/deckCards"
 import { MyDecksSection } from "@/features/decks/MyDecksSection"
+import {
+  buildToBuyPullListItems,
+  pullListBuildErrorMessage,
+  sharePullListLink,
+} from "@/features/decks/pullList"
 import type { SearchCard } from "@/features/decks/searchCardEntry"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
@@ -56,6 +63,7 @@ import type { DeckSelection } from "@/screens/DecksScreen"
 import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
+import { convexErrorMessage } from "@/utils/convexError"
 import { storage } from "@/utils/storage"
 
 import {
@@ -102,6 +110,7 @@ import { addScannedCopy, changeScannedCopy } from "./scannedCopies"
 import { NO_STORE_PICKS, type StorePicks } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
+import { api } from "../../../convex/_generated/api"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
 
 export type CollectionSystem = CollectionGame | "all"
@@ -127,7 +136,11 @@ const COLLECTION_SYNC_TEXT = {
 } as const satisfies Record<NonNullable<CollectionSyncStatus>, TxKeyPath>
 
 type Opened = { kind: "all" } | { kind: "place"; binderId: string | undefined }
-type Menu = { kind: "actions" } | { kind: "move"; ids: readonly string[] } | { kind: "tradeGame" }
+type Menu =
+  | { kind: "actions" }
+  | { kind: "move"; ids: readonly string[] }
+  | { kind: "tradeGame" }
+  | { kind: "pullListGame" }
 type Dialog =
   { kind: "name"; binder?: StoredBinder; moveIds?: readonly string[] } | { kind: "importExport" }
 type ScopedToBuy = { game: CollectionGame; entry: ToBuyEntry }
@@ -168,6 +181,9 @@ type CollectionProps = {
   ownerId?: string
   onSelectDeck?: (deck: DeckSelection) => void
   onAddDeck?: () => void
+  canSharePullList?: boolean
+  onRequestSignIn?: (reason: string) => void
+  onOpenPullList?: (token: string) => void
   /** why: tabs stay mounted behind other screens, and the collection prompt is a native modal that would show over them. */
   active: boolean
 }
@@ -338,6 +354,9 @@ function CollectionView({
   ownerId,
   onSelectDeck,
   onAddDeck,
+  canSharePullList = false,
+  onRequestSignIn,
+  onOpenPullList,
   active,
   scanning,
   onScan,
@@ -346,6 +365,7 @@ function CollectionView({
   onScan: (place?: { binderId: string | undefined }) => void
 }) {
   const { themed, theme } = useAppTheme()
+  const convex = useConvex()
   const isSearch = surface === "search"
   const isAll = !isSearch && game === "all"
   const concreteGame: CollectionGame = game === "all" ? DEFAULT_SCAN_GAME : game
@@ -364,6 +384,13 @@ function CollectionView({
   const [toBuyCopiedAt, setToBuyCopiedAt] = useState<{
     game: CollectionSystem
     revision: number
+  }>()
+  const [creatingPullList, setCreatingPullList] = useState(false)
+  const [toBuyPullList, setToBuyPullList] = useState<{
+    game: CollectionSystem
+    token?: string
+    notice?: string
+    error?: string
   }>()
   const [movedBought, setMovedBought] = useState<{ game: CollectionSystem; copies: number }>()
   const movedBoughtCopies = movedBought?.game === game ? movedBought.copies : undefined
@@ -717,6 +744,7 @@ function CollectionView({
     0,
   )
   const toBuyCopied = toBuyCopiedAt?.game === game && toBuyCopiedAt.revision === toBuyRevision
+  const activeToBuyPullList = toBuyPullList?.game === game ? toBuyPullList : undefined
   const copyToBuyList = () => {
     const lines = toBuyRemaining.map(({ entry }) =>
       joinParts([
@@ -734,6 +762,87 @@ function CollectionView({
       () => {},
     )
   }
+  async function createToBuyPullListForGame(targetGame: CollectionGame) {
+    if (creatingPullList) return
+    if (!canSharePullList || !convex) {
+      const reason = translate("decks:collection.signInToSharePullList")
+      setToBuyPullList({ game, error: reason })
+      onRequestSignIn?.(reason)
+      return
+    }
+    const entriesForGame = toBuyRemaining
+      .filter((item) => item.game === targetGame)
+      .map((item) => item.entry)
+    const title = translate("decks:collection.toBuy")
+    const built = buildToBuyPullListItems(targetGame, entriesForGame, title)
+    if (!built.ok) {
+      setToBuyPullList({ game, error: pullListBuildErrorMessage(built, "toBuy") })
+      return
+    }
+    setCreatingPullList(true)
+    setToBuyPullList({ game })
+    try {
+      const { token } = await convex.mutation(api.pullLists.create, {
+        title,
+        game: targetGame,
+        items: built.items,
+      })
+      try {
+        const outcome = await sharePullListLink(title, token)
+        setToBuyPullList({
+          game,
+          token,
+          notice: translate(
+            outcome === "copied" ? "decks:shared.linkCopied" : "decks:pullList.createdNotice",
+          ),
+        })
+      } catch (shareCause) {
+        setToBuyPullList({
+          game,
+          token,
+          error: convexErrorMessage(shareCause, translate("decks:pullList.shareFailed")),
+        })
+      }
+    } catch (cause) {
+      setToBuyPullList({
+        game,
+        error: convexErrorMessage(cause, translate("decks:pullList.createFailed")),
+      })
+    } finally {
+      setCreatingPullList(false)
+    }
+  }
+  function createToBuyPullList() {
+    if (creatingPullList) return
+    if (!canSharePullList || !convex) {
+      const reason = translate("decks:collection.signInToSharePullList")
+      setToBuyPullList({ game, error: reason })
+      onRequestSignIn?.(reason)
+      return
+    }
+    if (!isAll) {
+      void createToBuyPullListForGame(concreteGame)
+      return
+    }
+    if (remainingGames.length === 0) return
+    if (remainingGames.length === 1) {
+      void createToBuyPullListForGame(remainingGames[0])
+      return
+    }
+    setMenu({ kind: "pullListGame" })
+  }
+  const pullListGameActions = (): DeckAction[] =>
+    remainingGames.map((id) => {
+      const copies = toBuyRemaining
+        .filter((item) => item.game === id)
+        .reduce((sum, item) => sum + item.entry.quantity, 0)
+      return {
+        id: `pull-list-game-${id}`,
+        label: collectionGameLabel(id),
+        detail: translate("decks:cardCount", { count: copies }),
+        onPress: () => closeMenu(() => void createToBuyPullListForGame(id)),
+      }
+    })
   function addPrintingToBuy(
     targetGame: CollectionGame,
     { name }: { name: string },
@@ -893,13 +1002,40 @@ function CollectionView({
           />
         </View>
         {toBuyRemaining.length > 0 ? (
-          <TextAction
-            testID="collection-copy-list"
-            tx={toBuyCopied ? "account:settings.copied" : "decks:collection.copyList"}
-            onPress={copyToBuyList}
-          />
+          <View style={themed($toBuyActions)}>
+            <TextAction
+              testID="collection-share-pull-list"
+              tx="decks:collection.sharePullList"
+              disabled={creatingPullList}
+              onPress={createToBuyPullList}
+            />
+            <TextAction
+              testID="collection-copy-list"
+              tx={toBuyCopied ? "account:settings.copied" : "decks:collection.copyList"}
+              onPress={copyToBuyList}
+            />
+          </View>
         ) : null}
       </View>
+      {activeToBuyPullList?.error ? (
+        <AlertNote testID="collection-pull-list-error" text={activeToBuyPullList.error} />
+      ) : null}
+      {activeToBuyPullList?.token ? (
+        <View style={themed($toBuyPullListBanner)}>
+          <AlertNote
+            tone="info"
+            testID="collection-pull-list-notice"
+            text={activeToBuyPullList.notice ?? translate("decks:pullList.createdNotice")}
+          />
+          {onOpenPullList ? (
+            <TextAction
+              testID="collection-open-pull-list"
+              tx="decks:pullList.openList"
+              onPress={() => onOpenPullList(activeToBuyPullList.token!)}
+            />
+          ) : null}
+        </View>
+      ) : null}
       {toBuyRemaining.length > 0 && canCheckoutToBuy ? (
         <Button
           testID="collection-buy-checkout"
@@ -1247,7 +1383,9 @@ function CollectionView({
             ? moveActions(menu.ids)
             : menu?.kind === "tradeGame"
               ? tradeGameActions()
-              : collectionActions()
+              : menu?.kind === "pullListGame"
+                ? pullListGameActions()
+                : collectionActions()
         }
         onClose={() => closeMenu()}
         onDismissed={() => {
@@ -1795,3 +1933,12 @@ const $addButton: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({
 const $tint: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.tint })
 const $multiline: ViewStyle = { minHeight: 100 }
 const $dialogButtons: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
+const $toBuyActions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.sm,
+})
+const $toBuyPullListBanner: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  gap: spacing.xs,
+  alignItems: "flex-start",
+})

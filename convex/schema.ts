@@ -14,6 +14,7 @@ import {
   freeMulligansValidator,
 } from "./lib/mulligans"
 import { deckLabelValidator, resultOpponentValidator } from "./lib/opponentDecks"
+import { pullListImportQuantityValidator, pullListItemValidator } from "./lib/pullLists"
 import { storedSyncRecordValidator } from "./lib/sync"
 import { customCounterValidator, pokemonBoardValidator, seatRollValidator } from "./lib/table"
 import { modeSetupValidator, tableModesValidator } from "./lib/tableModes"
@@ -485,6 +486,35 @@ export default defineSchema({
   })
     .index("by_token", ["token"])
     .index("by_deck", ["deckId"]),
+
+  pullLists: defineTable({
+    ownerUserId: v.id("users"),
+    token: v.string(),
+    title: v.string(),
+    game: v.string(),
+    sourceDeckKey: v.optional(v.string()),
+    items: v.array(pullListItemValidator),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_token", ["token"])
+    .index("by_owner", ["ownerUserId"]),
+
+  // why: synced per-owner import receipt table with bounded recentOps so a second device cannot double-import the same pull list.
+  pullListImports: defineTable({
+    ownerUserId: v.id("users"),
+    token: v.string(),
+    imported: v.array(pullListImportQuantityValidator),
+    recentOps: v.array(
+      v.object({
+        operationId: v.string(),
+        granted: v.array(pullListImportQuantityValidator),
+      }),
+    ),
+    updatedAt: v.number(),
+  })
+    .index("by_owner_token", ["ownerUserId", "token"])
+    .index("by_owner", ["ownerUserId"]),
 
   deckSuggestions: defineTable({
     deckId: v.id("decks"),

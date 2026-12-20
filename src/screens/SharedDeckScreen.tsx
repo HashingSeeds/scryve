@@ -52,6 +52,7 @@ import { SCRYFALL_COLLECTION_SIZE } from "../../convex/lib/policy"
 
 type SharedDeckScreenProps = {
   token: string
+  shared?: SharedDeckView
   access?: CloudAccess
   onBack: () => void
   /** why: called once any local game in play has been settled. */
@@ -61,6 +62,9 @@ type SharedDeckScreenProps = {
 }
 
 export function SharedDeckScreen(props: SharedDeckScreenProps) {
+  if (props.shared) {
+    return <SharedDeckList shared={props.shared} {...props} />
+  }
   return (
     <ConvexQueryBoundary
       resetKey={props.token}

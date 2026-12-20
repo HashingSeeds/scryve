@@ -428,3 +428,19 @@ it("stops card edits while a suggestion send is pending", async () => {
   await act(async () => resolveSubmit({ suggestionId: "s-1" }))
   await waitFor(() => expect(view.getByTestId("shared-deck-suggest")).toBeTruthy())
 })
+
+it("renders directly when passed a pre-resolved shared deck", () => {
+  mockShared = null
+  const view = render(
+    <ThemeProvider initialContext="light">
+      <SharedDeckScreen
+        token={token}
+        shared={sharedDeck as never}
+        onBack={jest.fn()}
+        onPlay={jest.fn()}
+        onSaved={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(view.getByTestId("deck-name").props.children).toBe("Borrowed")
+})

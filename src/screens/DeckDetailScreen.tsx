@@ -3,7 +3,7 @@ import type { TextStyle, ViewStyle } from "react-native"
 import { Platform, ScrollView, Share, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { randomUUID } from "expo-crypto"
-import { useFocusEffect } from "expo-router"
+import { router, useFocusEffect } from "expo-router"
 import { useConvex, useMutation, useQuery, useConvexConnectionState } from "convex/react"
 import { ConvexError } from "convex/values"
 
@@ -119,6 +119,11 @@ import { isLocalDeckSyncing, useLocalDeckSync } from "@/features/decks/localDeck
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
 import { PlayingNextSheet } from "@/features/decks/PlayingNextSheet"
 import {
+  buildDeckPullListItems,
+  pullListBuildErrorMessage,
+  sharePullListLink,
+} from "@/features/decks/pullList"
+import {
   deckCardsFromRows,
   isDeckKnownDeleted,
   mergedPrintings,
@@ -131,7 +136,7 @@ import {
   loadAccountDraft,
   type SavedAccountDraft,
 } from "@/features/decks/savedDeckDrafts"
-import { ShareDeckSheet } from "@/features/decks/ShareDeckSheet"
+import { ShareDeckSheet, type ShareMode } from "@/features/decks/ShareDeckSheet"
 import { shareUrl } from "@/features/decks/shareLinks"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
 import { cardHasUncommonPrinting } from "@/features/decks/uncommonPrinting"
@@ -417,6 +422,7 @@ function DeckDetailContent({
   const setBringingVersion = useMutation(api.decks.setBringingVersion)
   const shareDeck = useMutation(api.decks.share)
   const unshareDeck = useMutation(api.decks.unshare)
+  const createPullList = useMutation(api.pullLists.create)
   const { keepOnDevice: moveToDevice } = useLocalDeckSync(access?.ownerId)
   const {
     draft,
@@ -448,6 +454,7 @@ function DeckDetailContent({
     setPendingTransfer(loadPersistedTransfer(transferKey))
   }, [transferKey])
   const [liveAccountDecks, setLiveAccountDecks] = useState<LiveAccountDeckTarget[]>([])
+  const [pullListToken, setPullListToken] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [bringingPending, setBringingPending] = useState<Id<"deckVersions">>()
   const [focusedKey, setFocusedKey] = useState<string>()
@@ -2031,9 +2038,29 @@ function DeckDetailContent({
       () => {},
     )
   }
-  function shareTo(mode: "view" | "suggest") {
+  function shareTo(mode: ShareMode) {
     setDialog("none")
     setLinkCopied(false)
+    if (mode === "pull") {
+      const title = deck?.name ?? translate("decks:pullList.title")
+      const built = buildDeckPullListItems(game, cards, title, statsDeckKey)
+      if (!built.ok) {
+        setError(pullListBuildErrorMessage(built, "deck"))
+        return
+      }
+      void run(async () => {
+        const { token } = await createPullList({
+          title,
+          game,
+          ...(statsDeckKey ? { sourceDeckKey: statsDeckKey } : {}),
+          items: built.items,
+        })
+        setPullListToken(token)
+        const outcome = await sharePullListLink(title, token)
+        if (outcome === "copied") setLinkCopied(true)
+      }, translate("decks:pullList.createFailed"))
+      return
+    }
     void run(async () => {
       const { token } = await shareDeck({ deckId: deckId as Id<"decks">, mode })
       const config = readPublicCloudConfig()
@@ -2369,7 +2396,8 @@ function DeckDetailContent({
             listCopied ||
             addedToCollection !== undefined ||
             toBuyNotice !== undefined ||
-            movedNotice !== undefined) ? (
+            movedNotice !== undefined ||
+            pullListToken) ? (
             <View style={themed($syncFailure)}>
               {pendingTransfer ? (
                 pendingTransfer.stage === "physical_move" ? (
@@ -2452,6 +2480,22 @@ function DeckDetailContent({
                     target: movedNotice.target,
                   })}
                 />
+              ) : null}
+              {pullListToken ? (
+                <View style={themed($pullListBanner)}>
+                  <AlertNote
+                    tone="info"
+                    testID="deck-pull-list-notice"
+                    text={translate("decks:pullList.createdNotice")}
+                  />
+                  <Button
+                    testID="deck-open-pull-list"
+                    tx="decks:pullList.openList"
+                    onPress={() =>
+                      router.push({ pathname: "/deck/[token]", params: { token: pullListToken } })
+                    }
+                  />
+                </View>
               ) : null}
               {syncError}
             </View>
@@ -3089,4 +3133,7 @@ const $comparisonCell: TextStyle = { flex: 1, flexShrink: 1 }
 const $comparisonRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   gap: spacing.md,
+})
+const $pullListBanner: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  gap: spacing.xs,
 })

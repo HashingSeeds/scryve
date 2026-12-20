@@ -23,7 +23,13 @@ import {
   pinnedDeck,
   versionFingerprint,
 } from "./lib/deckKeys"
-import { sharedDeckKey, sharedDeckVersion, sharedSeatDeck, shareMode } from "./lib/deckShares"
+import {
+  sharedDeckKey,
+  sharedDeckVersion,
+  sharedSeatDeck,
+  shareMode,
+  shareToken,
+} from "./lib/deckShares"
 import { deckHasPartners, deckStartingValue } from "./lib/deckStartingValue"
 import {
   deckHead,
@@ -1929,15 +1935,6 @@ export const statsForKey = query({
   },
 })
 
-function shareToken() {
-  const bytes = new Uint8Array(32)
-  crypto.getRandomValues(bytes)
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "")
-}
-
 async function endShares(ctx: MutationCtx, deckId: Id<"decks">) {
   for (const link of await ctx.db
     .query("deckShares")
@@ -1982,58 +1979,60 @@ export const unshare = mutation({
 })
 
 /** why: anyone with the link may read the deck, signed in or not; the link shows the version its owner brings. */
+export async function loadSharedDeckByToken(ctx: QueryCtx, token: string) {
+  const found = await sharedDeckVersion(ctx, token)
+  if (!found) return null
+  const { deck, version } = found
+  const identity = await ctx.auth.getUserIdentity()
+  const viewer = identity
+    ? await ctx.db
+        .query("users")
+        .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
+        .unique()
+    : null
+  const ownedDeckId = viewer && deck.ownerUserId === viewer._id ? deck._id : undefined
+  const game = deck.game ?? DEFAULT_DECK_GAME
+  const cards = await ctx.db
+    .query("deckCards")
+    .withIndex("by_deck_version", (q) => q.eq("deckVersionId", version._id))
+    .take(MAX_DECK_CARDS)
+  const includeImages = await capabilityReleased(ctx, game, "images")
+  const startingValue = await deckStartingValue(ctx, version._id, game, deck.format)
+  const fingerprint = await versionFingerprint(ctx, version._id, game)
+  const pending =
+    viewer && !ownedDeckId && found.share.mode === "suggest"
+      ? await ctx.db
+          .query("deckSuggestions")
+          .withIndex("by_deckId_and_fromUserId_and_status", (q) =>
+            q.eq("deckId", deck._id).eq("fromUserId", viewer._id).eq("status", "pending"),
+          )
+          .order("desc")
+          .first()
+      : null
+  return {
+    deckKey: await sharedDeckKey(token),
+    fingerprint,
+    ...(ownedDeckId ? { ownedDeckId } : {}),
+    ...(found.share.mode === "suggest" ? { mode: "suggest" as const } : {}),
+    ...(pending?.fingerprint === fingerprint ? { suggestedCards: pending.cards } : {}),
+    name: deck.name,
+    game,
+    format: deck.format,
+    ...(deck.commanderNames ? { commanderNames: deck.commanderNames } : {}),
+    ...(startingValue === undefined ? {} : { startingValue }),
+    cards: cards.map((card) => {
+      const {
+        _id: _cardId,
+        _creationTime: _created,
+        deckVersionId: _versionId,
+        ...shown
+      } = projectCard(deck, includeImages, card)
+      return shown
+    }),
+  }
+}
+
 export const shared = query({
   args: { token: v.string() },
-  handler: async (ctx, args) => {
-    const found = await sharedDeckVersion(ctx, args.token)
-    if (!found) return null
-    const { deck, version } = found
-    const identity = await ctx.auth.getUserIdentity()
-    const viewer = identity
-      ? await ctx.db
-          .query("users")
-          .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
-          .unique()
-      : null
-    const ownedDeckId = viewer && deck.ownerUserId === viewer._id ? deck._id : undefined
-    const game = deck.game ?? DEFAULT_DECK_GAME
-    const cards = await ctx.db
-      .query("deckCards")
-      .withIndex("by_deck_version", (q) => q.eq("deckVersionId", version._id))
-      .take(MAX_DECK_CARDS)
-    const includeImages = await capabilityReleased(ctx, game, "images")
-    const startingValue = await deckStartingValue(ctx, version._id, game, deck.format)
-    const fingerprint = await versionFingerprint(ctx, version._id, game)
-    const pending =
-      viewer && !ownedDeckId && found.share.mode === "suggest"
-        ? await ctx.db
-            .query("deckSuggestions")
-            .withIndex("by_deckId_and_fromUserId_and_status", (q) =>
-              q.eq("deckId", deck._id).eq("fromUserId", viewer._id).eq("status", "pending"),
-            )
-            .order("desc")
-            .first()
-        : null
-    return {
-      deckKey: await sharedDeckKey(args.token),
-      fingerprint,
-      ...(ownedDeckId ? { ownedDeckId } : {}),
-      ...(found.share.mode === "suggest" ? { mode: "suggest" as const } : {}),
-      ...(pending?.fingerprint === fingerprint ? { suggestedCards: pending.cards } : {}),
-      name: deck.name,
-      game,
-      format: deck.format,
-      ...(deck.commanderNames ? { commanderNames: deck.commanderNames } : {}),
-      ...(startingValue === undefined ? {} : { startingValue }),
-      cards: cards.map((card) => {
-        const {
-          _id: _cardId,
-          _creationTime: _created,
-          deckVersionId: _versionId,
-          ...shown
-        } = projectCard(deck, includeImages, card)
-        return shown
-      }),
-    }
-  },
+  handler: async (ctx, args) => loadSharedDeckByToken(ctx, args.token),
 })

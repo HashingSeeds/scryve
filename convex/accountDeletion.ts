@@ -11,6 +11,10 @@ import { deletedIdentityHash, requireIdentity } from "./lib/auth"
 import { removeDeckResult, removeUserDeckStats } from "./lib/deckResults"
 import { moderationRetentionExpiresAt } from "./lib/moderationRetention"
 import { forgetAccountDevices } from "./lib/notifications"
+import {
+  ACCOUNT_DELETION_IMPORT_RECEIPT_BATCH_SIZE,
+  ACCOUNT_DELETION_PULL_LIST_BATCH_SIZE,
+} from "./lib/pullLists"
 import { refreshGameOpponents, refreshMatchOpponents } from "./lib/results"
 import { MAX_SYNC_BATCH } from "./lib/sync"
 
@@ -548,6 +552,24 @@ export const processUserLinkedData = internalMutation({
         .take(SUGGESTION_BATCH_SIZE)
       if (sentSuggestions.length) {
         for (const suggestion of sentSuggestions) await ctx.db.delete(suggestion._id)
+        await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
+        return null
+      }
+      const pullListImports = await ctx.db
+        .query("pullListImports")
+        .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))
+        .take(ACCOUNT_DELETION_IMPORT_RECEIPT_BATCH_SIZE)
+      if (pullListImports.length) {
+        for (const record of pullListImports) await ctx.db.delete(record._id)
+        await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
+        return null
+      }
+      const pullLists = await ctx.db
+        .query("pullLists")
+        .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))
+        .take(ACCOUNT_DELETION_PULL_LIST_BATCH_SIZE)
+      if (pullLists.length) {
+        for (const pullList of pullLists) await ctx.db.delete(pullList._id)
         await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
         return null
       }

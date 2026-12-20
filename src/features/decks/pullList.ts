@@ -1,0 +1,1005 @@
+import { useSyncExternalStore } from "react"
+import { Platform, Share } from "react-native"
+import * as Clipboard from "expo-clipboard"
+import { randomUUID } from "expo-crypto"
+
+import { readPublicCloudConfig } from "@/features/auth/config"
+import { normalizePrintingName, resolveCardPrintings } from "@/features/collection/cardPricing"
+import { COLLECTION_GAMES } from "@/features/collection/collectionGames"
+import {
+  addCardsToDeck,
+  addCollectionCards,
+  currentCollectionScope,
+  subscribeCollection,
+  type AddCollectionCardInput,
+} from "@/features/collection/collectionStore"
+import { computeDeckOwnership, type DeckOwnershipItem } from "@/features/collection/deckOwnership"
+import {
+  type CollectionGame,
+  type SystemCommerceCapabilities,
+  systemCommerceCapabilities,
+} from "@/features/collection/systemCapabilities"
+import {
+  deductToBuyQuantities,
+  type ToBuyDeduction,
+  type ToBuyEntry,
+} from "@/features/collection/toBuyStore"
+import type { DeckCard } from "@/features/decks/deckCards"
+import { shareUrl } from "@/features/decks/shareLinks"
+import { translate } from "@/i18n/translate"
+import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrinting } from "@/storage/catalogDbTypes"
+import { localCardDb } from "@/storage/localDb"
+import { onStorageClear } from "@/utils/storage"
+
+import { CONDITION_MULTIPLIERS, type CardCondition } from "../../../convex/lib/cardPricing"
+import { nameSearchKey } from "../../../convex/lib/games/cards"
+import {
+  MAX_PULL_LIST_BYTES,
+  MAX_PULL_LIST_ITEMS,
+  MAX_PULL_LIST_QUANTITY,
+  pullListPayloadBytes,
+  type PullListItem,
+  type PullListItemInput,
+} from "../../../convex/lib/pullLists"
+
+export type PullListScanMatch =
+  | { kind: "match"; item: PullListItem }
+  | { kind: "already"; item: PullListItem }
+  | { kind: "notFound" }
+
+export type PullListBuildError =
+  | { ok: false; reason: "empty" }
+  | { ok: false; reason: "tooManyItems"; count: number; max: number }
+  | { ok: false; reason: "quantityTooHigh"; name: string; quantity: number; max: number }
+  | { ok: false; reason: "tooLarge"; bytes: number; maxBytes: number }
+
+export type PullListBuildResult = { ok: true; items: PullListItemInput[] } | PullListBuildError
+
+export interface PendingToBuyDeduction extends ToBuyDeduction {
+  itemId: string
+}
+
+export interface PendingToBuyBatch {
+  batchId: string
+  deductions: PendingToBuyDeduction[]
+}
+
+export interface PullListClaimRequest {
+  itemId: string
+  upToPulled: number
+}
+
+export interface PendingPullListClaim {
+  operationId: string
+  place: "deck" | "unsorted" | (string & {})
+  requests: PullListClaimRequest[]
+}
+
+export interface ServerImportedCount {
+  itemId: string
+  quantity: number
+}
+
+export interface ClaimImportResponse {
+  operationId: string
+  granted: ServerImportedCount[]
+  imported: ServerImportedCount[]
+}
+
+export type ClaimImportFn = (args: {
+  operationId: string
+  requests: PullListClaimRequest[]
+}) => Promise<ClaimImportResponse>
+
+export type AckImportFn = (args: { operationId: string }) => Promise<unknown>
+
+export type ReconcileToBuyFn = (
+  targetGame: CollectionGame,
+  deductions: readonly ToBuyDeduction[],
+  batchId?: string,
+) => void
+
+export interface PullListImportLedger {
+  importedByItem: Record<string, number>
+  appliedOpIds: string[]
+  pendingClaim?: PendingPullListClaim
+  pendingAckOpIds: string[]
+  pendingToBuyBatches: PendingToBuyBatch[]
+}
+
+export interface UnimportedPullListItem {
+  item: PullListItem
+  quantity: number
+}
+
+const IMPORT_LEDGER_PREFIX = "scryve.pullListImport.v1"
+const MAX_APPLIED_OP_IDS = 64
+
+const ledgerKey = (token: string, scope = currentCollectionScope()) =>
+  `${IMPORT_LEDGER_PREFIX}.${scope}.${token}`
+
+const ledgerListeners = new Set<() => void>()
+const inFlightAckKeys = new Set<string>()
+let ledgerRevision = 0
+
+function notifyLedger() {
+  ledgerRevision += 1
+  for (const listener of ledgerListeners) listener()
+}
+
+subscribeCollection(() => notifyLedger())
+onStorageClear(() => notifyLedger())
+
+function subscribeLedger(listener: () => void) {
+  ledgerListeners.add(listener)
+  return () => {
+    ledgerListeners.delete(listener)
+  }
+}
+
+export function usePullListImportRevision(): number {
+  return useSyncExternalStore(
+    subscribeLedger,
+    () => ledgerRevision,
+    () => ledgerRevision,
+  )
+}
+
+function isValidDeduction(entry: unknown): entry is PendingToBuyDeduction {
+  if (!entry || typeof entry !== "object") return false
+  const candidate = entry as Partial<PendingToBuyDeduction>
+  return (
+    typeof candidate.itemId === "string" &&
+    typeof candidate.name === "string" &&
+    typeof candidate.quantity === "number" &&
+    candidate.quantity > 0
+  )
+}
+
+export function readPullListImportLedger(
+  token: string,
+  scope = currentCollectionScope(),
+): PullListImportLedger {
+  const raw = localCardDb.getKv(ledgerKey(token, scope))
+  if (!raw) {
+    return { importedByItem: {}, appliedOpIds: [], pendingAckOpIds: [], pendingToBuyBatches: [] }
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<
+      PullListImportLedger & { pendingToBuy?: PendingToBuyDeduction[] }
+    >
+    const importedByItem: Record<string, number> = {}
+    if (parsed.importedByItem && typeof parsed.importedByItem === "object") {
+      for (const [id, count] of Object.entries(parsed.importedByItem)) {
+        if (typeof count === "number" && Number.isFinite(count) && count > 0) {
+          importedByItem[id] = Math.floor(count)
+        }
+      }
+    }
+    const appliedOpIds = Array.isArray(parsed.appliedOpIds)
+      ? parsed.appliedOpIds.filter((id): id is string => typeof id === "string" && id.length > 0)
+      : []
+    const pendingAckOpIds = Array.isArray(parsed.pendingAckOpIds)
+      ? parsed.pendingAckOpIds.filter((id): id is string => typeof id === "string" && id.length > 0)
+      : []
+    const pendingClaim =
+      parsed.pendingClaim &&
+      typeof parsed.pendingClaim === "object" &&
+      typeof parsed.pendingClaim.operationId === "string" &&
+      typeof parsed.pendingClaim.place === "string" &&
+      Array.isArray(parsed.pendingClaim.requests)
+        ? {
+            operationId: parsed.pendingClaim.operationId,
+            place: parsed.pendingClaim.place,
+            requests: parsed.pendingClaim.requests.filter(
+              (request): request is PullListClaimRequest =>
+                Boolean(
+                  request &&
+                  typeof request.itemId === "string" &&
+                  typeof request.upToPulled === "number" &&
+                  request.upToPulled >= 0,
+                ),
+            ),
+          }
+        : undefined
+    const pendingToBuyBatches: PendingToBuyBatch[] = []
+    if (Array.isArray(parsed.pendingToBuyBatches)) {
+      for (const batch of parsed.pendingToBuyBatches) {
+        if (
+          batch &&
+          typeof batch === "object" &&
+          typeof batch.batchId === "string" &&
+          Array.isArray(batch.deductions)
+        ) {
+          const deductions = batch.deductions.filter(isValidDeduction)
+          if (deductions.length > 0) {
+            pendingToBuyBatches.push({ batchId: batch.batchId, deductions })
+          }
+        }
+      }
+    } else if (Array.isArray(parsed.pendingToBuy)) {
+      const legacy = parsed.pendingToBuy.filter(isValidDeduction)
+      if (legacy.length > 0) {
+        pendingToBuyBatches.push({ batchId: `legacy:${token}`, deductions: legacy })
+      }
+    }
+    return {
+      importedByItem,
+      appliedOpIds,
+      ...(pendingClaim ? { pendingClaim } : {}),
+      pendingAckOpIds,
+      pendingToBuyBatches,
+    }
+  } catch {
+    return { importedByItem: {}, appliedOpIds: [], pendingAckOpIds: [], pendingToBuyBatches: [] }
+  }
+}
+
+function writePullListImportLedger(
+  token: string,
+  ledger: PullListImportLedger,
+  scope = currentCollectionScope(),
+): void {
+  if (
+    Object.keys(ledger.importedByItem).length === 0 &&
+    ledger.appliedOpIds.length === 0 &&
+    !ledger.pendingClaim &&
+    ledger.pendingAckOpIds.length === 0 &&
+    ledger.pendingToBuyBatches.length === 0
+  ) {
+    localCardDb.deleteKv(ledgerKey(token, scope))
+  } else {
+    localCardDb.setKv(
+      ledgerKey(token, scope),
+      JSON.stringify({
+        ...ledger,
+        appliedOpIds: ledger.appliedOpIds.slice(-MAX_APPLIED_OP_IDS),
+      }),
+    )
+  }
+}
+
+export async function flushPendingPullListAcks(
+  token: string,
+  ackImport: AckImportFn,
+): Promise<void> {
+  const startingScope = currentCollectionScope()
+  const pendingOpIds = readPullListImportLedger(token, startingScope).pendingAckOpIds
+  if (pendingOpIds.length === 0) return
+
+  let changed = false
+  for (const operationId of pendingOpIds) {
+    if (currentCollectionScope() !== startingScope) break
+    const flightKey = `${startingScope}:${token}:${operationId}`
+    if (inFlightAckKeys.has(flightKey)) continue
+    inFlightAckKeys.add(flightKey)
+    try {
+      await ackImport({ operationId })
+      if (currentCollectionScope() !== startingScope) break
+      const latest = readPullListImportLedger(token, startingScope)
+      const nextPending = latest.pendingAckOpIds.filter((id) => id !== operationId)
+      if (nextPending.length !== latest.pendingAckOpIds.length) {
+        writePullListImportLedger(token, { ...latest, pendingAckOpIds: nextPending }, startingScope)
+        changed = true
+      }
+    } catch {
+      continue
+    } finally {
+      inFlightAckKeys.delete(flightKey)
+    }
+  }
+  if (changed && currentCollectionScope() === startingScope) notifyLedger()
+}
+
+export function mergedImportedByItem(
+  token: string,
+  serverImported?: readonly ServerImportedCount[],
+): Record<string, number> {
+  const merged = { ...readPullListImportLedger(token).importedByItem }
+  if (serverImported) {
+    for (const entry of serverImported) {
+      if (entry.quantity > 0) {
+        merged[entry.itemId] = Math.max(merged[entry.itemId] ?? 0, Math.floor(entry.quantity))
+      }
+    }
+  }
+  return merged
+}
+
+export function pendingPullListToBuyCount(token: string): number {
+  return readPullListImportLedger(token).pendingToBuyBatches.reduce(
+    (sum, batch) =>
+      sum + batch.deductions.reduce((batchSum, entry) => batchSum + entry.quantity, 0),
+    0,
+  )
+}
+
+export function unimportedPullListItems(
+  token: string,
+  items: readonly PullListItem[],
+  serverImported?: readonly ServerImportedCount[],
+): UnimportedPullListItem[] {
+  const imported = mergedImportedByItem(token, serverImported)
+  const result: UnimportedPullListItem[] = []
+  for (const item of items) {
+    const importedCount = imported[item.id] ?? 0
+    const delta = Math.max(0, item.pulled - importedCount)
+    if (delta > 0) result.push({ item, quantity: delta })
+  }
+  return result
+}
+
+function isCollectionGame(game: string): game is CollectionGame {
+  return COLLECTION_GAMES.some((candidate) => candidate === game)
+}
+
+function preferredFinish(
+  printing: CatalogPrinting | undefined,
+  capabilities: SystemCommerceCapabilities,
+): string {
+  if (!printing || printing.finishes.length === 0) return capabilities.finishes[0] ?? "nonfoil"
+  return printing.finishes.includes("nonfoil") ? "nonfoil" : printing.finishes[0]
+}
+
+function validCondition(condition: string | undefined): CardCondition | undefined {
+  if (!condition) return undefined
+  return condition in CONDITION_MULTIPLIERS ? (condition as CardCondition) : undefined
+}
+
+function validateBuiltPullList(payload: {
+  title: string
+  game: string
+  sourceDeckKey?: string
+  items: PullListItemInput[]
+}): PullListBuildResult {
+  if (payload.items.length === 0) return { ok: false, reason: "empty" }
+  const bytes = pullListPayloadBytes(payload)
+  if (bytes > MAX_PULL_LIST_BYTES) {
+    return { ok: false, reason: "tooLarge", bytes, maxBytes: MAX_PULL_LIST_BYTES }
+  }
+  return { ok: true, items: payload.items }
+}
+
+export function pullListBuildErrorMessage(
+  error: PullListBuildError,
+  source: "deck" | "toBuy",
+): string {
+  switch (error.reason) {
+    case "empty":
+      return translate(source === "deck" ? "decks:pullList.emptyDeck" : "decks:pullList.emptyToBuy")
+    case "tooManyItems":
+      return translate("decks:pullList.tooManyItems", { count: error.count, max: error.max })
+    case "quantityTooHigh":
+      return translate("decks:pullList.quantityTooHigh", { card: error.name, max: error.max })
+    case "tooLarge":
+      return translate("decks:pullList.tooLarge")
+  }
+}
+
+function sharedDeckPrinting(
+  game: string,
+  groupCards: readonly DeckCard[],
+): { printingId: string; setCode?: string; collectorNumber?: string } | undefined {
+  let agreedId: string | undefined
+  let agreedSet: string | undefined
+  let agreedCollector: string | undefined
+
+  for (const card of groupCards) {
+    const printingId = card.scryfallId ?? card.printingId
+    if (!printingId) return undefined
+    const catalogPrinting = catalogDb.getPrinting(game, printingId)
+    const setCode = catalogPrinting?.setCode?.trim().toLowerCase()
+    const collectorNumber = catalogPrinting?.collectorNumber?.trim().toLowerCase()
+    if (agreedId === undefined) {
+      agreedId = printingId
+      agreedSet = setCode
+      agreedCollector = collectorNumber
+      continue
+    }
+    if (printingId !== agreedId) return undefined
+    if (agreedSet !== setCode || agreedCollector !== collectorNumber) return undefined
+  }
+
+  if (!agreedId) return undefined
+  const catalogPrinting = catalogDb.getPrinting(game, agreedId)
+  return {
+    printingId: agreedId,
+    setCode: catalogPrinting?.setCode,
+    collectorNumber: catalogPrinting?.collectorNumber,
+  }
+}
+
+export function buildDeckPullListItems(
+  game: string,
+  cards: readonly DeckCard[],
+  title = translate("decks:pullList.title"),
+  sourceDeckKey?: string,
+): PullListBuildResult {
+  const ownership = computeDeckOwnership(game, cards)
+  const missingOnly = ownership.missingCards > 0
+  const source = missingOnly ? ownership.items.filter((item) => item.missing > 0) : ownership.items
+  if (source.length === 0) return { ok: false, reason: "empty" }
+  if (source.length > MAX_PULL_LIST_ITEMS) {
+    return {
+      ok: false,
+      reason: "tooManyItems",
+      count: source.length,
+      max: MAX_PULL_LIST_ITEMS,
+    }
+  }
+  const cardsByItem = new Map<DeckOwnershipItem, DeckCard[]>()
+  for (const [card, item] of ownership.byCard) {
+    const group = cardsByItem.get(item)
+    if (group) group.push(card)
+    else cardsByItem.set(item, [card])
+  }
+
+  const usedIds = new Set<string>()
+  const items: PullListItemInput[] = []
+
+  for (let index = 0; index < source.length; index += 1) {
+    const entry = source[index]
+    const quantity = Math.max(1, Math.round(missingOnly ? entry.missing : entry.needed))
+    if (quantity > MAX_PULL_LIST_QUANTITY) {
+      return {
+        ok: false,
+        reason: "quantityTooHigh",
+        name: entry.name,
+        quantity,
+        max: MAX_PULL_LIST_QUANTITY,
+      }
+    }
+    const groupCards = cardsByItem.get(entry) ?? [entry.card]
+    const agreed = sharedDeckPrinting(game, groupCards)
+    const displayPrintingId =
+      agreed?.printingId ?? entry.printingId ?? entry.card.scryfallId ?? entry.card.printingId
+    const displayCatalog = displayPrintingId
+      ? catalogDb.getPrinting(game, displayPrintingId)
+      : undefined
+    const baseId = agreed?.printingId ?? entry.cardId ?? `deck-${index}`
+    let id = baseId
+    let suffix = 1
+    while (usedIds.has(id)) {
+      id = `${baseId}-${suffix}`
+      suffix += 1
+    }
+    usedIds.add(id)
+
+    const imageUrl = displayCatalog?.imageUrl ?? entry.card.imageUrl
+    const smallImageUrl = displayCatalog?.smallImageUrl ?? entry.card.smallImageUrl
+
+    items.push({
+      id,
+      name: entry.name,
+      quantity,
+      ...(entry.cardId ? { cardId: entry.cardId } : {}),
+      ...(agreed ? { printingId: agreed.printingId } : {}),
+      ...(agreed?.setCode ? { setCode: agreed.setCode } : {}),
+      ...(agreed?.collectorNumber ? { collectorNumber: agreed.collectorNumber } : {}),
+      ...(imageUrl ? { imageUrl } : {}),
+      ...(smallImageUrl ? { smallImageUrl } : {}),
+    })
+  }
+  return validateBuiltPullList({
+    title,
+    game,
+    ...(sourceDeckKey ? { sourceDeckKey } : {}),
+    items,
+  })
+}
+
+export function buildToBuyPullListItems(
+  game: CollectionGame,
+  entries: readonly ToBuyEntry[],
+  title = translate("decks:collection.toBuy"),
+): PullListBuildResult {
+  const active = entries.filter((entry) => !entry.done && entry.quantity > 0)
+  if (active.length === 0) return { ok: false, reason: "empty" }
+  if (active.length > MAX_PULL_LIST_ITEMS) {
+    return {
+      ok: false,
+      reason: "tooManyItems",
+      count: active.length,
+      max: MAX_PULL_LIST_ITEMS,
+    }
+  }
+  const usedIds = new Set<string>()
+  const items: PullListItemInput[] = []
+
+  for (let index = 0; index < active.length; index += 1) {
+    const entry = active[index]
+    const quantity = Math.max(1, Math.round(entry.quantity))
+    if (quantity > MAX_PULL_LIST_QUANTITY) {
+      return {
+        ok: false,
+        reason: "quantityTooHigh",
+        name: entry.name,
+        quantity,
+        max: MAX_PULL_LIST_QUANTITY,
+      }
+    }
+    let id = entry.id || `to-buy-${index}`
+    let suffix = 1
+    while (usedIds.has(id)) {
+      id = `${entry.id}-${suffix}`
+      suffix += 1
+    }
+    usedIds.add(id)
+
+    const catalogPrinting = entry.printingId
+      ? catalogDb.getPrinting(game, entry.printingId)
+      : undefined
+    const setCode = entry.setCode ?? catalogPrinting?.setCode
+    const collectorNumber = entry.collectorNumber ?? catalogPrinting?.collectorNumber
+    const imageUrl = catalogPrinting?.imageUrl
+    const smallImageUrl = catalogPrinting?.smallImageUrl
+
+    items.push({
+      id,
+      name: entry.name,
+      quantity,
+      ...(entry.cardId ? { cardId: entry.cardId } : {}),
+      ...(entry.printingId ? { printingId: entry.printingId } : {}),
+      ...(setCode ? { setCode } : {}),
+      ...(collectorNumber ? { collectorNumber } : {}),
+      ...(entry.condition ? { condition: entry.condition } : {}),
+      ...(imageUrl ? { imageUrl } : {}),
+      ...(smallImageUrl ? { smallImageUrl } : {}),
+    })
+  }
+  return validateBuiltPullList({ title, game, items })
+}
+
+function rowRequiresSpecificPrinting(item: PullListItem): boolean {
+  return Boolean(item.printingId || item.setCode || item.collectorNumber)
+}
+
+export function matchPullListScan(
+  items: readonly PullListItem[],
+  scan: {
+    name: string
+    cardId?: string
+    printingId?: string
+    setCode?: string
+    collectorNumber?: string
+  },
+): PullListScanMatch {
+  const scanSet = scan.setCode?.trim().toLowerCase()
+  const scanCollector = scan.collectorNumber?.trim().toLowerCase()
+  const key = nameSearchKey(scan.name)
+
+  const tiers: PullListItem[][] = []
+  if (scan.printingId) {
+    tiers.push(items.filter((item) => item.printingId === scan.printingId))
+  }
+  if (scanSet && scanCollector) {
+    tiers.push(
+      items.filter(
+        (item) =>
+          !item.printingId &&
+          item.setCode?.trim().toLowerCase() === scanSet &&
+          item.collectorNumber?.trim().toLowerCase() === scanCollector,
+      ),
+    )
+  }
+  if (scan.cardId) {
+    tiers.push(
+      items.filter((item) => !rowRequiresSpecificPrinting(item) && item.cardId === scan.cardId),
+    )
+  }
+  if (key) {
+    tiers.push(
+      items.filter(
+        (item) => !rowRequiresSpecificPrinting(item) && nameSearchKey(item.name) === key,
+      ),
+    )
+  }
+
+  let firstAlready: PullListItem | undefined
+  for (const matches of tiers) {
+    const open = matches.find((item) => item.pulled < item.quantity)
+    if (open) return { kind: "match", item: open }
+    if (!firstAlready && matches.length > 0) firstAlready = matches[0]
+  }
+  return firstAlready ? { kind: "already", item: firstAlready } : { kind: "notFound" }
+}
+
+function findExactSetCollectorPrinting(
+  candidates: readonly CatalogPrinting[],
+  setCode: string | undefined,
+  collectorNumber: string | undefined,
+): CatalogPrinting | undefined {
+  const wantedSet = setCode?.trim().toLowerCase()
+  const wantedCollector = collectorNumber?.trim().toLowerCase()
+  if (!wantedSet && !wantedCollector) return undefined
+  const matches = candidates.filter((candidate) => {
+    if (wantedSet && candidate.setCode.trim().toLowerCase() !== wantedSet) return false
+    if (wantedCollector && candidate.collectorNumber.trim().toLowerCase() !== wantedCollector) {
+      return false
+    }
+    return true
+  })
+  return matches.find((candidate) => !candidate.variant) ?? matches[0]
+}
+
+export function resolvePullListCollectionInputs(
+  game: string,
+  entries: readonly UnimportedPullListItem[],
+): AddCollectionCardInput[] {
+  const active = entries.filter((entry) => entry.quantity > 0)
+  if (active.length === 0) return []
+  const capabilities = systemCommerceCapabilities(game)
+  const resolved = resolveCardPrintings(
+    game,
+    active.map(({ item }) => ({
+      name: item.name,
+      cardId: item.cardId,
+      printingId: item.printingId,
+      setCode: item.setCode,
+      collectorNumber: item.collectorNumber,
+    })),
+    { match: "keepStated" },
+  )
+
+  const statedMetadataNameKeys: string[] = []
+  for (const { item } of active) {
+    if (!item.printingId && (item.setCode || item.collectorNumber)) {
+      const nameKey = normalizePrintingName(item.name)
+      if (nameKey) statedMetadataNameKeys.push(nameKey)
+    }
+  }
+  const byNameForStated =
+    statedMetadataNameKeys.length > 0
+      ? catalogDb.findPrintingsByNamesBatch(game, statedMetadataNameKeys)
+      : new Map<string, CatalogPrinting[]>()
+
+  return active.map(({ item, quantity }, index) => {
+    const match = resolved[index]
+    const condition = validCondition(item.condition)
+    const hasStatedSetOrCollector = Boolean(
+      !item.printingId && (item.setCode || item.collectorNumber),
+    )
+
+    if (hasStatedSetOrCollector) {
+      const candidates = byNameForStated.get(match.nameKey) ?? []
+      const exact = findExactSetCollectorPrinting(candidates, item.setCode, item.collectorNumber)
+      if (exact) {
+        return {
+          game,
+          cardId: exact.cardId,
+          printingId: exact.printingId,
+          name: exact.name,
+          setCode: exact.setCode,
+          collectorNumber: exact.collectorNumber,
+          finish: preferredFinish(exact, capabilities),
+          ...(condition ? { condition } : {}),
+          quantity,
+          imageUrl: exact.imageUrl ?? item.imageUrl,
+          smallImageUrl: exact.smallImageUrl ?? item.smallImageUrl,
+        }
+      }
+      const setPart = item.setCode?.trim().toLowerCase() ?? ""
+      const collectorPart = item.collectorNumber?.trim().toLowerCase() ?? ""
+      const fallbackNameKey = match.nameKey || item.name.trim().toLowerCase()
+      return {
+        game,
+        cardId: item.cardId ?? `name:${fallbackNameKey}`,
+        printingId: `stated:${fallbackNameKey}:${setPart}:${collectorPart}`,
+        name: item.name,
+        setCode: item.setCode ?? "",
+        collectorNumber: item.collectorNumber ?? "",
+        finish: preferredFinish(undefined, capabilities),
+        ...(condition ? { condition } : {}),
+        quantity,
+        imageUrl: item.imageUrl,
+        smallImageUrl: item.smallImageUrl,
+      }
+    }
+
+    const printing = match.printing
+    const fallbackNameKey = match.nameKey || item.name.trim().toLowerCase()
+    return {
+      game,
+      cardId: printing?.cardId ?? item.cardId ?? `name:${fallbackNameKey}`,
+      printingId: printing?.printingId ?? match.statedId ?? `name:${fallbackNameKey}`,
+      name: printing?.name ?? item.name,
+      setCode: printing?.setCode ?? item.setCode ?? "",
+      collectorNumber: printing?.collectorNumber ?? item.collectorNumber ?? "",
+      finish: preferredFinish(printing, capabilities),
+      ...(condition ? { condition } : {}),
+      quantity,
+      imageUrl: printing?.imageUrl ?? item.imageUrl,
+      smallImageUrl: printing?.smallImageUrl ?? item.smallImageUrl,
+    }
+  })
+}
+
+export function reconcilePendingPullListToBuy(
+  token: string,
+  game: string,
+  reconcile: ReconcileToBuyFn = deductToBuyQuantities,
+): boolean {
+  const ledger = readPullListImportLedger(token)
+  if (ledger.pendingToBuyBatches.length === 0) return false
+
+  let reconciledAny = false
+  let remainingBatches = ledger.pendingToBuyBatches.slice()
+  for (const batch of ledger.pendingToBuyBatches) {
+    if (isCollectionGame(game)) {
+      reconcile(game, batch.deductions, batch.batchId)
+    }
+    reconciledAny = true
+    remainingBatches = remainingBatches.filter((candidate) => candidate.batchId !== batch.batchId)
+    const latest = readPullListImportLedger(token)
+    writePullListImportLedger(token, {
+      ...latest,
+      pendingToBuyBatches: remainingBatches,
+    })
+  }
+  notifyLedger()
+  return reconciledAny
+}
+
+function commitPullListOperation(args: {
+  token: string
+  title: string
+  game: string
+  sourceDeckKey?: string
+  place: "deck" | "unsorted" | (string & {})
+  operationId: string
+  granted: readonly UnimportedPullListItem[]
+  serverImported?: readonly ServerImportedCount[]
+  queueAck?: boolean
+}): { importedCount: number; alreadyApplied: boolean } {
+  let importedCount = 0
+  let alreadyApplied = false
+
+  localCardDb.transaction(() => {
+    const ledger = readPullListImportLedger(args.token)
+    const nextImported = { ...ledger.importedByItem }
+    const nextPendingAckOpIds =
+      args.queueAck && !ledger.pendingAckOpIds.includes(args.operationId)
+        ? [...ledger.pendingAckOpIds, args.operationId]
+        : ledger.pendingAckOpIds
+    const mergeServerImported = () => {
+      if (!args.serverImported) return
+      for (const entry of args.serverImported) {
+        if (entry.quantity > 0) {
+          nextImported[entry.itemId] = Math.max(
+            nextImported[entry.itemId] ?? 0,
+            Math.floor(entry.quantity),
+          )
+        }
+      }
+    }
+
+    if (ledger.appliedOpIds.includes(args.operationId)) {
+      alreadyApplied = true
+      mergeServerImported()
+      const nextLedger: PullListImportLedger = {
+        importedByItem: nextImported,
+        appliedOpIds: ledger.appliedOpIds,
+        ...(ledger.pendingClaim && ledger.pendingClaim.operationId !== args.operationId
+          ? { pendingClaim: ledger.pendingClaim }
+          : {}),
+        pendingAckOpIds: nextPendingAckOpIds,
+        pendingToBuyBatches: ledger.pendingToBuyBatches,
+      }
+      writePullListImportLedger(args.token, nextLedger)
+      return
+    }
+
+    const activeGranted = args.granted.filter((entry) => entry.quantity > 0)
+    const inputs =
+      activeGranted.length > 0 ? resolvePullListCollectionInputs(args.game, activeGranted) : []
+    const batchDeductions: PendingToBuyDeduction[] = []
+
+    for (const { item, quantity } of activeGranted) {
+      nextImported[item.id] = (nextImported[item.id] ?? 0) + quantity
+      batchDeductions.push({
+        itemId: item.id,
+        id: item.id,
+        name: item.name,
+        ...(item.cardId ? { cardId: item.cardId } : {}),
+        ...(item.printingId ? { printingId: item.printingId } : {}),
+        ...(item.setCode ? { setCode: item.setCode } : {}),
+        ...(item.collectorNumber ? { collectorNumber: item.collectorNumber } : {}),
+        quantity,
+      })
+    }
+    mergeServerImported()
+
+    const nextPendingBatches =
+      batchDeductions.length > 0
+        ? [
+            ...ledger.pendingToBuyBatches,
+            { batchId: args.operationId, deductions: batchDeductions },
+          ]
+        : ledger.pendingToBuyBatches
+
+    const nextLedger: PullListImportLedger = {
+      importedByItem: nextImported,
+      appliedOpIds: [...ledger.appliedOpIds, args.operationId],
+      ...(ledger.pendingClaim && ledger.pendingClaim.operationId !== args.operationId
+        ? { pendingClaim: ledger.pendingClaim }
+        : {}),
+      pendingAckOpIds: nextPendingAckOpIds,
+      pendingToBuyBatches: nextPendingBatches,
+    }
+
+    if (inputs.length > 0) {
+      const recordLedger = () => writePullListImportLedger(args.token, nextLedger)
+      if (args.place === "deck" && args.sourceDeckKey) {
+        addCardsToDeck(
+          { deckKey: args.sourceDeckKey, name: args.title, game: args.game },
+          inputs,
+          Date.now(),
+          recordLedger,
+        )
+      } else {
+        const binderId = args.place === "unsorted" ? undefined : args.place
+        addCollectionCards(
+          inputs.map((input) => ({
+            ...input,
+            ...(binderId ? { binderId } : {}),
+          })),
+          recordLedger,
+        )
+      }
+      importedCount = activeGranted.reduce((sum, entry) => sum + entry.quantity, 0)
+    } else {
+      writePullListImportLedger(args.token, nextLedger)
+    }
+  })
+
+  notifyLedger()
+  return { importedCount, alreadyApplied }
+}
+
+export class PullListToBuySyncError extends Error {
+  importedCount: number
+
+  constructor(importedCount: number, cause: unknown) {
+    super(cause instanceof Error ? cause.message : "Failed to update To buy list")
+    this.name = "PullListToBuySyncError"
+    this.importedCount = importedCount
+  }
+}
+
+export async function importPullListFinds(args: {
+  token: string
+  title: string
+  game: string
+  sourceDeckKey?: string
+  place: "deck" | "unsorted" | (string & {})
+  items: readonly PullListItem[]
+  selections: readonly UnimportedPullListItem[]
+  claimImport?: ClaimImportFn
+  ackImport?: AckImportFn
+  reconcileToBuy?: ReconcileToBuyFn
+}): Promise<{ importedCount: number; reconciledPending: boolean }> {
+  const startingScope = currentCollectionScope()
+  let importedCount = 0
+
+  if (args.claimImport) {
+    if (args.ackImport) {
+      await flushPendingPullListAcks(args.token, args.ackImport)
+      if (currentCollectionScope() !== startingScope) {
+        return { importedCount: 0, reconciledPending: false }
+      }
+    }
+
+    const ledger = readPullListImportLedger(args.token)
+    let claim = ledger.pendingClaim
+    if (!claim) {
+      const requests: PullListClaimRequest[] = args.selections
+        .filter((selection) => selection.quantity > 0 && selection.item.pulled > 0)
+        .map(({ item }) => ({
+          itemId: item.id,
+          upToPulled: item.pulled,
+        }))
+      if (requests.length > 0) {
+        claim = {
+          operationId: randomUUID(),
+          place: args.place,
+          requests,
+        }
+        writePullListImportLedger(args.token, {
+          ...ledger,
+          pendingClaim: claim,
+        })
+        notifyLedger()
+      }
+    }
+
+    if (claim) {
+      const claimed = await args.claimImport({
+        operationId: claim.operationId,
+        requests: claim.requests,
+      })
+      if (currentCollectionScope() !== startingScope) {
+        return { importedCount: 0, reconciledPending: false }
+      }
+      const itemById = new Map(args.items.map((item) => [item.id, item]))
+      const grantedItems: UnimportedPullListItem[] = []
+      for (const entry of claimed.granted) {
+        const item = itemById.get(entry.itemId)
+        if (item && entry.quantity > 0) {
+          grantedItems.push({ item, quantity: entry.quantity })
+        }
+      }
+      const committed = commitPullListOperation({
+        token: args.token,
+        title: args.title,
+        game: args.game,
+        sourceDeckKey: args.sourceDeckKey,
+        place: claim.place,
+        operationId: claimed.operationId,
+        granted: grantedItems,
+        serverImported: claimed.imported,
+        queueAck: Boolean(args.ackImport),
+      })
+      importedCount = committed.importedCount
+    }
+  } else {
+    const ledger = readPullListImportLedger(args.token)
+    const clamped: UnimportedPullListItem[] = []
+    for (const selection of args.selections) {
+      const alreadyImported = ledger.importedByItem[selection.item.id] ?? 0
+      const available = Math.max(0, selection.item.pulled - alreadyImported)
+      const quantity = Math.min(available, Math.max(0, Math.floor(selection.quantity)))
+      if (quantity > 0) clamped.push({ item: selection.item, quantity })
+    }
+    if (clamped.length > 0) {
+      const committed = commitPullListOperation({
+        token: args.token,
+        title: args.title,
+        game: args.game,
+        sourceDeckKey: args.sourceDeckKey,
+        place: args.place,
+        operationId: randomUUID(),
+        granted: clamped,
+      })
+      importedCount = committed.importedCount
+    }
+  }
+
+  let reconciledPending = false
+  let toBuyError: unknown
+  let toBuyFailed = false
+  try {
+    reconciledPending = reconcilePendingPullListToBuy(args.token, args.game, args.reconcileToBuy)
+  } catch (cause) {
+    toBuyFailed = true
+    toBuyError = cause
+  }
+  if (args.claimImport && args.ackImport && currentCollectionScope() === startingScope) {
+    await flushPendingPullListAcks(args.token, args.ackImport)
+  }
+  if (toBuyFailed) {
+    throw new PullListToBuySyncError(importedCount, toBuyError)
+  }
+  return { importedCount, reconciledPending }
+}
+
+export async function sharePullListLink(
+  title: string,
+  token: string,
+): Promise<"shared" | "copied"> {
+  const config = readPublicCloudConfig()
+  const url = config.configured ? shareUrl(config.value.inviteOrigin, token) : undefined
+  if (!url) throw new Error(translate("decks:pullList.shareFailed"))
+  // why: browsers without a share sheet (desktop Firefox) reject Share.share, so the link is copied instead.
+  if (Platform.OS === "web" && typeof navigator.share !== "function") {
+    await Clipboard.setStringAsync(url)
+    return "copied"
+  }
+  await Share.share({
+    message: translate("decks:pullList.shareMessage", { title, url }),
+  }).catch((cause: unknown) => {
+    // why: closing the browser's share sheet rejects with AbortError, which is not a failure.
+    if (!(cause instanceof Error && cause.name === "AbortError")) throw cause
+  })
+  return "shared"
+}

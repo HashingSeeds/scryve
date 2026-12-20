@@ -1,5 +1,9 @@
 import { makeConvexTest, type ConvexTestHarness } from "../test/convexTest"
 import { api, internal } from "./_generated/api"
+import {
+  ACCOUNT_DELETION_IMPORT_RECEIPT_BATCH_SIZE,
+  ACCOUNT_DELETION_PULL_LIST_BATCH_SIZE,
+} from "./lib/pullLists"
 
 const inviteToken = "d".repeat(43)
 const STALLED_MS = 16 * 60 * 1000
@@ -844,6 +848,233 @@ describe("account deletion", () => {
     expect(scheduled.filter((job) => job.args[0].requestId === fresh.requestId)).toHaveLength(1)
     expect(scheduled.filter((job) => job.args[0].requestId === failed.requestId)).toHaveLength(1)
     expect(await t.run((ctx) => ctx.db.get(failed.requestId))).toMatchObject({ status: "failed" })
+  })
+
+  it("deletes only the owner's pull lists during account deletion", async () => {
+    const t = makeConvexTest()
+    const owner = t.withIdentity({ subject: "pull-list-deletion-owner" })
+    const other = t.withIdentity({ subject: "pull-list-deletion-other" })
+    await owner.mutation(api.users.syncCurrent, { displayName: "Owner" })
+    await other.mutation(api.users.syncCurrent, { displayName: "Other" })
+
+    const item = { id: "row-1", name: "Sol Ring", quantity: 1 }
+    const ownerList = await owner.mutation(api.pullLists.create, {
+      title: "Owner pull list",
+      game: "mtg",
+      items: [item],
+    })
+    const otherList = await other.mutation(api.pullLists.create, {
+      title: "Other pull list",
+      game: "mtg",
+      items: [item],
+    })
+
+    const request = await owner.mutation(api.accountDeletion.requestCurrentAccountDeletion, {
+      confirmation: "DELETE",
+    })
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
+    })
+
+    expect(await t.query(api.pullLists.resolveSharedLink, { token: ownerList.token })).toEqual({
+      kind: "unavailable",
+    })
+    expect(
+      await t.query(api.pullLists.resolveSharedLink, { token: otherList.token }),
+    ).toMatchObject({
+      kind: "pullList",
+      pullList: { title: "Other pull list" },
+    })
+  })
+
+  it("deletes owner pull lists in bounded batches", async () => {
+    const t = makeConvexTest()
+    const owner = t.withIdentity({ subject: "pull-list-batch-owner" })
+    const other = t.withIdentity({ subject: "pull-list-batch-other" })
+    const ownerId = await owner.mutation(api.users.syncCurrent, { displayName: "Batch Owner" })
+    const otherId = await other.mutation(api.users.syncCurrent, { displayName: "Batch Other" })
+    const totalOwnerLists = ACCOUNT_DELETION_PULL_LIST_BATCH_SIZE + 5
+
+    await t.run(async (ctx) => {
+      for (let index = 0; index < totalOwnerLists; index += 1) {
+        await ctx.db.insert("pullLists", {
+          ownerUserId: ownerId,
+          token: `${String(index).padStart(3, "0")}${"b".repeat(40)}`,
+          title: `Owner list ${index}`,
+          game: "mtg",
+          items: [{ id: "row-1", name: "Sol Ring", quantity: 1, pulled: 0 }],
+          createdAt: index + 1,
+          updatedAt: index + 1,
+        })
+      }
+      await ctx.db.insert("pullLists", {
+        ownerUserId: otherId,
+        token: `999${"c".repeat(40)}`,
+        title: "Other list",
+        game: "mtg",
+        items: [{ id: "row-1", name: "Sol Ring", quantity: 1, pulled: 0 }],
+        createdAt: 1,
+        updatedAt: 1,
+      })
+    })
+
+    const request = await owner.mutation(api.accountDeletion.requestCurrentAccountDeletion, {
+      confirmation: "DELETE",
+    })
+    const ownerCount = () =>
+      t.run(
+        async (ctx) =>
+          (
+            await ctx.db
+              .query("pullLists")
+              .withIndex("by_owner", (q) => q.eq("ownerUserId", ownerId))
+              .collect()
+          ).length,
+      )
+
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
+    })
+    expect(await ownerCount()).toBe(5)
+
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
+    })
+    expect(await ownerCount()).toBe(0)
+    expect(
+      await t.run(
+        async (ctx) =>
+          (
+            await ctx.db
+              .query("pullLists")
+              .withIndex("by_owner", (q) => q.eq("ownerUserId", otherId))
+              .collect()
+          ).length,
+      ),
+    ).toBe(1)
+  })
+
+  it("deletes owner pull-list import receipts while preserving other users' receipts", async () => {
+    const t = makeConvexTest()
+    const owner = t.withIdentity({ subject: "pull-import-delete-owner" })
+    const other = t.withIdentity({ subject: "pull-import-delete-other" })
+    const ownerId = await owner.mutation(api.users.syncCurrent, { displayName: "Import Owner" })
+    const otherId = await other.mutation(api.users.syncCurrent, { displayName: "Import Other" })
+
+    const ownerList = await owner.mutation(api.pullLists.create, {
+      title: "Owner import list",
+      game: "mtg",
+      items: [{ id: "row-1", name: "Sol Ring", quantity: 1 }],
+    })
+    const otherList = await other.mutation(api.pullLists.create, {
+      title: "Other import list",
+      game: "mtg",
+      items: [{ id: "row-1", name: "Sol Ring", quantity: 1 }],
+    })
+    await t.mutation(api.pullLists.setPulled, {
+      token: ownerList.token,
+      itemId: "row-1",
+      pulled: 1,
+    })
+    await t.mutation(api.pullLists.setPulled, {
+      token: otherList.token,
+      itemId: "row-1",
+      pulled: 1,
+    })
+    await owner.mutation(api.pullLists.claimImport, {
+      token: ownerList.token,
+      operationId: "op-owner-1",
+      requests: [{ itemId: "row-1", upToPulled: 1 }],
+    })
+    await other.mutation(api.pullLists.claimImport, {
+      token: otherList.token,
+      operationId: "op-other-1",
+      requests: [{ itemId: "row-1", upToPulled: 1 }],
+    })
+
+    const request = await owner.mutation(api.accountDeletion.requestCurrentAccountDeletion, {
+      confirmation: "DELETE",
+    })
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
+    })
+
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query("pullListImports")
+          .withIndex("by_owner", (q) => q.eq("ownerUserId", ownerId))
+          .collect(),
+      ),
+    ).toHaveLength(0)
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query("pullListImports")
+          .withIndex("by_owner", (q) => q.eq("ownerUserId", otherId))
+          .collect(),
+      ),
+    ).toHaveLength(1)
+  })
+
+  it("deletes owner pull-list import receipts in bounded batches", async () => {
+    const t = makeConvexTest()
+    const owner = t.withIdentity({ subject: "pull-import-batch-owner" })
+    const other = t.withIdentity({ subject: "pull-import-batch-other" })
+    const ownerId = await owner.mutation(api.users.syncCurrent, { displayName: "Batch Owner" })
+    const otherId = await other.mutation(api.users.syncCurrent, { displayName: "Batch Other" })
+    const totalReceipts = ACCOUNT_DELETION_IMPORT_RECEIPT_BATCH_SIZE + 3
+
+    await t.run(async (ctx) => {
+      for (let index = 0; index < totalReceipts; index += 1) {
+        await ctx.db.insert("pullListImports", {
+          ownerUserId: ownerId,
+          token: `${String(index).padStart(3, "0")}${"e".repeat(40)}`,
+          imported: [{ itemId: "row-1", quantity: 1 }],
+          recentOps: [],
+          updatedAt: index + 1,
+        })
+      }
+      await ctx.db.insert("pullListImports", {
+        ownerUserId: otherId,
+        token: `999${"f".repeat(40)}`,
+        imported: [{ itemId: "row-1", quantity: 1 }],
+        recentOps: [],
+        updatedAt: 1,
+      })
+    })
+
+    const request = await owner.mutation(api.accountDeletion.requestCurrentAccountDeletion, {
+      confirmation: "DELETE",
+    })
+    const ownerReceiptCount = () =>
+      t.run(
+        async (ctx) =>
+          (
+            await ctx.db
+              .query("pullListImports")
+              .withIndex("by_owner", (q) => q.eq("ownerUserId", ownerId))
+              .collect()
+          ).length,
+      )
+
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
+    })
+    expect(await ownerReceiptCount()).toBe(3)
+
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
+    })
+    expect(await ownerReceiptCount()).toBe(0)
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query("pullListImports")
+          .withIndex("by_owner", (q) => q.eq("ownerUserId", otherId))
+          .collect(),
+      ),
+    ).toHaveLength(1)
   })
 
   it("fails before changing data when Clerk deletion is not configured", async () => {

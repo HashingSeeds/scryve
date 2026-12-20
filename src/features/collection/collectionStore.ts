@@ -292,6 +292,7 @@ export function addCardsToDeck(
   deck: { deckKey: string; name: string; game: string },
   inputs: readonly AddCollectionCardInput[],
   now = Date.now(),
+  withinTransaction?: () => void,
 ): void {
   if (inputs.length === 0) return
   const scope = activeScope
@@ -324,6 +325,7 @@ export function addCardsToDeck(
       )
     }
     enqueueSyncRecords(scope, [...queued.values()])
+    withinTransaction?.()
   })
   notify()
 }
@@ -355,7 +357,10 @@ export function addCollectionCard(input: AddCollectionCardInput): StoredCollecti
 }
 
 // why: an import of 1,000 lines notified once per line, and each notify re-rendered every collection subscriber.
-export function addCollectionCards(inputs: readonly AddCollectionCardInput[]): void {
+export function addCollectionCards(
+  inputs: readonly AddCollectionCardInput[],
+  withinTransaction?: () => void,
+): void {
   if (inputs.length === 0) return
   const scope = activeScope
   const restrictions = scope === LOCAL_COLLECTION_SCOPE ? readClaimRestrictions() : undefined
@@ -367,6 +372,7 @@ export function addCollectionCards(inputs: readonly AddCollectionCardInput[]): v
     )
     for (const input of inputs) putCollectionCard(input, restrictions, queued, existingByKey)
     enqueueSyncRecords(scope, [...queued.values()])
+    withinTransaction?.()
   })
   notify()
 }
