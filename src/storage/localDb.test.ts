@@ -980,4 +980,26 @@ describe("local SQLite card database", () => {
       name: "New Scan Session",
     })
   })
+
+  it("persists transfer_receipts atomically inside transactions and clears them in clearAll", () => {
+    expect(() =>
+      localCardDb.transaction(() => {
+        localCardDb.setTransferReceipt("op-aborted", '[{"quantity":1}]', 10)
+        throw new Error("abort tx")
+      }),
+    ).toThrow("abort tx")
+    expect(localCardDb.getTransferReceipt("op-aborted")).toBeUndefined()
+
+    localCardDb.transaction(() => {
+      localCardDb.setTransferReceipt("op-committed", '[{"quantity":2}]', 20)
+    })
+    expect(localCardDb.getTransferReceipt("op-committed")).toBe('[{"quantity":2}]')
+
+    localCardDb.deleteTransferReceipt("op-committed")
+    expect(localCardDb.getTransferReceipt("op-committed")).toBeUndefined()
+
+    localCardDb.setTransferReceipt("op-clear", "[]", 30)
+    localCardDb.clearAll()
+    expect(localCardDb.getTransferReceipt("op-clear")).toBeUndefined()
+  })
 })

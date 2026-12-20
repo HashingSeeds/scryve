@@ -14,7 +14,8 @@ import {
 } from "./localDbTypes"
 
 const DATABASE_NAME = "scryve-cards.db"
-const SCHEMA_VERSION = 4
+const SCHEMA_VERSION = 5
+const MAX_TRANSFER_RECEIPTS = 128
 const SYNC_STATE_PREFIX = "scryve.collectionSync.v1.state."
 const SYNC_OUTBOX_PREFIX = "scryve.collectionSync.v1.outbox."
 const SYNC_KEPT_PREFIX = "scryve.collectionSync.v1.kept."
@@ -343,6 +344,11 @@ function openNativeDb(): SQLiteDatabase {
         );
         CREATE INDEX IF NOT EXISTS idx_card_details_accessed_at
           ON card_details (accessed_at DESC);
+        CREATE TABLE IF NOT EXISTS transfer_receipts (
+          op_id TEXT PRIMARY KEY NOT NULL,
+          result_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
       `)
       const binderColumns = db.getAllSync<{ name: string }>("PRAGMA table_info(binders)")
       const entryColumns = db.getAllSync<{ name: string }>("PRAGMA table_info(collection_entries)")
@@ -792,6 +798,33 @@ export const localCardDb: LocalCardDb = {
     return moved
   },
 
+  getTransferReceipt(opId) {
+    const row = openNativeDb().getFirstSync<{ result_json: string }>(
+      "SELECT result_json FROM transfer_receipts WHERE op_id = ?",
+      [opId],
+    )
+    return row?.result_json
+  },
+
+  setTransferReceipt(opId, resultJson, createdAt = Date.now()) {
+    const db = openNativeDb()
+    db.runSync(
+      "INSERT OR REPLACE INTO transfer_receipts (op_id, result_json, created_at) VALUES (?, ?, ?)",
+      [opId, resultJson, createdAt],
+    )
+    db.runSync(
+      `DELETE FROM transfer_receipts
+       WHERE op_id NOT IN (
+         SELECT op_id FROM transfer_receipts ORDER BY created_at DESC LIMIT ?
+       )`,
+      [MAX_TRANSFER_RECEIPTS],
+    )
+  },
+
+  deleteTransferReceipt(opId) {
+    openNativeDb().runSync("DELETE FROM transfer_receipts WHERE op_id = ?", [opId])
+  },
+
   transaction(run) {
     const db = openNativeDb()
     if (db.isInTransactionSync()) {
@@ -810,6 +843,7 @@ export const localCardDb: LocalCardDb = {
       db.runSync("DELETE FROM card_details")
       db.runSync("DELETE FROM collection_entries")
       db.runSync("DELETE FROM binders")
+      db.runSync("DELETE FROM transfer_receipts")
     })
     detailsRevision += 1
   },

@@ -5,6 +5,7 @@ import * as Clipboard from "expo-clipboard"
 import { randomUUID } from "expo-crypto"
 import { useFocusEffect } from "expo-router"
 import { useConvex, useMutation, useQuery, useConvexConnectionState } from "convex/react"
+import { ConvexError } from "convex/values"
 
 import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
@@ -88,10 +89,13 @@ import {
   commitPlaceDestination,
   commitSyncedDestination,
   deltasFromCards,
+  isLocalDestinationCommitted,
   isSyncConflictResult,
   loadPersistedTransfer,
+  loadPlaceDestinationReceipt,
   mergeAccountDeckTargets,
   resumeSyncedDestination,
+  resumeSyncedRollback,
   rollbackLocalDestination,
   rollbackPlaceDestination,
   rollbackSyncedDestination,
@@ -1332,13 +1336,18 @@ function DeckDetailContent({
     sourceExpectedRevision: number
     remainingCards: DeckCard[]
     operationId: string
-  }): Promise<{ status: "ok" } | { status: "conflict" } | { status: "error"; message: string }> => {
+  }): Promise<
+    | { status: "ok" }
+    | { status: "conflict" }
+    | { status: "rejected"; message: string }
+    | { status: "unknown"; message: string }
+  > => {
     if (activeVersionIdRef.current !== input.sourceVersionId) {
       return { status: "conflict" }
     }
     const resolvedServerId = serverVersionId(input.sourceVersionId, versionWrites.mappedVersionId)
     if (queuedVersionDeckIds.has(deckId)) {
-      return { status: "error", message: translate("decks:actions.editsSyncing") }
+      return { status: "rejected", message: translate("decks:actions.editsSyncing") }
     }
     if (
       offline ||
@@ -1347,7 +1356,7 @@ function DeckDetailContent({
       isProvisionalVersionId(resolvedServerId)
     ) {
       return {
-        status: "error",
+        status: "rejected",
         message: needsConnection ?? translate("decks:multiSelect.moveFailed"),
       }
     }
@@ -1387,10 +1396,9 @@ function DeckDetailContent({
       }
       return { status: "ok" }
     } catch (cause) {
-      return {
-        status: "error",
-        message: convexErrorMessage(cause, translate("decks:multiSelect.moveFailed")),
-      }
+      const message = convexErrorMessage(cause, translate("decks:multiSelect.moveFailed"))
+      if (cause instanceof ConvexError) return { status: "rejected", message }
+      return { status: "unknown", message }
     }
   }
   const finishPhysicalMoveStage = (record: PersistedDeckTransfer): boolean => {
@@ -1402,10 +1410,25 @@ function DeckDetailContent({
       deckPlace(statsDeckKey) &&
       deckPlace(record.targetDeckKey)
     ) {
-      const physicalRecord: PersistedDeckTransfer = { ...record, stage: "physical_move" }
-      savePersistedTransfer(transferKey, physicalRecord)
+      const physicalMoveOperationId = record.physicalMoveOperationId ?? randomUUID()
+      const physicalRecord: PersistedDeckTransfer = {
+        ...record,
+        stage: "physical_move",
+        physicalMoveOperationId,
+      }
+      if (!savePersistedTransfer(transferKey, physicalRecord)) {
+        setPendingTransfer(physicalRecord)
+        return false
+      }
       try {
-        moveDeckCardsFromPlace(game, statsDeckKey, record.movingCards, record.targetDeckKey)
+        moveDeckCardsFromPlace(
+          game,
+          statsDeckKey,
+          record.movingCards,
+          record.targetDeckKey,
+          undefined,
+          physicalMoveOperationId,
+        )
       } catch {
         setPendingTransfer(physicalRecord)
         return false
@@ -1458,6 +1481,7 @@ function DeckDetailContent({
     const remainingCards = subtractTransferredQuantities(snapshot.cards, deltas)
     const sourceOpId = randomUUID()
     const destOpId = randomUUID()
+    const physicalOpId = randomUUID()
     let record: PersistedDeckTransfer = {
       schemaVersion: 1,
       kind: "deck",
@@ -1468,6 +1492,7 @@ function DeckDetailContent({
       sourceRemainingCards: remainingCards,
       remainingSignature: cardsSignature(remainingCards),
       destinationOperationId: destOpId,
+      physicalMoveOperationId: physicalOpId,
       targetKind: target.kind,
       targetId: target.id,
       targetDeckKey: target.deckKey,
@@ -1477,7 +1502,10 @@ function DeckDetailContent({
       count,
       createdAt: Date.now(),
     }
-    savePersistedTransfer(transferKey, record)
+    if (!savePersistedTransfer(transferKey, record)) {
+      setError(translate("decks:multiSelect.moveFailed"))
+      return
+    }
     setBusy(true)
     setError(undefined)
     let destinationCommitted = false
@@ -1490,6 +1518,7 @@ function DeckDetailContent({
           targetLocalId: target.id,
           movingCards,
           fallbackGame: game,
+          operationId: destOpId,
         })
         if (localCommit.status !== "ok") {
           clearPersistedTransfer(transferKey)
@@ -1507,14 +1536,16 @@ function DeckDetailContent({
           fallbackGame: game,
           operationId: destOpId,
           onPrepared: (prepared) => {
-            record = {
+            const preparedRecord: PersistedDeckTransfer = {
               ...record,
               destinationVersionId: prepared.versionId,
               destinationExpectedRevision: prepared.expectedRevision,
               destinationCards: prepared.mergedCards,
               targetDeckKey: prepared.targetDeckKey ?? record.targetDeckKey,
             }
-            savePersistedTransfer(transferKey, record)
+            if (!savePersistedTransfer(transferKey, preparedRecord)) return false
+            record = preparedRecord
+            return true
           },
         })
         if (syncedCommit.status === "conflict") {
@@ -1549,28 +1580,61 @@ function DeckDetailContent({
         if (physicalDone) setMovedNotice({ count, target: target.name })
         return
       }
-      record = {
-        ...record,
-        sourceWriteUnknown: sourceResult.status !== "conflict",
+      if (sourceResult.status === "unknown") {
+        record = { ...record, sourceWriteUnknown: true }
+        savePersistedTransfer(transferKey, record)
+        setPendingTransfer(record)
+        multiSelect.exit()
+        return
+      }
+      record = { ...record, sourceWriteUnknown: false }
+      const sourceError =
+        sourceResult.status === "conflict"
+          ? translate("decks:multiSelect.sourceChanged")
+          : sourceResult.message
+      if (syncedCommit?.status === "ok") {
+        const rollbackOpId = randomUUID()
+        const rollbackRecord: PersistedDeckTransfer = {
+          ...record,
+          stage: "rolling_back",
+          rollbackOperationId: rollbackOpId,
+          rollbackTargetVersionId: syncedCommit.targetVersionId,
+          rollbackExpectedRevision: syncedCommit.newRevision,
+          rollbackPreviousCards: syncedCommit.previousCards,
+        }
+        if (!savePersistedTransfer(transferKey, rollbackRecord)) {
+          setPendingTransfer(record)
+          multiSelect.exit()
+          return
+        }
+        const rollbackResult = await rollbackSyncedDestination({
+          writeVersion: syncVersionWrite,
+          commit: syncedCommit,
+          operationId: rollbackOpId,
+        })
+        if (rollbackResult.status === "ok") {
+          clearPersistedTransfer(transferKey)
+          setPendingTransfer(undefined)
+          setError(sourceError)
+          return
+        }
+        if (rollbackResult.status === "unknown") {
+          setPendingTransfer(rollbackRecord)
+          multiSelect.exit()
+          return
+        }
+        savePersistedTransfer(transferKey, record)
+        setPendingTransfer(record)
+        multiSelect.exit()
+        return
       }
       savePersistedTransfer(transferKey, record)
       const rolledBack =
-        localCommit?.status === "ok"
-          ? rollbackLocalDestination(localCommit)
-          : syncedCommit?.status === "ok"
-            ? await rollbackSyncedDestination({
-                writeVersion: syncVersionWrite,
-                commit: syncedCommit,
-              })
-            : false
+        localCommit?.status === "ok" ? rollbackLocalDestination(localCommit, destOpId) : false
       if (rolledBack) {
         clearPersistedTransfer(transferKey)
         setPendingTransfer(undefined)
-        setError(
-          sourceResult.status === "conflict"
-            ? translate("decks:multiSelect.sourceChanged")
-            : sourceResult.message,
-        )
+        setError(sourceError)
         return
       }
       setPendingTransfer(record)
@@ -1615,6 +1679,7 @@ function DeckDetailContent({
     const deltas = deltasFromCards(movingCards)
     const remainingCards = subtractTransferredQuantities(snapshot.cards, deltas)
     const sourceOpId = randomUUID()
+    const destOpId = randomUUID()
     let record: PersistedDeckTransfer = {
       schemaVersion: 1,
       kind: "place",
@@ -1624,7 +1689,7 @@ function DeckDetailContent({
       sourceOperationId: sourceOpId,
       sourceRemainingCards: remainingCards,
       remainingSignature: cardsSignature(remainingCards),
-      destinationOperationId: randomUUID(),
+      destinationOperationId: destOpId,
       targetKind: "place",
       targetId: binderId,
       targetName: label,
@@ -1633,7 +1698,10 @@ function DeckDetailContent({
       count: totalQuantity(movingCards),
       createdAt: Date.now(),
     }
-    savePersistedTransfer(transferKey, record)
+    if (!savePersistedTransfer(transferKey, record)) {
+      setError(translate("decks:multiSelect.moveFailed"))
+      return
+    }
     setBusy(true)
     setError(undefined)
     try {
@@ -1643,6 +1711,7 @@ function DeckDetailContent({
         movingCards,
         targetBinderId: binderId,
         newPlaceName,
+        operationId: destOpId,
       })
       if (placeCommit.status === "empty") {
         clearPersistedTransfer(transferKey)
@@ -1677,12 +1746,16 @@ function DeckDetailContent({
         setMovedNotice({ count: placeCommit.totalCopies, target: targetLabel })
         return
       }
-      record = {
-        ...record,
-        sourceWriteUnknown: sourceResult.status !== "conflict",
+      if (sourceResult.status === "unknown") {
+        record = { ...record, sourceWriteUnknown: true }
+        savePersistedTransfer(transferKey, record)
+        setPendingTransfer(record)
+        multiSelect.exit()
+        return
       }
+      record = { ...record, sourceWriteUnknown: false }
       savePersistedTransfer(transferKey, record)
-      const rolledBack = rollbackPlaceDestination(placeCommit)
+      const rolledBack = rollbackPlaceDestination(placeCommit, randomUUID())
       if (rolledBack) {
         clearPersistedTransfer(transferKey)
         setPendingTransfer(undefined)
@@ -1714,7 +1787,14 @@ function DeckDetailContent({
             deckPlace(statsDeckKey) &&
             deckPlace(record.targetDeckKey)
           ) {
-            moveDeckCardsFromPlace(game, statsDeckKey, record.movingCards, record.targetDeckKey)
+            moveDeckCardsFromPlace(
+              game,
+              statsDeckKey,
+              record.movingCards,
+              record.targetDeckKey,
+              undefined,
+              record.physicalMoveOperationId,
+            )
           }
           clearPersistedTransfer(transferKey)
           setPendingTransfer(undefined)
@@ -1722,6 +1802,42 @@ function DeckDetailContent({
         } catch (cause) {
           setError(convexErrorMessage(cause, translate("decks:multiSelect.placeMoveFailed")))
         }
+        return
+      }
+      if (record.stage === "rolling_back") {
+        if (offline || (access && !access.ready)) {
+          setError(needsConnection ?? translate("account:cloud.reconnect"))
+          return
+        }
+        const resumed = await resumeSyncedRollback({
+          writeVersion: syncVersionWrite,
+          record,
+        })
+        if (resumed.status === "ok") {
+          clearPersistedTransfer(transferKey)
+          setPendingTransfer(undefined)
+          setError(translate("decks:multiSelect.sourceChanged"))
+          return
+        }
+        if (resumed.status === "unknown") {
+          setError(resumed.message)
+          return
+        }
+        const {
+          rollbackOperationId: _rollbackOp,
+          rollbackTargetVersionId: _rollbackTarget,
+          rollbackExpectedRevision: _rollbackRev,
+          rollbackPreviousCards: _rollbackCards,
+          ...withoutRollback
+        } = record
+        const nextRecord: PersistedDeckTransfer = {
+          ...withoutRollback,
+          stage: "source_removal",
+          sourceWriteUnknown: false,
+        }
+        savePersistedTransfer(transferKey, nextRecord)
+        setPendingTransfer(nextRecord)
+        setError(translate("decks:multiSelect.targetChanged"))
         return
       }
       if (record.stage === "destination") {
@@ -1752,6 +1868,31 @@ function DeckDetailContent({
           record = { ...record, stage: "source_removal", sourceWriteUnknown: false }
           savePersistedTransfer(transferKey, record)
           setPendingTransfer(record)
+        } else if (
+          record.targetKind === "local" &&
+          isLocalDestinationCommitted(record.targetId, record.destinationOperationId)
+        ) {
+          record = { ...record, stage: "source_removal", sourceWriteUnknown: false }
+          savePersistedTransfer(transferKey, record)
+          setPendingTransfer(record)
+        } else if (record.targetKind === "place") {
+          const receipt = loadPlaceDestinationReceipt(record.destinationOperationId)
+          const movedTotal = receipt?.reduce((sum, item) => sum + item.quantity, 0) ?? 0
+          if (movedTotal > 0) {
+            record = {
+              ...record,
+              stage: "source_removal",
+              count: movedTotal,
+              sourceWriteUnknown: false,
+            }
+            savePersistedTransfer(transferKey, record)
+            setPendingTransfer(record)
+          } else {
+            clearPersistedTransfer(transferKey)
+            setPendingTransfer(undefined)
+            setError(translate("decks:multiSelect.moveFailed"))
+            return
+          }
         } else {
           clearPersistedTransfer(transferKey)
           setPendingTransfer(undefined)
@@ -1788,13 +1929,17 @@ function DeckDetailContent({
           if (physicalDone) setMovedNotice({ count: record.count, target: record.targetName })
           return
         }
-        if (replay.status === "error") {
+        if (replay.status === "unknown") {
           setError(replay.message)
           return
         }
         record = { ...record, sourceWriteUnknown: false }
         savePersistedTransfer(transferKey, record)
         setPendingTransfer(record)
+        if (replay.status === "rejected") {
+          setError(replay.message)
+          return
+        }
         if (snapshot.revision === record.sourceExpectedRevision) {
           setError(translate("decks:multiSelect.sourceChanged"))
           return
@@ -1810,7 +1955,10 @@ function DeckDetailContent({
         remainingSignature: cardsSignature(remainingCards),
         sourceWriteUnknown: true,
       }
-      savePersistedTransfer(transferKey, record)
+      if (!savePersistedTransfer(transferKey, record)) {
+        setError(translate("decks:multiSelect.moveFailed"))
+        return
+      }
       setPendingTransfer(record)
       const result = await commitSourceCardsRemoval({
         sourceVersionId: record.sourceVersionId as DeckVersionRef,
@@ -1819,14 +1967,16 @@ function DeckDetailContent({
         operationId: nextOpId,
       })
       if (result.status !== "ok") {
-        if (result.status === "conflict") {
+        if (result.status === "conflict" || result.status === "rejected") {
           record = { ...record, sourceWriteUnknown: false }
           savePersistedTransfer(transferKey, record)
           setPendingTransfer(record)
-          setError(translate("decks:multiSelect.sourceChanged"))
-        } else {
-          setError(result.message)
         }
+        setError(
+          result.status === "conflict"
+            ? translate("decks:multiSelect.sourceChanged")
+            : result.message,
+        )
         return
       }
       const physicalDone = finishPhysicalMoveStage(record)
@@ -2224,7 +2374,8 @@ function DeckDetailContent({
                     <AlertNote
                       testID="deck-transfer-recovery"
                       text={translate(
-                        pendingTransfer.stage === "destination"
+                        pendingTransfer.stage === "destination" ||
+                          pendingTransfer.stage === "rolling_back"
                           ? "decks:multiSelect.interruptedTransferRecovery"
                           : "decks:multiSelect.partialTransferRecovery",
                         {
@@ -2235,7 +2386,8 @@ function DeckDetailContent({
                     <Button
                       testID="deck-transfer-retry"
                       tx={
-                        pendingTransfer.stage === "destination"
+                        pendingTransfer.stage === "destination" ||
+                        pendingTransfer.stage === "rolling_back"
                           ? "decks:multiSelect.resumeTransfer"
                           : "decks:multiSelect.retryRemove"
                       }

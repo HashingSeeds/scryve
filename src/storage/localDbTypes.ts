@@ -106,6 +106,9 @@ export interface LocalCardDb {
     toScope: string,
     options?: { includeDeleted?: boolean },
   ): boolean
+  getTransferReceipt(opId: string): string | undefined
+  setTransferReceipt(opId: string, resultJson: string, createdAt?: number): void
+  deleteTransferReceipt(opId: string): void
   transaction(run: () => void): void
   clearAll(): void
 }

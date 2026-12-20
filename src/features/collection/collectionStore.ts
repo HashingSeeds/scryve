@@ -562,14 +562,59 @@ export function moveCollectionEntries(
   notify()
 }
 
+function isMovedCollectionCopy(value: unknown): value is MovedCollectionCopy {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false
+  const record = value as Record<string, unknown>
+  return (
+    typeof record.sourceEntryId === "string" &&
+    typeof record.targetEntryId === "string" &&
+    typeof record.quantity === "number" &&
+    Number.isSafeInteger(record.quantity) &&
+    record.quantity > 0 &&
+    (record.fromBinderId === undefined || typeof record.fromBinderId === "string") &&
+    (record.toBinderId === undefined || typeof record.toBinderId === "string")
+  )
+}
+
+export function loadCollectionTransferReceipt(
+  operationId: string,
+): MovedCollectionCopy[] | undefined {
+  const raw = localCardDb.getTransferReceipt(operationId)
+  if (!raw) return undefined
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed) || !parsed.every(isMovedCollectionCopy)) return undefined
+    return parsed
+  } catch {
+    return undefined
+  }
+}
+
 export function moveCollectionCopies(
   moves: readonly CopyMove[],
   binderId: string | undefined,
   now = Date.now(),
+  operationId?: string,
 ): MovedCollectionCopy[] {
-  if (moves.length === 0) return []
-  const moved = moveEntries(moves, binderId, now)
-  if (moved.length > 0) notify()
+  if (!operationId) {
+    if (moves.length === 0) return []
+    const moved = moveEntries(moves, binderId, now)
+    if (moved.length > 0) notify()
+    return moved
+  }
+  let moved: MovedCollectionCopy[] = []
+  let replayed = false
+  localCardDb.transaction(() => {
+    const existing = loadCollectionTransferReceipt(operationId)
+    if (existing !== undefined) {
+      moved = existing
+      replayed = true
+      return
+    }
+    moved = moves.length > 0 ? moveEntries(moves, binderId, now) : []
+    localCardDb.setTransferReceipt(operationId, JSON.stringify(moved), now)
+  })
+  if (!replayed && moved.length > 0) notify()
   return moved
 }
 
@@ -589,12 +634,19 @@ export interface MovedCollectionCopy {
 export function revertMovedCollectionCopies(
   moved: readonly MovedCollectionCopy[],
   now = Date.now(),
+  operationId?: string,
 ): boolean {
   if (moved.length === 0) return false
   const scope = activeScope
   let reverted = false
+  let replayed = false
   try {
     localCardDb.transaction(() => {
+      if (operationId && localCardDb.getTransferReceipt(operationId) === "reverted") {
+        reverted = true
+        replayed = true
+        return
+      }
       const neededByTarget = new Map<string, number>()
       let expectedTotal = 0
       for (const delta of moved) {
@@ -627,12 +679,15 @@ export function revertMovedCollectionCopies(
         throw new Error("Incomplete collection rollback")
       }
       enqueueSyncRecords(scope, [...queued.values()])
+      if (operationId) {
+        localCardDb.setTransferReceipt(operationId, "reverted", now)
+      }
       reverted = true
     })
   } catch {
     return false
   }
-  if (reverted) notify()
+  if (reverted && !replayed) notify()
   return reverted
 }
 

@@ -590,4 +590,26 @@ describe("web local card database", () => {
     expect(localCardDb.getKv("scryve.collectionSync.v1.claimDeclined.scope-a")).toBeUndefined()
     expect(storage.getString("scryve.app.preference.v1")).toBe("dark")
   })
+
+  it("persists transfer receipts transactionally on web and clears them in clearAll", () => {
+    expect(() =>
+      localCardDb.transaction(() => {
+        localCardDb.setTransferReceipt("op-web-abort", '[{"quantity":1}]', 10)
+        throw new Error("abort web tx")
+      }),
+    ).toThrow("abort web tx")
+    expect(localCardDb.getTransferReceipt("op-web-abort")).toBeUndefined()
+
+    localCardDb.transaction(() => {
+      localCardDb.setTransferReceipt("op-web-ok", '[{"quantity":2}]', 20)
+    })
+    expect(localCardDb.getTransferReceipt("op-web-ok")).toBe('[{"quantity":2}]')
+
+    localCardDb.deleteTransferReceipt("op-web-ok")
+    expect(localCardDb.getTransferReceipt("op-web-ok")).toBeUndefined()
+
+    localCardDb.setTransferReceipt("op-web-clear", "[]", 30)
+    localCardDb.clearAll()
+    expect(localCardDb.getTransferReceipt("op-web-clear")).toBeUndefined()
+  })
 })

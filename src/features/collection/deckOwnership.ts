@@ -1,12 +1,14 @@
 import { printingKey, type DeckCard } from "@/features/decks/deckCards"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
+import { localCardDb } from "@/storage/localDb"
 
 import { normalizePrintingName, resolveCardIdentities } from "./cardPricing"
 import {
   deckPlace,
   listBinders,
   listCollectionEntries,
+  loadCollectionTransferReceipt,
   moveCollectionCopies,
   ownedQuantitiesByCardId,
   revertMovedCollectionCopies,
@@ -536,8 +538,9 @@ export function planDeckPlaceMoves(
 export function restoreMovedPlaceCopies(
   moved: readonly MovedCollectionCopy[],
   now?: number,
+  operationId?: string,
 ): boolean {
-  return revertMovedCollectionCopies(moved, now)
+  return revertMovedCollectionCopies(moved, now, operationId)
 }
 
 export function moveDeckCardsFromPlace(
@@ -545,11 +548,27 @@ export function moveDeckCardsFromPlace(
   deckKey: string,
   cards: readonly DeckCard[],
   targetBinderId: string | undefined,
-  now?: number,
+  now = Date.now(),
+  operationId?: string,
 ): number {
   if (targetBinderId === deckKey) return 0
-  const { totalCopies, moves } = planDeckPlaceMoves(game, deckKey, cards)
-  if (moves.length === 0) return 0
-  moveCollectionCopies(moves, targetBinderId, now)
-  return totalCopies
+  let totalMoved = 0
+  localCardDb.transaction(() => {
+    if (operationId) {
+      const existing = loadCollectionTransferReceipt(operationId)
+      if (existing !== undefined) {
+        totalMoved = existing.reduce((sum, item) => sum + item.quantity, 0)
+        return
+      }
+    }
+    const { moves } = planDeckPlaceMoves(game, deckKey, cards)
+    if (moves.length === 0) {
+      if (operationId) localCardDb.setTransferReceipt(operationId, JSON.stringify([]), now)
+      totalMoved = 0
+      return
+    }
+    const moved = moveCollectionCopies(moves, targetBinderId, now, operationId)
+    totalMoved = moved.reduce((sum, item) => sum + item.quantity, 0)
+  })
+  return totalMoved
 }

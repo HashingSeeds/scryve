@@ -1,10 +1,12 @@
 import { randomUUID } from "expo-crypto"
 import type { FunctionArgs, FunctionReturnType } from "convex/server"
+import { ConvexError } from "convex/values"
 
 import {
   createBinder,
   deckPlace,
   deleteBinderKeepingCards,
+  loadCollectionTransferReceipt,
   moveCollectionCopies,
   type MovedCollectionCopy,
 } from "@/features/collection/collectionStore"
@@ -18,7 +20,12 @@ import type { MoveTargetDeck } from "./DeckMoveSelectedSheet"
 import { mergeCardsIntoTargetDeck } from "./deckMultiSelect"
 import type { SyncedDeck } from "./decksSync"
 import type { VersionCardPayload } from "./decksVersionWrites"
-import { loadGuestDeck, saveGuestDeck, type GuestDeckPayload } from "./guestDeck"
+import {
+  hasAppliedTransferOp,
+  loadGuestDeck,
+  saveGuestDeck,
+  type GuestDeckPayload,
+} from "./guestDeck"
 import { isLocalDeckSyncing } from "./localDeckSync"
 import { deckCardsFromRows } from "./resolveDeckView"
 import type { api } from "../../../convex/_generated/api"
@@ -79,7 +86,7 @@ export type TransferredCardDelta = {
   quantity: number
 }
 
-export type TransferStage = "destination" | "source_removal" | "physical_move"
+export type TransferStage = "destination" | "source_removal" | "rolling_back" | "physical_move"
 
 export type PersistedDeckTransfer = {
   schemaVersion: 1
@@ -95,6 +102,11 @@ export type PersistedDeckTransfer = {
   destinationVersionId?: string
   destinationExpectedRevision?: number
   destinationCards?: DeckCard[]
+  physicalMoveOperationId?: string
+  rollbackOperationId?: string
+  rollbackTargetVersionId?: string
+  rollbackExpectedRevision?: number
+  rollbackPreviousCards?: DeckCard[]
   targetKind: "local" | "synced" | "place"
   targetId?: string
   targetDeckKey?: string
@@ -140,6 +152,7 @@ function isPersistedDeckTransfer(value: unknown): value is PersistedDeckTransfer
     (value.kind === "deck" || value.kind === "place") &&
     (value.stage === "destination" ||
       value.stage === "source_removal" ||
+      value.stage === "rolling_back" ||
       value.stage === "physical_move") &&
     typeof value.sourceVersionId === "string" &&
     (value.sourceExpectedRevision === undefined ||
@@ -153,6 +166,14 @@ function isPersistedDeckTransfer(value: unknown): value is PersistedDeckTransfer
     (value.destinationExpectedRevision === undefined ||
       Number.isSafeInteger(value.destinationExpectedRevision)) &&
     (value.destinationCards === undefined || isDeckCardList(value.destinationCards)) &&
+    (value.physicalMoveOperationId === undefined ||
+      typeof value.physicalMoveOperationId === "string") &&
+    (value.rollbackOperationId === undefined || typeof value.rollbackOperationId === "string") &&
+    (value.rollbackTargetVersionId === undefined ||
+      typeof value.rollbackTargetVersionId === "string") &&
+    (value.rollbackExpectedRevision === undefined ||
+      Number.isSafeInteger(value.rollbackExpectedRevision)) &&
+    (value.rollbackPreviousCards === undefined || isDeckCardList(value.rollbackPreviousCards)) &&
     (value.targetKind === "local" ||
       value.targetKind === "synced" ||
       value.targetKind === "place") &&
@@ -179,8 +200,8 @@ export function loadPersistedTransfer(key: string): PersistedDeckTransfer | unde
   return isPersistedDeckTransfer(raw) ? raw : undefined
 }
 
-export function savePersistedTransfer(key: string, record: PersistedDeckTransfer): void {
-  save(key, record)
+export function savePersistedTransfer(key: string, record: PersistedDeckTransfer): boolean {
+  return save(key, record)
 }
 
 export function clearPersistedTransfer(key: string): void {
@@ -256,7 +277,7 @@ export async function commitSyncedDestination(input: {
     expectedRevision: number
     mergedCards: DeckCard[]
     targetDeckKey?: string
-  }) => void
+  }) => boolean | void
 }): Promise<SyncedDestinationCommit> {
   const targetDetail = await input.queryDetail(input.targetDeckId)
   if (!targetDetail || !targetDetail.version) {
@@ -271,28 +292,42 @@ export async function commitSyncedDestination(input: {
 
   const expectedRevision = targetDetail.version.syncRevision ?? 0
   const targetDeckKey = targetDetail.deck.deckKey ?? input.targetDeckKey
-  input.onPrepared?.({
-    versionId: targetDetail.version._id,
-    expectedRevision,
-    mergedCards: merged.cards,
-    targetDeckKey,
-  })
-  const result = await input.writeVersion({
-    deckId: input.targetDeckId,
-    versionId: targetDetail.version._id,
-    operationId: input.operationId ?? randomUUID(),
-    expectedRevision,
-    cards: cleanCardsForSync(merged.cards),
-    returnConflict: true,
-  })
-  if (isSyncConflictResult(result)) return { status: "conflict" }
-  return {
-    status: "ok",
-    targetDeckId: input.targetDeckId,
-    targetVersionId: targetDetail.version._id,
-    targetDeckKey,
-    previousCards,
-    newRevision: result.revision,
+  if (
+    input.onPrepared?.({
+      versionId: targetDetail.version._id,
+      expectedRevision,
+      mergedCards: merged.cards,
+      targetDeckKey,
+    }) === false
+  ) {
+    return { status: "error", message: translate("decks:multiSelect.moveFailed") }
+  }
+  try {
+    const result = await input.writeVersion({
+      deckId: input.targetDeckId,
+      versionId: targetDetail.version._id,
+      operationId: input.operationId ?? randomUUID(),
+      expectedRevision,
+      cards: cleanCardsForSync(merged.cards),
+      returnConflict: true,
+    })
+    if (isSyncConflictResult(result)) return { status: "conflict" }
+    return {
+      status: "ok",
+      targetDeckId: input.targetDeckId,
+      targetVersionId: targetDetail.version._id,
+      targetDeckKey,
+      previousCards,
+      newRevision: result.revision,
+    }
+  } catch (cause) {
+    if (cause instanceof ConvexError) {
+      return {
+        status: "error",
+        message: convexErrorMessage(cause, translate("decks:multiSelect.moveFailed")),
+      }
+    }
+    throw cause
   }
 }
 
@@ -329,29 +364,86 @@ export async function resumeSyncedDestination(input: {
   }
 }
 
+export type SyncedRollbackResult =
+  { status: "ok" } | { status: "conflict" } | { status: "unknown"; message: string }
+
 export async function rollbackSyncedDestination(input: {
   writeVersion: SyncVersionWriteFn
   commit: Extract<SyncedDestinationCommit, { status: "ok" }>
-}): Promise<boolean> {
+  operationId: string
+}): Promise<SyncedRollbackResult> {
   try {
     const result = await input.writeVersion({
       deckId: input.commit.targetDeckId,
       versionId: input.commit.targetVersionId,
-      operationId: randomUUID(),
+      operationId: input.operationId,
       expectedRevision: input.commit.newRevision,
       cards: cleanCardsForSync(input.commit.previousCards),
       returnConflict: true,
     })
-    return !isSyncConflictResult(result)
-  } catch {
-    return false
+    return isSyncConflictResult(result) ? { status: "conflict" } : { status: "ok" }
+  } catch (cause) {
+    if (cause instanceof ConvexError) return { status: "conflict" }
+    return {
+      status: "unknown",
+      message: convexErrorMessage(cause, translate("decks:multiSelect.moveFailed")),
+    }
   }
+}
+
+export async function resumeSyncedRollback(input: {
+  writeVersion: SyncVersionWriteFn
+  record: PersistedDeckTransfer
+}): Promise<SyncedRollbackResult> {
+  const { record } = input
+  if (
+    record.targetKind !== "synced" ||
+    !record.targetId ||
+    !record.rollbackOperationId ||
+    !record.rollbackTargetVersionId ||
+    record.rollbackExpectedRevision === undefined ||
+    !record.rollbackPreviousCards
+  ) {
+    return { status: "conflict" }
+  }
+  try {
+    const result = await input.writeVersion({
+      deckId: record.targetId as Id<"decks">,
+      versionId: record.rollbackTargetVersionId as Id<"deckVersions">,
+      operationId: record.rollbackOperationId,
+      expectedRevision: record.rollbackExpectedRevision,
+      cards: cleanCardsForSync(record.rollbackPreviousCards),
+      returnConflict: true,
+    })
+    return isSyncConflictResult(result) ? { status: "conflict" } : { status: "ok" }
+  } catch (cause) {
+    if (cause instanceof ConvexError) return { status: "conflict" }
+    return {
+      status: "unknown",
+      message: convexErrorMessage(cause, translate("decks:multiSelect.moveFailed")),
+    }
+  }
+}
+
+export function isLocalDestinationCommitted(
+  targetLocalId: string | undefined,
+  operationId: string,
+): boolean {
+  if (!targetLocalId) return false
+  return hasAppliedTransferOp(loadGuestDeck(targetLocalId), operationId)
+}
+
+export function loadPlaceDestinationReceipt(
+  operationId: string,
+): MovedCollectionCopy[] | undefined {
+  return loadCollectionTransferReceipt(operationId)
 }
 
 export function commitLocalDestination(input: {
   targetLocalId: string
   movingCards: readonly DeckCard[]
   fallbackGame: string
+  operationId?: string
 }): LocalDestinationCommit {
   if (isLocalDeckSyncing(input.targetLocalId)) {
     return { status: "error", message: translate("decks:actions.editsSyncing") }
@@ -359,6 +451,15 @@ export function commitLocalDestination(input: {
   const storedTarget = loadGuestDeck(input.targetLocalId)
   if (!storedTarget) {
     return { status: "error", message: translate("decks:detail.notFound") }
+  }
+  if (hasAppliedTransferOp(storedTarget, input.operationId)) {
+    return {
+      status: "ok",
+      targetLocalId: storedTarget.localId,
+      targetDeckKey: storedTarget.deckKey ?? storedTarget.localId,
+      previousDeck: storedTarget.deck,
+      writtenUpdatedAt: storedTarget.updatedAt,
+    }
   }
   const merged = mergeCardsIntoTargetDeck(storedTarget.deck.cards, input.movingCards, {
     game: storedTarget.deck.game ?? input.fallbackGame,
@@ -368,7 +469,7 @@ export function commitLocalDestination(input: {
   try {
     const written = saveGuestDeck(
       { ...storedTarget.deck, cards: merged.cards },
-      { localId: storedTarget.localId },
+      { localId: storedTarget.localId, operationId: input.operationId },
     )
     return {
       status: "ok",
@@ -387,12 +488,16 @@ export function commitLocalDestination(input: {
 
 export function rollbackLocalDestination(
   commit: Extract<LocalDestinationCommit, { status: "ok" }>,
+  removeOperationId?: string,
 ): boolean {
   try {
     if (isLocalDeckSyncing(commit.targetLocalId)) return false
     const latest = loadGuestDeck(commit.targetLocalId)
     if (!latest || latest.updatedAt !== commit.writtenUpdatedAt) return false
-    saveGuestDeck(commit.previousDeck, { localId: commit.targetLocalId })
+    saveGuestDeck(commit.previousDeck, {
+      localId: commit.targetLocalId,
+      ...(removeOperationId ? { removeOperationId } : {}),
+    })
     return true
   } catch {
     return false
@@ -405,7 +510,21 @@ export function commitPlaceDestination(input: {
   movingCards: readonly DeckCard[]
   targetBinderId?: string
   newPlaceName?: string
+  operationId?: string
 }): PlaceDestinationCommit {
+  if (input.operationId) {
+    const existing = loadCollectionTransferReceipt(input.operationId)
+    if (existing !== undefined) {
+      const existingTotal = existing.reduce((sum, item) => sum + item.quantity, 0)
+      if (existingTotal === 0) return { status: "empty" }
+      return {
+        status: "ok",
+        targetBinderId: existing[0]?.toBinderId,
+        totalCopies: existingTotal,
+        movedCopies: existing,
+      }
+    }
+  }
   if (!deckPlace(input.sourceDeckKey)) return { status: "empty" }
   const plan = planDeckPlaceMoves(input.game, input.sourceDeckKey, input.movingCards)
   if (plan.totalCopies === 0 || plan.moves.length === 0) return { status: "empty" }
@@ -421,7 +540,12 @@ export function commitPlaceDestination(input: {
       createdBinderId = created.id
       targetLabel = created.name
     }
-    const movedCopies = moveCollectionCopies(plan.moves, resolvedBinderId)
+    const movedCopies = moveCollectionCopies(
+      plan.moves,
+      resolvedBinderId,
+      undefined,
+      input.operationId,
+    )
     const movedTotal = movedCopies.reduce((sum, item) => sum + item.quantity, 0)
     if (movedTotal === 0) {
       if (createdBinderId) deleteBinderKeepingCards(createdBinderId)
@@ -452,9 +576,10 @@ export function commitPlaceDestination(input: {
 
 export function rollbackPlaceDestination(
   commit: Extract<PlaceDestinationCommit, { status: "ok" }>,
+  operationId?: string,
 ): boolean {
   try {
-    const reverted = restoreMovedPlaceCopies(commit.movedCopies)
+    const reverted = restoreMovedPlaceCopies(commit.movedCopies, undefined, operationId)
     if (!reverted) return false
     if (commit.createdBinderId) deleteBinderKeepingCards(commit.createdBinderId)
     return true

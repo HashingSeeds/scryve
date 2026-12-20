@@ -19,6 +19,7 @@ const LEGACY_BINDER_PREFIX = "scryve.cardDb.binder.v1."
 const LEGACY_COLLECTION_PREFIX = "scryve.cardDb.collection.v1."
 const BINDER_PREFIX = "scryve.cardDb.binder.v2."
 const COLLECTION_PREFIX = "scryve.cardDb.collection.v2."
+const TRANSFER_RECEIPT_PREFIX = "scryve.cardDb.transferReceipt.v1."
 const SYNC_KV_PREFIX = "scryve.collectionSync.v1."
 const DETAILS_MAP_KEY = "scryve.cardDb.cardDetails.v1"
 
@@ -369,6 +370,18 @@ export const localCardDb: LocalCardDb = {
     return moved
   },
 
+  getTransferReceipt(opId) {
+    return storage.getString(`${TRANSFER_RECEIPT_PREFIX}${opId}`)
+  },
+
+  setTransferReceipt(opId, resultJson) {
+    writeKey(`${TRANSFER_RECEIPT_PREFIX}${opId}`, resultJson)
+  },
+
+  deleteTransferReceipt(opId) {
+    deleteKey(`${TRANSFER_RECEIPT_PREFIX}${opId}`)
+  },
+
   transaction(run) {
     const isOuter = txDepth === 0
     if (isOuter) {
@@ -403,6 +416,7 @@ export const localCardDb: LocalCardDb = {
         key.startsWith(COLLECTION_PREFIX) ||
         key.startsWith(LEGACY_BINDER_PREFIX) ||
         key.startsWith(LEGACY_COLLECTION_PREFIX) ||
+        key.startsWith(TRANSFER_RECEIPT_PREFIX) ||
         key.startsWith(SYNC_KV_PREFIX)
       ) {
         deleteKey(key)
