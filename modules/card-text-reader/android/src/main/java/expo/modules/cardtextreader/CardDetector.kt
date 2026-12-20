@@ -168,7 +168,7 @@ object CardDetector {
     val horizontals = findLines(gradients.transposed(scratch), rows, columns, vertical = false)
     val minWidth = min(luma.width, luma.height) * 0.25f
     val cleanQuads = mutableListOf<List<Point>>()
-    val overrunQuads = mutableListOf<List<Point>>()
+    val overrunQuads = mutableListOf<Pair<List<Point>, Int>>()
     for ((left, right) in pairs(verticals)) {
       if (right.offset - left.offset < minWidth || abs(left.angle - right.angle) > maxSkew) continue
       for ((top, bottom) in pairs(horizontals)) {
@@ -180,22 +180,34 @@ object CardDetector {
         if (!sides.withIndex().all { (side, line) -> onSides(gradients, corners[side], corners[(side + 1) % 4], line) }) {
           continue
         }
-        if (sides.withIndex().all { (side, line) -> endsAtCorners(gradients, corners[side], corners[(side + 1) % 4], line) }) {
+        val overruns = overrunCount(gradients, corners, sides)
+        if (overruns == 0) {
           cleanQuads += corners
         } else if (
-          sides.withIndex().all { (side, line) ->
-            coverage(gradients, corners[side], corners[(side + 1) % 4], line, 0.04f, 0.96f, signed = true) >= MIN_SIDE_COVERAGE &&
-              sideLumaStep(luma, corners[side], corners[(side + 1) % 4], line) >= MIN_OVERRUN_SIDE_LUMA_STEP
-          } &&
+          left.sign > 0f &&
+            top.sign > 0f &&
+            right.sign < 0f &&
+            bottom.sign < 0f &&
+            sides.withIndex().all { (side, line) ->
+              coverage(gradients, corners[side], corners[(side + 1) % 4], line, 0.04f, 0.96f, signed = true) >= MIN_SIDE_COVERAGE &&
+                sideLumaStep(luma, corners[side], corners[(side + 1) % 4], line) >= MIN_OVERRUN_SIDE_LUMA_STEP
+            } &&
             interiorStdDev(luma, corners) >= MIN_OVERRUN_INTERIOR_STDDEV
         ) {
-          overrunQuads += corners
+          overrunQuads += corners to overruns
         }
       }
     }
     val clean = selectDetection(cleanQuads, luma, guide, minCardShare, cardAspect)
     if (clean.card != null || overrunQuads.isEmpty()) return clean
-    val fallback = selectDetection(overrunQuads, luma, guide, minCardShare, cardAspect)
+    val fallback = selectDetection(
+      overrunQuads.sortedBy { it.second }.map { it.first },
+      luma,
+      guide,
+      minCardShare,
+      cardAspect,
+      preserveOrder = true,
+    )
     return if (fallback.card != null) fallback else clean
   }
 
@@ -205,11 +217,11 @@ object CardDetector {
     guide: Box?,
     minCardShare: Float,
     cardAspect: Float,
+    preserveOrder: Boolean = false,
   ): CardDetection {
     val kept = mutableListOf<Rectangle>()
-    val candidates = quads
-      .map { corners -> describe(corners.map { luma.toFrame(it.x, it.y) }, guide, minCardShare, cardAspect) }
-      .sortedByDescending { polygonArea(it.corners) }
+    val described = quads.map { corners -> describe(corners.map { luma.toFrame(it.x, it.y) }, guide, minCardShare, cardAspect) }
+    val candidates = if (preserveOrder) described else described.sortedByDescending { polygonArea(it.corners) }
     for (candidate in candidates) {
       val rival = kept.indexOfFirst { overlap(it.corners, candidate.corners) > 0.5f }
       // why: the area inside a card's border is the same shape but smaller, so the larger wins.
@@ -336,14 +348,16 @@ object CardDetector {
       coverage(g, a, b, line, 0.86f, 0.96f) >= MIN_CORNER_COVERAGE &&
       coverage(g, a, b, line, 0.04f, 0.96f) >= MIN_SIDE_COVERAGE
 
-  /**
-   * why: a card's border stops at its corners, while a quad that borrows a side from the stack
-   * of sleeves behind it, or from the frame inside the card, has a side whose edge runs on past
-   * one of its corners.
-   */
-  private fun endsAtCorners(g: Gradients, a: Point, b: Point, line: Line) =
-    coverage(g, a, b, line, -0.14f, -0.04f) < MAX_OVERRUN_COVERAGE &&
-      coverage(g, a, b, line, 1.04f, 1.14f) < MAX_OVERRUN_COVERAGE
+  private fun overrunCount(g: Gradients, corners: List<Point>, sides: List<Line>): Int {
+    var count = 0
+    for ((side, line) in sides.withIndex()) {
+      val a = corners[side]
+      val b = corners[(side + 1) % 4]
+      if (coverage(g, a, b, line, -0.14f, -0.04f) >= MAX_OVERRUN_COVERAGE) count++
+      if (coverage(g, a, b, line, 1.04f, 1.14f) >= MAX_OVERRUN_COVERAGE) count++
+    }
+    return count
+  }
 
   private fun coverage(
     g: Gradients,
@@ -397,7 +411,7 @@ object CardDetector {
       sumNeg += luma.values[py2 * luma.width + px2]
       count++
     }
-    return if (count > 0) abs(sumPos - sumNeg) / count else 0f
+    return if (count > 0) (sumPos - sumNeg) * line.sign / count else 0f
   }
 
   private fun interiorStdDev(luma: Luma, corners: List<Point>): Float {
