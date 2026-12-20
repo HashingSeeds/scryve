@@ -19,6 +19,7 @@ import {
   FACE_SIGNATURE_COLS,
   FACE_SIGNATURE_ROWS,
 } from "./faceSignature"
+import { matchPullListScan } from "./pullList"
 import { SCAN_FLIGHT_MS } from "./ScanFlight"
 import { reconcileReadWithHint } from "./scanReconcile"
 import {
@@ -4060,5 +4061,95 @@ describe("CardScanner onMatchScan symbol-only printing upgrade", () => {
     expect(alreadyMatched).toHaveBeenCalledTimes(1)
     genericView.unmount()
     catalogDb.clearAll()
+  })
+
+  test("keeps +1 copies on the generic row until printing is confirmed, including after ambiguous refinements", () => {
+    seedEnergyPrintings()
+    jest.useFakeTimers()
+    try {
+      const pullItems = [
+        {
+          id: "exact-sve",
+          name: "Fire Energy",
+          cardId: "card-fire-energy",
+          printingId: "sve-2",
+          setCode: "sve",
+          collectorNumber: "002",
+          quantity: 2,
+          pulled: 0,
+        },
+        {
+          id: "exact-mew",
+          name: "Fire Energy",
+          cardId: "card-fire-energy",
+          printingId: "mew-207",
+          setCode: "mew",
+          collectorNumber: "207/165",
+          quantity: 2,
+          pulled: 0,
+        },
+        {
+          id: "generic-fire",
+          name: "Fire Energy",
+          cardId: "card-fire-energy",
+          quantity: 4,
+          pulled: 0,
+        },
+      ]
+      const onMatchScan = jest.fn(
+        (scan: {
+          name: string
+          cardId?: string
+          printingId?: string
+          setCode?: string
+          collectorNumber?: string
+        }) => {
+          const match = matchPullListScan(pullItems, scan)
+          if (match.kind === "match") {
+            match.item.pulled += 1
+            return {
+              kind: "matched" as const,
+              message: `${match.item.name} (${match.item.pulled}/${match.item.quantity})`,
+            }
+          }
+          return { kind: "notFound" as const, message: `${scan.name} is not on this pull list` }
+        },
+      )
+
+      const view = mountScanner(onMatchScan)
+      emitSymbolOnly()
+      emitSymbolOnly()
+      expect(pullItems.find((item) => item.id === "generic-fire")?.pulled).toBe(1)
+      expect(pullItems.find((item) => item.id === "exact-sve")?.pulled).toBe(0)
+      expect(pullItems.find((item) => item.id === "exact-mew")?.pulled).toBe(0)
+
+      emitBottomLine("MEW EN")
+      act(() => jest.advanceTimersByTime(400))
+      fireEvent.press(view.getByTestId("card-scan-bar-add"))
+      expect(onMatchScan).toHaveBeenCalledTimes(2)
+      expect(onMatchScan.mock.calls[1][0].printingId).toBeUndefined()
+      expect(pullItems.find((item) => item.id === "generic-fire")?.pulled).toBe(2)
+      expect(pullItems.find((item) => item.id === "exact-sve")?.pulled).toBe(0)
+      expect(pullItems.find((item) => item.id === "exact-mew")?.pulled).toBe(0)
+      view.unmount()
+
+      onMatchScan.mockClear()
+      const confirmedView = mountScanner(onMatchScan)
+      emitSymbolOnly()
+      emitSymbolOnly()
+      expect(pullItems.find((item) => item.id === "generic-fire")?.pulled).toBe(3)
+
+      emitBottomLine("MEW EN 207/165")
+      act(() => jest.advanceTimersByTime(400))
+      fireEvent.press(confirmedView.getByTestId("card-scan-bar-add"))
+      expect(onMatchScan).toHaveBeenCalledTimes(2)
+      expect(onMatchScan.mock.calls[1][0].printingId).toBe("mew-207")
+      expect(pullItems.find((item) => item.id === "exact-mew")?.pulled).toBe(1)
+      expect(pullItems.find((item) => item.id === "generic-fire")?.pulled).toBe(3)
+      confirmedView.unmount()
+    } finally {
+      jest.useRealTimers()
+      catalogDb.clearAll()
+    }
   })
 })

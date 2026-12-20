@@ -199,6 +199,7 @@ type ScannedCard = CardNameMatch & {
   retailCents?: number
   buylistCents?: number
   slot?: DeckScanSlot
+  symbolOnly?: boolean
   state: "adding" | "retrying" | "added" | "failed"
 }
 type CameraAddTally = {
@@ -656,7 +657,12 @@ function ScanSession({
         matchedScanIds.current.add(id)
         unmatchedSymbolScans.current.delete(id)
         scanHaptic("added")
-        const matchedScanned: ScannedCard = { ...card, id, state: "added" }
+        const matchedScanned: ScannedCard = {
+          ...card,
+          ...(symbolOnly ? { symbolOnly: true } : {}),
+          id,
+          state: "added",
+        }
         setAdded((current) => [matchedScanned, ...current])
         confirm(matchedScanned)
         lookups.current.set(id, Promise.resolve({ imageUrl: card.imageUrl }))
@@ -815,7 +821,12 @@ function ScanSession({
       if (outcome.kind === "matched") {
         matchedScanIds.current.add(id)
         scanHaptic("added")
-        const matchedScanned: ScannedCard = { ...upgradedCard, id, state: "added" }
+        const matchedScanned: ScannedCard = {
+          ...upgradedCard,
+          symbolOnly: undefined,
+          id,
+          state: "added",
+        }
         setAdded((current) => [matchedScanned, ...current])
         confirm(matchedScanned)
         lookups.current.set(id, Promise.resolve({ imageUrl: upgradedCard.imageUrl }))
@@ -827,9 +838,13 @@ function ScanSession({
     if (!change && !language) {
       scan.lastAccepted = next
       noteRefined()
-      if (onMatchScan && !matchedScanIds.current.has(last.id)) {
-        const pendingSymbolCard = unmatchedSymbolScans.current.get(last.id)
-        if (pendingSymbolCard) finishMatchUpgrade(last.id, pendingSymbolCard)
+      if (onMatchScan) {
+        if (matchedScanIds.current.has(last.id)) {
+          if (confirmedPrinting) updateCard(last.id, { symbolOnly: undefined })
+        } else {
+          const pendingSymbolCard = unmatchedSymbolScans.current.get(last.id)
+          if (pendingSymbolCard) finishMatchUpgrade(last.id, pendingSymbolCard)
+        }
       }
       return
     }
@@ -874,7 +889,10 @@ function ScanSession({
       scan.lastAccepted = next
       noteRefined()
       if (matchedScanIds.current.has(last.id)) {
-        updateCard(last.id, scannerUpdate)
+        updateCard(last.id, {
+          ...scannerUpdate,
+          ...(confirmedPrinting ? { symbolOnly: undefined } : {}),
+        })
         return
       }
       const pendingSymbolCard = unmatchedSymbolScans.current.get(last.id)
@@ -1255,6 +1273,7 @@ function ScanSession({
       imageUrl: printing.smallImageUrl ?? printing.imageUrl,
       retailCents: edit.retailCents,
       buylistCents: edit.buylistCents,
+      symbolOnly: undefined,
     }
     const queued = waiting.current.find((item) => item.id === target.id)
     if (queued) {
@@ -1312,9 +1331,13 @@ function ScanSession({
 
   // why: +1 on the bar adds the card just scanned again without holding it back in the frame.
   function addCopy(card: ScannedCard) {
-    const { id, state: _state, ...copy } = card
+    const { id, state: _state, symbolOnly, ...copy } = card
+    const pendingEdit = pendingEdits.current.get(id)
     // why: an edit still waiting on the first add is the printing the player chose, so the copy takes it.
-    accept({ ...copy, ...pendingEdits.current.get(id) }, { explicitRepeat: true })
+    accept(
+      { ...copy, ...pendingEdit },
+      { explicitRepeat: true, ...(symbolOnly && !pendingEdit ? { symbolOnly: true } : {}) },
+    )
     // why: the copy repeats a card already confirmed, so later frames must not refine its finish or printing.
     scanState.current.lastAccepted = undefined
   }
