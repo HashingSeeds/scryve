@@ -13,6 +13,7 @@ import {
   type MtgPrintingsPack,
 } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
+import energySamples from "../../../test/fixtures/energySamples.json"
 
 describe("Japanese Pokémon catalog lookup and scanner matching", () => {
   it("preserves Japanese characters in normalizePrintingName and matchKey without changing English", () => {
@@ -283,25 +284,35 @@ describe("Japanese Pokémon catalog lookup and scanner matching", () => {
     catalogDb.clearAll()
   })
 
-  it("does not synthesize English Basic Energy names in pokemon-ja mode", () => {
+  it("synthesizes Fire Energy on English pokemon but abstains in pokemon-ja mode", () => {
+    const framing = {
+      view: { width: 1000, height: 1400 },
+      frame: { x: 0, y: 0, width: 1000, height: 1400 },
+    }
+    const photo = {
+      width: 1000,
+      height: 1400,
+      lines: [],
+      energy: energySamples.fire,
+    }
+
+    const enEnergy = readScanFrame({
+      game: "pokemon",
+      profile: "pokemon_tcg",
+      nameIndex: cardNameIndex(["Fire Energy"]),
+      photo,
+      framing,
+      upsideDown: false,
+    })
+    expect(enEnergy.energyType).toBe("Fire")
+    expect(enEnergy.read?.name).toBe("Fire Energy")
+
     const jaEnergy = readScanFrame({
       game: "pokemon-ja",
       profile: "pokemon_tcg",
       nameIndex: cardNameIndex(["フシギダネ"]),
-      photo: {
-        width: 1000,
-        height: 1400,
-        lines: [],
-        energy: {
-          center: "f0dc28",
-          body: "f0dc28",
-          lower: "f0dc28",
-        },
-      },
-      framing: {
-        view: { width: 1000, height: 1400 },
-        frame: { x: 0, y: 0, width: 1000, height: 1400 },
-      },
+      photo,
+      framing,
       upsideDown: false,
     })
     expect(jaEnergy.energyType).toBeUndefined()

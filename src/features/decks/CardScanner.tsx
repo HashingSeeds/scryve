@@ -1976,7 +1976,7 @@ function ScanSession({
       {pickingPrinting ? (
         <PrintingPickerSheet
           visible
-          game={game}
+          game={catalogGame}
           cardName={pickingPrinting.card.name}
           cardId={pickingPrinting.card.cardId}
           selectedPrintingId={pickingPrinting.card.printingId}

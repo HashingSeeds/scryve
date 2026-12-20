@@ -3692,6 +3692,18 @@ describe("printing review offered in development builds", () => {
             collectorNumber: "001/165",
             finishes: ["nonfoil"],
           },
+          {
+            game: "pokemon-ja",
+            printingId: "ja:tcg:566706",
+            cardId: "ja:SV2a-001",
+            name: "フシギダネ",
+            nameNormalized: "フシギダネ",
+            setCode: "sv2a",
+            setName: "ポケモンカード151",
+            collectorNumber: "001/165",
+            variant: "Master Ball Pattern",
+            finishes: ["reverse_holo"],
+          },
         ],
         "2026-12-20",
       )
@@ -3703,6 +3715,15 @@ describe("printing review offered in development builds", () => {
           source: "tcgplayer",
           currency: "USD",
           retailCents: 20,
+          updatedAt: "2026-12-20",
+        },
+        {
+          game: "pokemon-ja",
+          printingId: "ja:tcg:566706",
+          finish: "reverse_holo",
+          source: "tcgplayer",
+          currency: "USD",
+          retailCents: 1850,
           updatedAt: "2026-12-20",
         },
       ])
@@ -3720,6 +3741,23 @@ describe("printing review offered in development builds", () => {
           setCode: "sv2a",
           language: "ja",
           retailCents: 20,
+        }),
+      )
+      await waitOutRefinement()
+      expect(picker(ja.view)).toBeTruthy()
+      const rows = ja.view
+        .getAllByTestId(/^printing-option-/)
+        .map((row) => row.props.testID.replace("printing-option-", ""))
+      expect(rows).toEqual(["ja:SV2a-001", "ja:tcg:566706"])
+
+      jest.useRealTimers()
+      await act(async () => fireEvent.press(ja.view.getByTestId("printing-option-ja:tcg:566706")))
+      expect(picker(ja.view)).toBeNull()
+      expect(ja.onUpdatePrinting).toHaveBeenLastCalledWith(
+        expect.any(Number),
+        expect.objectContaining({
+          printingId: "ja:tcg:566706",
+          language: "ja",
         }),
       )
       ja.view.unmount()
