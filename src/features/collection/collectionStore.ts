@@ -562,6 +562,16 @@ export function moveCollectionEntries(
   notify()
 }
 
+export function moveCollectionCopies(
+  moves: readonly CopyMove[],
+  binderId: string | undefined,
+  now = Date.now(),
+): void {
+  if (moves.length === 0) return
+  moveEntries(moves, binderId, now)
+  notify()
+}
+
 export interface CopyMove {
   id: string
   quantity?: number

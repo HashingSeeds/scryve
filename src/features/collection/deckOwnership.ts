@@ -4,8 +4,10 @@ import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import { normalizePrintingName, resolveCardIdentities } from "./cardPricing"
 import {
+  deckPlace,
   listBinders,
   listCollectionEntries,
+  moveCollectionCopies,
   ownedQuantitiesByCardId,
   type AddCollectionCardInput,
   type CopyMove,
@@ -390,4 +392,72 @@ export function planDeckCollectionAdd(
     allInputs: allRows.map((row) => row.input),
     missingInputs: missingRows.map((row) => row.input),
   }
+}
+
+export interface DeckPlaceMovePlan {
+  totalCopies: number
+  moves: CopyMove[]
+}
+
+export function planDeckPlaceMoves(
+  game: string,
+  deckKey: string,
+  cards: readonly DeckCard[],
+): DeckPlaceMovePlan {
+  if (cards.length === 0 || !deckPlace(deckKey)) return { totalCopies: 0, moves: [] }
+  const needs = deckNeeds(game, cards)
+  if (needs.size === 0) return { totalCopies: 0, moves: [] }
+
+  const entriesByCardId = new Map<string, StoredCollectionEntry[]>()
+  const remainingById = new Map<string, number>()
+  for (const entry of listCollectionEntries({ game, binderId: deckKey })) {
+    const list = entriesByCardId.get(entry.cardId) ?? []
+    list.push(entry)
+    entriesByCardId.set(entry.cardId, list)
+    remainingById.set(entry.id, entry.quantity)
+  }
+
+  const moves: CopyMove[] = []
+  let totalCopies = 0
+  for (const [cardId, need] of needs) {
+    const statedPrintings = new Set(
+      need.cards.flatMap((card) => {
+        const id = card.scryfallId ?? card.printingId
+        return id ? [id] : []
+      }),
+    )
+    const candidates = [
+      ...(entriesByCardId.get(cardId) ?? []),
+      ...(needs.has(need.nameKey) ? [] : (entriesByCardId.get(need.nameKey) ?? [])),
+    ].sort(
+      (a, b) =>
+        Number(statedPrintings.has(b.printingId)) - Number(statedPrintings.has(a.printingId)),
+    )
+    let left = need.needed
+    for (const entry of candidates) {
+      if (left <= 0) break
+      const available = remainingById.get(entry.id) ?? 0
+      if (available <= 0) continue
+      const quantity = Math.min(left, available)
+      left -= quantity
+      remainingById.set(entry.id, available - quantity)
+      moves.push({ id: entry.id, quantity })
+      totalCopies += quantity
+    }
+  }
+  return { totalCopies, moves }
+}
+
+export function moveDeckCardsFromPlace(
+  game: string,
+  deckKey: string,
+  cards: readonly DeckCard[],
+  targetBinderId: string | undefined,
+  now?: number,
+): number {
+  if (targetBinderId === deckKey) return 0
+  const { totalCopies, moves } = planDeckPlaceMoves(game, deckKey, cards)
+  if (moves.length === 0) return 0
+  moveCollectionCopies(moves, targetBinderId, now)
+  return totalCopies
 }

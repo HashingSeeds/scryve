@@ -71,6 +71,10 @@ export function DeckCardList({
   onFocus,
   onReplace,
   replaceCompleted = 0,
+  selectedKeys,
+  onStartSelection,
+  onToggleCard,
+  onToggleSection,
 }: {
   /** why: hidden while the player searches, so results stay above the keyboard. */
   header: ReactNode
@@ -98,8 +102,13 @@ export function DeckCardList({
   onFocus: (card: DeckCard) => void
   onReplace?: (card: DeckCard, query: string | undefined) => void
   replaceCompleted?: number
+  selectedKeys?: ReadonlySet<string>
+  onStartSelection?: (card: DeckCard) => void
+  onToggleCard?: (card: DeckCard) => void
+  onToggleSection?: (cards: readonly DeckCard[]) => void
 }) {
   const { themed } = useAppTheme()
+  const selecting = selectedKeys !== undefined
   const [analysisSheet, setAnalysisSheet] = useState<"overview" | "hand">()
   const [checkoutOpen, setCheckoutOpen] = useState(false)
   const completedReplace = useRef(replaceCompleted)
@@ -147,10 +156,13 @@ export function DeckCardList({
   const catalogSearch = useCatalogSuggestions(
     game,
     query,
-    queryKey !== "" && queriedCards.length === 0 && canAdd,
+    queryKey !== "" && queriedCards.length === 0 && canAdd && !selecting,
   )
   const catalogOffers =
-    queryKey !== "" && queriedCards.length === 0 && catalogSearch.suggestions.length > 0
+    !selecting &&
+    queryKey !== "" &&
+    queriedCards.length === 0 &&
+    catalogSearch.suggestions.length > 0
   const sections = buildSections(
     queriedCards,
     deckSections,
@@ -227,7 +239,10 @@ export function DeckCardList({
     if (!rowOwnership) return undefined
     return resolveDeckCardRowMeta(game, cards, rowOwnership)
   }, [catalogSync.version, game, rowOwnership, cards])
-  const extraData = useMemo(() => ({ rowMeta, issueFilter }), [rowMeta, issueFilter])
+  const extraData = useMemo(
+    () => ({ rowMeta, issueFilter, selectedKeys }),
+    [rowMeta, issueFilter, selectedKeys],
+  )
   const checkoutSupported = supportsStoreCheckout(game)
   const catalogReady = useMemo(() => {
     void catalogSync.version
@@ -384,20 +399,44 @@ export function DeckCardList({
             {queryKey !== "" &&
             queriedCards.length === 0 &&
             catalogSearch.suggestions.length === 0 &&
-            (catalogSearch.ready || !canAdd) ? (
+            (catalogSearch.ready || !canAdd || selecting) ? (
               <Text size="sm" tone="dim" tx="decks:build.noMatches" />
             ) : null}
             {searching ? null : notice}
           </>
         }
-        renderSectionHeader={({ section }) => (
-          <DeckCardSectionHeader
-            label={section.label}
-            quantity={section.quantity}
-            onChooseCommander={section.board === "commander" ? onChooseCommander : undefined}
-            disabled={commanderDisabled}
-          />
-        )}
+        renderSectionHeader={({ section }) => {
+          const sectionCards =
+            selecting && section.board !== "catalog"
+              ? section.data.filter((item): item is DeckCard => "quantity" in item)
+              : []
+          const canToggle = selecting && sectionCards.length > 0 && Boolean(onToggleSection)
+          const selectedCount = canToggle
+            ? sectionCards.filter((card) => selectedKeys.has(printingKey(card))).length
+            : 0
+          const selectionState = !canToggle
+            ? undefined
+            : selectedCount === 0
+              ? "none"
+              : selectedCount === sectionCards.length
+                ? "all"
+                : "some"
+          return (
+            <DeckCardSectionHeader
+              label={section.label}
+              quantity={section.quantity}
+              onChooseCommander={
+                !selecting && section.board === "commander" ? onChooseCommander : undefined
+              }
+              disabled={commanderDisabled}
+              selectionState={selectionState}
+              onToggleSection={canToggle ? () => onToggleSection?.(sectionCards) : undefined}
+              testID={
+                canToggle ? `deck-section-header-${section.board}-${section.label}` : undefined
+              }
+            />
+          )
+        }}
         renderItem={({ item }) => {
           // why: deck rows carry a quantity; catalog suggestions are search results, which don't.
           if (!("quantity" in item)) {
@@ -423,7 +462,9 @@ export function DeckCardList({
               priceCents={meta?.priceCents}
               owned={tagsMissing ? meta?.owned : undefined}
               needed={tagsMissing ? meta?.needed : undefined}
-              onFocus={onFocus}
+              selected={selectedKeys ? selectedKeys.has(printingKey(item)) : undefined}
+              onFocus={selecting ? (onToggleCard ?? onFocus) : onFocus}
+              onLongPress={!selecting ? onStartSelection : undefined}
             />
           )
         }}

@@ -801,6 +801,9 @@ const decks = {
   addToCollection: {
     // Sheet title. {{deck}} is the deck name.
     title: "Add {{deck}} to collection",
+    // Sheet title when adding a subset of selected cards from a deck to the collection.
+    titleSelected_one: "Add {{count}} selected card",
+    titleSelected_other: "Add {{count}} selected cards",
     // Subtitle when the player owns none of the deck's cards yet.
     summaryAll_one: "Add {{count}} card from this deck.",
     summaryAll_other: "Add all {{count}} cards from this deck.",
@@ -1713,6 +1716,31 @@ const decks = {
     dismiss: "Dismiss",
     applyFailed: "Could not apply this suggestion",
     dismissFailed: "Could not dismiss this suggestion",
+  },
+  multiSelect: {
+    // Deck actions menu item and header title when entering card selection mode.
+    selectCards: "Select cards",
+    // Header title showing how many cards are currently selected in the deck.
+    selectedCount: "{{count}} selected",
+    // Accessibility label for tapping a deck section header (e.g. Creatures, Sideboard) to select or deselect all cards in that section.
+    toggleSection: "Select all in {{section}}",
+    // Bulk action button: adds the selected deck cards to the player's To buy shopping list.
+    putInToBuy: "Put in To buy",
+    // Bulk action button: opens a sheet to move the selected cards to another section, deck, or collection place.
+    moveTo: "Move to",
+    // Bulk action button: removes the selected cards from the deck.
+    remove: "Remove",
+    // Group header in the Move to sheet for other sections in the same deck (e.g. Sideboard, Main).
+    moveInDeck: "In this deck",
+    // Group header in the Move to sheet for moving the selected cards to another deck.
+    moveAnotherDeck: "Another deck",
+    // Group header in the Move to sheet for moving cards out of a built deck into a binder or Unsorted.
+    moveOtherPlaces: "Other places",
+    // Confirmation banner after moving selected cards to another section, deck, or place. {{target}} is the destination name.
+    moved_one: "Moved {{count}} card to {{target}}",
+    moved_other: "Moved {{count}} cards to {{target}}",
+    // Error message if moving selected cards to another deck fails.
+    moveFailed: "Couldn’t move those cards.",
   },
 }
 

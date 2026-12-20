@@ -1,11 +1,18 @@
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 
-import { addCollectionCard, buildDeck, createBinder } from "./collectionStore"
+import {
+  addCollectionCard,
+  buildDeck,
+  createBinder,
+  listCollectionEntries,
+} from "./collectionStore"
 import {
   computeDeckOwnership,
   computeDeckOwnershipViews,
+  moveDeckCardsFromPlace,
   planDeckCollectionAdd,
+  planDeckPlaceMoves,
   planDeckPull,
 } from "./deckOwnership"
 
@@ -332,5 +339,59 @@ describe("deckOwnership", () => {
 
     expect(views.selected.ownedCards).toBe(1)
     expect(views.selected.missingCards).toBe(0)
+  })
+
+  it("plans and moves copies out of a built deck place, preferring exact printing matches", () => {
+    const binder = createBinder({ kind: "binder", name: "Trade", game: "mtg" })
+    const exact = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt-a",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 2,
+    })
+    const alt = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt-b",
+      name: "Lightning Bolt",
+      setCode: "lea",
+      collectorNumber: "161",
+      quantity: 2,
+    })
+    buildDeck({ deckKey: "deck-key-1", name: "Burn", game: "mtg" }, [
+      { id: exact.id, quantity: 2 },
+      { id: alt.id, quantity: 1 },
+    ])
+
+    const cards = [
+      {
+        name: "Lightning Bolt",
+        quantity: 2,
+        oracleId: "ora-bolt",
+        scryfallId: "scry-bolt-a",
+      },
+      {
+        name: "Sol Ring",
+        quantity: 1,
+        oracleId: "ora-sol",
+        scryfallId: "scry-sol",
+      },
+    ]
+
+    expect(planDeckPlaceMoves("mtg", "unbuilt-deck", cards).totalCopies).toBe(0)
+    const plan = planDeckPlaceMoves("mtg", "deck-key-1", cards)
+    expect(plan.totalCopies).toBe(2)
+
+    const moved = moveDeckCardsFromPlace("mtg", "deck-key-1", cards, binder.id)
+    expect(moved).toBe(2)
+    expect(listCollectionEntries({ game: "mtg", binderId: binder.id })).toEqual([
+      expect.objectContaining({ printingId: "scry-bolt-a", quantity: 2 }),
+    ])
+    expect(listCollectionEntries({ game: "mtg", binderId: "deck-key-1" })).toEqual([
+      expect.objectContaining({ printingId: "scry-bolt-b", quantity: 1 }),
+    ])
   })
 })

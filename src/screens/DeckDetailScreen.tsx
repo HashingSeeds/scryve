@@ -29,11 +29,22 @@ import {
 } from "@/features/collection/AddDeckToCollectionSheet"
 import { DeckPullSheet, TakeApartSheet, useDeckPlace } from "@/features/collection/BuiltDeck"
 import { useCatalogSync } from "@/features/collection/catalogSync"
-import { deleteBinderKeepingCards } from "@/features/collection/collectionStore"
+import {
+  deckPlace,
+  deleteBinderKeepingCards,
+  useCollectionRevision,
+} from "@/features/collection/collectionStore"
+import { moveDeckCardsFromPlace, planDeckCollectionAdd } from "@/features/collection/deckOwnership"
 import { loadCardDetails, prefetchCardDetails } from "@/features/decks/cardDetailsCache"
 import { choosesBackground } from "@/features/decks/commanderSelection"
 import { countCardChanges } from "@/features/decks/deckBuild"
-import { cardDetailsKey, cardSection, printingKey, type DeckCard } from "@/features/decks/deckCards"
+import {
+  cardDetailsKey,
+  cardSection,
+  printingKey,
+  totalQuantity,
+  type DeckCard,
+} from "@/features/decks/deckCards"
 import {
   cardCountLabel,
   deckVersionLabel,
@@ -53,7 +64,14 @@ import {
 } from "@/features/decks/deckDraft"
 import { useAccountDeckDraft } from "@/features/decks/deckDraftStore"
 import { exportDeckText } from "@/features/decks/deckExport"
-import { isDeckSyncEnabled, useDeckSync } from "@/features/decks/decksSync"
+import {
+  DeckMoveSelectedSheet,
+  hasMoveSelectedTargets,
+  NewPlaceDialog,
+  type MoveTargetDeck,
+} from "@/features/decks/DeckMoveSelectedSheet"
+import { addSelectedCardsToToBuy, mergeCardsIntoTargetDeck } from "@/features/decks/deckMultiSelect"
+import { isDeckSyncEnabled, useDeckSync, type SyncedDeck } from "@/features/decks/decksSync"
 import { useDeckMetadataWrites } from "@/features/decks/decksSyncWrites"
 import { allRecord } from "@/features/decks/deckStatLines"
 import { newestPendingCardWrite, useDeckVersionWrites } from "@/features/decks/decksVersionWrites"
@@ -67,7 +85,8 @@ import {
 } from "@/features/decks/deckVersionsCache"
 import { type DeckVersionRename, DeckVersionsDialogs } from "@/features/decks/DeckVersionsDialogs"
 import { DeckView } from "@/features/decks/DeckView"
-import { useLocalDeckSync } from "@/features/decks/localDeckSync"
+import { loadGuestDeck, loadGuestDecks, saveGuestDeck } from "@/features/decks/guestDeck"
+import { isLocalDeckSyncing, useLocalDeckSync } from "@/features/decks/localDeckSync"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
 import { PlayingNextSheet } from "@/features/decks/PlayingNextSheet"
 import {
@@ -91,12 +110,18 @@ import { useCapabilityReleased } from "@/features/decks/useCapabilityReleased"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useChangePrinting } from "@/features/decks/useChangePrinting"
 import { useDeckKeyStats } from "@/features/decks/useDeckKeyStats"
+import { useDeckMultiSelect } from "@/features/decks/useDeckMultiSelect"
 import { useMagicCards } from "@/features/decks/useMagicCards"
 import { useTimedNotice } from "@/features/decks/useTimedNotice"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { openSetupWithDeck } from "@/features/game/gameSetup"
 import { LocalGameRepository } from "@/features/game/localPersistence"
-import { formatName, gameName, localizedDeckSections } from "@/features/game/playSystems"
+import {
+  formatName,
+  gameName,
+  isPlaySystemId,
+  localizedDeckSections,
+} from "@/features/game/playSystems"
 import type { LocalGame } from "@/features/game/types"
 import { hasRichLocalCatalog, useLocalCatalogReady } from "@/features/rules/localCards"
 import { statsDate } from "@/features/stats/DeckStatsParts"
@@ -127,6 +152,9 @@ type DeckDialog =
   | "syncConflict"
   | "sideboard"
   | "addToCollection"
+  | "addSelectedToCollection"
+  | "moveSelected"
+  | "newPlace"
   | "shareDeck"
   | "playingNext"
   | "takeApart"
@@ -135,6 +163,8 @@ type DeckDialog =
 const SHEET_DIALOGS: ReadonlySet<DeckDialog> = new Set([
   "actions",
   "addToCollection",
+  "addSelectedToCollection",
+  "moveSelected",
   "sideboard",
   "syncConflict",
   "settings",
@@ -373,6 +403,8 @@ function DeckDetailContent({
   const [listCopied, setListCopied] = useTimedNotice<true>()
   const [newListNotice, setNewListNotice] = useTimedNotice<true>()
   const [addedToCollection, setAddedToCollection] = useTimedNotice<number>()
+  const [toBuyNotice, setToBuyNotice] = useTimedNotice<{ saved: number }>()
+  const [movedNotice, setMovedNotice] = useTimedNotice<{ count: number; target: string }>()
   const [busy, setBusy] = useState(false)
   const [bringingPending, setBringingPending] = useState<Id<"deckVersions">>()
   const [focusedKey, setFocusedKey] = useState<string>()
@@ -1010,9 +1042,239 @@ function DeckDetailContent({
   const queuedOrOnline = view.canQueueMetadata ? undefined : needsConnection
   const canOpenCollection = prereleaseBuild() && !knownDeleted && !cardsUnavailable
   const canAddToCollection = canOpenCollection && cards.length > 0
+  const canEditCards = !busy && !cardsUnavailable && !editableCached && !knownDeleted
+  const canSelect =
+    cards.length > 0 &&
+    !cardsUnavailable &&
+    !editableCached &&
+    !knownDeleted &&
+    (canEditCards || canOpenCollection)
+  const multiSelect = useDeckMultiSelect(cards, canSelect)
+  const selectionCollectionRevision = useCollectionRevision(
+    multiSelect.selecting && canOpenCollection,
+  )
+  const selectedMissingCount = useMemo(() => {
+    void selectionCollectionRevision
+    if (!multiSelect.selecting || !canOpenCollection || multiSelect.selectedCards.length === 0)
+      return 0
+    return planDeckCollectionAdd(game, multiSelect.selectedCards).missingCards
+  }, [
+    selectionCollectionRevision,
+    multiSelect.selecting,
+    canOpenCollection,
+    game,
+    multiSelect.selectedCards,
+  ])
+  const targetDecks = useMemo<MoveTargetDeck[]>(() => {
+    if (!multiSelect.selecting || !canEditCards) return []
+    const byId = new Map<string, SyncedDeck>()
+    for (const item of synced.metadata) byId.set(item.deckId, item)
+    for (const item of metadataWrites.metadata) {
+      const existing = byId.get(item.deckId)
+      if (!existing || item.revision >= existing.revision) byId.set(item.deckId, item)
+    }
+    const queuedVersionDeckIds = new Set<string>([
+      ...versionWrites.pending.map((write) => String(write.deckId)),
+      ...versionWrites.failures.map((failure) => String(failure.action.deckId)),
+    ])
+    const syncedTargets: MoveTargetDeck[] = [...byId.values()]
+      .filter(
+        (item) =>
+          item.deckId !== deckId &&
+          !item.deleted &&
+          item.game === game &&
+          !isDeckKnownDeleted(item.deckId, synced.metadata, metadataWrites.metadata),
+      )
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map((item) => ({
+        id: item.deckId,
+        kind: "synced" as const,
+        deckKey: item.deckKey ?? item.deckId,
+        name: item.name,
+        format: item.format,
+        blocked:
+          needsConnection ??
+          (queuedVersionDeckIds.has(item.deckId)
+            ? translate("decks:actions.editsSyncing")
+            : undefined),
+      }))
+    const localTargets: MoveTargetDeck[] = loadGuestDecks()
+      .filter((local) => (local.deck.game ?? "mtg") === game)
+      .map((local) => ({
+        id: local.localId,
+        kind: "local" as const,
+        deckKey: local.deckKey ?? local.localId,
+        name: local.deck.name,
+        format: local.deck.format,
+        blocked: isLocalDeckSyncing(local.localId)
+          ? translate("decks:actions.editsSyncing")
+          : undefined,
+      }))
+    return [...syncedTargets, ...localTargets]
+  }, [
+    multiSelect.selecting,
+    canEditCards,
+    synced.metadata,
+    metadataWrites.metadata,
+    versionWrites.pending,
+    versionWrites.failures,
+    deckId,
+    game,
+    needsConnection,
+  ])
+  const canMoveSelected = useMemo(() => {
+    void selectionCollectionRevision
+    if (!deck || !multiSelect.selecting || multiSelect.selectedCards.length === 0) return false
+    return hasMoveSelectedTargets({
+      game,
+      format: deck.format,
+      deckKey: statsDeckKey,
+      selectedCards: multiSelect.selectedCards,
+      targetDecks,
+      canEditCards,
+      canOpenCollection,
+    })
+  }, [
+    selectionCollectionRevision,
+    deck,
+    multiSelect.selecting,
+    multiSelect.selectedCards,
+    game,
+    statsDeckKey,
+    targetDecks,
+    canEditCards,
+    canOpenCollection,
+  ])
   const openAddToCollection = () => {
     setAddedToCollection(undefined)
     setDialog("addToCollection")
+  }
+  const openAddSelectedToCollection = () => {
+    setAddedToCollection(undefined)
+    setDialog("addSelectedToCollection")
+  }
+  const putSelectedInToBuy = () => {
+    if (!isPlaySystemId(game) || multiSelect.selectedCards.length === 0) return
+    const saved = addSelectedCardsToToBuy(game, multiSelect.selectedCards)
+    setToBuyNotice({ saved })
+    multiSelect.exit()
+  }
+  const moveSelectedToSection = (section: string, label: string) => {
+    if (!deck || !canEditCards || !multiSelect.selectedKeys) return
+    const count = totalQuantity(multiSelect.selectedCards)
+    ensureDraft()
+    const editError = edit(
+      { type: "moveMany", keys: multiSelect.selectedKeys, section },
+      { game, format: deck.format },
+    )
+    setError(editError)
+    if (!editError) {
+      multiSelect.exit()
+      setMovedNotice({ count, target: label })
+    }
+  }
+  const moveSelectedToDeck = async (target: MoveTargetDeck) => {
+    if (
+      !deck ||
+      !canEditCards ||
+      !multiSelect.selectedKeys ||
+      multiSelect.selectedCards.length === 0
+    )
+      return
+    const movingCards = multiSelect.selectedCards
+    const movingKeys = new Set(multiSelect.selectedKeys)
+    const count = totalQuantity(movingCards)
+    await run(async () => {
+      let targetDeckKey: string | undefined = target.deckKey
+      if (target.kind === "local") {
+        const storedTarget = loadGuestDeck(target.id)
+        if (!storedTarget) {
+          setError(translate("decks:detail.notFound"))
+          return
+        }
+        const merged = mergeCardsIntoTargetDeck(storedTarget.deck.cards, movingCards, {
+          game: storedTarget.deck.game ?? game,
+          format: storedTarget.deck.format,
+        })
+        if ("error" in merged) {
+          setError(merged.error)
+          return
+        }
+        saveGuestDeck(
+          { ...storedTarget.deck, cards: merged.cards },
+          { localId: storedTarget.localId },
+        )
+        targetDeckKey = storedTarget.deckKey ?? storedTarget.localId
+      } else {
+        const targetDetail = await client.query(api.decks.detail, {
+          deckId: target.id as Id<"decks">,
+        })
+        if (!targetDetail) {
+          setError(translate("decks:detail.notFound"))
+          return
+        }
+        const merged = mergeCardsIntoTargetDeck(targetDetail.cards, movingCards, {
+          game: targetDetail.deck.game ?? game,
+          format: targetDetail.deck.format,
+        })
+        if ("error" in merged) {
+          setError(merged.error)
+          return
+        }
+        await saveVersion({
+          deckId: target.id as Id<"decks">,
+          ...(targetDetail.version ? { versionId: targetDetail.version._id } : {}),
+          cards: merged.cards,
+        })
+        targetDeckKey = targetDetail.deck.deckKey ?? target.deckKey
+      }
+      ensureDraft()
+      const editError = edit(
+        { type: "removeMany", keys: movingKeys, undo: false },
+        { game, format: deck.format },
+      )
+      if (editError) {
+        setError(editError)
+        return
+      }
+      if (
+        canOpenCollection &&
+        statsDeckKey &&
+        targetDeckKey &&
+        deckPlace(statsDeckKey) &&
+        deckPlace(targetDeckKey)
+      ) {
+        moveDeckCardsFromPlace(game, statsDeckKey, movingCards, targetDeckKey)
+      }
+      multiSelect.exit()
+      setMovedNotice({ count, target: target.name })
+    }, translate("decks:multiSelect.moveFailed"))
+  }
+  const moveSelectedToPlace = (binderId: string | undefined, label: string) => {
+    if (!deck || !canEditCards || !statsDeckKey || !multiSelect.selectedKeys) return
+    const movingCards = multiSelect.selectedCards
+    const movingKeys = new Set(multiSelect.selectedKeys)
+    const count = totalQuantity(movingCards)
+    ensureDraft()
+    const editError = edit(
+      { type: "removeMany", keys: movingKeys, undo: false },
+      { game, format: deck.format },
+    )
+    setError(editError)
+    if (editError) return
+    moveDeckCardsFromPlace(game, statsDeckKey, movingCards, binderId)
+    multiSelect.exit()
+    setMovedNotice({ count, target: label })
+  }
+  const removeSelected = () => {
+    if (!deck || !canEditCards || !multiSelect.selectedKeys) return
+    ensureDraft()
+    const editError = edit(
+      { type: "removeMany", keys: multiSelect.selectedKeys, undo: true },
+      { game, format: deck.format },
+    )
+    setError(editError)
+    if (!editError) multiSelect.exit()
   }
   const place = useDeckPlace(prereleaseBuild() && deck ? statsDeckKey : undefined, deck?.name ?? "")
   const deckStats = useDeckKeyStats(statsDeckKey, tracksResults(game) && (access?.ready ?? false))
@@ -1073,6 +1335,18 @@ function DeckDetailContent({
     setDialog("versions")
   }
   const deckActions: DeckAction[] = [
+    ...(canSelect
+      ? [
+          {
+            id: "selectCards",
+            label: translate("decks:multiSelect.selectCards"),
+            onPress: () => {
+              setDialog("none")
+              multiSelect.enter()
+            },
+          },
+        ]
+      : []),
     ...(onAddMatch && playVersionId
       ? [
           {
@@ -1319,6 +1593,26 @@ function DeckDetailContent({
           edit({ type: "note", note }, { game, format: deck.format })
         }}
         onFocus={focusCard}
+        multiSelect={
+          canSelect
+            ? {
+                selectedKeys: multiSelect.selectedKeys,
+                selectedCount: totalQuantity(multiSelect.selectedCards),
+                onStart: multiSelect.enter,
+                onExit: multiSelect.exit,
+                onToggleCard: multiSelect.toggleCard,
+                onToggleSection: multiSelect.toggleSection,
+                onMarkOwned:
+                  canOpenCollection && selectedMissingCount > 0
+                    ? openAddSelectedToCollection
+                    : undefined,
+                onPutInToBuy:
+                  canOpenCollection && isPlaySystemId(game) ? putSelectedInToBuy : undefined,
+                onMoveTo: canMoveSelected ? () => setDialog("moveSelected") : undefined,
+                onRemove: canEditCards ? removeSelected : undefined,
+              }
+            : undefined
+        }
         undo={
           draft.undo
             ? {
@@ -1334,7 +1628,9 @@ function DeckDetailContent({
             newListNotice ||
             linkCopied ||
             listCopied ||
-            addedToCollection !== undefined) ? (
+            addedToCollection !== undefined ||
+            toBuyNotice !== undefined ||
+            movedNotice !== undefined) ? (
             <View style={themed($syncFailure)}>
               {error ? <AlertNote text={error} /> : null}
               {linkCopied ? (
@@ -1351,6 +1647,27 @@ function DeckDetailContent({
                   tone="info"
                   testID="deck-added-to-collection-notice"
                   text={translate("decks:addToCollection.added", { count: addedToCollection })}
+                />
+              ) : null}
+              {toBuyNotice !== undefined ? (
+                <AlertNote
+                  tone="info"
+                  testID="deck-to-buy-notice"
+                  text={
+                    toBuyNotice.saved > 0
+                      ? translate("decks:checkout.savedToBuy", { count: toBuyNotice.saved })
+                      : translate("decks:checkout.alreadyOnToBuy")
+                  }
+                />
+              ) : null}
+              {movedNotice !== undefined ? (
+                <AlertNote
+                  tone="info"
+                  testID="deck-moved-notice"
+                  text={translate("decks:multiSelect.moved", {
+                    count: movedNotice.count,
+                    target: movedNotice.target,
+                  })}
                 />
               ) : null}
               {syncError}
@@ -1680,6 +1997,51 @@ function DeckDetailContent({
           onAdded={setAddedToCollection}
           onClose={() => setDialog("none")}
           onDismissed={dialogs.onDismissed}
+        />
+      ) : null}
+
+      {dialogs.shown === "addSelectedToCollection" ? (
+        <AddDeckToCollectionSheet
+          visible={dialogs.visible}
+          deck={{ deckKey: statsDeckKey, name: deck.name, game: deck.game }}
+          cards={multiSelect.selectedCards}
+          title={translate("decks:addToCollection.titleSelected", {
+            count: totalQuantity(multiSelect.selectedCards),
+          })}
+          onAdded={(count) => {
+            setAddedToCollection(count)
+            multiSelect.exit()
+          }}
+          onClose={() => setDialog("none")}
+          onDismissed={dialogs.onDismissed}
+        />
+      ) : null}
+
+      {dialogs.shown === "moveSelected" ? (
+        <DeckMoveSelectedSheet
+          visible={dialogs.visible}
+          game={deck.game}
+          format={deck.format}
+          deckKey={statsDeckKey}
+          selectedCards={multiSelect.selectedCards}
+          targetDecks={targetDecks}
+          canEditCards={canEditCards}
+          canOpenCollection={canOpenCollection}
+          onMoveToSection={moveSelectedToSection}
+          onMoveToDeck={(target) => void moveSelectedToDeck(target)}
+          onMoveToPlace={moveSelectedToPlace}
+          onNewPlace={() => setDialog("newPlace")}
+          onClose={() => setDialog("none")}
+          onDismissed={dialogs.onDismissed}
+        />
+      ) : null}
+
+      {dialogs.shown === "newPlace" ? (
+        <NewPlaceDialog
+          visible
+          game={deck.game}
+          onCreated={(binder) => moveSelectedToPlace(binder.id, binder.name)}
+          onClose={() => setDialog("none")}
         />
       ) : null}
 

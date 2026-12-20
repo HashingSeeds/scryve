@@ -3,6 +3,7 @@ import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 import Svg, { Path } from "react-native-svg"
 
 import { CardImage } from "@/components/CardImage"
+import { Icon } from "@/components/Icon"
 import { NUMBER_LANE_WIDTH, SectionHeader, TrailingNumber } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
@@ -10,6 +11,7 @@ import { formatCopies, formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
+import { accessibleForeground } from "@/utils/colorContrast"
 
 import { CardMetaStrip, withCardMetaLabel } from "./CardMetaStrip"
 import { printingKey, type DeckCard } from "./deckCards"
@@ -26,7 +28,9 @@ export function DeckCardRow({
   owned,
   needed,
   disabled,
+  selected,
   onFocus,
+  onLongPress,
   onIncrement,
   onDecrement,
   issue,
@@ -43,7 +47,9 @@ export function DeckCardRow({
   owned?: number
   needed?: number
   disabled?: boolean
+  selected?: boolean
   onFocus: (card: DeckCard) => void
+  onLongPress?: (card: DeckCard) => void
   onIncrement?: (card: DeckCard) => void
   onDecrement?: (card: DeckCard) => void
   issue?: string
@@ -52,6 +58,7 @@ export function DeckCardRow({
   imageSource?: string
 }) {
   const { themed, theme } = useAppTheme()
+  const selecting = selected !== undefined
   const rowLabel = withCardMetaLabel(
     translate("decks:cardQuantity", {
       quantity: card.quantity,
@@ -62,11 +69,13 @@ export function DeckCardRow({
   return (
     <View style={themed($card)}>
       <TouchableOpacity
-        accessibilityRole="button"
+        accessibilityRole={selecting ? "checkbox" : "button"}
+        accessibilityState={selecting ? { checked: selected } : undefined}
         accessibilityLabel={issue ? formatList([rowLabel, issue]) : rowLabel}
         testID={testID ?? `deck-card-row-${printingKey(card)}`}
         style={themed($cardLink)}
         onPress={() => onFocus(card)}
+        onLongPress={!selecting && onLongPress ? () => onLongPress(card) : undefined}
       >
         <CardImage
           game={game}
@@ -86,8 +95,20 @@ export function DeckCardRow({
           ) : null}
           <CardMetaStrip priceCents={priceCents} owned={owned} needed={needed} />
         </View>
+        {selecting ? (
+          <>
+            {card.quantity > 1 ? (
+              <TrailingNumber value={formatCopies(card.quantity)} tone="dim" />
+            ) : null}
+            <View style={[themed($box), selected && themed($checkedBox)]}>
+              {selected ? (
+                <Icon icon="check" size={16} color={accessibleForeground(theme.colors.tint)} />
+              ) : null}
+            </View>
+          </>
+        ) : null}
       </TouchableOpacity>
-      {editing ? (
+      {selecting ? null : editing ? (
         <View style={$row}>
           <TouchableOpacity
             accessibilityRole="button"
@@ -184,13 +205,53 @@ export function DeckCardSectionHeader({
   quantity,
   onChooseCommander,
   disabled,
+  selectionState,
+  onToggleSection,
+  testID,
 }: {
   label: string
   quantity: number
   onChooseCommander?: () => void
   disabled?: boolean
+  selectionState?: "none" | "some" | "all"
+  onToggleSection?: () => void
+  testID?: string
 }) {
-  const { themed } = useAppTheme()
+  const { themed, theme } = useAppTheme()
+  if (onToggleSection && selectionState !== undefined) {
+    const checked = selectionState === "all"
+    const partial = selectionState === "some"
+    return (
+      <TouchableOpacity
+        testID={testID}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: checked ? true : partial ? "mixed" : false }}
+        accessibilityLabel={translate("decks:multiSelect.toggleSection", { section: label })}
+        style={themed($sectionButton)}
+        onPress={onToggleSection}
+      >
+        <SectionHeader
+          label={label}
+          count={quantity}
+          style={$flex}
+          action={
+            <View style={[themed($box), (checked || partial) && themed($checkedBox)]}>
+              {checked ? (
+                <Icon icon="check" size={16} color={accessibleForeground(theme.colors.tint)} />
+              ) : partial ? (
+                <View
+                  style={[
+                    $partialBar,
+                    { backgroundColor: accessibleForeground(theme.colors.tint) },
+                  ]}
+                />
+              ) : null}
+            </View>
+          }
+        />
+      </TouchableOpacity>
+    )
+  }
   return (
     <SectionHeader
       label={label}
@@ -266,6 +327,27 @@ const $section: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingTop: spacing.md,
   paddingBottom: spacing.xxs,
 })
+const $sectionButton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  minHeight: 44,
+  flexDirection: "row",
+  alignItems: "center",
+  paddingTop: spacing.sm,
+  paddingBottom: spacing.xxs,
+})
+const $box: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
+  width: 22,
+  height: 22,
+  borderRadius: radius.sm,
+  borderWidth: 1.5,
+  borderColor: colors.border,
+  alignItems: "center",
+  justifyContent: "center",
+})
+const $checkedBox: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  borderColor: colors.tint,
+  backgroundColor: colors.tint,
+})
+const $partialBar: ViewStyle = { width: 10, height: 2, borderRadius: 1 }
 const $card: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   minHeight: 66,
   flexDirection: "row",

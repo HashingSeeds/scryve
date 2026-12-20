@@ -590,6 +590,7 @@ export default {
   },
   addToCollection: {
     title: "{{deck}}을(를) 컬렉션에 추가",
+    titleSelected_other: "선택한 카드 {{count}}장 추가",
     summaryAll_other: "이 덱의 카드 {{count}}장을 모두 추가합니다.",
     summaryOwnedAll_other: "이 덱의 카드를 모두 이미 보유 중입니다. 추가하면 사본이 새로 생깁니다.",
     whichCards: "추가할 카드",
@@ -1237,5 +1238,18 @@ export default {
     dismiss: "무시",
     applyFailed: "이 제안을 적용할 수 없습니다",
     dismissFailed: "이 제안을 무시할 수 없습니다",
+  },
+  multiSelect: {
+    selectCards: "카드 선택",
+    selectedCount: "{{count}}장 선택됨",
+    toggleSection: "{{section}} 전체 선택",
+    putInToBuy: "구매 목록에 추가",
+    moveTo: "이동",
+    remove: "제거",
+    moveInDeck: "이 덱 내",
+    moveAnotherDeck: "다른 덱",
+    moveOtherPlaces: "다른 곳",
+    moved_other: "카드 {{count}}장을 {{target}}(으)로 이동했습니다",
+    moveFailed: "해당 카드를 이동하지 못했습니다.",
   },
 } satisfies LocaleNamespace

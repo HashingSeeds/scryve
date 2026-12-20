@@ -17,6 +17,7 @@ import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
+import { useCloseOnBack } from "@/utils/useCloseOnBack"
 
 import { CardSearchScreen } from "./CardSearchScreen"
 import { useDeckAnalysis } from "./DeckAnalysisPanel"
@@ -28,6 +29,21 @@ import { DeckPageHeader } from "./DeckPageHeader"
 import { useHostDeckSearch, type DeckSearchHost } from "./deckSearchHost"
 
 type CardSearch = Omit<DeckSearchHost, "game" | "format" | "deckKey"> & { deckId: string }
+
+export type DeckMultiSelectProps = {
+  selectedKeys?: ReadonlySet<string>
+  selectedCount: number
+  onStart?: (card: DeckCard) => void
+  onExit: () => void
+  onToggleCard: (card: DeckCard) => void
+  onToggleSection: (cards: readonly DeckCard[]) => void
+  onMarkOwned?: () => void
+  onPutInToBuy?: () => void
+  onMoveTo?: () => void
+  onRemove?: () => void
+}
+
+const noop = () => {}
 
 export function DeckView({
   name,
@@ -60,6 +76,7 @@ export function DeckView({
   onNoteChange,
   onFocus,
   undo,
+  multiSelect,
 }: {
   name: string
   deckKey?: string
@@ -91,6 +108,7 @@ export function DeckView({
   onNoteChange: (note: string) => void
   onFocus: (card: DeckCard) => void
   undo?: { name: string; restore: () => void }
+  multiSelect?: DeckMultiSelectProps
 }) {
   const { themed, theme } = useAppTheme()
   const [choosingCommander, setChoosingCommander] = useState(false)
@@ -98,6 +116,9 @@ export function DeckView({
   const [addError, setAddError] = useState<string>()
   const [replaceCompleted, setReplaceCompleted] = useState(0)
   if (discarding && changes === 0) setDiscarding(false)
+  const selecting = multiSelect?.selectedKeys !== undefined
+  const selectedCount = multiSelect?.selectedCount ?? 0
+  useCloseOnBack(selecting, multiSelect?.onExit ?? noop)
   const analysis = useDeckAnalysis(game, format, cards)
   const chooseCommander = canChooseCommander ? () => setChoosingCommander(true) : undefined
   const { deckId, ...search } = cardSearch
@@ -125,22 +146,50 @@ export function DeckView({
   ) : addUnavailable ? (
     <Text style={themed($notes)} text={addUnavailable} />
   ) : null
+  const showSelectionActions =
+    selecting &&
+    selectedCount > 0 &&
+    Boolean(
+      multiSelect?.onMarkOwned ||
+      multiSelect?.onPutInToBuy ||
+      multiSelect?.onMoveTo ||
+      multiSelect?.onRemove,
+    )
   return (
     <>
-      <Header
-        title=""
-        backgroundColor={theme.colors.surface}
-        LeftActionComponent={<HeaderBack fallback="connected/decks/index" onPress={onBack} />}
-        RightActionComponent={
-          <HeaderIcon
-            icon="more"
-            label={translate("decks:deckView.details")}
-            testID="deck-settings-button"
-            disabled={busy || detailsDisabled || editingDisabled}
-            onPress={onDetails}
-          />
-        }
-      />
+      {selecting ? (
+        <Header
+          title={
+            selectedCount > 0
+              ? translate("decks:multiSelect.selectedCount", { count: selectedCount })
+              : translate("decks:multiSelect.selectCards")
+          }
+          backgroundColor={theme.colors.surface}
+          RightActionComponent={
+            <TextAction
+              testID="deck-selection-done"
+              tx="common:done"
+              style={themed($headerAction)}
+              onPress={multiSelect.onExit}
+            />
+          }
+        />
+      ) : (
+        <Header
+          title=""
+          backgroundColor={theme.colors.surface}
+          LeftActionComponent={<HeaderBack fallback="connected/decks/index" onPress={onBack} />}
+          RightActionComponent={
+            <HeaderIcon
+              icon="more"
+              label={translate("decks:deckView.details")}
+              testID="deck-settings-button"
+              disabled={busy || detailsDisabled || editingDisabled}
+              onPress={onDetails}
+            />
+          }
+        />
+      )}
       <DeckCardList
         header={
           <DeckPageHeader
@@ -230,6 +279,10 @@ export function DeckView({
         onChooseCommander={chooseCommander}
         onMarkOwned={onMarkOwned}
         onFocus={onFocus}
+        selectedKeys={multiSelect?.selectedKeys}
+        onStartSelection={multiSelect?.onStart}
+        onToggleCard={multiSelect?.onToggleCard}
+        onToggleSection={multiSelect?.onToggleSection}
         onReplace={
           busy || cardsUnavailable || editingDisabled || !addsCards || !search.onReplace
             ? undefined
@@ -246,7 +299,55 @@ export function DeckView({
         }
         replaceCompleted={replaceCompleted}
       />
-      {error || addError || commanderWarnings?.length || undo || changes > 0 ? (
+      {selecting ? (
+        error || showSelectionActions ? (
+          <BottomActionBar style={themed($bar)}>
+            {error}
+            {showSelectionActions ? (
+              <View style={themed($selectionGrid)} testID="deck-selection-bar">
+                {multiSelect?.onMarkOwned ? (
+                  <Button
+                    testID="deck-selection-mark-owned"
+                    tx="decks:collection.markOwned"
+                    preset="primary"
+                    disabled={busy}
+                    style={$selectionButton}
+                    onPress={multiSelect.onMarkOwned}
+                  />
+                ) : null}
+                {multiSelect?.onPutInToBuy ? (
+                  <Button
+                    testID="deck-selection-to-buy"
+                    tx="decks:multiSelect.putInToBuy"
+                    disabled={busy}
+                    style={$selectionButton}
+                    onPress={multiSelect.onPutInToBuy}
+                  />
+                ) : null}
+                {multiSelect?.onMoveTo ? (
+                  <Button
+                    testID="deck-selection-move-to"
+                    tx="decks:multiSelect.moveTo"
+                    disabled={busy}
+                    style={$selectionButton}
+                    onPress={multiSelect.onMoveTo}
+                  />
+                ) : null}
+                {multiSelect?.onRemove ? (
+                  <Button
+                    testID="deck-selection-remove"
+                    tx="decks:multiSelect.remove"
+                    disabled={busy}
+                    style={$selectionButton}
+                    textStyle={themed($destructiveText)}
+                    onPress={multiSelect.onRemove}
+                  />
+                ) : null}
+              </View>
+            ) : null}
+          </BottomActionBar>
+        ) : null
+      ) : error || addError || commanderWarnings?.length || undo || changes > 0 ? (
         <BottomActionBar style={themed($bar)}>
           {error}
           {addError ? <Text size="xs" text={addError} style={themed($addError)} /> : null}
@@ -334,6 +435,21 @@ const $flex: ViewStyle = { flex: 1 }
 const $row: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $noteInput: TextStyle = { minHeight: 120, textAlignVertical: "top" }
 const $barButton: ViewStyle = { minHeight: 44 }
+const $selectionButton: ViewStyle = { flexGrow: 1, flexBasis: "45%", minHeight: 44 }
+const $headerAction: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  paddingHorizontal: spacing.md,
+  minHeight: 44,
+  justifyContent: "center",
+})
+const $selectionGrid: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  flexWrap: "wrap",
+  gap: spacing.xs,
+  width: "100%",
+  maxWidth: 720,
+  alignSelf: "center",
+})
+const $destructiveText: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.error })
 const $matchLine: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",

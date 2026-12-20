@@ -602,6 +602,8 @@ export default {
   },
   addToCollection: {
     title: "{{deck}} को कलेक्शन में जोड़ें",
+    titleSelected_one: "चुना गया {{count}} कार्ड जोड़ें",
+    titleSelected_other: "चुने गए {{count}} कार्ड जोड़ें",
     summaryAll_one: "इस डेक से {{count}} कार्ड जोड़ें।",
     summaryAll_other: "इस डेक के सभी {{count}} कार्ड जोड़ें।",
     summaryOwnedAll_one: "यह कार्ड आपके पास पहले से है। जोड़ने पर एक और कॉपी बन जाएगी।",
@@ -1285,5 +1287,19 @@ export default {
     dismiss: "खारिज करें",
     applyFailed: "यह सुझाव लागू नहीं हो सका",
     dismissFailed: "यह सुझाव खारिज नहीं हो सका",
+  },
+  multiSelect: {
+    selectCards: "कार्ड चुनें",
+    selectedCount: "{{count}} चुने गए",
+    toggleSection: "{{section}} में सभी चुनें",
+    putInToBuy: "खरीदने की लिस्ट में डालें",
+    moveTo: "मूव करें",
+    remove: "हटाएँ",
+    moveInDeck: "इस डेक में",
+    moveAnotherDeck: "दूसरा डेक",
+    moveOtherPlaces: "दूसरी जगहें",
+    moved_one: "{{count}} कार्ड {{target}} में मूव किया गया",
+    moved_other: "{{count}} कार्ड {{target}} में मूव किए गए",
+    moveFailed: "वे कार्ड मूव नहीं हो पाए।",
   },
 } satisfies LocaleNamespace

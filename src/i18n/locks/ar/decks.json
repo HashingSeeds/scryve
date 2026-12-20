@@ -513,6 +513,7 @@
   "collection.missingCount": "03b5dfed63b0.78eab1323a02",
   "collection.builtDecks": "f67e32e87559.98666ff6232b",
   "addToCollection.title": "96f673af8544.fd8d0f80f019",
+  "addToCollection.titleSelected": "467cde242a12.611e0ac887d4",
   "addToCollection.summaryAll": "f7b8449945ce.cebf7779b10f",
   "addToCollection.summaryOwnedAll": "bd26d58a7dff.99e0636986cf",
   "addToCollection.whichCards": "3d19e6a44dac.deb82bab5726",
@@ -1084,5 +1085,16 @@
   "suggestions.apply": "309af5cea43c.37895798d781",
   "suggestions.dismiss": "994d1e3c0e76.4428aaa96542",
   "suggestions.applyFailed": "c9140a09b189.8937e4b77c95",
-  "suggestions.dismissFailed": "dc2cba1c2121.515c00d31391"
+  "suggestions.dismissFailed": "dc2cba1c2121.515c00d31391",
+  "multiSelect.selectCards": "90757feed65c.1dc86647183f",
+  "multiSelect.selectedCount": "8ff1b094a394.a55234cb85b9",
+  "multiSelect.toggleSection": "34e0edceec5f.5e2e696cc09a",
+  "multiSelect.putInToBuy": "d3a83cb8b55c.4a91af70ceba",
+  "multiSelect.moveTo": "3023c27720c8.59364f7dec87",
+  "multiSelect.remove": "5715804ac493.dedcd2ad5115",
+  "multiSelect.moveInDeck": "6f6dd616a09b.4cac86d2f851",
+  "multiSelect.moveAnotherDeck": "aeab33eba13f.4e5c718c8f16",
+  "multiSelect.moveOtherPlaces": "5d3cac149c33.33e735a36354",
+  "multiSelect.moved": "74495ae1bcf6.78319c9c9822",
+  "multiSelect.moveFailed": "7b99f7ca010c.72fb60130763"
 }

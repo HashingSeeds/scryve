@@ -2,16 +2,26 @@ import { Share, View } from "react-native"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
 import CardsRoute from "@/app/cards"
+import {
+  addCollectionCard,
+  buildDeck,
+  createBinder,
+  listBinders,
+  listCollectionEntries,
+} from "@/features/collection/collectionStore"
+import { listToBuy } from "@/features/collection/toBuyStore"
 import { OFFLINE_AFTER_MS } from "@/features/connected/boardSyncSignal"
 import { clearCardDetails, saveCardDetails } from "@/features/decks/cardDetailsCache"
 import { CardSearch } from "@/features/decks/CardSearchScreen"
 import { cardDetailsKey } from "@/features/decks/deckCards"
+import { loadGuestDeck, saveGuestDeck } from "@/features/decks/guestDeck"
 import { loadMatchSwaps } from "@/features/decks/matchSideboard"
 import { loadAccountDraft } from "@/features/decks/savedDeckDrafts"
 import { createLocalGame, createNextMatchGame } from "@/features/game/domain"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { syncLocalCards } from "@/features/rules/localCards"
 import { catalogDb } from "@/storage/catalogDb"
+import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
 import { clear as clearStorage } from "@/utils/storage"
 
@@ -2390,6 +2400,7 @@ describe("DeckDetailScreen", () => {
     fireEvent.press(view.getByTestId("deck-settings-button"))
     const sheet = within(view.getByTestId("deck-actions-sheet"))
     expect(sheet.getAllByRole("button").map((row) => row.props.testID)).toEqual([
+      "deck-action-selectCards",
       "deck-action-built",
       "deck-action-versions",
       "deck-action-details",
@@ -2502,6 +2513,7 @@ describe("DeckDetailScreen", () => {
     fireEvent.press(view.getByTestId("deck-settings-button"))
     const sheet = within(view.getByTestId("deck-actions-sheet"))
     expect(sheet.getAllByRole("button").map((row) => row.props.testID)).toEqual([
+      "deck-action-selectCards",
       "deck-action-built",
       "deck-action-versions",
       "deck-action-details",
@@ -2978,5 +2990,339 @@ describe("DeckDetailScreen", () => {
     fireEvent.press(view.getByLabelText("Add Usopp to deck"))
     expect(view.queryByText("You’re offline. Cards already in your decks can be added.")).toBeNull()
     expect(view.getByText("Added Usopp.")).toBeTruthy()
+  })
+
+  describe("multi-select bulk actions", () => {
+    const bolt = {
+      name: "Lightning Bolt",
+      quantity: 2,
+      oracleId: "ora-bolt",
+      scryfallId: "scry-bolt",
+      section: "main",
+      board: "main",
+    }
+    const solRing = {
+      name: "Sol Ring",
+      quantity: 1,
+      oracleId: "ora-sol",
+      scryfallId: "scry-sol",
+      section: "main",
+      board: "main",
+    }
+
+    beforeEach(() => {
+      localCardDb.clearAll()
+      catalogDb.clearAll()
+      mockDetail.value = {
+        ...loadedDetail,
+        deck: {
+          ...loadedDetail.deck,
+          _id: "deck-1",
+          deckKey: "deck-key-1",
+          name: "Burn",
+          game: "mtg",
+          format: "commander",
+          note: "",
+        },
+        version: { ...mainVersion, _id: "version-1", versionNumber: 1, name: "v1" },
+        versions: [
+          { ...mainVersion, _id: "version-1", versionNumber: 1, name: "v1", cardQuantity: 3 },
+        ],
+        cards: [bolt, solRing],
+        capacity: { used: 2, limit: 5, premium: true, canCreate: true },
+      }
+    })
+
+    it("enters via Select cards menu, scopes Mark owned to selected missing cards, and hides Mark owned when already owned", () => {
+      catalogDb.replacePrintings(
+        "mtg",
+        [
+          {
+            game: "mtg",
+            printingId: "scry-bolt",
+            cardId: "ora-bolt",
+            name: "Lightning Bolt",
+            nameNormalized: "lightning bolt",
+            setCode: "fdn",
+            collectorNumber: "100",
+            finishes: ["nonfoil"],
+          },
+        ],
+        "v1",
+      )
+      const view = renderDetail()
+
+      fireEvent.press(view.getByTestId("deck-settings-button"))
+      fireEvent.press(view.getByTestId("deck-action-selectCards"))
+      expect(view.getByTestId("deck-selection-done")).toBeTruthy()
+
+      fireEvent.press(view.getByTestId("deck-card-row-main:scry-bolt"))
+      expect(view.getByTestId("deck-selection-mark-owned")).toBeTruthy()
+      fireEvent.press(view.getByTestId("deck-selection-mark-owned"))
+
+      const sheet = view.getByTestId("deck-add-collection-sheet")
+      expect(within(sheet).getByText("Add 2 selected cards")).toBeTruthy()
+      fireEvent.press(within(sheet).getByTestId("deck-add-collection-confirm"))
+
+      expect(listCollectionEntries({ game: "mtg" })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+      expect(view.queryByTestId("deck-selection-done")).toBeNull()
+
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      expect(view.queryByTestId("deck-selection-mark-owned")).toBeNull()
+    })
+
+    it("puts selected cards in To buy without touching collection and reports repeats", () => {
+      addCollectionCard({
+        game: "mtg",
+        cardId: "ora-sol",
+        printingId: "scry-sol",
+        name: "Sol Ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        quantity: 1,
+      })
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-card-row-main:scry-sol"))
+      fireEvent.press(view.getByTestId("deck-selection-to-buy"))
+
+      expect(view.getByTestId("deck-to-buy-notice")).toHaveTextContent("Saved 3 to To buy")
+      expect(listToBuy("mtg")).toHaveLength(2)
+      expect(listCollectionEntries({ game: "mtg" })).toEqual([
+        expect.objectContaining({ name: "Sol Ring", quantity: 1 }),
+      ])
+
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-to-buy"))
+      expect(view.getByTestId("deck-to-buy-notice")).toHaveTextContent("Already on To buy")
+    })
+
+    it("moves selected cards to another section in this deck and excludes Commander", () => {
+      const view = renderDetail()
+
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+
+      const sheet = within(view.getByTestId("deck-move-selected-sheet"))
+      expect(sheet.getByText("In this deck")).toBeTruthy()
+      expect(sheet.queryByTestId("deck-action-section-commander")).toBeNull()
+      expect(sheet.queryByText("Other places")).toBeNull()
+
+      fireEvent.press(sheet.getByTestId("deck-action-section-sideboard"))
+      expect(view.getByTestId("deck-moved-notice")).toHaveTextContent("Moved 2 cards to Sideboard")
+      expect(view.getByTestId("deck-card-row-sideboard:scry-bolt")).toBeTruthy()
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+    })
+
+    it("moves selected cards to another deck and transfers physical copies when both decks are built", async () => {
+      const targetLocal = saveGuestDeck({
+        name: "Jeskai",
+        game: "mtg",
+        format: "modern",
+        cards: [
+          {
+            name: "Island",
+            quantity: 4,
+            scryfallId: "scry-island",
+            section: "main",
+            board: "main",
+          },
+        ],
+      })
+      const targetKey = targetLocal.deckKey ?? targetLocal.localId
+      const boltEntry = addCollectionCard({
+        game: "mtg",
+        cardId: "ora-bolt",
+        printingId: "scry-bolt",
+        name: "Lightning Bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        quantity: 2,
+      })
+      buildDeck({ deckKey: "deck-key-1", name: "Burn", game: "mtg" }, [
+        { id: boltEntry.id, quantity: 2 },
+      ])
+      buildDeck({ deckKey: targetKey, name: "Jeskai", game: "mtg" }, [])
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+
+      const sheet = within(view.getByTestId("deck-move-selected-sheet"))
+      expect(sheet.getByText("Another deck")).toBeTruthy()
+      fireEvent.press(sheet.getByTestId(`deck-action-deck-local-${targetLocal.localId}`))
+
+      await waitFor(() =>
+        expect(view.getByTestId("deck-moved-notice")).toHaveTextContent("Moved 2 cards to Jeskai"),
+      )
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+      expect(loadGuestDeck(targetLocal.localId)?.deck.cards).toEqual(
+        expect.arrayContaining([expect.objectContaining({ name: "Lightning Bolt", quantity: 2 })]),
+      )
+      expect(listCollectionEntries({ game: "mtg", binderId: targetKey })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+      expect(listCollectionEntries({ game: "mtg", binderId: "deck-key-1" })).toEqual([])
+    })
+
+    it("moves selected cards to a synced target deck via Convex query and saveVersion", async () => {
+      mockDeckSyncState.enabled = true
+      mockDeckSyncState.metadata = [
+        {
+          id: "deck-1",
+          deckId: "deck-1",
+          deckKey: "deck-key-1",
+          revision: 1,
+          name: "Burn",
+          format: "commander",
+          game: "mtg",
+          note: "",
+          deleted: false,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+        {
+          id: "deck-2",
+          deckId: "deck-2",
+          deckKey: "deck-key-2",
+          revision: 1,
+          name: "Izzet",
+          format: "modern",
+          game: "mtg",
+          note: "",
+          deleted: false,
+          createdAt: 1,
+          updatedAt: 3,
+        },
+      ]
+      mockConvexClient = {
+        query: jest.fn().mockResolvedValue({
+          deck: {
+            _id: "deck-2",
+            deckKey: "deck-key-2",
+            name: "Izzet",
+            game: "mtg",
+            format: "modern",
+          },
+          version: { _id: "v-2", versionNumber: 1 },
+          cards: [{ name: "Opt", quantity: 4, scryfallId: "scry-opt", section: "main" }],
+        }),
+      }
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+
+      const sheet = within(view.getByTestId("deck-move-selected-sheet"))
+      fireEvent.press(sheet.getByTestId("deck-action-deck-synced-deck-2"))
+
+      await waitFor(() =>
+        expect(mockSaveVersion).toHaveBeenCalledWith({
+          deckId: "deck-2",
+          versionId: "v-2",
+          cards: expect.arrayContaining([
+            expect.objectContaining({ name: "Opt", quantity: 4 }),
+            expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+          ]),
+        }),
+      )
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+    })
+
+    it("shows Other places only for a built deck with owned copies in its place and moves copies + removes from decklist", () => {
+      const binder = createBinder({ kind: "binder", name: "Trade Binder", game: "mtg" })
+      const boltEntry = addCollectionCard({
+        game: "mtg",
+        cardId: "ora-bolt",
+        printingId: "scry-bolt",
+        name: "Lightning Bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        quantity: 2,
+      })
+      buildDeck({ deckKey: "deck-key-1", name: "Burn", game: "mtg" }, [
+        { id: boltEntry.id, quantity: 2 },
+      ])
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-sol"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      expect(
+        within(view.getByTestId("deck-move-selected-sheet")).queryByText("Other places"),
+      ).toBeNull()
+      fireEvent.press(view.getByTestId("deck-selection-done"))
+
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      const sheet = within(view.getByTestId("deck-move-selected-sheet"))
+      expect(sheet.getByText("Other places")).toBeTruthy()
+      expect(sheet.getByTestId("deck-action-place-unsorted")).toBeTruthy()
+      expect(sheet.getByTestId("deck-action-place-new")).toBeTruthy()
+
+      fireEvent.press(sheet.getByTestId(`deck-action-place-${binder.id}`))
+      expect(view.getByTestId("deck-moved-notice")).toHaveTextContent(
+        "Moved 2 cards to Trade Binder",
+      )
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+      expect(listCollectionEntries({ game: "mtg", binderId: binder.id })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+      expect(listCollectionEntries({ game: "mtg", binderId: "deck-key-1" })).toEqual([])
+    })
+
+    it("supports + New place inside Other places to create a binder and move cards into it", () => {
+      const boltEntry = addCollectionCard({
+        game: "mtg",
+        cardId: "ora-bolt",
+        printingId: "scry-bolt",
+        name: "Lightning Bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        quantity: 2,
+      })
+      buildDeck({ deckKey: "deck-key-1", name: "Burn", game: "mtg" }, [
+        { id: boltEntry.id, quantity: 2 },
+      ])
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      fireEvent.press(view.getByTestId("deck-action-place-new"))
+
+      fireEvent.changeText(view.getByTestId("place-name-input"), "Red Staples")
+      fireEvent.press(view.getByTestId("place-name-submit"))
+
+      const created = listBinders("binder").find((b) => b.name === "Red Staples")
+      expect(created).toBeTruthy()
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+      expect(listCollectionEntries({ game: "mtg", binderId: created?.id })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+    })
+
+    it("removes selected cards from the deck draft while leaving collection untouched", () => {
+      addCollectionCard({
+        game: "mtg",
+        cardId: "ora-bolt",
+        printingId: "scry-bolt",
+        name: "Lightning Bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        quantity: 2,
+      })
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-remove"))
+
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+      expect(view.getByText("Undo")).toBeTruthy()
+      expect(listCollectionEntries({ game: "mtg" })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+    })
   })
 })

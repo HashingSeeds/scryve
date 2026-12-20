@@ -195,6 +195,10 @@ function subscribeSyncing(listener: () => void) {
   return () => syncingListeners.delete(listener)
 }
 
+export function isLocalDeckSyncing(localId: string) {
+  return syncingLocalIds.has(localId)
+}
+
 // why: a deck screen reopened while its sync runs must not save edits the server will never receive.
 export function useLocalDeckSyncing(localId: string) {
   return useSyncExternalStore(

@@ -294,6 +294,7 @@ test("syncs a device deck from the actions sheet", async () => {
   fireEvent.press(view.getByTestId("deck-settings-button"))
   const sheet = within(view.getByTestId("deck-actions-sheet"))
   expect(sheet.getAllByRole("button").map((row) => row.props.testID)).toEqual([
+    "deck-action-selectCards",
     "deck-action-built",
     "deck-action-versions",
     "deck-action-details",
@@ -821,6 +822,7 @@ test("sideboards a device deck between games of its local match", () => {
       .getAllByRole("button")
       .map((row) => row.props.testID),
   ).toEqual([
+    "deck-action-selectCards",
     "deck-action-built",
     "deck-action-versions",
     "deck-action-details",
@@ -851,4 +853,30 @@ test("keeps the built action for an empty deck parked in the collection", () => 
   const view = renderScreen()
   fireEvent.press(view.getByTestId("deck-settings-button"))
   expect(view.getByTestId("deck-action-built")).toBeTruthy()
+})
+
+test("supports multi-select bulk actions on a device deck", () => {
+  const view = renderScreen()
+
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  fireEvent.press(view.getByTestId("deck-action-selectCards"))
+  expect(view.getByTestId("deck-selection-done")).toBeTruthy()
+
+  fireEvent.press(view.getByTestId("deck-card-row-main:Sol Ring"))
+  expect(view.getByText("2 selected")).toBeTruthy()
+  fireEvent.press(view.getByTestId("deck-selection-to-buy"))
+  expect(view.getByTestId("deck-to-buy-notice")).toHaveTextContent("Saved 2 to To buy")
+
+  fireEvent(view.getByTestId("deck-card-row-main:Sol Ring"), "longPress")
+  fireEvent.press(view.getByTestId("deck-selection-move-to"))
+  fireEvent.press(
+    within(view.getByTestId("deck-move-selected-sheet")).getByTestId(
+      "deck-action-section-sideboard",
+    ),
+  )
+  expect(view.getByTestId("deck-card-row-sideboard:Sol Ring")).toBeTruthy()
+
+  fireEvent(view.getByTestId("deck-card-row-sideboard:Sol Ring"), "longPress")
+  fireEvent.press(view.getByTestId("deck-selection-remove"))
+  expect(view.queryByTestId("deck-card-row-sideboard:Sol Ring")).toBeNull()
 })

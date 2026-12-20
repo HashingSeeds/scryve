@@ -598,6 +598,7 @@ export default {
   },
   addToCollection: {
     title: "{{deck}}をコレクションに追加",
+    titleSelected_other: "選択した{{count}}枚のカードを追加",
     summaryAll_other: "このデッキの{{count}}枚をすべて追加します。",
     summaryOwnedAll_other:
       "このデッキのカードはすべて持っています。追加すると新しいコピーが作成されます。",
@@ -1253,5 +1254,18 @@ export default {
     dismiss: "却下",
     applyFailed: "この提案を適用できませんでした",
     dismissFailed: "この提案を却下できませんでした",
+  },
+  multiSelect: {
+    selectCards: "カードを選択",
+    selectedCount: "{{count}}枚選択中",
+    toggleSection: "{{section}}をすべて選択",
+    putInToBuy: "購入リストに追加",
+    moveTo: "移動",
+    remove: "外す",
+    moveInDeck: "このデッキ内",
+    moveAnotherDeck: "別のデッキ",
+    moveOtherPlaces: "その他の場所",
+    moved_other: "{{count}}枚のカードを{{target}}に移動しました",
+    moveFailed: "カードを移動できませんでした。",
   },
 } satisfies LocaleNamespace
