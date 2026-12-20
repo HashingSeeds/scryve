@@ -347,6 +347,70 @@ describe("collectorHintFromCardBottom", () => {
     expect(collectorHintFromCardBottom(["OPEN 002"], "pokemon_tcg").language).toBeUndefined()
   })
 
+  it("recovers SVE pill-border OCR noise without swallowing language or coercing other sets", () => {
+    expect(collectorHintFromCardBottom(["SVEIN", "002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+    })
+    expect(collectorHintFromCardBottom(["SVE IN", "002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+    })
+    expect(collectorHintFromCardBottom(["SVEB: 002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+    })
+    expect(collectorHintFromCardBottom(["SVEM 002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+    })
+    expect(collectorHintFromCardBottom(["SVED 002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+    })
+    expect(collectorHintFromCardBottom(["SVE øN", "002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+    })
+    expect(collectorHintFromCardBottom(["SVEN002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+    })
+    expect(collectorHintFromCardBottom(["SVEBI002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+    })
+    expect(collectorHintFromCardBottom(["ISVE EN", "002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+      language: "en",
+    })
+    expect(collectorHintFromCardBottom(["(SVE EN", "29", "002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+      language: "en",
+    })
+    expect(collectorHintFromCardBottom(["(SVE FR", "002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+      language: "fr",
+    })
+    expect(collectorHintFromCardBottom(["ISVEBI", "1002"], "pokemon_tcg")).toEqual({
+      setCode: "sve",
+      collectorNumber: "2",
+    })
+    expect(collectorHintFromCardBottom(["SVP", "1002"], "pokemon_tcg")).toEqual({
+      setCode: "svp",
+      collectorNumber: "1002",
+    })
+    expect(collectorHintFromCardBottom(["SVEI 002/198"], "pokemon_tcg").setCode).toBeUndefined()
+    expect(collectorHintFromCardBottom(["SVEI", "002/198"], "pokemon_tcg")).toMatchObject({
+      collectorNumber: "2",
+      collectorDenominator: "198",
+    })
+    expect(collectorHintFromCardBottom(["SVEI", "002/198"], "pokemon_tcg").setCode).toBeUndefined()
+  })
+
   it("parses Yu-Gi-Oh! set codes, 8-digit passcodes, copyright year, and 1st Edition markers without matching stats", () => {
     expect(
       collectorHintFromCardBottom(
