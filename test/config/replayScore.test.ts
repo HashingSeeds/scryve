@@ -191,6 +191,7 @@ describe("benchmark scoring", () => {
       "unknown split": 1,
       "unknown group": 1,
       "unknown difficulty": 1,
+      "unknown language": 0,
       "unlabeled": 1,
       "missing catalog": 1,
       "page": 1,
@@ -274,5 +275,207 @@ describe("benchmark scoring", () => {
     )
     expect(result.perGame.get("mtg")?.accepted).toBe(1)
     expect(result.wrongAccepts).toHaveLength(0)
+  })
+})
+
+describe("multilingual replay benchmark fixtures (synthetic)", () => {
+  const syntheticDecisions: PhotoDecision[] = [
+    decision({
+      image: "ja-pika-1",
+      profile: "pokemon_tcg",
+      outlined: true,
+      decision: "accept",
+      identity: "confirmed",
+      printing: "confirmed",
+      name: "Pikachu",
+      collectorNumber: "025/165",
+      durationMs: 12.4,
+    }),
+    decision({
+      image: "ja-charizard-hard",
+      profile: "pokemon_tcg",
+      outlined: true,
+      decision: "candidate",
+      vote: "blocked",
+      identity: "none",
+      printing: "none",
+      durationMs: 18.6,
+    }),
+    decision({
+      image: "zh-eevee-1",
+      profile: "pokemon_tcg",
+      outlined: true,
+      decision: "accept",
+      identity: "confirmed",
+      printing: "confirmed",
+      name: "Eevee",
+      collectorNumber: "133/165",
+      durationMs: 15.2,
+    }),
+    decision({
+      image: "en-collision-energy",
+      profile: "pokemon_tcg",
+      outlined: true,
+      decision: "candidate",
+      vote: "eligible",
+      identity: "confirmed",
+      printing: "ambiguous",
+      name: "R Energy",
+      durationMs: 9.8,
+    }),
+    decision({
+      image: "en-control-clean",
+      profile: "pokemon_tcg",
+      outlined: true,
+      decision: "accept",
+      identity: "confirmed",
+      printing: "confirmed",
+      name: "Salandit",
+      collectorNumber: "139/197",
+      durationMs: 8.1,
+    }),
+    decision({
+      image: "bad-lang",
+      profile: "pokemon_tcg",
+      outlined: true,
+      decision: "accept",
+      name: "Leaked Card",
+    }),
+    decision({
+      image: "ja-held-out-1",
+      profile: "pokemon_tcg",
+      outlined: true,
+      decision: "accept",
+      identity: "confirmed",
+      printing: "confirmed",
+      name: "Secret Japanese Card",
+      collectorNumber: "JP-001",
+      durationMs: 14.0,
+    }),
+  ]
+
+  const syntheticTruth = {
+    "ja-pika-1": { game: "pokemon", name: "Pikachu", code: "025/165" },
+    "ja-charizard-hard": { game: "pokemon", name: "Charizard ex", code: "006/165" },
+    "zh-eevee-1": { game: "pokemon", name: "Eevee", code: "133/165" },
+    "en-collision-energy": { game: "pokemon", name: "Basic Fire Energy" },
+    "en-control-clean": { game: "pokemon", name: "Salandit", code: "139/197" },
+    "bad-lang": { game: "pokemon", name: "Leaked Card" },
+    "ja-held-out-1": { game: "pokemon", name: "Secret Japanese Card", code: "JP-001" },
+  }
+
+  const syntheticMetadata: BenchmarkMetadata = {
+    "ja-pika-1": { difficulty: "standard", split: "practice", group: "syn-ja-1", language: "ja" },
+    "ja-charizard-hard": {
+      difficulty: "hard",
+      split: "practice",
+      group: "syn-ja-2",
+      language: "ja",
+    },
+    "zh-eevee-1": { difficulty: "standard", split: "practice", group: "syn-zh-1", language: "zh" },
+    "en-collision-energy": {
+      difficulty: "hard",
+      split: "practice",
+      group: "syn-en-collision-1",
+      language: "en",
+    },
+    "en-control-clean": {
+      difficulty: "standard",
+      split: "practice",
+      group: "syn-en-clean-1",
+      language: "en",
+    },
+    "bad-lang": {
+      difficulty: "standard",
+      split: "practice",
+      group: "syn-bad-lang",
+      language: "secret-filename.jpg",
+    },
+    "ja-held-out-1": {
+      difficulty: "standard",
+      split: "held-out",
+      group: "syn-ja-held-1",
+      language: "ja",
+    },
+  }
+
+  it("scores ja, zh, and en collision controls separately with false-add risk and timing", () => {
+    const summary = summarizeBenchmark(
+      syntheticDecisions,
+      syntheticTruth,
+      undefined,
+      syntheticMetadata,
+      "practice",
+    )
+
+    const findRow = (language: string, difficulty: "standard" | "hard") =>
+      [...summary.rows.values()].find(
+        (row) =>
+          row.game === "pokemon" && row.language === language && row.difficulty === difficulty,
+      )?.bucket
+
+    expect(findRow("ja", "standard")).toMatchObject({
+      cases: 1,
+      acceptCorrect: 1,
+      acceptWrong: 0,
+      voteEligibleWrong: 0,
+      printingConfirmedCorrect: 1,
+      timedCases: 1,
+      medianMs: 12.4,
+      p95Ms: 12.4,
+    })
+    expect(findRow("ja", "hard")).toMatchObject({
+      cases: 1,
+      acceptCorrect: 0,
+      abstain: 1,
+      voteEligibleWrong: 0,
+      medianMs: 18.6,
+    })
+    expect(findRow("zh", "standard")).toMatchObject({
+      cases: 1,
+      acceptCorrect: 1,
+      printingConfirmedCorrect: 1,
+      medianMs: 15.2,
+    })
+    expect(findRow("en", "hard")).toMatchObject({
+      cases: 1,
+      acceptCorrect: 0,
+      abstain: 1,
+      voteEligibleWrong: 1,
+      medianMs: 9.8,
+    })
+    expect(findRow("en", "standard")).toMatchObject({
+      cases: 1,
+      acceptCorrect: 1,
+      voteEligibleWrong: 0,
+      printingConfirmedCorrect: 1,
+      medianMs: 8.1,
+    })
+    expect(summary.unscored["unknown language"]).toBe(1)
+
+    const report = renderBenchmark(summary)
+    expect(report).toContain("| game | language | difficulty |")
+    expect(report).toContain("vote-eligible wrong")
+    expect(report).toContain("median ms")
+    expect(report).not.toContain("secret-filename.jpg")
+    expect(report).not.toContain("Secret Japanese Card")
+  })
+
+  it("keeps held-out multilingual reports aggregate-only without leaking labels", () => {
+    const summary = summarizeBenchmark(
+      syntheticDecisions,
+      syntheticTruth,
+      undefined,
+      syntheticMetadata,
+      "held-out",
+    )
+    const report = renderBenchmark(summary)
+    expect(report).toContain("(held-out)")
+    expect(report).toContain(
+      "| pokemon | ja | standard | 1 | 1 | 1 | 1 | 0 | 0 | 1 | 1 | 0 | 14 | 14 |",
+    )
+    expect(report).not.toContain("ja-held-out-1")
+    expect(report).not.toContain("Secret Japanese Card")
+    expect(report).not.toContain("JP-001")
   })
 })

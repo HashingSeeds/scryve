@@ -15,19 +15,22 @@ type Truth = Record<string, PhotoTruth>
 
 export type BenchmarkDifficulty = "standard" | "hard"
 export type BenchmarkSplit = "practice" | "held-out"
+export type BenchmarkLanguage = "en" | "ja" | "zh" | "fr" | "de" | "es" | "it" | "ko" | "pt"
 
 // why: metadata is keyed by photo SHA-256 so no filename reaches the report.
 export type PhotoMetadata = {
   difficulty?: string
   split?: string
   group?: string
+  language?: string
 }
 export type BenchmarkMetadata = Record<string, PhotoMetadata>
 
 const DIFFICULTIES: BenchmarkDifficulty[] = ["standard", "hard"]
 
-// why: the report prints the game, so an unknown profile must not pass through as a label.
+// why: the report prints the game and language, so unknown values must not pass through as labels.
 const CATALOG_GAMES = new Set(["mtg", "pokemon", "ygo", "onepiece", "gundam"])
+const LANGUAGES = new Set<BenchmarkLanguage>(["en", "ja", "zh", "fr", "de", "es", "it", "ko", "pt"])
 
 function isSplit(value: string | undefined): value is BenchmarkSplit {
   return value === "practice" || value === "held-out"
@@ -35,6 +38,10 @@ function isSplit(value: string | undefined): value is BenchmarkSplit {
 
 function isDifficulty(value: string | undefined): value is BenchmarkDifficulty {
   return value === "standard" || value === "hard"
+}
+
+function isLanguage(value: string | undefined): value is BenchmarkLanguage {
+  return value !== undefined && LANGUAGES.has(value as BenchmarkLanguage)
 }
 
 // why: photos of one physical card or session share a group label, so a group in both splits would leak the card into practice.
@@ -274,10 +281,14 @@ type BenchmarkBucket = {
   outlineKnown: number
   acceptCorrect: number
   acceptWrong: number
+  voteEligibleWrong: number
   abstain: number
   printingSupported: number
   printingConfirmedCorrect: number
   printingConfirmedWrong: number
+  timedCases: number
+  medianMs: number | null
+  p95Ms: number | null
 }
 
 function benchmarkBucket(): BenchmarkBucket {
@@ -287,11 +298,21 @@ function benchmarkBucket(): BenchmarkBucket {
     outlineKnown: 0,
     acceptCorrect: 0,
     acceptWrong: 0,
+    voteEligibleWrong: 0,
     abstain: 0,
     printingSupported: 0,
     printingConfirmedCorrect: 0,
     printingConfirmedWrong: 0,
+    timedCases: 0,
+    medianMs: null,
+    p95Ms: null,
   }
+}
+
+function percentile(sorted: number[], p: number): number | null {
+  if (!sorted.length) return null
+  const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * p) - 1)
+  return Math.round(sorted[Math.max(0, index)] * 100) / 100
 }
 
 type UnscoredReason =
@@ -299,6 +320,7 @@ type UnscoredReason =
   | "unknown split"
   | "unknown group"
   | "unknown difficulty"
+  | "unknown language"
   | "unlabeled"
   | "missing catalog"
   | "page"
@@ -309,6 +331,7 @@ function unscoredCounts(): Record<UnscoredReason, number> {
     "unknown split": 0,
     "unknown group": 0,
     "unknown difficulty": 0,
+    "unknown language": 0,
     "unlabeled": 0,
     "missing catalog": 0,
     "page": 0,
@@ -332,7 +355,13 @@ export function summarizeBenchmark(
   }
   const rows = new Map<
     string,
-    { game: string; difficulty: BenchmarkDifficulty; bucket: BenchmarkBucket }
+    {
+      game: string
+      language?: BenchmarkLanguage
+      difficulty: BenchmarkDifficulty
+      bucket: BenchmarkBucket
+      durations: number[]
+    }
   >()
   const unscored = unscoredCounts()
   for (const [sha, list] of bySha) {
@@ -360,6 +389,10 @@ export function summarizeBenchmark(
         unscored["unknown difficulty"] += 1
         continue
       }
+      if (entry.language !== undefined && !isLanguage(entry.language)) {
+        unscored["unknown language"] += 1
+        continue
+      }
       if (!expected) {
         unscored.unlabeled += 1
         continue
@@ -378,11 +411,14 @@ export function summarizeBenchmark(
         unscored.unlabeled += 1
         continue
       }
-      const key = `${game}\u0000${entry.difficulty}`
+      const language = entry.language
+      const key = `${game}\u0000${language ?? ""}\u0000${entry.difficulty}`
       const row = rows.get(key) ?? {
         game,
+        language,
         difficulty: entry.difficulty,
         bucket: benchmarkBucket(),
+        durations: [],
       }
       rows.set(key, row)
       const bucket = row.bucket
@@ -396,6 +432,13 @@ export function summarizeBenchmark(
         else bucket.acceptWrong += 1
       } else {
         bucket.abstain += 1
+        if (
+          decision.decision === "candidate" &&
+          decision.vote === "eligible" &&
+          (wrongGame || decision.name !== expected.name)
+        ) {
+          bucket.voteEligibleWrong += 1
+        }
       }
       if (!wrongGame && expected.code) {
         bucket.printingSupported += 1
@@ -405,9 +448,39 @@ export function summarizeBenchmark(
           else bucket.printingConfirmedWrong += 1
         }
       }
+      if (
+        typeof decision.durationMs === "number" &&
+        Number.isFinite(decision.durationMs) &&
+        decision.durationMs >= 0
+      ) {
+        row.durations.push(decision.durationMs)
+      }
     }
   }
-  return { split, rows, unscored }
+  const finalized = new Map<
+    string,
+    {
+      game: string
+      language?: BenchmarkLanguage
+      difficulty: BenchmarkDifficulty
+      bucket: BenchmarkBucket
+    }
+  >()
+  for (const [key, row] of rows) {
+    if (row.durations.length) {
+      const sorted = [...row.durations].sort((a, b) => a - b)
+      row.bucket.timedCases = sorted.length
+      row.bucket.medianMs = percentile(sorted, 0.5)
+      row.bucket.p95Ms = percentile(sorted, 0.95)
+    }
+    finalized.set(key, {
+      game: row.game,
+      language: row.language,
+      difficulty: row.difficulty,
+      bucket: row.bucket,
+    })
+  }
+  return { split, rows: finalized, unscored }
 }
 
 // why: a held-out case in the report would leak the private set, so this renders counts only.
@@ -416,18 +489,53 @@ export function renderBenchmark(summary: ReturnType<typeof summarizeBenchmark>) 
   const rows = [...summary.rows.values()].sort(
     (a, b) =>
       a.game.localeCompare(b.game) ||
+      (a.language ?? "").localeCompare(b.language ?? "") ||
       (order.get(a.difficulty) ?? 0) - (order.get(b.difficulty) ?? 0),
   )
+  const hasLanguage = rows.some((row) => row.language !== undefined)
+  const hasTiming = rows.some((row) => row.bucket.timedCases > 0)
+  const hasVoteWrong = rows.some((row) => row.bucket.voteEligibleWrong > 0)
+  const headers = [
+    "game",
+    ...(hasLanguage ? ["language"] : []),
+    "difficulty",
+    "cases",
+    "outlined",
+    "outline known",
+    "accept correct",
+    "accept wrong",
+    ...(hasVoteWrong ? ["vote-eligible wrong"] : []),
+    "abstain",
+    "printing supported",
+    "confirmed correct",
+    "confirmed wrong",
+    ...(hasTiming ? ["median ms", "p95 ms"] : []),
+  ]
   const unscored = Object.entries(summary.unscored).filter(([, count]) => count > 0)
   return [
     `# Replay benchmark report (${summary.split})`,
     "",
-    "| game | difficulty | cases | outlined | outline known | accept correct | accept wrong | abstain | printing supported | confirmed correct | confirmed wrong |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-    ...rows.map(
-      ({ game, difficulty, bucket }) =>
-        `| ${game} | ${difficulty} | ${bucket.cases} | ${bucket.outlined} | ${bucket.outlineKnown} | ${bucket.acceptCorrect} | ${bucket.acceptWrong} | ${bucket.abstain} | ${bucket.printingSupported} | ${bucket.printingConfirmedCorrect} | ${bucket.printingConfirmedWrong} |`,
-    ),
+    `| ${headers.join(" | ")} |`,
+    `| ${headers.map(() => "---").join(" | ")} |`,
+    ...rows.map(({ game, language, difficulty, bucket }) => {
+      const cells = [
+        game,
+        ...(hasLanguage ? [language ?? "-"] : []),
+        difficulty,
+        bucket.cases,
+        bucket.outlined,
+        bucket.outlineKnown,
+        bucket.acceptCorrect,
+        bucket.acceptWrong,
+        ...(hasVoteWrong ? [bucket.voteEligibleWrong] : []),
+        bucket.abstain,
+        bucket.printingSupported,
+        bucket.printingConfirmedCorrect,
+        bucket.printingConfirmedWrong,
+        ...(hasTiming ? [bucket.medianMs ?? "-", bucket.p95Ms ?? "-"] : []),
+      ]
+      return `| ${cells.join(" | ")} |`
+    }),
     "",
     `Unscored: ${unscored.length ? unscored.map(([reason, count]) => `${reason} ${count}`).join(", ") : "none"}`,
     "",

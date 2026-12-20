@@ -11,8 +11,8 @@ filenames, so every metadata key is a photo SHA-256.
 
 ```json
 {
-  "<sha256-a>": { "difficulty": "standard", "split": "practice", "group": "capture-2026-01-12" },
-  "<sha256-b>": { "difficulty": "hard", "split": "held-out", "group": "capture-2026-01-19" }
+  "<sha256-a>": { "difficulty": "standard", "split": "practice", "group": "capture-2026-01-12", "language": "en" },
+  "<sha256-b>": { "difficulty": "hard", "split": "held-out", "group": "capture-2026-01-19", "language": "ja" }
 }
 ```
 
@@ -21,9 +21,12 @@ filenames, so every metadata key is a photo SHA-256.
 - `group`: one physical card or capture session. Photos that share a group must
   stay in one split; a group that appears in both is rejected. A missing or blank
   group stays unscored.
+- `language` (optional): `en`, `ja`, `zh`, `fr`, `de`, `es`, `it`, `ko`, or `pt`.
+  When present, rows break down by `(game, language, difficulty)`. Unknown
+  language values stay unscored as `unknown language`.
 
 Labels outside those values stay unscored and are counted as `unknown split`,
-`unknown group` or `unknown difficulty`. Missing catalog entries and binder pages
+`unknown group`, `unknown difficulty` or `unknown language`. Missing catalog entries and binder pages
 stay unscored too.
 
 ## Splits
@@ -48,12 +51,17 @@ Per game and difficulty:
   but in neither `outlined` nor `outline known`, and are never inferred from the
   decision.
 - `accept correct` / `accept wrong`: accepted with the true card, or not.
+- `vote-eligible wrong` (shown when non-zero): abstained candidates with
+  `vote: "eligible"` on a wrong-game or wrong-identity card (multi-frame
+  false-add risk).
 - `abstain`: any non-accept (candidate or no detection).
 - `printing supported`: cases whose ground truth has a collector code.
 - `confirmed correct` / `confirmed wrong`: among those, decisions whose printing
   is `confirmed`, compared by collector code. Credit needs both the expected card
   name and the collector code; wrong-game controls are left out of printing
   metrics.
+- `median ms` / `p95 ms` (shown when decisions include `durationMs`): per-photo
+  match timing in milliseconds.
 
 ## Capturing a baseline
 
