@@ -1,3 +1,18 @@
+import { createHash } from "node:crypto"
+import { gzipSync } from "node:zlib"
+
+import {
+  type MtgPricesPack,
+  type MtgPrintingsPack,
+  pricesPackPath,
+  printingsPackPath,
+} from "../../../convex/lib/cardPricing"
+import {
+  type CatalogManifest,
+  catalogManifestPath,
+  type CatalogPackKind,
+  catalogPackPath,
+} from "../../../convex/lib/catalogManifest"
 import { objectRecord } from "../../../convex/lib/scryfall"
 
 export const TCGCSV_BASE_URL = "https://tcgcsv.com/tcgplayer"
@@ -188,14 +203,14 @@ export async function fetchTcgcsvGroupPrices(
   return prices
 }
 
-export async function uploadDatasetPack(
+async function putDatasetPack(
   fetcher: Fetch,
   origin: string,
   token: string,
   path: string,
   gzip: Uint8Array,
 ) {
-  const response = await fetcher(`${origin}${path}`, {
+  return await fetcher(`${origin}${path}`, {
     method: "PUT",
     headers: {
       "authorization": `Bearer ${token}`,
@@ -205,5 +220,65 @@ export async function uploadDatasetPack(
     body: gzip,
     signal: AbortSignal.timeout(120_000),
   })
+}
+
+export async function uploadDatasetPack(
+  fetcher: Fetch,
+  origin: string,
+  token: string,
+  path: string,
+  gzip: Uint8Array,
+) {
+  const response = await putDatasetPack(fetcher, origin, token, path, gzip)
   if (!response.ok) throw new Error(`Mirror returned status ${response.status} for ${path}`)
+}
+
+export function catalogPackId(pack: object, timestampKeys: readonly string[]): string {
+  const content = Object.fromEntries(
+    Object.entries(pack).filter(([key]) => !timestampKeys.includes(key)),
+  )
+  return createHash("sha256").update(JSON.stringify(content)).digest("hex").slice(0, 32)
+}
+
+type BuiltPacks = {
+  printings: { pack: MtgPrintingsPack; gzip: Uint8Array }
+  prices: { pack: MtgPricesPack; gzip: Uint8Array }
+}
+
+export async function publishCatalogPacks(
+  fetcher: Fetch,
+  origin: string,
+  token: string,
+  game: string,
+  packs: BuiltPacks,
+): Promise<
+  | { status: "unsupported" }
+  | { status: "published"; manifest: CatalogManifest; uploaded: CatalogPackKind[] }
+> {
+  await uploadDatasetPack(fetcher, origin, token, printingsPackPath(game), packs.printings.gzip)
+  await uploadDatasetPack(fetcher, origin, token, pricesPackPath(game), packs.prices.gzip)
+
+  const manifest: CatalogManifest = {
+    printings: catalogPackId(packs.printings.pack, ["version"]),
+    prices: catalogPackId(packs.prices.pack, ["version", "asOf"]),
+    pricesAsOf: packs.prices.pack.asOf,
+  }
+  const uploaded: CatalogPackKind[] = []
+  for (const kind of ["printings", "prices"] as const) {
+    const path = catalogPackPath(game, kind, manifest[kind])
+    const stored = await fetcher(`${origin}${path}`, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(30_000),
+    })
+    if (stored.ok) continue
+    if (stored.status !== 404)
+      throw new Error(`Mirror returned status ${stored.status} for ${path}`)
+    const response = await putDatasetPack(fetcher, origin, token, path, packs[kind].gzip)
+    if (response.status === 404) return { status: "unsupported" }
+    if (!response.ok) throw new Error(`Mirror returned status ${response.status} for ${path}`)
+    uploaded.push(kind)
+  }
+  const manifestGzip = gzipSync(JSON.stringify(manifest))
+  await uploadDatasetPack(fetcher, origin, token, catalogManifestPath(game), manifestGzip)
+  return { status: "published", manifest, uploaded }
 }

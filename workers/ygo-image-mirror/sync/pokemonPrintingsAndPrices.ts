@@ -16,7 +16,7 @@ import {
   fetchTcgcsvGroupProducts,
   fetchTcgcsvGroups,
   mapConcurrent,
-  uploadDatasetPack,
+  publishCatalogPacks,
   type Fetch,
   type TcgcsvGroup,
   type TcgcsvPrice,
@@ -961,15 +961,11 @@ export async function syncPokemonPrintingsAndPrices(options: SyncOptions) {
   const origin = mirrorOrigin(options.mirrorBaseUrl)
   if (!options.mirrorToken) throw new Error("YGO_MIRROR_TOKEN is required")
 
-  await uploadDatasetPack(
-    fetcher,
-    origin,
-    options.mirrorToken,
-    POKEMON_PRINTINGS_PATH,
-    printingsGzip,
-  )
-  await uploadDatasetPack(fetcher, origin, options.mirrorToken, POKEMON_PRICES_PATH, pricesGzip)
-  report({ event: "pokemon_pricing_packs_uploaded", ...result })
+  const publication = await publishCatalogPacks(fetcher, origin, options.mirrorToken, "pokemon", {
+    printings: { pack: printingsPack, gzip: printingsGzip },
+    prices: { pack: pricesPack, gzip: pricesGzip },
+  })
+  report({ event: "pokemon_pricing_packs_uploaded", ...result, publication })
   return { ...result, quality }
 }
 

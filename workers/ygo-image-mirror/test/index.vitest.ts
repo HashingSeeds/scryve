@@ -181,3 +181,84 @@ describe("Magic dataset", () => {
     expect(other.status).toBe(404)
   })
 })
+
+describe("Pokémon catalog manifest", () => {
+  const ORIGIN = "https://images.example"
+  const PRINTINGS_ID = "a".repeat(32)
+  const PRICES_ID = "b".repeat(32)
+  const printingsPath = `/datasets/pokemon/packs/printings-${PRINTINGS_ID}.json`
+  const pricesPath = `/datasets/pokemon/packs/prices-${PRICES_ID}.json`
+  const manifestPath = "/datasets/pokemon/manifest.json"
+
+  async function gzip(value: unknown) {
+    const stream = new Blob([JSON.stringify(value)])
+      .stream()
+      .pipeThrough(new CompressionStream("gzip"))
+    return new Uint8Array(await new Response(stream).arrayBuffer())
+  }
+
+  async function put(path: string, body: Uint8Array) {
+    return await worker.fetch(
+      new Request(`${ORIGIN}${path}`, {
+        method: "PUT",
+        headers: { authorization: "Bearer test-token" },
+        body,
+      }),
+      env,
+    )
+  }
+
+  afterEach(async () => {
+    const listed = await env.YGO_IMAGES.list({ prefix: "datasets/" })
+    await Promise.all(listed.objects.map((object) => env.YGO_IMAGES.delete(object.key)))
+  })
+
+  it("keeps the first upload of a pack id and serves it as immutable", async () => {
+    const first = await gzip({ version: "v1", rows: [1] })
+    expect((await put(printingsPath, first)).status).toBe(200)
+    expect((await put(printingsPath, await gzip({ version: "v2", rows: [1] }))).status).toBe(200)
+
+    const response = await worker.fetch(new Request(`${ORIGIN}${printingsPath}`), env)
+    expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable")
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(first)
+  })
+
+  it("switches the manifest only to packs that are stored and keeps older pack URLs", async () => {
+    const manifest = { printings: PRINTINGS_ID, prices: PRICES_ID, pricesAsOf: 1 }
+    expect((await put(manifestPath, await gzip({ printings: "x" }))).status).toBe(400)
+    expect((await put(manifestPath, await gzip({ printings: "x".repeat(10_000) }))).status).toBe(
+      400,
+    )
+    expect((await put(printingsPath, await gzip({ rows: [1] }))).status).toBe(200)
+    expect((await put(manifestPath, await gzip(manifest))).status).toBe(409)
+    expect((await worker.fetch(new Request(`${ORIGIN}${manifestPath}`), env)).status).toBe(404)
+
+    expect((await put(pricesPath, await gzip({ prices: {} }))).status).toBe(200)
+    expect((await put(manifestPath, await gzip(manifest))).status).toBe(200)
+    const nextPrices = "c".repeat(32)
+    expect(
+      (await put(`/datasets/pokemon/packs/prices-${nextPrices}.json`, await gzip({ prices: {} })))
+        .status,
+    ).toBe(200)
+    expect(
+      (await put(manifestPath, await gzip({ ...manifest, prices: nextPrices, pricesAsOf: 2 })))
+        .status,
+    ).toBe(200)
+
+    const served = await worker.fetch(new Request(`${ORIGIN}${manifestPath}`), env)
+    expect(served.headers.get("cache-control")).toBe("public, max-age=300")
+    const body = served.body!.pipeThrough(new DecompressionStream("gzip"))
+    await expect(new Response(body).json()).resolves.toMatchObject({
+      prices: nextPrices,
+      pricesAsOf: 2,
+    })
+    expect((await worker.fetch(new Request(`${ORIGIN}${pricesPath}`), env)).status).toBe(200)
+  })
+
+  it("serves no manifest or packs for a game outside the pilot", async () => {
+    expect((await put("/datasets/mtg/manifest.json", await gzip({}))).status).toBe(404)
+    expect(
+      (await put(`/datasets/mtg/packs/printings-${PRINTINGS_ID}.json`, await gzip({}))).status,
+    ).toBe(404)
+  })
+})
