@@ -287,6 +287,31 @@ describe("collectorHintFromCardBottom", () => {
     )
   })
 
+  it("drops garbled Basic Energy icon titles while preserving real R Energy, Basic Energy types, and Special Energy", () => {
+    for (const garbled of [
+      "Basic 6 Energy",
+      "Basic O Energy",
+      "Basic b Energy",
+      "Basic h Energy",
+      "Basic R Energy",
+      "Basic *4 Energy",
+      "Basic •4 Energy",
+      "Basic è EnErgy",
+      "6 Energy",
+      "O Energy",
+      "b Energy",
+      "è EnErgy",
+    ]) {
+      expect(cardTitleVariants(garbled, "pokemon_tcg")).toEqual([])
+    }
+    expect(cardTitleVariants("R Energy", "pokemon_tcg")).toContain("R Energy")
+    expect(cardTitleVariants("Basic Fire Energy", "pokemon_tcg")).toContain("Fire Energy")
+    expect(cardTitleVariants("Basic Darkness Energy", "pokemon_tcg")).toContain("Darkness Energy")
+    expect(cardTitleVariants("Double Turbo Energy", "pokemon_tcg")).toContain("Double Turbo Energy")
+    expect(cardTitleVariants("V Guard Energy", "pokemon_tcg")).toContain("V Guard Energy")
+    expect(cardTitleVariants("Jet Energy", "pokemon_tcg")).toContain("Jet Energy")
+  })
+
   it("parses Yu-Gi-Oh! set codes, 8-digit passcodes, copyright year, and 1st Edition markers without matching stats", () => {
     expect(
       collectorHintFromCardBottom(
