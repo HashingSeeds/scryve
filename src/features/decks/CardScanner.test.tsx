@@ -771,6 +771,87 @@ describe("scan diagnostics", () => {
     expect(payload).not.toHaveProperty("peak_heat")
     expect(payload).not.toHaveProperty("heat_change_count")
   })
+
+  test("records per-card acquisition and accept latency across three cards without stale pairing", async () => {
+    const { view } = renderScanner({ singleton: false })
+    const emit = (
+      name: string | undefined,
+      acquisition?: {
+        startSignal: "active" | "sceneChanged" | "outline"
+        firstOutlineMs?: number
+        firstBandOcrMs?: (number | null)[]
+      },
+    ) =>
+      act(() =>
+        mockOnText?.({
+          nativeEvent: {
+            width: 960,
+            height: 1280,
+            processingMs: 15,
+            ...(acquisition ? { acquisition } : {}),
+            lines: name
+              ? [
+                  {
+                    text: name,
+                    x: 100,
+                    y: 120,
+                    width: 400,
+                    height: 40,
+                    angle: 0,
+                    confidence: 0.95,
+                  },
+                ]
+              : [],
+          },
+        }),
+      )
+
+    emit("Sol Ring", {
+      startSignal: "active",
+      firstOutlineMs: 120,
+      firstBandOcrMs: [180, 240],
+    })
+    emit("Sol Ring")
+    emit("Sol Ring")
+
+    emit(undefined)
+    emit(undefined)
+    emit(undefined)
+    emit(undefined)
+
+    emit("Arcane Signet", {
+      startSignal: "outline",
+      firstBandOcrMs: [40, 90],
+    })
+    emit("Arcane Signet")
+
+    emit(undefined)
+    emit(undefined)
+    emit(undefined)
+    emit(undefined)
+
+    emit("Sol Ring", {
+      startSignal: "outline",
+      firstBandOcrMs: [50, 120],
+    })
+    emit("Sol Ring")
+
+    await finish(view)
+    expect(completed()).toEqual(
+      expect.objectContaining({
+        added_count: 3,
+        processing_latency_ms: 15,
+        first_outline_latency_ms: 120,
+        first_outline_sample_count: 1,
+        first_band0_ocr_latency_ms: 90,
+        first_band0_ocr_sample_count: 3,
+        first_band1_ocr_latency_ms: 150,
+        first_band1_ocr_sample_count: 3,
+        accept_latency_ms: expect.any(Number),
+        accept_latency_sample_count: 3,
+      }),
+    )
+  })
 })
 
 test("Stats for nerds shows why each rectangle was or wasn't taken as the card", () => {

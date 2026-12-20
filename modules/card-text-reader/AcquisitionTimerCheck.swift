@@ -10,15 +10,15 @@ struct AcquisitionTimerCheck {
     let miss = timer.finishFrame(cycleId: c1, newlyLatchedOutlineMs: nil, bandCompletedAtMs: [])
     expectNil("miss emits no payload", miss)
 
-    let outline1 = timer.recordOutline(cycleId: c1, atMs: 1_120)
-    expectEq("first outline ms", outline1, 120)
+    let outline1 = timer.recordOutline(cycleId: c1, atMs: 1_120, bandCount: 2)
+    expectEq("first outline ms", outline1.firstOutlineMs, 120)
     // Whitespace-only OCR should not latch a band.
     expectFalse("whitespace only is empty", bandHasNonEmptyText([["text": "   \n"]]))
     expectTrue("nonempty text detected", bandHasNonEmptyText([["text": "Pikachu"]]))
 
     let snap1 = timer.finishFrame(
-      cycleId: c1,
-      newlyLatchedOutlineMs: outline1,
+      cycleId: outline1.cycleId,
+      newlyLatchedOutlineMs: outline1.firstOutlineMs,
       bandCompletedAtMs: [1_180, nil]
     )
     expectNotNil("first milestone emits snapshot", snap1)
@@ -27,8 +27,8 @@ struct AcquisitionTimerCheck {
     expectEq("snap1 band0", snap1?.firstBandOcrMs?[0], 180)
     expectNil("snap1 band1", snap1?.firstBandOcrMs?[1])
 
-    // Duplicate outline and already-latched band 0 emit nothing.
-    expectNil("second outline does not re-latch", timer.recordOutline(cycleId: c1, atMs: 1_250))
+    // Duplicate outline and already-latched band 0 emit nothing (same held card is never re-timed).
+    expectNil("second outline does not re-latch", timer.recordOutline(cycleId: c1, atMs: 1_250, bandCount: 2).firstOutlineMs)
     let steady = timer.finishFrame(
       cycleId: c1,
       newlyLatchedOutlineMs: nil,
@@ -47,43 +47,75 @@ struct AcquisitionTimerCheck {
     expectNil("snap2 band0 omitted", snap2?.firstBandOcrMs?[0])
     expectEq("snap2 band1", snap2?.firstBandOcrMs?[1], 360)
 
-    // 2. Scene transition starts a fresh cycle; stale in-flight frame from c1 is ignored.
-    let c2 = timer.beginFrame(atMs: 2_000, sceneChanged: true, bandCount: 2)
-    expectNil("stale outline from c1 ignored", timer.recordOutline(cycleId: c1, atMs: 2_010))
+    // 2. Card 1 removed -> onCardLost() -> empty table frames do NOT start a timer -> Card 2 & Card 3
+    timer.onCardLost()
+    let emptyFrame = timer.beginFrame(atMs: 5_000, sceneChanged: false, bandCount: 2)
+    expectNil("empty table frame emits nothing", timer.finishFrame(cycleId: emptyFrame, newlyLatchedOutlineMs: nil, bandCompletedAtMs: []))
+
+    // Card 2 appears at 9_000ms: startSignal is "outline", firstOutlineMs is omitted (entry time unavailable).
+    let c2Frame = timer.beginFrame(atMs: 9_000, sceneChanged: false, bandCount: 2)
+    let outline2 = timer.recordOutline(cycleId: c2Frame, atMs: 9_020, bandCount: 2)
+    expectNil("card2 outlineMs omitted honestly", outline2.firstOutlineMs)
+    let snapCard2 = timer.finishFrame(
+      cycleId: outline2.cycleId,
+      newlyLatchedOutlineMs: outline2.firstOutlineMs,
+      bandCompletedAtMs: [9_060, 9_110]
+    )
+    expectEq("card2 startSignal outline", snapCard2?.startSignal.rawValue, "outline")
+    expectNil("card2 firstOutlineMs nil", snapCard2?.firstOutlineMs)
+    expectEq("card2 band0 from outline", snapCard2?.firstBandOcrMs?[0], 40)
+    expectEq("card2 band1 from outline", snapCard2?.firstBandOcrMs?[1], 90)
+
+    // Card 3 after another onCardLost()
+    timer.onCardLost()
+    let c3Frame = timer.beginFrame(atMs: 12_000, sceneChanged: false, bandCount: 2)
+    let outline3Card = timer.recordOutline(cycleId: c3Frame, atMs: 12_010, bandCount: 2)
+    let snapCard3 = timer.finishFrame(
+      cycleId: outline3Card.cycleId,
+      newlyLatchedOutlineMs: outline3Card.firstOutlineMs,
+      bandCompletedAtMs: [12_045, 12_085]
+    )
+    expectEq("card3 startSignal outline", snapCard3?.startSignal.rawValue, "outline")
+    expectEq("card3 band0 from outline", snapCard3?.firstBandOcrMs?[0], 35)
+    expectEq("card3 band1 from outline", snapCard3?.firstBandOcrMs?[1], 75)
+
+    // 3. Scene transition starts a fresh cycle; stale in-flight frame from c1 is ignored.
+    let cScene = timer.beginFrame(atMs: 15_000, sceneChanged: true, bandCount: 2)
+    expectNil("stale outline from c1 ignored", timer.recordOutline(cycleId: c1, atMs: 15_010, bandCount: 2).firstOutlineMs)
     expectNil(
       "stale finish from c1 ignored",
-      timer.finishFrame(cycleId: c1, newlyLatchedOutlineMs: 10, bandCompletedAtMs: [2_020, 2_030])
+      timer.finishFrame(cycleId: c1, newlyLatchedOutlineMs: 10, bandCompletedAtMs: [15_020, 15_030])
     )
 
-    let outline2 = timer.recordOutline(cycleId: c2, atMs: 2_050)
+    let outlineScene = timer.recordOutline(cycleId: cScene, atMs: 15_050, bandCount: 2)
     let snap3 = timer.finishFrame(
-      cycleId: c2,
-      newlyLatchedOutlineMs: outline2,
-      bandCompletedAtMs: [2_070, 2_095]
+      cycleId: outlineScene.cycleId,
+      newlyLatchedOutlineMs: outlineScene.firstOutlineMs,
+      bandCompletedAtMs: [15_070, 15_095]
     )
     expectEq("startSignal sceneChanged", snap3?.startSignal.rawValue, "sceneChanged")
-    expectEq("c2 outline", snap3?.firstOutlineMs, 50)
-    expectEq("c2 band0", snap3?.firstBandOcrMs?[0], 70)
-    expectEq("c2 band1", snap3?.firstBandOcrMs?[1], 95)
+    expectEq("cScene outline", snap3?.firstOutlineMs, 50)
+    expectEq("cScene band0", snap3?.firstBandOcrMs?[0], 70)
+    expectEq("cScene band1", snap3?.firstBandOcrMs?[1], 95)
 
-    // 3. Reset clears active cycle so in-flight frames are ignored and next frame starts fresh.
+    // 4. Reset clears active cycle so in-flight frames are ignored and next frame starts fresh.
     timer.reset()
-    expectNil("post-reset outline ignored", timer.recordOutline(cycleId: c2, atMs: 2_500))
+    expectNil("post-reset outline ignored", timer.recordOutline(cycleId: cScene, atMs: 16_500, bandCount: 2).firstOutlineMs)
     expectNil(
       "post-reset finish ignored",
-      timer.finishFrame(cycleId: c2, newlyLatchedOutlineMs: 10, bandCompletedAtMs: [2_510, 2_520])
+      timer.finishFrame(cycleId: cScene, newlyLatchedOutlineMs: 10, bandCompletedAtMs: [16_510, 16_520])
     )
 
-    let c3 = timer.beginFrame(atMs: 3_000, sceneChanged: false, bandCount: 1)
-    let outline3 = timer.recordOutline(cycleId: c3, atMs: 3_030)
+    let c4 = timer.beginFrame(atMs: 17_000, sceneChanged: false, bandCount: 1)
+    let outline4 = timer.recordOutline(cycleId: c4, atMs: 17_030, bandCount: 1)
     let snap4 = timer.finishFrame(
-      cycleId: c3,
-      newlyLatchedOutlineMs: outline3,
-      bandCompletedAtMs: [3_075]
+      cycleId: outline4.cycleId,
+      newlyLatchedOutlineMs: outline4.firstOutlineMs,
+      bandCompletedAtMs: [17_075]
     )
-    expectEq("c3 signal active", snap4?.startSignal.rawValue, "active")
-    expectEq("c3 outline", snap4?.firstOutlineMs, 30)
-    expectEq("c3 band0", snap4?.firstBandOcrMs?[0], 75)
+    expectEq("c4 signal active", snap4?.startSignal.rawValue, "active")
+    expectEq("c4 outline", snap4?.firstOutlineMs, 30)
+    expectEq("c4 band0", snap4?.firstBandOcrMs?[0], 75)
   }
 
   static func expectNil<T>(_ label: String, _ value: T?) {

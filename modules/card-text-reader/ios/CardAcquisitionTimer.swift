@@ -3,6 +3,7 @@ import Foundation
 enum AcquisitionStartSignal: String {
   case active
   case sceneChanged
+  case outline
 }
 
 struct AcquisitionSnapshot {
@@ -30,6 +31,7 @@ final class CardAcquisitionTimer {
   private let lock = NSLock()
   private var cycleId = 0
   private var activeCycleId: Int?
+  private var awaitingNextOutline = false
   private var startSignal: AcquisitionStartSignal?
   private var startedAtMs: Double = 0
   private var firstOutlineMs: Double?
@@ -40,14 +42,31 @@ final class CardAcquisitionTimer {
     defer { lock.unlock() }
     cycleId += 1
     activeCycleId = nil
+    awaitingNextOutline = false
     startSignal = nil
     startedAtMs = 0
     firstOutlineMs = nil
     firstBandOcrMs = []
   }
 
-  /// Starts a new acquisition cycle on `sceneChanged` or when no cycle is active, and returns
-  /// the cycle token for this frame. Skipped/throttled frames do not call this method.
+  /// Called when the previous card outline has been lost for `loseCardAfter` (350ms).
+  /// Clears the previous cycle without starting a timer during empty-table frames; the next
+  /// detected outline will start an `"outline"`-anchored cycle for per-band OCR timing.
+  func onCardLost() {
+    lock.lock()
+    defer { lock.unlock() }
+    cycleId += 1
+    activeCycleId = nil
+    awaitingNextOutline = true
+    startSignal = nil
+    startedAtMs = 0
+    firstOutlineMs = nil
+    firstBandOcrMs = []
+  }
+
+  /// Starts a new acquisition cycle on `sceneChanged` or when no cycle is active (unless waiting
+  /// for the next card after `onCardLost`), and returns the cycle token for this frame.
+  /// Skipped/throttled frames do not call this method.
   func beginFrame(atMs: Double, sceneChanged: Bool, bandCount: Int) -> Int {
     lock.lock()
     defer { lock.unlock() }
@@ -55,10 +74,13 @@ final class CardAcquisitionTimer {
     if sceneChanged {
       cycleId += 1
       activeCycleId = cycleId
+      awaitingNextOutline = false
       startSignal = .sceneChanged
       startedAtMs = atMs
       firstOutlineMs = nil
       firstBandOcrMs = Array(repeating: nil, count: count)
+    } else if awaitingNextOutline {
+      return cycleId
     } else if activeCycleId == nil || firstBandOcrMs.count != count {
       cycleId += 1
       activeCycleId = cycleId
@@ -70,14 +92,26 @@ final class CardAcquisitionTimer {
     return activeCycleId!
   }
 
-  /// Latches `firstOutlineMs` once per cycle. Returns the elapsed ms only on the frame that latches it.
-  func recordOutline(cycleId: Int, atMs: Double) -> Double? {
+  /// Latches `firstOutlineMs` once per cycle. When `awaitingNextOutline` is true (after `onCardLost`),
+  /// starts an `"outline"`-anchored cycle at `atMs` and returns `nil` for `firstOutlineMs` because
+  /// physical card entry time before the outline was unavailable.
+  func recordOutline(cycleId: Int, atMs: Double, bandCount: Int = 0) -> (cycleId: Int, firstOutlineMs: Double?) {
     lock.lock()
     defer { lock.unlock() }
-    guard cycleId == activeCycleId, firstOutlineMs == nil else { return nil }
+    if awaitingNextOutline && cycleId == self.cycleId {
+      self.cycleId += 1
+      activeCycleId = self.cycleId
+      awaitingNextOutline = false
+      startSignal = .outline
+      startedAtMs = atMs
+      firstOutlineMs = nil
+      firstBandOcrMs = Array(repeating: nil, count: max(0, bandCount))
+      return (self.cycleId, nil)
+    }
+    guard cycleId == activeCycleId, firstOutlineMs == nil else { return (cycleId, nil) }
     let elapsed = max(0, atMs - startedAtMs)
     firstOutlineMs = elapsed
-    return elapsed
+    return (cycleId, elapsed)
   }
 
   /// Latches `firstBandOcrMs[i]` once per band per cycle using each band's own completion timestamp

@@ -509,13 +509,16 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     )
     // why: looking for the card only on the frames that are read keeps the phone from heating up.
     let (card, rectangles) = detect(buffer, aspect: aspect)
-    let newlyLatchedOutlineMs = card != nil
+    show(card)
+    let outlineResult = card != nil
       ? acquisitionTimer.recordOutline(
         cycleId: cycleId,
-        atMs: ProcessInfo.processInfo.systemUptime * 1000.0
+        atMs: ProcessInfo.processInfo.systemUptime * 1000.0,
+        bandCount: bands.count
       )
-      : nil
-    show(card)
+      : (cycleId: cycleId, firstOutlineMs: nil)
+    let effectiveCycleId = outlineResult.cycleId
+    let newlyLatchedOutlineMs = outlineResult.firstOutlineMs
     let size = imageSize
     let matcher = foilMatcher
     let useAccurateFallback = accurateFallback
@@ -536,7 +539,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         faceSignatures: includeFaceSignatures,
         energySymbols: includeEnergy,
         startedAtMs: frameStartMs,
-        cycleId: cycleId,
+        cycleId: effectiveCycleId,
         newlyLatchedOutlineMs: newlyLatchedOutlineMs
       )
       self?.frames.async { self?.reading = false }
@@ -622,6 +625,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     guard quad != nil || outlined else { return }
     if quad != nil { lastCardAt = Date() }
     if quad == nil, Date().timeIntervalSince(lastCardAt) < loseCardAfter { return }
+    if quad == nil { acquisitionTimer.onCardLost() }
     draw(quad)
   }
 

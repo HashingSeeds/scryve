@@ -31,7 +31,7 @@ export type CardScanBand = {
   languages?: readonly string[]
 }
 
-export type CardAcquisitionStartSignal = "active" | "sceneChanged"
+export type CardAcquisitionStartSignal = "active" | "sceneChanged" | "outline"
 
 export type CardAcquisitionTiming = {
   startSignal: CardAcquisitionStartSignal

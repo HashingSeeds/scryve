@@ -404,11 +404,13 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     )
     val detection = findCard(luma, width, height)
     val card = detection.card
-    val newlyLatchedOutlineMs = if (card != null) {
-      acquisitionTimer.recordOutline(cycleId, SystemClock.elapsedRealtime())
+    val outlineRecord = if (card != null) {
+      acquisitionTimer.recordOutline(cycleId, SystemClock.elapsedRealtime(), bands.size)
     } else {
-      null
+      OutlineRecord(cycleId, null)
     }
+    val effectiveCycleId = outlineRecord.cycleId
+    val newlyLatchedOutlineMs = outlineRecord.firstOutlineMs
     if (card != null) {
       val crops = cropCardBands(card.corners, frame.width, frame.height, rotation, READ_MARGIN, bands)
       val bandCompletedAt = java.util.concurrent.atomic.AtomicLongArray(crops.size)
@@ -487,7 +489,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
               "cardCorners" to card.corners.map { mapOf("x" to it.x, "y" to it.y) },
             )
             val acquisition = acquisitionTimer.finishFrame(
-              cycleId = cycleId,
+              cycleId = effectiveCycleId,
               newlyLatchedOutlineMs = newlyLatchedOutlineMs,
               bandCompletedAtMs = bandLines.mapIndexed { index, lines ->
                 if (!bandHasNonEmptyText(lines)) {
@@ -649,6 +651,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
 
   private fun lose() {
     showingCard = false
+    acquisitionTimer.onCardLost()
     outline.show(null)
   }
 

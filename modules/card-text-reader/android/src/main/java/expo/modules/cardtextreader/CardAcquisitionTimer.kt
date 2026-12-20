@@ -3,7 +3,10 @@ package expo.modules.cardtextreader
 enum class AcquisitionStartSignal(val wire: String) {
   ACTIVE("active"),
   SCENE_CHANGED("sceneChanged"),
+  OUTLINE("outline"),
 }
+
+data class OutlineRecord(val cycleId: Int, val firstOutlineMs: Long?)
 
 data class AcquisitionSnapshot(
   val startSignal: AcquisitionStartSignal,
@@ -29,6 +32,7 @@ data class AcquisitionSnapshot(
 class CardAcquisitionTimer {
   private var cycleId = 0
   private var activeCycleId: Int? = null
+  private var awaitingNextOutline = false
   private var startSignal: AcquisitionStartSignal? = null
   private var startedAtMs = 0L
   private var firstOutlineMs: Long? = null
@@ -38,6 +42,7 @@ class CardAcquisitionTimer {
   fun reset() {
     cycleId += 1
     activeCycleId = null
+    awaitingNextOutline = false
     startSignal = null
     startedAtMs = 0L
     firstOutlineMs = null
@@ -45,8 +50,25 @@ class CardAcquisitionTimer {
   }
 
   /**
-   * Starts a new acquisition cycle on `sceneChanged` or when no cycle is active, and returns
-   * the cycle token for this frame. Skipped/throttled frames do not call this method.
+   * Called when the previous card outline has been lost for `LOSE_CARD_AFTER_MS` (350ms).
+   * Clears the previous cycle without starting a timer during empty-table frames; the next
+   * detected outline will start an `"outline"`-anchored cycle for per-band OCR timing.
+   */
+  @Synchronized
+  fun onCardLost() {
+    cycleId += 1
+    activeCycleId = null
+    awaitingNextOutline = true
+    startSignal = null
+    startedAtMs = 0L
+    firstOutlineMs = null
+    firstBandOcrMs.clear()
+  }
+
+  /**
+   * Starts a new acquisition cycle on `sceneChanged` or when no cycle is active (unless waiting
+   * for the next card after `onCardLost`), and returns the cycle token for this frame.
+   * Skipped/throttled frames do not call this method.
    */
   @Synchronized
   fun beginFrame(atMs: Long, sceneChanged: Boolean, bandCount: Int): Int {
@@ -54,10 +76,13 @@ class CardAcquisitionTimer {
     if (sceneChanged) {
       cycleId += 1
       activeCycleId = cycleId
+      awaitingNextOutline = false
       startSignal = AcquisitionStartSignal.SCENE_CHANGED
       startedAtMs = atMs
       firstOutlineMs = null
       firstBandOcrMs = MutableList(count) { null }
+    } else if (awaitingNextOutline) {
+      return cycleId
     } else if (activeCycleId == null || firstBandOcrMs.size != count) {
       cycleId += 1
       activeCycleId = cycleId
@@ -70,14 +95,26 @@ class CardAcquisitionTimer {
   }
 
   /**
-   * Latches `firstOutlineMs` once per cycle. Returns the elapsed ms only on the frame that latches it.
+   * Latches `firstOutlineMs` once per cycle. When `awaitingNextOutline` is true (after `onCardLost`),
+   * starts an `"outline"`-anchored cycle at `atMs` and returns `null` for `firstOutlineMs` because
+   * physical card entry time before the outline was unavailable.
    */
   @Synchronized
-  fun recordOutline(cycleId: Int, atMs: Long): Long? {
-    if (cycleId != activeCycleId || firstOutlineMs != null) return null
+  fun recordOutline(cycleId: Int, atMs: Long, bandCount: Int = 0): OutlineRecord {
+    if (awaitingNextOutline && cycleId == this.cycleId) {
+      this.cycleId += 1
+      activeCycleId = this.cycleId
+      awaitingNextOutline = false
+      startSignal = AcquisitionStartSignal.OUTLINE
+      startedAtMs = atMs
+      firstOutlineMs = null
+      firstBandOcrMs = MutableList(maxOf(0, bandCount)) { null }
+      return OutlineRecord(this.cycleId, null)
+    }
+    if (cycleId != activeCycleId || firstOutlineMs != null) return OutlineRecord(cycleId, null)
     val elapsed = maxOf(0L, atMs - startedAtMs)
     firstOutlineMs = elapsed
-    return elapsed
+    return OutlineRecord(cycleId, elapsed)
   }
 
   /**
