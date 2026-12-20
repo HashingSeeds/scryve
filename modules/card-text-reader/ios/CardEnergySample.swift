@@ -19,46 +19,84 @@ let energyLowerGrid = EnergyGrid(left: 0.14, right: 0.86, top: 0.68, bottom: 0.8
 /// Full-range BT.601 Y, Cb, Cr of one source pixel.
 typealias EnergyPixel = (y: Int, cb: Int, cr: Int)
 
-/// Box-averaged cells of one grid, `channels` bytes per cell (1 = luma, 3 = Y Cb Cr), as hex.
-func energyGridHex(
+private let energyHexDigits = Array("0123456789abcdef".utf8)
+
+private func energyLerp(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
+  CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+}
+
+private func appendEnergyByte(_ total: Int, samples: Int, to out: inout [UInt8]) {
+  let value = UInt8(max(0, min(255, (total + samples / 2) / samples)))
+  out.append(energyHexDigits[Int(value >> 4)])
+  out.append(energyHexDigits[Int(value & 15)])
+}
+
+/// Box-averaged luma cells of one grid as hex (1 byte per cell).
+func energyLumaGridHex(
   _ grid: EnergyGrid,
-  channels: Int,
   topLeft: CGPoint,
   topRight: CGPoint,
   bottomLeft: CGPoint,
   bottomRight: CGPoint,
-  pixelAt: (CGFloat, CGFloat) -> EnergyPixel
+  lumaAt: (CGFloat, CGFloat) -> Int
 ) -> String {
-  func lerp(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
-    CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
-  }
-  let digits = Array("0123456789abcdef".utf8)
   let steps = grid.subsamples
   let samples = steps * steps
   var out = [UInt8]()
-  out.reserveCapacity(grid.cols * grid.rows * channels * 2)
+  out.reserveCapacity(grid.cols * grid.rows * 2)
   for row in 0..<grid.rows {
     for col in 0..<grid.cols {
-      var sum = (0, 0, 0)
+      var sumY = 0
       for j in 0..<steps {
         let v = grid.top + (grid.bottom - grid.top)
           * (CGFloat(row) + (CGFloat(j) + 0.5) / CGFloat(steps)) / CGFloat(grid.rows)
         for i in 0..<steps {
           let u = grid.left + (grid.right - grid.left)
             * (CGFloat(col) + (CGFloat(i) + 0.5) / CGFloat(steps)) / CGFloat(grid.cols)
-          let point = lerp(lerp(topLeft, topRight, u), lerp(bottomLeft, bottomRight, u), v)
-          let pixel = pixelAt(point.x, point.y)
-          sum.0 += pixel.y
-          sum.1 += pixel.cb
-          sum.2 += pixel.cr
+          let point = energyLerp(energyLerp(topLeft, topRight, u), energyLerp(bottomLeft, bottomRight, u), v)
+          sumY += lumaAt(point.x, point.y)
         }
       }
-      let values = [sum.0, sum.1, sum.2].prefix(channels)
-      for total in values {
-        let value = UInt8(max(0, min(255, (total + samples / 2) / samples)))
-        out.append(digits[Int(value >> 4)])
-        out.append(digits[Int(value & 15)])
+      appendEnergyByte(sumY, samples: samples, to: &out)
+    }
+  }
+  return String(decoding: out, as: UTF8.self)
+}
+
+/// Box-averaged YCbCr cells of one grid as hex (3 bytes per cell).
+func energyColorGridHex(
+  _ grid: EnergyGrid,
+  topLeft: CGPoint,
+  topRight: CGPoint,
+  bottomLeft: CGPoint,
+  bottomRight: CGPoint,
+  pixelAt: (CGFloat, CGFloat) -> EnergyPixel
+) -> String {
+  let steps = grid.subsamples
+  let samples = steps * steps
+  var out = [UInt8]()
+  out.reserveCapacity(grid.cols * grid.rows * 6)
+  for row in 0..<grid.rows {
+    for col in 0..<grid.cols {
+      var sumY = 0
+      var sumCb = 0
+      var sumCr = 0
+      for j in 0..<steps {
+        let v = grid.top + (grid.bottom - grid.top)
+          * (CGFloat(row) + (CGFloat(j) + 0.5) / CGFloat(steps)) / CGFloat(grid.rows)
+        for i in 0..<steps {
+          let u = grid.left + (grid.right - grid.left)
+            * (CGFloat(col) + (CGFloat(i) + 0.5) / CGFloat(steps)) / CGFloat(grid.cols)
+          let point = energyLerp(energyLerp(topLeft, topRight, u), energyLerp(bottomLeft, bottomRight, u), v)
+          let pixel = pixelAt(point.x, point.y)
+          sumY += pixel.y
+          sumCb += pixel.cb
+          sumCr += pixel.cr
+        }
       }
+      appendEnergyByte(sumY, samples: samples, to: &out)
+      appendEnergyByte(sumCb, samples: samples, to: &out)
+      appendEnergyByte(sumCr, samples: samples, to: &out)
     }
   }
   return String(decoding: out, as: UTF8.self)
@@ -70,22 +108,33 @@ func energySample(
   topRight: CGPoint,
   bottomLeft: CGPoint,
   bottomRight: CGPoint,
+  lumaAt: (CGFloat, CGFloat) -> Int,
   pixelAt: (CGFloat, CGFloat) -> EnergyPixel
 ) -> [String: String] {
-  func grid(_ grid: EnergyGrid, channels: Int) -> String {
-    energyGridHex(
-      grid,
-      channels: channels,
+  [
+    "center": energyLumaGridHex(
+      energyCenterGrid,
+      topLeft: topLeft,
+      topRight: topRight,
+      bottomLeft: bottomLeft,
+      bottomRight: bottomRight,
+      lumaAt: lumaAt
+    ),
+    "body": energyColorGridHex(
+      energyBodyGrid,
       topLeft: topLeft,
       topRight: topRight,
       bottomLeft: bottomLeft,
       bottomRight: bottomRight,
       pixelAt: pixelAt
-    )
-  }
-  return [
-    "center": grid(energyCenterGrid, channels: 1),
-    "body": grid(energyBodyGrid, channels: 3),
-    "lower": grid(energyLowerGrid, channels: 1),
+    ),
+    "lower": energyLumaGridHex(
+      energyLowerGrid,
+      topLeft: topLeft,
+      topRight: topRight,
+      bottomLeft: bottomLeft,
+      bottomRight: bottomRight,
+      lumaAt: lumaAt
+    ),
   ]
 }

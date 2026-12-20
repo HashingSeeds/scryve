@@ -292,19 +292,33 @@ func imageYCbCr(_ image: CGImage) -> (bytes: [UInt8], width: Int, height: Int)? 
 }
 
 // Same corner convention as lumaSampler: x right, y up, both normalized.
-func energyImageSample(_ image: CGImage) -> [String: String]? {
+func energyImageSample(
+  _ image: CGImage,
+  corners: (topLeft: CGPoint, topRight: CGPoint, bottomLeft: CGPoint, bottomRight: CGPoint) = (
+    CGPoint(x: 0, y: 1),
+    CGPoint(x: 1, y: 1),
+    CGPoint(x: 0, y: 0),
+    CGPoint(x: 1, y: 0)
+  )
+) -> [String: String]? {
   guard let (bytes, width, height) = imageYCbCr(image) else { return nil }
   return energySample(
-    topLeft: CGPoint(x: 0, y: 1),
-    topRight: CGPoint(x: 1, y: 1),
-    bottomLeft: CGPoint(x: 0, y: 0),
-    bottomRight: CGPoint(x: 1, y: 0)
-  ) { vx, vy in
-    let bx = max(0, min(width - 1, Int((vx * CGFloat(width - 1)).rounded())))
-    let by = max(0, min(height - 1, Int(((1 - vy) * CGFloat(height - 1)).rounded())))
-    let index = (by * width + bx) * 3
-    return (Int(bytes[index]), Int(bytes[index + 1]), Int(bytes[index + 2]))
-  }
+    topLeft: corners.topLeft,
+    topRight: corners.topRight,
+    bottomLeft: corners.bottomLeft,
+    bottomRight: corners.bottomRight,
+    lumaAt: { vx, vy in
+      let bx = max(0, min(width - 1, Int((vx * CGFloat(width - 1)).rounded())))
+      let by = max(0, min(height - 1, Int(((1 - vy) * CGFloat(height - 1)).rounded())))
+      return Int(bytes[(by * width + bx) * 3])
+    },
+    pixelAt: { vx, vy in
+      let bx = max(0, min(width - 1, Int((vx * CGFloat(width - 1)).rounded())))
+      let by = max(0, min(height - 1, Int(((1 - vy) * CGFloat(height - 1)).rounded())))
+      let index = (by * width + bx) * 3
+      return (Int(bytes[index]), Int(bytes[index + 1]), Int(bytes[index + 2]))
+    }
+  )
 }
 
 func fullCardHashes(_ image: CGImage, spec: ReplaySpec) -> (artHash: String?, signature: String?) {
@@ -534,14 +548,21 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
   var bottomLines: [ReplayLine] = []
   var hashedArt: String?
   var signature: String?
+  var energy: [String: String]?
   var rescue: String?
-  if spec.profile == "pokemon_tcg", let gray {
-    signature = faceSignature(
-      topLeft: card.topLeft,
-      topRight: card.topRight,
-      bottomLeft: card.bottomLeft,
-      bottomRight: card.bottomRight,
-      lumaAt: lumaSampler(gray)
+  if spec.profile == "pokemon_tcg" {
+    if let gray {
+      signature = faceSignature(
+        topLeft: card.topLeft,
+        topRight: card.topRight,
+        bottomLeft: card.bottomLeft,
+        bottomRight: card.bottomRight,
+        lumaAt: lumaSampler(gray)
+      )
+    }
+    energy = energyImageSample(
+      workingImage,
+      corners: (card.topLeft, card.topRight, card.bottomLeft, card.bottomRight)
     )
   }
   func readBands(
@@ -633,14 +654,17 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
       }
       if !lines.isEmpty || !bottomLines.isEmpty {
         rescue = "flip"
-        if spec.profile == "pokemon_tcg", let rotatedGray {
-          signature = faceSignature(
-            topLeft: rotatedCard.topLeft,
-            topRight: rotatedCard.topRight,
-            bottomLeft: rotatedCard.bottomLeft,
-            bottomRight: rotatedCard.bottomRight,
-            lumaAt: lumaSampler(rotatedGray)
-          )
+        if spec.profile == "pokemon_tcg" {
+          if let rotatedGray {
+            signature = faceSignature(
+              topLeft: rotatedCard.topLeft,
+              topRight: rotatedCard.topRight,
+              bottomLeft: rotatedCard.bottomLeft,
+              bottomRight: rotatedCard.bottomRight,
+              lumaAt: lumaSampler(rotatedGray)
+            )
+          }
+          energy = energyImageSample(rotated, corners: rotatedCard)
         }
       }
     }
@@ -670,7 +694,8 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
     lines: lines,
     bottomLines: bottomLines,
     artHash: hashedArt,
-    signature: signature
+    signature: signature,
+    energy: energy
   )
 }
 

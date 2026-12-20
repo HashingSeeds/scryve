@@ -109,6 +109,9 @@ describe("replay parity with the camera module", () => {
     }
     expect(replaySource).toContain("energySample(")
     expect(replaySource).not.toMatch(/^func energySample\(/m)
+    const rawMode = replaySource.slice(replaySource.indexOf("// why: a stored photo is upright"))
+    expect(rawMode).toContain("energy = energyImageSample(")
+    expect(rawMode).toContain("energy: energy")
   })
 
   it("runs the camera's full-frame OCR fallback when no card rectangle is found", () => {
@@ -188,7 +191,7 @@ describe("replay parity with the camera module", () => {
     expect(artHashSource).toContain("faceSignatureRows = 32")
     expect(replaySource).not.toMatch(/let (?:replay)?faceSignature(?:Cols|Rows)/)
     expect(replaySource).toMatch(
-      /if spec\.profile == "pokemon_tcg", let gray \{\s+signature = faceSignature\(/,
+      /if spec\.profile == "pokemon_tcg" \{\s+if let gray \{\s+signature = faceSignature\(/,
     )
   })
 })

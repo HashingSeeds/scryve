@@ -8,7 +8,12 @@ import org.junit.Test
 
 class CardEnergySampleTest {
   private val corners = listOf(Point(40f, 30f), Point(360f, 50f), Point(350f, 500f), Point(30f, 480f))
-  private val pattern = EnergyPixels { x, y, out ->
+  private val lumaPattern = EnergyLuma { x, y ->
+    val px = x.roundToInt()
+    val py = y.roundToInt()
+    (px * 7 + py * 3) % 256
+  }
+  private val colorPattern = EnergyPixels { x, y, out ->
     val px = x.roundToInt()
     val py = y.roundToInt()
     out[0] = (px * 7 + py * 3) % 256
@@ -18,10 +23,24 @@ class CardEnergySampleTest {
 
   @Test
   fun matchesTheIosSampler() {
-    val sample = energySample(corners, pattern)!!
+    var lumaCalls = 0
+    var colorCalls = 0
+    val sample = energySample(
+      corners,
+      luma = { x, y ->
+        lumaCalls += 1
+        lumaPattern.at(x, y)
+      },
+      pixels = { x, y, out ->
+        colorCalls += 1
+        colorPattern.at(x, y, out)
+      },
+    )!!
     assertEquals(800, sample.getValue("center").length)
     assertEquals(1152, sample.getValue("body").length)
     assertEquals(2048, sample.getValue("lower").length)
+    assertEquals(19_216, lumaCalls)
+    assertEquals(1_728, colorCalls)
     val joined = sample.getValue("center") + sample.getValue("body") + sample.getValue("lower")
     val digest = MessageDigest.getInstance("SHA-256").digest(joined.toByteArray())
       .joinToString("") { "%02x".format(it) }
@@ -31,6 +50,6 @@ class CardEnergySampleTest {
 
   @Test
   fun needsFourCorners() {
-    assertNull(energySample(corners.take(3), pattern))
+    assertNull(energySample(corners.take(3), lumaPattern, colorPattern))
   }
 }

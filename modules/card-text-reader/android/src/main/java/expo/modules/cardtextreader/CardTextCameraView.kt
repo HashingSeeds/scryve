@@ -414,7 +414,11 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
           card.corners,
         )
       }
-      val energy = if (energySymbols) sampleEnergy(image, frame.width, frame.height, rotation, card.corners) else null
+      val energy = if (energySymbols) {
+        runCatching { sampleEnergy(image, frame.width, frame.height, rotation, card.corners) }.getOrNull()
+      } else {
+        null
+      }
       Tasks.whenAllComplete(jobs.map { it.third })
         .addOnCompleteListener {
           try {
@@ -503,21 +507,69 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     rotation: Int,
     corners: List<Point>,
   ): Map<String, String>? {
+    if (
+      image.planes.size < 3 ||
+      sensorWidth < 2 ||
+      sensorHeight < 2 ||
+      plane.isEmpty() ||
+      planeRowStride <= 0
+    ) {
+      return null
+    }
+    val lumaPlane = plane
+    val lumaStride = planeRowStride
+    val lumaSize = lumaPlane.size
     val u = image.planes[1]
     val v = image.planes[2]
     val uBuffer = u.buffer
     val vBuffer = v.buffer
-    return energySample(corners) { x, y, out ->
-      val (sx, sy) = sensorPoint(x.toFloat(), y.toFloat(), sensorWidth, sensorHeight, rotation)
-      val px = sx.roundToInt().coerceIn(0, sensorWidth - 1)
-      val py = sy.roundToInt().coerceIn(0, sensorHeight - 1)
-      val lumaIndex = py * planeRowStride + px
-      out[0] = if (lumaIndex in plane.indices) plane[lumaIndex].toInt() and 0xff else 0
-      val uIndex = (py / 2) * u.rowStride + (px / 2) * u.pixelStride
-      val vIndex = (py / 2) * v.rowStride + (px / 2) * v.pixelStride
-      out[1] = if (uIndex < uBuffer.limit()) uBuffer.get(uIndex).toInt() and 0xff else 128
-      out[2] = if (vIndex < vBuffer.limit()) vBuffer.get(vIndex).toInt() and 0xff else 128
+    val uRowStride = u.rowStride
+    val uPixelStride = u.pixelStride
+    val vRowStride = v.rowStride
+    val vPixelStride = v.pixelStride
+    val uLimit = uBuffer.limit()
+    val vLimit = vBuffer.limit()
+    val maxX = sensorWidth - 1
+    val maxY = sensorHeight - 1
+    fun sensorX(ux: Double, uy: Double): Int {
+      val sx = when (rotation) {
+        90 -> uy
+        180 -> sensorWidth - ux
+        270 -> sensorWidth - uy
+        else -> ux
+      }
+      return sx.toFloat().roundToInt().coerceIn(0, maxX)
     }
+    fun sensorY(ux: Double, uy: Double): Int {
+      val sy = when (rotation) {
+        90 -> sensorHeight - ux
+        180 -> sensorHeight - uy
+        270 -> ux
+        else -> uy
+      }
+      return sy.toFloat().roundToInt().coerceIn(0, maxY)
+    }
+    return energySample(
+      corners,
+      luma = { x, y ->
+        val px = sensorX(x, y)
+        val py = sensorY(x, y)
+        val lumaIndex = py * lumaStride + px
+        if (lumaIndex in 0 until lumaSize) lumaPlane[lumaIndex].toInt() and 0xff else 0
+      },
+      pixels = { x, y, out ->
+        val px = sensorX(x, y)
+        val py = sensorY(x, y)
+        val lumaIndex = py * lumaStride + px
+        out[0] = if (lumaIndex in 0 until lumaSize) lumaPlane[lumaIndex].toInt() and 0xff else 0
+        val cx = px ushr 1
+        val cy = py ushr 1
+        val uIndex = cy * uRowStride + cx * uPixelStride
+        val vIndex = cy * vRowStride + cx * vPixelStride
+        out[1] = if (uIndex in 0 until uLimit) uBuffer.get(uIndex).toInt() and 0xff else 128
+        out[2] = if (vIndex in 0 until vLimit) vBuffer.get(vIndex).toInt() and 0xff else 128
+      },
+    )
   }
 
   private fun extractLuma(frame: ImageProxy, rotation: Int): Luma {

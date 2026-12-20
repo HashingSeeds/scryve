@@ -958,8 +958,13 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   }
 
   private func sampleEnergy(_ buffer: CVPixelBuffer, card: VNRectangleObservation) -> [String: String]? {
-    guard CVPixelBufferGetPlaneCount(buffer) > 1 else { return nil }
-    CVPixelBufferLockBaseAddress(buffer, .readOnly)
+    let format = CVPixelBufferGetPixelFormatType(buffer)
+    guard
+      format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        || format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+      CVPixelBufferGetPlaneCount(buffer) >= 2,
+      CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess
+    else { return nil }
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
     guard
       let lumaBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 0),
@@ -973,24 +978,50 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let bufH = CVPixelBufferGetHeightOfPlane(buffer, 0)
     let chromaW = CVPixelBufferGetWidthOfPlane(buffer, 1)
     let chromaH = CVPixelBufferGetHeightOfPlane(buffer, 1)
-    // why: the matcher's colors are full-range BT.601, and the camera's default buffers are video range.
-    let videoRange = CVPixelBufferGetPixelFormatType(buffer) != kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+    guard
+      bufW > 0, bufH > 0, chromaW > 0, chromaH > 0,
+      lumaStride >= bufW, chromaStride >= chromaW * 2
+    else { return nil }
+    // why: the matcher's colors are full-range BT.601, while HD camera buffers default to video-range BT.709.
+    let videoRange = format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+    let isBT709: Bool = {
+      guard let matrix = CVBufferCopyAttachment(buffer, kCVImageBufferYCbCrMatrixKey, nil) else {
+        return false
+      }
+      return CFEqual(matrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+    }()
     return energySample(
       topLeft: card.topLeft,
       topRight: card.topRight,
       bottomLeft: card.bottomLeft,
-      bottomRight: card.bottomRight
-    ) { vx, vy in
-      let bx = max(0, min(bufW - 1, Int(((1 - vy) * CGFloat(bufW - 1)).rounded())))
-      let by = max(0, min(bufH - 1, Int(((1 - vx) * CGFloat(bufH - 1)).rounded())))
-      let cx = min(chromaW - 1, bx * chromaW / bufW)
-      let cy = min(chromaH - 1, by * chromaH / bufH)
-      let y = Int(luma[by * lumaStride + bx])
-      let cb = Int(chroma[cy * chromaStride + cx * 2])
-      let cr = Int(chroma[cy * chromaStride + cx * 2 + 1])
-      guard videoRange else { return (y, cb, cr) }
-      return ((y - 16) * 255 / 219, (cb - 128) * 255 / 224 + 128, (cr - 128) * 255 / 224 + 128)
-    }
+      bottomRight: card.bottomRight,
+      lumaAt: { vx, vy in
+        let bx = max(0, min(bufW - 1, Int(((1 - vy) * CGFloat(bufW - 1)).rounded())))
+        let by = max(0, min(bufH - 1, Int(((1 - vx) * CGFloat(bufH - 1)).rounded())))
+        let rawY = Int(luma[by * lumaStride + bx])
+        guard videoRange else { return rawY }
+        return max(0, min(255, (rawY - 16) * 255 / 219))
+      },
+      pixelAt: { vx, vy in
+        let bx = max(0, min(bufW - 1, Int(((1 - vy) * CGFloat(bufW - 1)).rounded())))
+        let by = max(0, min(bufH - 1, Int(((1 - vx) * CGFloat(bufH - 1)).rounded())))
+        let cx = min(chromaW - 1, bx * chromaW / bufW)
+        let cy = min(chromaH - 1, by * chromaH / bufH)
+        let rawY = Int(luma[by * lumaStride + bx])
+        let rawCb = Int(chroma[cy * chromaStride + cx * 2])
+        let rawCr = Int(chroma[cy * chromaStride + cx * 2 + 1])
+        let y = videoRange ? max(0, min(255, (rawY - 16) * 255 / 219)) : rawY
+        let cb = videoRange ? max(0, min(255, (rawCb - 128) * 255 / 224 + 128)) : rawCb
+        let cr = videoRange ? max(0, min(255, (rawCr - 128) * 255 / 224 + 128)) : rawCr
+        guard isBT709 else { return (y, cb, cr) }
+        let dCb = cb - 128
+        let dCr = cr - 128
+        let y601 = max(0, min(255, y + ((104 * dCb + 201 * dCr + 512) >> 10)))
+        let cb601 = max(0, min(255, 128 + ((1014 * dCb - 113 * dCr + 512) >> 10)))
+        let cr601 = max(0, min(255, 128 + ((-74 * dCb + 1007 * dCr + 512) >> 10)))
+        return (y601, cb601, cr601)
+      }
+    )
   }
 
   private func hashFaceSignature(_ buffer: CVPixelBuffer, card: VNRectangleObservation) -> String? {
