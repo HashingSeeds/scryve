@@ -81,29 +81,30 @@ class CardAcquisitionTimer {
   }
 
   /**
-   * Latches `firstBandOcrMs[i]` once per band per cycle for each band with nonempty OCR text.
-   * Returns a snapshot only if this frame newly latched an outline or at least one band.
+   * Latches `firstBandOcrMs[i]` once per band per cycle using each band's own completion timestamp
+   * (null when that band had no nonempty OCR text). Returns a snapshot only if this frame newly
+   * latched an outline or at least one band.
    */
   @Synchronized
   fun finishFrame(
     cycleId: Int,
     newlyLatchedOutlineMs: Long?,
-    bandHasText: List<Boolean>,
-    atMs: Long,
+    bandCompletedAtMs: List<Long?>,
   ): AcquisitionSnapshot? {
     val signal = startSignal ?: return null
     if (cycleId != activeCycleId) return null
 
     var newlyLatchedBands: List<Long?>? = null
-    if (bandHasText.isNotEmpty()) {
-      while (firstBandOcrMs.size < bandHasText.size) {
+    if (bandCompletedAtMs.isNotEmpty()) {
+      while (firstBandOcrMs.size < bandCompletedAtMs.size) {
         firstBandOcrMs.add(null)
       }
-      val elapsed = maxOf(0L, atMs - startedAtMs)
-      val delta = MutableList<Long?>(bandHasText.size) { null }
+      val delta = MutableList<Long?>(bandCompletedAtMs.size) { null }
       var anyNew = false
-      for (index in bandHasText.indices) {
-        if (bandHasText[index] && firstBandOcrMs[index] == null) {
+      for (index in bandCompletedAtMs.indices) {
+        val completedAtMs = bandCompletedAtMs[index]
+        if (completedAtMs != null && firstBandOcrMs[index] == null) {
+          val elapsed = maxOf(0L, completedAtMs - startedAtMs)
           firstBandOcrMs[index] = elapsed
           delta[index] = elapsed
           anyNew = true

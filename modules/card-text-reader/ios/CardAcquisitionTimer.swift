@@ -80,28 +80,28 @@ final class CardAcquisitionTimer {
     return elapsed
   }
 
-  /// Latches `firstBandOcrMs[i]` once per band per cycle for each band with nonempty OCR text.
-  /// Returns a snapshot only if this frame newly latched an outline or at least one band.
+  /// Latches `firstBandOcrMs[i]` once per band per cycle using each band's own completion timestamp
+  /// (nil when that band had no nonempty OCR text). Returns a snapshot only if this frame newly
+  /// latched an outline or at least one band.
   func finishFrame(
     cycleId: Int,
     newlyLatchedOutlineMs: Double?,
-    bandHasText: [Bool],
-    atMs: Double
+    bandCompletedAtMs: [Double?]
   ) -> AcquisitionSnapshot? {
     lock.lock()
     defer { lock.unlock() }
     guard cycleId == activeCycleId, let signal = startSignal else { return nil }
 
     var newlyLatchedBands: [Double?]? = nil
-    if !bandHasText.isEmpty {
-      if firstBandOcrMs.count < bandHasText.count {
-        firstBandOcrMs.append(contentsOf: Array(repeating: nil, count: bandHasText.count - firstBandOcrMs.count))
+    if !bandCompletedAtMs.isEmpty {
+      if firstBandOcrMs.count < bandCompletedAtMs.count {
+        firstBandOcrMs.append(contentsOf: Array(repeating: nil, count: bandCompletedAtMs.count - firstBandOcrMs.count))
       }
-      let elapsed = max(0, atMs - startedAtMs)
-      var delta = [Double?](repeating: nil, count: bandHasText.count)
+      var delta = [Double?](repeating: nil, count: bandCompletedAtMs.count)
       var anyNew = false
-      for index in 0..<bandHasText.count {
-        if bandHasText[index], firstBandOcrMs[index] == nil {
+      for index in 0..<bandCompletedAtMs.count {
+        if let completedAtMs = bandCompletedAtMs[index], firstBandOcrMs[index] == nil {
+          let elapsed = max(0, completedAtMs - startedAtMs)
           firstBandOcrMs[index] = elapsed
           delta[index] = elapsed
           anyNew = true

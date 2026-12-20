@@ -647,8 +647,14 @@ function ScanSession({
         buylistCents: card.buylistCents,
       })
       const acceptedAt = Date.now()
+      const namedForAccept = cardRead.current
+      const acceptLatencyMs =
+        namedForAccept?.name === card.name
+          ? Math.max(0, acceptedAt - namedForAccept.firstAt)
+          : undefined
+      cardRead.current = undefined
       lastAcceptedAt.current = acceptedAt
-      diagnostics.recordAccept({ name: card.name, at: acceptedAt, explicitRepeat })
+      diagnostics.recordAccept({ name: card.name, at: acceptedAt, explicitRepeat, acceptLatencyMs })
       noteAccepted(
         scanState.current,
         {
@@ -702,7 +708,9 @@ function ScanSession({
     const acceptedAt = Date.now()
     const namedForAccept = cardRead.current
     const acceptLatencyMs =
-      namedForAccept !== undefined ? Math.max(0, acceptedAt - namedForAccept.firstAt) : undefined
+      namedForAccept?.name === card.name
+        ? Math.max(0, acceptedAt - namedForAccept.firstAt)
+        : undefined
     if (__DEV__) {
       const at = acceptedAt
       const named = namedForAccept
@@ -1008,7 +1016,10 @@ function ScanSession({
       { read: frameRead, photo, upsideDown, now, lookup },
       applyUpgrade,
     )
-    if (heldBefore && !scan.held) diagnostics.noteBlankReset()
+    if (heldBefore && !scan.held) {
+      diagnostics.noteBlankReset()
+      cardRead.current = undefined
+    }
     const { match } = step
     const { rowsFromCardTop } = frameRead
     if (rowsFromCardTop.length) onRead?.({ rowsFromCardTop, photo, framing }, match?.name)

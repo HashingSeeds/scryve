@@ -882,6 +882,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     var topLines: [[String: Any]]
     var bottomLines: [[String: Any]] = []
     var bandLines: [[[String: Any]]] = []
+    var bandCompletedAtMs: [Double?] = []
 
     if let card {
       for (index, band) in bands.enumerated() {
@@ -911,6 +912,9 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
           lines = primaryLines
         }
         bandLines.append(lines)
+        bandCompletedAtMs.append(
+          bandHasNonEmptyText(lines) ? ProcessInfo.processInfo.systemUptime * 1000.0 : nil
+        )
       }
       topLines = bandLines.first ?? []
       if bandLines.count > 1 {
@@ -956,8 +960,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     if let acquisition = acquisitionTimer.finishFrame(
       cycleId: cycleId,
       newlyLatchedOutlineMs: newlyLatchedOutlineMs,
-      bandHasText: bandLines.map(bandHasNonEmptyText),
-      atMs: finishedAtMs
+      bandCompletedAtMs: bandCompletedAtMs
     ) {
       photo["acquisition"] = acquisition.payload()
     }
