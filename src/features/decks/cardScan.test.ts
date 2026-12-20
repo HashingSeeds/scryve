@@ -294,6 +294,8 @@ describe("collectorHintFromCardBottom", () => {
       "Basic b Energy",
       "Basic h Energy",
       "Basic R Energy",
+      "Basic R Energy 1",
+      "Basic • Energy",
       "Basic *4 Energy",
       "Basic •4 Energy",
       "Basic è EnErgy",

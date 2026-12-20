@@ -24,10 +24,8 @@ const POKEMON_MEGA_PREFIX = /^MEGA\s+(?=M\s*[A-Z])/i
 const POKEMON_GLUED_MEGA = /^M([A-Z][a-z]{2,})/
 const POKEMON_GLUED_SUFFIX = /([a-z])(VMAX|VSTAR|EX|GX|V)\b/g
 const POKEMON_HP_NOISE = /\b(?:HP\s*\d{2,3}|\d{2,3}\s*HP)\b/gi
-// why: Scarlet & Violet Basic Energy cards print "Basic [icon] Energy"; Vision reads the icon as 1-2 garbage chars ("Basic 6 Energy", "Basic O Energy", "Basic R Energy"), which after stripping "Basic " fuzzy-matches Team Rocket's "R Energy" at 0.875.
-const POKEMON_GARBLED_BASIC_ENERGY = /^basic\s+\S{1,2}\s+energy$/i
-// why: "R Energy" is the only 1-character-prefix Energy card in Pokémon; any other single char before "Energy" is an OCR-garbled Basic Energy icon that would fuzzy-match "R Energy".
-const POKEMON_GARBLED_SINGLE_CHAR_ENERGY = /^(?!r\s)\S\s+energy$/i
+const POKEMON_GARBLED_BASIC_ENERGY = /^basic\s+\S{1,2}\s+energy(?:\s+\d{1,3})?$/i
+const POKEMON_GARBLED_SINGLE_CHAR_ENERGY = /^(?!r\s)\S\s+energy(?:\s+\d{1,3})?$/i
 const POKEMON_ILLUSTRATOR = /\bIllus\.?\s+([A-Za-z0-9][A-Za-z0-9 .'-]{1,40})/i
 const COPYRIGHT_YEAR = /[©®]\s*((?:19|20)\d{2})\b/
 // why: Vision often reads "©" as "0", "O", "C", or "B" before Pokémon's bottom copyright line ("02022 Poke", "B2022 Pokémon").
@@ -600,9 +598,12 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
     stopWordSimilarity: 0.8,
     extractHint: extractPokemonHint,
     titleVariants: (line) => {
+      const trimmed = line.trim()
       const cleanedRaw = cleanNameLine(line, MANA_COSTS)
       if (
+        POKEMON_GARBLED_BASIC_ENERGY.test(trimmed) ||
         POKEMON_GARBLED_BASIC_ENERGY.test(cleanedRaw) ||
+        POKEMON_GARBLED_SINGLE_CHAR_ENERGY.test(trimmed) ||
         POKEMON_GARBLED_SINGLE_CHAR_ENERGY.test(cleanedRaw)
       ) {
         return []
