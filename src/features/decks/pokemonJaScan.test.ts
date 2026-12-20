@@ -17,6 +17,7 @@ import {
   type MtgPrintingsPack,
 } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
+import { supportsJapaneseCardText } from "../../../modules/card-text-reader"
 import energySamples from "../../../test/fixtures/energySamples.json"
 
 describe("Japanese Pokémon catalog lookup and scanner matching", () => {
@@ -469,5 +470,14 @@ describe("Japanese Pokémon catalog lookup and scanner matching", () => {
     })
     expect(read.read).toBeUndefined()
     catalogDb.clearAll()
+  })
+
+  it("enables Japanese OCR capability only on iOS with the native card text reader", () => {
+    expect(supportsJapaneseCardText("ios", true)).toBe(true)
+    expect(supportsJapaneseCardText("ios", false)).toBe(false)
+    expect(supportsJapaneseCardText("android", true)).toBe(false)
+    expect(supportsJapaneseCardText("android", false)).toBe(false)
+    expect(supportsJapaneseCardText("web", false)).toBe(false)
+    expect(supportsJapaneseCardText("web", true)).toBe(false)
   })
 })

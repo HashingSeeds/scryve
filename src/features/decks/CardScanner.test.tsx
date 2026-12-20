@@ -34,6 +34,7 @@ let mockOnCapabilities: ((event: { nativeEvent: CardCameraCapabilities }) => voi
 let mockQueueText: typeof mockOnText
 let mockGuide: unknown
 let mockCameraProps: Record<string, unknown> = {}
+let mockSupportsJapaneseCardText = true
 jest.mock("../../../modules/card-text-reader", () => ({
   CardTextCamera: (props: {
     onText: NonNullable<typeof mockOnText>
@@ -56,6 +57,9 @@ jest.mock("../../../modules/card-text-reader", () => ({
   },
   scanHaptic: jest.fn(),
   prepareScanHaptics: jest.fn(),
+  supportsJapaneseCardText: () =>
+    (require("react-native") as typeof import("react-native")).Platform.OS === "ios" &&
+    mockSupportsJapaneseCardText,
 }))
 jest.mock("./cardTextLayout", () => ({
   cardIsUpsideDown: () => false,
@@ -3609,6 +3613,7 @@ describe("printing review offered in development builds", () => {
 
   describe("Japanese Pokémon opt-in pilot", () => {
     afterEach(() => {
+      mockSupportsJapaneseCardText = true
       storage.remove("decks.pokemonScannerLanguage.v1")
       catalogDb.clearAll()
     })
@@ -3878,6 +3883,90 @@ describe("printing review offered in development builds", () => {
       expect(jaBands[1]?.languages).toBeUndefined()
       scanner.view.unmount()
     })
+
+    test.each([
+      { label: "Android", os: "android" as const, nativeReader: true },
+      { label: "web", os: "web" as const, nativeReader: false },
+      { label: "iOS without native reader", os: "ios" as const, nativeReader: false },
+    ])(
+      "gates Japanese toggle, stale preference, hint, OCR bands, and network access on $label while keeping offline data intact",
+      async ({ os, nativeReader }) => {
+        const originalOs = Platform.OS
+        const fetchSpy = jest.spyOn(globalThis, "fetch")
+        Object.defineProperty(Platform, "OS", { configurable: true, value: os })
+        mockSupportsJapaneseCardText = nativeReader
+        try {
+          catalogDb.clearAll()
+          storage.set("decks.pokemonScannerLanguage.v1", "ja")
+          catalogDb.replacePrintings(
+            "pokemon-ja",
+            [
+              {
+                game: "pokemon-ja",
+                printingId: "ja:SV2a-025",
+                cardId: "ja:SV2a-025",
+                name: "ピカチュウ",
+                nameNormalized: "ピカチュウ",
+                setCode: "sv2a",
+                setName: "ポケモンカード151",
+                collectorNumber: "025/165",
+                finishes: ["nonfoil"],
+              },
+            ],
+            "2026-01-01",
+          )
+
+          const scanner = renderScanner({
+            game: "pokemon",
+            singleton: false,
+            nameIndex: cardNameIndex(["Bulbasaur"]),
+          })
+
+          expect(scanner.view.queryByTestId("card-scan-catalog-language")).toBeNull()
+          const bands = mockCameraProps.ocrBands as Array<{ languages?: readonly string[] }>
+          expect(bands[0]?.languages).toBeUndefined()
+
+          for (let i = 0; i < 4; i++) {
+            act(() =>
+              mockOnText?.({
+                nativeEvent: {
+                  width: 960,
+                  height: 1280,
+                  lines: [
+                    {
+                      text: "ピカチュウ",
+                      x: 0.1,
+                      y: 0.05,
+                      width: 0.4,
+                      height: 0.05,
+                      angle: 0,
+                      confidence: 1,
+                    },
+                  ],
+                  bottomLines: [],
+                },
+              }),
+            )
+          }
+          expect(scanner.view.queryByTestId("card-scan-language-hint")).toBeNull()
+          expect(scanner.addCards).not.toHaveBeenCalled()
+
+          const pokemonJaFetches = fetchSpy.mock.calls.filter(([input]) =>
+            String(input).includes("pokemon-ja"),
+          )
+          expect(pokemonJaFetches).toHaveLength(0)
+
+          expect(catalogDb.hasPrintings("pokemon-ja")).toBe(true)
+          expect(storage.getString("decks.pokemonScannerLanguage.v1")).toBe("ja")
+
+          scanner.view.unmount()
+        } finally {
+          fetchSpy.mockRestore()
+          Object.defineProperty(Platform, "OS", { configurable: true, value: originalOs })
+          mockSupportsJapaneseCardText = true
+        }
+      },
+    )
   })
 })
 
