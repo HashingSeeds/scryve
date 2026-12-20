@@ -396,6 +396,7 @@ function ScanSession({
   )
   const [jaDownloading, setJaDownloading] = useState(false)
   const [jaDownloadFailed, setJaDownloadFailed] = useState(false)
+  const jaDownloadIntentRef = useRef(0)
   const [choosingCatalogLanguage, setChoosingCatalogLanguage] = useState(false)
   useEffect(() => {
     if (!supportsJaCatalog) {
@@ -414,6 +415,23 @@ function ScanSession({
       cancelled = true
     }
   }, [supportsJaCatalog, choosingCatalogLanguage])
+  useEffect(() => {
+    if (!supportsJaCatalog || jaDownloading || jaOcrStatus !== "downloading") return
+    let cancelled = false
+    const timer = setInterval(() => {
+      getJapaneseOcrStatus()
+        .then((next) => {
+          if (!cancelled && next !== "downloading") setJaOcrStatus(next)
+        })
+        .catch(() => {
+          if (!cancelled) setJaOcrStatus("failed")
+        })
+    }, 1000)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [supportsJaCatalog, jaDownloading, jaOcrStatus])
   const jaBothReady = supportsJaCatalog && jaOcrStatus === "ready" && jaCatalogReady
   const showJaOption = supportsJaCatalog && pokemonJaAvailable && jaOcrStatus !== "unavailable"
   const jaIsDownloading = jaDownloading || jaOcrStatus === "downloading"
@@ -433,6 +451,7 @@ function ScanSession({
   const chineseHintState = useRef(newLanguageMismatchHintState())
   const [showChineseHint, setShowChineseHint] = useState(false)
   function applyPokemonScanLanguage(next: "en" | "ja") {
+    jaDownloadIntentRef.current += 1
     setSavedPokemonLanguage(next)
     scanState.current = newScanSession()
     dismissLanguageMismatchHint(languageHintState.current)
@@ -443,6 +462,7 @@ function ScanSession({
   }
   async function startJapaneseDownload() {
     if (jaIsDownloading) return
+    const intent = ++jaDownloadIntentRef.current
     setJaDownloading(true)
     setJaDownloadFailed(false)
     try {
@@ -462,15 +482,20 @@ function ScanSession({
       const verifiedOcr = await getJapaneseOcrStatus()
       setJaOcrStatus(verifiedOcr)
       if (verifiedOcr === "ready" && catalogDb.hasPrintings(jaCatalogGame)) {
-        applyPokemonScanLanguage("ja")
-        setChoosingCatalogLanguage(false)
+        if (jaDownloadIntentRef.current === intent) {
+          applyPokemonScanLanguage("ja")
+          setChoosingCatalogLanguage(false)
+        }
       } else {
         setJaDownloadFailed(true)
       }
     } catch {
       setJaDownloadFailed(true)
+      setJaOcrStatus("failed")
       getJapaneseOcrStatus()
-        .then(setJaOcrStatus)
+        .then((next) => {
+          if (next !== "downloading") setJaOcrStatus(next)
+        })
         .catch(() => {})
     } finally {
       setJaDownloading(false)
@@ -2427,6 +2452,7 @@ function ScanSession({
               label: translate("decks:cardScan.catalogLanguageEn"),
               selected: pokemonScanLanguage === "en",
               onPress: () => {
+                jaDownloadIntentRef.current += 1
                 setChoosingCatalogLanguage(false)
                 if (pokemonScanLanguage !== "en") applyPokemonScanLanguage("en")
               },

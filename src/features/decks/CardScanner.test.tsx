@@ -37,6 +37,7 @@ let mockCameraProps: Record<string, unknown> = {}
 let mockSupportsJapaneseCardText = true
 let mockJapaneseOcrStatus: "notDownloaded" | "downloading" | "ready" | "unavailable" | "failed" =
   "ready"
+let mockGetJapaneseOcrStatusOverride: (() => Promise<typeof mockJapaneseOcrStatus>) | undefined
 let mockDownloadJapaneseOcr: () => Promise<void> = async () => {
   mockJapaneseOcrStatus = "ready"
 }
@@ -69,6 +70,7 @@ jest.mock("../../../modules/card-text-reader", () => ({
   getJapaneseOcrStatus: async () => {
     const os = (require("react-native") as typeof import("react-native")).Platform.OS
     if (!((os === "ios" || os === "android") && mockSupportsJapaneseCardText)) return "unavailable"
+    if (mockGetJapaneseOcrStatusOverride) return mockGetJapaneseOcrStatusOverride()
     return mockJapaneseOcrStatus
   },
   downloadJapaneseOcr: async () => mockDownloadJapaneseOcr(),
@@ -3713,6 +3715,7 @@ describe("printing review offered in development builds", () => {
     afterEach(() => {
       mockSupportsJapaneseCardText = true
       mockJapaneseOcrStatus = "ready"
+      mockGetJapaneseOcrStatusOverride = undefined
       mockDownloadJapaneseOcr = async () => {
         mockJapaneseOcrStatus = "ready"
       }
@@ -4308,6 +4311,132 @@ describe("printing review offered in development builds", () => {
 
         scanner.view.unmount()
       } finally {
+        Object.defineProperty(Platform, "OS", { configurable: true, value: originalOs })
+      }
+    })
+
+    test("recovers from in-flight shared download on reopen, failed status refresh after rejection, and respects later English choice", async () => {
+      jest.useFakeTimers()
+      catalogDb.clearAll()
+      catalogDb.replacePrintings(
+        "pokemon-ja",
+        [
+          {
+            game: "pokemon-ja",
+            printingId: "ja:SV2a-025",
+            cardId: "ja:SV2a-025",
+            name: "ピカチュウ",
+            nameNormalized: "ピカチュウ",
+            setCode: "sv2a",
+            setName: "ポケモンカード151",
+            collectorNumber: "025/165",
+            finishes: ["nonfoil"],
+          },
+        ],
+        "2026-01-01",
+      )
+      const originalOs = Platform.OS
+      Object.defineProperty(Platform, "OS", { configurable: true, value: "android" })
+      mockJapaneseOcrStatus = "downloading"
+
+      try {
+        const reopened = renderScanner({
+          game: "pokemon",
+          singleton: false,
+          nameIndex: cardNameIndex(["Bulbasaur"]),
+        })
+        await act(async () => {
+          await Promise.resolve()
+        })
+        fireEvent.press(reopened.view.getByTestId("card-scan-catalog-language"))
+        await act(async () => {
+          await Promise.resolve()
+        })
+        expect(
+          reopened.view.getByTestId("deck-action-catalog-language-ja").props.accessibilityHint,
+        ).toBe("Downloading...")
+
+        mockJapaneseOcrStatus = "ready"
+        await act(async () => {
+          jest.advanceTimersByTime(1000)
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+        expect(
+          reopened.view.getByTestId("deck-action-catalog-language-ja").props.accessibilityHint,
+        ).toBe("Available offline")
+        reopened.view.unmount()
+
+        mockJapaneseOcrStatus = "notDownloaded"
+        let finishLateDownload: (() => void) | undefined
+        mockDownloadJapaneseOcr = () =>
+          new Promise<void>((resolve) => {
+            finishLateDownload = () => {
+              mockJapaneseOcrStatus = "ready"
+              resolve()
+            }
+          })
+        const late = renderScanner({
+          game: "pokemon",
+          singleton: false,
+          nameIndex: cardNameIndex(["Bulbasaur"]),
+        })
+        await act(async () => {
+          await Promise.resolve()
+        })
+        fireEvent.press(late.view.getByTestId("card-scan-catalog-language"))
+        await act(async () => {
+          await Promise.resolve()
+        })
+        fireEvent.press(late.view.getByTestId("deck-action-catalog-language-ja"))
+        await act(async () => {
+          await Promise.resolve()
+        })
+        fireEvent.press(late.view.getByTestId("deck-action-catalog-language-en"))
+        await act(async () => {
+          finishLateDownload?.()
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+        expect(storage.getString("decks.pokemonScannerLanguage.v1")).toBeUndefined()
+        late.view.unmount()
+
+        mockJapaneseOcrStatus = "notDownloaded"
+        let statusCalls = 0
+        mockGetJapaneseOcrStatusOverride = async () => {
+          statusCalls += 1
+          if (statusCalls >= 4) throw new Error("status check failed")
+          return mockJapaneseOcrStatus
+        }
+        mockDownloadJapaneseOcr = async () => {
+          throw new Error("download rejected")
+        }
+        const retryable = renderScanner({
+          game: "pokemon",
+          singleton: false,
+          nameIndex: cardNameIndex(["Bulbasaur"]),
+        })
+        await act(async () => {
+          await Promise.resolve()
+        })
+        fireEvent.press(retryable.view.getByTestId("card-scan-catalog-language"))
+        await act(async () => {
+          await Promise.resolve()
+        })
+        fireEvent.press(retryable.view.getByTestId("deck-action-catalog-language-ja"))
+        await act(async () => {
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+        expect(
+          retryable.view.getByTestId("deck-action-catalog-language-ja").props.accessibilityHint,
+        ).toBe("Retry")
+        expect(
+          retryable.view.getByTestId("deck-action-catalog-language-ja").props.accessibilityState,
+        ).toEqual({ disabled: false, selected: false })
+        retryable.view.unmount()
+      } finally {
+        jest.useRealTimers()
         Object.defineProperty(Platform, "OS", { configurable: true, value: originalOs })
       }
     })
