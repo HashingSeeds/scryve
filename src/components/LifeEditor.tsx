@@ -422,6 +422,8 @@ export function LifeEditor({
       </Animated.View>
       <View
         testID={`life-editor-actions-seat-${seatNumber}`}
+        // why: StepChips uses RNGH BoardPressable, which does not claim RN's JS responder; absorb it here so chip taps do not bubble to the root backdrop close.
+        onStartShouldSetResponder={() => true}
         style={[styles.actions, compact && styles.compactActions]}
       >
         <StepChips

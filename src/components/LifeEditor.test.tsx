@@ -136,6 +136,16 @@ describe("LifeEditor", () => {
     expect(onChange).toHaveBeenCalledWith(3)
   })
 
+  it("absorbs JS responder touches on step chips so tapping a chip does not close the editor", () => {
+    const { view, onChange, onClose } = editor()
+    const actions = view.getByTestId("life-editor-actions-seat-1")
+    expect(actions.props.onStartShouldSetResponder?.()).toBe(true)
+    expect(actions.props.onResponderRelease).toBeUndefined()
+    fireEvent.press(view.getByTestId("life-editor-step-1--5"))
+    expect(onChange).toHaveBeenCalledWith(-5)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it("keeps a drag that another seat's button cuts short", () => {
     const { view, onChange } = editor()
     const slider = view.getByTestId("life-editor-slider-seat-1")
