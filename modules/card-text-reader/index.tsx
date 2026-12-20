@@ -90,9 +90,14 @@ type CardTextCameraProps = ViewProps & {
   onCapabilities?: (event: { nativeEvent: CardCameraCapabilities }) => void
 }
 
+export type JapaneseOcrStatus = "notDownloaded" | "downloading" | "ready" | "unavailable" | "failed"
+
 type CardTextReaderModule = {
   haptic?: (kind: ScanHaptic) => Promise<void>
   prepareHaptics?: () => Promise<void>
+  supportsJapaneseCardText?: boolean
+  getJapaneseOcrStatus?: () => Promise<JapaneseOcrStatus>
+  downloadJapaneseOcr?: () => Promise<void>
 }
 export type ScanHaptic = "added" | "hit" | "bigHit" | "skipped"
 
@@ -101,12 +106,47 @@ const nativeModule = requireOptionalNativeModule<CardTextReaderModule>("CardText
 /** why: null on web, Jest, and binaries built before the module existed. */
 export const canReadCardText = nativeModule !== null
 
-/** why: only iOS Vision (16.4+) has scoped Japanese OCR; Android ML Kit is Latin-only and web has no native reader. */
+/** why: iOS Vision (16.4+) has scoped Japanese OCR; Android requires a binary with ML Kit Japanese + Play Services; web has no native reader. */
 export function supportsJapaneseCardText(
   platform: string = Platform.OS,
   hasNativeReader: boolean = canReadCardText,
+  nativeSupportsJapanese: boolean = Boolean(nativeModule?.supportsJapaneseCardText),
 ): boolean {
-  return platform === "ios" && hasNativeReader
+  if (!hasNativeReader) return false
+  if (platform === "ios") return true
+  if (platform === "android") return nativeSupportsJapanese
+  return false
+}
+
+/** why: status checks must never trigger a model download; iOS uses built-in Vision OCR and old/unsupported clients fail closed. */
+export async function getJapaneseOcrStatus(
+  platform: string = Platform.OS,
+  hasNativeReader: boolean = canReadCardText,
+  moduleOverride: Pick<CardTextReaderModule, "getJapaneseOcrStatus"> | null = nativeModule,
+): Promise<JapaneseOcrStatus> {
+  if (!hasNativeReader) return "unavailable"
+  if (platform === "ios") return "ready"
+  if (platform === "android" && moduleOverride?.getJapaneseOcrStatus) {
+    return moduleOverride.getJapaneseOcrStatus()
+  }
+  return "unavailable"
+}
+
+/** why: resolves only when Japanese OCR is ready; rejects on failure or on old/unsupported clients. */
+export async function downloadJapaneseOcr(
+  platform: string = Platform.OS,
+  hasNativeReader: boolean = canReadCardText,
+  moduleOverride: Pick<CardTextReaderModule, "downloadJapaneseOcr"> | null = nativeModule,
+): Promise<void> {
+  if (!hasNativeReader) {
+    throw new Error("Japanese OCR is unavailable on this client")
+  }
+  if (platform === "ios") return
+  if (platform === "android" && moduleOverride?.downloadJapaneseOcr) {
+    await moduleOverride.downloadJapaneseOcr()
+    return
+  }
+  throw new Error("Japanese OCR is unavailable on this client")
 }
 
 /** why: binaries without the native haptic fall back to expo-haptics. */

@@ -26,6 +26,7 @@ data class ScanBand(
   val bottom: Float,
   val level: ScanLevel? = null,
   val fallback: Boolean? = null,
+  val languages: List<String>? = null,
 )
 
 internal val DEFAULT_SCAN_BANDS = listOf(
@@ -48,11 +49,15 @@ internal fun parseScanBands(raw: List<Map<String, Any>>?): List<ScanBand>? {
       "accurate" -> ScanLevel.Accurate
       else -> null
     }
+    val languages = (item["languages"] as? List<*>)
+      ?.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }
+      ?.takeIf { it.isNotEmpty() }
     bands += ScanBand(
       top.toFloat(),
       bottom.toFloat(),
       level,
       item["fallback"] as? Boolean,
+      languages,
     )
   }
   return bands
