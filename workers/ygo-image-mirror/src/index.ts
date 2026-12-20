@@ -36,8 +36,9 @@ const PRICES_DATASET_CACHE = "public, max-age=1800"
 const PRICES_DATASET_KEY_PATTERN = /^datasets\/[^/]+\/prices\.json$/
 const MANIFEST_CACHE = "public, max-age=300"
 const PACK_CACHE = "public, max-age=31536000, immutable"
-const MANIFEST_KEY_PATTERN = /^datasets\/([a-z]+)\/manifest\.json$/
-const PACK_KEY_PATTERN = /^datasets\/([a-z]+)\/packs\/(?:printings|prices)-[0-9a-f]{32}\.json$/
+const MANIFEST_KEY_PATTERN = /^datasets\/([a-z]+(?:-[a-z]+)?)\/manifest\.json$/
+const PACK_KEY_PATTERN =
+  /^datasets\/([a-z]+(?:-[a-z]+)?)\/packs\/(?:printings|prices)-[0-9a-f]{32}\.json$/
 const FETCH_TIMEOUT_MS = 10_000
 const BROWSER_CACHE = "public, max-age=3600"
 const CDN_CACHE = "public, max-age=86400"

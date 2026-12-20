@@ -255,10 +255,40 @@ describe("Pokémon catalog manifest", () => {
     expect((await worker.fetch(new Request(`${ORIGIN}${pricesPath}`), env)).status).toBe(200)
   })
 
+  it("serves Japanese Pokémon manifest and immutable packs isolated from English", async () => {
+    const jaPrintingsPath = `/datasets/pokemon-ja/packs/printings-${PRINTINGS_ID}.json`
+    const jaPricesPath = `/datasets/pokemon-ja/packs/prices-${PRICES_ID}.json`
+    const jaManifestPath = "/datasets/pokemon-ja/manifest.json"
+    const jaManifest = { printings: PRINTINGS_ID, prices: PRICES_ID, pricesAsOf: 42 }
+
+    expect((await put(jaManifestPath, await gzip(jaManifest))).status).toBe(409)
+    expect((await put(jaPrintingsPath, await gzip({ rows: ["ja"] }))).status).toBe(200)
+    expect((await put(jaPricesPath, await gzip({ prices: { "ja:SV2a-001": [20] } }))).status).toBe(
+      200,
+    )
+    expect((await put(jaManifestPath, await gzip(jaManifest))).status).toBe(200)
+
+    const servedManifest = await worker.fetch(new Request(`${ORIGIN}${jaManifestPath}`), env)
+    expect(servedManifest.status).toBe(200)
+    expect(servedManifest.headers.get("cache-control")).toBe("public, max-age=300")
+    const decodedManifest = servedManifest.body!.pipeThrough(new DecompressionStream("gzip"))
+    await expect(new Response(decodedManifest).json()).resolves.toEqual(jaManifest)
+
+    const servedPrintings = await worker.fetch(new Request(`${ORIGIN}${jaPrintingsPath}`), env)
+    expect(servedPrintings.status).toBe(200)
+    expect(servedPrintings.headers.get("cache-control")).toBe("public, max-age=31536000, immutable")
+
+    expect((await worker.fetch(new Request(`${ORIGIN}${manifestPath}`), env)).status).toBe(404)
+    expect(
+      (await worker.fetch(new Request(`${ORIGIN}/datasets/pokemon/printings.json`), env)).status,
+    ).toBe(404)
+  })
+
   it("serves no manifest or packs for a game outside the pilot", async () => {
     expect((await put("/datasets/mtg/manifest.json", await gzip({}))).status).toBe(404)
     expect(
       (await put(`/datasets/mtg/packs/printings-${PRINTINGS_ID}.json`, await gzip({}))).status,
     ).toBe(404)
+    expect((await put("/datasets/pokemon-fr/manifest.json", await gzip({}))).status).toBe(404)
   })
 })
