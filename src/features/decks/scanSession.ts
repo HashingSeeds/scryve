@@ -393,8 +393,8 @@ function rememberReadSet(
   state.readSets = [setCode, ...state.readSets.filter((code) => code !== setCode)]
 }
 
-// why: the catalog lists some printings of one card under a suffixed name ("Boss's Orders [Ghetsis]", "Boss's Orders - Darkrai Deck"), so a held card read under its other name and same number is the card already added.
-const catalogBaseName = (name: string) => name.replace(/\s+(\[[^\]]*\]|\([^)]*\)|- .+)$/, "")
+// why: the catalog lists some printings of one card under a bracketed name ("Boss's Orders [Ghetsis]" beside "Boss's Orders"), so a held card read under its other name and number is the card already added.
+const bracketAlias = (a: string, b: string) => a.replace(/\s+\[[^\]]*\]$/, "") === b
 
 // why: applyUpgrade runs mid-frame, because a foil star upgrade and a held-card upgrade in one frame must see each other's commit.
 export function stepScanSession(
@@ -547,9 +547,9 @@ export function stepScanSession(
     detected: Boolean(photo.cardCorners),
   })
   const frameKey = scanFrameKey(profile, match.name, judgment.confirmedCode ? bottomHint : {})
-  const upgradeHeld = () =>
+  const upgradeHeld = (name = match.name) =>
     upgrade({
-      name: match.name,
+      name,
       bottomHint,
       frameHasFoilStar,
       lockedSet,
@@ -571,11 +571,13 @@ export function stepScanSession(
     held &&
     last &&
     last.id === state.heldScanId &&
+    scanFrameName(held) === last.name &&
     last.name !== match.name &&
-    catalogBaseName(last.name) === catalogBaseName(match.name) &&
+    (bracketAlias(last.name, match.name) || bracketAlias(match.name, last.name)) &&
     last.collectorNumber &&
     bottomHint.collectorNumber &&
-    collectorKey(last.collectorNumber) === collectorKey(bottomHint.collectorNumber),
+    collectorKey(last.collectorNumber) === collectorKey(bottomHint.collectorNumber) &&
+    resolved.printing?.collectorNumber === last.collectorNumber,
   )
   if (held && (sameScanFrame(profile, held, frameKey) || heldUnderOtherName)) {
     const refinedFrameKey = frameKey === match.name || heldUnderOtherName ? held : frameKey
@@ -590,7 +592,7 @@ export function stepScanSession(
     }
     // why: the cooldown counts from the last sighting, so a card that stays peeking behind the next one never re-adds.
     state.seenAt.set(refinedFrameKey, now)
-    upgradeHeld()
+    upgradeHeld(heldUnderOtherName && last ? last.name : match.name)
     rememberConfirmedHeldSet()
     state.candidate = undefined
     state.votes = []

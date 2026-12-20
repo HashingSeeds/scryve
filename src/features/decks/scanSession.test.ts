@@ -110,6 +110,7 @@ beforeAll(async () => {
     ["sv02-172", "Boss's Orders", "pal", "172/193"],
     ["tcg:538754", "Boss's Orders [Ghetsis]", "prz", "172/193"],
     ["tcg:515539", "Boss's Orders [Cyrus]", "prz", "132/172"],
+    ["tcg:boss-202", "Boss's Orders", "ssh", "172/202"],
   ].map(([id, name, set, code], index) => [id, id, name, set, code, "U", 1, index + 1, ""])
   writeFileSync(
     join(dir, "pokemon", "printings.json"),
@@ -395,6 +396,12 @@ describe("Pokémon printings the catalog names apart", () => {
   })
 
   it("adds it again once the card leaves the frame, or when the number differs", () => {
+    const otherSet = pokemon([
+      [0, ghetsis],
+      [150, card("Boss's Orders", "SSH EN 172/202")],
+      [300, card("Boss's Orders", "SSH EN 172/202")],
+    ])
+    expect(otherSet.adds.map((add) => add.printingId)).toEqual(["tcg:538754", "tcg:boss-202"])
     const represented = pokemon([
       [0, ghetsis],
       ...[150, 300, 450, 600].map((at): [number, Frame] => [at, blank]),
