@@ -204,6 +204,7 @@ type AcceptOptions = {
   bottomLines?: readonly string[]
   visualPick?: VisualPick
   explicitRepeat?: boolean
+  symbolOnly?: boolean
 }
 
 const ALTERNATE_COUNT = 5
@@ -545,7 +546,13 @@ function ScanSession({
 
   function add(
     card: Omit<ScannedCard, "id" | "state">,
-    { evidence = "setAndNumber", bottomLines, visualPick, explicitRepeat }: AcceptOptions = {},
+    {
+      evidence = "setAndNumber",
+      bottomLines,
+      visualPick,
+      explicitRepeat,
+      symbolOnly,
+    }: AcceptOptions = {},
   ) {
     const id = nextId.current++
     const scanned: ScannedCard = {
@@ -598,6 +605,7 @@ function ScanSession({
         condition: card.condition,
         evidence,
         visualPick,
+        ...(symbolOnly ? { symbolOnly: true as const } : {}),
         language: card.language,
       },
       acceptedAt,
@@ -871,6 +879,7 @@ function ScanSession({
         evidence: judgment.evidence,
         bottomLines: step.bottomLines,
         visualPick: visualPickOf(resolved),
+        symbolOnly: judgment.typeOnly,
       },
     )
     holdCameraAdd(scan, frameKey, scanId)

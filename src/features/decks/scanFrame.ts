@@ -101,7 +101,14 @@ export function readScanFrame(input: {
     (profile === "yugioh" && nameIndex ? nameFromYugiohEffect(nameIndex, bottomLines) : undefined)
   // why: the printed symbol names only the type, so it stands in for text only when no text read a card, and an upside-down card samples the wrong end.
   const energyType =
-    !textRead && !input.upsideDown && photo.energy ? basicEnergyType(photo.energy) : undefined
+    profile === "pokemon_tcg" &&
+    nameIndex &&
+    !textRead &&
+    !frameHint.isToken &&
+    !input.upsideDown &&
+    photo.energy
+      ? basicEnergyType(photo.energy)
+      : undefined
   return {
     rowsFromCardTop,
     hasBottomLines,
@@ -239,6 +246,7 @@ export function judgeScanFrame(input: {
     ambiguousIdentity,
     fastEligible,
     voteSafe,
+    typeOnly,
   }
 }
 

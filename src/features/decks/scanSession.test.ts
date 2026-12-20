@@ -118,7 +118,12 @@ beforeAll(async () => {
   ].map(([id, name, set, code], index) => [id, id, name, set, code, "U", 1, index + 1, ""])
   writeFileSync(
     join(dir, "pokemon", "printings.json"),
-    JSON.stringify({ version: "v1", sets: { dlr: "Delta Reign" }, rows: pokemon }),
+    JSON.stringify({
+      version: "v1",
+      sets: { dlr: "Delta Reign" },
+      setYears: { bs: 1999, sve: 2023 },
+      rows: pokemon,
+    }),
   )
   writeFileSync(
     join(dir, "pokemon", "prices.json"),
@@ -392,19 +397,29 @@ describe("Basic Energy named by its symbol", () => {
   const pokemon = (frames: [at: number, frame: Frame][]) => replay(frames, "pokemon_tcg")
   const symbol: Frame = { energy: energySamples.fire }
 
-  it("adds on two agreeing frames with no printing until the strip reads one", () => {
+  it("adds on two agreeing frames under the newest printing until the strip reads its own", () => {
     const outcome = pokemon([
       [0, symbol],
       [150, symbol],
-      [300, card("Fire Energy", "SVE EN 002", symbol)],
+      [300, card("Fire Energy", "SVE EN 010", symbol)],
     ])
     expect(kinds(outcome)).toEqual(["steady", "accept", "held"])
     expect(outcome.adds).toMatchObject([
-      { name: "Fire Energy", printingId: "sve-002", printing: "confirmed", upgrades: 1 },
+      { name: "Fire Energy", printingId: "sve-010", printing: "confirmed", upgrades: 1 },
     ])
     expect(pokemon([0, 150].map((at) => [at, symbol])).adds).toMatchObject([
-      { name: "Fire Energy", printingId: undefined, printing: "none" },
+      { name: "Fire Energy", printingId: "sve-002", card: "ambiguous", printing: "ambiguous" },
     ])
+  })
+
+  it("lets a later number replace a printing only a partial strip read picked", () => {
+    const partial = { ...symbol, bottomLines: [line("SVE EN", 1150)] }
+    const outcome = pokemon([
+      [0, partial],
+      [150, partial],
+      [300, { ...symbol, bottomLines: [line("SVE EN 010", 1150)] }],
+    ])
+    expect(outcome.adds).toMatchObject([{ name: "Fire Energy", printingId: "sve-010" }])
   })
 
   it("never lets the symbol replace a card the text read", () => {

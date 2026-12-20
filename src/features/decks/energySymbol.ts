@@ -45,13 +45,16 @@ export type EnergyScore = {
   margin: number
 }
 
-function hexBytes(hex: string, length: number) {
-  if (hex.length !== length * 2) return undefined
+function hexBytes(hex: unknown, length: number) {
+  if (typeof hex !== "string" || hex.length !== length * 2) return undefined
   const out = new Uint8Array(length)
+  const nibble = (code: number) =>
+    code >= 48 && code <= 57 ? code - 48 : code >= 97 && code <= 102 ? code - 87 : -1
   for (let index = 0; index < length; index += 1) {
-    const value = parseInt(hex.slice(index * 2, index * 2 + 2), 16)
-    if (Number.isNaN(value)) return undefined
-    out[index] = value
+    const high = nibble(hex.charCodeAt(index * 2))
+    const low = nibble(hex.charCodeAt(index * 2 + 1))
+    if (high < 0 || low < 0) return undefined
+    out[index] = (high << 4) | low
   }
   return out
 }
@@ -335,9 +338,14 @@ export function basicEnergyType(
   sample: CardEnergySample,
   templates: readonly EnergyTemplateSource[] = ENERGY_TEMPLATE_SOURCES,
 ): EnergyType | undefined {
-  const parts = energySampleParts(sample)
-  if (!parts || parts.lowerTexture > ENERGY_GATE.lowerTexture) return undefined
-  const [best] = scoreEnergy(parts.center, parts.lab, templates)
+  const { center: c, body: b, lower: l } = GRIDS
+  const lower = hexBytes(sample.lower, l.cols * l.rows)
+  if (!lower || textureOverContrast(lower, l.cols, l.rows) > ENERGY_GATE.lowerTexture)
+    return undefined
+  const center = hexBytes(sample.center, c.cols * c.rows)
+  const body = hexBytes(sample.body, b.cols * b.rows * 3)
+  if (!center || !body) return undefined
+  const [best] = scoreEnergy(center, ringLab(body), templates)
   return best &&
     best.combined >= ENERGY_GATE.combined &&
     best.shape >= ENERGY_GATE.shape &&

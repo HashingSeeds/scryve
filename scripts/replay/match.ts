@@ -12,6 +12,7 @@ import { normalizePrintingName } from "../../src/features/collection/cardPricing
 import {
   createScanCatalogLookup,
   resolveScannedPrinting,
+  storeCatalogSetYears,
   syncCatalogPrintingsAndPrices,
 } from "../../src/features/collection/catalogSync"
 import { cardNameIndex, type CardNameIndex } from "../../src/features/decks/cardNameMatch"
@@ -97,6 +98,7 @@ function hydrateFromDir(game: string, dir: string) {
   pack.printings.length = 0
   catalogDb.replacePrintings(game, rows, pack.version)
   rows.length = 0
+  storeCatalogSetYears(game, pack.setYears)
   const pricePack = decodeMtgPricesPack(
     JSON.parse(gunzipIfPacked(readFileSync(join(dir, "prices.json"))).toString("utf8")),
   )

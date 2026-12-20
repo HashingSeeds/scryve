@@ -129,6 +129,7 @@ export function replaySession(
         condition: ctx.condition,
         evidence: judgment.evidence,
         visualPick: visualPickOf(resolved),
+        ...(judgment.typeOnly ? { symbolOnly: true as const } : {}),
         language: add.language,
       },
       frame.at,
