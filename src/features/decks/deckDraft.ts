@@ -125,22 +125,61 @@ export function moveTarget(deck: DeckRules, card: DeckCard) {
   return section === side ? "main" : undefined
 }
 
+function cardInSection<T extends DeckCard>(entry: T, section: string): T {
+  const board =
+    section === "sideboard" ? "sideboard" : section === "commander" ? "commander" : "main"
+  const { commanderColor: _commanderColor, ...withoutColor } = entry
+  const base = section === "commander" ? entry : (withoutColor as T)
+  if (base.section === undefined && base.board && (section === "main" || section === "sideboard")) {
+    return { ...base, board }
+  }
+  return {
+    ...base,
+    section,
+    ...(base.board ? { board } : {}),
+  }
+}
+
 function moveCopy<T extends DeckCard>(
   cards: readonly T[],
   entry: T,
   section: string,
 ): { cards: T[] } | { error: string } {
-  const board = section === "sideboard" ? "sideboard" : "main"
-  const copy: T =
-    entry.section === undefined && entry.board
-      ? { ...entry, quantity: 1, board }
-      : { ...entry, quantity: 1, section, ...(entry.board ? { board } : {}) }
+  const copy: T = { ...cardInSection(entry, section), quantity: 1 }
   const merges = cards.some((card) => printingKey(card) === printingKey(copy))
   if (!merges && entry.quantity === 1)
     return { cards: cards.map((card) => (card === entry ? copy : card)) }
   const added = addCopy(cards, copy)
   if ("error" in added) return added
   return { cards: adjustCardQuantity(added.cards, entry, -1) }
+}
+
+function moveEntriesToSection<T extends DeckCard>(
+  cards: readonly T[],
+  keys: ReadonlySet<string>,
+  section: string,
+): { cards: T[]; changed: boolean } | { error: string } {
+  let changed = false
+  const merged = new Map<string, T>()
+  const order: string[] = []
+  for (const entry of cards) {
+    const key = printingKey(entry)
+    const shouldMove = keys.has(key) && cardSection(entry) !== section
+    const next = shouldMove ? cardInSection(entry, section) : entry
+    if (shouldMove) changed = true
+    const nextKey = printingKey(next)
+    const existing = merged.get(nextKey)
+    if (existing) {
+      if (existing.quantity + next.quantity > MAX_CARD_COPIES) {
+        return { error: translate("decks:draft.copyLimit", { limit: MAX_CARD_COPIES }) }
+      }
+      merged.set(nextKey, { ...existing, quantity: existing.quantity + next.quantity })
+    } else {
+      merged.set(nextKey, next)
+      order.push(nextKey)
+    }
+  }
+  return { cards: order.map((key) => merged.get(key)!), changed }
 }
 
 export function canChooseCommander(deck: DeckRules, cards: readonly DeckCard[]) {
@@ -196,6 +235,8 @@ export type DeckEdit<Card extends DeckCard = DeckCard> =
       color?: Card["commanderColor"]
     }
   | { type: "move"; card: Card }
+  | { type: "removeMany"; keys: ReadonlySet<string>; undo?: boolean }
+  | { type: "moveMany"; keys: ReadonlySet<string>; section: string }
   | { type: "undo" }
   | { type: "note"; note: string }
 
@@ -265,6 +306,33 @@ export function editDeck<Draft extends DeckEdits>(
       if (!entry || !section) return draft
       const result = moveCopy(draft.cards, entry, section)
       if ("error" in result) return result
+      return { ...draft, cards: result.cards, undo: undefined }
+    }
+    case "removeMany": {
+      const removed = draft.cards.filter((card) => edit.keys.has(printingKey(card)))
+      if (removed.length === 0) return draft
+      const cards = draft.cards.filter((card) => !edit.keys.has(printingKey(card)))
+      const undoName =
+        removed.length === 1
+          ? removed[0].name
+          : translate("decks:cardCount", {
+              count: removed.reduce((total, card) => total + card.quantity, 0),
+            })
+      return {
+        ...draft,
+        cards,
+        undo: edit.undo === false ? undefined : { name: undoName, cards: draft.cards },
+      }
+    }
+    case "moveMany": {
+      const identity = identitySection(deck.game, deck.format)?.id
+      if (identity && edit.section === identity) return draft
+      const validSections = deckSections(deck.game, deck.format)
+      if (validSections.length > 0 && !validSections.some((s) => s.id === edit.section))
+        return draft
+      const result = moveEntriesToSection(draft.cards, edit.keys, edit.section)
+      if ("error" in result) return result
+      if (!result.changed) return draft
       return { ...draft, cards: result.cards, undo: undefined }
     }
     case "chooseCommander": {

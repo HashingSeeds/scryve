@@ -41,6 +41,7 @@ export type DeckViewInput = {
   }
   versionCache: DeckVersionCacheSnapshot
   selectedVersionId: DeckVersionRef | undefined
+  committedOverride?: { versionId: string; revision: number; cards: readonly DeckCard[] }
   loadCardDetails: () => Record<string, CommanderSelectionDetails>
 }
 
@@ -124,13 +125,32 @@ export function resolveDeckView(input: DeckViewInput) {
       ? serverVersionId(cachedVersion.versionId, versionWrites.mappedVersionId)
       : undefined
   const matchVersionId = knownDeleted ? undefined : (version?._id ?? cachedServerVersionId)
-  const storedCards = version ? deckCardsFromRows(detail?.cards ?? []) : []
+  const overrideActive =
+    input.committedOverride !== undefined &&
+    version !== undefined &&
+    input.committedOverride.versionId === version._id &&
+    (version.syncRevision ?? 0) < input.committedOverride.revision
+  const storedCards = version
+    ? overrideActive
+      ? mergedPrintings(input.committedOverride!.cards)
+      : deckCardsFromRows(detail?.cards ?? [])
+    : []
   const cachedCards =
     (detail === undefined || staleSelection) && versionCache.cards !== undefined
       ? deckCardsFromRows(versionCache.cards)
       : undefined
-  const versionTarget = version
-    ? { versionId: version._id, expectedRevision: version.syncRevision ?? 0 }
+  const committedSnapshot = version
+    ? {
+        versionId: version._id,
+        revision: overrideActive ? input.committedOverride!.revision : (version.syncRevision ?? 0),
+        cards: storedCards,
+      }
+    : undefined
+  const versionTarget = committedSnapshot
+    ? {
+        versionId: committedSnapshot.versionId,
+        expectedRevision: committedSnapshot.revision,
+      }
     : cachedVersion && versionCache.cards !== undefined
       ? {
           versionId: cachedVersion.versionId,
@@ -229,6 +249,7 @@ export function resolveDeckView(input: DeckViewInput) {
     version,
     activeVersionId,
     matchVersionId,
+    committedSnapshot,
     versionTarget,
     displayCards,
     cards,

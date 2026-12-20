@@ -1,18 +1,38 @@
 import { Share, View } from "react-native"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
+import { ConvexError } from "convex/values"
 
 import CardsRoute from "@/app/cards"
+import * as collectionStore from "@/features/collection/collectionStore"
+import {
+  addCollectionCard,
+  buildDeck,
+  createBinder,
+  listBinders,
+  listCollectionEntries,
+} from "@/features/collection/collectionStore"
+import * as deckOwnership from "@/features/collection/deckOwnership"
+import { listToBuy } from "@/features/collection/toBuyStore"
 import { OFFLINE_AFTER_MS } from "@/features/connected/boardSyncSignal"
 import { clearCardDetails, saveCardDetails } from "@/features/decks/cardDetailsCache"
 import { CardSearch } from "@/features/decks/CardSearchScreen"
 import { cardDetailsKey } from "@/features/decks/deckCards"
+import {
+  accountTransferKey,
+  loadPersistedTransfer,
+  savePersistedTransfer,
+} from "@/features/decks/deckTransfer"
+import { loadGuestDeck, saveGuestDeck } from "@/features/decks/guestDeck"
+import * as localDeckSync from "@/features/decks/localDeckSync"
 import { loadMatchSwaps } from "@/features/decks/matchSideboard"
 import { loadAccountDraft } from "@/features/decks/savedDeckDrafts"
 import { createLocalGame, createNextMatchGame } from "@/features/game/domain"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { syncLocalCards } from "@/features/rules/localCards"
 import { catalogDb } from "@/storage/catalogDb"
+import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
+import * as storageUtils from "@/utils/storage"
 import { clear as clearStorage } from "@/utils/storage"
 
 import { DeckDetailScreen } from "./DeckDetailScreen"
@@ -120,6 +140,10 @@ const mockVersionCreate = jest.fn()
 const mockVersionRename = jest.fn()
 const mockVersionDelete = jest.fn()
 const mockMappedVersion = jest.fn((versionId: string) => versionId)
+const mockMappedVersionId = (versionId: string) => {
+  const mapped = mockMappedVersion(versionId)
+  return mapped === versionId ? undefined : mapped
+}
 const mockVersionCardWriteState = {
   pending: [] as Array<Record<string, unknown>>,
   failures: [] as Array<Record<string, unknown>>,
@@ -138,14 +162,27 @@ jest.mock("@/features/decks/decksVersionWrites", () => ({
     renameVersion: mockVersionRename,
     deleteVersion: mockVersionDelete,
     mappedVersion: mockMappedVersion,
-    mappedVersionId: (versionId: string) => {
-      const mapped = mockMappedVersion(versionId)
-      return mapped === versionId ? undefined : mapped
-    },
+    mappedVersionId: mockMappedVersionId,
   }),
 }))
 
 const mockSaveVersion = jest.fn(async () => "version-main")
+const mockSyncVersionWrite = jest.fn<
+  Promise<Record<string, unknown>>,
+  [{ deckId: string; versionId: string; operationId?: string; expectedRevision: number }]
+>(async (args) => ({
+  deckId: args.deckId,
+  versionId: args.versionId,
+  revision: args.expectedRevision + 1,
+  versionNumber: 1,
+  name: "Main",
+  note: "",
+  fingerprint: "fp",
+  cardCount: 0,
+  cardQuantity: 0,
+  deleted: false,
+  updatedAt: 1,
+}))
 const mockCreateVersion = jest.fn(async () => "version-new")
 const mockUpdateVersion = jest.fn(async () => null)
 const mockDeleteVersion = jest.fn(async () => null)
@@ -304,6 +341,7 @@ jest.mock("convex/react", () => ({
   },
   useMutation: (reference: string) => {
     if (reference === "decks.saveVersion") return mockSaveVersion
+    if (reference === "decks.syncVersionWrite") return mockSyncVersionWrite
     if (reference === "decks.createVersion") return mockCreateVersion
     if (reference === "decks.updateVersion") return mockUpdateVersion
     if (reference === "decks.deleteVersion") return mockDeleteVersion
@@ -339,10 +377,12 @@ jest.mock("../../convex/_generated/api", () => ({
   api: {
     decks: {
       detail: "decks.detail",
+      listMine: "decks.listMine",
       readVersion: "decks.readVersion",
       statsForKey: "decks.statsForKey",
       capacity: "decks.capacity",
       saveVersion: "decks.saveVersion",
+      syncVersionWrite: "decks.syncVersionWrite",
       createVersion: "decks.createVersion",
       updateVersion: "decks.updateVersion",
       deleteVersion: "decks.deleteVersion",
@@ -442,6 +482,22 @@ describe("DeckDetailScreen", () => {
     mockVersionCacheReadCards.mockReset()
     mockVersionCacheRecord.mockClear()
     mockConvexClient = undefined
+    mockSyncVersionWrite.mockReset()
+    mockSyncVersionWrite.mockImplementation(
+      async (args: { deckId: string; versionId: string; expectedRevision: number }) => ({
+        deckId: args.deckId,
+        versionId: args.versionId,
+        revision: args.expectedRevision + 1,
+        versionNumber: 1,
+        name: "Main",
+        note: "",
+        fingerprint: "fp",
+        cardCount: 0,
+        cardQuantity: 0,
+        deleted: false,
+        updatedAt: 1,
+      }),
+    )
     mockMappedVersion.mockImplementation((versionId: string) => versionId)
   })
 
@@ -2390,6 +2446,7 @@ describe("DeckDetailScreen", () => {
     fireEvent.press(view.getByTestId("deck-settings-button"))
     const sheet = within(view.getByTestId("deck-actions-sheet"))
     expect(sheet.getAllByRole("button").map((row) => row.props.testID)).toEqual([
+      "deck-action-selectCards",
       "deck-action-built",
       "deck-action-versions",
       "deck-action-details",
@@ -2502,6 +2559,7 @@ describe("DeckDetailScreen", () => {
     fireEvent.press(view.getByTestId("deck-settings-button"))
     const sheet = within(view.getByTestId("deck-actions-sheet"))
     expect(sheet.getAllByRole("button").map((row) => row.props.testID)).toEqual([
+      "deck-action-selectCards",
       "deck-action-built",
       "deck-action-versions",
       "deck-action-details",
@@ -2978,5 +3036,1568 @@ describe("DeckDetailScreen", () => {
     fireEvent.press(view.getByLabelText("Add Usopp to deck"))
     expect(view.queryByText("You’re offline. Cards already in your decks can be added.")).toBeNull()
     expect(view.getByText("Added Usopp.")).toBeTruthy()
+  })
+
+  describe("multi-select bulk actions", () => {
+    const bolt = {
+      name: "Lightning Bolt",
+      quantity: 2,
+      oracleId: "ora-bolt",
+      scryfallId: "scry-bolt",
+      section: "main",
+      board: "main",
+    }
+    const solRing = {
+      name: "Sol Ring",
+      quantity: 1,
+      oracleId: "ora-sol",
+      scryfallId: "scry-sol",
+      section: "main",
+      board: "main",
+    }
+
+    beforeEach(() => {
+      localCardDb.clearAll()
+      catalogDb.clearAll()
+      mockDetail.value = {
+        ...loadedDetail,
+        deck: {
+          ...loadedDetail.deck,
+          _id: "deck-1",
+          deckKey: "deck-key-1",
+          name: "Burn",
+          game: "mtg",
+          format: "commander",
+          note: "",
+        },
+        version: { ...mainVersion, _id: "version-1", versionNumber: 1, name: "v1" },
+        versions: [
+          { ...mainVersion, _id: "version-1", versionNumber: 1, name: "v1", cardQuantity: 3 },
+        ],
+        cards: [bolt, solRing],
+        capacity: { used: 2, limit: 5, premium: true, canCreate: true },
+      }
+    })
+
+    it("enters via Select cards menu, scopes Mark owned to selected missing cards, and hides Mark owned when already owned", () => {
+      catalogDb.replacePrintings(
+        "mtg",
+        [
+          {
+            game: "mtg",
+            printingId: "scry-bolt",
+            cardId: "ora-bolt",
+            name: "Lightning Bolt",
+            nameNormalized: "lightning bolt",
+            setCode: "fdn",
+            collectorNumber: "100",
+            finishes: ["nonfoil"],
+          },
+        ],
+        "v1",
+      )
+      const view = renderDetail()
+
+      fireEvent.press(view.getByTestId("deck-settings-button"))
+      fireEvent.press(view.getByTestId("deck-action-selectCards"))
+      expect(view.getByTestId("deck-selection-done")).toBeTruthy()
+
+      fireEvent.press(view.getByTestId("deck-card-row-main:scry-bolt"))
+      expect(view.getByTestId("deck-selection-mark-owned")).toBeTruthy()
+      fireEvent.press(view.getByTestId("deck-selection-mark-owned"))
+
+      const sheet = view.getByTestId("deck-add-collection-sheet")
+      expect(within(sheet).getByText("Add 2 selected cards")).toBeTruthy()
+      fireEvent.press(within(sheet).getByTestId("deck-add-collection-confirm"))
+
+      expect(listCollectionEntries({ game: "mtg" })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+      expect(view.queryByTestId("deck-selection-done")).toBeNull()
+
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      expect(view.queryByTestId("deck-selection-mark-owned")).toBeNull()
+    })
+
+    it("puts selected cards in To buy without touching collection and reports repeats", () => {
+      addCollectionCard({
+        game: "mtg",
+        cardId: "ora-sol",
+        printingId: "scry-sol",
+        name: "Sol Ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        quantity: 1,
+      })
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-card-row-main:scry-sol"))
+      fireEvent.press(view.getByTestId("deck-selection-to-buy"))
+
+      expect(view.getByTestId("deck-to-buy-notice")).toHaveTextContent("Saved 3 to To buy")
+      expect(listToBuy("mtg")).toHaveLength(2)
+      expect(listCollectionEntries({ game: "mtg" })).toEqual([
+        expect.objectContaining({ name: "Sol Ring", quantity: 1 }),
+      ])
+
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-to-buy"))
+      expect(view.getByTestId("deck-to-buy-notice")).toHaveTextContent("Already on To buy")
+    })
+
+    it("moves selected cards to another section in this deck and excludes Commander", () => {
+      const view = renderDetail()
+
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+
+      const sheet = within(view.getByTestId("deck-move-selected-sheet"))
+      expect(sheet.getByText("In this deck")).toBeTruthy()
+      expect(sheet.queryByTestId("deck-action-section-commander")).toBeNull()
+      expect(sheet.queryByText("Other places")).toBeNull()
+
+      fireEvent.press(sheet.getByTestId("deck-action-section-sideboard"))
+      expect(view.getByTestId("deck-moved-notice")).toHaveTextContent("Moved 2 cards to Sideboard")
+      expect(view.getByTestId("deck-card-row-sideboard:scry-bolt")).toBeTruthy()
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+    })
+
+    it("moves selected cards to another deck and transfers physical copies when both decks are built", async () => {
+      const targetLocal = saveGuestDeck({
+        name: "Jeskai",
+        game: "mtg",
+        format: "modern",
+        cards: [
+          {
+            name: "Island",
+            quantity: 4,
+            scryfallId: "scry-island",
+            section: "main",
+            board: "main",
+          },
+        ],
+      })
+      const targetKey = targetLocal.deckKey ?? targetLocal.localId
+      const boltEntry = addCollectionCard({
+        game: "mtg",
+        cardId: "ora-bolt",
+        printingId: "scry-bolt",
+        name: "Lightning Bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        quantity: 2,
+      })
+      buildDeck({ deckKey: "deck-key-1", name: "Burn", game: "mtg" }, [
+        { id: boltEntry.id, quantity: 2 },
+      ])
+      buildDeck({ deckKey: targetKey, name: "Jeskai", game: "mtg" }, [])
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+
+      const sheet = within(view.getByTestId("deck-move-selected-sheet"))
+      expect(sheet.getByText("Another deck")).toBeTruthy()
+      fireEvent.press(sheet.getByTestId(`deck-action-deck-local-${targetLocal.localId}`))
+
+      await waitFor(() =>
+        expect(view.getByTestId("deck-moved-notice")).toHaveTextContent("Moved 2 cards to Jeskai"),
+      )
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+      expect(loadGuestDeck(targetLocal.localId)?.deck.cards).toEqual(
+        expect.arrayContaining([expect.objectContaining({ name: "Lightning Bolt", quantity: 2 })]),
+      )
+      expect(listCollectionEntries({ game: "mtg", binderId: targetKey })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+      expect(listCollectionEntries({ game: "mtg", binderId: "deck-key-1" })).toEqual([])
+    })
+
+    it("moves selected cards to a synced target deck via revision-checked syncVersionWrite on both sides", async () => {
+      mockDeckSyncState.enabled = true
+      mockDeckSyncState.metadata = [
+        {
+          id: "deck-1",
+          deckId: "deck-1",
+          deckKey: "deck-key-1",
+          revision: 1,
+          name: "Burn",
+          format: "commander",
+          game: "mtg",
+          note: "",
+          deleted: false,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+        {
+          id: "deck-2",
+          deckId: "deck-2",
+          deckKey: "deck-key-2",
+          revision: 1,
+          name: "Izzet",
+          format: "modern",
+          game: "mtg",
+          note: "",
+          deleted: false,
+          createdAt: 1,
+          updatedAt: 3,
+        },
+      ]
+      mockConvexClient = {
+        query: jest.fn(async (ref: string) => {
+          if (ref === "decks.listMine") return { decks: [] }
+          return {
+            deck: {
+              _id: "deck-2",
+              deckKey: "deck-key-2",
+              name: "Izzet",
+              game: "mtg",
+              format: "modern",
+            },
+            version: { _id: "v-2", versionNumber: 1, syncRevision: 4 },
+            cards: [{ name: "Opt", quantity: 4, scryfallId: "scry-opt", section: "main" }],
+          }
+        }),
+      }
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+
+      const sheet = within(view.getByTestId("deck-move-selected-sheet"))
+      fireEvent.press(sheet.getByTestId("deck-action-deck-synced-deck-2"))
+
+      await waitFor(() =>
+        expect(view.getByTestId("deck-moved-notice")).toHaveTextContent("Moved 2 cards to Izzet"),
+      )
+      expect(mockSaveVersion).not.toHaveBeenCalled()
+      expect(mockSyncVersionWrite).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          deckId: "deck-2",
+          versionId: "v-2",
+          expectedRevision: 4,
+          returnConflict: true,
+          cards: expect.arrayContaining([
+            expect.objectContaining({ name: "Opt", quantity: 4 }),
+            expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+          ]),
+        }),
+      )
+      expect(mockSyncVersionWrite).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          deckId: "deck-1",
+          versionId: "version-1",
+          expectedRevision: 0,
+          returnConflict: true,
+          cards: [expect.objectContaining({ name: "Sol Ring", quantity: 1 })],
+        }),
+      )
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+      expect(view.queryByTestId("deck-draft-bar")).toBeNull()
+    })
+
+    it("does not resurrect moved cards when discarding an unrelated draft edit", async () => {
+      const targetLocal = saveGuestDeck({
+        name: "Jeskai",
+        game: "mtg",
+        format: "modern",
+        cards: [],
+      })
+
+      const view = renderDetail()
+      fireEvent.changeText(view.getByTestId("deck-note-input"), "Sideboard plan")
+      expect(view.getByTestId("deck-draft-bar")).toBeTruthy()
+
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      fireEvent.press(
+        within(view.getByTestId("deck-move-selected-sheet")).getByTestId(
+          `deck-action-deck-local-${targetLocal.localId}`,
+        ),
+      )
+
+      await waitFor(() =>
+        expect(view.getByTestId("deck-moved-notice")).toHaveTextContent("Moved 2 cards to Jeskai"),
+      )
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+
+      fireEvent.press(view.getByTestId("deck-draft-discard"))
+      fireEvent.press(view.getByTestId("deck-discard-confirm"))
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+      expect(loadGuestDeck(targetLocal.localId)?.deck.cards).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+    })
+
+    it("rolls back destination on definitive source rejection and replays same sourceOperationId on unknown source error", async () => {
+      const targetLocal = saveGuestDeck({
+        name: "Jeskai",
+        game: "mtg",
+        format: "modern",
+        cards: [{ name: "Island", quantity: 4, scryfallId: "scry-island", section: "main" }],
+      })
+
+      mockSyncVersionWrite.mockRejectedValueOnce(
+        new ConvexError({ code: "invalid_revision", message: "Version changed" }),
+      )
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      fireEvent.press(
+        within(view.getByTestId("deck-move-selected-sheet")).getByTestId(
+          `deck-action-deck-local-${targetLocal.localId}`,
+        ),
+      )
+
+      await waitFor(() => expect(view.getByText("Version changed")).toBeTruthy())
+      expect(view.getByTestId("deck-card-row-main:scry-bolt")).toBeTruthy()
+      expect(loadGuestDeck(targetLocal.localId)?.deck.cards).toEqual([
+        expect.objectContaining({ name: "Island", quantity: 4 }),
+      ])
+
+      mockConvexClient = {
+        query: jest.fn(async (ref: string) => {
+          if (ref === "decks.listMine") {
+            return {
+              decks: [
+                {
+                  _id: "deck-2",
+                  deckKey: "deck-key-2",
+                  name: "Izzet",
+                  format: "modern",
+                  game: "mtg",
+                  updatedAt: 5,
+                },
+              ],
+            }
+          }
+          return {
+            deck: {
+              _id: "deck-2",
+              deckKey: "deck-key-2",
+              name: "Izzet",
+              game: "mtg",
+              format: "modern",
+            },
+            version: { _id: "v-2", versionNumber: 1, syncRevision: 2 },
+            cards: [],
+          }
+        }),
+      }
+      mockSyncVersionWrite.mockClear()
+      let sourceAttemptOpId: string | undefined
+      mockSyncVersionWrite
+        .mockResolvedValueOnce({
+          deckId: "deck-2",
+          versionId: "v-2",
+          revision: 3,
+          versionNumber: 1,
+          name: "Main",
+          note: "",
+          fingerprint: "fp",
+          cardCount: 1,
+          cardQuantity: 2,
+          deleted: false,
+          updatedAt: 1,
+        })
+        .mockImplementationOnce(async (args) => {
+          sourceAttemptOpId = args.operationId
+          throw new Error("Network lost")
+        })
+
+      fireEvent.press(view.getByTestId("deck-selection-done"))
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      await waitFor(() =>
+        expect(mockConvexClient?.query).toHaveBeenCalledWith("decks.listMine", {}),
+      )
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      fireEvent.press(
+        within(view.getByTestId("deck-move-selected-sheet")).getByTestId(
+          "deck-action-deck-synced-deck-2",
+        ),
+      )
+
+      await waitFor(() => expect(view.getByTestId("deck-transfer-retry")).toBeTruthy())
+      expect(mockSyncVersionWrite).toHaveBeenCalledTimes(2)
+      expect(loadPersistedTransfer(accountTransferKey(undefined, "deck-1"))).toMatchObject({
+        stage: "source_removal",
+        sourceWriteUnknown: true,
+        sourceOperationId: sourceAttemptOpId,
+      })
+      expect(view.getByTestId("deck-transfer-recovery")).toHaveTextContent(
+        "Moved to Izzet, but couldn’t finish removing them from this deck.",
+      )
+      expect(view.queryByTestId("deck-draft-bar")).toBeNull()
+
+      const callsBeforeRetry = mockSyncVersionWrite.mock.calls.length
+      fireEvent.press(view.getByTestId("deck-transfer-retry"))
+      await waitFor(() =>
+        expect(view.getByTestId("deck-moved-notice")).toHaveTextContent("Moved 2 cards to Izzet"),
+      )
+      expect(mockSyncVersionWrite.mock.calls.length).toBe(callsBeforeRetry + 1)
+      expect(mockSyncVersionWrite).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          deckId: "deck-1",
+          versionId: "version-1",
+          operationId: sourceAttemptOpId,
+        }),
+      )
+      expect(view.queryByTestId("deck-transfer-retry")).toBeNull()
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+    })
+
+    it("aborts cleanly on destination revision conflict without modifying the source deck", async () => {
+      mockConvexClient = {
+        query: jest.fn(async (ref: string) => {
+          if (ref === "decks.listMine") {
+            return {
+              decks: [
+                {
+                  _id: "deck-2",
+                  deckKey: "deck-key-2",
+                  name: "Izzet",
+                  format: "modern",
+                  game: "mtg",
+                  updatedAt: 5,
+                },
+              ],
+            }
+          }
+          return {
+            deck: {
+              _id: "deck-2",
+              deckKey: "deck-key-2",
+              name: "Izzet",
+              game: "mtg",
+              format: "modern",
+            },
+            version: { _id: "v-2", versionNumber: 1, syncRevision: 2 },
+            cards: [],
+          }
+        }),
+      }
+      mockSyncVersionWrite.mockResolvedValueOnce({
+        status: "conflict",
+        version: {
+          deckId: "deck-2",
+          versionId: "v-2",
+          revision: 3,
+          versionNumber: 1,
+          name: "Main",
+          note: "",
+          fingerprint: "fp",
+          cardCount: 1,
+          cardQuantity: 1,
+          deleted: false,
+          updatedAt: 1,
+        },
+      })
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      await waitFor(() =>
+        expect(mockConvexClient?.query).toHaveBeenCalledWith("decks.listMine", {}),
+      )
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      fireEvent.press(
+        within(view.getByTestId("deck-move-selected-sheet")).getByTestId(
+          "deck-action-deck-synced-deck-2",
+        ),
+      )
+
+      await waitFor(() =>
+        expect(view.getByText("That deck changed on another device. Try again.")).toBeTruthy(),
+      )
+      expect(mockSyncVersionWrite).toHaveBeenCalledTimes(1)
+      expect(view.getByTestId("deck-card-row-main:scry-bolt")).toBeTruthy()
+    })
+
+    it("rechecks local deck sync status before writing after the Move sheet is already open", async () => {
+      const targetLocal = saveGuestDeck({
+        name: "Jeskai",
+        game: "mtg",
+        format: "modern",
+        cards: [],
+      })
+      let syncing = false
+      const syncSpy = jest
+        .spyOn(localDeckSync, "isLocalDeckSyncing")
+        .mockImplementation((id) => syncing && id === targetLocal.localId)
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+
+      syncing = true
+      fireEvent.press(
+        within(view.getByTestId("deck-move-selected-sheet")).getByTestId(
+          `deck-action-deck-local-${targetLocal.localId}`,
+        ),
+      )
+
+      await waitFor(() => expect(view.getByText("Waiting for your changes to sync.")).toBeTruthy())
+      expect(loadGuestDeck(targetLocal.localId)?.deck.cards).toEqual([])
+      expect(view.getByTestId("deck-card-row-main:scry-bolt")).toBeTruthy()
+      syncSpy.mockRestore()
+    })
+
+    it("shows Other places only for a built deck with owned copies in its place and moves copies + commits source", async () => {
+      const binder = createBinder({ kind: "binder", name: "Trade Binder", game: "mtg" })
+      const boltEntry = addCollectionCard({
+        game: "mtg",
+        cardId: "ora-bolt",
+        printingId: "scry-bolt",
+        name: "Lightning Bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        quantity: 1,
+      })
+      buildDeck({ deckKey: "deck-key-1", name: "Burn", game: "mtg" }, [
+        { id: boltEntry.id, quantity: 1 },
+      ])
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-sol"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      expect(
+        within(view.getByTestId("deck-move-selected-sheet")).queryByText("Other places"),
+      ).toBeNull()
+      fireEvent.press(view.getByTestId("deck-selection-done"))
+
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      const sheet = within(view.getByTestId("deck-move-selected-sheet"))
+      expect(sheet.getByText("Other places")).toBeTruthy()
+      expect(sheet.getByTestId("deck-action-place-unsorted")).toBeTruthy()
+      expect(sheet.getByTestId("deck-action-place-new")).toBeTruthy()
+
+      fireEvent.press(sheet.getByTestId(`deck-action-place-${binder.id}`))
+      await waitFor(() =>
+        expect(view.getByTestId("deck-moved-notice")).toHaveTextContent(
+          "Moved 1 card to Trade Binder",
+        ),
+      )
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+      expect(view.queryByTestId("deck-draft-bar")).toBeNull()
+      expect(listCollectionEntries({ game: "mtg", binderId: binder.id })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
+      ])
+      expect(listCollectionEntries({ game: "mtg", binderId: "deck-key-1" })).toEqual([])
+    })
+
+    it("handles collection write failure, zero-copy move, and source-commit rollback for Other places", async () => {
+      const binder = createBinder({ kind: "binder", name: "Trade Binder", game: "mtg" })
+      const boltEntry = addCollectionCard({
+        game: "mtg",
+        cardId: "ora-bolt",
+        printingId: "scry-bolt",
+        name: "Lightning Bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        quantity: 2,
+      })
+      buildDeck({ deckKey: "deck-key-1", name: "Burn", game: "mtg" }, [
+        { id: boltEntry.id, quantity: 2 },
+      ])
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+
+      const moveSpy = jest
+        .spyOn(collectionStore, "moveCollectionCopies")
+        .mockImplementationOnce(() => {
+          throw new Error("Disk full")
+        })
+      fireEvent.press(
+        within(view.getByTestId("deck-move-selected-sheet")).getByTestId(
+          `deck-action-place-${binder.id}`,
+        ),
+      )
+      await waitFor(() =>
+        expect(view.getByText("Couldn’t move those copies in your collection.")).toBeTruthy(),
+      )
+      expect(view.getByTestId("deck-card-row-main:scry-bolt")).toBeTruthy()
+      expect(listCollectionEntries({ game: "mtg", binderId: "deck-key-1" })).toHaveLength(1)
+      moveSpy.mockRestore()
+
+      mockSyncVersionWrite.mockRejectedValueOnce(
+        new ConvexError({ code: "invalid_revision", message: "Source failed" }),
+      )
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      fireEvent.press(
+        within(view.getByTestId("deck-move-selected-sheet")).getByTestId(
+          `deck-action-place-${binder.id}`,
+        ),
+      )
+      await waitFor(() => expect(view.getByText("Source failed")).toBeTruthy())
+      expect(view.getByTestId("deck-card-row-main:scry-bolt")).toBeTruthy()
+      expect(listCollectionEntries({ game: "mtg", binderId: binder.id })).toEqual([])
+      expect(listCollectionEntries({ game: "mtg", binderId: "deck-key-1" })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      fireEvent.press(view.getByTestId("deck-action-place-new"))
+      collectionStore.moveCollectionCopies(
+        listCollectionEntries({ game: "mtg", binderId: "deck-key-1" }).map((entry) => ({
+          id: entry.id,
+          quantity: entry.quantity,
+        })),
+        undefined,
+      )
+      fireEvent.changeText(view.getByTestId("place-name-input"), "Never Created")
+      fireEvent.press(view.getByTestId("place-name-submit"))
+      await waitFor(() =>
+        expect(
+          view.getByText("None of the selected cards are in this deck’s copies."),
+        ).toBeTruthy(),
+      )
+      expect(listBinders("binder").find((b) => b.name === "Never Created")).toBeUndefined()
+      expect(view.getByTestId("deck-card-row-main:scry-bolt")).toBeTruthy()
+    })
+
+    it("supports + New place inside Other places to create a binder and move cards into it", async () => {
+      const boltEntry = addCollectionCard({
+        game: "mtg",
+        cardId: "ora-bolt",
+        printingId: "scry-bolt",
+        name: "Lightning Bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        quantity: 2,
+      })
+      buildDeck({ deckKey: "deck-key-1", name: "Burn", game: "mtg" }, [
+        { id: boltEntry.id, quantity: 2 },
+      ])
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      fireEvent.press(view.getByTestId("deck-action-place-new"))
+
+      fireEvent.changeText(view.getByTestId("place-name-input"), "Red Staples")
+      fireEvent.press(view.getByTestId("place-name-submit"))
+
+      await waitFor(() =>
+        expect(view.getByTestId("deck-moved-notice")).toHaveTextContent(
+          "Moved 2 cards to Red Staples",
+        ),
+      )
+      const created = listBinders("binder").find((b) => b.name === "Red Staples")
+      expect(created).toBeTruthy()
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+      expect(listCollectionEntries({ game: "mtg", binderId: created?.id })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+    })
+
+    it("does not rescan collection or rebuild ownership views on each selection toggle", () => {
+      addCollectionCard({
+        game: "mtg",
+        cardId: "ora-bolt",
+        printingId: "scry-bolt",
+        name: "Lightning Bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        quantity: 2,
+      })
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+
+      const listSpy = jest.spyOn(collectionStore, "listCollectionEntries")
+      const ownershipViewsSpy = jest.spyOn(deckOwnership, "computeDeckOwnershipViews")
+
+      fireEvent.press(view.getByTestId("deck-card-row-main:scry-sol"))
+      fireEvent.press(view.getByTestId("deck-card-row-main:scry-sol"))
+      fireEvent.press(view.getByTestId("deck-card-row-main:scry-bolt"))
+
+      expect(listSpy).not.toHaveBeenCalled()
+      expect(ownershipViewsSpy).not.toHaveBeenCalled()
+      listSpy.mockRestore()
+      ownershipViewsSpy.mockRestore()
+    })
+
+    it("locks version switching during selection and clears selection when version changes", () => {
+      mockDetail.value = {
+        ...mockDetail.value,
+        versions: [mainVersion, sideboardVersion],
+        version: mainVersion,
+      }
+      const view = renderDetail()
+      expect(view.getByTestId("deck-version-button").props.accessibilityRole).toBe("button")
+
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      expect(view.getByTestId("deck-version-button").props.accessibilityRole).toBeUndefined()
+
+      mockDetail.value = {
+        ...mockDetail.value,
+        versions: [mainVersion, sideboardVersion],
+        version: sideboardVersion,
+      }
+      view.rerender(
+        <ThemeProvider initialContext="light">
+          <DeckDetailScreen deckId="deck-1" onBack={jest.fn()} />
+        </ThemeProvider>,
+      )
+      expect(view.queryByTestId("deck-selection-done")).toBeNull()
+    })
+
+    it("removes selected cards from the deck draft while leaving collection untouched", () => {
+      addCollectionCard({
+        game: "mtg",
+        cardId: "ora-bolt",
+        printingId: "scry-bolt",
+        name: "Lightning Bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        quantity: 2,
+      })
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-remove"))
+
+      expect(view.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+      expect(view.getByText("Undo")).toBeTruthy()
+      expect(listCollectionEntries({ game: "mtg" })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+    })
+
+    it("persists the transfer record before the first write and resumes both interrupted destination and source removal across remount", async () => {
+      mockConvexClient = {
+        query: jest.fn(async (ref: string) => {
+          if (ref === "decks.listMine") {
+            return {
+              decks: [
+                {
+                  _id: "deck-2",
+                  deckKey: "deck-key-2",
+                  name: "Izzet",
+                  format: "modern",
+                  game: "mtg",
+                  updatedAt: 5,
+                },
+              ],
+            }
+          }
+          return {
+            deck: {
+              _id: "deck-2",
+              deckKey: "deck-key-2",
+              name: "Izzet",
+              game: "mtg",
+              format: "modern",
+            },
+            version: { _id: "v-2", versionNumber: 1, syncRevision: 4 },
+            cards: [],
+          }
+        }),
+      }
+
+      const key = accountTransferKey(undefined, "deck-1")
+      let persistedBeforeDestWrite: ReturnType<typeof loadPersistedTransfer>
+      let firstDestOpId: string | undefined
+      mockSyncVersionWrite.mockImplementationOnce(async (args) => {
+        persistedBeforeDestWrite = loadPersistedTransfer(key)
+        firstDestOpId = args.operationId
+        throw new Error("Connection dropped mid-destination")
+      })
+
+      const firstView = renderDetail()
+      fireEvent(firstView.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      await waitFor(() =>
+        expect(mockConvexClient?.query).toHaveBeenCalledWith("decks.listMine", {}),
+      )
+      fireEvent.press(firstView.getByTestId("deck-selection-move-to"))
+      fireEvent.press(
+        within(firstView.getByTestId("deck-move-selected-sheet")).getByTestId(
+          "deck-action-deck-synced-deck-2",
+        ),
+      )
+
+      await waitFor(() => expect(firstView.getByTestId("deck-transfer-retry")).toBeTruthy())
+      expect(persistedBeforeDestWrite).toMatchObject({
+        stage: "destination",
+        destinationVersionId: "v-2",
+        destinationExpectedRevision: 4,
+        destinationOperationId: firstDestOpId,
+      })
+      firstView.unmount()
+
+      const reopened = renderDetail()
+      expect(reopened.getByTestId("deck-transfer-recovery")).toHaveTextContent(
+        "A move to Izzet was interrupted.",
+      )
+      expect(reopened.getByTestId("deck-transfer-retry")).toHaveTextContent("Finish move")
+
+      mockSyncVersionWrite
+        .mockResolvedValueOnce({
+          deckId: "deck-2",
+          versionId: "v-2",
+          revision: 5,
+          versionNumber: 1,
+          name: "Main",
+          note: "",
+          fingerprint: "fp",
+          cardCount: 1,
+          cardQuantity: 2,
+          deleted: false,
+          updatedAt: 1,
+        })
+        .mockRejectedValueOnce(new Error("Source write failed after resume"))
+
+      fireEvent.press(reopened.getByTestId("deck-transfer-retry"))
+      await waitFor(() =>
+        expect(reopened.getByTestId("deck-transfer-recovery")).toHaveTextContent(
+          "Moved to Izzet, but couldn’t finish removing them from this deck.",
+        ),
+      )
+      expect(mockSyncVersionWrite).toHaveBeenCalledWith(
+        expect.objectContaining({
+          deckId: "deck-2",
+          versionId: "v-2",
+          operationId: firstDestOpId,
+          expectedRevision: 4,
+        }),
+      )
+      reopened.unmount()
+
+      const thirdView = renderDetail()
+      expect(thirdView.getByTestId("deck-transfer-retry")).toHaveTextContent("Finish removing")
+      fireEvent.press(thirdView.getByTestId("deck-transfer-retry"))
+      await waitFor(() =>
+        expect(thirdView.getByTestId("deck-moved-notice")).toHaveTextContent(
+          "Moved 2 cards to Izzet",
+        ),
+      )
+      expect(loadPersistedTransfer(key)).toBeUndefined()
+      expect(thirdView.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+    })
+
+    it("blocks cross-destination moves when the deck has unsaved card changes while keeping section moves enabled", () => {
+      const targetLocal = saveGuestDeck({
+        name: "Jeskai",
+        game: "mtg",
+        format: "modern",
+        cards: [],
+      })
+      const binder = createBinder({ kind: "binder", name: "Trade Binder", game: "mtg" })
+      const boltEntry = addCollectionCard({
+        game: "mtg",
+        cardId: "ora-bolt",
+        printingId: "scry-bolt",
+        name: "Lightning Bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        quantity: 2,
+      })
+      buildDeck({ deckKey: "deck-key-1", name: "Burn", game: "mtg" }, [
+        { id: boltEntry.id, quantity: 2 },
+      ])
+
+      const view = renderDetail()
+      changeCopies(view, "Sol Ring", "increment")
+      expect(view.getByTestId("deck-draft-bar")).toBeTruthy()
+
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      const sheet = within(view.getByTestId("deck-move-selected-sheet"))
+
+      const targetDeckRow = sheet.getByTestId(`deck-action-deck-local-${targetLocal.localId}`)
+      const targetPlaceRow = sheet.getByTestId(`deck-action-place-${binder.id}`)
+      expect(targetDeckRow.props.accessibilityState?.disabled).toBe(true)
+      expect(targetPlaceRow.props.accessibilityState?.disabled).toBe(true)
+      expect(sheet.getAllByText("Save or discard your card changes first.").length).toBeGreaterThan(
+        0,
+      )
+
+      fireEvent.press(targetDeckRow)
+      fireEvent.press(targetPlaceRow)
+      expect(loadGuestDeck(targetLocal.localId)?.deck.cards).toEqual([])
+      expect(listCollectionEntries({ game: "mtg", binderId: binder.id })).toEqual([])
+
+      fireEvent.press(sheet.getByTestId("deck-action-section-sideboard"))
+      expect(view.getByTestId("deck-moved-notice")).toHaveTextContent("Moved 2 cards to Sideboard")
+      expect(view.getByTestId("deck-card-row-sideboard:scry-bolt")).toBeTruthy()
+    })
+
+    it("subtracts only the transferred quantities on retry when a concurrent edit raises the source quantity", async () => {
+      mockConvexClient = {
+        query: jest.fn(async (ref: string) => {
+          if (ref === "decks.listMine") {
+            return {
+              decks: [
+                {
+                  _id: "deck-2",
+                  deckKey: "deck-key-2",
+                  name: "Izzet",
+                  format: "modern",
+                  game: "mtg",
+                  updatedAt: 5,
+                },
+              ],
+            }
+          }
+          return {
+            deck: {
+              _id: "deck-2",
+              deckKey: "deck-key-2",
+              name: "Izzet",
+              game: "mtg",
+              format: "modern",
+            },
+            version: { _id: "v-2", versionNumber: 1, syncRevision: 2 },
+            cards: [],
+          }
+        }),
+      }
+      mockSyncVersionWrite
+        .mockResolvedValueOnce({
+          deckId: "deck-2",
+          versionId: "v-2",
+          revision: 3,
+          versionNumber: 1,
+          name: "Main",
+          note: "",
+          fingerprint: "fp",
+          cardCount: 1,
+          cardQuantity: 2,
+          deleted: false,
+          updatedAt: 1,
+        })
+        .mockResolvedValueOnce({
+          status: "conflict",
+          version: {
+            deckId: "deck-1",
+            versionId: "version-1",
+            revision: 2,
+            versionNumber: 1,
+            name: "Main",
+            note: "",
+            fingerprint: "fp",
+            cardCount: 2,
+            cardQuantity: 4,
+            deleted: false,
+            updatedAt: 1,
+          },
+        })
+        .mockResolvedValueOnce({
+          status: "conflict",
+          version: {
+            deckId: "deck-2",
+            versionId: "v-2",
+            revision: 4,
+            versionNumber: 1,
+            name: "Main",
+            note: "",
+            fingerprint: "fp",
+            cardCount: 1,
+            cardQuantity: 3,
+            deleted: false,
+            updatedAt: 2,
+          },
+        })
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      await waitFor(() =>
+        expect(mockConvexClient?.query).toHaveBeenCalledWith("decks.listMine", {}),
+      )
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      fireEvent.press(
+        within(view.getByTestId("deck-move-selected-sheet")).getByTestId(
+          "deck-action-deck-synced-deck-2",
+        ),
+      )
+
+      await waitFor(() => expect(view.getByTestId("deck-transfer-retry")).toBeTruthy())
+
+      mockDetail.value = {
+        ...mockDetail.value,
+        version: {
+          ...mainVersion,
+          _id: "version-1",
+          versionNumber: 1,
+          name: "v1",
+          syncRevision: 2,
+        },
+        cards: [{ ...bolt, quantity: 3 }, solRing],
+      }
+      view.rerender(
+        <ThemeProvider initialContext="light">
+          <DeckDetailScreen deckId="deck-1" onBack={jest.fn()} />
+        </ThemeProvider>,
+      )
+
+      fireEvent.press(view.getByTestId("deck-transfer-retry"))
+      await waitFor(() =>
+        expect(view.getByTestId("deck-moved-notice")).toHaveTextContent("Moved 2 cards to Izzet"),
+      )
+      expect(mockSyncVersionWrite).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          deckId: "deck-1",
+          versionId: "version-1",
+          expectedRevision: 2,
+          cards: [
+            expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
+            expect.objectContaining({ name: "Sol Ring", quantity: 1 }),
+          ],
+        }),
+      )
+    })
+
+    it("blocks cross-destination moves when the account source is offline or has queued version writes", () => {
+      const targetLocal = saveGuestDeck({
+        name: "Jeskai",
+        game: "mtg",
+        format: "modern",
+        cards: [],
+      })
+      mockDeckSyncState.enabled = true
+      mockVersionCardWriteState.pending = [
+        {
+          operationId: "op-pending",
+          deckId: "deck-1",
+          versionId: "version-1",
+          expectedRevision: 0,
+          cards: [bolt, solRing],
+        },
+      ]
+
+      const access = {
+        ready: true,
+        loading: false,
+        signedIn: true,
+        ownerId: "owner-a",
+        request: jest.fn(),
+      }
+      const view = render(
+        <ThemeProvider initialContext="light">
+          <DeckDetailScreen deckId="deck-1" onBack={jest.fn()} access={access} />
+        </ThemeProvider>,
+      )
+
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      const pendingSheet = within(view.getByTestId("deck-move-selected-sheet"))
+      const localRowWhilePending = pendingSheet.getByTestId(
+        `deck-action-deck-local-${targetLocal.localId}`,
+      )
+      expect(localRowWhilePending.props.accessibilityState?.disabled).toBe(true)
+      expect(pendingSheet.getByText("Waiting for your changes to sync.")).toBeTruthy()
+      fireEvent.press(localRowWhilePending)
+      expect(mockVersionCardUpdate).not.toHaveBeenCalled()
+      expect(loadGuestDeck(targetLocal.localId)?.deck.cards).toEqual([])
+
+      mockVersionCardWriteState.pending = []
+      mockConnectionState.isWebSocketConnected = false
+      view.rerender(
+        <ThemeProvider initialContext="light">
+          <DeckDetailScreen deckId="deck-1" onBack={jest.fn()} access={access} />
+        </ThemeProvider>,
+      )
+      const offlineSheet = within(view.getByTestId("deck-move-selected-sheet"))
+      const localRowWhileOffline = offlineSheet.getByTestId(
+        `deck-action-deck-local-${targetLocal.localId}`,
+      )
+      expect(localRowWhileOffline.props.accessibilityState?.disabled).toBe(true)
+      expect(offlineSheet.getByText("Reconnect to continue.")).toBeTruthy()
+      fireEvent.press(localRowWhileOffline)
+      expect(mockVersionCardUpdate).not.toHaveBeenCalled()
+      expect(loadGuestDeck(targetLocal.localId)?.deck.cards).toEqual([])
+    })
+
+    it("surfaces a persisted physical-copy retry notice when moving physical copies between built decks fails", async () => {
+      const targetLocal = saveGuestDeck({
+        name: "Jeskai",
+        game: "mtg",
+        format: "modern",
+        cards: [],
+      })
+      const targetKey = targetLocal.deckKey ?? targetLocal.localId
+      const boltEntry = addCollectionCard({
+        game: "mtg",
+        cardId: "ora-bolt",
+        printingId: "scry-bolt",
+        name: "Lightning Bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        quantity: 2,
+      })
+      buildDeck({ deckKey: "deck-key-1", name: "Burn", game: "mtg" }, [
+        { id: boltEntry.id, quantity: 2 },
+      ])
+      buildDeck({ deckKey: targetKey, name: "Jeskai", game: "mtg" }, [])
+
+      const physicalSpy = jest
+        .spyOn(deckOwnership, "moveDeckCardsFromPlace")
+        .mockImplementationOnce(() => {
+          throw new Error("Collection locked")
+        })
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      fireEvent.press(
+        within(view.getByTestId("deck-move-selected-sheet")).getByTestId(
+          `deck-action-deck-local-${targetLocal.localId}`,
+        ),
+      )
+
+      await waitFor(() =>
+        expect(view.getByTestId("deck-transfer-physical-recovery")).toHaveTextContent(
+          "Moved cards to Jeskai, but their physical copies are still in this deck.",
+        ),
+      )
+      expect(view.queryByTestId("deck-moved-notice")).toBeNull()
+      expect(view.getByTestId("deck-transfer-retry")).toHaveTextContent("Move copies")
+      expect(listCollectionEntries({ game: "mtg", binderId: "deck-key-1" })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+      physicalSpy.mockRestore()
+      view.unmount()
+
+      const reopened = renderDetail()
+      expect(reopened.getByTestId("deck-transfer-physical-recovery")).toBeTruthy()
+      fireEvent.press(reopened.getByTestId("deck-transfer-retry"))
+
+      await waitFor(() =>
+        expect(reopened.getByTestId("deck-moved-notice")).toHaveTextContent(
+          "Moved 2 cards to Jeskai",
+        ),
+      )
+      expect(reopened.queryByTestId("deck-transfer-physical-recovery")).toBeNull()
+      expect(listCollectionEntries({ game: "mtg", binderId: targetKey })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+      expect(listCollectionEntries({ game: "mtg", binderId: "deck-key-1" })).toEqual([])
+    })
+
+    it("aborts account transfer before touching any destination when journal persistence returns false", async () => {
+      const targetLocal = saveGuestDeck({
+        name: "Jeskai",
+        game: "mtg",
+        format: "modern",
+        cards: [],
+      })
+      const saveSpy = jest.spyOn(storageUtils, "save").mockReturnValue(false)
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      fireEvent.press(
+        within(view.getByTestId("deck-move-selected-sheet")).getByTestId(
+          `deck-action-deck-local-${targetLocal.localId}`,
+        ),
+      )
+
+      await waitFor(() => expect(view.getByText("Couldn’t move those cards.")).toBeTruthy())
+      expect(loadGuestDeck(targetLocal.localId)?.deck.cards).toEqual([])
+      expect(mockSyncVersionWrite).not.toHaveBeenCalled()
+      saveSpy.mockRestore()
+    })
+
+    it("advances interrupted local and place destination stages to source removal when local receipts already exist", async () => {
+      const boltCard = { ...bolt, board: "main" as const }
+      const targetLocal = saveGuestDeck(
+        {
+          name: "Jeskai",
+          game: "mtg",
+          format: "modern",
+          cards: [
+            { name: "Lightning Bolt", quantity: 2, scryfallId: "scry-bolt", section: "main" },
+          ],
+        },
+        { operationId: "op-acc-dest-local" },
+      )
+      const key = accountTransferKey(undefined, "deck-1")
+      savePersistedTransfer(key, {
+        schemaVersion: 1,
+        kind: "deck",
+        stage: "destination",
+        sourceVersionId: "version-1",
+        sourceExpectedRevision: 0,
+        sourceOperationId: "op-acc-src-local",
+        destinationOperationId: "op-acc-dest-local",
+        targetKind: "local",
+        targetId: targetLocal.localId,
+        targetDeckKey: targetLocal.deckKey,
+        targetName: "Jeskai",
+        deltas: [{ key: "main:scry-bolt", quantity: 2 }],
+        movingCards: [boltCard],
+        count: 2,
+        createdAt: 100,
+      })
+
+      const localView = renderDetail()
+      expect(localView.getByTestId("deck-transfer-retry")).toHaveTextContent("Finish move")
+      fireEvent.press(localView.getByTestId("deck-transfer-retry"))
+
+      await waitFor(() =>
+        expect(localView.getByTestId("deck-moved-notice")).toHaveTextContent(
+          "Moved 2 cards to Jeskai",
+        ),
+      )
+      expect(loadGuestDeck(targetLocal.localId)?.deck.cards).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+      expect(localView.queryByTestId("deck-card-row-main:scry-bolt")).toBeNull()
+      expect(loadPersistedTransfer(key)).toBeUndefined()
+      localView.unmount()
+
+      const binder = createBinder({ kind: "binder", name: "Trade Binder", game: "mtg" })
+      const boltEntry = addCollectionCard({
+        game: "mtg",
+        cardId: "ora-bolt",
+        printingId: "scry-bolt",
+        name: "Lightning Bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        quantity: 2,
+      })
+      buildDeck({ deckKey: "deck-key-1", name: "Burn", game: "mtg" }, [
+        { id: boltEntry.id, quantity: 2 },
+      ])
+      collectionStore.moveCollectionCopies(
+        [{ id: boltEntry.id, quantity: 2 }],
+        binder.id,
+        100,
+        "op-acc-dest-place",
+      )
+      savePersistedTransfer(key, {
+        schemaVersion: 1,
+        kind: "place",
+        stage: "destination",
+        sourceVersionId: "version-1",
+        sourceExpectedRevision: 0,
+        sourceOperationId: "op-acc-src-place",
+        destinationOperationId: "op-acc-dest-place",
+        targetKind: "place",
+        targetId: binder.id,
+        targetName: "Trade Binder",
+        deltas: [{ key: "main:scry-bolt", quantity: 2 }],
+        movingCards: [boltCard],
+        count: 2,
+        createdAt: 200,
+      })
+
+      const placeView = renderDetail()
+      fireEvent.press(placeView.getByTestId("deck-transfer-retry"))
+      await waitFor(() =>
+        expect(placeView.getByTestId("deck-moved-notice")).toHaveTextContent(
+          "Moved 2 cards to Trade Binder",
+        ),
+      )
+      expect(listCollectionEntries({ game: "mtg", binderId: binder.id })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ])
+      expect(loadPersistedTransfer(key)).toBeUndefined()
+    })
+
+    it("persists rolling_back with deterministic rollbackOperationId on lost rollback ack and retries rollback without touching source", async () => {
+      mockConvexClient = {
+        query: jest.fn(async (ref: string) => {
+          if (ref === "decks.listMine") {
+            return {
+              decks: [
+                {
+                  _id: "deck-2",
+                  deckKey: "deck-key-2",
+                  name: "Izzet",
+                  format: "modern",
+                  game: "mtg",
+                  updatedAt: 5,
+                },
+              ],
+            }
+          }
+          return {
+            deck: {
+              _id: "deck-2",
+              deckKey: "deck-key-2",
+              name: "Izzet",
+              game: "mtg",
+              format: "modern",
+            },
+            version: { _id: "v-2", versionNumber: 1, syncRevision: 2 },
+            cards: [],
+          }
+        }),
+      }
+      let firstRollbackOpId: string | undefined
+      mockSyncVersionWrite
+        .mockResolvedValueOnce({
+          deckId: "deck-2",
+          versionId: "v-2",
+          revision: 3,
+          versionNumber: 1,
+          name: "Main",
+          note: "",
+          fingerprint: "fp",
+          cardCount: 1,
+          cardQuantity: 2,
+          deleted: false,
+          updatedAt: 1,
+        })
+        .mockResolvedValueOnce({
+          status: "conflict",
+          version: {
+            deckId: "deck-1",
+            versionId: "version-1",
+            revision: 2,
+            versionNumber: 1,
+            name: "Main",
+            note: "",
+            fingerprint: "fp",
+            cardCount: 2,
+            cardQuantity: 3,
+            deleted: false,
+            updatedAt: 1,
+          },
+        })
+        .mockImplementationOnce(async (args) => {
+          firstRollbackOpId = args.operationId
+          throw new Error("Rollback ack lost")
+        })
+
+      const key = accountTransferKey(undefined, "deck-1")
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      await waitFor(() =>
+        expect(mockConvexClient?.query).toHaveBeenCalledWith("decks.listMine", {}),
+      )
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      fireEvent.press(
+        within(view.getByTestId("deck-move-selected-sheet")).getByTestId(
+          "deck-action-deck-synced-deck-2",
+        ),
+      )
+
+      await waitFor(() => expect(view.getByTestId("deck-transfer-retry")).toBeTruthy())
+      expect(firstRollbackOpId).toBeTruthy()
+      expect(loadPersistedTransfer(key)).toMatchObject({
+        stage: "rolling_back",
+        rollbackOperationId: firstRollbackOpId,
+        rollbackTargetVersionId: "v-2",
+        rollbackExpectedRevision: 3,
+      })
+      view.unmount()
+
+      mockSyncVersionWrite.mockClear()
+      let retryRollbackOpId: string | undefined
+      mockSyncVersionWrite.mockImplementationOnce(async (args) => {
+        retryRollbackOpId = args.operationId
+        return {
+          deckId: "deck-2",
+          versionId: "v-2",
+          revision: 4,
+          versionNumber: 1,
+          name: "Main",
+          note: "",
+          fingerprint: "fp",
+          cardCount: 0,
+          cardQuantity: 0,
+          deleted: false,
+          updatedAt: 2,
+        }
+      })
+
+      const reopened = renderDetail()
+      expect(reopened.getByTestId("deck-transfer-retry")).toHaveTextContent("Finish move")
+      fireEvent.press(reopened.getByTestId("deck-transfer-retry"))
+
+      await waitFor(() => expect(retryRollbackOpId).toBe(firstRollbackOpId))
+      expect(loadPersistedTransfer(key)).toBeUndefined()
+      expect(reopened.queryByTestId("deck-transfer-recovery")).toBeNull()
+      expect(mockSyncVersionWrite).toHaveBeenCalledTimes(1)
+      expect(mockSyncVersionWrite).toHaveBeenCalledWith(
+        expect.objectContaining({
+          deckId: "deck-2",
+          versionId: "v-2",
+          operationId: firstRollbackOpId,
+          expectedRevision: 3,
+          cards: [],
+        }),
+      )
+      expect(reopened.getByTestId("deck-card-row-main:scry-bolt")).toBeTruthy()
+    })
+
+    it("replays physical_move idempotently on retry after SQLite commit without moving unselected copies", async () => {
+      const targetLocal = saveGuestDeck({
+        name: "Jeskai",
+        game: "mtg",
+        format: "modern",
+        cards: [],
+      })
+      const targetKey = targetLocal.deckKey ?? targetLocal.localId
+      const boltEntry = addCollectionCard({
+        game: "mtg",
+        cardId: "ora-bolt",
+        printingId: "scry-bolt",
+        name: "Lightning Bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        quantity: 2,
+      })
+      buildDeck({ deckKey: "deck-key-1", name: "Burn", game: "mtg" }, [
+        { id: boltEntry.id, quantity: 2 },
+      ])
+      buildDeck({ deckKey: targetKey, name: "Jeskai", game: "mtg" }, [])
+
+      const movedOneBolt = { ...bolt, board: "main" as const, quantity: 1 }
+      deckOwnership.moveDeckCardsFromPlace(
+        "mtg",
+        "deck-key-1",
+        [movedOneBolt],
+        targetKey,
+        100,
+        "op-phys-idemp-1",
+      )
+      expect(listCollectionEntries({ game: "mtg", binderId: "deck-key-1" })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
+      ])
+      expect(listCollectionEntries({ game: "mtg", binderId: targetKey })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
+      ])
+
+      const key = accountTransferKey(undefined, "deck-1")
+      savePersistedTransfer(key, {
+        schemaVersion: 1,
+        kind: "deck",
+        stage: "physical_move",
+        sourceVersionId: "version-1",
+        sourceOperationId: "op-src-done",
+        destinationOperationId: "op-dest-done",
+        physicalMoveOperationId: "op-phys-idemp-1",
+        targetKind: "local",
+        targetId: targetLocal.localId,
+        targetDeckKey: targetKey,
+        targetName: "Jeskai",
+        deltas: [{ key: "main:scry-bolt", quantity: 1 }],
+        movingCards: [movedOneBolt],
+        count: 1,
+        createdAt: 100,
+      })
+
+      const reopened = renderDetail()
+      expect(reopened.getByTestId("deck-transfer-physical-recovery")).toBeTruthy()
+      fireEvent.press(reopened.getByTestId("deck-transfer-retry"))
+
+      await waitFor(() =>
+        expect(reopened.getByTestId("deck-moved-notice")).toHaveTextContent(
+          "Moved 1 card to Jeskai",
+        ),
+      )
+      expect(loadPersistedTransfer(key)).toBeUndefined()
+      expect(listCollectionEntries({ game: "mtg", binderId: "deck-key-1" })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
+      ])
+      expect(listCollectionEntries({ game: "mtg", binderId: targetKey })).toEqual([
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
+      ])
+    })
+
+    it("stops before source write when journal transition save fails and replays original sourceOperationId from destination retry", async () => {
+      const targetLocal = saveGuestDeck({
+        name: "Jeskai",
+        game: "mtg",
+        format: "modern",
+        cards: [],
+      })
+      const realSave = storageUtils.save
+      let saveCall = 0
+      const saveSpy = jest.spyOn(storageUtils, "save").mockImplementation((key, value) => {
+        saveCall += 1
+        if (saveCall === 2) return false
+        return realSave(key, value)
+      })
+
+      const view = renderDetail()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      fireEvent.press(view.getByTestId("deck-selection-move-to"))
+      fireEvent.press(
+        within(view.getByTestId("deck-move-selected-sheet")).getByTestId(
+          `deck-action-deck-local-${targetLocal.localId}`,
+        ),
+      )
+
+      await waitFor(() => expect(view.getByTestId("deck-transfer-retry")).toBeTruthy())
+      expect(mockSyncVersionWrite).not.toHaveBeenCalled()
+      const key = accountTransferKey(undefined, "deck-1")
+      const persisted = loadPersistedTransfer(key)
+      expect(persisted?.stage).toBe("destination")
+      saveSpy.mockRestore()
+      view.unmount()
+
+      mockDetail.value = {
+        ...mockDetail.value,
+        version: {
+          ...mainVersion,
+          _id: "version-1",
+          versionNumber: 1,
+          name: "v1",
+          syncRevision: 2,
+        },
+        cards: [solRing],
+      }
+
+      const reopened = renderDetail()
+      fireEvent.press(reopened.getByTestId("deck-transfer-retry"))
+
+      await waitFor(() =>
+        expect(reopened.getByTestId("deck-moved-notice")).toHaveTextContent(
+          "Moved 2 cards to Jeskai",
+        ),
+      )
+      expect(mockSyncVersionWrite).toHaveBeenCalledTimes(1)
+      expect(mockSyncVersionWrite).toHaveBeenCalledWith(
+        expect.objectContaining({
+          deckId: "deck-1",
+          versionId: "version-1",
+          expectedRevision: 0,
+          operationId: persisted?.sourceOperationId,
+        }),
+      )
+      expect(loadPersistedTransfer(key)).toBeUndefined()
+    })
+
+    it("clears pending transfer and unlocks the deck when the source version no longer exists", async () => {
+      const key = accountTransferKey(undefined, "deck-1")
+      const boltCard = { ...bolt, board: "main" as const }
+      savePersistedTransfer(key, {
+        schemaVersion: 1,
+        kind: "deck",
+        stage: "source_removal",
+        sourceVersionId: "deleted-version-99",
+        sourceExpectedRevision: 0,
+        sourceOperationId: "op-src-missing-ver",
+        destinationOperationId: "op-dest-missing-ver",
+        targetKind: "local",
+        targetId: "local-any",
+        targetName: "Jeskai",
+        deltas: [{ key: "main:scry-bolt", quantity: 2 }],
+        movingCards: [boltCard],
+        count: 2,
+        createdAt: 100,
+      })
+
+      const view = renderDetail()
+      expect(view.getByTestId("deck-transfer-recovery")).toBeTruthy()
+      fireEvent.press(view.getByTestId("deck-transfer-retry"))
+
+      await waitFor(() => expect(loadPersistedTransfer(key)).toBeUndefined())
+      expect(view.queryByTestId("deck-transfer-recovery")).toBeNull()
+      expect(view.queryByText("This deck changed while moving. No cards were moved.")).toBeNull()
+      expect(mockSyncVersionWrite).not.toHaveBeenCalled()
+      fireEvent(view.getByTestId("deck-card-row-main:scry-bolt"), "longPress")
+      expect(view.getByTestId("deck-selection-done")).toBeTruthy()
+    })
   })
 })

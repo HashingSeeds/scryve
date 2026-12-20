@@ -590,4 +590,36 @@ describe("web local card database", () => {
     expect(localCardDb.getKv("scryve.collectionSync.v1.claimDeclined.scope-a")).toBeUndefined()
     expect(storage.getString("scryve.app.preference.v1")).toBe("dark")
   })
+
+  it("persists transfer receipts transactionally on web and clears them in clearAll", () => {
+    expect(() =>
+      localCardDb.transaction(() => {
+        localCardDb.setTransferReceipt("op-web-abort", '[{"quantity":1}]', 10)
+        throw new Error("abort web tx")
+      }),
+    ).toThrow("abort web tx")
+    expect(localCardDb.getTransferReceipt("op-web-abort")).toBeUndefined()
+
+    localCardDb.transaction(() => {
+      localCardDb.setTransferReceipt("op-web-ok", '[{"quantity":2}]', 20)
+    })
+    expect(localCardDb.getTransferReceipt("op-web-ok")).toBe('[{"quantity":2}]')
+
+    localCardDb.deleteTransferReceipt("op-web-ok")
+    expect(localCardDb.getTransferReceipt("op-web-ok")).toBeUndefined()
+
+    localCardDb.setTransferReceipt("op-web-clear", "[]", 30)
+    localCardDb.clearAll()
+    expect(localCardDb.getTransferReceipt("op-web-clear")).toBeUndefined()
+  })
+
+  it("prunes web transfer receipts to the 128 newest entries", () => {
+    for (let i = 0; i < 140; i++) {
+      localCardDb.setTransferReceipt(`op-cap-${i}`, `[{"i":${i}}]`, 1000 + i)
+    }
+    expect(localCardDb.getTransferReceipt("op-cap-0")).toBeUndefined()
+    expect(localCardDb.getTransferReceipt("op-cap-11")).toBeUndefined()
+    expect(localCardDb.getTransferReceipt("op-cap-12")).toBe('[{"i":12}]')
+    expect(localCardDb.getTransferReceipt("op-cap-139")).toBe('[{"i":139}]')
+  })
 })

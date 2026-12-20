@@ -7,8 +7,10 @@ import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
 
+import { totalQuantity, type DeckCard } from "./deckCards"
 import { useDeckSearchHost } from "./deckSearchHost"
 import { DeckView } from "./DeckView"
+import { useDeckMultiSelect } from "./useDeckMultiSelect"
 
 const mockPush = jest.fn()
 jest.mock("expo-router", () => ({ router: { push: (...args: unknown[]) => mockPush(...args) } }))
@@ -823,5 +825,184 @@ describe("per-card prices and owned badges in the list", () => {
     } finally {
       perRowSpy.mockRestore()
     }
+  })
+})
+
+describe("multi-select", () => {
+  const sideboardCard: DeckCard = {
+    name: "Negate",
+    quantity: 3,
+    scryfallId: "negate",
+    section: "sideboard",
+    board: "sideboard",
+  }
+
+  function SelectableDeck({
+    cards = [forest, island, sideboardCard],
+    onFocus = jest.fn(),
+    onMarkOwned = jest.fn(),
+    onPutInToBuy = jest.fn(),
+    onMoveTo = jest.fn(),
+    onRemove = jest.fn(),
+    canSelect = true,
+  }: {
+    cards?: DeckCard[]
+    onFocus?: jest.Mock
+    onMarkOwned?: jest.Mock
+    onPutInToBuy?: jest.Mock
+    onMoveTo?: jest.Mock
+    onRemove?: jest.Mock
+    canSelect?: boolean
+  }) {
+    const multiSelect = useDeckMultiSelect(cards, canSelect)
+    return (
+      <ThemeProvider initialContext="dark">
+        <DeckView
+          name="Deck"
+          game="mtg"
+          format="modern"
+          cards={cards}
+          note=""
+          changes={0}
+          onBack={jest.fn()}
+          onSave={jest.fn()}
+          onDiscard={jest.fn()}
+          onDetails={jest.fn()}
+          cardSearch={{
+            deckId: "deck-1",
+            onAdd: () => undefined,
+            onRemove: jest.fn(),
+            cards: () => cards,
+            subscribe: () => jest.fn(),
+          }}
+          onNoteChange={jest.fn()}
+          onFocus={onFocus}
+          multiSelect={
+            canSelect
+              ? {
+                  selectedKeys: multiSelect.selectedKeys,
+                  selectedCount: totalQuantity(multiSelect.selectedCards),
+                  onStart: multiSelect.enter,
+                  onExit: multiSelect.exit,
+                  onToggleCard: multiSelect.toggleCard,
+                  onToggleSection: multiSelect.toggleSection,
+                  onMarkOwned,
+                  onPutInToBuy,
+                  onMoveTo,
+                  onRemove,
+                }
+              : undefined
+          }
+        />
+      </ThemeProvider>
+    )
+  }
+
+  it("enters selection mode on long-press, toggles rows and section headers, and exits via Done", () => {
+    const onFocus = jest.fn()
+    const onMoveTo = jest.fn()
+    const onRemove = jest.fn()
+    const view = render(
+      <SelectableDeck onFocus={onFocus} onMoveTo={onMoveTo} onRemove={onRemove} />,
+    )
+
+    fireEvent(view.getByTestId("deck-card-row-main:forest"), "longPress")
+    expect(view.getByText("1 selected")).toBeTruthy()
+    expect(view.getByTestId("deck-selection-bar")).toBeTruthy()
+    expect(view.getByTestId("deck-card-row-main:forest").props.accessibilityState).toEqual({
+      checked: true,
+    })
+
+    fireEvent.press(view.getByTestId("deck-card-row-main:island"))
+    expect(onFocus).not.toHaveBeenCalled()
+    expect(view.getByText("3 selected")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("deck-section-header-main-Other"))
+    expect(view.getByText("Select cards")).toBeTruthy()
+    expect(view.queryByTestId("deck-selection-bar")).toBeNull()
+
+    fireEvent.press(view.getByTestId("deck-section-header-sideboard-Sideboard"))
+    expect(view.getByText("3 selected")).toBeTruthy()
+    fireEvent.press(view.getByTestId("deck-selection-move-to"))
+    expect(onMoveTo).toHaveBeenCalledTimes(1)
+    fireEvent.press(view.getByTestId("deck-selection-remove"))
+    expect(onRemove).toHaveBeenCalledTimes(1)
+
+    fireEvent.press(view.getByTestId("deck-selection-done"))
+    expect(view.queryByTestId("deck-selection-done")).toBeNull()
+    expect(view.queryByTestId("deck-selection-bar")).toBeNull()
+  })
+
+  it("preserves selection while filtering and suppresses catalog suggestions in selection mode", () => {
+    mockAction.mockClear()
+    const view = render(<SelectableDeck />)
+
+    fireEvent(view.getByTestId("deck-card-row-main:forest"), "longPress")
+    expect(view.getByText("1 selected")).toBeTruthy()
+
+    fireEvent.changeText(view.getByTestId("deck-search-input"), "isl")
+    expect(view.getByText("1 selected")).toBeTruthy()
+    fireEvent.press(view.getByTestId("deck-card-row-main:island"))
+    expect(view.getByText("3 selected")).toBeTruthy()
+
+    fireEvent.changeText(view.getByTestId("deck-search-input"), "zzzzz")
+    expect(view.getByText("No matches")).toBeTruthy()
+    expect(mockAction).not.toHaveBeenCalled()
+    expect(view.getByText("3 selected")).toBeTruthy()
+  })
+
+  it("does not enter selection mode on long-press when selection is disabled", () => {
+    const view = render(<SelectableDeck canSelect={false} />)
+
+    fireEvent(view.getByTestId("deck-card-row-main:forest"), "longPress")
+    expect(view.queryByTestId("deck-selection-done")).toBeNull()
+    expect(view.queryByTestId("deck-selection-bar")).toBeNull()
+  })
+
+  it("disables version switching while selecting or busy", () => {
+    const onVersion = jest.fn()
+    const selectingView = renderDeckView({
+      version: { label: "v2", onPress: onVersion },
+      multiSelect: {
+        selectedKeys: new Set(["main:forest"]),
+        selectedCount: 1,
+        onStart: jest.fn(),
+        onExit: jest.fn(),
+        onToggleCard: jest.fn(),
+        onToggleSection: jest.fn(),
+      },
+    })
+    fireEvent.press(selectingView.getByTestId("deck-version-button"))
+    expect(onVersion).not.toHaveBeenCalled()
+
+    const busyView = renderDeckView({
+      busy: true,
+      version: { label: "v2", onPress: onVersion },
+    })
+    fireEvent.press(busyView.getByTestId("deck-version-button"))
+    expect(onVersion).not.toHaveBeenCalled()
+  })
+
+  it("keeps a long-pressed row checked when press fires on finger-up and still lets a later tap uncheck it", () => {
+    const view = render(<SelectableDeck />)
+    const row = view.getByTestId("deck-card-row-main:forest")
+
+    fireEvent(row, "pressIn")
+    fireEvent(row, "longPress")
+    expect(view.getByTestId("deck-card-row-main:forest").props.accessibilityState).toEqual({
+      checked: true,
+    })
+
+    fireEvent.press(view.getByTestId("deck-card-row-main:forest"))
+    expect(view.getByTestId("deck-card-row-main:forest").props.accessibilityState).toEqual({
+      checked: true,
+    })
+    expect(view.getByText("1 selected")).toBeTruthy()
+
+    fireEvent(view.getByTestId("deck-card-row-main:forest"), "pressIn")
+    fireEvent.press(view.getByTestId("deck-card-row-main:forest"))
+    expect(view.getByTestId("deck-card-row-main:forest").props.accessibilityState).toEqual({
+      checked: false,
+    })
   })
 })

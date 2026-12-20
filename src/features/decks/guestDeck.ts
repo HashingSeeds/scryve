@@ -22,6 +22,7 @@ const LEGACY_GUEST_DECK_KEY = "decks.guest.v1"
 const UNREADABLE_META_KEY = "unreadable"
 const LEGACY_MIGRATED_META_KEY = "legacy_migrated"
 const GUEST_ROUTE_PREFIX = "guest-"
+const MAX_APPLIED_TRANSFER_OPS = 32
 const CARD_STRING_FIELDS = [
   "game",
   "identityNamespace",
@@ -61,6 +62,7 @@ export type GuestDeck = {
   movedFromAccount?: boolean
   versions?: StoredGuestVersion[]
   bringing?: number
+  appliedTransferOps?: string[]
 }
 export type NewGuestDeckVersion = {
   number?: number
@@ -196,6 +198,12 @@ function isGuestDeck(value: unknown): value is GuestDeck {
       (typeof value.guestLocalId === "string" &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
           value.guestLocalId,
+        ))) &&
+    (value.appliedTransferOps === undefined ||
+      (Array.isArray(value.appliedTransferOps) &&
+        value.appliedTransferOps.length <= MAX_APPLIED_TRANSFER_OPS &&
+        value.appliedTransferOps.every(
+          (op) => typeof op === "string" && op.length > 0 && op.length <= 128,
         )))
   )
 }
@@ -443,6 +451,13 @@ export function loadGuestDeck(localId: string) {
   return currentSnapshot().find((deck) => deck.localId === localId)
 }
 
+export function hasAppliedTransferOp(
+  deck: GuestDeck | undefined,
+  operationId: string | undefined,
+): boolean {
+  return Boolean(operationId && deck?.appliedTransferOps?.includes(operationId))
+}
+
 export function saveGuestDeck(
   deck: GuestDeckPayload,
   options: {
@@ -454,6 +469,8 @@ export function saveGuestDeck(
     version?: number
     versions?: readonly NewGuestDeckVersion[]
     bringing?: number
+    operationId?: string
+    removeOperationId?: string
   } = {},
 ): GuestDeck {
   if (!isGuestDeckPayload(deck))
@@ -464,6 +481,9 @@ export function saveGuestDeck(
     : undefined
   if (options.localId && !previous)
     throw new GuestDeckStorageError("Guest deck localId does not match a saved deck.")
+  if (options.operationId && previous?.appliedTransferOps?.includes(options.operationId)) {
+    return previous
+  }
   const updatedAt = Math.max(options.now ?? Date.now(), previous ? previous.updatedAt + 1 : 0)
   if (!Number.isSafeInteger(updatedAt) || updatedAt < 0)
     throw new GuestDeckStorageError("Guest deck timestamp is invalid.")
@@ -492,6 +512,16 @@ export function saveGuestDeck(
     !(options.version === 1 && !previous?.versions)
   )
     throw new GuestDeckStorageError("Guest deck version does not exist.")
+  let appliedTransferOps = previous?.appliedTransferOps
+  if (options.operationId) {
+    appliedTransferOps = [...(appliedTransferOps ?? []), options.operationId].slice(
+      -MAX_APPLIED_TRANSFER_OPS,
+    )
+  }
+  if (options.removeOperationId && appliedTransferOps) {
+    const filtered = appliedTransferOps.filter((op) => op !== options.removeOperationId)
+    appliedTransferOps = filtered.length > 0 ? filtered : undefined
+  }
   const next = withVersions(
     {
       schemaVersion: 1,
@@ -503,6 +533,7 @@ export function saveGuestDeck(
       updatedAt,
       deck,
       bringing: previous?.bringing ?? options.bringing,
+      ...(appliedTransferOps ? { appliedTransferOps } : {}),
     },
     versions,
   )

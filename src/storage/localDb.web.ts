@@ -19,8 +19,29 @@ const LEGACY_BINDER_PREFIX = "scryve.cardDb.binder.v1."
 const LEGACY_COLLECTION_PREFIX = "scryve.cardDb.collection.v1."
 const BINDER_PREFIX = "scryve.cardDb.binder.v2."
 const COLLECTION_PREFIX = "scryve.cardDb.collection.v2."
+const TRANSFER_RECEIPT_PREFIX = "scryve.cardDb.transferReceipt.v1."
+const MAX_TRANSFER_RECEIPTS = 128
 const SYNC_KV_PREFIX = "scryve.collectionSync.v1."
 const DETAILS_MAP_KEY = "scryve.cardDb.cardDetails.v1"
+
+type StoredTransferReceipt = { resultJson: string; createdAt: number }
+
+function parseTransferReceipt(raw: string | undefined): StoredTransferReceipt | undefined {
+  if (raw === undefined) return undefined
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed) &&
+      typeof (parsed as Record<string, unknown>).resultJson === "string" &&
+      typeof (parsed as Record<string, unknown>).createdAt === "number"
+    ) {
+      return parsed as StoredTransferReceipt
+    }
+  } catch {}
+  return { resultJson: raw, createdAt: 0 }
+}
 
 const scopePrefix = (prefix: string, ownerScope: string) =>
   `${prefix}${encodeURIComponent(ownerScope)}/`
@@ -369,6 +390,30 @@ export const localCardDb: LocalCardDb = {
     return moved
   },
 
+  getTransferReceipt(opId) {
+    return parseTransferReceipt(storage.getString(`${TRANSFER_RECEIPT_PREFIX}${opId}`))?.resultJson
+  },
+
+  setTransferReceipt(opId, resultJson, createdAt = Date.now()) {
+    writeKey(`${TRANSFER_RECEIPT_PREFIX}${opId}`, JSON.stringify({ resultJson, createdAt }))
+    const receiptKeys = storage
+      .getAllKeys()
+      .filter((key) => key.startsWith(TRANSFER_RECEIPT_PREFIX))
+    if (receiptKeys.length <= MAX_TRANSFER_RECEIPTS) return
+    const entries = receiptKeys.map((key) => ({
+      key,
+      createdAt: parseTransferReceipt(storage.getString(key))?.createdAt ?? 0,
+    }))
+    entries.sort((a, b) => b.createdAt - a.createdAt)
+    for (const stale of entries.slice(MAX_TRANSFER_RECEIPTS)) {
+      deleteKey(stale.key)
+    }
+  },
+
+  deleteTransferReceipt(opId) {
+    deleteKey(`${TRANSFER_RECEIPT_PREFIX}${opId}`)
+  },
+
   transaction(run) {
     const isOuter = txDepth === 0
     if (isOuter) {
@@ -403,6 +448,7 @@ export const localCardDb: LocalCardDb = {
         key.startsWith(COLLECTION_PREFIX) ||
         key.startsWith(LEGACY_BINDER_PREFIX) ||
         key.startsWith(LEGACY_COLLECTION_PREFIX) ||
+        key.startsWith(TRANSFER_RECEIPT_PREFIX) ||
         key.startsWith(SYNC_KV_PREFIX)
       ) {
         deleteKey(key)

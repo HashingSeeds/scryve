@@ -807,6 +807,9 @@ const decks = {
   addToCollection: {
     // Sheet title. {{deck}} is the deck name.
     title: "Add {{deck}} to collection",
+    // Sheet title when adding a subset of selected cards from a deck to the collection.
+    titleSelected_one: "Add {{count}} selected card",
+    titleSelected_other: "Add {{count}} selected cards",
     // Subtitle when the player owns none of the deck's cards yet.
     summaryAll_one: "Add {{count}} card from this deck.",
     summaryAll_other: "Add all {{count}} cards from this deck.",
@@ -1719,6 +1722,55 @@ const decks = {
     dismiss: "Dismiss",
     applyFailed: "Could not apply this suggestion",
     dismissFailed: "Could not dismiss this suggestion",
+  },
+  multiSelect: {
+    // Deck actions menu item and header title when entering card selection mode.
+    selectCards: "Select cards",
+    // Header title showing how many cards are currently selected in the deck.
+    selectedCount: "{{count}} selected",
+    // Accessibility label for tapping a deck section header (e.g. Creatures, Sideboard) to select or deselect all cards in that section.
+    toggleSection: "Select all in {{section}}",
+    // Bulk action button: adds the selected deck cards to the player's To buy shopping list.
+    putInToBuy: "Put in To buy",
+    // Bulk action button: opens a sheet to move the selected cards to another section, deck, or collection place.
+    moveTo: "Move to",
+    // Bulk action button: removes the selected cards from the deck.
+    remove: "Remove",
+    // Group header in the Move to sheet for other sections in the same deck (e.g. Sideboard, Main).
+    moveInDeck: "In this deck",
+    // Group header in the Move to sheet for moving the selected cards to another deck.
+    moveAnotherDeck: "Another deck",
+    // Group header in the Move to sheet for moving cards out of a built deck into a binder or Unsorted.
+    moveOtherPlaces: "Other places",
+    // Confirmation banner after moving selected cards to another section, deck, or place. {{target}} is the destination name.
+    moved_one: "Moved {{count}} card to {{target}}",
+    moved_other: "Moved {{count}} cards to {{target}}",
+    // Error message if moving selected cards to another deck fails.
+    moveFailed: "Couldn’t move those cards.",
+    // Shown when the destination deck changed on another device before a move could finish.
+    targetChanged: "That deck changed on another device. Try again.",
+    // Shown when the source deck changed or switched version during a move, after undoing the destination change.
+    sourceChanged: "This deck changed while moving. No cards were moved.",
+    // Shown when none of the selected cards have physical copies in this deck's collection place.
+    noCopiesInDeck: "None of the selected cards are in this deck’s copies.",
+    // Shown when moving physical copies to another collection place fails.
+    placeMoveFailed: "Couldn’t move those copies in your collection.",
+    // Shown when cards reached {{target}}, removing them from this deck failed, and automatic rollback also failed.
+    partialTransferRecovery:
+      "Moved to {{target}}, but couldn’t finish removing them from this deck.",
+    // Button label to retry removing moved cards from the source deck without adding them to the destination again.
+    retryRemove: "Finish removing",
+    // Shown when the player tries to move cards to another deck or place while this deck has unsaved card edits.
+    saveCardsBeforeMove: "Save or discard your card changes first.",
+    // Shown on reopen if a card move to {{target}} was interrupted before finishing.
+    interruptedTransferRecovery: "A move to {{target}} was interrupted.",
+    // Button label to resume an interrupted card move.
+    resumeTransfer: "Finish move",
+    // Shown when both decklists updated for {{target}}, but moving the physical collection copies failed.
+    physicalMoveRecovery:
+      "Moved cards to {{target}}, but their physical copies are still in this deck.",
+    // Button label to retry moving physical collection copies between built decks.
+    retryPhysicalMove: "Move copies",
   },
 }
 

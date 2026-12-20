@@ -1,12 +1,22 @@
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 
-import { addCollectionCard, buildDeck, createBinder } from "./collectionStore"
+import * as collectionStore from "./collectionStore"
 import {
+  addCollectionCard,
+  buildDeck,
+  createBinder,
+  listCollectionEntries,
+} from "./collectionStore"
+import {
+  buildDeckOwnershipIndex,
   computeDeckOwnership,
   computeDeckOwnershipViews,
+  moveDeckCardsFromPlace,
   planDeckCollectionAdd,
+  planDeckPlaceMoves,
   planDeckPull,
+  restoreMovedPlaceCopies,
 } from "./deckOwnership"
 
 describe("deckOwnership", () => {
@@ -332,5 +342,350 @@ describe("deckOwnership", () => {
 
     expect(views.selected.ownedCards).toBe(1)
     expect(views.selected.missingCards).toBe(0)
+  })
+
+  it("plans and moves copies out of a built deck place, preferring exact printing matches", () => {
+    const binder = createBinder({ kind: "binder", name: "Trade", game: "mtg" })
+    const exact = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt-a",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 2,
+    })
+    const alt = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt-b",
+      name: "Lightning Bolt",
+      setCode: "lea",
+      collectorNumber: "161",
+      quantity: 2,
+    })
+    buildDeck({ deckKey: "deck-key-1", name: "Burn", game: "mtg" }, [
+      { id: exact.id, quantity: 2 },
+      { id: alt.id, quantity: 1 },
+    ])
+
+    const cards = [
+      {
+        name: "Lightning Bolt",
+        quantity: 2,
+        oracleId: "ora-bolt",
+        scryfallId: "scry-bolt-a",
+      },
+      {
+        name: "Sol Ring",
+        quantity: 1,
+        oracleId: "ora-sol",
+        scryfallId: "scry-sol",
+      },
+    ]
+
+    expect(planDeckPlaceMoves("mtg", "unbuilt-deck", cards).totalCopies).toBe(0)
+    const plan = planDeckPlaceMoves("mtg", "deck-key-1", cards)
+    expect(plan.totalCopies).toBe(2)
+
+    const moved = moveDeckCardsFromPlace("mtg", "deck-key-1", cards, binder.id)
+    expect(moved).toBe(2)
+    expect(listCollectionEntries({ game: "mtg", binderId: binder.id })).toEqual([
+      expect.objectContaining({ printingId: "scry-bolt-a", quantity: 2 }),
+    ])
+    expect(listCollectionEntries({ game: "mtg", binderId: "deck-key-1" })).toEqual([
+      expect.objectContaining({ printingId: "scry-bolt-b", quantity: 1 }),
+    ])
+  })
+
+  it("allocates per selected printing before borrowing shortfall copies and supports rollback", () => {
+    const binder = createBinder({ kind: "binder", name: "Binder", game: "mtg" })
+    const printA = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt-a",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 4,
+    })
+    const printB = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt-b",
+      name: "Lightning Bolt",
+      setCode: "lea",
+      collectorNumber: "161",
+      quantity: 3,
+    })
+    buildDeck({ deckKey: "deck-print", name: "Burn", game: "mtg" }, [
+      { id: printA.id, quantity: 4 },
+      { id: printB.id, quantity: 3 },
+    ])
+
+    const selected = [
+      { name: "Lightning Bolt", quantity: 1, oracleId: "ora-bolt", scryfallId: "scry-bolt-a" },
+      { name: "Lightning Bolt", quantity: 3, oracleId: "ora-bolt", scryfallId: "scry-bolt-b" },
+    ]
+    const plan = planDeckPlaceMoves("mtg", "deck-print", selected)
+    expect(plan.totalCopies).toBe(4)
+
+    const moved = collectionStore.moveCollectionCopies(plan.moves, binder.id)
+    expect(listCollectionEntries({ game: "mtg", binderId: binder.id })).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ printingId: "scry-bolt-a", quantity: 1 }),
+        expect.objectContaining({ printingId: "scry-bolt-b", quantity: 3 }),
+      ]),
+    )
+    expect(listCollectionEntries({ game: "mtg", binderId: "deck-print" })).toEqual([
+      expect.objectContaining({ printingId: "scry-bolt-a", quantity: 3 }),
+    ])
+
+    expect(restoreMovedPlaceCopies(moved)).toBe(true)
+    expect(listCollectionEntries({ game: "mtg", binderId: binder.id })).toEqual([])
+    expect(listCollectionEntries({ game: "mtg", binderId: "deck-print" })).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ printingId: "scry-bolt-a", quantity: 4 }),
+        expect.objectContaining({ printingId: "scry-bolt-b", quantity: 3 }),
+      ]),
+    )
+  })
+
+  it("rolls back an Unsorted move using exact entry ids without touching other binders", () => {
+    const otherBinder = createBinder({ kind: "binder", name: "Trade", game: "mtg" })
+    const inOtherBinder = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt-a",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 3,
+      binderId: otherBinder.id,
+    })
+    const forDeck = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt-a",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 2,
+      finish: "foil",
+    })
+    buildDeck({ deckKey: "deck-unsorted", name: "Burn", game: "mtg" }, [
+      { id: forDeck.id, quantity: 2 },
+    ])
+
+    const plan = planDeckPlaceMoves("mtg", "deck-unsorted", [
+      { name: "Lightning Bolt", quantity: 2, oracleId: "ora-bolt", scryfallId: "scry-bolt-a" },
+    ])
+    const moved = collectionStore.moveCollectionCopies(plan.moves, undefined)
+    expect(moved).toEqual([
+      expect.objectContaining({
+        fromBinderId: "deck-unsorted",
+        toBinderId: undefined,
+        quantity: 2,
+      }),
+    ])
+    expect(listCollectionEntries({ game: "mtg", binderId: "deck-unsorted" })).toEqual([])
+
+    expect(restoreMovedPlaceCopies(moved)).toBe(true)
+    expect(listCollectionEntries({ game: "mtg", binderId: otherBinder.id })).toEqual([
+      expect.objectContaining({ id: inOtherBinder.id, quantity: 3 }),
+    ])
+    expect(listCollectionEntries({ game: "mtg", binderId: "deck-unsorted" })).toEqual([
+      expect.objectContaining({ printingId: "scry-bolt-a", finish: "foil", quantity: 2 }),
+    ])
+    expect(
+      listCollectionEntries({ game: "mtg" }).filter((entry) => entry.binderId === undefined),
+    ).toEqual([])
+  })
+
+  it("refuses rollback and leaves other binders untouched when moved Unsorted copies are gone", () => {
+    const otherBinder = createBinder({ kind: "binder", name: "Trade", game: "mtg" })
+    const otherCopy = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt-a",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 4,
+      binderId: otherBinder.id,
+    })
+    const deckCopy = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt-a",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 2,
+    })
+    buildDeck({ deckKey: "deck-missing", name: "Burn", game: "mtg" }, [
+      { id: deckCopy.id, quantity: 2 },
+    ])
+
+    const plan = planDeckPlaceMoves("mtg", "deck-missing", [
+      { name: "Lightning Bolt", quantity: 2, oracleId: "ora-bolt", scryfallId: "scry-bolt-a" },
+    ])
+    const moved = collectionStore.moveCollectionCopies(plan.moves, undefined)
+    collectionStore.removeCollectionEntry(moved[0].targetEntryId)
+
+    expect(restoreMovedPlaceCopies(moved)).toBe(false)
+    expect(listCollectionEntries({ game: "mtg", binderId: otherBinder.id })).toEqual([
+      expect.objectContaining({ id: otherCopy.id, quantity: 4 }),
+    ])
+    expect(listCollectionEntries({ game: "mtg", binderId: "deck-missing" })).toEqual([])
+  })
+
+  it("fills per-printing shortfall from other printings of the same card", () => {
+    const printA = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt-a",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 4,
+    })
+    const printB = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt-b",
+      name: "Lightning Bolt",
+      setCode: "lea",
+      collectorNumber: "161",
+      quantity: 1,
+    })
+    buildDeck({ deckKey: "deck-shortfall", name: "Burn", game: "mtg" }, [
+      { id: printA.id, quantity: 4 },
+      { id: printB.id, quantity: 1 },
+    ])
+
+    const plan = planDeckPlaceMoves("mtg", "deck-shortfall", [
+      { name: "Lightning Bolt", quantity: 1, oracleId: "ora-bolt", scryfallId: "scry-bolt-a" },
+      { name: "Lightning Bolt", quantity: 3, oracleId: "ora-bolt", scryfallId: "scry-bolt-b" },
+    ])
+    expect(plan.totalCopies).toBe(4)
+    const moved = collectionStore.moveCollectionCopies(plan.moves, undefined)
+    expect(moved).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ quantity: 3 }),
+        expect.objectContaining({ quantity: 1 }),
+      ]),
+    )
+  })
+
+  it("indexes deck ownership and deck-place copies without scanning the whole collection", () => {
+    const bolt = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 2,
+    })
+    buildDeck({ deckKey: "deck-idx", name: "Burn", game: "mtg" }, [{ id: bolt.id, quantity: 2 }])
+
+    const cards = [
+      { name: "Lightning Bolt", quantity: 2, oracleId: "ora-bolt", scryfallId: "scry-bolt" },
+      { name: "Sol Ring", quantity: 1, oracleId: "ora-sol", scryfallId: "scry-sol" },
+    ]
+    const listSpy = jest.spyOn(collectionStore, "listCollectionEntries")
+    const index = buildDeckOwnershipIndex("mtg", cards, "deck-idx")
+
+    expect(listSpy).toHaveBeenCalledTimes(1)
+    expect(listSpy).toHaveBeenCalledWith({ game: "mtg", binderId: "deck-idx" })
+    listSpy.mockClear()
+
+    expect(index.hasMissingForSelection([cards[0]])).toBe(false)
+    expect(index.hasMissingForSelection([cards[1]])).toBe(true)
+    expect(index.hasCopiesInDeckPlace([cards[0]])).toBe(true)
+    expect(index.hasCopiesInDeckPlace([cards[1]])).toBe(false)
+    expect(listSpy).not.toHaveBeenCalled()
+    listSpy.mockRestore()
+  })
+
+  it("replays moveDeckCardsFromPlace idempotently via SQLite transfer_receipts without moving extra copies", () => {
+    const bolt = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 2,
+    })
+    buildDeck({ deckKey: "deck-src", name: "Burn", game: "mtg" }, [{ id: bolt.id, quantity: 2 }])
+    buildDeck({ deckKey: "deck-dst", name: "Jeskai", game: "mtg" }, [])
+
+    const selected = [
+      { name: "Lightning Bolt", quantity: 1, oracleId: "ora-bolt", scryfallId: "scry-bolt" },
+    ]
+    const first = moveDeckCardsFromPlace("mtg", "deck-src", selected, "deck-dst", 100, "op-phys-1")
+    expect(first).toBe(1)
+    expect(listCollectionEntries({ game: "mtg", binderId: "deck-src" })).toEqual([
+      expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
+    ])
+    expect(listCollectionEntries({ game: "mtg", binderId: "deck-dst" })).toEqual([
+      expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
+    ])
+
+    const replay = moveDeckCardsFromPlace("mtg", "deck-src", selected, "deck-dst", 200, "op-phys-1")
+    expect(replay).toBe(1)
+    expect(listCollectionEntries({ game: "mtg", binderId: "deck-src" })).toEqual([
+      expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
+    ])
+    expect(listCollectionEntries({ game: "mtg", binderId: "deck-dst" })).toEqual([
+      expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
+    ])
+  })
+
+  it("replays moveCollectionCopies and restoreMovedPlaceCopies idempotently using operationId receipts", () => {
+    const binder = createBinder({ kind: "binder", name: "Trade", game: "mtg" })
+    const bolt = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "scry-bolt",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 2,
+    })
+    buildDeck({ deckKey: "deck-idemp", name: "Burn", game: "mtg" }, [{ id: bolt.id, quantity: 2 }])
+
+    const plan = planDeckPlaceMoves("mtg", "deck-idemp", [
+      { name: "Lightning Bolt", quantity: 1, oracleId: "ora-bolt", scryfallId: "scry-bolt" },
+    ])
+    const movedFirst = collectionStore.moveCollectionCopies(
+      plan.moves,
+      binder.id,
+      100,
+      "op-place-1",
+    )
+    const movedReplay = collectionStore.moveCollectionCopies(
+      plan.moves,
+      binder.id,
+      200,
+      "op-place-1",
+    )
+    expect(movedReplay).toEqual(movedFirst)
+    expect(collectionStore.loadCollectionTransferReceipt("op-place-1")).toEqual(movedFirst)
+    expect(listCollectionEntries({ game: "mtg", binderId: binder.id })).toEqual([
+      expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
+    ])
+    expect(listCollectionEntries({ game: "mtg", binderId: "deck-idemp" })).toEqual([
+      expect.objectContaining({ name: "Lightning Bolt", quantity: 1 }),
+    ])
+
+    expect(restoreMovedPlaceCopies(movedFirst, 300, "op-place-revert-1")).toBe(true)
+    expect(restoreMovedPlaceCopies(movedFirst, 400, "op-place-revert-1")).toBe(true)
+    expect(listCollectionEntries({ game: "mtg", binderId: binder.id })).toEqual([])
+    expect(listCollectionEntries({ game: "mtg", binderId: "deck-idemp" })).toEqual([
+      expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+    ])
   })
 })

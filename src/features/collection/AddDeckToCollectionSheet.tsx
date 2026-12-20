@@ -39,6 +39,7 @@ export function AddDeckToCollectionSheet({
   visible,
   deck,
   cards,
+  title,
   onClose,
   onDismissed,
   onAdded,
@@ -46,6 +47,7 @@ export function AddDeckToCollectionSheet({
   visible: boolean
   deck: { deckKey?: string; name: string; game: string }
   cards: readonly DeckCard[]
+  title?: string
   onClose: () => void
   onDismissed?: () => void
   onAdded?: (count: number) => void
@@ -194,7 +196,7 @@ export function AddDeckToCollectionSheet({
         <View style={themed($header)}>
           <Text
             preset="subheading"
-            text={translate("decks:addToCollection.title", { deck: deck.name })}
+            text={title ?? translate("decks:addToCollection.title", { deck: deck.name })}
           />
           {subtitle ? <Text size="sm" tone="dim" text={subtitle} /> : null}
         </View>

@@ -602,6 +602,7 @@ export default {
   },
   addToCollection: {
     title: "{{deck}}をコレクションに追加",
+    titleSelected_other: "選択した{{count}}枚のカードを追加",
     summaryAll_other: "このデッキの{{count}}枚をすべて追加します。",
     summaryOwnedAll_other:
       "このデッキのカードはすべて持っています。追加すると新しいコピーが作成されます。",
@@ -1257,5 +1258,31 @@ export default {
     dismiss: "却下",
     applyFailed: "この提案を適用できませんでした",
     dismissFailed: "この提案を却下できませんでした",
+  },
+  multiSelect: {
+    selectCards: "カードを選択",
+    selectedCount: "{{count}}枚選択中",
+    toggleSection: "{{section}}をすべて選択",
+    putInToBuy: "購入リストに追加",
+    moveTo: "移動",
+    remove: "外す",
+    moveInDeck: "このデッキ内",
+    moveAnotherDeck: "別のデッキ",
+    moveOtherPlaces: "その他の場所",
+    moved_other: "{{count}}枚のカードを{{target}}に移動しました",
+    moveFailed: "カードを移動できませんでした。",
+    targetChanged: "そのデッキが別のデバイスで変更されました。もう一度お試しください。",
+    sourceChanged: "移動中にこのデッキが変更されました。カードは移動されていません。",
+    noCopiesInDeck: "選択したカードは、このデッキの所持カードに含まれていません。",
+    placeMoveFailed: "コレクション内の所持カードを移動できませんでした。",
+    partialTransferRecovery:
+      "{{target}}に移動しましたが、このデッキから外す処理を完了できませんでした。",
+    retryRemove: "外す処理を完了",
+    saveCardsBeforeMove: "先にカードの変更を保存または破棄してください。",
+    interruptedTransferRecovery: "{{target}}への移動が中断されました。",
+    resumeTransfer: "移動を完了",
+    physicalMoveRecovery:
+      "カードを{{target}}に移動しましたが、実物のカードはまだこのデッキに残っています。",
+    retryPhysicalMove: "実物カードを移動",
   },
 } satisfies LocaleNamespace

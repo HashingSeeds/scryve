@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { Platform, ScrollView, Share, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
+import { randomUUID } from "expo-crypto"
 import { useFocusEffect } from "expo-router"
 import { useConvex, useMutation, useQuery, useConvexConnectionState } from "convex/react"
+import { ConvexError } from "convex/values"
 
 import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
@@ -29,11 +31,25 @@ import {
 } from "@/features/collection/AddDeckToCollectionSheet"
 import { DeckPullSheet, TakeApartSheet, useDeckPlace } from "@/features/collection/BuiltDeck"
 import { useCatalogSync } from "@/features/collection/catalogSync"
-import { deleteBinderKeepingCards } from "@/features/collection/collectionStore"
+import {
+  deckPlace,
+  deleteBinderKeepingCards,
+  useCollectionRevision,
+} from "@/features/collection/collectionStore"
+import {
+  buildDeckOwnershipIndex,
+  moveDeckCardsFromPlace,
+} from "@/features/collection/deckOwnership"
 import { loadCardDetails, prefetchCardDetails } from "@/features/decks/cardDetailsCache"
 import { choosesBackground } from "@/features/decks/commanderSelection"
 import { countCardChanges } from "@/features/decks/deckBuild"
-import { cardDetailsKey, cardSection, printingKey, type DeckCard } from "@/features/decks/deckCards"
+import {
+  cardDetailsKey,
+  cardSection,
+  printingKey,
+  totalQuantity,
+  type DeckCard,
+} from "@/features/decks/deckCards"
 import {
   cardCountLabel,
   deckVersionLabel,
@@ -53,10 +69,41 @@ import {
 } from "@/features/decks/deckDraft"
 import { useAccountDeckDraft } from "@/features/decks/deckDraftStore"
 import { exportDeckText } from "@/features/decks/deckExport"
+import {
+  DeckMoveSelectedSheet,
+  hasMoveSelectedTargets,
+  NewPlaceDialog,
+  type MoveTargetDeck,
+} from "@/features/decks/DeckMoveSelectedSheet"
+import { addSelectedCardsToToBuy } from "@/features/decks/deckMultiSelect"
 import { isDeckSyncEnabled, useDeckSync } from "@/features/decks/decksSync"
 import { useDeckMetadataWrites } from "@/features/decks/decksSyncWrites"
 import { allRecord } from "@/features/decks/deckStatLines"
 import { newestPendingCardWrite, useDeckVersionWrites } from "@/features/decks/decksVersionWrites"
+import {
+  accountTransferKey,
+  cardsSignature,
+  cleanCardsForSync,
+  clearPersistedTransfer,
+  commitLocalDestination,
+  commitPlaceDestination,
+  commitSyncedDestination,
+  deltasFromCards,
+  isLocalDestinationCommitted,
+  isSyncConflictResult,
+  loadPersistedTransfer,
+  loadPlaceDestinationReceipt,
+  mergeAccountDeckTargets,
+  resumeSyncedDestination,
+  resumeSyncedRollback,
+  rollbackLocalDestination,
+  rollbackPlaceDestination,
+  rollbackSyncedDestination,
+  savePersistedTransfer,
+  subtractTransferredQuantities,
+  type LiveAccountDeckTarget,
+  type PersistedDeckTransfer,
+} from "@/features/decks/deckTransfer"
 import { DeckVersionCompareSheet } from "@/features/decks/DeckVersionCompareSheet"
 import {
   cachedCardIdentity,
@@ -67,7 +114,8 @@ import {
 } from "@/features/decks/deckVersionsCache"
 import { type DeckVersionRename, DeckVersionsDialogs } from "@/features/decks/DeckVersionsDialogs"
 import { DeckView } from "@/features/decks/DeckView"
-import { useLocalDeckSync } from "@/features/decks/localDeckSync"
+import { loadGuestDecks } from "@/features/decks/guestDeck"
+import { isLocalDeckSyncing, useLocalDeckSync } from "@/features/decks/localDeckSync"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
 import { PlayingNextSheet } from "@/features/decks/PlayingNextSheet"
 import {
@@ -91,12 +139,18 @@ import { useCapabilityReleased } from "@/features/decks/useCapabilityReleased"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useChangePrinting } from "@/features/decks/useChangePrinting"
 import { useDeckKeyStats } from "@/features/decks/useDeckKeyStats"
+import { useDeckMultiSelect } from "@/features/decks/useDeckMultiSelect"
 import { useMagicCards } from "@/features/decks/useMagicCards"
 import { useTimedNotice } from "@/features/decks/useTimedNotice"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { openSetupWithDeck } from "@/features/game/gameSetup"
 import { LocalGameRepository } from "@/features/game/localPersistence"
-import { formatName, gameName, localizedDeckSections } from "@/features/game/playSystems"
+import {
+  formatName,
+  gameName,
+  isPlaySystemId,
+  localizedDeckSections,
+} from "@/features/game/playSystems"
 import type { LocalGame } from "@/features/game/types"
 import { hasRichLocalCatalog, useLocalCatalogReady } from "@/features/rules/localCards"
 import { statsDate } from "@/features/stats/DeckStatsParts"
@@ -127,6 +181,9 @@ type DeckDialog =
   | "syncConflict"
   | "sideboard"
   | "addToCollection"
+  | "addSelectedToCollection"
+  | "moveSelected"
+  | "newPlace"
   | "shareDeck"
   | "playingNext"
   | "takeApart"
@@ -135,6 +192,8 @@ type DeckDialog =
 const SHEET_DIALOGS: ReadonlySet<DeckDialog> = new Set([
   "actions",
   "addToCollection",
+  "addSelectedToCollection",
+  "moveSelected",
   "sideboard",
   "syncConflict",
   "settings",
@@ -349,6 +408,7 @@ function DeckDetailContent({
     }, [statsAvailable]),
   )
   const saveVersion = useMutation(api.decks.saveVersion)
+  const syncVersionWrite = useMutation(api.decks.syncVersionWrite)
   const createVersion = useMutation(api.decks.createVersion)
   const updateVersion = useMutation(api.decks.updateVersion)
   const deleteVersion = useMutation(api.decks.deleteVersion)
@@ -373,6 +433,21 @@ function DeckDetailContent({
   const [listCopied, setListCopied] = useTimedNotice<true>()
   const [newListNotice, setNewListNotice] = useTimedNotice<true>()
   const [addedToCollection, setAddedToCollection] = useTimedNotice<number>()
+  const [toBuyNotice, setToBuyNotice] = useTimedNotice<{ saved: number }>()
+  const [movedNotice, setMovedNotice] = useTimedNotice<{ count: number; target: string }>()
+  const transferKey = accountTransferKey(access?.ownerId, deckId)
+  const [committedTransfer, setCommittedTransfer] = useState<{
+    versionId: string
+    revision: number
+    cards: DeckCard[]
+  }>()
+  const [pendingTransfer, setPendingTransfer] = useState<PersistedDeckTransfer | undefined>(() =>
+    loadPersistedTransfer(transferKey),
+  )
+  useEffect(() => {
+    setPendingTransfer(loadPersistedTransfer(transferKey))
+  }, [transferKey])
+  const [liveAccountDecks, setLiveAccountDecks] = useState<LiveAccountDeckTarget[]>([])
   const [busy, setBusy] = useState(false)
   const [bringingPending, setBringingPending] = useState<Id<"deckVersions">>()
   const [focusedKey, setFocusedKey] = useState<string>()
@@ -380,21 +455,66 @@ function DeckDetailContent({
   const metadataSaveStarted = useRef(false)
   const settingsSaveStarted = useRef(false)
 
-  const view = resolveDeckView({
-    deckId,
-    detail,
-    draft,
-    sync: { enabled: syncEnabled, ownerId: access?.ownerId },
-    syncedMetadata: synced.metadata,
-    metadataWrites,
-    versionWrites,
-    versionCache,
-    selectedVersionId,
-    loadCardDetails,
-  })
+  const view = useMemo(
+    () =>
+      resolveDeckView({
+        deckId,
+        detail,
+        draft,
+        sync: { enabled: syncEnabled, ownerId: access?.ownerId },
+        syncedMetadata: synced.metadata,
+        metadataWrites: {
+          metadata: metadataWrites.metadata,
+          pending: metadataWrites.pending,
+          failures: metadataWrites.failures,
+          capacityBlocked: metadataWrites.capacityBlocked,
+        },
+        versionWrites: {
+          pending: versionWrites.pending,
+          failures: versionWrites.failures,
+          capacityBlocked: versionWrites.capacityBlocked,
+          mappedVersion: versionWrites.mappedVersion,
+          mappedVersionId: versionWrites.mappedVersionId,
+        },
+        versionCache: {
+          versions: versionCache.versions,
+          version: versionCache.version,
+          cards: versionCache.cards,
+          capacity: versionCache.capacity,
+        },
+        selectedVersionId,
+        committedOverride: committedTransfer,
+        loadCardDetails,
+      }),
+    [
+      deckId,
+      detail,
+      draft,
+      syncEnabled,
+      access?.ownerId,
+      synced.metadata,
+      metadataWrites.metadata,
+      metadataWrites.pending,
+      metadataWrites.failures,
+      metadataWrites.capacityBlocked,
+      versionWrites.pending,
+      versionWrites.failures,
+      versionWrites.capacityBlocked,
+      versionWrites.mappedVersion,
+      versionWrites.mappedVersionId,
+      versionCache.versions,
+      versionCache.version,
+      versionCache.cards,
+      versionCache.capacity,
+      selectedVersionId,
+      committedTransfer,
+    ],
+  )
   const { deck, cards, cardsUnavailable, cardsCached, version, versionTarget } = view
   const changePrinting = useChangePrinting<DeckCard>(detail?.deck.game ?? deck?.game ?? "mtg")
   const { activeVersionId, activeVersionSummary, failedEdit, failedCardEdit } = view
+  const activeVersionIdRef = useRef(activeVersionId)
+  activeVersionIdRef.current = activeVersionId
   const { matchVersionId } = view
   const [activeGame, setActiveGame] = useState<LocalGame | null>(null)
   useFocusEffect(useCallback(() => setActiveGame(new LocalGameRepository().loadActiveGame()), []))
@@ -802,6 +922,8 @@ function DeckDetailContent({
   }
 
   function chooseVersion(versionId: DeckVersionRef) {
+    if (busy || pendingTransfer) return
+    multiSelect.exit()
     setNewListNotice(false)
     setSelectedVersionId(versionId)
   }
@@ -1010,9 +1132,886 @@ function DeckDetailContent({
   const queuedOrOnline = view.canQueueMetadata ? undefined : needsConnection
   const canOpenCollection = prereleaseBuild() && !knownDeleted && !cardsUnavailable
   const canAddToCollection = canOpenCollection && cards.length > 0
+  const canEditCards =
+    !busy && !pendingTransfer && !cardsUnavailable && !editableCached && !knownDeleted
+  const canSelect =
+    cards.length > 0 &&
+    !pendingTransfer &&
+    !cardsUnavailable &&
+    !editableCached &&
+    !knownDeleted &&
+    (canEditCards || canOpenCollection)
+  useEffect(() => {
+    if (
+      !pendingTransfer ||
+      selectedVersionId !== undefined ||
+      !activeVersionId ||
+      activeVersionId === pendingTransfer.sourceVersionId
+    ) {
+      return
+    }
+    if (view.versionRows.some((row) => row._id === pendingTransfer.sourceVersionId)) {
+      setSelectedVersionId(pendingTransfer.sourceVersionId as DeckVersionRef)
+    }
+  }, [pendingTransfer, selectedVersionId, activeVersionId, view.versionRows])
+  const multiSelect = useDeckMultiSelect(cards, canSelect)
+  const exitSelection = multiSelect.exit
+  const previousVersionIdRef = useRef(activeVersionId)
+  useEffect(() => {
+    if (
+      previousVersionIdRef.current !== undefined &&
+      activeVersionId !== previousVersionIdRef.current
+    ) {
+      exitSelection()
+      setCommittedTransfer(undefined)
+    }
+    previousVersionIdRef.current = activeVersionId
+  }, [activeVersionId, exitSelection])
+  const selectionCollectionRevision = useCollectionRevision(
+    multiSelect.selecting && canOpenCollection,
+  )
+  const ownershipIndex = useMemo(() => {
+    void selectionCollectionRevision
+    if (!multiSelect.selecting || !canOpenCollection) return undefined
+    return buildDeckOwnershipIndex(game, cards, statsDeckKey)
+  }, [
+    selectionCollectionRevision,
+    multiSelect.selecting,
+    canOpenCollection,
+    game,
+    cards,
+    statsDeckKey,
+  ])
+  const hasSelectedMissing = useMemo(
+    () =>
+      ownershipIndex ? ownershipIndex.hasMissingForSelection(multiSelect.selectedCards) : false,
+    [ownershipIndex, multiSelect.selectedCards],
+  )
+  const hasDeckPlaceCopies = useMemo(
+    () => (ownershipIndex ? ownershipIndex.hasCopiesInDeckPlace(multiSelect.selectedCards) : false),
+    [ownershipIndex, multiSelect.selectedCards],
+  )
+  const queuedVersionDeckIds = useMemo(
+    () =>
+      new Set<string>([
+        ...versionWrites.pending.map((write) => String(write.deckId)),
+        ...versionWrites.failures.map((failure) => String(failure.action.deckId)),
+      ]),
+    [versionWrites.pending, versionWrites.failures],
+  )
+  useEffect(() => {
+    if (
+      !multiSelect.selecting ||
+      !canEditCards ||
+      offline ||
+      access?.ready === false ||
+      typeof client?.query !== "function"
+    ) {
+      return
+    }
+    let cancelled = false
+    void client
+      .query(api.decks.listMine, {})
+      .then((result) => {
+        if (cancelled || !result || !Array.isArray(result.decks)) return
+        setLiveAccountDecks(
+          result.decks.map((item) => ({
+            deckId: String(item._id),
+            deckKey: item.deckKey,
+            name: item.name,
+            format: item.format,
+            game: item.game ?? "mtg",
+            updatedAt: item.updatedAt,
+          })),
+        )
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [multiSelect.selecting, canEditCards, offline, access?.ready, client])
+  const targetDecks = useMemo<MoveTargetDeck[]>(() => {
+    if (!multiSelect.selecting || !canEditCards) return []
+    const syncedTargets = mergeAccountDeckTargets({
+      game,
+      excludeDeckId: deckId,
+      liveDecks: liveAccountDecks,
+      cachedMetadata: synced.metadata,
+      writeMetadata: metadataWrites.metadata,
+      queuedVersionDeckIds,
+      connectionBlocked: needsConnection,
+      isDeleted: (id) => isDeckKnownDeleted(id, synced.metadata, metadataWrites.metadata),
+    })
+    const localTargets: MoveTargetDeck[] = loadGuestDecks()
+      .filter((local) => (local.deck.game ?? "mtg") === game)
+      .map((local) => ({
+        id: local.localId,
+        kind: "local" as const,
+        deckKey: local.deckKey ?? local.localId,
+        name: local.deck.name,
+        format: local.deck.format,
+        blocked: isLocalDeckSyncing(local.localId)
+          ? translate("decks:actions.editsSyncing")
+          : undefined,
+      }))
+    return [...syncedTargets, ...localTargets]
+  }, [
+    multiSelect.selecting,
+    canEditCards,
+    liveAccountDecks,
+    synced.metadata,
+    metadataWrites.metadata,
+    queuedVersionDeckIds,
+    deckId,
+    game,
+    needsConnection,
+  ])
+  const canMoveSelected = useMemo(() => {
+    if (!deck || !multiSelect.selecting || multiSelect.selectedCards.length === 0) return false
+    return hasMoveSelectedTargets({
+      game,
+      format: deck.format,
+      deckKey: statsDeckKey,
+      selectedCards: multiSelect.selectedCards,
+      targetDecks,
+      canEditCards,
+      canOpenCollection,
+      hasDeckPlaceCopies,
+    })
+  }, [
+    deck,
+    multiSelect.selecting,
+    multiSelect.selectedCards,
+    game,
+    statsDeckKey,
+    targetDecks,
+    canEditCards,
+    canOpenCollection,
+    hasDeckPlaceCopies,
+  ])
   const openAddToCollection = () => {
     setAddedToCollection(undefined)
     setDialog("addToCollection")
+  }
+  const openAddSelectedToCollection = () => {
+    setAddedToCollection(undefined)
+    setDialog("addSelectedToCollection")
+  }
+  const putSelectedInToBuy = () => {
+    if (!isPlaySystemId(game) || multiSelect.selectedCards.length === 0) return
+    const saved = addSelectedCardsToToBuy(game, multiSelect.selectedCards)
+    setToBuyNotice({ saved })
+    multiSelect.exit()
+  }
+  const moveSelectedToSection = (section: string, label: string) => {
+    if (!deck || !canEditCards || !multiSelect.selectedKeys) return
+    const count = totalQuantity(multiSelect.selectedCards)
+    ensureDraft()
+    const editError = edit(
+      { type: "moveMany", keys: multiSelect.selectedKeys, section },
+      { game, format: deck.format },
+    )
+    setError(editError)
+    if (!editError) {
+      multiSelect.exit()
+      setMovedNotice({ count, target: label })
+    }
+  }
+  const hasUnsavedCardDraft =
+    view.changes.cards ||
+    (draft.editing &&
+      view.committedSnapshot !== undefined &&
+      cardsSignature(draft.cards) !== cardsSignature(view.committedSnapshot.cards))
+  const sourceTransferBlocked = hasUnsavedCardDraft
+    ? translate("decks:multiSelect.saveCardsBeforeMove")
+    : offline || (access && !access.ready)
+      ? (needsConnection ?? translate("account:cloud.reconnect"))
+      : queuedVersionDeckIds.has(deckId)
+        ? translate("decks:actions.editsSyncing")
+        : !view.committedSnapshot
+          ? translate("decks:detail.loading")
+          : undefined
+  const commitSourceCardsRemoval = async (input: {
+    sourceVersionId: DeckVersionRef
+    sourceExpectedRevision: number
+    remainingCards: DeckCard[]
+    operationId: string
+  }): Promise<
+    | { status: "ok" }
+    | { status: "conflict" }
+    | { status: "rejected"; message: string }
+    | { status: "unknown"; message: string }
+  > => {
+    if (activeVersionIdRef.current !== input.sourceVersionId) {
+      return { status: "conflict" }
+    }
+    const resolvedServerId = serverVersionId(input.sourceVersionId, versionWrites.mappedVersionId)
+    if (queuedVersionDeckIds.has(deckId)) {
+      return { status: "rejected", message: translate("decks:actions.editsSyncing") }
+    }
+    if (
+      offline ||
+      access?.ready === false ||
+      !resolvedServerId ||
+      isProvisionalVersionId(resolvedServerId)
+    ) {
+      return {
+        status: "rejected",
+        message: needsConnection ?? translate("decks:multiSelect.moveFailed"),
+      }
+    }
+    try {
+      const result = await syncVersionWrite({
+        deckId: deckId as Id<"decks">,
+        versionId: resolvedServerId,
+        operationId: input.operationId,
+        expectedRevision: input.sourceExpectedRevision,
+        cards: cleanCardsForSync(input.remainingCards),
+        returnConflict: true,
+      })
+      if (isSyncConflictResult(result)) return { status: "conflict" }
+      setCommittedTransfer({
+        versionId: resolvedServerId,
+        revision: result.revision,
+        cards: input.remainingCards,
+      })
+      versionCache.record(resolvedServerId, result.revision, input.remainingCards)
+      const after = latestDraft.current
+      const noteChanged = after.editing && after.note !== (deck?.note ?? "")
+      if (noteChanged) {
+        pinnedVersionTarget.current = {
+          versionId: resolvedServerId,
+          expectedRevision: result.revision,
+        }
+        setDraft({
+          ...after,
+          cards: input.remainingCards,
+          base: input.remainingCards,
+          undo: undefined,
+        })
+      } else {
+        pinnedVersionTarget.current = undefined
+        setDraft(closeDeckDraft(after))
+        forgetAccountDraft(access?.ownerId, deckId)
+      }
+      return { status: "ok" }
+    } catch (cause) {
+      const message = convexErrorMessage(cause, translate("decks:multiSelect.moveFailed"))
+      if (cause instanceof ConvexError) return { status: "rejected", message }
+      return { status: "unknown", message }
+    }
+  }
+  const finishPhysicalMoveStage = (record: PersistedDeckTransfer): boolean => {
+    if (
+      record.kind === "deck" &&
+      canOpenCollection &&
+      statsDeckKey &&
+      record.targetDeckKey &&
+      deckPlace(statsDeckKey) &&
+      deckPlace(record.targetDeckKey)
+    ) {
+      const physicalMoveOperationId = record.physicalMoveOperationId ?? randomUUID()
+      const physicalRecord: PersistedDeckTransfer = {
+        ...record,
+        stage: "physical_move",
+        physicalMoveOperationId,
+      }
+      if (!savePersistedTransfer(transferKey, physicalRecord)) {
+        setPendingTransfer(physicalRecord)
+        return false
+      }
+      try {
+        moveDeckCardsFromPlace(
+          game,
+          statsDeckKey,
+          record.movingCards,
+          record.targetDeckKey,
+          undefined,
+          physicalMoveOperationId,
+        )
+      } catch {
+        setPendingTransfer(physicalRecord)
+        return false
+      }
+    }
+    clearPersistedTransfer(transferKey)
+    setPendingTransfer(undefined)
+    return true
+  }
+  const moveSelectedToDeck = async (target: MoveTargetDeck) => {
+    if (
+      !deck ||
+      !canEditCards ||
+      pendingTransfer ||
+      !multiSelect.selectedKeys ||
+      multiSelect.selectedCards.length === 0
+    ) {
+      return
+    }
+    if (sourceTransferBlocked) {
+      setError(sourceTransferBlocked)
+      return
+    }
+    const snapshot = view.committedSnapshot
+    if (!snapshot) {
+      setError(translate("decks:detail.loading"))
+      return
+    }
+    if (target.kind === "local" && isLocalDeckSyncing(target.id)) {
+      setError(translate("decks:actions.editsSyncing"))
+      return
+    }
+    if (target.kind === "synced") {
+      const blocked =
+        needsConnection ??
+        (queuedVersionDeckIds.has(target.id) ? translate("decks:actions.editsSyncing") : undefined)
+      if (blocked) {
+        setError(blocked)
+        return
+      }
+      if (access && !access.ready) {
+        setError(access.message ?? translate("account:cloud.reconnect"))
+        access.request()
+        return
+      }
+    }
+    const movingCards = multiSelect.selectedCards
+    const deltas = deltasFromCards(movingCards)
+    const count = totalQuantity(movingCards)
+    const remainingCards = subtractTransferredQuantities(snapshot.cards, deltas)
+    const sourceOpId = randomUUID()
+    const destOpId = randomUUID()
+    const physicalOpId = randomUUID()
+    let record: PersistedDeckTransfer = {
+      schemaVersion: 1,
+      kind: "deck",
+      stage: "destination",
+      sourceVersionId: snapshot.versionId,
+      sourceExpectedRevision: snapshot.revision,
+      sourceOperationId: sourceOpId,
+      sourceRemainingCards: remainingCards,
+      remainingSignature: cardsSignature(remainingCards),
+      destinationOperationId: destOpId,
+      physicalMoveOperationId: physicalOpId,
+      targetKind: target.kind,
+      targetId: target.id,
+      targetDeckKey: target.deckKey,
+      targetName: target.name,
+      deltas,
+      movingCards,
+      count,
+      createdAt: Date.now(),
+    }
+    if (!savePersistedTransfer(transferKey, record)) {
+      setError(translate("decks:multiSelect.moveFailed"))
+      return
+    }
+    setBusy(true)
+    setError(undefined)
+    let destinationCommitted = false
+    try {
+      let localCommit: ReturnType<typeof commitLocalDestination> | undefined
+      let syncedCommit: Awaited<ReturnType<typeof commitSyncedDestination>> | undefined
+      let targetDeckKey: string | undefined = target.deckKey
+      if (target.kind === "local") {
+        localCommit = commitLocalDestination({
+          targetLocalId: target.id,
+          movingCards,
+          fallbackGame: game,
+          operationId: destOpId,
+        })
+        if (localCommit.status !== "ok") {
+          clearPersistedTransfer(transferKey)
+          setError(localCommit.message)
+          return
+        }
+        targetDeckKey = localCommit.targetDeckKey
+      } else {
+        syncedCommit = await commitSyncedDestination({
+          queryDetail: (id) => client.query(api.decks.detail, { deckId: id }),
+          writeVersion: syncVersionWrite,
+          targetDeckId: target.id as Id<"decks">,
+          targetDeckKey: target.deckKey,
+          movingCards,
+          fallbackGame: game,
+          operationId: destOpId,
+          onPrepared: (prepared) => {
+            const preparedRecord: PersistedDeckTransfer = {
+              ...record,
+              destinationVersionId: prepared.versionId,
+              destinationExpectedRevision: prepared.expectedRevision,
+              destinationCards: prepared.mergedCards,
+              targetDeckKey: prepared.targetDeckKey ?? record.targetDeckKey,
+            }
+            if (!savePersistedTransfer(transferKey, preparedRecord)) return false
+            record = preparedRecord
+            return true
+          },
+        })
+        if (syncedCommit.status === "conflict") {
+          clearPersistedTransfer(transferKey)
+          setError(translate("decks:multiSelect.targetChanged"))
+          return
+        }
+        if (syncedCommit.status !== "ok") {
+          clearPersistedTransfer(transferKey)
+          setError(syncedCommit.message)
+          return
+        }
+        targetDeckKey = syncedCommit.targetDeckKey
+      }
+      destinationCommitted = true
+      record = {
+        ...record,
+        stage: "source_removal",
+        targetDeckKey,
+        sourceWriteUnknown: true,
+      }
+      if (!savePersistedTransfer(transferKey, record)) {
+        setPendingTransfer(record)
+        multiSelect.exit()
+        setError(translate("decks:multiSelect.moveFailed"))
+        return
+      }
+      const sourceResult = await commitSourceCardsRemoval({
+        sourceVersionId: snapshot.versionId as DeckVersionRef,
+        sourceExpectedRevision: snapshot.revision,
+        remainingCards,
+        operationId: sourceOpId,
+      })
+      if (sourceResult.status === "ok") {
+        const physicalDone = finishPhysicalMoveStage(record)
+        multiSelect.exit()
+        if (physicalDone) setMovedNotice({ count, target: target.name })
+        return
+      }
+      if (sourceResult.status === "unknown") {
+        record = { ...record, sourceWriteUnknown: true }
+        savePersistedTransfer(transferKey, record)
+        setPendingTransfer(record)
+        multiSelect.exit()
+        return
+      }
+      record = { ...record, sourceWriteUnknown: false }
+      const sourceError =
+        sourceResult.status === "conflict"
+          ? translate("decks:multiSelect.sourceChanged")
+          : sourceResult.message
+      if (syncedCommit?.status === "ok") {
+        const rollbackOpId = randomUUID()
+        const rollbackRecord: PersistedDeckTransfer = {
+          ...record,
+          stage: "rolling_back",
+          rollbackOperationId: rollbackOpId,
+          rollbackTargetVersionId: syncedCommit.targetVersionId,
+          rollbackExpectedRevision: syncedCommit.newRevision,
+          rollbackPreviousCards: syncedCommit.previousCards,
+        }
+        if (!savePersistedTransfer(transferKey, rollbackRecord)) {
+          setPendingTransfer(record)
+          multiSelect.exit()
+          return
+        }
+        const rollbackResult = await rollbackSyncedDestination({
+          writeVersion: syncVersionWrite,
+          commit: syncedCommit,
+          operationId: rollbackOpId,
+        })
+        if (rollbackResult.status === "ok") {
+          clearPersistedTransfer(transferKey)
+          setPendingTransfer(undefined)
+          setError(sourceError)
+          return
+        }
+        if (rollbackResult.status === "unknown") {
+          setPendingTransfer(rollbackRecord)
+          multiSelect.exit()
+          return
+        }
+        savePersistedTransfer(transferKey, record)
+        setPendingTransfer(record)
+        multiSelect.exit()
+        return
+      }
+      savePersistedTransfer(transferKey, record)
+      const rolledBack =
+        localCommit?.status === "ok" ? rollbackLocalDestination(localCommit, destOpId) : false
+      if (rolledBack) {
+        clearPersistedTransfer(transferKey)
+        setPendingTransfer(undefined)
+        setError(sourceError)
+        return
+      }
+      setPendingTransfer(record)
+      multiSelect.exit()
+    } catch (cause) {
+      if (!destinationCommitted && !record.destinationVersionId) {
+        clearPersistedTransfer(transferKey)
+        setError(convexErrorMessage(cause, translate("decks:multiSelect.moveFailed")))
+      } else {
+        setPendingTransfer(record)
+        multiSelect.exit()
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+  const moveSelectedToPlace = async (
+    binderId: string | undefined,
+    label: string,
+    newPlaceName?: string,
+  ) => {
+    if (
+      !deck ||
+      !canEditCards ||
+      pendingTransfer ||
+      !statsDeckKey ||
+      !multiSelect.selectedKeys ||
+      multiSelect.selectedCards.length === 0
+    ) {
+      return
+    }
+    if (sourceTransferBlocked) {
+      setError(sourceTransferBlocked)
+      return
+    }
+    const snapshot = view.committedSnapshot
+    if (!snapshot) {
+      setError(translate("decks:detail.loading"))
+      return
+    }
+    const movingCards = multiSelect.selectedCards
+    const deltas = deltasFromCards(movingCards)
+    const remainingCards = subtractTransferredQuantities(snapshot.cards, deltas)
+    const sourceOpId = randomUUID()
+    const destOpId = randomUUID()
+    let record: PersistedDeckTransfer = {
+      schemaVersion: 1,
+      kind: "place",
+      stage: "destination",
+      sourceVersionId: snapshot.versionId,
+      sourceExpectedRevision: snapshot.revision,
+      sourceOperationId: sourceOpId,
+      sourceRemainingCards: remainingCards,
+      remainingSignature: cardsSignature(remainingCards),
+      destinationOperationId: destOpId,
+      targetKind: "place",
+      targetId: binderId,
+      targetName: label,
+      deltas,
+      movingCards,
+      count: totalQuantity(movingCards),
+      createdAt: Date.now(),
+    }
+    if (!savePersistedTransfer(transferKey, record)) {
+      setError(translate("decks:multiSelect.moveFailed"))
+      return
+    }
+    setBusy(true)
+    setError(undefined)
+    try {
+      const placeCommit = commitPlaceDestination({
+        game,
+        sourceDeckKey: statsDeckKey,
+        movingCards,
+        targetBinderId: binderId,
+        newPlaceName,
+        operationId: destOpId,
+      })
+      if (placeCommit.status === "empty") {
+        clearPersistedTransfer(transferKey)
+        setError(translate("decks:multiSelect.noCopiesInDeck"))
+        return
+      }
+      if (placeCommit.status !== "ok") {
+        clearPersistedTransfer(transferKey)
+        setError(placeCommit.message)
+        return
+      }
+      const targetLabel = placeCommit.targetLabel ?? label
+      record = {
+        ...record,
+        stage: "source_removal",
+        targetId: placeCommit.targetBinderId,
+        targetName: targetLabel,
+        count: placeCommit.totalCopies,
+        sourceWriteUnknown: true,
+      }
+      if (!savePersistedTransfer(transferKey, record)) {
+        setPendingTransfer(record)
+        multiSelect.exit()
+        setError(translate("decks:multiSelect.moveFailed"))
+        return
+      }
+      const sourceResult = await commitSourceCardsRemoval({
+        sourceVersionId: snapshot.versionId as DeckVersionRef,
+        sourceExpectedRevision: snapshot.revision,
+        remainingCards,
+        operationId: sourceOpId,
+      })
+      if (sourceResult.status === "ok") {
+        clearPersistedTransfer(transferKey)
+        setPendingTransfer(undefined)
+        multiSelect.exit()
+        setMovedNotice({ count: placeCommit.totalCopies, target: targetLabel })
+        return
+      }
+      if (sourceResult.status === "unknown") {
+        record = { ...record, sourceWriteUnknown: true }
+        savePersistedTransfer(transferKey, record)
+        setPendingTransfer(record)
+        multiSelect.exit()
+        return
+      }
+      record = { ...record, sourceWriteUnknown: false }
+      savePersistedTransfer(transferKey, record)
+      const rolledBack = rollbackPlaceDestination(placeCommit, randomUUID())
+      if (rolledBack) {
+        clearPersistedTransfer(transferKey)
+        setPendingTransfer(undefined)
+        setError(
+          sourceResult.status === "conflict"
+            ? translate("decks:multiSelect.sourceChanged")
+            : sourceResult.message,
+        )
+        return
+      }
+      setPendingTransfer(record)
+      multiSelect.exit()
+    } finally {
+      setBusy(false)
+    }
+  }
+  const retryPendingTransfer = async () => {
+    if (!pendingTransfer || !deck || busy) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      let record = pendingTransfer
+      if (record.stage === "physical_move") {
+        try {
+          if (
+            canOpenCollection &&
+            statsDeckKey &&
+            record.targetDeckKey &&
+            deckPlace(statsDeckKey) &&
+            deckPlace(record.targetDeckKey)
+          ) {
+            moveDeckCardsFromPlace(
+              game,
+              statsDeckKey,
+              record.movingCards,
+              record.targetDeckKey,
+              undefined,
+              record.physicalMoveOperationId,
+            )
+          }
+          clearPersistedTransfer(transferKey)
+          setPendingTransfer(undefined)
+          setMovedNotice({ count: record.count, target: record.targetName })
+        } catch (cause) {
+          setError(convexErrorMessage(cause, translate("decks:multiSelect.placeMoveFailed")))
+        }
+        return
+      }
+      if (record.stage === "rolling_back") {
+        if (offline || (access && !access.ready)) {
+          setError(needsConnection ?? translate("account:cloud.reconnect"))
+          return
+        }
+        const resumed = await resumeSyncedRollback({
+          writeVersion: syncVersionWrite,
+          record,
+        })
+        if (resumed.status === "ok") {
+          clearPersistedTransfer(transferKey)
+          setPendingTransfer(undefined)
+          setError(translate("decks:multiSelect.sourceChanged"))
+          return
+        }
+        if (resumed.status === "unknown") {
+          setError(resumed.message)
+          return
+        }
+        const {
+          rollbackOperationId: _rollbackOp,
+          rollbackTargetVersionId: _rollbackTarget,
+          rollbackExpectedRevision: _rollbackRev,
+          rollbackPreviousCards: _rollbackCards,
+          ...withoutRollback
+        } = record
+        const nextRecord: PersistedDeckTransfer = {
+          ...withoutRollback,
+          stage: "source_removal",
+          sourceWriteUnknown: false,
+        }
+        savePersistedTransfer(transferKey, nextRecord)
+        setPendingTransfer(nextRecord)
+        setError(translate("decks:multiSelect.targetChanged"))
+        return
+      }
+      if (record.stage === "destination") {
+        if (
+          record.targetKind === "synced" &&
+          record.destinationVersionId &&
+          record.destinationExpectedRevision !== undefined &&
+          record.destinationCards
+        ) {
+          if (offline || (access && !access.ready)) {
+            setError(needsConnection ?? translate("account:cloud.reconnect"))
+            return
+          }
+          const resumed = await resumeSyncedDestination({
+            writeVersion: syncVersionWrite,
+            record,
+          })
+          if (resumed.status === "conflict") {
+            clearPersistedTransfer(transferKey)
+            setPendingTransfer(undefined)
+            setError(translate("decks:multiSelect.targetChanged"))
+            return
+          }
+          if (resumed.status !== "ok") {
+            setError(resumed.message)
+            return
+          }
+          record = { ...record, stage: "source_removal", sourceWriteUnknown: true }
+          savePersistedTransfer(transferKey, record)
+          setPendingTransfer(record)
+        } else if (
+          record.targetKind === "local" &&
+          isLocalDestinationCommitted(record.targetId, record.destinationOperationId)
+        ) {
+          record = { ...record, stage: "source_removal", sourceWriteUnknown: true }
+          savePersistedTransfer(transferKey, record)
+          setPendingTransfer(record)
+        } else if (record.targetKind === "place") {
+          const receipt = loadPlaceDestinationReceipt(record.destinationOperationId)
+          const movedTotal = receipt?.reduce((sum, item) => sum + item.quantity, 0) ?? 0
+          if (movedTotal > 0) {
+            record = {
+              ...record,
+              stage: "source_removal",
+              count: movedTotal,
+              sourceWriteUnknown: true,
+            }
+            savePersistedTransfer(transferKey, record)
+            setPendingTransfer(record)
+          } else {
+            clearPersistedTransfer(transferKey)
+            setPendingTransfer(undefined)
+            setError(translate("decks:multiSelect.moveFailed"))
+            return
+          }
+        } else {
+          clearPersistedTransfer(transferKey)
+          setPendingTransfer(undefined)
+          setError(translate("decks:multiSelect.moveFailed"))
+          return
+        }
+      }
+      if (queuedVersionDeckIds.has(deckId)) {
+        setError(translate("decks:actions.editsSyncing"))
+        return
+      }
+      if (offline || (access && !access.ready)) {
+        setError(needsConnection ?? translate("account:cloud.reconnect"))
+        return
+      }
+      const snapshot = view.committedSnapshot
+      if (!snapshot || snapshot.versionId !== record.sourceVersionId) {
+        if (
+          view.hasVersionRows &&
+          !view.versionRows.some((row) => row._id === record.sourceVersionId)
+        ) {
+          clearPersistedTransfer(transferKey)
+          setPendingTransfer(undefined)
+          return
+        }
+        setError(translate("decks:multiSelect.sourceChanged"))
+        return
+      }
+      if (
+        record.sourceExpectedRevision !== undefined &&
+        record.sourceRemainingCards &&
+        (snapshot.revision === record.sourceExpectedRevision || record.sourceWriteUnknown)
+      ) {
+        const replay = await commitSourceCardsRemoval({
+          sourceVersionId: record.sourceVersionId as DeckVersionRef,
+          sourceExpectedRevision: record.sourceExpectedRevision,
+          remainingCards: record.sourceRemainingCards,
+          operationId: record.sourceOperationId,
+        })
+        if (replay.status === "ok") {
+          const physicalDone = finishPhysicalMoveStage(record)
+          if (physicalDone) setMovedNotice({ count: record.count, target: record.targetName })
+          return
+        }
+        if (replay.status === "unknown") {
+          setError(replay.message)
+          return
+        }
+        record = { ...record, sourceWriteUnknown: false }
+        savePersistedTransfer(transferKey, record)
+        setPendingTransfer(record)
+        if (replay.status === "rejected") {
+          setError(replay.message)
+          return
+        }
+        if (snapshot.revision === record.sourceExpectedRevision) {
+          setError(translate("decks:multiSelect.sourceChanged"))
+          return
+        }
+      }
+      const remainingCards = subtractTransferredQuantities(snapshot.cards, record.deltas)
+      const nextOpId = randomUUID()
+      record = {
+        ...record,
+        sourceExpectedRevision: snapshot.revision,
+        sourceOperationId: nextOpId,
+        sourceRemainingCards: remainingCards,
+        remainingSignature: cardsSignature(remainingCards),
+        sourceWriteUnknown: true,
+      }
+      if (!savePersistedTransfer(transferKey, record)) {
+        setError(translate("decks:multiSelect.moveFailed"))
+        return
+      }
+      setPendingTransfer(record)
+      const result = await commitSourceCardsRemoval({
+        sourceVersionId: record.sourceVersionId as DeckVersionRef,
+        sourceExpectedRevision: snapshot.revision,
+        remainingCards,
+        operationId: nextOpId,
+      })
+      if (result.status !== "ok") {
+        if (result.status === "conflict" || result.status === "rejected") {
+          record = { ...record, sourceWriteUnknown: false }
+          savePersistedTransfer(transferKey, record)
+          setPendingTransfer(record)
+        }
+        setError(
+          result.status === "conflict"
+            ? translate("decks:multiSelect.sourceChanged")
+            : result.message,
+        )
+        return
+      }
+      const physicalDone = finishPhysicalMoveStage(record)
+      if (physicalDone) setMovedNotice({ count: record.count, target: record.targetName })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const removeSelected = () => {
+    if (!deck || !canEditCards || !multiSelect.selectedKeys) return
+    ensureDraft()
+    const editError = edit(
+      { type: "removeMany", keys: multiSelect.selectedKeys, undo: true },
+      { game, format: deck.format },
+    )
+    setError(editError)
+    if (!editError) multiSelect.exit()
   }
   const place = useDeckPlace(prereleaseBuild() && deck ? statsDeckKey : undefined, deck?.name ?? "")
   const deckStats = useDeckKeyStats(statsDeckKey, tracksResults(game) && (access?.ready ?? false))
@@ -1073,6 +2072,18 @@ function DeckDetailContent({
     setDialog("versions")
   }
   const deckActions: DeckAction[] = [
+    ...(canSelect
+      ? [
+          {
+            id: "selectCards",
+            label: translate("decks:multiSelect.selectCards"),
+            onPress: () => {
+              setDialog("none")
+              multiSelect.enter()
+            },
+          },
+        ]
+      : []),
     ...(onAddMatch && playVersionId
       ? [
           {
@@ -1268,15 +2279,18 @@ function DeckDetailContent({
             ? translate("decks:detail.noOfflineCards")
             : undefined
         }
-        editingDisabled={knownDeleted}
-        detailsDisabled={view.changes.any}
+        editingDisabled={knownDeleted || Boolean(pendingTransfer)}
+        detailsDisabled={view.changes.any || Boolean(pendingTransfer)}
         version={
           view.versionRows.length >= 2 && activeVersionSummary
             ? {
                 label: translate("decks:deckView.versionShort", {
                   number: activeVersionSummary.versionNumber,
                 }),
-                onPress: view.changes.any ? undefined : () => setDialog("playingNext"),
+                onPress:
+                  view.changes.any || multiSelect.selecting || busy || Boolean(pendingTransfer)
+                    ? undefined
+                    : () => setDialog("playingNext"),
               }
             : undefined
         }
@@ -1319,6 +2333,24 @@ function DeckDetailContent({
           edit({ type: "note", note }, { game, format: deck.format })
         }}
         onFocus={focusCard}
+        multiSelect={
+          canSelect
+            ? {
+                selectedKeys: multiSelect.selectedKeys,
+                selectedCount: totalQuantity(multiSelect.selectedCards),
+                onStart: multiSelect.enter,
+                onExit: multiSelect.exit,
+                onToggleCard: multiSelect.toggleCard,
+                onToggleSection: multiSelect.toggleSection,
+                onMarkOwned:
+                  canOpenCollection && hasSelectedMissing ? openAddSelectedToCollection : undefined,
+                onPutInToBuy:
+                  canOpenCollection && isPlaySystemId(game) ? putSelectedInToBuy : undefined,
+                onMoveTo: canMoveSelected ? () => setDialog("moveSelected") : undefined,
+                onRemove: canEditCards ? removeSelected : undefined,
+              }
+            : undefined
+        }
         undo={
           draft.undo
             ? {
@@ -1330,12 +2362,59 @@ function DeckDetailContent({
         error={
           dialog === "none" &&
           (error ||
+            pendingTransfer ||
             syncError ||
             newListNotice ||
             linkCopied ||
             listCopied ||
-            addedToCollection !== undefined) ? (
+            addedToCollection !== undefined ||
+            toBuyNotice !== undefined ||
+            movedNotice !== undefined) ? (
             <View style={themed($syncFailure)}>
+              {pendingTransfer ? (
+                pendingTransfer.stage === "physical_move" ? (
+                  <>
+                    <AlertNote
+                      testID="deck-transfer-physical-recovery"
+                      text={translate("decks:multiSelect.physicalMoveRecovery", {
+                        target: pendingTransfer.targetName,
+                      })}
+                    />
+                    <Button
+                      testID="deck-transfer-retry"
+                      tx="decks:multiSelect.retryPhysicalMove"
+                      disabled={busy}
+                      onPress={() => void retryPendingTransfer()}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <AlertNote
+                      testID="deck-transfer-recovery"
+                      text={translate(
+                        pendingTransfer.stage === "destination" ||
+                          pendingTransfer.stage === "rolling_back"
+                          ? "decks:multiSelect.interruptedTransferRecovery"
+                          : "decks:multiSelect.partialTransferRecovery",
+                        {
+                          target: pendingTransfer.targetName,
+                        },
+                      )}
+                    />
+                    <Button
+                      testID="deck-transfer-retry"
+                      tx={
+                        pendingTransfer.stage === "destination" ||
+                        pendingTransfer.stage === "rolling_back"
+                          ? "decks:multiSelect.resumeTransfer"
+                          : "decks:multiSelect.retryRemove"
+                      }
+                      disabled={busy}
+                      onPress={() => void retryPendingTransfer()}
+                    />
+                  </>
+                )
+              ) : null}
               {error ? <AlertNote text={error} /> : null}
               {linkCopied ? (
                 <AlertNote tone="info" text={translate("decks:shared.linkCopied")} />
@@ -1351,6 +2430,27 @@ function DeckDetailContent({
                   tone="info"
                   testID="deck-added-to-collection-notice"
                   text={translate("decks:addToCollection.added", { count: addedToCollection })}
+                />
+              ) : null}
+              {toBuyNotice !== undefined ? (
+                <AlertNote
+                  tone="info"
+                  testID="deck-to-buy-notice"
+                  text={
+                    toBuyNotice.saved > 0
+                      ? translate("decks:checkout.savedToBuy", { count: toBuyNotice.saved })
+                      : translate("decks:checkout.alreadyOnToBuy")
+                  }
+                />
+              ) : null}
+              {movedNotice !== undefined ? (
+                <AlertNote
+                  tone="info"
+                  testID="deck-moved-notice"
+                  text={translate("decks:multiSelect.moved", {
+                    count: movedNotice.count,
+                    target: movedNotice.target,
+                  })}
                 />
               ) : null}
               {syncError}
@@ -1683,6 +2783,51 @@ function DeckDetailContent({
         />
       ) : null}
 
+      {dialogs.shown === "addSelectedToCollection" ? (
+        <AddDeckToCollectionSheet
+          visible={dialogs.visible}
+          deck={{ deckKey: statsDeckKey, name: deck.name, game: deck.game }}
+          cards={multiSelect.selectedCards}
+          title={translate("decks:addToCollection.titleSelected", {
+            count: totalQuantity(multiSelect.selectedCards),
+          })}
+          onAdded={(count) => {
+            setAddedToCollection(count)
+            multiSelect.exit()
+          }}
+          onClose={() => setDialog("none")}
+          onDismissed={dialogs.onDismissed}
+        />
+      ) : null}
+
+      {dialogs.shown === "moveSelected" ? (
+        <DeckMoveSelectedSheet
+          visible={dialogs.visible}
+          game={deck.game}
+          format={deck.format}
+          deckKey={statsDeckKey}
+          selectedCards={multiSelect.selectedCards}
+          targetDecks={targetDecks}
+          canEditCards={canEditCards}
+          canOpenCollection={canOpenCollection}
+          externalMoveBlocked={sourceTransferBlocked}
+          onMoveToSection={moveSelectedToSection}
+          onMoveToDeck={(target) => void moveSelectedToDeck(target)}
+          onMoveToPlace={(binderId, label) => void moveSelectedToPlace(binderId, label)}
+          onNewPlace={() => setDialog("newPlace")}
+          onClose={() => setDialog("none")}
+          onDismissed={dialogs.onDismissed}
+        />
+      ) : null}
+
+      {dialogs.shown === "newPlace" ? (
+        <NewPlaceDialog
+          visible
+          onSubmitName={(name) => void moveSelectedToPlace(undefined, name, name)}
+          onClose={() => setDialog("none")}
+        />
+      ) : null}
+
       {dialogs.shown === "playingNext" ? (
         <PlayingNextSheet
           visible={dialogs.visible}
@@ -1782,8 +2927,10 @@ function DeckDetailContent({
         activeId={activeVersionId}
         busy={busy}
         error={error}
-        chooseDisabled={view.changes.any}
-        newDisabled={view.changes.any}
+        chooseDisabled={
+          view.changes.any || multiSelect.selecting || busy || Boolean(pendingTransfer)
+        }
+        newDisabled={view.changes.any || multiSelect.selecting || busy || Boolean(pendingTransfer)}
         copyFromLabel={
           copyFromVersion ? deckVersionLabel(copyFromVersion, latestVersionNumber) : undefined
         }

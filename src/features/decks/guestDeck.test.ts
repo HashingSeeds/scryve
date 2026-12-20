@@ -13,6 +13,7 @@ import {
   guestDeckVersions,
   guestDeckLocalId,
   guestDeckRouteId,
+  hasAppliedTransferOp,
   loadGuestDeck,
   loadGuestDecks,
   saveGuestDeck,
@@ -344,6 +345,46 @@ describe("guest deck storage", () => {
   it("round-trips guest route ids", () => {
     expect(guestDeckLocalId(guestDeckRouteId(legacy.localId))).toBe(legacy.localId)
     expect(guestDeckLocalId("k17abc")).toBeUndefined()
+  })
+
+  it("records appliedTransferOps atomically, skips duplicate operationId writes, and removes rolled-back ops", () => {
+    const saved = saveGuestDeck({
+      ...deck,
+      cards: [{ name: "Lightning Bolt", quantity: 2, section: "main" }],
+    })
+    const applied = saveGuestDeck(
+      { ...deck, cards: [{ name: "Lightning Bolt", quantity: 4, section: "main" }] },
+      { localId: saved.localId, operationId: "op-1" },
+    )
+    expect(hasAppliedTransferOp(applied, "op-1")).toBe(true)
+    expect(applied.deck.cards).toEqual([{ name: "Lightning Bolt", quantity: 4, section: "main" }])
+
+    const replayed = saveGuestDeck(
+      { ...deck, cards: [{ name: "Lightning Bolt", quantity: 6, section: "main" }] },
+      { localId: saved.localId, operationId: "op-1" },
+    )
+    expect(replayed.deck.cards).toEqual([{ name: "Lightning Bolt", quantity: 4, section: "main" }])
+    expect(replayed.updatedAt).toBe(applied.updatedAt)
+
+    const rolledBack = saveGuestDeck(
+      { ...deck, cards: [{ name: "Lightning Bolt", quantity: 2, section: "main" }] },
+      { localId: saved.localId, removeOperationId: "op-1" },
+    )
+    expect(hasAppliedTransferOp(rolledBack, "op-1")).toBe(false)
+    expect(rolledBack.deck.cards).toEqual([
+      { name: "Lightning Bolt", quantity: 2, section: "main" },
+    ])
+
+    for (let i = 0; i < 40; i++) {
+      saveGuestDeck(
+        { ...deck, cards: [{ name: "Lightning Bolt", quantity: 2 + i, section: "main" }] },
+        { localId: saved.localId, operationId: `op-seq-${i}` },
+      )
+    }
+    const bounded = loadGuestDeck(saved.localId)
+    expect(bounded?.appliedTransferOps).toHaveLength(32)
+    expect(hasAppliedTransferOp(bounded, "op-seq-0")).toBe(false)
+    expect(hasAppliedTransferOp(bounded, "op-seq-39")).toBe(true)
   })
 })
 
