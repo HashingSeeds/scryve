@@ -51,10 +51,19 @@ jobs:
       - name: Install ImageMagick
         run: sudo apt-get install -y imagemagick
 
+      - name: Restore reference face grid cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/scryve-pokemon-face-grids
+          key: pokemon-face-grids-v1-${{ hashFiles('workers/ygo-image-mirror/sync/referenceFaceSignature.ts', 'workers/ygo-image-mirror/sync/referenceArtHash.ts', 'src/features/decks/faceSignature.ts') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            pokemon-face-grids-v1-${{ hashFiles('workers/ygo-image-mirror/sync/referenceFaceSignature.ts', 'workers/ygo-image-mirror/sync/referenceArtHash.ts', 'src/features/decks/faceSignature.ts') }}-
+
       - name: Sync Pokemon printings and prices
         shell: bash
         env:
           DRY_RUN: ${{ inputs.dry_run }}
+          REFERENCE_FACE_GRID_CACHE_PATH: ${{ runner.temp }}/scryve-pokemon-face-grids/face-grids.json.gz
           YGO_MIRROR_BASE_URL: https://ygo-images.scryve.sow.care
           YGO_MIRROR_TOKEN: ${{ secrets.YGO_MIRROR_TOKEN }}
         run: |
@@ -64,3 +73,10 @@ jobs:
             args+=(--dry-run)
           fi
           pnpm sync:pokemon-prices -- "${args[@]}"
+
+      - name: Save reference face grid cache
+        if: success() && inputs.dry_run != true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/scryve-pokemon-face-grids
+          key: pokemon-face-grids-v1-${{ hashFiles('workers/ygo-image-mirror/sync/referenceFaceSignature.ts', 'workers/ygo-image-mirror/sync/referenceArtHash.ts', 'src/features/decks/faceSignature.ts') }}-${{ github.run_id }}-${{ github.run_attempt }}
