@@ -402,9 +402,22 @@ function ScanSession({
   const [zoom, setZoom] = useState(1)
   const [cardUpsideDown, setCardUpsideDown] = useState(false)
   const scanBands = useMemo(() => {
-    const bands = scanOcrBands(scanSpec, Platform.OS)
+    const base = scanOcrBands(scanSpec, Platform.OS)
+    const bands =
+      Platform.OS === "ios" && supportsJaCatalog && pokemonJaAvailable && base.length > 0
+        ? [
+            {
+              ...base[0],
+              ...(pokemonScanLanguage === "ja"
+                ? { level: "accurate" as const, fallback: false }
+                : {}),
+              languages: ["ja-JP", "en-US"] as const,
+            },
+            ...base.slice(1),
+          ]
+        : base
     return cardUpsideDown ? flippedScanBands(bands) : bands
-  }, [scanSpec, cardUpsideDown])
+  }, [scanSpec, cardUpsideDown, supportsJaCatalog, pokemonJaAvailable, pokemonScanLanguage])
   const [capabilities, setCapabilities] = useState<CardCameraCapabilities>()
   const zoomRef = useRef(zoom)
   zoomRef.current = zoom

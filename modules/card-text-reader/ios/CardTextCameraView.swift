@@ -786,7 +786,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     region: CGRect,
     level: VNRequestTextRecognitionLevel,
     size: CGSize,
-    foilMatcher: FoilMatcher
+    foilMatcher: FoilMatcher,
+    languages: [String]? = nil
   ) -> ([[String: Any]], Float) {
     let width = Double(size.width)
     let height = Double(size.height)
@@ -794,6 +795,10 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     request.recognitionLevel = level
     request.usesLanguageCorrection = false
     request.regionOfInterest = region
+    // why: Vision's fast path only supports Latin, so explicit recognition languages apply only to accurate reads.
+    if level == .accurate, let languages, !languages.isEmpty {
+      request.recognitionLanguages = languages
+    }
     guard (try? VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .right).perform([request])) != nil
     else { return ([], 0) }
     var bestConfidence: Float = 0
@@ -863,7 +868,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
           region: region,
           level: useFast ? .fast : .accurate,
           size: size,
-          foilMatcher: foilMatcher
+          foilMatcher: foilMatcher,
+          languages: band.languages
         )
         let lines: [[String: Any]]
         if useFast && allowAccurateFallback && (primaryLines.isEmpty || bestConf < fastConfidenceFloor) {
@@ -872,7 +878,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
             region: region,
             level: .accurate,
             size: size,
-            foilMatcher: foilMatcher
+            foilMatcher: foilMatcher,
+            languages: band.languages
           ).0
         } else {
           lines = primaryLines

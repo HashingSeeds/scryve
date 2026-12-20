@@ -26,6 +26,7 @@ struct ReplayBand: Decodable {
   let bottom: Double
   let level: String?
   let fallback: Bool?
+  let languages: [String]?
 }
 
 struct ReplaySpec: Decodable {
@@ -44,6 +45,7 @@ func parseReplayBands(_ bands: [ReplayBand]) -> [OcrBand] {
     var item: [String: Any] = ["top": band.top, "bottom": band.bottom]
     if let level = band.level { item["level"] = level }
     if let fallback = band.fallback { item["fallback"] = fallback }
+    if let languages = band.languages { item["languages"] = languages }
     return item
   }) ?? []
 }
@@ -178,7 +180,8 @@ func recognize(
   gray: GrayImage?,
   orientation: CGImagePropertyOrientation,
   region: CGRect,
-  level: VNRequestTextRecognitionLevel
+  level: VNRequestTextRecognitionLevel,
+  languages: [String]? = nil
 ) throws -> [ReplayLine] {
   let width = Double(image.width)
   let height = Double(image.height)
@@ -186,6 +189,9 @@ func recognize(
   request.recognitionLevel = level
   request.usesLanguageCorrection = false
   request.regionOfInterest = region
+  if level == .accurate, let languages, !languages.isEmpty {
+    request.recognitionLanguages = languages
+  }
   try VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
   return (request.results ?? []).compactMap { observation in
     guard let candidate = observation.topCandidates(1).first else { return nil }
@@ -241,7 +247,8 @@ func readFullCardBands(_ image: CGImage, spec: ReplaySpec) throws -> ([ReplayLin
       gray: gray,
       orientation: .up,
       region: region,
-      level: useFast ? .fast : .accurate
+      level: useFast ? .fast : .accurate,
+      languages: band.languages
     )
     if useFast && allowAccurateFallback {
       let bestConfidence = bandLines.map(\.confidence).max() ?? 0
@@ -251,7 +258,8 @@ func readFullCardBands(_ image: CGImage, spec: ReplaySpec) throws -> ([ReplayLin
           gray: gray,
           orientation: .up,
           region: region,
-          level: .accurate
+          level: .accurate,
+          languages: band.languages
         )
       }
     }
@@ -590,7 +598,8 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
         gray: gray,
         orientation: orientation,
         region: region,
-        level: useFast ? .fast : .accurate
+        level: useFast ? .fast : .accurate,
+        languages: band.languages
       )
       if useFast && allowAccurateFallback {
         let bestConfidence = bandLines.map(\.confidence).max() ?? 0
@@ -600,7 +609,8 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
             gray: gray,
             orientation: orientation,
             region: region,
-            level: .accurate
+            level: .accurate,
+            languages: band.languages
           )
         }
       }

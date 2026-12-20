@@ -148,6 +148,7 @@ export interface CardScanOcrBand {
   readonly bottom: number
   readonly level?: "fast" | "accurate"
   readonly fallback?: boolean
+  readonly languages?: readonly string[]
 }
 
 export interface CardScanSpec {

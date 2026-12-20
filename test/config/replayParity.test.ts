@@ -77,6 +77,8 @@ describe("replay parity with the camera module", () => {
     expect(replaySource).toContain("usesLanguageCorrection = false")
     expect(moduleSource).toContain("fastConfidenceFloor")
     expect(replaySource).toContain("replayFastConfidenceFloor")
+    expect(moduleSource).toContain("request.recognitionLanguages = languages")
+    expect(replaySource).toContain("request.recognitionLanguages = languages")
   })
 
   it("reuses the pod's band-region, art-hash, and face-signature math instead of a copy", () => {

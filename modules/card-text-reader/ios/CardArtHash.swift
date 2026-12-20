@@ -15,12 +15,20 @@ struct OcrBand {
   let bottom: CGFloat
   let level: OcrLevel?
   let fallback: Bool?
+  let languages: [String]?
 
-  init(top: CGFloat, bottom: CGFloat, level: OcrLevel? = nil, fallback: Bool? = nil) {
+  init(
+    top: CGFloat,
+    bottom: CGFloat,
+    level: OcrLevel? = nil,
+    fallback: Bool? = nil,
+    languages: [String]? = nil
+  ) {
     self.top = top
     self.bottom = bottom
     self.level = level
     self.fallback = fallback
+    self.languages = languages
   }
 }
 
@@ -40,6 +48,16 @@ private func bandBool(_ value: Any?) -> Bool? {
   if let value = value as? Bool { return value }
   if let value = value as? NSNumber { return value.boolValue }
   return nil
+}
+
+private func bandLanguages(_ value: Any?) -> [String]? {
+  guard let raw = value as? [Any] else { return nil }
+  let cleaned = raw.prefix(4).compactMap { item -> String? in
+    guard let text = item as? String else { return nil }
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
+  }
+  return cleaned.isEmpty ? nil : cleaned
 }
 
 func parseOcrBands(_ raw: [[String: Any]]?) -> [OcrBand]? {
@@ -67,7 +85,8 @@ func parseOcrBands(_ raw: [[String: Any]]?) -> [OcrBand]? {
         top: CGFloat(top),
         bottom: CGFloat(bottom),
         level: level,
-        fallback: bandBool(item["fallback"])
+        fallback: bandBool(item["fallback"]),
+        languages: bandLanguages(item["languages"])
       )
     )
   }

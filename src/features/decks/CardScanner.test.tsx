@@ -3829,6 +3829,53 @@ describe("printing review offered in development builds", () => {
       expect(storage.getString("decks.pokemonScannerLanguage.v1")).toBe("ja")
       scanner.view.unmount()
     })
+
+    test("scopes iOS name-band OCR languages to ja-JP + en-US while keeping the bottom band default", () => {
+      catalogDb.clearAll()
+      catalogDb.replacePrintings(
+        "pokemon-ja",
+        [
+          {
+            game: "pokemon-ja",
+            printingId: "ja:SV2a-025",
+            cardId: "ja:SV2a-025",
+            name: "ピカチュウ",
+            nameNormalized: "ピカチュウ",
+            setCode: "sv2a",
+            setName: "ポケモンカード151",
+            collectorNumber: "025/165",
+            finishes: ["nonfoil"],
+          },
+        ],
+        "2026-01-01",
+      )
+      const scanner = renderScanner({ game: "pokemon", singleton: false })
+      const enBands = mockCameraProps.ocrBands as Array<{
+        level?: string
+        fallback?: boolean
+        languages?: readonly string[]
+      }>
+      expect(enBands[0]).toMatchObject({
+        level: "fast",
+        fallback: true,
+        languages: ["ja-JP", "en-US"],
+      })
+      expect(enBands[1]?.languages).toBeUndefined()
+
+      fireEvent.press(scanner.view.getByTestId("card-scan-catalog-language"))
+      const jaBands = mockCameraProps.ocrBands as Array<{
+        level?: string
+        fallback?: boolean
+        languages?: readonly string[]
+      }>
+      expect(jaBands[0]).toMatchObject({
+        level: "accurate",
+        fallback: false,
+        languages: ["ja-JP", "en-US"],
+      })
+      expect(jaBands[1]?.languages).toBeUndefined()
+      scanner.view.unmount()
+    })
   })
 })
 
