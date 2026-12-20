@@ -105,7 +105,10 @@ internal class JapaneseOcrController(
   fun checkStatus(): Task<String> {
     if (!isJapaneseCardTextSupported(appContext)) {
       synchronized(lock) {
-        if (!closed) state = JapaneseModelState.UNAVAILABLE
+        if (!closed) {
+          state = JapaneseModelState.UNAVAILABLE
+          lastFailureAtMs = clock()
+        }
       }
       return Tasks.forResult(JapaneseOcrStatusValue.UNAVAILABLE)
     }
@@ -157,7 +160,10 @@ internal class JapaneseOcrController(
   fun downloadModel(): Task<Unit> {
     if (!isJapaneseCardTextSupported(appContext)) {
       synchronized(lock) {
-        if (!closed) state = JapaneseModelState.UNAVAILABLE
+        if (!closed) {
+          state = JapaneseModelState.UNAVAILABLE
+          lastFailureAtMs = clock()
+        }
       }
       return Tasks.forException(IllegalStateException("Google Play Services unavailable for Japanese OCR"))
     }
