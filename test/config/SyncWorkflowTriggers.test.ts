@@ -52,7 +52,14 @@ const FORBIDDEN_SHARED_OR_MIRROR_PATHS = [
 ] as const
 
 function readWorkflow(relativePath: string): string {
-  return fs.readFileSync(path.join(process.cwd(), relativePath), "utf8")
+  return fs.readFileSync(path.join(process.cwd(), relativePath), "utf8").replace(/\r\n/g, "\n")
+}
+
+function stripCommentLines(section: string): string {
+  return section
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("#"))
+    .join("\n")
 }
 
 function extractTopLevelSection(source: string, key: string): string {
@@ -62,12 +69,27 @@ function extractTopLevelSection(source: string, key: string): string {
   const result = [lines[start]]
   for (let i = start + 1; i < lines.length; i += 1) {
     const line = lines[i]
-    if (line.length > 0 && !line.startsWith(" ") && !line.startsWith("#")) {
+    if (line.trim().startsWith("#")) continue
+    if (line.length > 0 && !line.startsWith(" ")) {
       break
     }
     result.push(line)
   }
-  return result.join("\n")
+  return stripCommentLines(result.join("\n")).trimEnd()
+}
+
+function extractChildKeys(section: string, expectedIndent: number): string[] {
+  const keys: string[] = []
+  for (const line of section.split("\n").slice(1)) {
+    const trimmed = line.trim()
+    if (trimmed.length === 0 || trimmed.startsWith("#")) continue
+    const indent = line.search(/\S/)
+    if (indent === expectedIndent) {
+      const match = /^([^:\s]+):/.exec(trimmed)
+      if (match) keys.push(match[1])
+    }
+  }
+  return keys
 }
 
 function extractIndentedList(section: string, key: string): string[] {
@@ -78,10 +100,10 @@ function extractIndentedList(section: string, key: string): string[] {
   const items: string[] = []
   for (let i = headerIndex + 1; i < lines.length; i += 1) {
     const line = lines[i]
-    if (line.trim().length === 0) continue
+    const trimmed = line.trim()
+    if (trimmed.length === 0 || trimmed.startsWith("#")) continue
     const indent = line.search(/\S/)
     if (indent <= headerIndent) break
-    const trimmed = line.trim()
     if (trimmed.startsWith("- ")) {
       items.push(trimmed.slice(2).replace(/^["']|["']$/g, ""))
     }
@@ -97,11 +119,8 @@ describe("Sync workflow automatic push triggers", () => {
       const source = readWorkflow(spec.file)
       const onSection = extractTopLevelSection(source, "on")
 
-      expect(onSection).toMatch(/^\s+push:/m)
-      expect(onSection).not.toMatch(/^\s+pull_request(_target)?:/m)
-      expect(onSection).toMatch(/^\s+schedule:/m)
-      expect(onSection).toMatch(/^\s+workflow_dispatch:/m)
-      expect(onSection).toMatch(/^\s+dry_run:/m)
+      expect(extractChildKeys(onSection, 2)).toEqual(["push", "schedule", "workflow_dispatch"])
+      expect(onSection).toMatch(/^\s+dry_run:$/m)
 
       const branches = extractIndentedList(onSection, "branches")
       expect(branches).toEqual(["main"])
@@ -128,11 +147,12 @@ describe("Sync workflow automatic push triggers", () => {
       const permissions = extractTopLevelSection(source, "permissions")
       const jobs = extractTopLevelSection(source, "jobs")
 
-      expect(concurrency).toContain(`group: ${spec.concurrencyGroup}`)
-      expect(concurrency).toContain("cancel-in-progress: false")
-      expect(permissions).toMatch(/^permissions:\n  contents: read\s*$/)
-      expect(jobs).toContain("environment: ygo-image-mirror-production")
-      expect(jobs).toContain("persist-credentials: false")
+      expect(concurrency).toBe(
+        `concurrency:\n  group: ${spec.concurrencyGroup}\n  cancel-in-progress: false`,
+      )
+      expect(permissions).toBe("permissions:\n  contents: read")
+      expect(jobs).toMatch(/^    environment: ygo-image-mirror-production$/m)
+      expect(jobs).toMatch(/^          persist-credentials: false$/m)
     }
   })
 
@@ -140,9 +160,6 @@ describe("Sync workflow automatic push triggers", () => {
     const deploy = readWorkflow(".github/workflows/deploy-ygo-image-mirror.yml")
     const onSection = extractTopLevelSection(deploy, "on")
 
-    expect(onSection).toMatch(/^\s+workflow_dispatch:/m)
-    expect(onSection).not.toMatch(/^\s+push:/m)
-    expect(onSection).not.toMatch(/^\s+pull_request(_target)?:/m)
-    expect(onSection).not.toMatch(/^\s+schedule:/m)
+    expect(extractChildKeys(onSection, 2)).toEqual(["workflow_dispatch"])
   })
 })
