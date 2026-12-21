@@ -1,4 +1,4 @@
-import { useContext, useMemo, useSyncExternalStore } from "react"
+import { useContext, useEffect, useMemo, useState } from "react"
 import { NavigationContext, NavigationRouteContext } from "expo-router/react-navigation"
 
 import { localGameRepository } from "@/features/game/localPersistence"
@@ -35,13 +35,19 @@ export function useBackLabel(fallback: BackRoute = "index") {
   const navigation = useContext(NavigationContext)
   const route = useContext(NavigationRouteContext)
   // why: a pushed screen's first render can read the stack before it holds this route, so subscribe instead of reading it once.
-  const below = useSyncExternalStore(
-    (onChange) => navigation?.addListener("state", onChange) ?? (() => {}),
-    () => {
-      const routes = navigation?.getState()?.routes ?? []
-      return routes[routes.findIndex(({ key }) => key === route?.key) - 1]?.name
-    },
-  )
+  const [below, setBelow] = useState<string | undefined>(undefined)
+  useEffect(() => {
+    if (!navigation) {
+      setBelow(undefined)
+      return
+    }
+    const sync = () => {
+      const routes = navigation.getState()?.routes ?? []
+      setBelow(routes[routes.findIndex(({ key }) => key === route?.key) - 1]?.name)
+    }
+    sync()
+    return navigation.addListener("state", sync)
+  }, [navigation, route?.key])
   return useMemo(() => {
     const name = below ?? fallback
     // why: Play's route shows the board while a local game runs.

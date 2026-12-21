@@ -137,7 +137,6 @@ export function BoardSearch({
   } = useAppTheme()
   const insets = useSafeAreaInsets()
   const { height, width } = useWindowDimensions()
-  const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0))
   const [headerHeight, setHeaderHeight] = useState(0)
   const field = useRef<ComponentRef<typeof TextField>>(null)
   const [query, setQuery] = useState("")
@@ -148,47 +147,14 @@ export function BoardSearch({
     openRulings?: boolean
     focusRulingKey?: string
   }>()
-  // why: dismissing the keyboard grows the list and Android clamps the scroll offset, losing the player's place; hold the pre-dismiss viewport until the search closes.
-  const [holdKeyboard, setHoldKeyboard] = useState(0)
-  const holdViewport = () => {
-    if (keyboard > 0) setHoldKeyboard(keyboard)
-  }
-  useEffect(() => {
-    // why: a keyboard height held in portrait can shrink or zero the landscape list.
-    setHoldKeyboard(0)
-  }, [height, width])
   const cardSheet = useSheetPresence(focusedCard)
   const shownSelection = cardSheet.shown
   const shownCard = shownSelection?.card
   const searched = useDeferredValue(query)
-  const typed = searched.trim().length >= MIN_QUERY
   // why: not useGameRules, which needs Convex; a rule row opens Rules, and that route still links out a game whose in-app rules are not released.
   const rules = gameRules(system)
   const hasCards = Boolean(system && RULES_TEXT_IN_APP && isLocalCardGame(system))
-  const wants = (source: BoardSearchTab) => tab === "all" || tab === source
-  const names = useLocalCardSearch(
-    hasCards && system ? system : "",
-    wants("cards") ? searched : "",
-    5,
-  )
-  const cardQuery = hasCards && wants("cards") ? searched.trim() : ""
-  const magic = useMagicCards(needsMagicText(cardQuery, names) ? (system ?? "") : "")
-  const cardMatches = useMemo(
-    () =>
-      boardCardMatches(names, magic, cardQuery, 5, (keys) =>
-        catalogDb.findLocalCardsByNames(system ?? "", keys),
-      ),
-    [names, magic, cardQuery, system],
-  )
-  const cards = cardMatches.map(({ card }) => card)
-  const ruleHits = useRuleHits(system, rules, wants("rules") && typed ? searched : "")
-  const [mine, setMine] = useState<MyDecks>()
-  const deckNames = useDeckNames(mine)
-  const events = useEventsEntry()
-  const [settings, setSettings] = useState<SettingsItem[]>([])
   const screenLabels = screenLabelsFor(accountEntry)
-  const goTo = (screen: BoardScreen) => (screen === "events" ? events : go[screen])
-  const prerelease = prereleaseBuild()
 
   const hasQuery = searched.trim() !== ""
   // why: told from the handlers rather than an effect, since a report on mount cost the menu's opening a second commit.
@@ -202,47 +168,6 @@ export function BoardSearch({
   useEffect(() => () => onSearchingChange(false), [onSearchingChange])
 
   const showsRows = hasQuery || focused
-  const listsSettings = Boolean(go.settings) && showsRows && wants("settings")
-  const linkRules = rules && (rules.kind === "link" || !RULES_TEXT_IN_APP)
-  const rows = boardSearchRows({
-    query: searched,
-    tab,
-    cards: boardCardRows(cardMatches, searched),
-    rules: linkRules ? [] : ruleHits,
-    decks: go.decks ? deckNames : [],
-    screens: SCREENS.filter((screen) => goTo(screen)).map((screen) => ({
-      screen,
-      label: screenLabels[screen],
-    })),
-    settings: listsSettings ? settings : [],
-    scan: prerelease && (!system || supportsCardScanning(system)),
-    collection: prerelease,
-  })
-  // why: told only while the box holds a real query, so an idle menu opening adds no capture work.
-  const reportRuleSearch = useRulesSearchAnalytics(
-    system ?? "",
-    typed && rules && !linkRules && wants("rules")
-      ? {
-          query: searched,
-          results: ruleHits.map((hit) =>
-            hit.key.startsWith("term:")
-              ? "glossary"
-              : hit.key.startsWith("ruling:")
-                ? "ruling"
-                : hit.key.slice("rule:".length),
-          ),
-        }
-      : undefined,
-    { midGame, searchSurface: "board" },
-  )
-  const reportCardSearch = useCardSearchAnalytics(
-    system ?? "",
-    typed && hasCards && wants("cards")
-      ? { query: searched, results: cards.map(({ name }) => name) }
-      : undefined,
-    { midGame, searchSurface: "board" },
-  )
-
   const leave = (run: (() => void) | undefined) => {
     if (!run) return
     onLeave()
@@ -251,47 +176,11 @@ export function BoardSearch({
   const openRule = (ruleId?: string) => {
     if (!rules || !system) return
     if (rules.kind === "text") {
-      // why: an unhelpful rule or full-rules browse should return to the same search, so the rules screen pushes over it and the query, tab, results and list position survive dismissal.
-      holdViewport()
       Keyboard.dismiss()
       onRules?.(system, ruleId, midGame)
       return
     }
     leave(() => openRules(rules))
-  }
-  const openTarget = (target: BoardSearchTarget, index: number) => {
-    switch (target.kind) {
-      case "card":
-        reportCardSearch(index + 1, target.card.name)
-        holdViewport()
-        Keyboard.dismiss()
-        return setFocusedCard({ card: target.card })
-      case "ruling":
-        reportRuleSearch.pickCard(index + 1, target.card.name)
-        holdViewport()
-        Keyboard.dismiss()
-        return setFocusedCard({
-          card: target.card,
-          openRulings: true,
-          focusRulingKey: target.rulingKey,
-        })
-      case "rule":
-        // why: the menu's rule rows point at one rule or a cited glossary term, so the row reports its own rank.
-        if (target.ruleId) reportRuleSearch.openRule(index + 1, target.ruleId)
-        return openRule(target.ruleId)
-      case "deck":
-        return leave(go.decks)
-      case "screen":
-        return leave(goTo(target.screen))
-      case "setting": {
-        const { settings } = go
-        return leave(settings && (() => settings(target.item)))
-      }
-      case "scan":
-        return leave(() => openCards(system, "scan"))
-      case "collection":
-        return leave(() => openCards(system))
-    }
   }
 
   const searching = focused || query.trim() !== ""
@@ -299,7 +188,6 @@ export function BoardSearch({
     field.current?.blur()
     Keyboard.dismiss()
     setTab("all")
-    setHoldKeyboard(0)
     update({ focused: false, query: "" })
   }
 
@@ -309,7 +197,6 @@ export function BoardSearch({
   }
   const resetSearch = useEffectEvent(() => {
     setTab("all")
-    setHoldKeyboard(0)
     update({ focused: false, query: "" })
   })
   const top = insets.top + 8
@@ -340,8 +227,6 @@ export function BoardSearch({
     opacity: progress.value,
     transform: [{ translateY: -PANEL_EXIT_SHIFT * (1 - progress.value) }],
   }))
-  const listHeight =
-    height - top - headerHeight - Math.max(keyboard || holdKeyboard, insets.bottom) - spacing.sm
 
   return (
     <>
@@ -372,10 +257,6 @@ export function BoardSearch({
         importantForAccessibility={open ? "auto" : "no-hide-descendants"}
         style={[themed($panel), { top }, panelAnimatedStyle]}
       >
-        {ownerId && typed && tab === "all" ? (
-          <AccountDecks ownerId={ownerId} onChange={setMine} />
-        ) : null}
-        {listsSettings ? <SettingsSource onChange={setSettings} /> : null}
         <View style={themed($box)}>
           <View
             testID="board-search-header"
@@ -448,16 +329,27 @@ export function BoardSearch({
               ))}
             </View>
           </View>
-          {showsRows && rows.length ? (
-            <ScrollView
-              testID="board-search-results"
-              style={{ maxHeight: Math.max(listHeight, 0) }}
-              keyboardShouldPersistTaps="handled"
-            >
-              {rows.map((row, index) => (
-                <ResultRow key={row.key} row={row} onOpen={(target) => openTarget(target, index)} />
-              ))}
-            </ScrollView>
+          {showsRows ? (
+            <BoardSearchResults
+              system={system}
+              ownerId={ownerId}
+              rules={rules}
+              hasCards={hasCards}
+              searched={searched}
+              tab={tab}
+              go={go}
+              midGame={midGame}
+              screenLabels={screenLabels}
+              height={height}
+              width={width}
+              top={top}
+              headerHeight={headerHeight}
+              bottomInset={insets.bottom}
+              bottomGap={spacing.sm}
+              onRules={onRules}
+              onLeave={onLeave}
+              onFocusCard={setFocusedCard}
+            />
           ) : null}
         </View>
         {shownCard && system ? (
@@ -486,6 +378,197 @@ export function BoardSearch({
           />
         ) : null}
       </Animated.View>
+    </>
+  )
+}
+
+function BoardSearchResults({
+  system,
+  ownerId,
+  rules,
+  hasCards,
+  searched,
+  tab,
+  go,
+  midGame,
+  screenLabels,
+  height,
+  width,
+  top,
+  headerHeight,
+  bottomInset,
+  bottomGap,
+  onRules,
+  onLeave,
+  onFocusCard,
+}: {
+  system: SystemId | undefined
+  ownerId?: string
+  rules: GameRules | undefined
+  hasCards: boolean
+  searched: string
+  tab: BoardSearchTab
+  go: BoardSearchGo
+  midGame: boolean
+  screenLabels: Record<BoardScreen, string>
+  height: number
+  width: number
+  top: number
+  headerHeight: number
+  bottomInset: number
+  bottomGap: number
+  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean) => void
+  onLeave: () => void
+  onFocusCard: (next: { card: LocalCard; openRulings?: boolean; focusRulingKey?: string }) => void
+}) {
+  const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0))
+  // why: dismissing the keyboard grows the list and Android clamps the scroll offset, losing the player's place; hold the pre-dismiss viewport until the search closes.
+  const [holdKeyboard, setHoldKeyboard] = useState(0)
+  const holdViewport = () => {
+    if (keyboard > 0) setHoldKeyboard(keyboard)
+  }
+  useEffect(() => {
+    // why: a keyboard height held in portrait can shrink or zero the landscape list.
+    setHoldKeyboard(0)
+  }, [height, width])
+
+  const typed = searched.trim().length >= MIN_QUERY
+  const wants = (source: BoardSearchTab) => tab === "all" || tab === source
+  const names = useLocalCardSearch(
+    hasCards && system ? system : "",
+    wants("cards") ? searched : "",
+    5,
+  )
+  const cardQuery = hasCards && wants("cards") ? searched.trim() : ""
+  const magic = useMagicCards(needsMagicText(cardQuery, names) ? (system ?? "") : "")
+  const cardMatches = useMemo(
+    () =>
+      boardCardMatches(names, magic, cardQuery, 5, (keys) =>
+        catalogDb.findLocalCardsByNames(system ?? "", keys),
+      ),
+    [names, magic, cardQuery, system],
+  )
+  const cards = cardMatches.map(({ card }) => card)
+  const ruleHits = useRuleHits(system, rules, wants("rules") && typed ? searched : "")
+  const [mine, setMine] = useState<MyDecks>()
+  const deckNames = useDeckNames(mine)
+  const events = useEventsEntry()
+  const [settings, setSettings] = useState<SettingsItem[]>([])
+  const goTo = (screen: BoardScreen) => (screen === "events" ? events : go[screen])
+  const prerelease = prereleaseBuild()
+  const listsSettings = Boolean(go.settings) && wants("settings")
+  const linkRules = rules && (rules.kind === "link" || !RULES_TEXT_IN_APP)
+
+  const rows = boardSearchRows({
+    query: searched,
+    tab,
+    cards: boardCardRows(cardMatches, searched),
+    rules: linkRules ? [] : ruleHits,
+    decks: go.decks ? deckNames : [],
+    screens: SCREENS.filter((screen) => goTo(screen)).map((screen) => ({
+      screen,
+      label: screenLabels[screen],
+    })),
+    settings: listsSettings ? settings : [],
+    scan: prerelease && (!system || supportsCardScanning(system)),
+    collection: prerelease,
+  })
+  // why: told only while the box holds a real query, so an idle menu opening adds no capture work.
+  const reportRuleSearch = useRulesSearchAnalytics(
+    system ?? "",
+    typed && rules && !linkRules && wants("rules")
+      ? {
+          query: searched,
+          results: ruleHits.map((hit) =>
+            hit.key.startsWith("term:")
+              ? "glossary"
+              : hit.key.startsWith("ruling:")
+                ? "ruling"
+                : hit.key.slice("rule:".length),
+          ),
+        }
+      : undefined,
+    { midGame, searchSurface: "board" },
+  )
+  const reportCardSearch = useCardSearchAnalytics(
+    system ?? "",
+    typed && hasCards && wants("cards")
+      ? { query: searched, results: cards.map(({ name }) => name) }
+      : undefined,
+    { midGame, searchSurface: "board" },
+  )
+
+  const leave = (run: (() => void) | undefined) => {
+    if (!run) return
+    onLeave()
+    run()
+  }
+  const openRule = (ruleId?: string) => {
+    if (!rules || !system) return
+    if (rules.kind === "text") {
+      // why: an unhelpful rule or full-rules browse should return to the same search, so the rules screen pushes over it and the query, tab, results and list position survive dismissal.
+      holdViewport()
+      Keyboard.dismiss()
+      onRules?.(system, ruleId, midGame)
+      return
+    }
+    leave(() => openRules(rules))
+  }
+  const openTarget = (target: BoardSearchTarget, index: number) => {
+    switch (target.kind) {
+      case "card":
+        reportCardSearch(index + 1, target.card.name)
+        holdViewport()
+        Keyboard.dismiss()
+        return onFocusCard({ card: target.card })
+      case "ruling":
+        reportRuleSearch.pickCard(index + 1, target.card.name)
+        holdViewport()
+        Keyboard.dismiss()
+        return onFocusCard({
+          card: target.card,
+          openRulings: true,
+          focusRulingKey: target.rulingKey,
+        })
+      case "rule":
+        // why: the menu's rule rows point at one rule or a cited glossary term, so the row reports its own rank.
+        if (target.ruleId) reportRuleSearch.openRule(index + 1, target.ruleId)
+        return openRule(target.ruleId)
+      case "deck":
+        return leave(go.decks)
+      case "screen":
+        return leave(goTo(target.screen))
+      case "setting": {
+        const { settings } = go
+        return leave(settings && (() => settings(target.item)))
+      }
+      case "scan":
+        return leave(() => openCards(system, "scan"))
+      case "collection":
+        return leave(() => openCards(system))
+    }
+  }
+
+  const listHeight =
+    height - top - headerHeight - Math.max(keyboard || holdKeyboard, bottomInset) - bottomGap
+
+  return (
+    <>
+      {ownerId && typed && tab === "all" ? (
+        <AccountDecks ownerId={ownerId} onChange={setMine} />
+      ) : null}
+      {listsSettings ? <SettingsSource onChange={setSettings} /> : null}
+      {rows.length ? (
+        <ScrollView
+          testID="board-search-results"
+          style={{ maxHeight: Math.max(listHeight, 0) }}
+          keyboardShouldPersistTaps="handled"
+        >
+          {rows.map((row, index) => (
+            <ResultRow key={row.key} row={row} onOpen={(target) => openTarget(target, index)} />
+          ))}
+        </ScrollView>
+      ) : null}
     </>
   )
 }

@@ -1,5 +1,5 @@
-import { type ContextType } from "react"
-import { act, render } from "@testing-library/react-native"
+import { type ContextType, type ReactNode } from "react"
+import { act, render, renderHook } from "@testing-library/react-native"
 import { NavigationContext } from "expo-router/react-navigation"
 
 import { useCloseOnBack } from "./useCloseOnBack"
@@ -53,5 +53,34 @@ describe("useCloseOnBack", () => {
 
     expect(pressBack()).toBe(true)
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not call navigation.isFocused() during render", () => {
+    let rendering = false
+    const isFocused = jest.fn(() => {
+      if (rendering) throw new Error("navigation.isFocused() was called during render")
+      return true
+    })
+    const navigation = {
+      isFocused,
+      addListener: () => () => {},
+    } as unknown as Navigation
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <NavigationContext.Provider value={navigation}>{children}</NavigationContext.Provider>
+    )
+    expect(() =>
+      renderHook(
+        () => {
+          rendering = true
+          try {
+            useCloseOnBack(true, () => {})
+          } finally {
+            rendering = false
+          }
+        },
+        { wrapper },
+      ),
+    ).not.toThrow()
+    expect(isFocused).toHaveBeenCalled()
   })
 })

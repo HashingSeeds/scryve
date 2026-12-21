@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useEffectEvent, useSyncExternalStore } from "react"
+import { useContext, useEffect, useEffectEvent, useState } from "react"
 import { BackHandler } from "react-native"
 import { NavigationContext } from "expo-router/react-navigation"
 
@@ -20,18 +20,20 @@ export function useCloseOnBack(open: boolean, onClose: () => void) {
 /** why: useIsFocused throws outside a navigator, and overlays render there in component tests, so a missing screen counts as focused. */
 function useScreenFocused() {
   const navigation = useContext(NavigationContext)
-  const subscribe = useCallback(
-    (onChange: () => void) => {
-      if (!navigation) return () => {}
-      const offFocus = navigation.addListener("focus", onChange)
-      const offBlur = navigation.addListener("blur", onChange)
-      return () => {
-        offFocus()
-        offBlur()
-      }
-    },
-    [navigation],
-  )
-  const focused = () => navigation?.isFocused() ?? true
-  return useSyncExternalStore(subscribe, focused, focused)
+  const [focused, setFocused] = useState(true)
+  useEffect(() => {
+    if (!navigation) {
+      setFocused(true)
+      return
+    }
+    const sync = () => setFocused(navigation.isFocused())
+    sync()
+    const offFocus = navigation.addListener("focus", sync)
+    const offBlur = navigation.addListener("blur", sync)
+    return () => {
+      offFocus()
+      offBlur()
+    }
+  }, [navigation])
+  return focused
 }
