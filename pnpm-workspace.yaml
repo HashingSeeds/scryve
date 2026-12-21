@@ -39,8 +39,3 @@ patchedDependencies:
   # react-native-tcp-socket 6.4.3 crashes iOS when a peer leaves before its connection is reported,
   # as guests do while a nearby host is in the background. Upstream fix: Rapsssito/react-native-tcp-socket#245.
   react-native-tcp-socket@6.4.3: patches/react-native-tcp-socket@6.4.3.patch
-  # react-native 0.88.1 spreads BridgelessUIManager into UIManager, which builds constants for
-  # every native view manager at launch (~30ms on a Pixel 6a). JS-only patches live in js-patches/
-  # because the native fingerprint hashes patches/, which would block OTA updates.
-  # scripts/js-patches.test.cjs keeps native files and build scripts out of js-patches/.
-  react-native@0.88.1: js-patches/react-native@0.88.1.patch
