@@ -500,6 +500,16 @@ export default {
     },
     sessionTotal: "今回の合計 {{total}}",
     buylistShort: "買取 {{value}}",
+    confidence: {
+      card: "カード",
+      printing: "収録版",
+      finish: "加工",
+      uncertain: "{{fields}}が不確実",
+      needsReview: "{{fields}}の確認が必要",
+    },
+    moveCloserForSet: "セットと番号を読み取るため近づけてください",
+    holdForSet: "セットと番号を読み取るまで動かさないでください",
+    rescan: "再スキャン",
     stats: {
       outline: "輪郭：{{state}}",
       found: "検出",

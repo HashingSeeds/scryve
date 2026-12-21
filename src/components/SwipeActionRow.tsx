@@ -16,8 +16,8 @@ import type { ThemedStyle } from "@/theme/types"
 
 const DEFAULT_ACTION_WIDTH = 88
 const ICON_ACTION_WIDTH = 72
-const REVEAL_THRESHOLD = 0.45
-const REVEAL_VELOCITY = 400
+const REVEAL_THRESHOLD = 0.3
+const REVEAL_VELOCITY = 250
 const SNAP_DURATION_MS = 180
 
 export type SwipeActionRowProps = {
@@ -58,12 +58,14 @@ export function SwipeActionRow({
 
   const reveal = useSharedValue(0)
   const dragStart = useRef(0)
+  const onOpenChangeRef = useRef(onOpenChange)
+  onOpenChangeRef.current = onOpenChange
   const [open, setOpen] = useState(false)
 
   function snapTo(nextOpen: boolean, immediate = false) {
     const target = nextOpen ? effectiveActionWidth : 0
     setOpen(nextOpen)
-    onOpenChange?.(nextOpen)
+    onOpenChangeRef.current?.(nextOpen)
     if (immediate || reducedMotion) {
       reveal.set(target)
     } else {
@@ -95,7 +97,7 @@ export function SwipeActionRow({
     const gesture = Gesture.Pan()
       .enabled(enabled)
       .activeOffsetX([-12, 12])
-      .failOffsetY([-10, 10])
+      .failOffsetY([-20, 20])
       .runOnJS(true)
       .onStart(() => {
         dragStart.current = reveal.get()

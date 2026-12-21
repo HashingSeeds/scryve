@@ -36,8 +36,6 @@ import { systemCommerceCapabilities } from "./systemCapabilities"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 
 const CONDITIONS: readonly CardCondition[] = ["NM", "LP", "MP", "HP", "DMG"]
-// why: a filter field over three printings is noise; long lists are the ones worth filtering.
-const PRINT_FILTER_THRESHOLD = 10
 
 function collectorSegmentKey(segment: string): string {
   return segment.trim().toLowerCase().replace(/^0+/, "") || "0"
@@ -76,6 +74,7 @@ export function PrintingPickerSheet({
   initialFinish = "nonfoil",
   initialCondition = "NM",
   choosesCopy = true,
+  commitOnSelect = false,
   error,
   onPick,
   onClose,
@@ -92,6 +91,7 @@ export function PrintingPickerSheet({
   initialCondition?: CardCondition
   // why: a deck picks only the printing; finish and condition describe a collection copy.
   choosesCopy?: boolean
+  commitOnSelect?: boolean
   error?: string
   onPick: (result: PrintingPickResult) => void
   onClose: () => void
@@ -282,11 +282,11 @@ export function PrintingPickerSheet({
     priceSummaryForPrinting,
   ])
   const previewImageUrl = previewPrinting?.imageUrl ?? previewPrinting?.smallImageUrl
-  const showFilter = printings.length > PRINT_FILTER_THRESHOLD
+  const showFilter = printings.length > 1
   const isFullSheet = printings.length > 2
 
-  function commitPick(item: CatalogPrinting) {
-    const pickedFinish = resolveFinishForPrinting(item)
+  function commitPick(item: CatalogPrinting, finishOverride?: CardFinish) {
+    const pickedFinish = finishOverride ?? resolveFinishForPrinting(item)
     const price = priceSummaryForPrinting(item, pickedFinish)
     onPick({
       printing: item,
@@ -510,21 +510,29 @@ export function PrintingPickerSheet({
               commitPick(item)
               return
             }
-            setDraftPrintingId(item.printingId)
             const matchedGroup = finishGroups?.find((group) =>
               group.printings.some((printing) => printing.printingId === item.printingId),
             )
-            if (matchedGroup && !matchedGroup.isActive) {
+            const pickedFinish =
+              matchedGroup && !matchedGroup.isActive ? matchedGroup.finish : undefined
+            if (commitOnSelect) {
+              commitPick(item, pickedFinish)
+              return
+            }
+            setDraftPrintingId(item.printingId)
+            if (pickedFinish) {
+              setFinish(pickedFinish)
+              setSelectedVariant(copyVariant(item, pickedFinish))
               setVariantTouched(true)
-              setFinish(matchedGroup.finish)
-              setSelectedVariant(matchedGroup.variant)
-            } else if (!variantTouched) {
-              setVariantTouched(true)
-              setSelectedVariant(activeVariant)
             }
           }}
         />
-        {choosesCopy && previewPrinting ? (
+        {choosesCopy &&
+        previewPrinting &&
+        (!commitOnSelect ||
+          finish !== initialFinish ||
+          condition !== initialCondition ||
+          (draftPrintingId !== undefined && draftPrintingId !== selectedPrintingId)) ? (
           <Button
             testID="printing-picker-confirm"
             preset="primary"

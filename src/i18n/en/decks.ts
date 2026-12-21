@@ -645,6 +645,25 @@ const decks = {
     },
     sessionTotal: "Session {{total}}",
     buylistShort: "Buylist {{value}}",
+    // VoiceOver/TalkBack accessibility labels describing scanner confidence on a scanned card thumbnail.
+    confidence: {
+      // Field name spoken when the card identity is uncertain or needs review.
+      card: "card",
+      // Field name spoken when the exact printing is uncertain or needs review.
+      printing: "printing",
+      // Field name spoken when the card finish (foil or nonfoil) is uncertain or needs review.
+      finish: "finish",
+      // Spoken after a card name when one or more fields are uncertain, e.g. "Lightning Bolt, printing uncertain".
+      uncertain: "{{fields}} uncertain",
+      // Spoken after a card name when one or more fields need review, e.g. "Lightning Bolt, printing needs review".
+      needsReview: "{{fields}} needs review",
+    },
+    // Short in-frame camera cue when the card is too far away to read the set code and collector number.
+    moveCloserForSet: "Move closer to read set & #",
+    // Short in-frame camera cue while refining the set code and collector number on a held card.
+    holdForSet: "Hold steady for set & #",
+    // In-frame button to re-read the card in view and replace the last scanned printing in place.
+    rescan: "Rescan",
     // Technical card detection details shown over the camera with "Stats for nerds" on. Keep labels very short.
     stats: {
       // {{state}} is one of the words below.

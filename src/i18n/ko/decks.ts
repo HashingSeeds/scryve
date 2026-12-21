@@ -493,6 +493,16 @@ export default {
     },
     sessionTotal: "세션 {{total}}",
     buylistShort: "매입가 {{value}}",
+    confidence: {
+      card: "카드",
+      printing: "판본",
+      finish: "마감",
+      uncertain: "{{fields}} 불확실",
+      needsReview: "{{fields}} 확인 필요",
+    },
+    moveCloserForSet: "세트와 번호를 읽으려면 더 가까이 대세요",
+    holdForSet: "세트와 번호를 읽는 동안 그대로 유지하세요",
+    rescan: "다시 스캔",
     stats: {
       outline: "윤곽: {{state}}",
       found: "찾음",

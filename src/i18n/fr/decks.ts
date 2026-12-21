@@ -530,6 +530,16 @@ export default {
     },
     sessionTotal: "Session : {{total}}",
     buylistShort: "Rachat : {{value}}",
+    confidence: {
+      card: "carte",
+      printing: "impression",
+      finish: "finition",
+      uncertain: "incertitude : {{fields}}",
+      needsReview: "à vérifier : {{fields}}",
+    },
+    moveCloserForSet: "Approchez pour lire l’extension et le n°",
+    holdForSet: "Ne bougez pas : extension et n°",
+    rescan: "Rescanner",
     stats: {
       outline: "Contour : {{state}}",
       found: "trouvé",
