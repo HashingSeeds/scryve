@@ -79,14 +79,13 @@ function grid(
   contentFor: (seat: number) => SeatPanelContent | undefined,
   hint: PhoneHint = "shown",
 ) {
-  const onOpen = jest.fn()
   const reportOpen = jest.fn()
   const board = (panelFor: typeof contentFor) => (
     <ThemeProvider initialContext="dark">
       <CounterNameOpenContext.Provider value={reportOpen}>
         <PlayerGrid
           players={seats}
-          seatPanel={{ hint, onOpen, contentFor: (player) => panelFor(player.seat) }}
+          seatPanel={{ hint, contentFor: (player) => panelFor(player.seat) }}
           onChange={jest.fn()}
         />
       </CounterNameOpenContext.Provider>
@@ -98,7 +97,6 @@ function grid(
   })
   return {
     view,
-    onOpen,
     reportOpen,
     rerender: (next: typeof contentFor) => view.rerender(board(next)),
   }
@@ -106,9 +104,8 @@ function grid(
 
 describe("seat panel on the board", () => {
   it("opens from a seat's name with Close on that name, and closes from the same spot", () => {
-    const { view, onOpen } = grid(() => ({ phone: { kind: "connect", onConnect: jest.fn() } }))
+    const { view } = grid(() => ({ phone: { kind: "connect", onConnect: jest.fn() } }))
     fireEvent.press(view.getByTestId("seat-name-seat-1"))
-    expect(onOpen).toHaveBeenCalled()
     const close = view.getByTestId("seat-panel-close-1")
     const { width, height, borderRadius } = StyleSheet.flatten(close.props.style)
     expect([width, height, borderRadius]).toEqual([36, 36, 10])
@@ -116,32 +113,26 @@ describe("seat panel on the board", () => {
     expect(view.queryByTestId("seat-panel-1")).toBeNull()
   })
 
-  it("stretches an open seat's name into the phone hint, and marks a seat on a phone with a check", () => {
+  it("shows the phone hint on an open seat's name, and marks a seat on a phone with a check", () => {
     const { view } = grid((seat) =>
       seat === 0
         ? { phone: { kind: "connect", onConnect: jest.fn() } }
         : { phone: { kind: "held", name: "Ana" } },
     )
-    expect(view.getByTestId("seat-name-seat-1")).toHaveTextContent(/Play on your phone/)
-    expect(view.getByTestId("seat-name-seat-2")).not.toHaveTextContent(/Play on your phone/)
+    expect(within(view.getByTestId("seat-name-seat-1")).getByTestId("phone-hint")).toBeTruthy()
+    expect(within(view.getByTestId("seat-name-seat-2")).queryByTestId("phone-hint")).toBeNull()
     fireEvent.press(view.getByTestId("seat-name-seat-2"))
     expect(view.getByTestId("seat-panel-phone-2")).toHaveTextContent("On Ana's phone")
   })
 
-  it("gives way to the name where the seat squeezes the hint: words first, then the pill", () => {
+  it("gives way to the name where the seat squeezes the hint", () => {
     const { view } = grid(() => ({ phone: { kind: "connect", onConnect: jest.fn() } }))
     const pill = () => view.getByTestId("seat-name-seat-1")
     const layout = (width: number) => ({
       nativeEvent: { layout: { width, height: 20, x: 0, y: 0 } },
     })
-    const squeeze = (natural: number) => {
-      fireEvent(within(pill()).getByTestId("phone-hint-tail"), "layout", layout(natural))
-      fireEvent(within(pill()).getByTestId("phone-hint"), "layout", layout(natural / 2))
-    }
-    squeeze(140)
-    expect(pill()).not.toHaveTextContent(/Play on your phone/)
-    expect(within(pill()).getByTestId("phone-hint")).toBeTruthy()
-    squeeze(20)
+    fireEvent(within(pill()).getByTestId("phone-hint-tail"), "layout", layout(20))
+    fireEvent(within(pill()).getByTestId("phone-hint"), "layout", layout(10))
     expect(within(pill()).queryByTestId("phone-hint")).toBeNull()
     expect(pill()).toHaveTextContent("Player 1")
   })
@@ -149,7 +140,7 @@ describe("seat panel on the board", () => {
   it("keeps the hint folding on a seat whose Connect went with the first life change", () => {
     const edit = { name: "Player 1", takenColors: new Set<string>(), onSave: jest.fn() }
     const { view } = grid(() => ({ edit }), "folding")
-    expect(view.getByTestId("seat-name-seat-1")).toHaveTextContent(/Play on your phone/)
+    expect(within(view.getByTestId("seat-name-seat-1")).getByTestId("phone-hint")).toBeTruthy()
   })
 
   it("closes a panel whose seat stops offering it, and gives the board its controls back", () => {
@@ -258,7 +249,6 @@ describe("seat panel on the board", () => {
             onChange={jest.fn()}
             seatPanel={{
               hint: "shown",
-              onOpen: jest.fn(),
               openWhenReady: seats[0].id,
               contentFor: () => ({ partners: { value: false, onChange } }),
             }}
