@@ -18,7 +18,10 @@ jest.mock("../../../modules/card-text-reader", () => ({
   prepareScanHaptics: jest.fn(),
   scanHaptic: jest.fn(),
 }))
-jest.mock("@/utils/analytics", () => ({ captureAnalytics: jest.fn() }))
+jest.mock("@/utils/analytics", () => ({
+  ...jest.requireActual("@/utils/analytics"),
+  captureAnalytics: jest.fn(),
+}))
 jest.mock("expo-camera", () => ({
   useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()],
 }))

@@ -74,6 +74,7 @@ jest.mock("@/features/decks/useSeatDeckCards", () => ({
 }))
 const mockCaptureAnalytics = jest.fn()
 jest.mock("@/utils/analytics", () => ({
+  ...jest.requireActual("@/utils/analytics"),
   captureAnalytics: (...args: unknown[]) => mockCaptureAnalytics(...args),
   captureGame: jest.fn(),
 }))
