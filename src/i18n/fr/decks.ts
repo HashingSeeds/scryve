@@ -459,6 +459,10 @@ export default {
     flag: "Signaler un scan incorrect",
     unflag: "Retirer le signalement du scan",
     review: "Revoir les cartes scannées",
+    editPrinting: "Modifier l’édition",
+    remove: "Retirer",
+    removeCard: "Retirer {{card}}",
+    removed: "Carte retirée : {{card}}",
     keepScanning: "Continuer à scanner",
     state: {
       adding: "Ajout",
@@ -517,6 +521,13 @@ export default {
       HP: "HP",
       DMG: "DMG",
     },
+    conditionName: {
+      NM: "Proche du neuf",
+      LP: "Légèrement jouée",
+      MP: "Moyennement jouée",
+      HP: "Très jouée",
+      DMG: "Endommagée",
+    },
     sessionTotal: "Session : {{total}}",
     buylistShort: "Rachat : {{value}}",
     stats: {
@@ -538,6 +549,8 @@ export default {
   },
   collection: {
     pickPrinting: "Choisir l’impression",
+    finishLabel: "Finition",
+    zoomArt: "Agrandir l’illustration",
     filterPrintings: "Filtrer par extension ou numéro",
     conditionLabel: "État",
     noPrintings: "Aucune impression en cache.",

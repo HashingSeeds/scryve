@@ -430,6 +430,10 @@ export default {
     flag: "गलत स्कैन को फ़्लैग करें",
     unflag: "स्कैन का फ़्लैग हटाएँ",
     review: "स्कैन किए कार्ड देखें",
+    editPrinting: "प्रिंटिंग एडिट करें",
+    remove: "हटाएँ",
+    removeCard: "{{card}} हटाएँ",
+    removed: "{{card}} हट गया",
     keepScanning: "स्कैन करते रहें",
     state: {
       adding: "जुड़ रहा है",
@@ -487,6 +491,13 @@ export default {
       HP: "HP",
       DMG: "DMG",
     },
+    conditionName: {
+      NM: "नियर मिंट",
+      LP: "लाइटली प्लेड",
+      MP: "मॉडरेटली प्लेड",
+      HP: "हेविली प्लेड",
+      DMG: "डैमेज्ड",
+    },
     sessionTotal: "सेशन {{total}}",
     buylistShort: "बायलिस्ट {{value}}",
     stats: {
@@ -508,6 +519,8 @@ export default {
   },
   collection: {
     pickPrinting: "प्रिंटिंग चुनें",
+    finishLabel: "फ़िनिश",
+    zoomArt: "आर्ट ज़ूम करें",
     filterPrintings: "सेट या नंबर से फ़िल्टर करें",
     conditionLabel: "कंडीशन",
     noPrintings: "अभी तक कोई प्रिंटिंग कैश नहीं हुई।",

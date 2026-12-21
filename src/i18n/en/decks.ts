@@ -548,6 +548,14 @@ const decks = {
     unflag: "Unflag scan",
     // Accessibility label for tapping the last scanned card to see every card scanned so far.
     review: "Review scanned cards",
+    // Action in the scan review menu to pick a different printing, finish, or condition for a scanned copy.
+    editPrinting: "Edit printing",
+    // Swipe or menu action on a scanned card in the review list to remove that copy.
+    remove: "Remove",
+    // Accessibility label for removing a specific scanned card from the review list.
+    removeCard: "Remove {{card}}",
+    // Status banner shown in the scan review list after removing one scanned copy, next to an Undo button.
+    removed: "Removed {{card}}",
     // Closes the list of scanned cards and goes back to the camera.
     keepScanning: "Keep scanning",
     // A scanned card's add status in the review list. Added cards show no status.
@@ -627,6 +635,14 @@ const decks = {
       HP: "HP",
       DMG: "DMG",
     },
+    // Full card condition names shown in the condition dropdown menu.
+    conditionName: {
+      NM: "Near Mint",
+      LP: "Lightly Played",
+      MP: "Moderately Played",
+      HP: "Heavily Played",
+      DMG: "Damaged",
+    },
     sessionTotal: "Session {{total}}",
     buylistShort: "Buylist {{value}}",
     // Technical card detection details shown over the camera with "Stats for nerds" on. Keep labels very short.
@@ -658,6 +674,10 @@ const decks = {
 
   collection: {
     pickPrinting: "Choose printing",
+    // Label above the card finish selector (Nonfoil, Foil, Surge Foil, etc.). Not the verb "to finish".
+    finishLabel: "Finish",
+    // Button label to inspect the selected printing's artwork larger.
+    zoomArt: "Zoom art",
     // Placeholder for the field that filters a long printing list by set name, set code, or collector number.
     filterPrintings: "Filter by set or number",
     conditionLabel: "Condition",

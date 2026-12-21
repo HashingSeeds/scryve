@@ -423,6 +423,10 @@ export default {
     flag: "잘못된 스캔 표시",
     unflag: "스캔 표시 제거",
     review: "스캔한 카드 확인",
+    editPrinting: "판본 편집",
+    remove: "제거",
+    removeCard: "{{card}} 제거",
+    removed: "{{card}} 제거됨",
     keepScanning: "계속 스캔",
     state: {
       adding: "추가 중",
@@ -480,6 +484,13 @@ export default {
       HP: "HP",
       DMG: "DMG",
     },
+    conditionName: {
+      NM: "니어 민트",
+      LP: "약한 사용감",
+      MP: "보통 사용감",
+      HP: "심한 사용감",
+      DMG: "손상",
+    },
     sessionTotal: "세션 {{total}}",
     buylistShort: "매입가 {{value}}",
     stats: {
@@ -501,6 +512,8 @@ export default {
   },
   collection: {
     pickPrinting: "인쇄본 선택",
+    finishLabel: "마감",
+    zoomArt: "일러스트 확대",
     filterPrintings: "세트 또는 번호로 필터링",
     conditionLabel: "상태",
     noPrintings: "저장된 인쇄본이 아직 없습니다.",

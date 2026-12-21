@@ -42,6 +42,8 @@ export interface HeaderProps {
   titleTx?: TextProps["tx"]
   titleTxOptions?: TextProps["txOptions"]
   titleAccessory?: ReactNode
+  titleTestID?: string
+  titleAccessibilityLabel?: string
   onTitlePress?: () => void
   leftIcon?: IconTypes
   leftIconColor?: string
@@ -130,6 +132,8 @@ export function Header(props: HeaderProps) {
     titleTx,
     titleTxOptions,
     titleAccessory,
+    titleTestID,
+    titleAccessibilityLabel,
     onTitlePress,
     titleContainerStyle: $titleContainerStyleOverride,
     style: $styleOverride,
@@ -194,6 +198,7 @@ export function Header(props: HeaderProps) {
 
         {!!titleContent && (
           <View
+            testID={onTitlePress ? undefined : titleTestID}
             onLayout={measuresTitle ? measureTitle("row") : undefined}
             style={[
               titleAccessory || onTitlePress
@@ -213,7 +218,9 @@ export function Header(props: HeaderProps) {
           >
             {onTitlePress ? (
               <TouchableOpacity
+                testID={titleTestID}
                 accessibilityRole="button"
+                accessibilityLabel={titleAccessibilityLabel}
                 style={themed($titleButton)}
                 onPress={onTitlePress}
               >

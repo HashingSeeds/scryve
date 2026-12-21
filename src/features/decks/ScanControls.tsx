@@ -21,7 +21,7 @@ export const CAMERA_WARN = "#DDA28E"
 export const ON_CAMERA = "#FFFFFF"
 export const ON_CAMERA_DIM = "rgba(255,255,255,0.72)"
 export const ON_CAMERA_FILL = "rgba(255,255,255,0.14)"
-const CAMERA_HAIRLINE = "rgba(255,255,255,0.16)"
+export const CAMERA_HAIRLINE = "rgba(255,255,255,0.16)"
 const SCAN_FINISHES: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
 const SCAN_CONDITIONS: readonly CardCondition[] = ["NM", "LP", "MP", "HP", "DMG"]
 export const TORCH_LEVEL_STEPS = [0, 0.2, 0.5, 1] as const
@@ -94,6 +94,8 @@ export type ScanBarItem = {
   label: string
   accessibilityLabel?: string
   tone?: "dim" | "tint" | "warn"
+  dropdown?: boolean
+  shrink?: boolean
   onPress?: () => void
 }
 
@@ -101,34 +103,40 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
   const { theme } = useAppTheme()
   return (
     <View style={$bar}>
-      {items.map((item, index) => (
-        <TouchableOpacity
-          key={item.key}
-          testID={`card-scan-bar-${item.key}`}
-          accessibilityRole="button"
-          accessibilityLabel={item.accessibilityLabel ?? item.label}
-          disabled={!item.onPress}
-          style={[$segment, index > 0 && $segmentDivider]}
-          onPress={item.onPress}
-        >
-          <Text
-            size="xs"
-            weight="medium"
-            numberOfLines={1}
-            style={{
-              color:
-                item.tone === "tint"
-                  ? theme.colors.tint
-                  : item.tone === "warn"
-                    ? CAMERA_WARN
-                    : item.tone === "dim"
-                      ? ON_CAMERA_DIM
-                      : ON_CAMERA,
-            }}
-            text={item.label}
-          />
-        </TouchableOpacity>
-      ))}
+      {items.map((item, index) => {
+        const color =
+          item.tone === "tint"
+            ? theme.colors.tint
+            : item.tone === "warn"
+              ? CAMERA_WARN
+              : item.tone === "dim"
+                ? ON_CAMERA_DIM
+                : ON_CAMERA
+        return (
+          <TouchableOpacity
+            key={item.key}
+            testID={`card-scan-bar-${item.key}`}
+            accessibilityRole="button"
+            accessibilityLabel={item.accessibilityLabel ?? item.label}
+            disabled={!item.onPress}
+            style={[
+              $segment,
+              item.shrink ? $segmentShrink : $segmentFixed,
+              index > 0 && $segmentDivider,
+            ]}
+            onPress={item.onPress}
+          >
+            <Text
+              size="xs"
+              weight="medium"
+              numberOfLines={1}
+              style={[{ color }, item.shrink && $segmentLabelShrink]}
+              text={item.label}
+            />
+            {item.dropdown ? <Icon icon="chevronDown" size={14} color={color} /> : null}
+          </TouchableOpacity>
+        )
+      })}
     </View>
   )
 }
@@ -471,10 +479,22 @@ const $bar: ViewStyle = {
   borderTopColor: CAMERA_HAIRLINE,
 }
 const $segment: ViewStyle = {
+  flexDirection: "row",
   flexGrow: 1,
   alignItems: "center",
   justifyContent: "center",
-  paddingHorizontal: 6,
+  gap: 3,
+  paddingHorizontal: 8,
+}
+const $segmentShrink: ViewStyle = {
+  flexShrink: 1,
+  minWidth: 0,
+}
+const $segmentFixed: ViewStyle = {
+  flexShrink: 0,
+}
+const $segmentLabelShrink: TextStyle = {
+  flexShrink: 1,
 }
 const $segmentDivider: ViewStyle = {
   borderStartWidth: StyleSheet.hairlineWidth,

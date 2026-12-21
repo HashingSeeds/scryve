@@ -749,6 +749,7 @@ export function CardFocusDialog({
           </View>
           <PrintingList
             game={card.game ?? ""}
+            fill
             printings={printings}
             selectedPrintingId={focusedPrinting?.printingId}
             priceCents={(item) => printingPrices.get(item.printingId)}

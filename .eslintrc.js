@@ -107,7 +107,6 @@ const listImportPatterns = [
 ]
 
 const LEGACY_LIST_FILES = [
-  "src/features/collection/PrintingList.tsx",
   "src/features/collection/TradeCalculatorModal.tsx",
   "src/features/decks/CardSearchScreen.tsx",
   "src/features/decks/DeckCardList.tsx",

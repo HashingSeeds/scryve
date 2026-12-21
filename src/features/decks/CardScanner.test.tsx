@@ -118,6 +118,7 @@ function renderScanner(props: {
     props.addCards ?? (async (names: string[]): Promise<ScannedCardAdd[]> => names.map(() => ({}))),
   )
   const removeCard = jest.fn()
+  const restoreCard = jest.fn(() => true)
   const onClose = jest.fn()
   const scanner = (adding: typeof addCards) => (
     <ThemeProvider initialContext="dark">
@@ -128,6 +129,7 @@ function renderScanner(props: {
         copiesInDeck={(name) => props.inDeck?.[name] ?? 0}
         addCards={adding}
         removeCard={removeCard}
+        restoreCard={restoreCard}
         onUpdatePrinting={props.onUpdatePrinting}
         onGameChange={props.onGameChange}
         onClose={onClose}
@@ -142,6 +144,7 @@ function renderScanner(props: {
     view,
     addCards,
     removeCard,
+    restoreCard,
     onClose,
     rerenderWith: (adding: typeof addCards) => view.rerender(scanner(adding)),
   }
@@ -455,6 +458,14 @@ test("Wrong card removes a card whose add was still in flight once it lands", as
   }
 })
 
+function openReviewWrongCard(view: ReturnType<typeof render>, index: number) {
+  const rows = within(view.getByTestId("card-scan-review-list")).getAllByTestId(
+    /^card-scan-review-row-\d+$/,
+  )
+  fireEvent(within(rows[index]).getByRole("button"), "longPress")
+  fireEvent.press(within(view.getByTestId("card-scan-review-menu")).getByText("Wrong card"))
+}
+
 test("an earlier scanned card can be checked and removed from the review list", async () => {
   jest.useFakeTimers()
   try {
@@ -465,8 +476,11 @@ test("an earlier scanned card can be checked and removed from the review list", 
     fireEvent.press(view.getByTestId("card-scan-review"))
     const list = view.getByTestId("card-scan-review-list")
     expect(within(list).getByText("Sol Ring")).toBeTruthy()
-    fireEvent.press(within(list).getAllByText("Wrong card")[1])
-    await act(async () => fireEvent.press(view.getByText("Remove it")))
+    const rows = within(list).getAllByTestId(/^card-scan-review-row-\d+$/)
+    fireEvent(within(rows[1]).getByRole("button"), "longPress")
+    await act(async () =>
+      fireEvent.press(within(view.getByTestId("card-scan-review-menu")).getByText("Remove")),
+    )
     expect(removeCard).toHaveBeenCalledWith("Sol Ring", 0)
     expect(within(list).queryByText("Sol Ring")).toBeNull()
   } finally {
@@ -1455,10 +1469,16 @@ function collectorOutlinedFrame(collector: string) {
 
 function renderPrintingScanner(
   initialSetLock?: string,
-  options?: { game?: string; nameIndex?: ReturnType<typeof cardNameIndex> },
+  options?: {
+    game?: string
+    nameIndex?: ReturnType<typeof cardNameIndex>
+    into?: React.ComponentProps<typeof CardScanner>["into"]
+    sessionTotalCents?: number
+  },
 ) {
   const onScanPrinting = jest.fn()
   const onUpdatePrinting = jest.fn((_id: number, _update: object): boolean => true)
+  const onClose = jest.fn()
   const view = render(
     <ThemeProvider initialContext="dark">
       <CardScanner
@@ -1470,15 +1490,17 @@ function renderPrintingScanner(
         onScanPrinting={onScanPrinting}
         onUpdatePrinting={onUpdatePrinting}
         editsLanguage
+        into={options?.into}
+        sessionTotalCents={options?.sessionTotalCents}
         initialSetLock={initialSetLock}
-        onClose={jest.fn()}
+        onClose={onClose}
       />
     </ThemeProvider>,
   )
   const layout = { x: 0, y: 0, width: 400, height: 700 }
   for (const laidOut of view.UNSAFE_getAllByType(View).filter((node) => node.props.onLayout))
     fireEvent(laidOut, "layout", { nativeEvent: { layout }, persist: () => undefined })
-  return { view, onScanPrinting, onUpdatePrinting }
+  return { view, onScanPrinting, onUpdatePrinting, onClose }
 }
 
 test("a set-only read keeps refining until a collector number pins the printing", async () => {
@@ -2200,7 +2222,9 @@ test("the bar's finish and language change only the card just scanned", async ()
     expect.objectContaining({ printingId: "tmc-sol", finish: "nonfoil" }),
   )
 
-  await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
+  fireEvent.press(view.getByTestId("card-scan-bar-finish"))
+  expect(view.getByTestId("card-scan-finish-sheet")).toBeTruthy()
+  await act(async () => fireEvent.press(view.getByTestId("deck-action-foil")))
   expect(onUpdatePrinting).toHaveBeenLastCalledWith(
     expect.any(Number),
     expect.objectContaining({ printingId: "tmc-sol", finish: "foil", language: "en" }),
@@ -2381,7 +2405,7 @@ test("+1 on a held foreign card keeps its agreed language while it stays in fram
   }
 })
 
-test("the bar's finish cycles to a stamped sibling and labels it by variant", async () => {
+test("the bar's finish dropdown lists stamped siblings and labels them by variant", async () => {
   solRingPrintings(
     { id: "tmc-sol", set: "tmc", number: "100" },
     {
@@ -2397,12 +2421,15 @@ test("the bar's finish cycles to a stamped sibling and labels it by variant", as
   collectorFrame("100/350 U TMC • EN")
   expect(view.getByTestId("card-scan-bar-finish")).toBeTruthy()
 
-  await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
+  fireEvent.press(view.getByTestId("card-scan-bar-finish"))
+  expect(view.getByTestId("card-scan-finish-sheet")).toBeTruthy()
+  await act(async () => fireEvent.press(view.getByTestId("deck-action-foil")))
   expect(onUpdatePrinting).toHaveBeenLastCalledWith(
     expect.any(Number),
     expect.objectContaining({ printingId: "tmc-sol", finish: "foil" }),
   )
-  await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
+  fireEvent.press(view.getByTestId("card-scan-bar-finish"))
+  await act(async () => fireEvent.press(view.getByTestId("deck-action-variant:prerelease")))
   expect(onUpdatePrinting).toHaveBeenLastCalledWith(
     expect.any(Number),
     expect.objectContaining({ printingId: "tmc-sol-prerelease", finish: "nonfoil" }),
@@ -2422,14 +2449,16 @@ test("a printing sold nonfoil and in a foil treatment shows the treatment only o
   const chip = () => view.getByTestId("card-scan-bar-finish")
   expect(within(chip()).getByText("Nonfoil")).toBeTruthy()
 
-  await act(async () => fireEvent.press(chip()))
+  fireEvent.press(chip())
+  await act(async () => fireEvent.press(view.getByTestId("deck-action-variant:surge foil")))
   expect(onUpdatePrinting).toHaveBeenLastCalledWith(
     expect.any(Number),
     expect.objectContaining({ printingId: "tmc-sol", finish: "foil" }),
   )
   expect(within(chip()).getByText("Surge Foil")).toBeTruthy()
 
-  await act(async () => fireEvent.press(chip()))
+  fireEvent.press(chip())
+  await act(async () => fireEvent.press(view.getByTestId("deck-action-nonfoil")))
   expect(onUpdatePrinting).toHaveBeenLastCalledWith(
     expect.any(Number),
     expect.objectContaining({ printingId: "tmc-sol", finish: "nonfoil" }),
@@ -2484,7 +2513,7 @@ test("fixing an older card from the review list leaves the held card alone", asy
     show("Sol Ring")
     show("Sol Ring")
     fireEvent.press(view.getByTestId("card-scan-review"))
-    fireEvent.press(view.getAllByText("Wrong card")[1])
+    openReviewWrongCard(view, 1)
     await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
     fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
     act(() => jest.advanceTimersByTime(400))
@@ -2533,7 +2562,7 @@ test("a misread card brought back while still cooling down can be fixed as the h
   show("Arcane Signet", "Sol Ring")
   show("Arcane Signet", "Sol Ring")
   fireEvent.press(view.getByTestId("card-scan-review"))
-  fireEvent.press(view.getAllByText("Wrong card")[1])
+  openReviewWrongCard(view, 1)
   await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
   fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
   show("Arcane Signet")
@@ -2551,7 +2580,7 @@ test("a +1 copy does not stop a Wrong card fix of the card still in view", async
     act(() => jest.advanceTimersByTime(400))
     fireEvent.press(view.getByTestId("card-scan-bar-add"))
     fireEvent.press(view.getByTestId("card-scan-review"))
-    fireEvent.press(view.getAllByText("Wrong card")[1])
+    openReviewWrongCard(view, 1)
     await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
     fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
     show("Arcane Signet")
@@ -2576,7 +2605,7 @@ test("a card back in frame after a +1 is its first scan, so fixing that row hold
     show("Arcane Signet", "Sol Ring")
     show("Arcane Signet", "Sol Ring")
     fireEvent.press(view.getByTestId("card-scan-review"))
-    fireEvent.press(view.getAllByText("Wrong card")[2])
+    openReviewWrongCard(view, 2)
     await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
     fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
     show("Arcane Signet")
@@ -2607,7 +2636,7 @@ test("a fix still waiting on its add leaves a new card read after a blank frame 
     show("Forest", "Arcane Signet")
     await slow.land()
     fireEvent.press(view.getByTestId("card-scan-review"))
-    fireEvent.press(view.getAllByText("Wrong card")[1])
+    openReviewWrongCard(view, 1)
     await act(async () => fireEvent.press(view.getByText("Forest")))
     fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
     show("Forest")
@@ -2631,7 +2660,7 @@ test("fixing an older row to the name in frame leaves the card in frame its own 
   show("Forest", "Arcane Signet")
   show("Forest", "Arcane Signet")
   fireEvent.press(view.getByTestId("card-scan-review"))
-  fireEvent.press(view.getAllByText("Wrong card")[1])
+  openReviewWrongCard(view, 1)
   await act(async () => fireEvent.press(view.getAllByText("Arcane Signet").at(-1)!))
   fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
   show("Sol Ring")
@@ -2639,7 +2668,7 @@ test("fixing an older row to the name in frame leaves the card in frame its own 
   show("Forest", "Arcane Signet")
   show("Forest", "Arcane Signet")
   fireEvent.press(view.getByTestId("card-scan-review"))
-  fireEvent.press(view.getAllByText("Wrong card")[2])
+  openReviewWrongCard(view, 2)
   await act(async () => fireEvent.press(view.getByText("Forest")))
   fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
   show("Forest")
@@ -3162,30 +3191,6 @@ describe("scan error telemetry", () => {
   beforeEach(() => jest.mocked(captureAnalytics).mockClear())
   afterEach(() => catalogDb.clearAll())
 
-  test("flags a scanned card from the review list once and can unflag it", async () => {
-    solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
-    const { view } = renderPrintingScanner()
-    collectorFrame("100/350 U TMC • EN")
-    collectorFrame("100/350 U TMC • EN")
-    fireEvent.press(view.getByTestId("card-scan-review"))
-    fireEvent.press(view.getByTestId("card-scan-flag-0"))
-    expect(errors()).toEqual([
-      {
-        system: "mtg",
-        kind: "flag",
-        scanned_printing_id: "tmc-sol",
-        card_certainty: "confirmed",
-        printing_certainty: "confirmed",
-        ambiguous_at_add: false,
-        viable_printing_count: 1,
-        finish: "nonfoil",
-        language: "en",
-      },
-    ])
-    fireEvent.press(view.getByLabelText("Unflag scan"))
-    expect(errors()).toHaveLength(1)
-  })
-
   test("reports a Wrong card replacement with the scanned and corrected printings", async () => {
     catalogDb.clearAll()
     catalogDb.replacePrintings(
@@ -3231,7 +3236,7 @@ describe("scan error telemetry", () => {
     ])
   })
 
-  test("reports printing, finish, and language corrections from the bar", async () => {
+  test("reports printing, finish, and language corrections from the readout", async () => {
     solRingPrintings(
       { id: "tmc-sol", set: "tmc", number: "100" },
       { id: "m10-sol", set: "m10", number: "216" },
@@ -3239,8 +3244,9 @@ describe("scan error telemetry", () => {
     const { view } = renderPrintingScanner()
     collectorFrame("100/350 U TMC • EN")
     collectorFrame("100/350 U TMC • EN")
-    fireEvent.press(view.getByTestId("card-scan-bar-printing"))
-    await act(async () => fireEvent.press(view.getByTestId("printing-option-m10-sol")))
+    fireEvent.press(view.getByTestId("card-scan-preview"))
+    fireEvent.press(view.getByTestId("printing-option-m10-sol"))
+    await act(async () => fireEvent.press(view.getByTestId("printing-picker-confirm")))
     expect(errors().at(-1)).toEqual(
       expect.objectContaining({
         kind: "printing",
@@ -3248,11 +3254,13 @@ describe("scan error telemetry", () => {
         corrected_printing_id: "m10-sol",
       }),
     )
-    await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
+    fireEvent.press(view.getByTestId("card-scan-bar-finish"))
+    await act(async () => fireEvent.press(view.getByTestId("deck-action-foil")))
     expect(errors().at(-1)).toEqual(
       expect.objectContaining({ kind: "finish", scanned_printing_id: "m10-sol" }),
     )
-    await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
+    fireEvent.press(view.getByTestId("card-scan-bar-finish"))
+    await act(async () => fireEvent.press(view.getByTestId("deck-action-nonfoil")))
     expect(errors()).toHaveLength(2)
     fireEvent.press(view.getByTestId("card-scan-bar-language"))
     await act(async () => fireEvent.press(view.getByTestId("card-scan-language-ja")))
@@ -3286,8 +3294,8 @@ describe("printing certainty counts on Done", () => {
     collectorFrame("100/350 U TMC • EN")
     collectorFrame("100/350 U TMC • EN")
     collectorFrame("100/350 U TMC • EN")
-    await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
-    await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
+    fireEvent.press(view.getByTestId("card-scan-bar-finish"))
+    await act(async () => fireEvent.press(view.getByTestId("deck-action-variant:prerelease")))
     await finish(view)
     expect(completed()).toEqual(
       expect.objectContaining({
@@ -3429,7 +3437,8 @@ describe("printing review offered in development builds", () => {
     expect(rows).toEqual(["tmc-sol", "tmc-sol-pre", "m10-sol"])
 
     jest.useRealTimers()
-    await act(async () => fireEvent.press(view.getByTestId("printing-option-tmc-sol-pre")))
+    fireEvent.press(view.getByTestId("printing-option-tmc-sol-pre"))
+    await act(async () => fireEvent.press(view.getByTestId("printing-picker-confirm")))
     expect(picker(view)).toBeNull()
     expect(mockCameraProps.active).toBe(true)
     expect(onUpdatePrinting).toHaveBeenLastCalledWith(
@@ -3477,7 +3486,8 @@ describe("printing review offered in development builds", () => {
     addAmbiguous()
     await waitOutRefinement()
     jest.useRealTimers()
-    await act(async () => fireEvent.press(view.getByTestId("printing-option-tmc-sol")))
+    fireEvent.press(view.getByTestId("printing-option-tmc-sol"))
+    await act(async () => fireEvent.press(view.getByTestId("printing-picker-confirm")))
     expect(reviews()).toEqual([{ system: "mtg", review: "confirmed", candidate_count: 2, rank: 1 }])
   })
 
@@ -3489,7 +3499,8 @@ describe("printing review offered in development builds", () => {
     addAmbiguous()
     await waitOutRefinement()
     jest.useRealTimers()
-    await act(async () => fireEvent.press(view.getByTestId("printing-option-tmc-sol")))
+    fireEvent.press(view.getByTestId("printing-option-tmc-sol"))
+    await act(async () => fireEvent.press(view.getByTestId("printing-picker-confirm")))
     expect(reviews()).toEqual([{ system: "mtg", review: "confirmed", candidate_count: 2, rank: 1 }])
   })
 
@@ -3533,6 +3544,7 @@ describe("printing review offered in development builds", () => {
       (view: ReturnType<typeof render>) => {
         addAmbiguous()
         fireEvent.press(view.getByTestId("card-scan-bar-finish"))
+        fireEvent.press(view.getByTestId("deck-action-foil"))
       },
     ],
     [
@@ -3880,7 +3892,8 @@ describe("printing review offered in development builds", () => {
       expect(rows).toEqual(["ja:SV2a-001", "ja:tcg:566706"])
 
       jest.useRealTimers()
-      await act(async () => fireEvent.press(ja.view.getByTestId("printing-option-ja:tcg:566706")))
+      fireEvent.press(ja.view.getByTestId("printing-option-ja:tcg:566706"))
+      await act(async () => fireEvent.press(ja.view.getByTestId("printing-picker-confirm")))
       expect(picker(ja.view)).toBeNull()
       expect(ja.onUpdatePrinting).toHaveBeenLastCalledWith(
         expect.any(Number),
@@ -4952,5 +4965,209 @@ describe("CardScanner onMatchScan symbol-only printing upgrade", () => {
       catalogDb.clearAll()
       clearCardNameIndexCache()
     }
+  })
+})
+
+describe("scan review log remove and undo", () => {
+  it("opens long-press menu, removes one copy without Wrong card telemetry, and restores on Undo", async () => {
+    jest.useFakeTimers()
+    try {
+      const { view, removeCard, restoreCard } = renderScanner({
+        singleton: false,
+        onUpdatePrinting: () => true,
+      })
+      show("Sol Ring")
+      show("Sol Ring")
+      await act(async () => {
+        jest.advanceTimersByTime(1500)
+        await Promise.resolve()
+      })
+
+      fireEvent.press(view.getByTestId("card-scan-review"))
+
+      fireEvent(view.getByLabelText("Sol Ring"), "longPress")
+      expect(view.getByTestId("card-scan-review-menu")).toBeTruthy()
+      expect(view.getByText("Edit printing")).toBeTruthy()
+      expect(view.getByText("Remove")).toBeTruthy()
+
+      fireEvent.press(view.getByText("Remove"))
+      expect(removeCard).toHaveBeenCalledWith("Sol Ring", 0)
+      expect(view.getByTestId("card-scan-undo-bar")).toBeTruthy()
+      expect(view.getByText("Removed Sol Ring")).toBeTruthy()
+      expect(view.queryByTestId("card-scan-review-row-0")).toBeNull()
+
+      fireEvent.press(view.getByTestId("card-scan-undo"))
+      expect(restoreCard).toHaveBeenCalledWith(0)
+      expect(view.queryByTestId("card-scan-undo-bar")).toBeNull()
+      expect(view.getByTestId("card-scan-review-row-0")).toBeTruthy()
+
+      fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
+      await finish(view)
+      const completed = (captureAnalytics as jest.Mock).mock.calls.findLast(
+        ([event]) => event === "card_scan_completed",
+      )?.[1]
+      expect(completed?.fixed_count).toBe(0)
+      expect(
+        (captureAnalytics as jest.Mock).mock.calls.some(
+          ([event, payload]) => event === "card_scan_error" && payload?.kind === "wrong_card",
+        ),
+      ).toBe(false)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("cancels a pending scan on remove without calling removeCard and re-queues on Undo", async () => {
+    jest.useFakeTimers()
+    try {
+      const { view, addCards, removeCard, restoreCard } = renderScanner({ singleton: false })
+      show("Arcane Signet")
+      show("Arcane Signet")
+
+      fireEvent.press(view.getByTestId("card-scan-review"))
+      fireEvent(view.getByLabelText("Arcane Signet"), "longPress")
+      fireEvent.press(view.getByText("Remove"))
+
+      expect(removeCard).not.toHaveBeenCalled()
+      expect(view.getByTestId("card-scan-undo-bar")).toBeTruthy()
+
+      fireEvent.press(view.getByTestId("card-scan-undo"))
+      expect(restoreCard).not.toHaveBeenCalled()
+      await act(async () => {
+        jest.advanceTimersByTime(1500)
+        await Promise.resolve()
+      })
+      expect(addCards).toHaveBeenCalledWith(["Arcane Signet"])
+
+      fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
+      await finish(view)
+      const completed = (captureAnalytics as jest.Mock).mock.calls.findLast(
+        ([event]) => event === "card_scan_completed",
+      )?.[1]
+      expect(completed?.failed_count).toBe(0)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+})
+
+describe("scanner tray, finish dropdown, and log flow", () => {
+  afterEach(() => catalogDb.clearAll())
+
+  test("shows destination and 0 added before the first scan, surfaces individual price, and opens picker directly on tap", async () => {
+    solRingPrintings(
+      { id: "tmc-sol", set: "tmc", number: "100", variant: "Surge Foil" },
+      { id: "m10-sol", set: "m10", number: "216" },
+    )
+    catalogDb.replacePrices("mtg", [
+      {
+        game: "mtg",
+        printingId: "tmc-sol",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 125,
+        updatedAt: "2026-12-14T00:00:00Z",
+      },
+      {
+        game: "mtg",
+        printingId: "tmc-sol",
+        finish: "foil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 890,
+        updatedAt: "2026-12-14T00:00:00Z",
+      },
+    ])
+    const onInto = jest.fn()
+    const { view, onUpdatePrinting } = renderPrintingScanner(undefined, {
+      into: {
+        title: "Scan into Unsorted",
+        options: [{ id: "into-unsorted", label: "Unsorted", selected: true, onPress: onInto }],
+      },
+      sessionTotalCents: 125,
+    })
+
+    expect(within(view.getByTestId("card-scan-into")).getByText("Scan into Unsorted")).toBeTruthy()
+    expect(within(view.getByTestId("card-scan-review")).getByText("0 added")).toBeTruthy()
+    expect(view.getByTestId("card-scan-review").props.accessibilityState).toEqual({
+      disabled: true,
+    })
+
+    collectorFrame("100/350 U TMC • EN")
+    collectorFrame("100/350 U TMC • EN")
+
+    expect(within(view.getByTestId("card-scan-preview")).getByText("$1.25")).toBeTruthy()
+    expect(within(view.getByTestId("card-scan-review")).getByText("1 added · $1.25")).toBeTruthy()
+    expect(view.queryByTestId("card-scan-bar-printing")).toBeNull()
+
+    fireEvent.press(view.getByTestId("card-scan-bar-finish"))
+    const finishSheet = view.getByTestId("card-scan-finish-sheet")
+    expect(within(finishSheet).getByText("Nonfoil")).toBeTruthy()
+    expect(within(finishSheet).getByText("$1.25")).toBeTruthy()
+    expect(within(finishSheet).getByText("Surge Foil")).toBeTruthy()
+    expect(within(finishSheet).getByText("$8.90")).toBeTruthy()
+    await act(async () => fireEvent.press(view.getByTestId("deck-action-variant:surge foil")))
+    expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+      expect.any(Number),
+      expect.objectContaining({ printingId: "tmc-sol", finish: "foil", retailCents: 890 }),
+    )
+    expect(within(view.getByTestId("card-scan-preview")).getByText("$8.90")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("card-scan-preview"))
+    expect(view.getByTestId("printing-picker-sheet")).toBeTruthy()
+    expect(view.queryByTestId("card-scan-preview-sheet")).toBeNull()
+  })
+
+  test("editing a card from the log opens the printing picker directly and returns to the log", async () => {
+    solRingPrintings(
+      { id: "tmc-sol", set: "tmc", number: "100", variant: "Surge Foil" },
+      { id: "m10-sol", set: "m10", number: "216" },
+    )
+    const { view, onUpdatePrinting } = renderPrintingScanner()
+    collectorFrame("100/350 U TMC • EN")
+    collectorFrame("100/350 U TMC • EN")
+
+    fireEvent.press(view.getByTestId("card-scan-bar-finish"))
+    await act(async () => fireEvent.press(view.getByTestId("deck-action-variant:surge foil")))
+
+    fireEvent.press(view.getByTestId("card-scan-review"))
+    const list = view.getByTestId("card-scan-review-list")
+    expect(within(list).getByText(/Surge Foil/)).toBeTruthy()
+    expect(view.queryByTestId("card-scan-flag-0")).toBeNull()
+
+    fireEvent.press(within(list).getByText("Sol Ring"))
+    expect(view.getByTestId("printing-picker-sheet")).toBeTruthy()
+    expect(view.getByTestId("card-scan-review-sheet")).toBeTruthy()
+    fireEvent.press(view.getByTestId("printing-option-m10-sol"))
+    await act(async () => fireEvent.press(view.getByTestId("printing-picker-confirm")))
+    expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+      expect.any(Number),
+      expect.objectContaining({ printingId: "m10-sol" }),
+    )
+    expect(view.getByTestId("card-scan-review-sheet")).toBeTruthy()
+  })
+
+  test("Android modal back dismisses the review menu and review overlay without closing the scanner or discarding Undo", async () => {
+    solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
+    const { view, onClose } = renderPrintingScanner()
+    collectorFrame("100/350 U TMC • EN")
+    collectorFrame("100/350 U TMC • EN")
+
+    fireEvent.press(view.getByTestId("card-scan-review"))
+    expect(view.getByTestId("card-scan-review-sheet")).toBeTruthy()
+
+    fireEvent(view.getByLabelText("Sol Ring"), "longPress")
+    expect(view.getByTestId("card-scan-review-menu")).toBeTruthy()
+
+    const modal = view.UNSAFE_getByType(Modal)
+    await act(async () => modal.props.onRequestClose())
+    expect(view.queryByTestId("card-scan-review-menu")).toBeNull()
+    expect(view.getByTestId("card-scan-review-sheet")).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+
+    await act(async () => modal.props.onRequestClose())
+    expect(view.queryByTestId("card-scan-review-sheet")).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })

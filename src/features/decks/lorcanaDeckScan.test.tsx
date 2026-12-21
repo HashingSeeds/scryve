@@ -180,8 +180,11 @@ it("removes each copy of a Lorcana card scanned twice and marked wrong", async (
   fireEvent.press(view.getByTestId("card-scan-review"))
   const list = view.getByTestId("card-scan-review-list")
   for (const index of [1, 0]) {
-    fireEvent.press(within(list).getAllByText("Wrong card")[index])
-    await act(async () => fireEvent.press(view.getByText("Remove it")))
+    const rows = within(list).getAllByTestId(/^card-scan-review-row-\d+$/)
+    fireEvent(within(rows[index]).getByRole("button"), "longPress")
+    await act(async () =>
+      fireEvent.press(within(view.getByTestId("card-scan-review-menu")).getByText("Remove")),
+    )
   }
   expect(onRemove).toHaveBeenCalledTimes(2)
   expect(onRemove).toHaveBeenCalledWith(expect.objectContaining({ name: "Lantern" }))

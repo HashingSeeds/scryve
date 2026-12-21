@@ -430,6 +430,10 @@ export default {
     flag: "スキャンの誤りにフラグを立てる",
     unflag: "フラグを外す",
     review: "スキャンしたカードを確認",
+    editPrinting: "版を編集",
+    remove: "削除",
+    removeCard: "{{card}}を削除",
+    removed: "{{card}}を削除しました",
     keepScanning: "スキャンを続ける",
     state: {
       adding: "追加中",
@@ -487,6 +491,13 @@ export default {
       HP: "HP",
       DMG: "DMG",
     },
+    conditionName: {
+      NM: "ニアミント",
+      LP: "ライトプレイド",
+      MP: "モデレートプレイド",
+      HP: "ヘビープレイド",
+      DMG: "ダメージド",
+    },
     sessionTotal: "今回の合計 {{total}}",
     buylistShort: "買取 {{value}}",
     stats: {
@@ -508,6 +519,8 @@ export default {
   },
   collection: {
     pickPrinting: "収録版を選択",
+    finishLabel: "加工",
+    zoomArt: "アートを拡大",
     filterPrintings: "セットや番号で絞り込む",
     conditionLabel: "状態",
     noPrintings: "キャッシュされた収録版はまだありません。",
