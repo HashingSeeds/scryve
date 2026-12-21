@@ -1,5 +1,6 @@
-import { Dimensions, ScrollView, StyleSheet, View } from "react-native"
+import { Dimensions, Platform, ScrollView, StyleSheet, View } from "react-native"
 import { fireEvent, render } from "@testing-library/react-native"
+import { SystemBars } from "react-native-edge-to-edge"
 
 import { ThemeProvider } from "@/theme/context"
 
@@ -155,6 +156,28 @@ describe("Screen", () => {
       expect(StyleSheet.flatten(actions.props.style)).toMatchObject({ paddingEnd: 16 })
     } finally {
       mockInsets.right = 0
+    }
+  })
+
+  it("resets hidden system bars to false by default on Android so board bars do not leak", () => {
+    const originalOS = Platform.OS
+    Platform.OS = "android"
+    try {
+      const normal = render(
+        <ThemeProvider initialContext="dark">
+          <Screen preset="fixed" />
+        </ThemeProvider>,
+      )
+      expect(normal.UNSAFE_getByType(SystemBars).props.hidden).toBe(false)
+
+      const board = render(
+        <ThemeProvider initialContext="dark">
+          <Screen preset="fixed" SystemBarsProps={{ hidden: true }} />
+        </ThemeProvider>,
+      )
+      expect(board.UNSAFE_getByType(SystemBars).props.hidden).toBe(true)
+    } finally {
+      Platform.OS = originalOS
     }
   })
 })

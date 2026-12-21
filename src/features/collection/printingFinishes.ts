@@ -16,12 +16,34 @@ const POKEMON_FOIL_TREATMENTS = new Set([
   "sequin holo",
   "line holo",
   "sheen holo",
+  "mirage holo",
+  "sparkle holo",
+  "pixel holo",
+  "energy symbol pattern",
+  "energy symbol holo",
+  "energy symbol foil",
   "poké ball foil",
   "poke ball foil",
-  "master ball foil",
   "poké ball pattern",
   "poke ball pattern",
+  "master ball foil",
   "master ball pattern",
+  "great ball foil",
+  "great ball pattern",
+  "ultra ball foil",
+  "ultra ball pattern",
+  "dusk ball",
+  "dusk ball foil",
+  "dusk ball pattern",
+  "love ball",
+  "love ball foil",
+  "love ball pattern",
+  "friend ball",
+  "friend ball foil",
+  "friend ball pattern",
+  "quick ball",
+  "quick ball foil",
+  "quick ball pattern",
 ])
 
 export function isFoilTreatmentVariant(variant: string | undefined): boolean {
@@ -129,6 +151,7 @@ export interface PickerFinishOption {
 export function pickerFinishOptions(
   printings: readonly CatalogPrinting[],
   gameFinishes: readonly CardFinish[],
+  prioritize?: { game: string; printing?: CatalogPrinting },
 ): PickerFinishOption[] {
   const standardFinishes =
     printings.length > 0
@@ -154,7 +177,32 @@ export function pickerFinishOptions(
       variant: printing.variant,
     })
   }
-  return options
+  const anchor = prioritize?.printing
+  if (!anchor || options.length <= 1) return options
+  const siblings = printings.filter(
+    (candidate) =>
+      candidate.printingId === anchor.printingId ||
+      samePrintingSibling(prioritize.game, anchor, candidate),
+  )
+  if (siblings.length === 0) return options
+  const matchesSibling = (option: PickerFinishOption) => {
+    if (option.variant) {
+      const target = option.variant.toLowerCase()
+      return siblings.some((item) => item.variant?.toLowerCase() === target)
+    }
+    return siblings.some(
+      (item) =>
+        (item.finishes.length === 0 || item.finishes.includes(option.finish)) &&
+        !(option.finish === "foil" && isFoilTreatmentVariant(item.variant)),
+    )
+  }
+  const preferred: PickerFinishOption[] = []
+  const rest: PickerFinishOption[] = []
+  for (const option of options) {
+    if (matchesSibling(option)) preferred.push(option)
+    else rest.push(option)
+  }
+  return [...preferred, ...rest]
 }
 
 export function sortPrintingsForPicker(

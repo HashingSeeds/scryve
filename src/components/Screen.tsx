@@ -219,11 +219,12 @@ export function Screen(props: ScreenProps) {
     bottomInsetClaims > 0 ? safeAreaEdges?.filter((edge) => edge !== "bottom") : safeAreaEdges,
   )
 
-  const iosBarsAreViewControllerDriven = isIos
+  const iosBarsAreViewControllerDriven = Platform.OS === "ios"
   const barsStyle = iosBarsAreViewControllerDriven
     ? undefined
     : systemBarStyle || (themeContext === "dark" ? "light" : "dark")
-  const barsHidden = iosBarsAreViewControllerDriven ? undefined : SystemBarsProps?.hidden
+  // why: react-native-edge-to-edge ignores undefined stack entries, so omitting hidden lets a mounted board's hidden nav bar leak onto pushed screens.
+  const barsHidden = iosBarsAreViewControllerDriven ? undefined : (SystemBarsProps?.hidden ?? false)
 
   return (
     <View

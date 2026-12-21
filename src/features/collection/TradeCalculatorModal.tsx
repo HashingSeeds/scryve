@@ -556,6 +556,14 @@ export function TradeCalculatorModal({
           restoreCard={handleScanRestore}
           onScanPrinting={(scan) => handleScan(scanningSide, scan)}
           onUpdatePrinting={(scanId, update) => handleScanUpdate(scanningSide, scanId, update)}
+          into={{
+            title: translate(
+              scanningSide === "give"
+                ? "decks:collection.tradeGive"
+                : "decks:collection.tradeReceive",
+            ),
+            options: [],
+          }}
           sessionTotalCents={scanningSide === "give" ? giveTotal : receiveTotal}
           onClose={() => {
             scanItemKeys.current.clear()

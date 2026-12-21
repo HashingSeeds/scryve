@@ -526,6 +526,13 @@ export default {
       HP: "استخدام كبير",
       DMG: "متضررة",
     },
+    conditionName: {
+      NM: "شبه ممتازة",
+      LP: "مستعملة قليلًا",
+      MP: "مستعملة باعتدال",
+      HP: "مستعملة كثيرًا",
+      DMG: "متضررة",
+    },
     sessionTotal: "مجموع الجلسة: {{total}}",
     buylistShort: "قائمة الشراء: {{value}}",
     stats: {
@@ -547,6 +554,8 @@ export default {
   },
   collection: {
     pickPrinting: "اختر الإصدار",
+    finishLabel: "اللمسة النهائية",
+    zoomArt: "تكبير الرسم",
     filterPrintings: "تصفية حسب التوسعة أو الرقم",
     conditionLabel: "الحالة",
     noPrintings: "لا إصدارات محفوظة بعد.",

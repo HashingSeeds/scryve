@@ -515,6 +515,13 @@ export default {
       HP: "HP",
       DMG: "DMG",
     },
+    conditionName: {
+      NM: "Casi nueva",
+      LP: "Ligeramente jugada",
+      MP: "Moderadamente jugada",
+      HP: "Muy jugada",
+      DMG: "Dañada",
+    },
     sessionTotal: "Sesión: {{total}}",
     buylistShort: "Recompra: {{value}}",
     stats: {
@@ -536,6 +543,8 @@ export default {
   },
   collection: {
     pickPrinting: "Elegir edición",
+    finishLabel: "Acabado",
+    zoomArt: "Ampliar ilustración",
     filterPrintings: "Filtrar por colección o número",
     conditionLabel: "Estado",
     noPrintings: "Aún no hay ediciones en caché.",

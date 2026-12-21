@@ -1,3 +1,4 @@
+import { StyleSheet } from "react-native"
 import { act, fireEvent, render } from "@testing-library/react-native"
 import { State, type LegacyPanGesture } from "react-native-gesture-handler"
 import { fireGestureHandler, getByGestureTestId } from "react-native-gesture-handler/jest-utils"
@@ -18,6 +19,7 @@ function renderRow(props: Partial<React.ComponentProps<typeof SwipeActionRow>> =
         isOpen={props.isOpen}
         onOpenChange={onOpenChange}
         actionLabel={props.actionLabel ?? "Remove"}
+        actionIcon={props.actionIcon}
         actionAccessibilityLabel={props.actionAccessibilityLabel ?? "Remove Sol Ring"}
         onAction={onAction}
         testID="swipe-row"
@@ -83,5 +85,38 @@ describe("SwipeActionRow", () => {
   it("omits the action button when disabled", () => {
     const { view } = renderRow({ enabled: false })
     expect(view.queryByTestId("swipe-row-action")).toBeNull()
+  })
+
+  it("pins the revealed action slot to the trailing edge without a conflicting left: 0", () => {
+    const { view } = renderRow()
+    const slot = view.getByTestId("swipe-row").children[0]
+    expect(typeof slot).toBe("object")
+    if (typeof slot === "object" && slot !== null) {
+      const style = StyleSheet.flatten(slot.props.style)
+      expect(style.end).toBe(0)
+      expect(style.left).toBeUndefined()
+    }
+  })
+
+  it("renders a circular icon button with accessible label when actionIcon is set", () => {
+    const { view, onAction } = renderRow({ actionIcon: "minus" })
+
+    act(() => {
+      fireGestureHandler<LegacyPanGesture>(getByGestureTestId("swipe-row-pan"), [
+        { state: State.BEGAN, translationX: 0 },
+        { state: State.ACTIVE, translationX: -60 },
+        { state: State.END, translationX: -60, velocityX: -100 },
+      ])
+    })
+
+    const button = view.getByTestId("swipe-row-action")
+    expect(button.props.accessibilityLabel).toBe("Remove Sol Ring")
+    expect(view.queryByText("Remove")).toBeNull()
+    const style = StyleSheet.flatten(button.props.style)
+    expect(style.width).toBe(40)
+    expect(style.height).toBe(40)
+
+    fireEvent.press(button)
+    expect(onAction).toHaveBeenCalledTimes(1)
   })
 })

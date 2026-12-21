@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
-import { I18nManager, Pressable, StyleSheet, View, type ViewStyle } from "react-native"
+import { I18nManager, Pressable, View, type ViewStyle } from "react-native"
 import { Gesture, GestureDetector } from "react-native-gesture-handler"
 import Animated, {
   useAnimatedStyle,
@@ -8,11 +8,14 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated"
 
+import { Icon, type IconTypes } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import { useAppTheme } from "@/theme/context"
+import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
 const DEFAULT_ACTION_WIDTH = 88
+const ICON_ACTION_WIDTH = 72
 const REVEAL_THRESHOLD = 0.45
 const REVEAL_VELOCITY = 400
 const SNAP_DURATION_MS = 180
@@ -24,7 +27,9 @@ export type SwipeActionRowProps = {
   onOpenChange?: (open: boolean) => void
   actionLabel: string
   actionAccessibilityLabel?: string
+  actionIcon?: IconTypes
   actionWidth?: number
+  backgroundColor?: string
   onAction: () => void
   testID?: string
   children: ReactNode
@@ -37,11 +42,15 @@ export function SwipeActionRow({
   onOpenChange,
   actionLabel,
   actionAccessibilityLabel,
-  actionWidth = DEFAULT_ACTION_WIDTH,
+  actionIcon,
+  actionWidth,
+  backgroundColor,
   onAction,
   testID,
   children,
 }: SwipeActionRowProps) {
+  const effectiveActionWidth =
+    actionWidth ?? (actionIcon ? ICON_ACTION_WIDTH : DEFAULT_ACTION_WIDTH)
   const { themed, theme } = useAppTheme()
   const reducedMotion = useReducedMotion()
   const isRTL = I18nManager.isRTL
@@ -52,7 +61,7 @@ export function SwipeActionRow({
   const [open, setOpen] = useState(false)
 
   function snapTo(nextOpen: boolean, immediate = false) {
-    const target = nextOpen ? actionWidth : 0
+    const target = nextOpen ? effectiveActionWidth : 0
     setOpen(nextOpen)
     onOpenChange?.(nextOpen)
     if (immediate || reducedMotion) {
@@ -94,24 +103,24 @@ export function SwipeActionRow({
       .onUpdate((event) => {
         const next = Math.min(
           Math.max(dragStart.current - towardEnd * event.translationX, 0),
-          actionWidth,
+          effectiveActionWidth,
         )
         reveal.set(next)
       })
       .onEnd((event) => {
         const current = Math.min(
           Math.max(dragStart.current - towardEnd * event.translationX, 0),
-          actionWidth,
+          effectiveActionWidth,
         )
         const shouldOpen =
-          current >= actionWidth * REVEAL_THRESHOLD ||
+          current >= effectiveActionWidth * REVEAL_THRESHOLD ||
           -towardEnd * event.velocityX > REVEAL_VELOCITY
         snapTo(shouldOpen)
       })
     if (testID) gesture.withTestId(`${testID}-pan`)
     return gesture
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, actionWidth, towardEnd, testID, reducedMotion])
+  }, [enabled, effectiveActionWidth, towardEnd, testID, reducedMotion])
 
   const $foreground = useAnimatedStyle(() => ({
     transform: [{ translateX: -towardEnd * reveal.get() }],
@@ -121,7 +130,11 @@ export function SwipeActionRow({
     <View testID={testID} style={$container}>
       {enabled ? (
         <View
-          style={[themed($actionSlot), { width: actionWidth }]}
+          style={[
+            themed($actionSlot),
+            actionIcon ? $actionSlotCentered : undefined,
+            { width: effectiveActionWidth },
+          ]}
           pointerEvents={open ? "auto" : "none"}
           importantForAccessibility={open ? "yes" : "no-hide-descendants"}
         >
@@ -130,18 +143,29 @@ export function SwipeActionRow({
             accessibilityRole="button"
             accessibilityLabel={actionAccessibilityLabel ?? actionLabel}
             accessible={open}
-            style={[$actionButton, { backgroundColor: theme.colors.error }]}
+            style={[
+              actionIcon ? $actionCircle : $actionButton,
+              { backgroundColor: theme.colors.error },
+            ]}
             onPress={() => {
               snapTo(false, true)
               onAction()
             }}
           >
-            <Text size="sm" weight="medium" style={$actionText} text={actionLabel} />
+            {actionIcon ? (
+              <Icon icon={actionIcon} size={20} color="#FFFFFF" />
+            ) : (
+              <Text size="sm" weight="medium" style={$actionText} text={actionLabel} />
+            )}
           </Pressable>
         </View>
       ) : null}
       <GestureDetector gesture={pan}>
-        <Animated.View style={[themed($content), $foreground]}>{children}</Animated.View>
+        <Animated.View
+          style={[themed($content), backgroundColor ? { backgroundColor } : undefined, $foreground]}
+        >
+          {children}
+        </Animated.View>
       </GestureDetector>
     </View>
   )
@@ -153,15 +177,31 @@ const $container: ViewStyle = {
 }
 
 const $actionSlot: ThemedStyle<ViewStyle> = () => ({
-  ...StyleSheet.absoluteFill,
-  start: undefined,
+  position: "absolute",
+  top: 0,
+  bottom: 0,
   end: 0,
   justifyContent: "center",
   alignItems: "stretch",
 })
 
+const $actionSlotCentered: ViewStyle = {
+  alignItems: "center",
+  paddingStart: 12,
+}
+
+const $actionCircle: ViewStyle = {
+  width: 40,
+  height: 40,
+  borderRadius: radius.full,
+  justifyContent: "center",
+  alignItems: "center",
+}
+
 const $actionButton: ViewStyle = {
   flex: 1,
+  marginStart: 8,
+  borderRadius: radius.sm,
   justifyContent: "center",
   alignItems: "center",
   paddingHorizontal: 12,

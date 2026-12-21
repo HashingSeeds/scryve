@@ -41,6 +41,16 @@ describe("printingFinishes", () => {
     expect(isFoilTreatmentVariant("Cracked Ice Holo")).toBe(true)
     expect(isFoilTreatmentVariant("Poké Ball Pattern")).toBe(true)
     expect(isFoilTreatmentVariant("Master Ball Pattern")).toBe(true)
+    expect(isFoilTreatmentVariant("Great Ball Pattern")).toBe(true)
+    expect(isFoilTreatmentVariant("Ultra Ball Pattern")).toBe(true)
+    expect(isFoilTreatmentVariant("Dusk Ball")).toBe(true)
+    expect(isFoilTreatmentVariant("Love Ball")).toBe(true)
+    expect(isFoilTreatmentVariant("Friend Ball")).toBe(true)
+    expect(isFoilTreatmentVariant("Quick Ball")).toBe(true)
+    expect(isFoilTreatmentVariant("Energy Symbol Pattern")).toBe(true)
+    expect(isFoilTreatmentVariant("Mirage Holo")).toBe(true)
+    expect(isFoilTreatmentVariant("Sparkle Holo")).toBe(true)
+    expect(isFoilTreatmentVariant("Pixel Holo")).toBe(true)
     expect(isFoilTreatmentVariant("Cosmos Holo · Gamestop Exclusive")).toBe(false)
     expect(isFoilTreatmentVariant("Prize Pack · Cosmos Holo")).toBe(false)
     expect(isFoilTreatmentVariant("2022 · Ondrej Skubal")).toBe(false)
@@ -373,5 +383,46 @@ describe("printingFinishes", () => {
       ["nonfoil", false, ["ltr-363"]],
       ["foil", false, ["ltr-158"]],
     ])
+  })
+
+  it("prioritizes finishes present in the scanned printing's set without hiding card-wide finishes", () => {
+    const tmcRegular = mtgRow({
+      printingId: "sol-tmc-59",
+      name: "Sol Ring",
+      setCode: "tmc",
+      collectorNumber: "59",
+      finishes: ["nonfoil", "foil"],
+    })
+    const cmmEtched = mtgRow({
+      printingId: "sol-cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finishes: ["nonfoil", "etched"],
+    })
+    const tmcSurge = mtgRow({
+      printingId: "sol-tmc-95",
+      name: "Sol Ring",
+      setCode: "tmc",
+      collectorNumber: "95",
+      finishes: ["foil"],
+      variant: "Surge Foil",
+    })
+    const sldGalaxy = mtgRow({
+      printingId: "sol-sld-1495",
+      name: "Sol Ring",
+      setCode: "sld",
+      collectorNumber: "1495",
+      finishes: ["foil"],
+      variant: "Galaxy Foil",
+    })
+
+    expect(
+      pickerFinishOptions(
+        [tmcRegular, cmmEtched, tmcSurge, sldGalaxy],
+        ["nonfoil", "foil", "etched"],
+        { game: "mtg", printing: tmcRegular },
+      ).map((option) => option.key),
+    ).toEqual(["nonfoil", "foil", "variant:surge foil", "etched", "variant:galaxy foil"])
   })
 })

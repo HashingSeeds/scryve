@@ -491,6 +491,13 @@ export default {
       HP: "HP",
       DMG: "DMG",
     },
+    conditionName: {
+      NM: "ニアミント",
+      LP: "ライトプレイド",
+      MP: "モデレートプレイド",
+      HP: "ヘビープレイド",
+      DMG: "ダメージド",
+    },
     sessionTotal: "今回の合計 {{total}}",
     buylistShort: "買取 {{value}}",
     stats: {
@@ -512,6 +519,8 @@ export default {
   },
   collection: {
     pickPrinting: "収録版を選択",
+    finishLabel: "加工",
+    zoomArt: "アートを拡大",
     filterPrintings: "セットや番号で絞り込む",
     conditionLabel: "状態",
     noPrintings: "キャッシュされた収録版はまだありません。",

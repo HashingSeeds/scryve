@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react"
+import { Dimensions, StyleSheet } from "react-native"
 import { fireEvent, render, screen } from "@testing-library/react-native"
 
 import { catalogDb } from "@/storage/catalogDb"
@@ -185,6 +186,8 @@ describe("PrintingPickerSheet", () => {
     const { onPick } = renderPicker({ choosesCopy: true })
     fireEvent.press(screen.getByText("Foil"))
     fireEvent.press(screen.getByTestId("printing-option-sol-dom-1"))
+    expect(onPick).not.toHaveBeenCalled()
+    fireEvent.press(screen.getByTestId("printing-picker-confirm"))
 
     expect(onPick).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -192,6 +195,25 @@ describe("PrintingPickerSheet", () => {
         finish: "foil",
         condition: "NM",
         retailCents: 300,
+      }),
+    )
+  })
+
+  it("saves finish and condition changes directly from Save without re-tapping the selected row", () => {
+    const { onPick } = renderPicker({ choosesCopy: true })
+    fireEvent.press(screen.getByText("Foil"))
+    fireEvent.press(screen.getByTestId("printing-condition-trigger"))
+    expect(screen.getByTestId("printing-condition-menu")).toBeTruthy()
+    expect(screen.getByText("Lightly Played")).toBeTruthy()
+    fireEvent.press(screen.getByTestId("printing-condition-option-LP"))
+    expect(screen.queryByTestId("printing-condition-menu")).toBeNull()
+    fireEvent.press(screen.getByTestId("printing-picker-confirm"))
+
+    expect(onPick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        printing: expect.objectContaining({ printingId: "sol-dom-1" }),
+        finish: "foil",
+        condition: "LP",
       }),
     )
   })
@@ -242,7 +264,7 @@ describe("PrintingPickerSheet", () => {
       </ThemeProvider>,
     )
 
-    expect(rowIds(view)).toHaveLength(10)
+    expect(rowIds(view)).toHaveLength(11)
     fireEvent.changeText(screen.getByTestId("printing-filter-input"), "sit")
     expect(rowIds(view)).toEqual(["ralts-sit"])
 
@@ -353,6 +375,7 @@ describe("PrintingPickerSheet", () => {
     fireEvent.press(screen.getAllByText("Cosmos Holo")[0])
     expect(rowIds(view)[0]).toBe("tcg:709697")
     fireEvent.press(screen.getByTestId("printing-option-tcg:709697"))
+    fireEvent.press(screen.getByTestId("printing-picker-confirm"))
     expect(onPick).toHaveBeenCalledWith(
       expect.objectContaining({
         printing: expect.objectContaining({ printingId: "tcg:709697", variant: "Cosmos Holo" }),
@@ -404,6 +427,7 @@ describe("PrintingPickerSheet", () => {
         </ThemeProvider>,
       )
       fireEvent.press(view.getByTestId("printing-option-orchard-tmc"))
+      fireEvent.press(view.getByTestId("printing-picker-confirm"))
       view.unmount()
       return onPick.mock.calls[0]?.[0]
     }
@@ -510,6 +534,8 @@ describe("PrintingPickerSheet", () => {
     expect(view.getByText("$33.20")).toBeTruthy()
 
     fireEvent.press(view.getByTestId("printing-option-llanowar-pdmu"))
+    expect(onPick).not.toHaveBeenCalled()
+    fireEvent.press(view.getByTestId("printing-picker-confirm"))
     expect(onPick).toHaveBeenCalledWith(
       expect.objectContaining({
         printing: expect.objectContaining({ printingId: "llanowar-pdmu" }),
@@ -517,5 +543,64 @@ describe("PrintingPickerSheet", () => {
         retailCents: 240,
       }),
     )
+  })
+
+  it("shows a larger selected-card preview header that expands on tap", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "sol-dom-1",
+          cardId: "ora-sol",
+          name: "Sol Ring",
+          nameNormalized: "sol ring",
+          setCode: "DOM",
+          setName: "Commander DOM",
+          collectorNumber: "1",
+          imageUrl: "https://cards.example.test/sol-dom-full.jpg",
+          smallImageUrl: "https://cards.example.test/sol-dom-small.jpg",
+          finishes: ["nonfoil", "foil"],
+        },
+      ],
+      "v2",
+    )
+    const { view } = renderPicker({ choosesCopy: true, initialFinish: "foil" })
+
+    const preview = view.getByTestId("printing-picker-preview")
+    expect(preview).toBeTruthy()
+    expect(view.getAllByText("$3.00").length).toBeGreaterThanOrEqual(2)
+
+    fireEvent.press(preview)
+    expect(view.getByTestId("printing-picker-zoom")).toBeTruthy()
+    fireEvent.press(view.getByText("Done"))
+    expect(view.queryByTestId("printing-picker-zoom")).toBeNull()
+  })
+
+  it("sizes two-column grid tiles with explicit widths that fit side by side and fills full sheets", () => {
+    const { view } = renderPicker({ choosesCopy: true })
+    const listStyle = StyleSheet.flatten(view.getByTestId("printing-list").props.style)
+    expect(listStyle.flex).toBe(1)
+    expect(listStyle.flexGrow).toBeUndefined()
+
+    const first = StyleSheet.flatten(view.getByTestId("printing-option-sol-dom-1").props.style)
+    const second = StyleSheet.flatten(view.getByTestId("printing-option-sol-dmu-1").props.style)
+    const windowWidth = Dimensions.get("window").width
+
+    expect(typeof first.width).toBe("number")
+    expect(first.width).toBe(second.width)
+    expect((first.width as number) * 2).toBeLessThan(windowWidth)
+  })
+
+  it("shows no finish overlay on Nonfoil tiles and updates the image finish emblem when switching finishes", () => {
+    const { view } = renderPicker({ choosesCopy: true, initialFinish: "nonfoil" })
+    expect(
+      view.queryAllByTestId(/^card-finish-mark-/, { includeHiddenElements: true }),
+    ).toHaveLength(0)
+
+    fireEvent.press(screen.getByText("Foil"))
+    expect(
+      view.getAllByTestId("card-finish-mark-foil", { includeHiddenElements: true }).length,
+    ).toBeGreaterThan(0)
   })
 })
