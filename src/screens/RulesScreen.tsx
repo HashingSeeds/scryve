@@ -303,20 +303,33 @@ export function RulesScreen({
     if (section && ruleId) rememberRule(source.cacheKey, ruleId)
   }, [section, ruleId, source.cacheKey])
   useEffect(() => {
-    if (scrolledForEntry.current === activeEntry) return
+    if (scrolledForEntry.current === activeEntry) return undefined
     if (savedScrollOffset !== undefined) {
-      if (viewportHeight <= 0) return
+      if (viewportHeight <= 0) return undefined
       if (targetIndex > 0 && (pinnedHeight === undefined || contentHeight + 1 < pinnedHeight))
-        return
-      if (savedScrollOffset > 0 && contentHeight + 1 < savedScrollOffset + viewportHeight) return
-      scrolledForEntry.current = activeEntry
-      list.current?.scrollToOffset({ offset: savedScrollOffset, animated: false })
-      return
+        return undefined
+      if (savedScrollOffset === 0 || contentHeight + 1 >= savedScrollOffset + viewportHeight) {
+        scrolledForEntry.current = activeEntry
+        list.current?.scrollToOffset({ offset: savedScrollOffset, animated: false })
+        return undefined
+      }
+      if (contentHeight <= 0) return undefined
+      // why: clearing a bottom rule peek can leave the list shorter than the saved offset, so settle to the closest reachable offset if no taller layout arrives.
+      const timer = setTimeout(() => {
+        if (scrolledForEntry.current === activeEntry) return
+        scrolledForEntry.current = activeEntry
+        list.current?.scrollToOffset({
+          offset: Math.max(0, Math.min(savedScrollOffset, contentHeight - viewportHeight)),
+          animated: false,
+        })
+      }, 120)
+      return () => clearTimeout(timer)
     }
     // why: layout heights are pixel-rounded floats, so the content can measure a hair under the sum it was sized to.
-    if (pinnedHeight === undefined || contentHeight + 1 < pinnedHeight) return
+    if (pinnedHeight === undefined || contentHeight + 1 < pinnedHeight) return undefined
     scrolledForEntry.current = activeEntry
     list.current?.scrollToIndex({ index: targetIndex, animated: false })
+    return undefined
   }, [activeEntry, contentHeight, pinnedHeight, savedScrollOffset, targetIndex, viewportHeight])
   const title = section ? `${section.id}. ${section.title}` : translate("play:rules.title")
   const home = !ruleId
@@ -859,6 +872,9 @@ export function RulesScreen({
       // why: the default window spans all 50 results, so every keystroke re-rendered every one.
       windowSize={searching ? 3 : undefined}
       scrollEventThrottle={100}
+      onScrollBeginDrag={() => {
+        scrolledForEntry.current = activeEntry
+      }}
       onScroll={(event) => {
         scrollOffsets.current.set(activeEntry, event.nativeEvent.contentOffset.y)
       }}
