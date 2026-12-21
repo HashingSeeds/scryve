@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react"
 import {
+  AppState,
   Linking,
   Modal,
   Platform,
@@ -90,6 +91,7 @@ import {
   stepChineseComingSoonHint,
   stepLanguageMismatchHint,
 } from "./languageMismatchHint"
+import { createScanAnalyticsController, type ScanAnalyticsSnapshot } from "./scanAnalytics"
 import {
   CAMERA_BACKING,
   CAMERA_WARN,
@@ -654,6 +656,70 @@ function ScanSession({
   useEffect(() => {
     addedRef.current = added
   }, [added])
+
+  function buildScanSnapshot(counts?: {
+    added_count: number
+    failed_count: number
+  }): ScanAnalyticsSnapshot {
+    const failed =
+      counts?.failed_count ?? addedRef.current.filter((card) => card.state === "failed").length
+    const addedCount =
+      counts?.added_count ?? addedRef.current.filter((card) => card.state === "added").length
+    const cameraTallies = [...cameraAdds.current.values()]
+    const confirmedCards = cameraTallies.filter((tally) => tally.card === "confirmed")
+    const prompts = confirmedCards.filter((tally) => tally.printing === "ambiguous")
+    return {
+      system: game,
+      duration_ms: Date.now() - session.current.startedAt,
+      added_count: addedCount,
+      failed_count: failed,
+      skipped_count: session.current.skipped,
+      fixed_count: session.current.fixed,
+      read_count: session.current.reads,
+      outlined_read_count: session.current.outlinedReads,
+      printing_edited_count: session.current.printingEdited,
+      finish_edited_count: session.current.finishEdited,
+      collector_fallback_count: session.current.collectorFallbacks,
+      energy_symbol_add_count: session.current.energySymbolAdds,
+      token_skipped_count: session.current.tokenSkipped,
+      size_rejected_count: session.current.sizeRejected,
+      camera_add_count: cameraTallies.length,
+      card_confirmed_count: confirmedCards.length,
+      printing_prompt_count: prompts.length,
+      printing_auto_refined_count: confirmedCards.filter(
+        (tally) => tally.ambiguousAtAdd && tally.printing === "confirmed",
+      ).length,
+      printing_prompt_edited_count: prompts.filter((tally) => tally.printingEdited).length,
+      printing_unprompted_edited_count: cameraTallies.filter(
+        (tally) => tally.printingEdited && !prompts.includes(tally),
+      ).length,
+      used_zoom: session.current.usedZoom,
+      used_torch: session.current.usedTorch,
+      ...diagnostics.summary(),
+    }
+  }
+
+  const scanAnalyticsRef = useRef<ReturnType<typeof createScanAnalyticsController> | undefined>(
+    undefined,
+  )
+  if (!scanAnalyticsRef.current) {
+    scanAnalyticsRef.current = createScanAnalyticsController({
+      system: game,
+      getSnapshot: () => buildScanSnapshot(),
+    })
+  }
+
+  useEffect(() => {
+    const controller = scanAnalyticsRef.current!
+    controller.start()
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      controller.handleAppStateChange(nextState)
+    })
+    return () => {
+      subscription.remove()
+      controller.dispose()
+    }
+  }, [])
 
   useEffect(() => {
     const timers = retryTimers.current
@@ -1615,50 +1681,26 @@ function ScanSession({
   function switchGame(next: CollectionGame) {
     if (closingRef.current) return
     closingRef.current = true
+    scanAnalyticsRef.current?.interrupt("switch_game")
     onGameChange?.(next)
   }
 
   async function close() {
     if (closingRef.current) return
     closingRef.current = true
+    scanAnalyticsRef.current?.beginClose()
     clearTimeout(reviewTimer.current)
     setClosing(true)
     await Promise.all(corrections.current)
     await addWaitingCards()
     const results = await Promise.all(lookups.current.values())
     const failed = results.filter((result) => "error" in result).length
-    const cameraTallies = [...cameraAdds.current.values()]
-    const confirmedCards = cameraTallies.filter((tally) => tally.card === "confirmed")
-    const prompts = confirmedCards.filter((tally) => tally.printing === "ambiguous")
-    captureAnalytics("card_scan_completed", {
-      system: game,
-      duration_ms: Date.now() - session.current.startedAt,
-      added_count: results.length - failed,
-      failed_count: failed,
-      skipped_count: session.current.skipped,
-      fixed_count: session.current.fixed,
-      read_count: session.current.reads,
-      outlined_read_count: session.current.outlinedReads,
-      printing_edited_count: session.current.printingEdited,
-      finish_edited_count: session.current.finishEdited,
-      collector_fallback_count: session.current.collectorFallbacks,
-      energy_symbol_add_count: session.current.energySymbolAdds,
-      token_skipped_count: session.current.tokenSkipped,
-      size_rejected_count: session.current.sizeRejected,
-      camera_add_count: cameraTallies.length,
-      card_confirmed_count: confirmedCards.length,
-      printing_prompt_count: prompts.length,
-      printing_auto_refined_count: confirmedCards.filter(
-        (tally) => tally.ambiguousAtAdd && tally.printing === "confirmed",
-      ).length,
-      printing_prompt_edited_count: prompts.filter((tally) => tally.printingEdited).length,
-      printing_unprompted_edited_count: cameraTallies.filter(
-        (tally) => tally.printingEdited && !prompts.includes(tally),
-      ).length,
-      used_zoom: session.current.usedZoom,
-      used_torch: session.current.usedTorch,
-      ...diagnostics.summary(),
-    })
+    scanAnalyticsRef.current?.complete(
+      buildScanSnapshot({
+        added_count: results.length - failed,
+        failed_count: failed,
+      }),
+    )
     onClose()
   }
   requestCloseRef.current = () => void close()
