@@ -102,7 +102,7 @@ export interface CurrentGameScreenProps {
   initialEndOpen?: boolean
   onDecks?: () => void
   onHistory?: () => void
-  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean) => void
+  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean, fromSearch?: boolean) => void
   onSetup?: () => void
   onAddDeck?: () => void
   onDeckDetails?: (gameId: string) => void

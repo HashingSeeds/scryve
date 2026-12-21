@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Keyboard, Platform } from "react-native"
 import { router, useLocalSearchParams } from "expo-router"
+import { NavigationContext, NavigationRouteContext } from "expo-router/react-navigation"
 
-import { isBoardSearchOpen, requestReturnToGame } from "@/features/game/returnToGame"
+import {
+  isBoardMenuOpen,
+  isBoardRouteName,
+  requestReturnToGame,
+} from "@/features/game/returnToGame"
 import { useBackToBoard } from "@/features/game/useBackToBoard"
 import { GAME_RULES, openRules, useGameRules } from "@/features/rules/gameRules"
 import { translate } from "@/i18n/translate"
@@ -19,20 +24,36 @@ interface HistoryEntry {
 }
 
 export default function RulesRoute() {
-  const { system, rule, glossary, query, mid_game } = useLocalSearchParams<{
+  const { system, rule, glossary, query, mid_game, board } = useLocalSearchParams<{
     system?: string
     rule?: string
     glossary?: string
     query?: string
     mid_game?: string
+    board?: string
   }>()
   const rules = useGameRules(system)
   const dismissBack = useBackToBoard()
-  const [fromSearch] = useState(isBoardSearchOpen)
+  const navigation = useContext(NavigationContext)
+  const route = useContext(NavigationRouteContext)
+  const belowRoute = useSyncExternalStore(
+    (onChange) => navigation?.addListener("state", onChange) ?? (() => {}),
+    () => {
+      const routes = navigation?.getState()?.routes ?? []
+      const index = routes.findIndex(({ key }) => key === route?.key)
+      return index > 0 ? routes[index - 1] : undefined
+    },
+  )
+  const boardBelowKey = belowRoute && isBoardRouteName(belowRoute.name) ? belowRoute.key : undefined
+  const launchedFromSearch = useRef(false)
+  if (board && boardBelowKey === board && isBoardMenuOpen(boardBelowKey)) {
+    launchedFromSearch.current = true
+  }
+  const fromSearch = launchedFromSearch.current
   const returnToGame = useCallback(() => {
-    if (router.canGoBack()) requestReturnToGame()
+    if (boardBelowKey) requestReturnToGame(boardBelowKey)
     dismissBack.onPress()
-  }, [dismissBack])
+  }, [boardBelowKey, dismissBack])
   const nextId = useRef(1)
   const [history, setHistory] = useState<readonly HistoryEntry[]>(() => [
     { key: "root", ruleId: rule },
@@ -53,6 +74,12 @@ export default function RulesRoute() {
   }, [])
 
   useCloseOnBack(isNative && history.length > 1, requestPop)
+
+  useEffect(() => {
+    if (!isNative) return
+    // why: an iOS edge swipe pops the whole /rules route instead of one drilled rule, so pause the stack gesture while internal history is stacked.
+    navigation?.setOptions({ gestureEnabled: history.length === 1 })
+  }, [history.length, isNative, navigation])
 
   const openRule = useCallback((id: string, searchQuery?: string) => {
     Keyboard.dismiss()
@@ -120,13 +147,14 @@ export default function RulesRoute() {
     : fromSearch
       ? { label: translate("common:appNavigation.search"), onPress: dismissBack.onPress }
       : dismissBack
-  const showReturnToGame = isNative && (fromSearch || history.length > 1)
+  const showReturnToGame = isNative && Boolean(boardBelowKey) && (fromSearch || history.length > 1)
 
   return (
     <RulesScreen
       key={source.cacheKey}
       source={source}
       system={activeSystem}
+      entryKey={top?.key}
       ruleId={top?.ruleId}
       glossary={history.length === 1 ? glossaryOpen : false}
       initialQuery={history.length === 1 ? query : undefined}

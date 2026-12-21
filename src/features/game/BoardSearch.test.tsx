@@ -1,5 +1,5 @@
 // eslint-disable-next-line no-restricted-imports
-import { Dimensions, TextInput } from "react-native"
+import { Dimensions, Linking, TextInput } from "react-native"
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native"
 
 import { Text } from "@/components/Text"
@@ -569,12 +569,59 @@ describe("BoardSearch", () => {
     expect(screen.getByTestId("board-search-tab-settings")).toBeTruthy()
   })
 
-  it("offers no Cards tab and a rules row for a game without offline rules", () => {
+  it("keeps the search mounted for in-app full rules and closes it for external link-only rules", () => {
+    const view = renderSearch("mtg")
+    fireEvent.press(screen.getByTestId("board-search-tab-rules"))
+    focus()
+    expect(rowKeys()).toEqual(["rules"])
+    fireEvent.press(screen.getByTestId("board-search-row-rules"))
+    expect(onRules).toHaveBeenLastCalledWith("mtg", undefined, false)
+    expect(onLeave).not.toHaveBeenCalled()
+    view.unmount()
+
+    const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(true)
     renderSearch("riftbound")
     expect(screen.queryByTestId("board-search-tab-cards")).toBeNull()
     fireEvent.press(screen.getByTestId("board-search-tab-rules"))
     focus()
     expect(rowKeys()).toEqual(["rules"])
+    fireEvent.press(screen.getByTestId("board-search-row-rules"))
+    expect(onLeave).toHaveBeenCalledTimes(1)
+    expect(openURL).toHaveBeenCalledTimes(1)
+    openURL.mockRestore()
+  })
+
+  it("makes the search panel inert and hidden from accessibility as soon as closing begins", () => {
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <BoardSearch
+          open
+          system="mtg"
+          go={go}
+          onRules={onRules}
+          onLeave={onLeave}
+          onSearchingChange={onSearchingChange}
+        />
+      </ThemeProvider>,
+    )
+    expect(screen.getByTestId("board-search").props.pointerEvents).toBe("box-none")
+    view.rerender(
+      <ThemeProvider initialContext="dark">
+        <BoardSearch
+          open={false}
+          system="mtg"
+          go={go}
+          onRules={onRules}
+          onLeave={onLeave}
+          onSearchingChange={onSearchingChange}
+        />
+      </ThemeProvider>,
+    )
+    expect(screen.queryByTestId("board-search")).toBeNull()
+    const panel = screen.getByTestId("board-search", { includeHiddenElements: true })
+    expect(panel.props.pointerEvents).toBe("none")
+    expect(panel.props.accessibilityElementsHidden).toBe(true)
+    expect(panel.props.importantForAccessibility).toBe("no-hide-descendants")
   })
 
   it("shows a direct Sign in or Account button in the header until searching starts", () => {

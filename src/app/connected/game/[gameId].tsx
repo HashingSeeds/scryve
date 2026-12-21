@@ -5,7 +5,7 @@ import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import { ConnectedGate } from "@/features/connected/ConnectedGate"
 import { copyGuestSessionToRematch } from "@/features/connected/guestSession"
 import { GameToast } from "@/features/game/GameToast"
-import { rulesHref } from "@/features/rules/gameRules"
+import { usePushBoardRules } from "@/features/game/usePushBoardRules"
 import { settingsHref } from "@/features/settings/settingsItems"
 import { translate } from "@/i18n/translate"
 import { ConnectedBoardScreen } from "@/screens/ConnectedBoardScreen"
@@ -18,6 +18,7 @@ export default function ConnectedGameRoute() {
     savedGameId?: string
   }>()
   const account = useAccountEntry()
+  const pushRules = usePushBoardRules()
   const [dismissedSavedGameId, setDismissedSavedGameId] = useState<string>()
   const dismissSavedToast = useCallback(() => setDismissedSavedGameId(savedGameId), [savedGameId])
   return (
@@ -48,9 +49,7 @@ export default function ConnectedGameRoute() {
         onLeave={() => router.dismissTo({ pathname: "/", params: { destination: "play" } })}
         onBack={() => router.replace("/game/new?mode=connected")}
         onHistory={() => router.push({ pathname: "/history", params: { source: "connected" } })}
-        onRules={(system, rule, midGame) =>
-          router.push(rulesHref(system, rule, undefined, midGame))
-        }
+        onRules={pushRules}
         onDecks={() => router.push("/connected/decks")}
         onSettings={(item) => router.push(settingsHref(item))}
         onSupport={() => router.push("/support")}

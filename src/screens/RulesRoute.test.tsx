@@ -1,17 +1,39 @@
-import { Linking } from "react-native"
+import { type ContextType } from "react"
+import { BackHandler, Linking } from "react-native"
 import { act, render } from "@testing-library/react-native"
+import { NavigationContext, NavigationRouteContext } from "expo-router/react-navigation"
 
-import { setBoardSearchOpen } from "@/features/game/returnToGame"
+import { resetReturnToGameForTests, setBoardMenuOpen } from "@/features/game/returnToGame"
 import { GAME_RULES } from "@/features/rules/gameRules"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
 
 import RulesRoute from "../app/rules"
 
-function renderRoute() {
+type RouteEntry = { key: string; name: string }
+
+const mockSetOptions = jest.fn()
+
+function renderRoute(below: RouteEntry | null = { key: "board-1", name: "game/current" }) {
+  const routes: RouteEntry[] = below
+    ? [below, { key: "rules-1", name: "rules" }]
+    : [{ key: "rules-1", name: "rules" }]
+  const navigation = {
+    isFocused: () => true,
+    getState: () => ({ routes }),
+    addListener: () => () => {},
+    setOptions: (...args: unknown[]) => mockSetOptions(...args),
+  } as unknown as NonNullable<ContextType<typeof NavigationContext>>
+  const route = { key: "rules-1", name: "rules" } as NonNullable<
+    ContextType<typeof NavigationRouteContext>
+  >
   return render(
     <ThemeProvider initialContext="dark">
-      <RulesRoute />
+      <NavigationContext.Provider value={navigation}>
+        <NavigationRouteContext.Provider value={route}>
+          <RulesRoute />
+        </NavigationRouteContext.Provider>
+      </NavigationContext.Provider>
     </ThemeProvider>,
   )
 }
@@ -20,7 +42,7 @@ const mockRulesScreen = jest.fn((_props: unknown) => null)
 const mockBack = jest.fn()
 const mockPush = jest.fn()
 
-let mockParams: { system?: string; rule?: string; mid_game?: string } = {}
+let mockParams: { system?: string; rule?: string; mid_game?: string; board?: string } = {}
 let mockRulesShown = true
 
 jest.mock("expo-router", () => ({
@@ -51,6 +73,7 @@ jest.mock("@/utils/analytics", () => ({
 }))
 
 type RulesScreenProps = {
+  entryKey?: string
   ruleId?: string
   back?: { label: string; onPress: () => void }
   onOpenRule: (id: string, query?: string) => void
@@ -65,9 +88,10 @@ function latestProps() {
 }
 
 beforeEach(() => {
-  setBoardSearchOpen(false)
+  resetReturnToGameForTests()
   mockRulesShown = true
   mockRulesScreen.mockClear()
+  mockSetOptions.mockClear()
   mockBack.mockClear()
   mockPush.mockClear()
 })
@@ -121,20 +145,22 @@ it("links to the official page when the server switches a system's rules off", (
   expect(mockRulesScreen).not.toHaveBeenCalled()
 })
 
-it("tracks rule navigation and offers Back to game once drilled in", () => {
+it("tracks rule navigation, toggles stack swipe gesture, and offers Back to game once drilled in over a board", () => {
   mockParams = { system: "mtg" }
   renderRoute()
 
   expect(latestProps().ruleId).toBeUndefined()
-  expect(latestProps().back?.label).toBe("Play")
+  expect(latestProps().back?.label).toBe("Game")
   expect(latestProps().onReturnToGame).toBeUndefined()
   expect(latestProps().onCards).toBeUndefined()
+  expect(mockSetOptions).toHaveBeenLastCalledWith({ gestureEnabled: true })
 
   act(() => latestProps().onOpenRule("702.19"))
   expect(mockPush).not.toHaveBeenCalled()
   expect(latestProps().ruleId).toBe("702.19")
   expect(latestProps().back?.label).toBe("Rules")
   expect(latestProps().onReturnToGame).toBeDefined()
+  expect(mockSetOptions).toHaveBeenLastCalledWith({ gestureEnabled: false })
 
   act(() => latestProps().onOpenRule("704.5"))
   expect(latestProps().ruleId).toBe("704.5")
@@ -146,14 +172,24 @@ it("tracks rule navigation and offers Back to game once drilled in", () => {
 
   act(() => latestProps().back?.onPress())
   expect(latestProps().ruleId).toBeUndefined()
-  expect(latestProps().back?.label).toBe("Play")
+  expect(latestProps().back?.label).toBe("Game")
   expect(latestProps().onReturnToGame).toBeUndefined()
+  expect(mockSetOptions).toHaveBeenLastCalledWith({ gestureEnabled: true })
   expect(mockBack).not.toHaveBeenCalled()
 })
 
-it("labels back as Search and shows Back to game when opened from board search", () => {
-  setBoardSearchOpen(true)
-  mockParams = { system: "mtg", rule: "702.19", mid_game: "1" }
+it("omits Back to game when no board route sits underneath", () => {
+  mockParams = { system: "mtg" }
+  renderRoute({ key: "settings-1", name: "settings/index" })
+
+  act(() => latestProps().onOpenRule("702.19"))
+  expect(latestProps().back?.label).toBe("Rules")
+  expect(latestProps().onReturnToGame).toBeUndefined()
+})
+
+it("labels back as Search and shows Back to game only when pushed from that board's open search", () => {
+  setBoardMenuOpen("board-1", true)
+  mockParams = { system: "mtg", rule: "702.19", mid_game: "1", board: "board-1" }
   renderRoute()
 
   expect(latestProps().back?.label).toBe("Search")
@@ -164,6 +200,39 @@ it("labels back as Search and shows Back to game when opened from board search",
 
   act(() => latestProps().onReturnToGame?.())
   expect(mockBack).toHaveBeenCalledTimes(1)
+})
+
+it("does not label a warm deep link as Search even when board search happens to be open", () => {
+  setBoardMenuOpen("board-1", true)
+  mockParams = { system: "mtg", rule: "702.19" }
+  renderRoute()
+
+  expect(latestProps().back?.label).toBe("Game")
+  expect(latestProps().onReturnToGame).toBeUndefined()
+})
+
+it("pops one rule per Android hardware back press and releases the handler on the root entry", () => {
+  const listeners = new Set<() => boolean | null | undefined>()
+  const addSpy = jest.spyOn(BackHandler, "addEventListener").mockImplementation((_event, cb) => {
+    const listener = cb as () => boolean | null | undefined
+    listeners.add(listener)
+    return { remove: () => void listeners.delete(listener) }
+  })
+  mockParams = { system: "mtg" }
+  const view = renderRoute()
+
+  expect(listeners.size).toBe(0)
+  act(() => latestProps().onOpenRule("702.19"))
+  expect(listeners.size).toBe(1)
+
+  act(() => {
+    for (const cb of [...listeners]) expect(cb()).toBe(true)
+  })
+  expect(latestProps().ruleId).toBeUndefined()
+  expect(listeners.size).toBe(0)
+
+  view.unmount()
+  addSpy.mockRestore()
 })
 
 it("counts a rule again after going back and reopening it", () => {

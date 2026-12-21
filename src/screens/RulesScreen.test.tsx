@@ -1,4 +1,5 @@
-import { FlatList, StyleSheet } from "react-native"
+// eslint-disable-next-line no-restricted-imports
+import { FlatList, StyleSheet, TextInput } from "react-native"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import type { ComprehensiveRules } from "@/features/rules/comprehensiveRules"
@@ -512,4 +513,91 @@ it("shows Back to game in the header when provided", () => {
   const view = renderRules({ ruleId: "702.19", backLabel: "Search", onReturnToGame })
   fireEvent.press(view.getByText("Back to game"))
   expect(onReturnToGame).toHaveBeenCalledTimes(1)
+})
+
+it("focuses rules search only on initial home open, not after drilling into a rule and returning", () => {
+  const focusSpy = jest.spyOn(TextInput.prototype, "focus")
+  focusSpy.mockClear()
+  const onOpenRule = jest.fn()
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen source={GAME_RULES.mtg} system="mtg" entryKey="root" onOpenRule={onOpenRule} />
+    </ThemeProvider>,
+  )
+  expect(focusSpy).toHaveBeenCalledTimes(1)
+  focusSpy.mockClear()
+
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="702.19-1"
+        ruleId="702.19"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen source={GAME_RULES.mtg} system="mtg" entryKey="root" onOpenRule={onOpenRule} />
+    </ThemeProvider>,
+  )
+  expect(focusSpy).not.toHaveBeenCalled()
+  focusSpy.mockRestore()
+})
+
+it("restores the previous entry scroll offset when popping back from a drilled rule", () => {
+  const scrollToOffset = jest
+    .spyOn(FlatList.prototype, "scrollToOffset")
+    .mockImplementation(() => {})
+  const onOpenRule = jest.fn()
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="root"
+        ruleId="702.19"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.scroll(view.getByTestId("rules-list"), {
+    nativeEvent: {
+      contentOffset: { x: 0, y: 240 },
+      contentSize: { width: 400, height: 1200 },
+      layoutMeasurement: { width: 400, height: 700 },
+    },
+  })
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="733-1"
+        ruleId="733"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  scrollToOffset.mockClear()
+
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="root"
+        ruleId="702.19"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent(view.getByTestId("rules-list"), "layout", {
+    nativeEvent: { layout: { height: 700 } },
+  })
+  fireEvent(view.getByTestId("rules-list"), "contentSizeChange", 400, 1200)
+  expect(scrollToOffset).toHaveBeenCalledWith({ offset: 240, animated: false })
+  scrollToOffset.mockRestore()
 })

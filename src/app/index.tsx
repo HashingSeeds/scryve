@@ -14,9 +14,9 @@ import { useNewestResumeGame } from "@/features/connected/useResumeGames"
 import { createLocalGame, PLAYER_COLORS } from "@/features/game/domain"
 import { localGameRepository, type LocalSettings } from "@/features/game/localPersistence"
 import { discardActiveGame, localGamePhase } from "@/features/game/localSession"
+import { usePushBoardRules } from "@/features/game/usePushBoardRules"
 import { settingsForWhatYouPlay } from "@/features/game/whatYouPlay"
 import { lanPlayAvailable, savedHostedGame } from "@/features/lan/lanAvailability"
-import { rulesHref } from "@/features/rules/gameRules"
 import { settingsHref } from "@/features/settings/settingsItems"
 import { restartIntoNewestUpdate } from "@/features/updates/appUpdate"
 import { updateFromStore, useStoreUpdate } from "@/features/updates/storeUpdate"
@@ -85,6 +85,7 @@ export default function Index() {
   const auth = useAuthAccess()
   const { onPhoneSeat, phoneSeatDialog } = useLocalPhoneSeat()
   const account = useAccountEntry()
+  const pushRules = usePushBoardRules()
   const { themed, theme } = useAppTheme()
   const [settings, setSettings] = useState(() => localGameRepository.loadSettings())
   // why: the board stays mounted across games, so a choice about one stale game must not answer for the next.
@@ -236,9 +237,7 @@ export default function Index() {
         initialEndOpen={staleChoice === "end"}
         onDecks={() => router.push("/connected/decks")}
         onHistory={() => router.push("/history")}
-        onRules={(system, rule, midGame) =>
-          router.push(rulesHref(system, rule, undefined, midGame))
-        }
+        onRules={pushRules}
         onSetup={() => router.push("/game/new")}
         onAddDeck={() => router.push("/connected/decks/add")}
         onDeckDetails={(gameId) =>

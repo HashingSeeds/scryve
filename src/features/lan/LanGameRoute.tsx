@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react"
 import { Redirect, router } from "expo-router"
 
+import { usePushBoardRules } from "@/features/game/usePushBoardRules"
 import { lanPlayAvailable } from "@/features/lan/lanAvailability"
 import { lanSession, useLanSession } from "@/features/lan/lanSession"
 import { NearbyLogFeed } from "@/features/lan/NearbyLogFeed"
 import { useLanGame } from "@/features/lan/useLanGame"
-import { rulesHref } from "@/features/rules/gameRules"
 import { settingsHref } from "@/features/settings/settingsItems"
 import { ConnectedBoardWithRuntime } from "@/screens/ConnectedBoardScreen"
 
@@ -29,6 +29,7 @@ export default function LanGameRoute() {
   // why: resuming before useLanGame reads the session puts the saved game on the first render instead of leaving the route.
   useState(() => lanPlayAvailable() && lanSession.resumeHostedGame())
   const runtime = useLanGame()
+  const pushRules = usePushBoardRules()
   const {
     projection,
     lobby,
@@ -73,7 +74,7 @@ export default function LanGameRoute() {
       onGameAbandoned={leaveGame}
       onLeave={leaveGame}
       onBack={backToLobby}
-      onRules={(system, rule, midGame) => router.push(rulesHref(system, rule, undefined, midGame))}
+      onRules={pushRules}
       onSettings={(item) => router.push(settingsHref(item))}
       onSupport={() => router.push("/support")}
     />

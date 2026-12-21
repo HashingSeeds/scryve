@@ -1,7 +1,8 @@
-import { type ComponentProps, memo, useEffect } from "react"
+import { type ComponentProps, memo, useEffect, useRef } from "react"
 import type { StyleProp, TextStyle, ViewStyle } from "react-native"
 import { Platform, StyleSheet, View } from "react-native"
 import Animated, {
+  cancelAnimation,
   Easing,
   FadeIn,
   FadeOut,
@@ -699,14 +700,19 @@ function RadialAction({
     })
   }, [animateFully, pose.x, pose.y, pose.rotationDeg, poseRotation, poseTurnMs, poseX, poseY])
 
+  const wasOpen = useRef(open)
+
   useEffect(() => {
+    cancelAnimation(arrive)
     if (!open) {
-      arrive.value =
-        animateFully && arrive.value > 0
-          ? withTiming(0, { duration: ACTION_LEAVE_MS, easing: POP_EASING })
-          : 0
+      const shouldAnimate = animateFully && wasOpen.current
+      wasOpen.current = false
+      arrive.value = shouldAnimate
+        ? withTiming(0, { duration: ACTION_LEAVE_MS, easing: POP_EASING })
+        : 0
       return
     }
+    wasOpen.current = true
     arrive.value = animateFully
       ? withDelay(pose.delayMs, withSpring(1, ACTION_POSE_SPRING))
       : withTiming(1, {

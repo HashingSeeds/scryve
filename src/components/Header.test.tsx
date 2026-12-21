@@ -119,4 +119,18 @@ describe("HeaderBack", () => {
     expect(back.props.accessibilityState).toEqual({ disabled: true })
     expect(StyleSheet.flatten(back.props.style)).toMatchObject({ width: 48, height: 48 })
   })
+
+  it("shows and announces the supplied label on Android when opted in", () => {
+    jest.replaceProperty(Platform, "OS", "android")
+    const onPress = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <HeaderBack label="702.19" showLabelOnAndroid onPress={onPress} />
+      </ThemeProvider>,
+    )
+    const back = view.getByRole("button", { name: "702.19" })
+    expect(view.getByText("702.19")).toBeTruthy()
+    fireEvent.press(back)
+    expect(onPress).toHaveBeenCalledTimes(1)
+  })
 })

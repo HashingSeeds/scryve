@@ -281,14 +281,22 @@ export interface HeaderBackProps {
   label?: string
   /** why: match the caller's `goBack` fallback, or a deep link names a screen back won't reach. */
   fallback?: BackRoute
+  /** why: Android headers normally show an icon-only arrow; opt in when an in-screen back step sits beside a second exit. */
+  showLabelOnAndroid?: boolean
   testID?: string
 }
 
-export function HeaderBack({ onPress, label, fallback, testID }: HeaderBackProps) {
+export function HeaderBack({
+  onPress,
+  label,
+  fallback,
+  showLabelOnAndroid = false,
+  testID,
+}: HeaderBackProps) {
   const { themed, theme } = useAppTheme()
   const destination = useBackLabel(fallback)
   const disabled = !onPress
-  if (Platform.OS === "android") {
+  if (Platform.OS === "android" && !showLabelOnAndroid) {
     return (
       <PressableIcon
         testID={testID}
@@ -316,7 +324,11 @@ export function HeaderBack({ onPress, label, fallback, testID }: HeaderBackProps
       onPress={onPress}
       style={[themed($backAction), disabled && $disabledIcon]}
     >
-      <Icon icon="back" size={24} color={theme.colors.tint} />
+      <Icon
+        icon={Platform.OS === "android" ? "arrowBack" : "back"}
+        size={24}
+        color={theme.colors.tint}
+      />
       <Text
         weight="medium"
         size="md"

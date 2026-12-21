@@ -24,7 +24,13 @@ export function useGameRules(system: unknown): GameRules | undefined {
   )
 }
 
-export function rulesHref(system: SystemId, rule?: string, query?: string, midGame?: boolean) {
+export function rulesHref(
+  system: SystemId,
+  rule?: string,
+  query?: string,
+  midGame?: boolean,
+  board?: string,
+) {
   return {
     pathname: "/rules",
     params: {
@@ -32,6 +38,7 @@ export function rulesHref(system: SystemId, rule?: string, query?: string, midGa
       ...(rule ? { rule } : {}),
       ...(query ? { query } : {}),
       ...(midGame ? { mid_game: "1" } : {}),
+      ...(board ? { board } : {}),
     },
   } as const
 }

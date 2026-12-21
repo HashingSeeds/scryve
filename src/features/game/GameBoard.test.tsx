@@ -1,14 +1,14 @@
 import { type ContextType } from "react"
 import { View } from "react-native"
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native"
-import { NavigationContext } from "expo-router/react-navigation"
+import { NavigationContext, NavigationRouteContext } from "expo-router/react-navigation"
 
 import { prefetchRules } from "@/features/rules/rulesSource"
 import { ThemeProvider } from "@/theme/context"
 
 import { asPlayerId } from "./domain"
 import { type BoardChromeOptions, GameBoard, useBoardChrome } from "./GameBoard"
-import { requestReturnToGame } from "./returnToGame"
+import { requestReturnToGame, resetReturnToGameForTests } from "./returnToGame"
 
 jest.mock("@/features/rules/rulesSource", () => ({ prefetchRules: jest.fn() }))
 
@@ -58,7 +58,8 @@ describe("GameBoard chrome", () => {
     expect(screen.queryByTestId("board-search")).toBeNull()
   })
 
-  it("closes the search and the menu when the rules sheet returns to the game", () => {
+  it("closes the search and the menu only when the return targets this board", () => {
+    resetReturnToGameForTests()
     const listeners = new Set<() => void>()
     const navigation = {
       isFocused: () => true,
@@ -67,10 +68,15 @@ describe("GameBoard chrome", () => {
         return () => void listeners.delete(listener)
       },
     } as unknown as NonNullable<ContextType<typeof NavigationContext>>
+    const route = { key: "board-1", name: "game/current" } as NonNullable<
+      ContextType<typeof NavigationRouteContext>
+    >
     render(
       <ThemeProvider initialContext="dark">
         <NavigationContext.Provider value={navigation}>
-          <Board system="mtg" />
+          <NavigationRouteContext.Provider value={route}>
+            <Board system="mtg" />
+          </NavigationRouteContext.Provider>
         </NavigationContext.Provider>
       </ThemeProvider>,
     )
@@ -80,7 +86,13 @@ describe("GameBoard chrome", () => {
     expect(screen.getByTestId("board-search")).toBeTruthy()
 
     act(() => {
-      requestReturnToGame()
+      requestReturnToGame("other-board")
+      listeners.forEach((listener) => listener())
+    })
+    expect(screen.getByTestId("board-search")).toBeTruthy()
+
+    act(() => {
+      requestReturnToGame("board-1")
       listeners.forEach((listener) => listener())
     })
     expect(screen.queryByTestId("board-search")).toBeNull()

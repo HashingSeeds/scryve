@@ -253,7 +253,7 @@ search text lowercased and cut to 80 characters. Each result opened from a searc
 `rules_opened` with its `rank`, the `rule` and `query`, and `open_count`, the number of results opened from that
 search so far, so `open_count` 2 or more means the first pick was wrong. A glossary term
 answers in place, so a search with no open is not always a miss. `rules_closed` fires once
-when the native rules sheet closes after at least one rule was opened, from a search, a
+when the native rules screen closes after at least one rule was opened, from a search, a
 section, a reference, or a deep link: `rule_path` lists those rule ids in tap order (the
 last 10), `rule` is the last one read, `open_count` how many were opened, `query` the
 search text at the last open when that open came from a search, and `dwell_ms` /
