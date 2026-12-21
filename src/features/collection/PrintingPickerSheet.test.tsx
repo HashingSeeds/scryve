@@ -187,6 +187,8 @@ describe("PrintingPickerSheet", () => {
     const { onPick } = renderPicker({ choosesCopy: true })
     fireEvent.press(screen.getByText("Foil"))
     fireEvent.press(screen.getByTestId("printing-option-sol-dom-1"))
+    expect(onPick).not.toHaveBeenCalled()
+    fireEvent.press(screen.getByTestId("printing-picker-confirm"))
 
     expect(onPick).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -200,7 +202,6 @@ describe("PrintingPickerSheet", () => {
 
   it("saves finish and condition changes directly from Save without re-tapping the selected row", () => {
     const { onPick } = renderPicker({ choosesCopy: true })
-    expect(screen.queryByTestId("printing-picker-confirm")).toBeNull()
     fireEvent.press(screen.getByText("Foil"))
     fireEvent.press(screen.getByTestId("printing-condition-trigger"))
     expect(screen.getByTestId("printing-condition-menu")).toBeTruthy()
@@ -375,6 +376,7 @@ describe("PrintingPickerSheet", () => {
     fireEvent.press(screen.getAllByText("Cosmos Holo")[0])
     expect(rowIds(view)[0]).toBe("tcg:709697")
     fireEvent.press(screen.getByTestId("printing-option-tcg:709697"))
+    fireEvent.press(screen.getByTestId("printing-picker-confirm"))
     expect(onPick).toHaveBeenCalledWith(
       expect.objectContaining({
         printing: expect.objectContaining({ printingId: "tcg:709697", variant: "Cosmos Holo" }),
@@ -426,6 +428,7 @@ describe("PrintingPickerSheet", () => {
         </ThemeProvider>,
       )
       fireEvent.press(view.getByTestId("printing-option-orchard-tmc"))
+      fireEvent.press(view.getByTestId("printing-picker-confirm"))
       view.unmount()
       return onPick.mock.calls[0]?.[0]
     }
@@ -532,6 +535,8 @@ describe("PrintingPickerSheet", () => {
     expect(view.getByText("$33.20")).toBeTruthy()
 
     fireEvent.press(view.getByTestId("printing-option-llanowar-pdmu"))
+    expect(onPick).not.toHaveBeenCalled()
+    fireEvent.press(view.getByTestId("printing-picker-confirm"))
     expect(onPick).toHaveBeenCalledWith(
       expect.objectContaining({
         printing: expect.objectContaining({ printingId: "llanowar-pdmu" }),
@@ -627,7 +632,7 @@ describe("PrintingPickerSheet", () => {
     )
   })
 
-  it("prefers the selected printing's sibling when switching finishes", () => {
+  it("prefers the current draft printing's sibling when switching finishes after choosing a reprint", () => {
     catalogDb.replacePrintings(
       "mtg",
       [
@@ -683,10 +688,11 @@ describe("PrintingPickerSheet", () => {
 
     const { view, onPick } = renderPicker({
       choosesCopy: true,
-      selectedPrintingId: "sol-ltr-1",
+      selectedPrintingId: "sol-tmc-1",
       initialFinish: "nonfoil",
     })
 
+    fireEvent.press(view.getByTestId("printing-option-sol-ltr-1"))
     fireEvent.press(screen.getByRole("button", { name: "Surge Foil" }))
     fireEvent.press(view.getByTestId("printing-picker-confirm"))
 
@@ -698,7 +704,7 @@ describe("PrintingPickerSheet", () => {
     )
   })
 
-  it("preserves finish and condition changes across background catalog price refreshes", () => {
+  it("preserves draft printing, finish, and condition across background catalog price refreshes", () => {
     mockCatalogVersion = "v1"
     const onPick = jest.fn()
     const onClose = jest.fn()
@@ -719,6 +725,7 @@ describe("PrintingPickerSheet", () => {
       </ThemeProvider>,
     )
 
+    fireEvent.press(view.getByTestId("printing-option-sol-dmu-1"))
     fireEvent.press(screen.getByText("Foil"))
     fireEvent.press(view.getByTestId("printing-condition-trigger"))
     fireEvent.press(view.getByTestId("printing-condition-option-LP"))
@@ -744,7 +751,7 @@ describe("PrintingPickerSheet", () => {
     fireEvent.press(view.getByTestId("printing-picker-confirm"))
     expect(onPick).toHaveBeenCalledWith(
       expect.objectContaining({
-        printing: expect.objectContaining({ printingId: "sol-dom-1" }),
+        printing: expect.objectContaining({ printingId: "sol-dmu-1" }),
         finish: "foil",
         condition: "LP",
       }),
@@ -836,10 +843,11 @@ describe("PrintingPickerSheet", () => {
 
     const { view, onPick } = renderPicker({
       choosesCopy: true,
-      selectedPrintingId: "sol-ltr-1",
+      selectedPrintingId: "sol-tmc-1",
       initialFinish: "nonfoil",
     })
 
+    fireEvent.press(view.getByTestId("printing-option-sol-ltr-1"))
     fireEvent.changeText(screen.getByTestId("printing-filter-input"), "Surge")
     fireEvent.press(screen.getByRole("button", { name: "Surge Foil" }))
     fireEvent.press(view.getByTestId("printing-picker-confirm"))

@@ -1490,33 +1490,48 @@ function ScanSession({
     })
     const rescanId = rescanTargetIdRef.current
     if (rescanId !== undefined) {
-      rescanTargetIdRef.current = undefined
       const existing = addedRef.current.find((item) => item.id === rescanId)
-      if (existing && existing.name === step.match.name && resolved.printing) {
-        const tally = cameraAdds.current.get(existing.id)
-        if (tally) {
-          tally.card = judgment.card
-          tally.printing = judgment.printing
-          tally.viablePrintings = judgment.viablePrintings
-          tally.confidence = confidence
-        }
-        editCard(existing, {
-          printing: resolved.printing,
-          finish: resolved.finish,
-          condition: existing.condition,
-          language: acceptedLanguage,
-          retailCents: resolved.price.retailCents,
-          buylistCents: resolved.price.buylistCents,
-          confirmed: {
-            printing: confidence.printing === "green",
-            finish: confidence.finish === "green",
-          },
-        })
-        updateCard(existing.id, { confidence })
-        holdCameraAdd(scan, frameKey, existing.id)
-        scanHaptic(overallConfidence(confidence) === "red" ? "skipped" : "added")
+      if (!existing) {
+        rescanTargetIdRef.current = undefined
         return
       }
+      if (existing.name !== step.match.name || !resolved.printing) return
+      rescanTargetIdRef.current = undefined
+      const tally = cameraAdds.current.get(existing.id)
+      if (tally) {
+        tally.card = judgment.card
+        tally.printing = judgment.printing
+        tally.viablePrintings = judgment.viablePrintings
+        tally.confidence = confidence
+      }
+      editCard(existing, {
+        printing: resolved.printing,
+        finish: resolved.finish,
+        condition: existing.condition,
+        language: acceptedLanguage,
+        retailCents: resolved.price.retailCents,
+        buylistCents: resolved.price.buylistCents,
+        confirmed: {
+          printing: confidence.printing === "green",
+          finish: confidence.finish === "green",
+        },
+      })
+      updateCard(existing.id, { confidence })
+      scan.lastAccepted = {
+        id: existing.id,
+        name: existing.name,
+        printingId: resolved.printing.printingId,
+        setCode: resolved.printing.setCode,
+        collectorNumber: resolved.printing.collectorNumber,
+        finish: resolved.finish,
+        condition: existing.condition,
+        language: acceptedLanguage,
+        evidence: judgment.evidence,
+        acceptedAt: now,
+      }
+      holdCameraAdd(scan, frameKey, existing.id)
+      scanHaptic(overallConfidence(confidence) === "red" ? "skipped" : "added")
+      return
     }
     const scanId = accept(
       {
@@ -1591,10 +1606,11 @@ function ScanSession({
       })
       finishActivePrompt(card.id, "printing", outcome, rank)
     }
+    const finishConfirmed = pick.finish !== target.finish || pick.printing.finishes.length <= 1
     editCard(target, {
       ...pick,
       language: target.language,
-      confirmed: { printing: true, finish: true },
+      confirmed: { printing: true, finish: finishConfirmed },
     })
   }
 
@@ -2730,7 +2746,11 @@ function ScanSession({
                             />
                           )}
                         </View>
-                        {pausedOnSame &&
+                        {(pausedOnSame ||
+                          (typeof status === "object" &&
+                            "alreadyInDeck" in status &&
+                            last !== undefined &&
+                            status.alreadyInDeck === last.name)) &&
                         last &&
                         (last.confidence?.printing === "amber" ||
                           last.confidence?.printing === "red") ? (
@@ -3334,6 +3354,7 @@ function ScanSession({
           likelyPrintingIds={pickingPrinting.likely}
           initialFinish={pickingPrinting.card.finish}
           initialCondition={pickingPrinting.card.condition}
+          commitOnSelect
           onPick={pickPrinting}
           onClose={closePrintingPicker}
         />

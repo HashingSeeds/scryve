@@ -74,6 +74,7 @@ export function PrintingPickerSheet({
   initialFinish = "nonfoil",
   initialCondition = "NM",
   choosesCopy = true,
+  commitOnSelect = false,
   error,
   onPick,
   onClose,
@@ -90,6 +91,7 @@ export function PrintingPickerSheet({
   initialCondition?: CardCondition
   // why: a deck picks only the printing; finish and condition describe a collection copy.
   choosesCopy?: boolean
+  commitOnSelect?: boolean
   error?: string
   onPick: (result: PrintingPickResult) => void
   onClose: () => void
@@ -513,12 +515,23 @@ export function PrintingPickerSheet({
             )
             const pickedFinish =
               matchedGroup && !matchedGroup.isActive ? matchedGroup.finish : undefined
-            commitPick(item, pickedFinish)
+            if (commitOnSelect) {
+              commitPick(item, pickedFinish)
+              return
+            }
+            setDraftPrintingId(item.printingId)
+            if (pickedFinish) {
+              setFinish(pickedFinish)
+              setSelectedVariant(copyVariant(item, pickedFinish))
+            }
           }}
         />
         {choosesCopy &&
         previewPrinting &&
-        (finish !== initialFinish || condition !== initialCondition) ? (
+        (!commitOnSelect ||
+          finish !== initialFinish ||
+          condition !== initialCondition ||
+          (draftPrintingId !== undefined && draftPrintingId !== selectedPrintingId)) ? (
           <Button
             testID="printing-picker-confirm"
             preset="primary"
