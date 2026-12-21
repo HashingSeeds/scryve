@@ -547,7 +547,7 @@ it("focuses rules search only on initial home open, not after drilling into a ru
   focusSpy.mockRestore()
 })
 
-it("restores the previous entry scroll offset when popping back from a drilled rule", () => {
+it("waits for a two-stage layout to reach the saved height before restoring scroll offset on pop", () => {
   const scrollToOffset = jest
     .spyOn(FlatList.prototype, "scrollToOffset")
     .mockImplementation(() => {})
@@ -558,7 +558,7 @@ it("restores the previous entry scroll offset when popping back from a drilled r
         source={GAME_RULES.mtg}
         system="mtg"
         entryKey="root"
-        ruleId="702.19"
+        ruleId="702.19g"
         onOpenRule={onOpenRule}
       />
     </ThemeProvider>,
@@ -589,7 +589,7 @@ it("restores the previous entry scroll offset when popping back from a drilled r
         source={GAME_RULES.mtg}
         system="mtg"
         entryKey="root"
-        ruleId="702.19"
+        ruleId="702.19g"
         onOpenRule={onOpenRule}
       />
     </ThemeProvider>,
@@ -597,7 +597,16 @@ it("restores the previous entry scroll offset when popping back from a drilled r
   fireEvent(view.getByTestId("rules-list"), "layout", {
     nativeEvent: { layout: { height: 700 } },
   })
-  fireEvent(view.getByTestId("rules-list"), "contentSizeChange", 400, 1200)
+  fireEvent(view.getByTestId("rules-list"), "contentSizeChange", 400, 180)
+  expect(scrollToOffset).not.toHaveBeenCalled()
+
+  fireEvent(view.getByTestId("rule-702.19"), "layout", {
+    nativeEvent: { layout: { height: 60 } },
+  })
+  fireEvent(view.getByTestId("rule-702.19a"), "layout", {
+    nativeEvent: { layout: { height: 140 } },
+  })
+  fireEvent(view.getByTestId("rules-list"), "contentSizeChange", 400, 900)
   expect(scrollToOffset).toHaveBeenCalledWith({ offset: 240, animated: false })
   scrollToOffset.mockRestore()
 })

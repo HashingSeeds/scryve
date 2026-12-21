@@ -3,11 +3,7 @@ import { Keyboard, Platform } from "react-native"
 import { router, useLocalSearchParams } from "expo-router"
 import { NavigationContext, NavigationRouteContext } from "expo-router/react-navigation"
 
-import {
-  isBoardMenuOpen,
-  isBoardRouteName,
-  requestReturnToGame,
-} from "@/features/game/returnToGame"
+import { isBoardMenuOpen, isBoardRoute, requestReturnToGame } from "@/features/game/returnToGame"
 import { useBackToBoard } from "@/features/game/useBackToBoard"
 import { GAME_RULES, openRules, useGameRules } from "@/features/rules/gameRules"
 import { translate } from "@/i18n/translate"
@@ -44,7 +40,7 @@ export default function RulesRoute() {
       return index > 0 ? routes[index - 1] : undefined
     },
   )
-  const boardBelowKey = belowRoute && isBoardRouteName(belowRoute.name) ? belowRoute.key : undefined
+  const boardBelowKey = isBoardRoute(belowRoute) ? belowRoute?.key : undefined
   const launchedFromSearch = useRef(false)
   if (board && boardBelowKey === board && isBoardMenuOpen(boardBelowKey)) {
     launchedFromSearch.current = true
@@ -94,9 +90,10 @@ export default function RulesRoute() {
 
   useEffect(() => {
     if (rules?.kind !== "link") return
+    if (boardBelowKey) requestReturnToGame(boardBelowKey)
     openRules(rules)
     leave()
-  }, [rules])
+  }, [boardBelowKey, rules])
 
   const source = rules?.kind === "text" ? rules : GAME_RULES.mtg
   const activeSystem = rules && system ? system : "mtg"
@@ -159,6 +156,7 @@ export default function RulesRoute() {
       glossary={history.length === 1 ? glossaryOpen : false}
       initialQuery={history.length === 1 ? query : undefined}
       back={back}
+      showBackLabelOnAndroid={Boolean(previous || fromSearch)}
       onOpenRule={openRule}
       onReturnToGame={showReturnToGame ? returnToGame : undefined}
       onCards={

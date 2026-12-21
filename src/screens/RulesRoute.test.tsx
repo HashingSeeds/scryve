@@ -3,7 +3,11 @@ import { BackHandler, Linking } from "react-native"
 import { act, render } from "@testing-library/react-native"
 import { NavigationContext, NavigationRouteContext } from "expo-router/react-navigation"
 
-import { resetReturnToGameForTests, setBoardMenuOpen } from "@/features/game/returnToGame"
+import {
+  isReturnToGamePendingForTests,
+  resetReturnToGameForTests,
+  setBoardMenuOpen,
+} from "@/features/game/returnToGame"
 import { GAME_RULES } from "@/features/rules/gameRules"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
@@ -76,6 +80,7 @@ type RulesScreenProps = {
   entryKey?: string
   ruleId?: string
   back?: { label: string; onPress: () => void }
+  showBackLabelOnAndroid?: boolean
   onOpenRule: (id: string, query?: string) => void
   onReturnToGame?: () => void
   onCards?: () => void
@@ -136,13 +141,15 @@ it("passes the mid-game flag from the route to the rules screen", () => {
   }
 })
 
-it("links to the official page when the server switches a system's rules off", () => {
+it("links to the official page and closes board search when the server switches a system's rules off", () => {
   const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(true)
-  mockParams = { system: "mtg" }
+  setBoardMenuOpen("board-1", true)
+  mockParams = { system: "mtg", board: "board-1" }
   mockRulesShown = false
   renderRoute()
   expect(openURL).toHaveBeenCalledWith(GAME_RULES.mtg.pageUrl)
   expect(mockRulesScreen).not.toHaveBeenCalled()
+  expect(isReturnToGamePendingForTests("board-1")).toBe(true)
 })
 
 it("tracks rule navigation, toggles stack swipe gesture, and offers Back to game once drilled in over a board", () => {
@@ -178,13 +185,25 @@ it("tracks rule navigation, toggles stack swipe gesture, and offers Back to game
   expect(mockBack).not.toHaveBeenCalled()
 })
 
-it("omits Back to game when no board route sits underneath", () => {
+it("omits Back to game when no board route sits underneath, but keeps Android's back label for drilled rules", () => {
   mockParams = { system: "mtg" }
   renderRoute({ key: "settings-1", name: "settings/index" })
 
+  expect(latestProps().showBackLabelOnAndroid).toBe(false)
   act(() => latestProps().onOpenRule("702.19"))
   expect(latestProps().back?.label).toBe("Rules")
   expect(latestProps().onReturnToGame).toBeUndefined()
+  expect(latestProps().showBackLabelOnAndroid).toBe(true)
+})
+
+it("recognizes a fresh unsaved board mounted at index when opening rules from search", () => {
+  setBoardMenuOpen("index-board-1", true)
+  mockParams = { system: "mtg", rule: "702.19", board: "index-board-1" }
+  renderRoute({ key: "index-board-1", name: "index" })
+
+  expect(latestProps().back?.label).toBe("Search")
+  expect(latestProps().onReturnToGame).toBeDefined()
+  expect(latestProps().showBackLabelOnAndroid).toBe(true)
 })
 
 it("labels back as Search and shows Back to game only when pushed from that board's open search", () => {

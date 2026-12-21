@@ -111,6 +111,7 @@ export interface RulesScreenProps {
   glossary?: boolean
   initialQuery?: string
   back?: BackAction
+  showBackLabelOnAndroid?: boolean
   onOpenRule: (id: string, query?: string) => void
   onReturnToGame?: () => void
   onCards?: () => void
@@ -225,6 +226,7 @@ export function RulesScreen({
   glossary,
   initialQuery,
   back,
+  showBackLabelOnAndroid,
   onOpenRule,
   onReturnToGame,
   onCards,
@@ -303,7 +305,10 @@ export function RulesScreen({
   useEffect(() => {
     if (scrolledForEntry.current === activeEntry) return
     if (savedScrollOffset !== undefined) {
-      if (viewportHeight <= 0 || (savedScrollOffset > 0 && contentHeight <= 0)) return
+      if (viewportHeight <= 0) return
+      if (targetIndex > 0 && (pinnedHeight === undefined || contentHeight + 1 < pinnedHeight))
+        return
+      if (savedScrollOffset > 0 && contentHeight < savedScrollOffset) return
       scrolledForEntry.current = activeEntry
       list.current?.scrollToOffset({ offset: savedScrollOffset, animated: false })
       return
@@ -958,7 +963,7 @@ export function RulesScreen({
           back ? (
             <HeaderBack
               testID="rules-back"
-              showLabelOnAndroid={Boolean(onReturnToGame)}
+              showLabelOnAndroid={showBackLabelOnAndroid ?? Boolean(onReturnToGame)}
               {...back}
             />
           ) : undefined

@@ -4,19 +4,24 @@ import { NavigationContext, NavigationRouteContext } from "expo-router/react-nav
 import { localGameRepository } from "./localPersistence"
 
 const BOARD_ROUTES = new Set(["game/current", "connected/game/[gameId]", "lan/game"])
+const mountedBoards = new Set<string>()
 const openMenus = new Set<string>()
 let pendingBoardKey: string | undefined
 
-export function isBoardRouteName(name: string | undefined) {
-  if (!name) return false
-  if (BOARD_ROUTES.has(name)) return true
-  return name === "index" && Boolean(localGameRepository.loadActiveGame())
+export function isBoardRoute(route: { key: string; name: string } | undefined) {
+  if (!route) return false
+  if (mountedBoards.has(route.key) || BOARD_ROUTES.has(route.name)) return true
+  return route.name === "index" && Boolean(localGameRepository.loadActiveGame())
 }
 
 export function setBoardMenuOpen(boardKey: string | undefined, open: boolean) {
   if (!boardKey) return
-  if (open) openMenus.add(boardKey)
-  else openMenus.delete(boardKey)
+  if (open) {
+    mountedBoards.add(boardKey)
+    openMenus.add(boardKey)
+  } else {
+    openMenus.delete(boardKey)
+  }
 }
 
 export function isBoardMenuOpen(boardKey: string | undefined) {
@@ -28,7 +33,12 @@ export function requestReturnToGame(boardKey: string) {
   pendingBoardKey = boardKey
 }
 
+export function isReturnToGamePendingForTests(boardKey: string) {
+  return pendingBoardKey === boardKey
+}
+
 export function resetReturnToGameForTests() {
+  mountedBoards.clear()
   openMenus.clear()
   pendingBoardKey = undefined
 }
@@ -40,14 +50,16 @@ export function useOnReturnToGame(onReturn: () => void) {
   const boardKey = route?.key
   const run = useEffectEvent(onReturn)
   useEffect(() => {
-    if (!navigation || !boardKey) return
-    const unsubscribe = navigation.addListener("focus", () => {
+    if (!boardKey) return
+    mountedBoards.add(boardKey)
+    const unsubscribe = navigation?.addListener("focus", () => {
       if (pendingBoardKey !== boardKey) return
       pendingBoardKey = undefined
       run()
     })
     return () => {
-      unsubscribe()
+      unsubscribe?.()
+      mountedBoards.delete(boardKey)
       openMenus.delete(boardKey)
       if (pendingBoardKey === boardKey) pendingBoardKey = undefined
     }
