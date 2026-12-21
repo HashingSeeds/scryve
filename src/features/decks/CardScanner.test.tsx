@@ -3376,6 +3376,11 @@ describe("printing review offered in development builds", () => {
       scanId,
       expect.objectContaining({ printingId: "tmc-sol-pre" }),
     )
+    expect(view.queryByTestId("card-scan-bar-set-confirm")).toBeNull()
+    expect(view.getByTestId("card-scan-preview").props.accessibilityLabel).toBe(
+      "Sol Ring, finish uncertain",
+    )
+    await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish-confirm")))
     expect(view.getByTestId("card-scan-preview").props.accessibilityLabel).toBe("Sol Ring")
   })
 

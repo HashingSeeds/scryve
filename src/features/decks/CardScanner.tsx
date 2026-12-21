@@ -1606,7 +1606,11 @@ function ScanSession({
       })
       finishActivePrompt(card.id, "printing", outcome, rank)
     }
-    const finishConfirmed = pick.finish !== target.finish || pick.printing.finishes.length <= 1
+    const pickedFinishChoices = finishChoicesFor({
+      ...target,
+      printingId: pick.printing.printingId,
+    }).choices
+    const finishConfirmed = pick.finish !== target.finish || pickedFinishChoices.length <= 1
     editCard(target, {
       ...pick,
       language: target.language,

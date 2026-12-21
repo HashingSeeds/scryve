@@ -523,6 +523,7 @@ export function PrintingPickerSheet({
             if (pickedFinish) {
               setFinish(pickedFinish)
               setSelectedVariant(copyVariant(item, pickedFinish))
+              setVariantTouched(true)
             }
           }}
         />

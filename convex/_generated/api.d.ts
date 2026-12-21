@@ -40,6 +40,7 @@ import type * as lib_cardImageFallback from "../lib/cardImageFallback.js";
 import type * as lib_cardNameCatalog from "../lib/cardNameCatalog.js";
 import type * as lib_cardPricing from "../lib/cardPricing.js";
 import type * as lib_cardRulings from "../lib/cardRulings.js";
+import type * as lib_catalogManifest from "../lib/catalogManifest.js";
 import type * as lib_deckFingerprint from "../lib/deckFingerprint.js";
 import type * as lib_deckGames from "../lib/deckGames.js";
 import type * as lib_deckIdentity from "../lib/deckIdentity.js";
@@ -186,6 +187,7 @@ declare const fullApi: ApiFromModules<{
   "lib/cardNameCatalog": typeof lib_cardNameCatalog;
   "lib/cardPricing": typeof lib_cardPricing;
   "lib/cardRulings": typeof lib_cardRulings;
+  "lib/catalogManifest": typeof lib_catalogManifest;
   "lib/deckFingerprint": typeof lib_deckFingerprint;
   "lib/deckGames": typeof lib_deckGames;
   "lib/deckIdentity": typeof lib_deckIdentity;
