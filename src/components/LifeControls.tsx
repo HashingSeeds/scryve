@@ -560,14 +560,11 @@ export function LifeControls({
     if (contentRotation === 90) return { transform: [{ translateY: -remaining }] }
     if (contentRotation === -90) return { transform: [{ translateY: remaining }] }
     return { transform: [{ translateX: -remaining }] }
-  }, [contentRotation, plantLayout.pull])
+  })
   const stabDistance = Math.min(STAB_DISTANCE * plantLayout.scale, primaryClearance)
-  const plantStabStyle = useAnimatedStyle(
-    () => ({
-      transform: [{ translateX: inwardSign * plantStab.value * stabDistance }],
-    }),
-    [inwardSign, stabDistance],
-  )
+  const plantStabStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: inwardSign * plantStab.value * stabDistance }],
+  }))
   const triggerStab = useCallback(() => {
     if (reducedMotion !== false) return
     plantStab.set(
@@ -577,13 +574,11 @@ export function LifeControls({
       ),
     )
   }, [reducedMotion, plantStab])
-  const minusBumpStyle = useAnimatedStyle(
-    () => bumpStyle(minusBump.value, -1, reducedMotion, contentRotation),
-    [reducedMotion, contentRotation],
+  const minusBumpStyle = useAnimatedStyle(() =>
+    bumpStyle(minusBump.value, -1, reducedMotion, contentRotation),
   )
-  const plusBumpStyle = useAnimatedStyle(
-    () => bumpStyle(plusBump.value, 1, reducedMotion, contentRotation),
-    [reducedMotion, contentRotation],
+  const plusBumpStyle = useAnimatedStyle(() =>
+    bumpStyle(plusBump.value, 1, reducedMotion, contentRotation),
   )
 
   function bump(value: SharedValue<number>) {

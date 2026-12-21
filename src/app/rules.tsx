@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useCallback, useContext, useEffect, useRef, useState } from "react"
 import { Keyboard, Platform } from "react-native"
 import { router, useLocalSearchParams } from "expo-router"
 import { NavigationContext, NavigationRouteContext } from "expo-router/react-navigation"
@@ -32,14 +32,20 @@ export default function RulesRoute() {
   const dismissBack = useBackToBoard()
   const navigation = useContext(NavigationContext)
   const route = useContext(NavigationRouteContext)
-  const belowRoute = useSyncExternalStore(
-    (onChange) => navigation?.addListener("state", onChange) ?? (() => {}),
-    () => {
-      const routes = navigation?.getState()?.routes ?? []
+  const [belowRoute, setBelowRoute] = useState<{ key: string; name: string } | undefined>(undefined)
+  useEffect(() => {
+    if (!navigation) {
+      setBelowRoute(undefined)
+      return
+    }
+    const sync = () => {
+      const routes = navigation.getState()?.routes ?? []
       const index = routes.findIndex(({ key }) => key === route?.key)
-      return index > 0 ? routes[index - 1] : undefined
-    },
-  )
+      setBelowRoute(index > 0 ? routes[index - 1] : undefined)
+    }
+    sync()
+    return navigation.addListener("state", sync)
+  }, [navigation, route?.key])
   const boardBelowKey = isBoardRoute(belowRoute) ? belowRoute?.key : undefined
   const launchedFromSearch = useRef(false)
   if (board && boardBelowKey === board && isBoardMenuOpen(boardBelowKey)) {
@@ -88,12 +94,20 @@ export default function RulesRoute() {
     setHistory(next)
   }, [])
 
+  const linkHandled = useRef(false)
   useEffect(() => {
-    if (rules?.kind !== "link") return
-    if (fromSearch && boardBelowKey) requestReturnToGame(boardBelowKey)
+    if (rules?.kind !== "link" || linkHandled.current) return
+    linkHandled.current = true
+    const routes = navigation?.getState()?.routes ?? []
+    const index = routes.findIndex(({ key }) => key === route?.key)
+    const below = index > 0 ? routes[index - 1] : undefined
+    const key = isBoardRoute(below) ? below?.key : undefined
+    if (key && (fromSearch || (board && key === board && isBoardMenuOpen(key)))) {
+      requestReturnToGame(key)
+    }
     openRules(rules)
     leave()
-  }, [boardBelowKey, fromSearch, rules])
+  }, [board, fromSearch, navigation, route?.key, rules])
 
   const source = rules?.kind === "text" ? rules : GAME_RULES.mtg
   const activeSystem = rules && system ? system : "mtg"

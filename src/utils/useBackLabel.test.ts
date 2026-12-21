@@ -84,4 +84,44 @@ describe("useBackLabel", () => {
     )
     expect(view.result.current).toBe("Rules")
   })
+
+  it("does not call navigation.getState() during render", () => {
+    let rendering = false
+    const getState = jest.fn(() => {
+      if (rendering) throw new Error("navigation.getState() was called during render")
+      return {
+        routes: [
+          { key: "below", name: "rules" },
+          { key: "here", name: "here" },
+        ],
+      }
+    })
+    const navigation = {
+      getState,
+      addListener: () => () => {},
+    } as unknown as NonNullable<ContextType<typeof NavigationContext>>
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        NavigationContext.Provider,
+        { value: navigation },
+        createElement(
+          NavigationRouteContext.Provider,
+          { value: { key: "here", name: "here" } },
+          children,
+        ),
+      )
+    const view = renderHook(
+      () => {
+        rendering = true
+        try {
+          return useBackLabel()
+        } finally {
+          rendering = false
+        }
+      },
+      { wrapper },
+    )
+    expect(view.result.current).toBe("Rules")
+    expect(getState).toHaveBeenCalled()
+  })
 })
