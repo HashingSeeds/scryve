@@ -179,3 +179,39 @@ test("missing Pokémon catalog failure can be retried without looping and preser
   expect(fetchSpy.mock.calls.length).toBeGreaterThan(callsAfterFailure)
   expect(disabledObserver.result.current.syncing).toBe(false)
 })
+
+test("reconnecting while an older sync is still in flight starts one fresh sync after it rejects", async () => {
+  mockUseNetworkState.mockReturnValue({ isConnected: true })
+  const okFetch = mockPokemonCatalogFetch(["Mewtwo"])
+  let rejectInFlight: ((reason?: unknown) => void) | undefined
+  let useHealthyFetch = false
+  const fetchSpy = jest.fn((input: string | URL | Request, init?: RequestInit) => {
+    if (useHealthyFetch) return okFetch(input, init)
+    const url = String(input)
+    if (url.includes("/manifest.json")) return Promise.reject(new Error("stale manifest"))
+    return new Promise<Response>((_resolve, reject) => {
+      rejectInFlight = reject
+    })
+  })
+  global.fetch = fetchSpy as unknown as typeof fetch
+
+  const { result, rerender } = renderHook(() => ({
+    index: useCardNameIndex("pokemon", "device", true),
+    sync: useCatalogSync("pokemon", false),
+  }))
+
+  await waitFor(() => expect(rejectInFlight).toBeDefined())
+  expect(result.current.sync.syncing).toBe(true)
+
+  mockUseNetworkState.mockReturnValue({ isConnected: false })
+  rerender({})
+
+  useHealthyFetch = true
+  mockUseNetworkState.mockReturnValue({ isConnected: true })
+  rerender({})
+
+  rejectInFlight?.(new Error("disconnected request settled"))
+
+  await waitFor(() => expect(result.current.index?.names).toEqual(["Mewtwo"]))
+  expect(result.current.sync.failed).toBe(false)
+})

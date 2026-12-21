@@ -457,9 +457,9 @@ function ScanSession({
   const catalogUnavailable =
     !effectiveNameIndex &&
     catalogSync.supported &&
-    !catalogSync.syncing &&
-    (catalogSync.offline || catalogSync.failed)
-  const catalogLoading = !effectiveNameIndex && catalogSync.supported && catalogSync.syncing
+    (catalogSync.offline || (!catalogSync.syncing && catalogSync.failed))
+  const catalogLoading =
+    !effectiveNameIndex && catalogSync.supported && !catalogSync.offline && catalogSync.syncing
   const languageHintState = useRef(newLanguageMismatchHintState())
   const [showLanguageHint, setShowLanguageHint] = useState(false)
   const chineseHintState = useRef(newLanguageMismatchHintState())

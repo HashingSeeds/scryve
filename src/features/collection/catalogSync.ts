@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useNetworkState } from "expo-network"
 
 import { useDevNetworkOffline } from "@/devtools/devNetwork"
@@ -274,8 +274,7 @@ export async function syncCatalogPrintingsAndPrices(
   const manifestFailedAt = metaKey(game, META_MANIFEST_FAILED_AT)
   if (
     CATALOG_MANIFEST_GAMES.has(game) &&
-    (options.force ||
-      !catalogDb.hasPrintings(game) ||
+    ((!options.pricesOnly && !catalogDb.hasPrintings(game)) ||
       checkIsStale(manifestFailedAt, MANIFEST_CHECK_MS, now))
   ) {
     const fromManifest = await syncFromManifest(game, {
@@ -1045,9 +1044,28 @@ export function useCatalogSync(game: string, enabled = true) {
     () => catalogSnapshot(game),
   )
 
+  const staleOfflineSyncRef = useRef<Promise<unknown> | undefined>(undefined)
+
   useEffect(() => {
-    if (!enabled || !supported || offline) return
-    ensureCatalogSynced(game).catch(() => {})
+    if (offline) {
+      return () => {
+        staleOfflineSyncRef.current = inFlightGeneralSyncs.get(game)
+      }
+    }
+    const stalePending = staleOfflineSyncRef.current
+    staleOfflineSyncRef.current = undefined
+    if (!enabled || !supported) return
+    let cancelled = false
+    const pending = ensureCatalogSynced(game)
+    pending.catch(() => {
+      if (cancelled || !stalePending || pending !== stalePending || catalogDb.hasPrintings(game)) {
+        return
+      }
+      ensureCatalogSynced(game).catch(() => {})
+    })
+    return () => {
+      cancelled = true
+    }
   }, [enabled, game, offline, supported])
 
   const retry = useCallback(() => {
