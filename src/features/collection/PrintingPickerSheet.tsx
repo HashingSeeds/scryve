@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react"
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react"
 import { Pressable, ScrollView, TouchableOpacity, View } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 
@@ -19,7 +19,7 @@ import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
 import { CardFinishOverlay } from "./CardFinishOverlay"
-import { listCardPrintings, preferredFinish, pricePrintingSummaries } from "./cardPricing"
+import { listCardPrintings, pricePrintingSummaries } from "./cardPricing"
 import { useCatalogSync } from "./catalogSync"
 import {
   groupPrintingsByFinish,
@@ -27,6 +27,7 @@ import {
   isFoilTreatmentVariant,
   likelyPrintingsFirst,
   pickerFinishOptions,
+  resolvePrintingFinish,
   sortPrintingsForPicker,
 } from "./printingFinishes"
 import { PrintingList, type PrintingListSection } from "./PrintingList"
@@ -103,6 +104,7 @@ export function PrintingPickerSheet({
   const [draftPrintingId, setDraftPrintingId] = useState<string | undefined>(selectedPrintingId)
   const [finish, setFinish] = useState<CardFinish>(initialFinish)
   const [selectedVariant, setSelectedVariant] = useState<string | undefined>()
+  const [variantTouched, setVariantTouched] = useState(false)
   const [condition, setCondition] = useState<CardCondition>(initialCondition)
   const [conditionOpen, setConditionOpen] = useState(false)
   const [conditionRowBottom, setConditionRowBottom] = useState(0)
@@ -121,26 +123,21 @@ export function PrintingPickerSheet({
     )
   }, [visible, game, cardId, cardName, systemCaps.printingLevelIdentity, version])
 
-  const printingsRef = useRef(printings)
-  printingsRef.current = printings
-
   useEffect(() => {
     if (!visible) {
       setFilter("")
       setSelectedVariant(undefined)
+      setVariantTouched(false)
       setConditionOpen(false)
       setZoomingPreview(false)
       return
     }
-    const current = selectedPrintingId
-      ? printingsRef.current.find((item) => item.printingId === selectedPrintingId)
-      : undefined
     setDraftPrintingId(selectedPrintingId)
     setFinish(initialFinish)
+    setSelectedVariant(undefined)
+    setVariantTouched(false)
     setCondition(initialCondition)
     setConditionOpen(false)
-    const variant = current && copyVariant(current, initialFinish)
-    setSelectedVariant(isFoilTreatmentVariant(variant) ? variant : undefined)
   }, [visible, game, cardId, cardName, selectedPrintingId, initialFinish, initialCondition])
 
   const scannedPrinting = useMemo(
@@ -150,6 +147,13 @@ export function PrintingPickerSheet({
         : undefined,
     [printings, selectedPrintingId],
   )
+
+  const initialTreatmentVariant = useMemo(() => {
+    const variant = scannedPrinting && copyVariant(scannedPrinting, initialFinish)
+    return isFoilTreatmentVariant(variant) ? variant : undefined
+  }, [scannedPrinting, initialFinish])
+
+  const activeVariant = variantTouched ? selectedVariant : initialTreatmentVariant
 
   const finishOptions = useMemo(
     () => pickerFinishOptions(printings, finishes, { game, printing: scannedPrinting }),
@@ -170,14 +174,14 @@ export function PrintingPickerSheet({
               matchesExactCollectorQuery(item.collectorNumber, query),
         )
       : printings
-    const sorted = sortPrintingsForPicker(game, rows, selectedPrintingId)
+    const sorted = sortPrintingsForPicker(game, rows, selectedPrintingId, scannedPrinting)
     return likelyPrintingIds ? likelyPrintingsFirst(sorted, likelyPrintingIds) : sorted
-  }, [game, printings, filter, selectedPrintingId, likelyPrintingIds])
+  }, [game, printings, filter, selectedPrintingId, scannedPrinting, likelyPrintingIds])
 
   const finishGroups = useMemo(() => {
     if (!choosesCopy) return undefined
     const group = (rows: CatalogPrinting[]) =>
-      groupPrintingsByFinish(rows, finish, selectedVariant, finishes)
+      groupPrintingsByFinish(rows, finish, activeVariant, finishes)
     if (!likelyPrintingIds) return group(shownPrintings)
     const likely = new Set(likelyPrintingIds)
     return [
@@ -187,36 +191,12 @@ export function PrintingPickerSheet({
       })),
       ...group(shownPrintings.filter((item) => !likely.has(item.printingId))),
     ]
-  }, [choosesCopy, shownPrintings, likelyPrintingIds, finish, selectedVariant, finishes])
-
-  const finishByPrintingId = useMemo(() => {
-    const map = new Map<string, CardFinish>()
-    if (!finishGroups) return map
-    for (const group of finishGroups) {
-      for (const item of group.printings) {
-        map.set(item.printingId, group.variant ? preferredFinish(item, "foil") : group.finish)
-      }
-    }
-    return map
-  }, [finishGroups])
+  }, [choosesCopy, shownPrintings, likelyPrintingIds, finish, activeVariant, finishes])
 
   const resolveFinishForPrinting = useCallback(
-    (item: CatalogPrinting): CardFinish => {
-      const grouped = finishByPrintingId.get(item.printingId)
-      if (grouped) return grouped
-      if (item.variant && isFoilTreatmentVariant(item.variant)) {
-        if (selectedVariant && item.variant.toLowerCase() === selectedVariant.toLowerCase()) {
-          return preferredFinish(item, "foil")
-        }
-        if (!selectedVariant && finish === "nonfoil" && item.finishes.includes("nonfoil")) {
-          return "nonfoil"
-        }
-        return preferredFinish(item, "foil")
-      }
-      if (item.finishes.length === 0 || item.finishes.includes(finish)) return finish
-      return finishes.find((option) => item.finishes.includes(option)) ?? preferredFinish(item)
-    },
-    [finishByPrintingId, selectedVariant, finish, finishes],
+    (item: CatalogPrinting): CardFinish =>
+      resolvePrintingFinish(item, finish, activeVariant, finishes),
+    [finish, activeVariant, finishes],
   )
 
   const effectiveSelectedId = choosesCopy ? draftPrintingId : selectedPrintingId
@@ -227,10 +207,7 @@ export function PrintingPickerSheet({
         : undefined) ?? shownPrintings[0],
     [printings, effectiveSelectedId, shownPrintings],
   )
-  const activePriceFinish: CardFinish = selectedVariant ? "foil" : finish
-  const previewFinish = previewPrinting
-    ? resolveFinishForPrinting(previewPrinting)
-    : activePriceFinish
+  const previewFinish = previewPrinting ? resolveFinishForPrinting(previewPrinting) : finish
   const previewVariant = previewPrinting ? copyVariant(previewPrinting, previewFinish) : undefined
   const previewFinishLabel = isFoilTreatmentVariant(previewVariant)
     ? previewVariant
@@ -240,11 +217,10 @@ export function PrintingPickerSheet({
     const byFinish = new Map<CardFinish, ReturnType<typeof pricePrintingSummaries>>()
     if (!visible || printings.length === 0) return byFinish
     void version
-    const finishesNeeded = new Set<CardFinish>([
-      activePriceFinish,
-      previewFinish,
-      ...finishByPrintingId.values(),
-    ])
+    const finishesNeeded = new Set<CardFinish>([previewFinish])
+    for (const item of shownPrintings) {
+      finishesNeeded.add(resolveFinishForPrinting(item))
+    }
     const ids = printings.map((item) => item.printingId)
     for (const targetFinish of finishesNeeded) {
       byFinish.set(targetFinish, pricePrintingSummaries(game, ids, targetFinish, condition))
@@ -254,9 +230,9 @@ export function PrintingPickerSheet({
     visible,
     game,
     printings,
-    activePriceFinish,
+    shownPrintings,
     previewFinish,
-    finishByPrintingId,
+    resolveFinishForPrinting,
     condition,
     version,
   ])
@@ -393,8 +369,8 @@ export function PrintingPickerSheet({
             >
               {finishOptions.map((option) => {
                 const isSelected = option.variant
-                  ? selectedVariant?.toLowerCase() === option.variant.toLowerCase()
-                  : !selectedVariant && finish === option.finish
+                  ? activeVariant?.toLowerCase() === option.variant.toLowerCase()
+                  : !activeVariant && finish === option.finish
                 return (
                   <ChoiceButton
                     key={option.key}
@@ -405,10 +381,19 @@ export function PrintingPickerSheet({
                     onPress={() => {
                       setConditionOpen(false)
                       const nextVariant = option.variant
+                      setVariantTouched(true)
                       setSelectedVariant(nextVariant)
                       setFinish(option.finish)
                       const anchorId = draftPrintingId ?? selectedPrintingId
-                      const prioritized = sortPrintingsForPicker(game, shownPrintings, anchorId)
+                      const anchorPrinting = anchorId
+                        ? printings.find((item) => item.printingId === anchorId)
+                        : undefined
+                      const prioritized = sortPrintingsForPicker(
+                        game,
+                        shownPrintings,
+                        anchorId,
+                        anchorPrinting,
+                      )
                       const nextGroups = groupPrintingsByFinish(
                         prioritized,
                         option.finish,
@@ -512,7 +497,7 @@ export function PrintingPickerSheet({
             )
           }
           priceCents={(item) => {
-            const rowFinish = finishByPrintingId.get(item.printingId) ?? activePriceFinish
+            const rowFinish = resolveFinishForPrinting(item)
             return priceSummariesByFinish.get(rowFinish)?.get(item.printingId)?.retailCents
           }}
           onPick={(item) => {
@@ -526,8 +511,12 @@ export function PrintingPickerSheet({
               group.printings.some((printing) => printing.printingId === item.printingId),
             )
             if (matchedGroup && !matchedGroup.isActive) {
+              setVariantTouched(true)
               setFinish(matchedGroup.finish)
               setSelectedVariant(matchedGroup.variant)
+            } else if (!variantTouched) {
+              setVariantTouched(true)
+              setSelectedVariant(activeVariant)
             }
           }}
         />
@@ -619,7 +608,7 @@ export function PrintingPickerSheet({
                 {choosesCopy ? (
                   <CardFinishOverlay
                     finish={previewFinish}
-                    variant={selectedVariant}
+                    variant={previewVariant}
                     width={ZOOM_IMAGE_WIDTH}
                     height={ZOOM_IMAGE_HEIGHT}
                     badgeSize={32}
