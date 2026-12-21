@@ -106,7 +106,13 @@ import {
 import { type CollectionSyncStatus, useCollectionSyncStatus } from "./collectionSync"
 import type { DeckOwnershipItem } from "./deckOwnership"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
-import { addScannedCopy, changeScannedCopy } from "./scannedCopies"
+import {
+  addScannedCopy,
+  changeScannedCopy,
+  type RemovedScannedCopy,
+  removeScannedCopy,
+  restoreScannedCopy,
+} from "./scannedCopies"
 import { NO_STORE_PICKS, type StorePicks } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
@@ -223,6 +229,7 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
       : `${SCAN_INTO_KEY}.${collectionScope}`
   const [savedInto, setSavedInto] = useMMKVString(scanIntoKey, storage)
   const scanEntryIdByScanId = useRef(new Map<number, string>())
+  const removedScanCopies = useRef(new Map<number, RemovedScannedCopy>())
   const nameIndex = useCardNameIndex(scanGame, deviceId, scanner.open)
 
   // why: another device can delete the place being scanned into; scans then go to Unsorted.
@@ -282,6 +289,7 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
 
   function finishScanning() {
     scanEntryIdByScanId.current.clear()
+    removedScanCopies.current.clear()
     setScanner((current) => ({ ...current, open: false, openGamePicker: false }))
   }
 
@@ -294,6 +302,23 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
     const nextId = entryId ? changeScannedCopy(scanGame, entryId, update) : undefined
     if (nextId) scanEntryIdByScanId.current.set(scanId, nextId)
     return Boolean(nextId)
+  }
+
+  function removeScannedIntoPlace(_name: string, scanId?: number) {
+    if (scanId === undefined) return
+    const entryId = scanEntryIdByScanId.current.get(scanId)
+    if (!entryId) return
+    scanEntryIdByScanId.current.delete(scanId)
+    const snapshot = removeScannedCopy(entryId)
+    if (snapshot) removedScanCopies.current.set(scanId, snapshot)
+  }
+
+  function restoreScannedIntoPlace(scanId: number) {
+    const snapshot = removedScanCopies.current.get(scanId)
+    if (!snapshot) return false
+    removedScanCopies.current.delete(scanId)
+    scanEntryIdByScanId.current.set(scanId, restoreScannedCopy(snapshot))
+    return true
   }
 
   return (
@@ -311,6 +336,7 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
           openGamePicker={scanner.openGamePicker}
           onGameChange={(next) => {
             scanEntryIdByScanId.current.clear()
+            removedScanCopies.current.clear()
             setScanner((current) => ({ ...current, game: next, openGamePicker: false }))
             if (game !== "all") onGameChange(next)
           }}
@@ -318,6 +344,8 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
           singleton={false}
           copiesInDeck={() => 0}
           addCards={async (names) => names.map(() => ({}))}
+          removeCard={removeScannedIntoPlace}
+          restoreCard={restoreScannedIntoPlace}
           onScanPrinting={scanIntoPlace}
           onUpdatePrinting={updateScannedPrinting}
           editsLanguage

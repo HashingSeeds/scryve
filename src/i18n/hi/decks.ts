@@ -430,6 +430,10 @@ export default {
     flag: "गलत स्कैन को फ़्लैग करें",
     unflag: "स्कैन का फ़्लैग हटाएँ",
     review: "स्कैन किए कार्ड देखें",
+    editPrinting: "प्रिंटिंग एडिट करें",
+    remove: "हटाएँ",
+    removeCard: "{{card}} हटाएँ",
+    removed: "{{card}} हट गया",
     keepScanning: "स्कैन करते रहें",
     state: {
       adding: "जुड़ रहा है",

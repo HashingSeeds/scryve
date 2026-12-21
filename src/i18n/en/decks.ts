@@ -548,6 +548,14 @@ const decks = {
     unflag: "Unflag scan",
     // Accessibility label for tapping the last scanned card to see every card scanned so far.
     review: "Review scanned cards",
+    // Action in the scan review menu to pick a different printing, finish, or condition for a scanned copy.
+    editPrinting: "Edit printing",
+    // Swipe or menu action on a scanned card in the review list to remove that copy.
+    remove: "Remove",
+    // Accessibility label for removing a specific scanned card from the review list.
+    removeCard: "Remove {{card}}",
+    // Status banner shown in the scan review list after removing one scanned copy, next to an Undo button.
+    removed: "Removed {{card}}",
     // Closes the list of scanned cards and goes back to the camera.
     keepScanning: "Keep scanning",
     // A scanned card's add status in the review list. Added cards show no status.

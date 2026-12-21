@@ -57,7 +57,9 @@ import {
 import {
   addScannedCopy,
   changeScannedCopy,
+  type RemovedScannedCopy,
   removeScannedCopy,
+  restoreScannedCopy,
 } from "@/features/collection/scannedCopies"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
 import {
@@ -470,9 +472,16 @@ export function CardSearch({
   const scansByName = !scanCapabilities.scanning && Boolean(scanCapabilities.deckNameScanning)
   const scannedEntries = useRef(new Map<string, ListEntry>())
   const scannedEntriesById = useRef(new Map<number, ListEntry>())
+  const removedScannedEntries = useRef(new Map<number, ListEntry>())
   // why: the deck is a place only once it is built; the extras choice lasts for one scan session.
   const [scanDeck, setScanDeck] = useState<{ place: string; extra: string | undefined }>()
   const deckScans = useRef(new Map<number, DeckScan>())
+  const removedDeckScans = useRef(
+    new Map<
+      number,
+      { copy: RemovedScannedCopy; slot: DeckScanSlot; card: SearchCard; entry?: ListEntry }
+    >(),
+  )
   const magicCards = useMagicCards(game)
   const showCardMeta = prereleaseBuild() && !collection
   const collectionRevision = useCollectionRevision(showCardMeta)
@@ -1497,9 +1506,17 @@ export function CardSearch({
   function removeScannedCard(name: string, scanId?: number) {
     const scan = scanId === undefined ? undefined : deckScans.current.get(scanId)
     if (scan && scanId !== undefined) {
-      removeScannedCopy(scan.copyId)
+      const copy = removeScannedCopy(scan.copyId)
       if (scan.entry) onRemove?.(scan.entry)
       deckScans.current.delete(scanId)
+      if (copy) {
+        removedDeckScans.current.set(scanId, {
+          copy,
+          slot: scan.slot,
+          card: scan.card,
+          entry: scan.entry,
+        })
+      }
       return
     }
     const entry =
@@ -1507,11 +1524,42 @@ export function CardSearch({
       scannedEntries.current.get(name)
     if (!entry || !onRemove) return
     onRemove(entry)
-    if (scanId !== undefined) scannedEntriesById.current.delete(scanId)
+    if (scanId !== undefined) {
+      scannedEntriesById.current.delete(scanId)
+      removedScannedEntries.current.set(scanId, entry)
+    }
     // why: a name scan sends no scan ID, so every copy of a name shares one entry and each Wrong card removes one copy.
     if (!scansByName && scannedEntries.current.get(name) === entry)
       scannedEntries.current.delete(name)
     if (__DEV__) console.log(`SCANREMOVE ${JSON.stringify({ removed: name })}`)
+  }
+
+  function restoreScannedCard(scanId: number) {
+    const removedDeck = removedDeckScans.current.get(scanId)
+    if (removedDeck) {
+      if (removedDeck.entry) {
+        if (!onAdd) return false
+        const error = onAdd(removedDeck.entry)
+        if (error) return false
+      }
+      removedDeckScans.current.delete(scanId)
+      const copyId = restoreScannedCopy(removedDeck.copy)
+      deckScans.current.set(scanId, {
+        copyId,
+        slot: removedDeck.slot,
+        card: removedDeck.card,
+        entry: removedDeck.entry,
+      })
+      return true
+    }
+    const removedEntry = removedScannedEntries.current.get(scanId)
+    if (!removedEntry || !onAdd) return false
+    const error = onAdd(removedEntry)
+    if (error) return false
+    removedScannedEntries.current.delete(scanId)
+    scannedEntriesById.current.set(scanId, removedEntry)
+    scannedEntries.current.set(removedEntry.name, removedEntry)
+    return true
   }
 
   function startScanning() {
@@ -2519,6 +2567,7 @@ export function CardSearch({
           addCards={addScannedCards}
           instantLocalLookup={Boolean(magicCards) || !filtersCards}
           removeCard={onRemove ? removeScannedCard : undefined}
+          restoreCard={onRemove && onAdd ? restoreScannedCard : undefined}
           onUpdatePrinting={onRemove && !scansByName ? updateScannedPrinting : undefined}
           onRead={__DEV__ ? recordScanRead : undefined}
           editsLanguage={Boolean(scanDeck)}
@@ -2538,7 +2587,9 @@ export function CardSearch({
           onClose={() => {
             scannedEntries.current.clear()
             scannedEntriesById.current.clear()
+            removedScannedEntries.current.clear()
             deckScans.current.clear()
+            removedDeckScans.current.clear()
             setScanning(false)
           }}
         />

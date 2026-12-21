@@ -459,6 +459,10 @@ export default {
     flag: "Signaler un scan incorrect",
     unflag: "Retirer le signalement du scan",
     review: "Revoir les cartes scannées",
+    editPrinting: "Modifier l’édition",
+    remove: "Retirer",
+    removeCard: "Retirer {{card}}",
+    removed: "Carte retirée : {{card}}",
     keepScanning: "Continuer à scanner",
     state: {
       adding: "Ajout",

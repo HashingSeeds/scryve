@@ -466,6 +466,10 @@ export default {
     flag: "الإبلاغ عن خطأ في المسح",
     unflag: "إلغاء الإبلاغ عن المسح",
     review: "مراجعة البطاقات الممسوحة",
+    editPrinting: "تعديل الإصدار",
+    remove: "إزالة",
+    removeCard: "إزالة {{card}}",
+    removed: "تمت إزالة {{card}}",
     keepScanning: "متابعة المسح",
     state: {
       adding: "جارٍ الإضافة",

@@ -34,6 +34,7 @@ import { Icon } from "@/components/Icon"
 import { List } from "@/components/List"
 import { Screen } from "@/components/Screen"
 import { Sheet } from "@/components/Sheet"
+import { SwipeActionRow } from "@/components/SwipeActionRow"
 import { $sizeStyles, Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import { listCardPrintings, lookupPrintingPrice } from "@/features/collection/cardPricing"
@@ -316,6 +317,7 @@ type CardScannerProps = {
     overrides?: readonly (ScannedPrintingOverride | undefined)[],
   ) => Promise<ScannedCardAdd[]>
   removeCard?: (name: string, scanId?: number) => void
+  restoreCard?: (scanId: number) => boolean | void
   onRead?: (scan: CardScan, match: string | undefined) => void
   onScanPrinting?: (scan: ScannedPrintingPayload) => void
   onMatchScan?: (scan: ScannedPrintingPayload) => ScanMatchFeedback
@@ -361,6 +363,7 @@ function ScanSession({
   copiesInDeck,
   addCards,
   removeCard,
+  restoreCard,
   onRead,
   onScanPrinting,
   onMatchScan,
@@ -534,6 +537,22 @@ function ScanSession({
   }>()
   const [reviewing, setReviewing] = useState(false)
   const [flagged, setFlagged] = useState<ReadonlySet<number>>(new Set())
+  const [openSwipeId, setOpenSwipeId] = useState<number>()
+  const [reviewMenuCard, setReviewMenuCard] = useState<ScannedCard>()
+  type PendingUndo = {
+    card: ScannedCard
+    index: number
+    wasFlagged: boolean
+    cameraTally?: CameraAddTally
+    destinationState: "removed" | "cancelled" | "inFlight" | "failed"
+  }
+  const [pendingUndo, setPendingUndo] = useState<PendingUndo>()
+  const pendingUndoRef = useRef<PendingUndo>(undefined)
+  const removedIds = useRef(new Set<number>())
+  function updatePendingUndo(next: PendingUndo | undefined) {
+    pendingUndoRef.current = next
+    setPendingUndo(next)
+  }
   const reportedErrors = useRef(new Set<string>())
   const [torchLevel, setTorchLevel] = useState(0)
   const [zoom, setZoom] = useState(1)
@@ -753,6 +772,25 @@ function ScanSession({
   function settle(card: ScannedCard, result: ScannedCardAdd) {
     settleLookup.current.get(card.id)?.(result)
     settleLookup.current.delete(card.id)
+    if (removedIds.current.has(card.id)) {
+      if (!("error" in result)) {
+        removeCard?.(card.name, card.id)
+        if (pendingUndoRef.current?.card.id === card.id) {
+          updatePendingUndo({
+            ...pendingUndoRef.current,
+            card: { ...pendingUndoRef.current.card, ...result, state: "added" },
+            destinationState: "removed",
+          })
+        }
+      } else if (pendingUndoRef.current?.card.id === card.id) {
+        updatePendingUndo({
+          ...pendingUndoRef.current,
+          card: { ...pendingUndoRef.current.card, state: "failed" },
+          destinationState: "failed",
+        })
+      }
+      return
+    }
     if (!("error" in result)) return updateCard(card.id, { ...result, state: "added" })
     const scan = scanState.current
     for (const [key, scanId] of scan.scanIdByKey) {
@@ -795,7 +833,12 @@ function ScanSession({
       const result = results[index] ?? { error: translate("decks:cardScan.failed") }
       const retry = retries.current.get(card.id) ?? 0
       const delay = RETRY_DELAYS_MS[retry]
-      if (!("error" in result) || !result.retryable || delay === undefined)
+      if (
+        removedIds.current.has(card.id) ||
+        !("error" in result) ||
+        !result.retryable ||
+        delay === undefined
+      )
         return settle(card, result)
       retries.current.set(card.id, retry + 1)
       updateCard(card.id, { state: "retrying" })
@@ -948,6 +991,7 @@ function ScanSession({
       },
       acceptedAt,
     )
+    updatePendingUndo(undefined)
     setAdded((current) => [scanned, ...current])
     confirm(scanned)
     if (onScanPrinting) {
@@ -1687,10 +1731,89 @@ function ScanSession({
     }
   }
 
+  function removeFromReview(card: ScannedCard) {
+    setOpenSwipeId(undefined)
+    setReviewMenuCard(undefined)
+    const currentCard = addedRef.current.find((entry) => entry.id === card.id) ?? card
+    const index = Math.max(
+      0,
+      addedRef.current.findIndex((entry) => entry.id === currentCard.id),
+    )
+    const wasFlagged = flagged.has(currentCard.id)
+    const cameraTally = cameraAdds.current.get(currentCard.id)
+    cameraAdds.current.delete(currentCard.id)
+    removedIds.current.add(currentCard.id)
+    setAdded((current) => current.filter((entry) => entry.id !== currentCard.id))
+    if (wasFlagged) {
+      setFlagged((current) => {
+        const next = new Set(current)
+        next.delete(currentCard.id)
+        return next
+      })
+    }
+    const stillWaiting = waiting.current.findIndex((entry) => entry.id === currentCard.id)
+    const retryTimer = retryTimers.current.get(currentCard.id)
+    let destinationState: PendingUndo["destinationState"]
+    if (stillWaiting >= 0 || retryTimer) {
+      if (stillWaiting >= 0) waiting.current.splice(stillWaiting, 1)
+      clearTimeout(retryTimer)
+      retryTimers.current.delete(currentCard.id)
+      settleLookup.current.get(currentCard.id)?.({ error: translate("decks:cardScan.failed") })
+      settleLookup.current.delete(currentCard.id)
+      lookups.current.delete(currentCard.id)
+      destinationState = "cancelled"
+    } else if (currentCard.state === "failed") {
+      lookups.current.delete(currentCard.id)
+      destinationState = "failed"
+    } else if (currentCard.state === "added") {
+      lookups.current.delete(currentCard.id)
+      removeCard?.(currentCard.name, currentCard.id)
+      destinationState = "removed"
+    } else {
+      destinationState = "inFlight"
+    }
+    updatePendingUndo({
+      card: currentCard,
+      index,
+      wasFlagged,
+      cameraTally,
+      destinationState,
+    })
+  }
+
+  function undoRemove() {
+    const pending = pendingUndoRef.current
+    if (!pending) return
+    if (pending.destinationState === "removed") {
+      const restored = restoreCard?.(pending.card.id)
+      if (restored === false) return
+      lookups.current.set(pending.card.id, Promise.resolve({ imageUrl: pending.card.imageUrl }))
+    } else if (pending.destinationState === "cancelled") {
+      lookups.current.set(
+        pending.card.id,
+        new Promise((resolve) => settleLookup.current.set(pending.card.id, resolve)),
+      )
+      queue(pending.card)
+    }
+    updatePendingUndo(undefined)
+    removedIds.current.delete(pending.card.id)
+    if (pending.cameraTally) cameraAdds.current.set(pending.card.id, pending.cameraTally)
+    if (pending.wasFlagged) {
+      setFlagged((current) => new Set([...current, pending.card.id]))
+    }
+    setAdded((current) => {
+      if (current.some((entry) => entry.id === pending.card.id)) return current
+      const next = [...current]
+      next.splice(Math.min(pending.index, next.length), 0, pending.card)
+      return next
+    })
+  }
+
   function switchGame(next: CollectionGame) {
     if (closingRef.current) return
     closingRef.current = true
     scanAnalyticsRef.current?.interrupt("switch_game")
+    updatePendingUndo(undefined)
     onGameChange?.(next)
   }
 
@@ -1698,11 +1821,23 @@ function ScanSession({
     if (closingRef.current) return
     closingRef.current = true
     scanAnalyticsRef.current?.beginClose()
+    updatePendingUndo(undefined)
+    setOpenSwipeId(undefined)
+    setReviewMenuCard(undefined)
     clearTimeout(reviewTimer.current)
     setClosing(true)
     await Promise.all(corrections.current)
     await addWaitingCards()
-    const results = await Promise.all(lookups.current.values())
+    const results = (
+      await Promise.all(
+        [...lookups.current.entries()].map(async ([id, promise]) => ({
+          id,
+          result: await promise,
+        })),
+      )
+    )
+      .filter(({ id }) => !removedIds.current.has(id))
+      .map(({ result }) => result)
     const failed = results.filter((result) => "error" in result).length
     scanAnalyticsRef.current?.complete(
       buildScanSnapshot({
@@ -2386,7 +2521,11 @@ function ScanSession({
           visible
           size="full"
           testID="card-scan-review-sheet"
-          onClose={() => setReviewing(false)}
+          onClose={() => {
+            setOpenSwipeId(undefined)
+            setReviewMenuCard(undefined)
+            setReviewing(false)
+          }}
           onDismissed={() => {
             const then = afterSheet.current
             afterSheet.current = undefined
@@ -2402,82 +2541,181 @@ function ScanSession({
               testID="card-scan-review-list"
               style={$screen}
               data={added}
-              extraData={flagged}
+              extraData={{ flagged, openSwipeId }}
               keyExtractor={(card) => `${card.id}`}
               estimatedItemSize={REVIEW_ROW_HEIGHT}
               renderItem={({ item }) => (
-                <View style={themed($reviewRow)}>
-                  <TouchableOpacity
-                    style={$reviewCardTap}
-                    accessibilityRole="button"
-                    accessibilityLabel={cardLabel(item)}
-                    onPress={() => {
-                      afterSheet.current = () => setPreviewing(item)
-                      setReviewing(false)
-                    }}
-                  >
-                    <CardImage
-                      game={game}
-                      source={item.imageUrl}
-                      compact
-                      style={$readoutImage}
-                      accessibilityLabel={item.name}
-                    />
-                    <View style={$addedName}>
-                      <Text weight="medium" numberOfLines={1} text={cardLabel(item)} />
-                      <Text
-                        size="xs"
-                        tone="dim"
-                        numberOfLines={1}
-                        text={joinParts([
-                          item.setCode ? item.setCode.toUpperCase() : "",
-                          item.collectorNumber ? `#${item.collectorNumber}` : "",
-                          translate(`decks:cardScan.finish.${item.finish}`),
-                          editsLanguage ? item.language.toUpperCase() : "",
-                        ])}
+                <SwipeActionRow
+                  resetKey={item.id}
+                  enabled={Boolean(removeCard)}
+                  isOpen={openSwipeId === item.id}
+                  onOpenChange={(open) =>
+                    setOpenSwipeId((current) =>
+                      open ? item.id : current === item.id ? undefined : current,
+                    )
+                  }
+                  actionLabel={translate("decks:cardScan.remove")}
+                  actionAccessibilityLabel={translate("decks:cardScan.removeCard", {
+                    card: item.name,
+                  })}
+                  onAction={() => removeFromReview(item)}
+                  testID={`card-scan-review-row-${item.id}`}
+                >
+                  <View style={themed($reviewRow)}>
+                    <TouchableOpacity
+                      style={$reviewCardTap}
+                      accessibilityRole="button"
+                      accessibilityLabel={cardLabel(item)}
+                      accessibilityActions={
+                        removeCard
+                          ? [
+                              {
+                                name: "delete",
+                                label: translate("decks:cardScan.removeCard", { card: item.name }),
+                              },
+                            ]
+                          : undefined
+                      }
+                      onAccessibilityAction={(event) => {
+                        if (event.nativeEvent.actionName === "delete" && removeCard) {
+                          removeFromReview(item)
+                        }
+                      }}
+                      onPress={() => {
+                        setOpenSwipeId(undefined)
+                        afterSheet.current = () => setPreviewing(item)
+                        setReviewing(false)
+                      }}
+                      onLongPress={() => {
+                        setOpenSwipeId(undefined)
+                        setReviewMenuCard(item)
+                      }}
+                    >
+                      <CardImage
+                        game={game}
+                        source={item.imageUrl}
+                        compact
+                        style={$readoutImage}
+                        accessibilityLabel={item.name}
                       />
-                      {item.state !== "added" ? (
-                        <Text size="xs" tone="dim" tx={`decks:cardScan.state.${item.state}`} />
+                      <View style={$addedName}>
+                        <Text weight="medium" numberOfLines={1} text={cardLabel(item)} />
+                        <Text
+                          size="xs"
+                          tone="dim"
+                          numberOfLines={1}
+                          text={joinParts([
+                            item.setCode ? item.setCode.toUpperCase() : "",
+                            item.collectorNumber ? `#${item.collectorNumber}` : "",
+                            translate(`decks:cardScan.finish.${item.finish}`),
+                            editsLanguage ? item.language.toUpperCase() : "",
+                          ])}
+                        />
+                        {item.state !== "added" ? (
+                          <Text size="xs" tone="dim" tx={`decks:cardScan.state.${item.state}`} />
+                        ) : null}
+                      </View>
+                      {item.retailCents !== undefined ? (
+                        <Text
+                          size="sm"
+                          weight="medium"
+                          text={formatCurrency(item.retailCents, "USD")}
+                        />
                       ) : null}
-                    </View>
-                    {item.retailCents !== undefined ? (
-                      <Text
-                        size="sm"
-                        weight="medium"
-                        text={formatCurrency(item.retailCents, "USD")}
+                    </TouchableOpacity>
+                    <Pressable
+                      testID={`card-scan-flag-${item.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={translate(
+                        flagged.has(item.id) ? "decks:cardScan.unflag" : "decks:cardScan.flag",
+                      )}
+                      accessibilityState={{ selected: flagged.has(item.id) }}
+                      style={$flagButton}
+                      onPress={() => toggleFlag(item)}
+                    >
+                      <Icon
+                        icon="flag"
+                        size={18}
+                        color={flagged.has(item.id) ? theme.colors.tint : theme.colors.textDim}
                       />
+                    </Pressable>
+                    {removeCard ? (
+                      <Button tx="decks:cardScan.wrongCard" onPress={() => setFixing(item)} />
                     ) : null}
-                  </TouchableOpacity>
-                  <Pressable
-                    testID={`card-scan-flag-${item.id}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={translate(
-                      flagged.has(item.id) ? "decks:cardScan.unflag" : "decks:cardScan.flag",
-                    )}
-                    accessibilityState={{ selected: flagged.has(item.id) }}
-                    style={$flagButton}
-                    onPress={() => toggleFlag(item)}
-                  >
-                    <Icon
-                      icon="flag"
-                      size={18}
-                      color={flagged.has(item.id) ? theme.colors.tint : theme.colors.textDim}
-                    />
-                  </Pressable>
-                  {removeCard ? (
-                    <Button tx="decks:cardScan.wrongCard" onPress={() => setFixing(item)} />
-                  ) : null}
-                </View>
+                  </View>
+                </SwipeActionRow>
               )}
             />
+            {pendingUndo && (restoreCard || pendingUndo.destinationState !== "removed") ? (
+              <View testID="card-scan-undo-bar" style={themed($undoBar)}>
+                <Text
+                  size="sm"
+                  numberOfLines={1}
+                  style={$addedName}
+                  text={translate("decks:cardScan.removed", { card: pendingUndo.card.name })}
+                />
+                <Button testID="card-scan-undo" tx="common:undo" onPress={undoRemove} />
+              </View>
+            ) : null}
             <Button
               testID="card-scan-keep-scanning"
               preset="primary"
               tx="decks:cardScan.keepScanning"
-              onPress={() => setReviewing(false)}
+              onPress={() => {
+                setOpenSwipeId(undefined)
+                setReviewMenuCard(undefined)
+                setReviewing(false)
+              }}
             />
           </View>
         </Sheet>
+      ) : null}
+      {reviewMenuCard ? (
+        <DeckActionsSheet
+          testID="card-scan-review-menu"
+          visible
+          header={<Text preset="subheading" text={cardLabel(reviewMenuCard)} />}
+          actions={[
+            ...(showPrereleaseHud && (onUpdatePrinting || reviewMenuCard.state !== "added")
+              ? [
+                  {
+                    id: "review-edit-printing",
+                    label: translate("decks:cardScan.editPrinting"),
+                    onPress: () => {
+                      const target = reviewMenuCard
+                      setReviewMenuCard(undefined)
+                      afterSheet.current = () => setPickingPrinting({ card: target })
+                      setReviewing(false)
+                    },
+                  },
+                ]
+              : []),
+            ...(removeCard
+              ? [
+                  {
+                    id: "review-wrong-card",
+                    label: translate("decks:cardScan.wrongCard"),
+                    onPress: () => {
+                      const target = reviewMenuCard
+                      setReviewMenuCard(undefined)
+                      setFixing(target)
+                    },
+                  },
+                  {
+                    id: "review-remove",
+                    label: translate("decks:cardScan.remove"),
+                    destructive: true,
+                    onPress: () => {
+                      const target = reviewMenuCard
+                      setReviewMenuCard(undefined)
+                      removeFromReview(target)
+                    },
+                  },
+                ]
+              : []),
+          ]}
+          onClose={() => setReviewMenuCard(undefined)}
+        />
       ) : null}
       {fixing ? (
         <DialogCard
@@ -2804,4 +3042,13 @@ const $previewActions: ViewStyle = {
   gap: spacing.xs,
 }
 const $addedName: ViewStyle = { flex: 1, minWidth: 0 }
+const $undoBar: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.sm,
+  paddingHorizontal: spacing.sm,
+  paddingVertical: spacing.xs,
+  borderRadius: radius.md,
+  backgroundColor: colors.palette.neutral200,
+})
 const $alternates: ViewStyle = { gap: 8 }

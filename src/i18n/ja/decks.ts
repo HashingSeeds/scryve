@@ -430,6 +430,10 @@ export default {
     flag: "スキャンの誤りにフラグを立てる",
     unflag: "フラグを外す",
     review: "スキャンしたカードを確認",
+    editPrinting: "版を編集",
+    remove: "削除",
+    removeCard: "{{card}}を削除",
+    removed: "{{card}}を削除しました",
     keepScanning: "スキャンを続ける",
     state: {
       adding: "追加中",

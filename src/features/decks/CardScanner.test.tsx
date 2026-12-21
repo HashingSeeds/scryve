@@ -118,6 +118,7 @@ function renderScanner(props: {
     props.addCards ?? (async (names: string[]): Promise<ScannedCardAdd[]> => names.map(() => ({}))),
   )
   const removeCard = jest.fn()
+  const restoreCard = jest.fn(() => true)
   const onClose = jest.fn()
   const scanner = (adding: typeof addCards) => (
     <ThemeProvider initialContext="dark">
@@ -128,6 +129,7 @@ function renderScanner(props: {
         copiesInDeck={(name) => props.inDeck?.[name] ?? 0}
         addCards={adding}
         removeCard={removeCard}
+        restoreCard={restoreCard}
         onUpdatePrinting={props.onUpdatePrinting}
         onGameChange={props.onGameChange}
         onClose={onClose}
@@ -142,6 +144,7 @@ function renderScanner(props: {
     view,
     addCards,
     removeCard,
+    restoreCard,
     onClose,
     rerenderWith: (adding: typeof addCards) => view.rerender(scanner(adding)),
   }
@@ -4951,6 +4954,92 @@ describe("CardScanner onMatchScan symbol-only printing upgrade", () => {
       global.fetch = originalFetch
       catalogDb.clearAll()
       clearCardNameIndexCache()
+    }
+  })
+})
+
+describe("scan review log remove and undo", () => {
+  it("opens long-press menu, removes one copy without Wrong card telemetry, and restores on Undo", async () => {
+    jest.useFakeTimers()
+    try {
+      const { view, removeCard, restoreCard } = renderScanner({
+        singleton: false,
+        onUpdatePrinting: () => true,
+      })
+      show("Sol Ring")
+      show("Sol Ring")
+      await act(async () => {
+        jest.advanceTimersByTime(1500)
+        await Promise.resolve()
+      })
+
+      fireEvent.press(view.getByTestId("card-scan-review"))
+      fireEvent.press(view.getByTestId("card-scan-flag-0"))
+      expect(view.getByTestId("card-scan-flag-0").props.accessibilityState.selected).toBe(true)
+
+      fireEvent(view.getByLabelText("Sol Ring"), "longPress")
+      expect(view.getByTestId("card-scan-review-menu")).toBeTruthy()
+      expect(view.getByText("Edit printing")).toBeTruthy()
+      expect(view.getByText("Remove")).toBeTruthy()
+
+      fireEvent.press(view.getByText("Remove"))
+      expect(removeCard).toHaveBeenCalledWith("Sol Ring", 0)
+      expect(view.getByTestId("card-scan-undo-bar")).toBeTruthy()
+      expect(view.getByText("Removed Sol Ring")).toBeTruthy()
+      expect(view.queryByTestId("card-scan-review-row-0")).toBeNull()
+
+      fireEvent.press(view.getByTestId("card-scan-undo"))
+      expect(restoreCard).toHaveBeenCalledWith(0)
+      expect(view.queryByTestId("card-scan-undo-bar")).toBeNull()
+      expect(view.getByTestId("card-scan-review-row-0")).toBeTruthy()
+      expect(view.getByTestId("card-scan-flag-0").props.accessibilityState.selected).toBe(true)
+
+      fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
+      await finish(view)
+      const completed = (captureAnalytics as jest.Mock).mock.calls.findLast(
+        ([event]) => event === "card_scan_completed",
+      )?.[1]
+      expect(completed?.fixed_count).toBe(0)
+      expect(
+        (captureAnalytics as jest.Mock).mock.calls.some(
+          ([event, payload]) => event === "card_scan_error" && payload?.kind === "wrong_card",
+        ),
+      ).toBe(false)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("cancels a pending scan on remove without calling removeCard and re-queues on Undo", async () => {
+    jest.useFakeTimers()
+    try {
+      const { view, addCards, removeCard, restoreCard } = renderScanner({ singleton: false })
+      show("Arcane Signet")
+      show("Arcane Signet")
+
+      fireEvent.press(view.getByTestId("card-scan-review"))
+      fireEvent(view.getByLabelText("Arcane Signet"), "longPress")
+      fireEvent.press(view.getByText("Remove"))
+
+      expect(removeCard).not.toHaveBeenCalled()
+      expect(view.getByTestId("card-scan-undo-bar")).toBeTruthy()
+
+      fireEvent.press(view.getByTestId("card-scan-undo"))
+      expect(restoreCard).not.toHaveBeenCalled()
+      await act(async () => {
+        jest.advanceTimersByTime(1500)
+        await Promise.resolve()
+      })
+      expect(addCards).toHaveBeenCalledWith(["Arcane Signet"])
+
+      fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
+      await finish(view)
+      const completed = (captureAnalytics as jest.Mock).mock.calls.findLast(
+        ([event]) => event === "card_scan_completed",
+      )?.[1]
+      expect(completed?.failed_count).toBe(0)
+    } finally {
+      jest.useRealTimers()
     }
   })
 })

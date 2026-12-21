@@ -95,7 +95,45 @@ export function changeScannedCopy(
   return nextId
 }
 
-export function removeScannedCopy(entryId: string) {
+export type RemovedScannedCopy = {
+  game: string
+  cardId: string
+  printingId: string
+  name: string
+  setCode: string
+  collectorNumber: string
+  finish: string
+  condition: string
+  language: string
+  binderId: string | undefined
+  imageUrl?: string
+  smallImageUrl?: string
+}
+
+export function removeScannedCopy(entryId: string): RemovedScannedCopy | undefined {
   const entry = getCollectionEntry(entryId)
-  if (entry) updateCollectionEntry(entry.id, { quantity: entry.quantity - 1 })
+  if (!entry) return undefined
+  const snapshot: RemovedScannedCopy = {
+    game: entry.game,
+    cardId: entry.cardId,
+    printingId: entry.printingId,
+    name: entry.name,
+    setCode: entry.setCode,
+    collectorNumber: entry.collectorNumber,
+    finish: entry.finish,
+    condition: entry.condition,
+    language: entry.language,
+    binderId: entry.binderId,
+    imageUrl: entry.imageUrl,
+    smallImageUrl: entry.smallImageUrl,
+  }
+  updateCollectionEntry(entry.id, { quantity: entry.quantity - 1 })
+  return snapshot
+}
+
+export function restoreScannedCopy(snapshot: RemovedScannedCopy): string {
+  return addCollectionCard({
+    ...snapshot,
+    quantity: 1,
+  }).id
 }

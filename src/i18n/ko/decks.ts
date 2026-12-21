@@ -423,6 +423,10 @@ export default {
     flag: "잘못된 스캔 표시",
     unflag: "스캔 표시 제거",
     review: "스캔한 카드 확인",
+    editPrinting: "판본 편집",
+    remove: "제거",
+    removeCard: "{{card}} 제거",
+    removed: "{{card}} 제거됨",
     keepScanning: "계속 스캔",
     state: {
       adding: "추가 중",

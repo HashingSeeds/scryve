@@ -453,6 +453,10 @@ export default {
     flag: "Marcar escaneo incorrecto",
     unflag: "Desmarcar escaneo",
     review: "Revisar cartas escaneadas",
+    editPrinting: "Editar impresión",
+    remove: "Quitar",
+    removeCard: "Quitar {{card}}",
+    removed: "Se quitó {{card}}",
     keepScanning: "Seguir escaneando",
     state: {
       adding: "Agregando",

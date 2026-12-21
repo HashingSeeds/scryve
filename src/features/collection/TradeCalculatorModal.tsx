@@ -108,8 +108,11 @@ export function TradeCalculatorModal({
   const [tradeError, setTradeError] = useState<string>()
   const capabilities = systemCommerceCapabilities(game)
   const nameIndex = useCardNameIndex(game, deviceId, visible && capabilities.scanning)
-  // why: the scanner refines a card by its scan ID after adding it, so remember which row each scan landed in.
-  const scanItemKeys = useRef(new Map<number, string>())
+  // why: the scanner refines or removes a card by its scan ID after adding it, so remember which row each scan landed in.
+  const scanItemKeys = useRef(
+    new Map<number, { key: string; side: TradeSide; draft: TradeItemDraft }>(),
+  )
+  const removedScanItems = useRef(new Map<number, { side: TradeSide; draft: TradeItemDraft }>())
 
   useEffect(() => {
     setGiveItems([])
@@ -120,6 +123,7 @@ export function TradeCalculatorModal({
     setCommittedMessage(undefined)
     setTradeError(undefined)
     scanItemKeys.current.clear()
+    removedScanItems.current.clear()
   }, [game])
 
   // why: an exact name lists its printings; anything else suggests names, and tapping one fills it in.
@@ -171,7 +175,7 @@ export function TradeCalculatorModal({
       scan.retailCents ??
       lookupPrintingPrice(game, printingId, scan.finish, scan.condition).retailCents ??
       0
-    const key = addItem(targetSide, {
+    const draft: TradeItemDraft = {
       cardId: printing?.cardId ?? scan.cardId ?? `name:${resolved.nameKey}`,
       printingId,
       name: printing?.name ?? scan.name,
@@ -182,14 +186,16 @@ export function TradeCalculatorModal({
       unitPriceCents: price,
       imageUrl: printing?.imageUrl ?? scan.imageUrl,
       smallImageUrl: printing?.smallImageUrl ?? scan.imageUrl,
-    })
-    scanItemKeys.current.set(scan.id, key)
+    }
+    const key = addItem(targetSide, draft)
+    scanItemKeys.current.set(scan.id, { key, side: targetSide, draft })
   }
 
   // why: a refinement corrects one scanned copy, so it moves that copy and leaves the rest of its row alone.
   function handleScanUpdate(targetSide: TradeSide, scanId: number, update: PrintingUpdate) {
-    const fromKey = scanItemKeys.current.get(scanId)
-    if (!fromKey) return false
+    const tracked = scanItemKeys.current.get(scanId)
+    if (!tracked) return false
+    const fromKey = tracked.key
     const resolved = resolveCardPrinting(
       game,
       { name: update.name, printingId: update.printingId },
@@ -216,7 +222,25 @@ export function TradeCalculatorModal({
         ? changeQuantity(withCopy(prev, next), fromKey, -1)
         : prev,
     )
-    scanItemKeys.current.set(scanId, itemKey(next))
+    scanItemKeys.current.set(scanId, { key: itemKey(next), side: targetSide, draft: next })
+    return true
+  }
+
+  function handleScanRemove(_name: string, scanId?: number) {
+    if (scanId === undefined) return
+    const tracked = scanItemKeys.current.get(scanId)
+    if (!tracked) return
+    scanItemKeys.current.delete(scanId)
+    adjustQty(tracked.side, tracked.key, -1)
+    removedScanItems.current.set(scanId, { side: tracked.side, draft: tracked.draft })
+  }
+
+  function handleScanRestore(scanId: number) {
+    const removed = removedScanItems.current.get(scanId)
+    if (!removed) return false
+    removedScanItems.current.delete(scanId)
+    const key = addItem(removed.side, removed.draft)
+    scanItemKeys.current.set(scanId, { key, side: removed.side, draft: removed.draft })
     return true
   }
 
@@ -528,11 +552,14 @@ export function TradeCalculatorModal({
           singleton={false}
           copiesInDeck={() => 0}
           addCards={async (names) => names.map(() => ({}))}
+          removeCard={handleScanRemove}
+          restoreCard={handleScanRestore}
           onScanPrinting={(scan) => handleScan(scanningSide, scan)}
           onUpdatePrinting={(scanId, update) => handleScanUpdate(scanningSide, scanId, update)}
           sessionTotalCents={scanningSide === "give" ? giveTotal : receiveTotal}
           onClose={() => {
             scanItemKeys.current.clear()
+            removedScanItems.current.clear()
             setScanningSide(undefined)
           }}
         />
