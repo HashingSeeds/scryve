@@ -46,10 +46,12 @@ it("emits start, cumulative periodic progress only on activity, and a single com
 
   jest.advanceTimersByTime(30_000)
   expect(events).toHaveLength(1)
+  expect(flushes).toBe(0)
 
   snapshot = makeSnapshot({ duration_ms: 45_000, added_count: 12, read_count: 40 })
   jest.advanceTimersByTime(30_000)
   expect(events).toHaveLength(2)
+  expect(flushes).toBe(1)
   expect(events[1]).toEqual({
     event: "card_scan_progress",
     properties: expect.objectContaining({
@@ -64,6 +66,7 @@ it("emits start, cumulative periodic progress only on activity, and a single com
 
   jest.advanceTimersByTime(30_000)
   expect(events).toHaveLength(2)
+  expect(flushes).toBe(1)
 
   controller.beginClose()
   expect(
@@ -83,7 +86,7 @@ it("emits start, cumulative periodic progress only on activity, and a single com
       read_count: 180,
     }),
   })
-  expect(flushes).toBe(1)
+  expect(flushes).toBe(2)
 })
 
 it("treats background then resume as one session with a background checkpoint and no fake completion", () => {

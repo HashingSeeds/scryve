@@ -127,7 +127,7 @@ export function createScanAnalyticsController({
     }
     if (initialConsent !== undefined && checkpointIntervalMs > 0) {
       timer = setInterval(() => {
-        if (!backgrounded) emitProgress("periodic")
+        if (!backgrounded && emitProgress("periodic")) flushNow()
       }, checkpointIntervalMs)
     }
   }
