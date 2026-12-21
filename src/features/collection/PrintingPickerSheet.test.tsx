@@ -8,9 +8,10 @@ import { ThemeProvider } from "@/theme/context"
 
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 
+let mockCatalogVersion = "v1"
 // why: the real hook starts a catalog download while the sheet is open; the component only reads `version`.
 jest.mock("./catalogSync", () => ({
-  useCatalogSync: () => ({ supported: true, syncing: false, version: "v1" }),
+  useCatalogSync: () => ({ supported: true, syncing: false, version: mockCatalogVersion }),
 }))
 
 const SET_CODES = [
@@ -602,5 +603,159 @@ describe("PrintingPickerSheet", () => {
     expect(
       view.getAllByTestId("card-finish-mark-foil", { includeHiddenElements: true }).length,
     ).toBeGreaterThan(0)
+  })
+
+  it("resolves the saved finish against the selected printing when filtered out before tapping Foil", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      SET_CODES.map((entry, index) => ({
+        ...printingRow(entry),
+        finishes: index < 2 ? ["nonfoil"] : ["nonfoil", "foil"],
+      })),
+      "v1",
+    )
+    const { onPick } = renderPicker({
+      choosesCopy: true,
+      selectedPrintingId: "sol-dom-1",
+      initialFinish: "nonfoil",
+    })
+
+    fireEvent.changeText(screen.getByTestId("printing-filter-input"), "DMU")
+    fireEvent.press(screen.getByRole("button", { name: "Foil" }))
+    fireEvent.press(screen.getByTestId("printing-picker-confirm"))
+
+    expect(onPick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        printing: expect.objectContaining({ printingId: "sol-dom-1" }),
+        finish: "nonfoil",
+      }),
+    )
+  })
+
+  it("prefers the current draft printing's sibling when switching finishes after choosing a reprint", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "sol-tmc-1",
+          cardId: "ora-sol",
+          name: "Sol Ring",
+          nameNormalized: "sol ring",
+          setCode: "TMC",
+          setName: "Commander TMC",
+          collectorNumber: "1",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "mtg",
+          printingId: "sol-tmc-surge",
+          cardId: "ora-sol",
+          name: "Sol Ring",
+          nameNormalized: "sol ring",
+          setCode: "TMC",
+          setName: "Commander TMC",
+          collectorNumber: "95",
+          finishes: ["foil"],
+          variant: "Surge Foil",
+        },
+        {
+          game: "mtg",
+          printingId: "sol-ltr-1",
+          cardId: "ora-sol",
+          name: "Sol Ring",
+          nameNormalized: "sol ring",
+          setCode: "LTR",
+          setName: "Commander LTR",
+          collectorNumber: "246",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "mtg",
+          printingId: "sol-ltr-surge",
+          cardId: "ora-sol",
+          name: "Sol Ring",
+          nameNormalized: "sol ring",
+          setCode: "LTR",
+          setName: "Commander LTR",
+          collectorNumber: "774",
+          finishes: ["foil"],
+          variant: "Surge Foil",
+        },
+      ],
+      "v1",
+    )
+
+    const { view, onPick } = renderPicker({
+      choosesCopy: true,
+      selectedPrintingId: "sol-tmc-1",
+      initialFinish: "nonfoil",
+    })
+
+    fireEvent.press(view.getByTestId("printing-option-sol-ltr-1"))
+    fireEvent.press(screen.getByRole("button", { name: "Surge Foil" }))
+    fireEvent.press(view.getByTestId("printing-picker-confirm"))
+
+    expect(onPick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        printing: expect.objectContaining({ printingId: "sol-ltr-surge" }),
+        finish: "foil",
+      }),
+    )
+  })
+
+  it("preserves draft printing, finish, and condition across background catalog price refreshes", () => {
+    mockCatalogVersion = "v1"
+    const onPick = jest.fn()
+    const onClose = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <PrintingPickerSheet
+          visible
+          game="mtg"
+          cardName="Sol Ring"
+          cardId="ora-sol"
+          selectedPrintingId="sol-dom-1"
+          initialFinish="nonfoil"
+          initialCondition="NM"
+          choosesCopy
+          onPick={onPick}
+          onClose={onClose}
+        />
+      </ThemeProvider>,
+    )
+
+    fireEvent.press(view.getByTestId("printing-option-sol-dmu-1"))
+    fireEvent.press(screen.getByText("Foil"))
+    fireEvent.press(view.getByTestId("printing-condition-trigger"))
+    fireEvent.press(view.getByTestId("printing-condition-option-LP"))
+
+    mockCatalogVersion = "v2"
+    view.rerender(
+      <ThemeProvider initialContext="dark">
+        <PrintingPickerSheet
+          visible
+          game="mtg"
+          cardName="Sol Ring"
+          cardId="ora-sol"
+          selectedPrintingId="sol-dom-1"
+          initialFinish="nonfoil"
+          initialCondition="NM"
+          choosesCopy
+          onPick={onPick}
+          onClose={onClose}
+        />
+      </ThemeProvider>,
+    )
+
+    fireEvent.press(view.getByTestId("printing-picker-confirm"))
+    expect(onPick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        printing: expect.objectContaining({ printingId: "sol-dmu-1" }),
+        finish: "foil",
+        condition: "LP",
+      }),
+    )
+    mockCatalogVersion = "v1"
   })
 })

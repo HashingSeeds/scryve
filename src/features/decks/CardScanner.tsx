@@ -1,7 +1,6 @@
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react"
 import {
   AppState,
-  BackHandler,
   Linking,
   Modal,
   Platform,
@@ -547,20 +546,6 @@ function ScanSession({
   const [reviewSheetBounds, setReviewSheetBounds] = useState({ width: 0, height: 0 })
   const [reviewPopoverHeight, setReviewPopoverHeight] = useState(168)
   const reviewSheetRef = useRef<View>(null)
-  useEffect(() => {
-    if (!reviewing) return
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (pickingPrinting || previewing || fixing) return false
-      if (reviewMenu) {
-        setReviewMenu(undefined)
-        return true
-      }
-      setOpenSwipeId(undefined)
-      setReviewing(false)
-      return true
-    })
-    return () => sub.remove()
-  }, [reviewing, reviewMenu, pickingPrinting, previewing, fixing])
   type PendingUndo = {
     card: ScannedCard
     index: number
@@ -1872,7 +1857,18 @@ function ScanSession({
     )
     onClose()
   }
-  requestCloseRef.current = () => void close()
+  requestCloseRef.current = () => {
+    if (reviewMenu) {
+      setReviewMenu(undefined)
+      return
+    }
+    if (reviewing) {
+      setOpenSwipeId(undefined)
+      setReviewing(false)
+      return
+    }
+    void close()
+  }
 
   const canAsk = permission?.canAskAgain !== false
   const last = added[0]

@@ -1478,6 +1478,7 @@ function renderPrintingScanner(
 ) {
   const onScanPrinting = jest.fn()
   const onUpdatePrinting = jest.fn((_id: number, _update: object): boolean => true)
+  const onClose = jest.fn()
   const view = render(
     <ThemeProvider initialContext="dark">
       <CardScanner
@@ -1492,14 +1493,14 @@ function renderPrintingScanner(
         into={options?.into}
         sessionTotalCents={options?.sessionTotalCents}
         initialSetLock={initialSetLock}
-        onClose={jest.fn()}
+        onClose={onClose}
       />
     </ThemeProvider>,
   )
   const layout = { x: 0, y: 0, width: 400, height: 700 }
   for (const laidOut of view.UNSAFE_getAllByType(View).filter((node) => node.props.onLayout))
     fireEvent(laidOut, "layout", { nativeEvent: { layout }, persist: () => undefined })
-  return { view, onScanPrinting, onUpdatePrinting }
+  return { view, onScanPrinting, onUpdatePrinting, onClose }
 }
 
 test("a set-only read keeps refining until a collector number pins the printing", async () => {
@@ -5145,5 +5146,28 @@ describe("scanner tray, finish dropdown, and log flow", () => {
       expect.objectContaining({ printingId: "m10-sol" }),
     )
     expect(view.getByTestId("card-scan-review-sheet")).toBeTruthy()
+  })
+
+  test("Android modal back dismisses the review menu and review overlay without closing the scanner or discarding Undo", async () => {
+    solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
+    const { view, onClose } = renderPrintingScanner()
+    collectorFrame("100/350 U TMC • EN")
+    collectorFrame("100/350 U TMC • EN")
+
+    fireEvent.press(view.getByTestId("card-scan-review"))
+    expect(view.getByTestId("card-scan-review-sheet")).toBeTruthy()
+
+    fireEvent(view.getByLabelText("Sol Ring"), "longPress")
+    expect(view.getByTestId("card-scan-review-menu")).toBeTruthy()
+
+    const modal = view.UNSAFE_getByType(Modal)
+    await act(async () => modal.props.onRequestClose())
+    expect(view.queryByTestId("card-scan-review-menu")).toBeNull()
+    expect(view.getByTestId("card-scan-review-sheet")).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+
+    await act(async () => modal.props.onRequestClose())
+    expect(view.queryByTestId("card-scan-review-sheet")).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })
