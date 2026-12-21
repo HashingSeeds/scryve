@@ -1025,4 +1025,28 @@ describe("PrintingPickerSheet", () => {
       spy.mockRestore()
     }
   })
+
+  it("updates list extraData and visible tile prices when changing condition", () => {
+    catalogDb.replacePrices("mtg", [
+      {
+        game: "mtg",
+        printingId: "sol-dom-1",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 1000,
+        updatedAt: "2026-12-14T00:00:00Z",
+      },
+    ])
+
+    const { view } = renderPicker({ choosesCopy: true, selectedPrintingId: "sol-dom-1" })
+    const initialExtraData = view.getByTestId("printing-list").props.extraData
+    expect(within(view.getByTestId("printing-option-sol-dom-1")).getByText("$10.00")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("printing-condition-trigger"))
+    fireEvent.press(view.getByTestId("printing-condition-option-LP"))
+
+    expect(view.getByTestId("printing-list").props.extraData).not.toBe(initialExtraData)
+    expect(within(view.getByTestId("printing-option-sol-dom-1")).getByText("$8.50")).toBeTruthy()
+  })
 })

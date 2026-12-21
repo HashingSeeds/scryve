@@ -235,6 +235,11 @@ export function PrintingPickerSheet({
     [priceRowsByPrinting, resolveFinishForPrinting, condition],
   )
 
+  const priceCentsForPrinting = useCallback(
+    (item: CatalogPrinting) => priceSummaryForPrinting(item).retailCents,
+    [priceSummaryForPrinting],
+  )
+
   const listSections = useMemo<PrintingListSection[] | undefined>(() => {
     if (!finishGroups) return undefined
     const showHeaders =
@@ -498,7 +503,7 @@ export function PrintingPickerSheet({
               />
             )
           }
-          priceCents={(item) => priceSummaryForPrinting(item).retailCents}
+          priceCents={priceCentsForPrinting}
           onPick={(item) => {
             setConditionOpen(false)
             if (!choosesCopy) {

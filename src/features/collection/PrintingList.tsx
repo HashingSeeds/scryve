@@ -248,12 +248,16 @@ export function PrintingList({
         .map((section) => `${section.key}:${section.finish ?? ""}:${section.variant ?? ""}`)
         .join("|")
     : ""
+  const extraData = useMemo(
+    () => ({ selectedPrintingId, gridTileWidth, finishKey, priceCents }),
+    [selectedPrintingId, gridTileWidth, finishKey, priceCents],
+  )
 
   return (
     <List
       testID="printing-list"
       data={rows}
-      extraData={`${selectedPrintingId ?? ""}:${gridTileWidth}:${finishKey}`}
+      extraData={extraData}
       keyExtractor={(row) => (row.kind === "header" ? `header:${row.key}` : row.key)}
       getItemType={(row) => row.kind}
       estimatedItemSize={estimatedItemSize}
