@@ -146,7 +146,8 @@ export function Header(props: HeaderProps) {
     paddingEnd: Math.max(sideInsets[endEdge] - sideGutter[endEdge], 0),
   }
   const { fontScale } = useWindowDimensions()
-  const centered = titleMode === "center" && fontScale <= CENTERED_TITLE_MAX_FONT_SCALE
+  const shrinksTitle = fontScale <= CENTERED_TITLE_MAX_FONT_SCALE
+  const centered = titleMode === "center" && shrinksTitle
 
   const titleContent = titleTx ? translate(titleTx, titleTxOptions) : title
   const centeredInset = Math.max(spacing.xxl, actionWidths.left, actionWidths.right)
@@ -169,7 +170,7 @@ export function Header(props: HeaderProps) {
       text={titleContent}
       onLayout={measuresTitle ? measureTitle("title") : undefined}
       numberOfLines={1}
-      adjustsFontSizeToFit={centered}
+      adjustsFontSizeToFit={shrinksTitle}
       minimumFontScale={TITLE_MIN_FONT_SCALE}
       maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
       style={[$title, $titleStyleOverride]}
@@ -280,14 +281,22 @@ export interface HeaderBackProps {
   label?: string
   /** why: match the caller's `goBack` fallback, or a deep link names a screen back won't reach. */
   fallback?: BackRoute
+  /** why: Android headers normally show an icon-only arrow; opt in when an in-screen back step sits beside a second exit. */
+  showLabelOnAndroid?: boolean
   testID?: string
 }
 
-export function HeaderBack({ onPress, label, fallback, testID }: HeaderBackProps) {
+export function HeaderBack({
+  onPress,
+  label,
+  fallback,
+  showLabelOnAndroid = false,
+  testID,
+}: HeaderBackProps) {
   const { themed, theme } = useAppTheme()
   const destination = useBackLabel(fallback)
   const disabled = !onPress
-  if (Platform.OS === "android") {
+  if (Platform.OS === "android" && !showLabelOnAndroid) {
     return (
       <PressableIcon
         testID={testID}
@@ -315,7 +324,11 @@ export function HeaderBack({ onPress, label, fallback, testID }: HeaderBackProps
       onPress={onPress}
       style={[themed($backAction), disabled && $disabledIcon]}
     >
-      <Icon icon="back" size={24} color={theme.colors.tint} />
+      <Icon
+        icon={Platform.OS === "android" ? "arrowBack" : "back"}
+        size={24}
+        color={theme.colors.tint}
+      />
       <Text
         weight="medium"
         size="md"

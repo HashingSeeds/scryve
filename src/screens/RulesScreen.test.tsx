@@ -1,4 +1,5 @@
-import { FlatList, StyleSheet } from "react-native"
+// eslint-disable-next-line no-restricted-imports
+import { FlatList, StyleSheet, TextInput } from "react-native"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import type { ComprehensiveRules } from "@/features/rules/comprehensiveRules"
@@ -145,6 +146,7 @@ function renderRules(
     initialQuery?: string
     backLabel?: string
     onOpenRule?: (id: string) => void
+    onReturnToGame?: () => void
     midGame?: boolean
   } = {},
 ) {
@@ -155,6 +157,7 @@ function renderRules(
         system="mtg"
         back={{ label: props.backLabel ?? "Game", onPress: jest.fn() }}
         onOpenRule={props.onOpenRule ?? jest.fn()}
+        onReturnToGame={props.onReturnToGame}
         initialQuery={props.initialQuery}
         ruleId={props.ruleId}
         midGame={props.midGame}
@@ -503,4 +506,252 @@ it("shows reminder-text fallbacks for mechanics missing from the CR and skips du
 
   fireEvent.press(view.getByTestId("rules-reminder-Assimilate"))
   expect(view.getByText("The Borg Queen")).toBeTruthy()
+})
+
+it("shows Back to game in the header when provided", () => {
+  const onReturnToGame = jest.fn()
+  const view = renderRules({ ruleId: "702.19", backLabel: "Search", onReturnToGame })
+  fireEvent.press(view.getByText("Back to game"))
+  expect(onReturnToGame).toHaveBeenCalledTimes(1)
+})
+
+it("focuses rules search only on initial home open, not after drilling into a rule and returning", () => {
+  const focusSpy = jest.spyOn(TextInput.prototype, "focus")
+  focusSpy.mockClear()
+  const onOpenRule = jest.fn()
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen source={GAME_RULES.mtg} system="mtg" entryKey="root" onOpenRule={onOpenRule} />
+    </ThemeProvider>,
+  )
+  expect(focusSpy).toHaveBeenCalledTimes(1)
+  focusSpy.mockClear()
+
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="702.19-1"
+        ruleId="702.19"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen source={GAME_RULES.mtg} system="mtg" entryKey="root" onOpenRule={onOpenRule} />
+    </ThemeProvider>,
+  )
+  expect(focusSpy).not.toHaveBeenCalled()
+  focusSpy.mockRestore()
+})
+
+it("waits for a two-stage layout to reach the saved height before restoring scroll offset on pop", () => {
+  const scrollToOffset = jest
+    .spyOn(FlatList.prototype, "scrollToOffset")
+    .mockImplementation(() => {})
+  const onOpenRule = jest.fn()
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="root"
+        ruleId="702.19g"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.scroll(view.getByTestId("rules-list"), {
+    nativeEvent: {
+      contentOffset: { x: 0, y: 240 },
+      contentSize: { width: 400, height: 1200 },
+      layoutMeasurement: { width: 400, height: 700 },
+    },
+  })
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="733-1"
+        ruleId="733"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  scrollToOffset.mockClear()
+
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="root"
+        ruleId="702.19g"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent(view.getByTestId("rules-list"), "layout", {
+    nativeEvent: { layout: { height: 700 } },
+  })
+  fireEvent(view.getByTestId("rules-list"), "contentSizeChange", 400, 180)
+  expect(scrollToOffset).not.toHaveBeenCalled()
+
+  fireEvent(view.getByTestId("rule-702.19"), "layout", {
+    nativeEvent: { layout: { height: 60 } },
+  })
+  fireEvent(view.getByTestId("rule-702.19a"), "layout", {
+    nativeEvent: { layout: { height: 140 } },
+  })
+  fireEvent(view.getByTestId("rules-list"), "contentSizeChange", 400, 900)
+  expect(scrollToOffset).not.toHaveBeenCalled()
+
+  fireEvent(view.getByTestId("rules-list"), "contentSizeChange", 400, 1000)
+  expect(scrollToOffset).toHaveBeenCalledWith({ offset: 240, animated: false })
+  scrollToOffset.mockRestore()
+})
+
+it("clamps restored scroll offset to the closest reachable offset when the list settles shorter", () => {
+  jest.useFakeTimers()
+  const scrollToOffset = jest
+    .spyOn(FlatList.prototype, "scrollToOffset")
+    .mockImplementation(() => {})
+  const onOpenRule = jest.fn()
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="root"
+        ruleId="702.19g"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.scroll(view.getByTestId("rules-list"), {
+    nativeEvent: {
+      contentOffset: { x: 0, y: 240 },
+      contentSize: { width: 400, height: 1200 },
+      layoutMeasurement: { width: 400, height: 700 },
+    },
+  })
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="733-1"
+        ruleId="733"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  scrollToOffset.mockClear()
+
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="root"
+        ruleId="702.19g"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent(view.getByTestId("rules-list"), "layout", {
+    nativeEvent: { layout: { height: 700 } },
+  })
+  fireEvent(view.getByTestId("rule-702.19"), "layout", {
+    nativeEvent: { layout: { height: 60 } },
+  })
+  fireEvent(view.getByTestId("rule-702.19a"), "layout", {
+    nativeEvent: { layout: { height: 140 } },
+  })
+  fireEvent(view.getByTestId("rules-list"), "contentSizeChange", 400, 900)
+  expect(scrollToOffset).not.toHaveBeenCalled()
+
+  act(() => {
+    jest.advanceTimersByTime(150)
+  })
+  expect(scrollToOffset).toHaveBeenCalledWith({ offset: 200, animated: false })
+  scrollToOffset.mockRestore()
+  jest.useRealTimers()
+})
+
+it("cancels pending scroll restoration when the player scrolls first", () => {
+  jest.useFakeTimers()
+  const scrollToOffset = jest
+    .spyOn(FlatList.prototype, "scrollToOffset")
+    .mockImplementation(() => {})
+  const onOpenRule = jest.fn()
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="root"
+        ruleId="702.19g"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.scroll(view.getByTestId("rules-list"), {
+    nativeEvent: {
+      contentOffset: { x: 0, y: 240 },
+      contentSize: { width: 400, height: 1200 },
+      layoutMeasurement: { width: 400, height: 700 },
+    },
+  })
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="733-1"
+        ruleId="733"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  scrollToOffset.mockClear()
+
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="root"
+        ruleId="702.19g"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent(view.getByTestId("rules-list"), "layout", {
+    nativeEvent: { layout: { height: 700 } },
+  })
+  fireEvent(view.getByTestId("rule-702.19"), "layout", {
+    nativeEvent: { layout: { height: 60 } },
+  })
+  fireEvent(view.getByTestId("rule-702.19a"), "layout", {
+    nativeEvent: { layout: { height: 140 } },
+  })
+  fireEvent(view.getByTestId("rules-list"), "contentSizeChange", 400, 900)
+  fireEvent.scroll(view.getByTestId("rules-list"), {
+    nativeEvent: {
+      contentOffset: { x: 0, y: 80 },
+      contentSize: { width: 400, height: 900 },
+      layoutMeasurement: { width: 400, height: 700 },
+    },
+  })
+
+  act(() => {
+    jest.advanceTimersByTime(150)
+  })
+  expect(scrollToOffset).not.toHaveBeenCalled()
+  scrollToOffset.mockRestore()
+  jest.useRealTimers()
 })

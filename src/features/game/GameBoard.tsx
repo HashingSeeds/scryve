@@ -1,7 +1,8 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react"
 import type { ViewStyle } from "react-native"
 import { ScrollView } from "react-native"
 import { useKeepAwake } from "expo-keep-awake"
+import { NavigationRouteContext } from "expo-router/react-navigation"
 
 import type { AccountEntry } from "@/components/AppUtilityMenu"
 import { Button } from "@/components/Button"
@@ -31,6 +32,7 @@ import { BoardSearch } from "./BoardSearch"
 import type { DiceTool } from "./dice"
 import { GameBoardStage, type GameBoardStageProps } from "./GameBoardStage"
 import { getPlayerGridLayoutOptions, type PlayerGridLayoutVariant } from "./playerLayouts"
+import { setBoardMenuOpen, useOnReturnToGame } from "./returnToGame"
 import type { GamePlayer } from "./types"
 import { useDice, type DiceRollSync } from "./useDice"
 import type { SystemId } from "../../../convex/lib/systems"
@@ -66,7 +68,7 @@ export interface BoardChromeOptions {
   statusLine?: GameMenuStatusLine
   accountEntry?: AccountEntry
   ownerId?: string
-  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean) => void
+  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean, fromSearch?: boolean) => void
   onDecks?: () => void
   onHistory?: () => void
   onSettings?: OpenSettings
@@ -103,7 +105,9 @@ export function useBoardChrome({
 }: BoardChromeOptions) {
   useKeepAwake(undefined, { suppressDeactivateWarnings: true })
   const stable = useStableCallbacks()
+  const boardKey = useContext(NavigationRouteContext)?.key
   const [menuOpen, setMenuOpen] = useState(false)
+  const [searchMounted, setSearchMounted] = useState(false)
   const [layoutOpen, setLayoutOpen] = useState(false)
   const [gameOpen, setGameOpen] = useState(false)
   const [searching, setSearching] = useState(false)
@@ -136,7 +140,25 @@ export function useBoardChrome({
   const canPickLayout =
     !layout.locked && (getPlayerGridLayoutOptions(playerCount).length > 1 || Boolean(layout.seats))
 
-  const closeMenu = useCallback(() => setMenuOpen(false), [])
+  const closeMenu = useCallback(() => {
+    setBoardMenuOpen(boardKey, false)
+    setMenuOpen(false)
+  }, [boardKey])
+  useOnReturnToGame(() => {
+    setBoardMenuOpen(boardKey, false)
+    setMenuOpen(false)
+    setSearching(false)
+  })
+  useEffect(() => {
+    setBoardMenuOpen(boardKey, menuOpen)
+  }, [boardKey, menuOpen])
+  useEffect(() => () => setBoardMenuOpen(boardKey, false), [boardKey])
+  const closeSearch = useCallback(() => setSearchMounted(false), [])
+  const openSearchRules = useCallback(
+    (ruleSystem: SystemId, ruleId?: string, ruleMidGame?: boolean) =>
+      onRules?.(ruleSystem, ruleId, ruleMidGame, true),
+    [onRules],
+  )
   const closeLayout = useCallback(() => setLayoutOpen(false), [])
   const closeGame = useCallback(() => setGameOpen(false), [])
   const fromMenu = useCallback(
@@ -203,7 +225,16 @@ export function useBoardChrome({
     ],
   )
 
-  const toggleMenu = useCallback(() => setMenuOpen((current) => !current), [])
+  const toggleMenu = useCallback(
+    () =>
+      setMenuOpen((current) => {
+        const next = !current
+        setBoardMenuOpen(boardKey, next)
+        if (next) setSearchMounted(true)
+        return next
+      }),
+    [boardKey],
+  )
   const pressStatus = stable("status", () => {
     setMenuOpen(false)
     statusLine?.onPress()
@@ -237,26 +268,29 @@ export function useBoardChrome({
       onToggle: toggleMenu,
       onClose: closeMenu,
     },
-    search: menuOpen
-      ? {
-          system,
-          ownerId,
-          accountEntry,
-          midGame,
-          onRules,
-          onSearchingChange: setSearching,
-          onLeave: closeMenu,
-          go: {
-            history: onHistory,
-            account: onAccount,
-            settings: onSettings,
-            support: onSupport,
-            decks: onDecks,
-            join: gameSheet?.onJoin,
-            host: gameSheet?.onHost,
-          },
-        }
-      : undefined,
+    search:
+      menuOpen || searchMounted
+        ? {
+            open: menuOpen,
+            system,
+            ownerId,
+            accountEntry,
+            midGame,
+            onRules: onRules ? openSearchRules : undefined,
+            onSearchingChange: setSearching,
+            onLeave: closeMenu,
+            onClosed: closeSearch,
+            go: {
+              history: onHistory,
+              account: onAccount,
+              settings: onSettings,
+              support: onSupport,
+              decks: onDecks,
+              join: gameSheet?.onJoin,
+              host: gameSheet?.onHost,
+            },
+          }
+        : undefined,
   }
 }
 

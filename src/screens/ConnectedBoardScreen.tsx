@@ -157,7 +157,7 @@ type ConnectedBoardScreenProps = {
   onLeave?: () => void
   onBack?: () => void
   onHistory?: () => void
-  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean) => void
+  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean, fromSearch?: boolean) => void
   onDecks?: () => void
   onSettings?: OpenSettings
   onSupport?: () => void
@@ -312,7 +312,7 @@ type ConnectedBoardReadyProps = {
   initialSeatPanel?: number
   onBack?: () => void
   onHistory?: () => void
-  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean) => void
+  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean, fromSearch?: boolean) => void
   onDecks?: () => void
   onSettings?: OpenSettings
   onSupport?: () => void
@@ -392,7 +392,7 @@ interface ConnectedBoardRuntimeProps {
   onLeave?: () => unknown
   onBack?: () => void
   onHistory?: () => void
-  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean) => void
+  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean, fromSearch?: boolean) => void
   onDecks?: () => void
   onSettings?: OpenSettings
   onSupport?: () => void

@@ -1,11 +1,14 @@
+import { type ContextType } from "react"
 import { View } from "react-native"
-import { fireEvent, render, screen, within } from "@testing-library/react-native"
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native"
+import { NavigationContext, NavigationRouteContext } from "expo-router/react-navigation"
 
 import { prefetchRules } from "@/features/rules/rulesSource"
 import { ThemeProvider } from "@/theme/context"
 
 import { asPlayerId } from "./domain"
 import { type BoardChromeOptions, GameBoard, useBoardChrome } from "./GameBoard"
+import { requestReturnToGame, resetReturnToGameForTests } from "./returnToGame"
 
 jest.mock("@/features/rules/rulesSource", () => ({ prefetchRules: jest.fn() }))
 
@@ -53,6 +56,48 @@ describe("GameBoard chrome", () => {
     fireEvent.press(screen.getByTestId("decks-button"))
     expect(onDecks).toHaveBeenCalledTimes(1)
     expect(screen.queryByTestId("board-search")).toBeNull()
+  })
+
+  it("closes the search and the menu only when the return targets this board", () => {
+    resetReturnToGameForTests()
+    const listeners = new Set<() => void>()
+    const navigation = {
+      isFocused: () => true,
+      addListener: (_event: string, listener: () => void) => {
+        listeners.add(listener)
+        return () => void listeners.delete(listener)
+      },
+    } as unknown as NonNullable<ContextType<typeof NavigationContext>>
+    const route = { key: "board-1", name: "game/current" } as NonNullable<
+      ContextType<typeof NavigationRouteContext>
+    >
+    render(
+      <ThemeProvider initialContext="dark">
+        <NavigationContext.Provider value={navigation}>
+          <NavigationRouteContext.Provider value={route}>
+            <Board system="mtg" />
+          </NavigationRouteContext.Provider>
+        </NavigationContext.Provider>
+      </ThemeProvider>,
+    )
+    openMenu()
+
+    act(() => listeners.forEach((listener) => listener()))
+    expect(screen.getByTestId("board-search")).toBeTruthy()
+
+    act(() => {
+      requestReturnToGame("other-board")
+      listeners.forEach((listener) => listener())
+    })
+    expect(screen.getByTestId("board-search")).toBeTruthy()
+
+    act(() => {
+      requestReturnToGame("board-1")
+      listeners.forEach((listener) => listener())
+    })
+    expect(screen.queryByTestId("board-search")).toBeNull()
+    expect(screen.queryByTestId("game-menu-backdrop")).toBeNull()
+    expect(screen.getByTestId("game-menu-button").props.accessibilityState.expanded).toBe(false)
   })
 
   it("joins a connected game from the search", () => {

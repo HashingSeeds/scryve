@@ -1,8 +1,25 @@
-import { type ComponentRef, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
+import {
+  type ComponentRef,
+  useDeferredValue,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { Keyboard, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
 import { useKeyboardState } from "react-native-keyboard-controller"
-import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated"
+import Animated, {
+  cancelAnimation,
+  FadeIn,
+  FadeOut,
+  ReduceMotion,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import type { AccountEntry } from "@/components/AppUtilityMenu"
@@ -78,6 +95,8 @@ const FIELD_HEIGHT = 46
 const TAB_SLOP = { top: 2, bottom: 2, left: 8, right: 8 }
 const ROW_GLYPH = 20
 const DIM_MS = 180
+const PANEL_EXIT_MS = 160
+const PANEL_EXIT_SHIFT = 16
 // why: Reanimated reads the system setting only at startup, so the live preference gates these instead.
 const DIM_ENTERING = FadeIn.duration(DIM_MS).reduceMotion(ReduceMotion.Never)
 const DIM_EXITING = FadeOut.duration(DIM_MS).reduceMotion(ReduceMotion.Never)
@@ -89,6 +108,7 @@ const KEEP_FOCUS =
 
 /** why: the open game menu's search, so a card, a rule, a setting or a screen is two taps from the board. */
 export function BoardSearch({
+  open = true,
   system,
   ownerId,
   accountEntry = "account",
@@ -96,8 +116,10 @@ export function BoardSearch({
   midGame = false,
   onRules,
   onLeave,
+  onClosed,
   onSearchingChange,
 }: {
+  open?: boolean
   system: SystemId | undefined
   ownerId?: string
   accountEntry?: AccountEntry
@@ -106,6 +128,7 @@ export function BoardSearch({
   onRules?: (system: SystemId, ruleId?: string, midGame?: boolean) => void
   /** why: each destination leaves the board, so the menu is shut when the player comes back. */
   onLeave: () => void
+  onClosed?: () => void
   onSearchingChange: (searching: boolean) => void
 }) {
   const {
@@ -227,16 +250,16 @@ export function BoardSearch({
   }
   const openRule = (ruleId?: string) => {
     if (!rules || !system) return
-    if (ruleId) {
-      // why: an unhelpful rule should return to the same search, so the rules sheet opens over it and the query, tab, results and list position survive dismissal.
+    if (rules.kind === "text") {
+      // why: an unhelpful rule or full-rules browse should return to the same search, so the rules screen pushes over it and the query, tab, results and list position survive dismissal.
       holdViewport()
       Keyboard.dismiss()
       onRules?.(system, ruleId, midGame)
       return
     }
-    leave(() => openRules(rules, () => onRules?.(system, undefined, midGame)))
+    leave(() => openRules(rules))
   }
-  const open = (target: BoardSearchTarget, index: number) => {
+  const openTarget = (target: BoardSearchTarget, index: number) => {
     switch (target.kind) {
       case "card":
         reportCardSearch(index + 1, target.card.name)
@@ -284,14 +307,45 @@ export function BoardSearch({
     setTab(next)
     field.current?.focus()
   }
+  const resetSearch = useEffectEvent(() => {
+    setTab("all")
+    setHoldKeyboard(0)
+    update({ focused: false, query: "" })
+  })
   const top = insets.top + 8
   const animateFully = useReducedMotion() === false
+  const progress = useSharedValue(open ? 1 : 0)
+  const wasOpen = useRef(open)
+  useEffect(() => {
+    cancelAnimation(progress)
+    if (open) {
+      if (!wasOpen.current) resetSearch()
+      wasOpen.current = true
+      progress.value = 1
+      return
+    }
+    wasOpen.current = false
+    field.current?.blur()
+    Keyboard.dismiss()
+    if (!animateFully) {
+      progress.value = 0
+      onClosed?.()
+      return
+    }
+    progress.value = withTiming(0, { duration: PANEL_EXIT_MS }, (finished) => {
+      if (finished && onClosed) runOnJS(onClosed)()
+    })
+  }, [animateFully, onClosed, open, progress])
+  const panelAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ translateY: -PANEL_EXIT_SHIFT * (1 - progress.value) }],
+  }))
   const listHeight =
     height - top - headerHeight - Math.max(keyboard || holdKeyboard, insets.bottom) - spacing.sm
 
   return (
     <>
-      {searching ? (
+      {open && searching ? (
         // why: the menu stays in place while searching, dimmed under the search; tapping the dim is Cancel. Only the shade fades out, so the tap target leaves at once and a quick tap on a petal lands.
         <>
           <Animated.View
@@ -310,7 +364,14 @@ export function BoardSearch({
           />
         </>
       ) : null}
-      <View testID="board-search" pointerEvents="box-none" style={[themed($panel), { top }]}>
+      <Animated.View
+        testID="board-search"
+        pointerEvents={open ? "box-none" : "none"}
+        aria-hidden={!open}
+        accessibilityElementsHidden={!open}
+        importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+        style={[themed($panel), { top }, panelAnimatedStyle]}
+      >
         {ownerId && typed && tab === "all" ? (
           <AccountDecks ownerId={ownerId} onChange={setMine} />
         ) : null}
@@ -394,7 +455,7 @@ export function BoardSearch({
               keyboardShouldPersistTaps="handled"
             >
               {rows.map((row, index) => (
-                <ResultRow key={row.key} row={row} onOpen={(target) => open(target, index)} />
+                <ResultRow key={row.key} row={row} onOpen={(target) => openTarget(target, index)} />
               ))}
             </ScrollView>
           ) : null}
@@ -424,7 +485,7 @@ export function BoardSearch({
             }}
           />
         ) : null}
-      </View>
+      </Animated.View>
     </>
   )
 }

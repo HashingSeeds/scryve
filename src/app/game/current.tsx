@@ -8,7 +8,7 @@ import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import { useLocalPhoneSeat } from "@/features/connected/LocalPhoneSeatDialog"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { localGamePhase } from "@/features/game/localSession"
-import { rulesHref } from "@/features/rules/gameRules"
+import { usePushBoardRules } from "@/features/game/usePushBoardRules"
 import { settingsHref } from "@/features/settings/settingsItems"
 import { CurrentGameScreen } from "@/screens/CurrentGameScreen"
 
@@ -18,6 +18,7 @@ export default function CurrentLocalGameRoute() {
   const { onPhoneSeat, phoneSeatDialog } = useLocalPhoneSeat()
   const [game, setGame] = useState(() => localGameRepository.loadActiveGame())
   useFocusEffect(useCallback(() => setGame(localGameRepository.loadActiveGame()), []))
+  const pushRules = usePushBoardRules()
   if (!game) {
     return (
       <Screen preset="auto" safeAreaEdges={["top", "bottom"]} contentInset="standard">
@@ -37,9 +38,7 @@ export default function CurrentLocalGameRoute() {
         fresh={localGamePhase(game) !== "playing"}
         onDecks={() => router.push("/connected/decks")}
         onHistory={() => router.push("/history")}
-        onRules={(system, rule, midGame) =>
-          router.push(rulesHref(system, rule, undefined, midGame))
-        }
+        onRules={pushRules}
         onSetup={() => router.push("/game/new")}
         onAddDeck={() => router.push("/connected/decks/add")}
         onDeckDetails={(gameId) =>

@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Keyboard, Platform } from "react-native"
 import { router, useLocalSearchParams } from "expo-router"
+import { NavigationContext, NavigationRouteContext } from "expo-router/react-navigation"
 
+import { isBoardMenuOpen, isBoardRoute, requestReturnToGame } from "@/features/game/returnToGame"
 import { useBackToBoard } from "@/features/game/useBackToBoard"
 import { GAME_RULES, openRules, useGameRules } from "@/features/rules/gameRules"
 import { translate } from "@/i18n/translate"
 import { RulesScreen } from "@/screens/RulesScreen"
-import { RulesSheet, type RulesSheetLayer } from "@/screens/RulesSheet"
 import { captureAnalytics, RULE_PATH_LIMIT } from "@/utils/analytics"
 import { fitBackLabel } from "@/utils/useBackLabel"
+import { useCloseOnBack } from "@/utils/useCloseOnBack"
 
 const leave = () => (router.canGoBack() ? router.back() : router.replace("/"))
 
@@ -18,21 +20,41 @@ interface HistoryEntry {
 }
 
 export default function RulesRoute() {
-  const { system, rule, glossary, query, mid_game } = useLocalSearchParams<{
+  const { system, rule, glossary, query, mid_game, board } = useLocalSearchParams<{
     system?: string
     rule?: string
     glossary?: string
     query?: string
     mid_game?: string
+    board?: string
   }>()
   const rules = useGameRules(system)
   const dismissBack = useBackToBoard()
+  const navigation = useContext(NavigationContext)
+  const route = useContext(NavigationRouteContext)
+  const belowRoute = useSyncExternalStore(
+    (onChange) => navigation?.addListener("state", onChange) ?? (() => {}),
+    () => {
+      const routes = navigation?.getState()?.routes ?? []
+      const index = routes.findIndex(({ key }) => key === route?.key)
+      return index > 0 ? routes[index - 1] : undefined
+    },
+  )
+  const boardBelowKey = isBoardRoute(belowRoute) ? belowRoute?.key : undefined
+  const launchedFromSearch = useRef(false)
+  if (board && boardBelowKey === board && isBoardMenuOpen(boardBelowKey)) {
+    launchedFromSearch.current = true
+  }
+  const fromSearch = launchedFromSearch.current
+  const returnToGame = useCallback(() => {
+    if (boardBelowKey) requestReturnToGame(boardBelowKey)
+    dismissBack.onPress()
+  }, [boardBelowKey, dismissBack])
   const nextId = useRef(1)
   const [history, setHistory] = useState<readonly HistoryEntry[]>(() => [
     { key: "root", ruleId: rule },
   ])
-  const [poppingKey, setPoppingKey] = useState<string | undefined>()
-  const isSheet = Platform.OS !== "web"
+  const isNative = Platform.OS !== "web"
   const opened = useRef<{ rule: string; query?: string; at: number }[]>(
     rule ? [{ rule, query, at: Date.now() }] : [],
   )
@@ -42,28 +64,21 @@ export default function RulesRoute() {
     Keyboard.dismiss()
     const current = historyRef.current
     if (current.length <= 1) return
-    if (!isSheet) {
-      const next = current.slice(0, -1)
-      historyRef.current = next
-      setHistory(next)
-      return
-    }
-    const top = current[current.length - 1]
-    setPoppingKey((activePop) => activePop ?? top.key)
-  }, [isSheet])
-
-  const finishPop = useCallback((key: string) => {
-    setPoppingKey((current) => (current === key ? undefined : current))
-    const current = historyRef.current
-    if (current.length <= 1 || current[current.length - 1]?.key !== key) return
     const next = current.slice(0, -1)
     historyRef.current = next
     setHistory(next)
   }, [])
 
+  useCloseOnBack(isNative && history.length > 1, requestPop)
+
+  useEffect(() => {
+    if (!isNative) return
+    // why: an iOS edge swipe pops the whole /rules route instead of one drilled rule, so pause the stack gesture while internal history is stacked.
+    navigation?.setOptions({ gestureEnabled: history.length === 1 })
+  }, [history.length, isNative, navigation])
+
   const openRule = useCallback((id: string, searchQuery?: string) => {
     Keyboard.dismiss()
-    setPoppingKey(undefined)
     const current = historyRef.current
     if (current[current.length - 1]?.ruleId === id) return
     opened.current.push({ rule: id, query: searchQuery, at: Date.now() })
@@ -75,9 +90,10 @@ export default function RulesRoute() {
 
   useEffect(() => {
     if (rules?.kind !== "link") return
+    if (fromSearch && boardBelowKey) requestReturnToGame(boardBelowKey)
     openRules(rules)
     leave()
-  }, [rules])
+  }, [boardBelowKey, fromSearch, rules])
 
   const source = rules?.kind === "text" ? rules : GAME_RULES.mtg
   const activeSystem = rules && system ? system : "mtg"
@@ -87,7 +103,7 @@ export default function RulesRoute() {
   closing.current = {
     system: activeSystem,
     midGame,
-    report: isSheet && rules?.kind !== "link",
+    report: isNative && rules?.kind !== "link",
   }
   useEffect(
     () => () => {
@@ -114,79 +130,40 @@ export default function RulesRoute() {
     [],
   )
 
-  const layers = useMemo<readonly RulesSheetLayer[]>(
-    () =>
-      history.map((entry, index) => {
-        const previous = index > 0 ? history[index - 1] : undefined
-        const back = previous
-          ? {
-              label: previous.ruleId
-                ? fitBackLabel(previous.ruleId)
-                : translate("common:appNavigation.rules"),
-              onPress: requestPop,
-            }
-          : undefined
-        return {
-          key: entry.key,
-          render: ({ active, opened, dragGesture, onOverscrollDismiss }) => (
-            <RulesScreen
-              source={source}
-              system={activeSystem}
-              ruleId={entry.ruleId}
-              glossary={index === 0 ? glossaryOpen : false}
-              initialQuery={index === 0 ? query : undefined}
-              active={active}
-              sheet
-              sheetOpened={opened}
-              back={back}
-              dragGesture={dragGesture}
-              onOverscrollDismiss={onOverscrollDismiss}
-              onOpenRule={openRule}
-              midGame={midGame}
-            />
-          ),
-        }
-      }),
-    [activeSystem, glossaryOpen, history, midGame, openRule, query, requestPop, source],
-  )
-
   if (rules?.kind === "link") return null
-
-  if (isSheet) {
-    return (
-      <RulesSheet
-        key={source.cacheKey}
-        layers={layers}
-        poppingKey={poppingKey}
-        onRequestPop={requestPop}
-        onPopped={finishPop}
-        onDismiss={dismissBack.onPress}
-      />
-    )
-  }
 
   const top = history[history.length - 1]
   const previous = history.length > 1 ? history[history.length - 2] : undefined
-  const webBack = previous
+  const back = previous
     ? {
         label: previous.ruleId
           ? fitBackLabel(previous.ruleId)
           : translate("common:appNavigation.rules"),
         onPress: requestPop,
       }
-    : dismissBack
+    : fromSearch
+      ? { label: translate("common:appNavigation.search"), onPress: dismissBack.onPress }
+      : dismissBack
+  const showReturnToGame = isNative && Boolean(boardBelowKey) && (fromSearch || history.length > 1)
 
   return (
     <RulesScreen
       key={source.cacheKey}
       source={source}
       system={activeSystem}
+      entryKey={top?.key}
       ruleId={top?.ruleId}
-      glossary={glossaryOpen}
-      initialQuery={query}
-      back={webBack}
+      glossary={history.length === 1 ? glossaryOpen : false}
+      initialQuery={history.length === 1 ? query : undefined}
+      back={back}
+      showBackLabelOnAndroid={Boolean(previous || fromSearch)}
       onOpenRule={openRule}
-      onCards={() => router.push({ pathname: "/cards", params: { game: activeSystem } })}
+      onReturnToGame={showReturnToGame ? returnToGame : undefined}
+      onCards={
+        isNative
+          ? undefined
+          : () => router.push({ pathname: "/cards", params: { game: activeSystem } })
+      }
       midGame={midGame}
     />
   )
