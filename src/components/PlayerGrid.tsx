@@ -312,7 +312,6 @@ export interface PlayerGridProps {
   seatPanel?: {
     contentFor: (player: GamePlayer) => SeatPanelContent | undefined
     hint: PhoneHint
-    onOpen: () => void
     openWhenReady?: PlayerId
   }
   onPlayStart?: () => void
@@ -886,7 +885,6 @@ export function PlayerGrid({
     return stable(`panel:${playerId}`, (name: SeatNameSpot) => {
       setOpenPanel({ playerId, name, toPhone: hasPhone && pendingOpen === playerId })
       setPendingOpen(undefined)
-      seatPanel?.onOpen()
     })
   }
 

@@ -1383,7 +1383,6 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
             teams={teams}
             seatPanel={{
               hint: phoneHint.phase,
-              onOpen: phoneHint.dismiss,
               contentFor: seatPanelFor,
               openWhenReady: openingSeat && asPlayerId(openingSeat.playerId),
             }}

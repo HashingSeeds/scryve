@@ -762,7 +762,6 @@ export function CurrentGameScreen({
                   ? undefined
                   : {
                       hint: phoneHint.phase,
-                      onOpen: phoneHint.dismiss,
                       contentFor: seatPanelFor,
                     }
               }

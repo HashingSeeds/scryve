@@ -2,14 +2,12 @@ import { useEffect, useState, type ComponentProps, type ReactElement, type React
 import type { StyleProp, TextStyle, ViewStyle } from "react-native"
 import { useWindowDimensions, View } from "react-native"
 import Animated, {
-  cancelAnimation,
   Easing,
   FadeIn,
   FadeOut,
   LayoutAnimationConfig,
   useAnimatedStyle,
   useSharedValue,
-  withRepeat,
   withTiming,
 } from "react-native-reanimated"
 import Svg, { Path } from "react-native-svg"
@@ -138,9 +136,9 @@ export function SeatIdentity({
     />
   )
   const glyph = metrics.icon / 2
-  // why: the name keeps its full width while the hint finds out how much of it fits, so it never flashes cut short.
-  const [hintFit, setHintFit] = useState<HintFit>()
-  const pill = !!phoneHint && hintFit !== "name"
+  // why: the name keeps its full width while the hint finds out whether it fits, so it never flashes cut short.
+  const [hintFits, setHintFits] = useState<boolean>()
+  const pill = !!phoneHint && hintFits !== false
   const name = (
     <>
       {onPhone ? <SeatGlyph id="check" size={glyph} color={color} /> : null}
@@ -152,18 +150,10 @@ export function SeatIdentity({
         weight="medium"
         maxFontSizeMultiplier={NAME_MAX_SCALE}
         numberOfLines={1}
-        style={[$name, pill && hintFit === undefined && $nameHeld, { color }]}
+        style={[$name, pill && hintFits === undefined && $nameHeld, { color }]}
       />
       {phoneHint && pill ? (
-        // why: each step measures afresh, so a width from before the words went can't skip the next step.
-        <PhoneHintTail
-          key={hintFit}
-          phase={phoneHint}
-          color={color}
-          glyph={glyph}
-          fit={hintFit}
-          onFit={setHintFit}
-        />
+        <PhoneHintTail phase={phoneHint} color={color} glyph={glyph} onFit={setHintFits} />
       ) : null}
     </>
   )
@@ -185,7 +175,9 @@ export function SeatIdentity({
                   onPress={onPressName}
                   style={({ pressed }) => [$nameRow, pill && $pill, pressed && { opacity: 0.72 }]}
                 >
-                  {pill ? <HintRing color={color} /> : null}
+                  {pill ? (
+                    <View pointerEvents="none" style={[$pillFill, { backgroundColor: color }]} />
+                  ) : null}
                   {name}
                 </BoardPressable>
               ) : (
@@ -217,62 +209,17 @@ function SeatGlyph({ id, size, color }: { id: string; size: number; color: strin
   )
 }
 
-/** why: how much of the phone hint the seat has room for, beside its name. */
-type HintFit = "words" | "icon" | "name"
-
-const HINT_PULSE_MS = 1_600
-
-// why: the ring pulses out this far past its resting place, the same in both directions, so a long pill's ring stays clear of the mark and the seat's bag.
-const RING_GROW = 3
-const RING_REACH = 2 + RING_GROW
-
-/** why: the pill's ring, pulsing outward while the hint is up, so a new table notices it without reading. */
-function HintRing({ color }: { color: string }) {
-  const motion = useReducedMotion() === false
-  const pulse = useSharedValue(0)
-  const [size, setSize] = useState({ width: 0, height: 0 })
-  useEffect(() => {
-    if (!motion) return
-    pulse.value = withRepeat(
-      withTiming(1, { duration: HINT_PULSE_MS, easing: Easing.out(Easing.quad) }),
-      -1,
-    )
-    return () => cancelAnimation(pulse)
-  }, [motion, pulse])
-  const ringStyle = useAnimatedStyle(() => ({
-    opacity: 0.75 * (1 - pulse.value),
-    transform: [
-      { scaleX: size.width ? 1 + (2 * RING_GROW * pulse.value) / size.width : 1 },
-      { scaleY: size.height ? 1 + (2 * RING_GROW * pulse.value) / size.height : 1 },
-    ],
-  }))
-  return (
-    <>
-      <View pointerEvents="none" style={[$pillFill, { backgroundColor: color }]} />
-      <Animated.View
-        pointerEvents="none"
-        onLayout={({ nativeEvent: { layout } }) =>
-          setSize({ width: layout.width, height: layout.height })
-        }
-        style={[$pillRing, { borderColor: color }, ringStyle]}
-      />
-    </>
-  )
-}
-
-/** why: folding collapses the tail's measured width rather than unmounting it, so the pill shrinks back into the name instead of snapping. Where the seat squeezes the pill, it gives way so the name keeps its room: first the words go for the phone alone, then the pill itself goes for the plain name. The words stay hidden until they are known to fit. */
+/** why: folding collapses the tail's measured width rather than unmounting it, so the pill shrinks back into the name instead of snapping. Where the seat squeezes the pill, it gives way so the name keeps its room. */
 function PhoneHintTail({
   phase,
   color,
   glyph,
-  fit,
   onFit,
 }: {
   phase: Exclude<PhoneHint, "gone">
   color: string
   glyph: number
-  fit: HintFit | undefined
-  onFit: (fit: HintFit) => void
+  onFit: (fits: boolean) => void
 }) {
   const motion = useReducedMotion() === false
   const [width, setWidth] = useState<number>()
@@ -280,9 +227,8 @@ function PhoneHintTail({
   const folding = phase === "folding"
   useEffect(() => {
     if (folding || width === undefined || room === undefined) return
-    if (room < width - 0.5) onFit(fit === "icon" ? "name" : "icon")
-    else if (!fit) onFit("words")
-  }, [fit, folding, onFit, room, width])
+    onFit(room >= width - 0.5)
+  }, [folding, onFit, room, width])
   const open = useSharedValue(1)
   useEffect(() => {
     if (!folding) return
@@ -308,19 +254,7 @@ function PhoneHintTail({
         }}
         style={$tail}
       >
-        <View style={[$divider, { backgroundColor: color }]} />
         <SeatGlyph id="phone" size={glyph} color={color} />
-        {fit === "icon" ? null : (
-          <Text
-            tx="board:seat.playOnPhone"
-            accessible={false}
-            size="xs"
-            weight="medium"
-            maxFontSizeMultiplier={NAME_MAX_SCALE}
-            numberOfLines={1}
-            style={[{ color }, !fit && $hidden]}
-          />
-        )}
       </View>
     </Animated.View>
   )
@@ -353,7 +287,6 @@ const $nameHeld: TextStyle = { flexShrink: 0 }
 const $pill: ViewStyle = {
   paddingHorizontal: 8,
   paddingVertical: PILL_PAD_Y,
-  marginHorizontal: RING_REACH,
   borderRadius: radius.md,
 }
 const $pillFill: ViewStyle = {
@@ -365,15 +298,6 @@ const $pillFill: ViewStyle = {
   borderRadius: radius.md,
   opacity: 0.16,
 }
-const $pillRing: ViewStyle = {
-  position: "absolute",
-  top: -2,
-  left: -2,
-  right: -2,
-  bottom: -2,
-  borderRadius: radius.md + 2,
-  borderWidth: 2,
-}
 const $tailClip: ViewStyle = { overflow: "hidden", flexShrink: 1 }
 const $tail: ViewStyle = {
   flexDirection: "row",
@@ -381,5 +305,4 @@ const $tail: ViewStyle = {
   gap: 5,
   alignSelf: "flex-start",
 }
-const $divider: ViewStyle = { width: 1, alignSelf: "stretch", marginEnd: 3, opacity: 0.4 }
 const $status: TextStyle = { opacity: 0.9 }
