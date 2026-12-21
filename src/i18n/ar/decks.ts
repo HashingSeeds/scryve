@@ -535,6 +535,16 @@ export default {
     },
     sessionTotal: "مجموع الجلسة: {{total}}",
     buylistShort: "قائمة الشراء: {{value}}",
+    confidence: {
+      card: "البطاقة",
+      printing: "الطبعة",
+      finish: "اللمعان",
+      uncertain: "غير مؤكد: {{fields}}",
+      needsReview: "بحاجة إلى مراجعة: {{fields}}",
+    },
+    moveCloserForSet: "اقترب لقراءة رمز التوسعة والرقم",
+    holdForSet: "اثبت لقراءة رمز التوسعة والرقم",
+    rescan: "إعادة المسح",
     stats: {
       outline: "المحيط: {{state}}",
       found: "موجود",

@@ -500,6 +500,16 @@ export default {
     },
     sessionTotal: "सेशन {{total}}",
     buylistShort: "बायलिस्ट {{value}}",
+    confidence: {
+      card: "कार्ड",
+      printing: "प्रिंटिंग",
+      finish: "फ़िनिश",
+      uncertain: "{{fields}} अनिश्चित",
+      needsReview: "{{fields}} की जाँच ज़रूरी",
+    },
+    moveCloserForSet: "सेट और # पढ़ने के लिए पास लाएँ",
+    holdForSet: "सेट और # के लिए बिना हिलाए रखें",
+    rescan: "रीस्कैन",
     stats: {
       outline: "आउटलाइन: {{state}}",
       found: "मिला",

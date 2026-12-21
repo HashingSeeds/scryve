@@ -48,6 +48,7 @@ const values = {
   step: ["shown", "opened", "rate", "feedback", "later"],
   search_surface: ["board", "rules", "cards"],
   review: ["confirmed", "changed", "dismissed"],
+  dimension: ["card", "printing", "finish"],
   kind: ["flag", "wrong_card", "printing", "finish", "language"],
   card_certainty: ["confirmed", "ambiguous"],
   printing_certainty: ["confirmed", "ambiguous", "default", "none"],
@@ -88,6 +89,15 @@ const SCAN_COUNT_KEYS = [
   "printing_auto_refined_count",
   "printing_prompt_edited_count",
   "printing_unprompted_edited_count",
+  "card_amber_count",
+  "card_red_count",
+  "card_prompted_count",
+  "printing_amber_count",
+  "printing_red_count",
+  "printing_prompted_count",
+  "finish_amber_count",
+  "finish_red_count",
+  "finish_prompted_count",
   "processing_sample_count",
   "first_outline_sample_count",
   "first_band0_ocr_sample_count",
@@ -236,6 +246,13 @@ type Events = {
     candidate_count: number
     rank?: number
   }
+  card_scan_review_prompt: {
+    system: string
+    dimension: (typeof values.dimension)[number]
+    review: (typeof values.review)[number]
+    candidate_count?: number
+    rank?: number
+  }
   card_scan_error: {
     system: string
     kind: (typeof values.kind)[number]
@@ -374,6 +391,7 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
     ...SCAN_BOOLEAN_KEYS,
   ],
   card_scan_printing_review: ["system", "review", "candidate_count", "rank"],
+  card_scan_review_prompt: ["system", "dimension", "review", "candidate_count", "rank"],
   card_scan_error: [
     "system",
     "kind",

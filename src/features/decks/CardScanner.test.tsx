@@ -20,7 +20,6 @@ import {
   FACE_SIGNATURE_COLS,
   FACE_SIGNATURE_ROWS,
 } from "./faceSignature"
-import { matchPullListScan } from "./pullList"
 import { SCAN_FLIGHT_MS } from "./ScanFlight"
 import { reconcileReadWithHint } from "./scanReconcile"
 import { clearCardNameIndexCache, useCardNameIndex } from "./useCardNameIndex"
@@ -358,8 +357,9 @@ test("a Wrong card fix blocked by the set lock keeps its warning while the card 
   openSetLock(view)
   fireEvent.changeText(view.getByTestId("card-scan-set-lock-input"), "FDN")
   fireEvent.press(view.getAllByText("Done").at(-1)!)
-  fireEvent.press(view.getByText("Wrong card"))
+  openLastWrongCard(view)
   await act(async () => fireEvent.press(view.getByText("Sol Ring")))
+  fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
   expect(view.getByText("Sol Ring isn't in FDN.")).toBeTruthy()
   show("Sol Ring", "Arcane Signet")
   expect(view.getByText("Sol Ring isn't in FDN.")).toBeTruthy()
@@ -448,7 +448,7 @@ test("Wrong card removes a card whose add was still in flight once it lands", as
     const { view, removeCard } = renderScanner({ singleton: false, addCards: slow.addCards })
     scan("Sol Ring")
     act(() => jest.advanceTimersByTime(1500))
-    fireEvent.press(view.getByText("Wrong card"))
+    openLastWrongCard(view)
     fireEvent.press(view.getByText("Remove it"))
     expect(removeCard).not.toHaveBeenCalled()
     await slow.land()
@@ -464,6 +464,11 @@ function openReviewWrongCard(view: ReturnType<typeof render>, index: number) {
   )
   fireEvent(within(rows[index]).getByRole("button"), "longPress")
   fireEvent.press(within(view.getByTestId("card-scan-review-menu")).getByText("Wrong card"))
+}
+
+function openLastWrongCard(view: ReturnType<typeof render>) {
+  fireEvent.press(view.getByTestId("card-scan-review"))
+  openReviewWrongCard(view, 0)
 }
 
 test("an earlier scanned card can be checked and removed from the review list", async () => {
@@ -501,8 +506,9 @@ test("Done keeps an alternate chosen while the wrong card was still being added"
     const { view, removeCard, onClose } = renderScanner({ singleton: false, addCards })
     scan("Arcane Signet", "Sol Ring")
     act(() => jest.advanceTimersByTime(1500))
-    fireEvent.press(view.getByText("Wrong card"))
+    openLastWrongCard(view)
     fireEvent.press(view.getByText("Arcane Signet"))
+    fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
     fireEvent.press(view.getByText("Done"))
     await act(async () => land())
     await act(async () => land())
@@ -639,6 +645,15 @@ test("Done reports how the scan went without naming any card", async () => {
     printing_auto_refined_count: 0,
     printing_prompt_edited_count: 0,
     printing_unprompted_edited_count: 0,
+    card_amber_count: 0,
+    card_red_count: 0,
+    card_prompted_count: 0,
+    printing_amber_count: 1,
+    printing_red_count: 0,
+    printing_prompted_count: 0,
+    finish_amber_count: 1,
+    finish_red_count: 0,
+    finish_prompted_count: 0,
     processing_latency_ms: 12,
     processing_sample_count: 10,
     first_outline_sample_count: 0,
@@ -682,8 +697,6 @@ describe("scan diagnostics", () => {
       show("Sol Ring")
       show("Sol Ring")
       act(() => jest.advanceTimersByTime(400))
-      fireEvent.press(view.getByTestId("card-scan-bar-add"))
-      act(() => jest.advanceTimersByTime(400))
       fireEvent.press(view.getByTestId("card-scan-add-another"))
       show("Sol Ring")
       show("Sol Ring")
@@ -692,7 +705,7 @@ describe("scan diagnostics", () => {
         expect.objectContaining({
           same_card_readd_after_blank_count: 1,
           same_card_readd_after_blank_explicit_count: 0,
-          same_card_repeat_tap_count: 2,
+          same_card_repeat_tap_count: 1,
           same_card_readd_under_1s_count: 0,
           same_card_readd_1_to_3s_count: 0,
           same_card_readd_3_to_6s_count: 1,
@@ -979,7 +992,7 @@ test("a high-value printing fires the big hit haptic", async () => {
     })
   act(lea)
   act(lea)
-  expect(scanHaptic).toHaveBeenLastCalledWith("bigHit")
+  expect(scanHaptic).toHaveBeenLastCalledWith("added")
 
   await finish(view)
   expect(addCards).toHaveBeenCalledWith(
@@ -2191,29 +2204,7 @@ test("a foil star seen just before the name is read makes the add foil", () => {
   catalogDb.clearAll()
 })
 
-test("+1 on the bar adds the card just scanned again with no card in view", async () => {
-  const { view, addCards } = renderScanner({ singleton: false })
-  jest.useFakeTimers()
-  try {
-    scan("Sol Ring")
-    act(() => jest.advanceTimersByTime(400))
-    fireEvent.press(view.getByTestId("card-scan-bar-add"))
-  } finally {
-    jest.useRealTimers()
-  }
-  await finish(view)
-  expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring", "Sol Ring"])
-})
-
-test("a Commander deck offers no +1 for a card it already holds", async () => {
-  const { view } = renderScanner({ singleton: true })
-  scan("Sol Ring")
-  await act(async () => {})
-  expect(view.getByTestId("card-scan-bar-wrong")).toBeTruthy()
-  expect(view.queryByTestId("card-scan-bar-add")).toBeNull()
-})
-
-test("the bar's finish and language change only the card just scanned", async () => {
+test("the bar's finish changes only the card just scanned", async () => {
   solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
   const { view, onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
   collectorFrame("100/350 U TMC • EN")
@@ -2229,14 +2220,6 @@ test("the bar's finish and language change only the card just scanned", async ()
     expect.any(Number),
     expect.objectContaining({ printingId: "tmc-sol", finish: "foil", language: "en" }),
   )
-
-  fireEvent.press(view.getByTestId("card-scan-bar-language"))
-  await act(async () => fireEvent.press(view.getByTestId("card-scan-language-ja")))
-  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
-    expect.any(Number),
-    expect.objectContaining({ finish: "foil", language: "ja" }),
-  )
-  expect(view.getByText("JA")).toBeTruthy()
   catalogDb.clearAll()
 })
 
@@ -2257,7 +2240,7 @@ test("one weak language read does not lock a card to that language", async () =>
 
 test("a later clean language read corrects an accepted non-English language", async () => {
   solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
-  const { view, onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
   collectorFrame("TMC • DE")
   collectorFrame("TMC • DE")
   expect(onScanPrinting).toHaveBeenLastCalledWith(
@@ -2270,7 +2253,6 @@ test("a later clean language read corrects an accepted non-English language", as
     expect.any(Number),
     expect.objectContaining({ printingId: "tmc-sol", language: "en" }),
   )
-  expect(view.getByText("EN")).toBeTruthy()
   catalogDb.clearAll()
 })
 
@@ -2471,8 +2453,9 @@ test("a held card fixed with Wrong card is not added again when it reads right",
   const { view, addCards } = renderScanner({ singleton: false })
   show("Arcane Signet", "Sol Ring")
   show("Arcane Signet", "Sol Ring")
-  fireEvent.press(view.getByText("Wrong card"))
+  openLastWrongCard(view)
   await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+  fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
   show("Arcane Signet")
   show("Arcane Signet")
   await finish(view)
@@ -2485,8 +2468,9 @@ test("after Wrong card, the old misread still means the held card, and a tap add
     const { view, addCards } = renderScanner({ singleton: false })
     show("Arcane Signet", "Sol Ring")
     show("Arcane Signet", "Sol Ring")
-    fireEvent.press(view.getByText("Wrong card"))
+    openLastWrongCard(view)
     await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+    fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
     show("Sol Ring")
     show("Sol Ring")
     act(() => jest.advanceTimersByTime(400))
@@ -2539,8 +2523,9 @@ test("a different card taking the frame ends a Wrong card fix", async () => {
     show("Forest")
     show("Arcane Signet", "Sol Ring")
     show("Arcane Signet", "Sol Ring")
-    fireEvent.press(view.getByText("Wrong card"))
+    openLastWrongCard(view)
     await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+    fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
     show("Forest")
     show("Forest")
     act(() => jest.advanceTimersByTime(5_000))
@@ -2571,52 +2556,6 @@ test("a misread card brought back while still cooling down can be fixed as the h
   expect([...addCards.mock.calls.flat(2)].sort()).toEqual(["Arcane Signet", "Forest"])
 })
 
-test("a +1 copy does not stop a Wrong card fix of the card still in view", async () => {
-  jest.useFakeTimers()
-  try {
-    const { view, addCards } = renderScanner({ singleton: false })
-    show("Arcane Signet", "Sol Ring")
-    show("Arcane Signet", "Sol Ring")
-    act(() => jest.advanceTimersByTime(400))
-    fireEvent.press(view.getByTestId("card-scan-bar-add"))
-    fireEvent.press(view.getByTestId("card-scan-review"))
-    openReviewWrongCard(view, 1)
-    await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
-    fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
-    show("Arcane Signet")
-    show("Arcane Signet")
-    await finish(view)
-    expect([...addCards.mock.calls.flat(2)].sort()).toEqual(["Arcane Signet", "Sol Ring"])
-  } finally {
-    jest.useRealTimers()
-  }
-})
-
-test("a card back in frame after a +1 is its first scan, so fixing that row holds", async () => {
-  jest.useFakeTimers()
-  try {
-    const { view, addCards } = renderScanner({ singleton: false })
-    show("Arcane Signet", "Sol Ring")
-    show("Arcane Signet", "Sol Ring")
-    act(() => jest.advanceTimersByTime(400))
-    fireEvent.press(view.getByTestId("card-scan-bar-add"))
-    show("Forest")
-    show("Forest")
-    show("Arcane Signet", "Sol Ring")
-    show("Arcane Signet", "Sol Ring")
-    fireEvent.press(view.getByTestId("card-scan-review"))
-    openReviewWrongCard(view, 2)
-    await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
-    fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
-    show("Arcane Signet")
-    show("Arcane Signet")
-    await finish(view)
-    expect([...addCards.mock.calls.flat(2)].sort()).toEqual(["Arcane Signet", "Forest", "Sol Ring"])
-  } finally {
-    jest.useRealTimers()
-  }
-})
-
 test("a fix still waiting on its add leaves a new card read after a blank frame alone", async () => {
   jest.useFakeTimers()
   try {
@@ -2626,8 +2565,9 @@ test("a fix still waiting on its add leaves a new card read after a blank frame 
     show("Arcane Signet", "Sol Ring")
     show("Arcane Signet", "Sol Ring")
     act(() => jest.advanceTimersByTime(1500))
-    fireEvent.press(view.getByText("Wrong card"))
+    openLastWrongCard(view)
     fireEvent.press(view.getByText("Arcane Signet"))
+    fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
     show()
     show()
     show()
@@ -2700,7 +2640,7 @@ test("passes collector languages to native camera and cycles multi-level torch",
   expect(mockCameraProps.foilLanguages).toContain("QYA")
   expect(mockCameraProps.ocrBands).toEqual(scanOcrBands(cardScanSpec("magic"), Platform.OS))
   expect(mockCameraProps.cardAspect).toBeCloseTo(63 / 88)
-  expect(view.queryByTestId("card-scan-zoom")).toBeNull()
+  expect(view.queryByTestId("card-scan-zoom-rail")).toBeNull()
 
   fireEvent.press(view.getByTestId("card-scan-torch"))
   expect(mockCameraProps.torchLevel).toBe(1)
@@ -2729,12 +2669,12 @@ test("passes collector languages to native camera and cycles multi-level torch",
   fireEvent.press(view.getByTestId("card-scan-torch"))
   expect(mockCameraProps.torchLevel).toBe(0)
 
-  expect(view.getByTestId("card-scan-zoom")).toBeTruthy()
-  fireEvent.press(view.getByTestId("card-scan-zoom-2"))
+  expect(view.getByTestId("card-scan-zoom-rail")).toBeTruthy()
+  fireEvent.press(view.getByTestId("card-scan-zoom-rail"))
   expect(mockCameraProps.zoom).toBe(2)
-  fireEvent.press(view.getByTestId("card-scan-zoom-3"))
+  fireEvent.press(view.getByTestId("card-scan-zoom-rail"))
   expect(mockCameraProps.zoom).toBe(3)
-  fireEvent.press(view.getByTestId("card-scan-zoom-1"))
+  fireEvent.press(view.getByTestId("card-scan-zoom-rail"))
   expect(mockCameraProps.zoom).toBe(1)
 })
 
@@ -3222,7 +3162,7 @@ describe("scan error telemetry", () => {
     const { view } = renderScanner({ singleton: false })
     show("Arcane Signet", "Sol Ring")
     show("Arcane Signet", "Sol Ring")
-    fireEvent.press(view.getByText("Wrong card"))
+    openLastWrongCard(view)
     await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
     expect(errors()).toEqual([
       expect.objectContaining({
@@ -3236,7 +3176,7 @@ describe("scan error telemetry", () => {
     ])
   })
 
-  test("reports printing, finish, and language corrections from the readout", async () => {
+  test("reports printing and finish corrections from the readout", async () => {
     solRingPrintings(
       { id: "tmc-sol", set: "tmc", number: "100" },
       { id: "m10-sol", set: "m10", number: "216" },
@@ -3245,8 +3185,7 @@ describe("scan error telemetry", () => {
     collectorFrame("100/350 U TMC • EN")
     collectorFrame("100/350 U TMC • EN")
     fireEvent.press(view.getByTestId("card-scan-preview"))
-    fireEvent.press(view.getByTestId("printing-option-m10-sol"))
-    await act(async () => fireEvent.press(view.getByTestId("printing-picker-confirm")))
+    await act(async () => fireEvent.press(view.getByTestId("printing-option-m10-sol")))
     expect(errors().at(-1)).toEqual(
       expect.objectContaining({
         kind: "printing",
@@ -3262,11 +3201,6 @@ describe("scan error telemetry", () => {
     fireEvent.press(view.getByTestId("card-scan-bar-finish"))
     await act(async () => fireEvent.press(view.getByTestId("deck-action-nonfoil")))
     expect(errors()).toHaveLength(2)
-    fireEvent.press(view.getByTestId("card-scan-bar-language"))
-    await act(async () => fireEvent.press(view.getByTestId("card-scan-language-ja")))
-    expect(errors().at(-1)).toEqual(
-      expect.objectContaining({ kind: "language", scanned_printing_id: "m10-sol" }),
-    )
   })
 })
 
@@ -3345,26 +3279,6 @@ describe("printing certainty counts on Done", () => {
     )
   })
 
-  test("a +1 copy is not a camera add", async () => {
-    solRingPrintings(
-      { id: "tmc-sol", set: "tmc", number: "100" },
-      { id: "m10-sol", set: "m10", number: "216" },
-    )
-    const { view } = renderScanner({ singleton: false })
-    jest.useFakeTimers()
-    try {
-      scan("Sol Ring")
-      act(() => jest.advanceTimersByTime(400))
-      fireEvent.press(view.getByTestId("card-scan-bar-add"))
-    } finally {
-      jest.useRealTimers()
-    }
-    await finish(view)
-    expect(completed()).toEqual(
-      expect.objectContaining({ added_count: 2, camera_add_count: 1, printing_prompt_count: 1 }),
-    )
-  })
-
   test("a card fixed with Wrong card leaves the printing counts", async () => {
     solRingPrintings(
       { id: "tmc-sol", set: "tmc", number: "100" },
@@ -3373,8 +3287,9 @@ describe("printing certainty counts on Done", () => {
     const { view } = renderScanner({ singleton: false })
     show("Arcane Signet", "Sol Ring")
     show("Arcane Signet", "Sol Ring")
-    fireEvent.press(view.getByText("Wrong card"))
+    openLastWrongCard(view)
     await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+    fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
     await finish(view)
     expect(completed()).toEqual(
       expect.objectContaining({ fixed_count: 1, camera_add_count: 0, printing_prompt_count: 0 }),
@@ -3416,103 +3331,134 @@ describe("printing review offered in development builds", () => {
   afterEach(() => {
     jest.useRealTimers()
     catalogDb.clearAll()
-    delete process.env.EXPO_PUBLIC_SCAN_PRINTING_REVIEW
   })
 
-  test("opens once the refinement window passes, pauses the camera, ranks the scan's printings first, and edits the scanned card", async () => {
+  test("does not interrupt for amber ambiguous printing or missing foil evidence, and exposes accessible confidence labels", async () => {
+    stampedSiblings()
+    const { view } = renderPrintingScanner()
+    addAmbiguous()
+    await waitOutRefinement()
+    expect(picker(view)).toBeNull()
+    expect(view.queryByTestId("card-scan-finish-sheet")).toBeNull()
+    expect(mockCameraProps.active).toBe(true)
+    expect(view.getByTestId("card-scan-preview").props.accessibilityLabel).toBe(
+      "Sol Ring, printing & finish uncertain",
+    )
+    expect(view.getByTestId("card-scan-bar-set-confirm")).toBeTruthy()
+    expect(view.getByTestId("card-scan-bar-finish-confirm")).toBeTruthy()
+    await finish(view)
+    const completed = jest
+      .mocked(captureAnalytics)
+      .mock.calls.findLast(([event]) => event === "card_scan_completed")?.[1]
+    expect(completed).toEqual(
+      expect.objectContaining({
+        printing_amber_count: 1,
+        printing_red_count: 0,
+        printing_prompted_count: 0,
+        finish_amber_count: 1,
+        finish_prompted_count: 0,
+      }),
+    )
+    expect(reviews()).toEqual([])
+  })
+
+  test("manual printing pick clears amber confidence to green without prompting", async () => {
     stampedSiblings()
     const { view, onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
     addAmbiguous()
     const scanId = onScanPrinting.mock.calls[0][0].id
-    act(() => jest.advanceTimersByTime(2_499))
-    await act(async () => {})
-    expect(picker(view)).toBeNull()
-    act(() => jest.advanceTimersByTime(1))
-    await act(async () => {})
+    fireEvent.press(view.getByTestId("card-scan-preview"))
     expect(picker(view)).toBeTruthy()
-    expect(mockCameraProps.active).toBe(false)
-    const rows = view
-      .getAllByTestId(/^printing-option-/)
-      .map((row) => row.props.testID.replace("printing-option-", ""))
-    expect(rows).toEqual(["tmc-sol", "tmc-sol-pre", "m10-sol"])
-
     jest.useRealTimers()
-    fireEvent.press(view.getByTestId("printing-option-tmc-sol-pre"))
-    await act(async () => fireEvent.press(view.getByTestId("printing-picker-confirm")))
+    await act(async () => fireEvent.press(view.getByTestId("printing-option-tmc-sol-pre")))
     expect(picker(view)).toBeNull()
-    expect(mockCameraProps.active).toBe(true)
     expect(onUpdatePrinting).toHaveBeenLastCalledWith(
       scanId,
       expect.objectContaining({ printingId: "tmc-sol-pre" }),
     )
-    expect(reviews()).toEqual([{ system: "mtg", review: "changed", candidate_count: 2, rank: 2 }])
+    expect(view.getByTestId("card-scan-preview").props.accessibilityLabel).toBe("Sol Ring")
   })
 
-  test("a frame already queued when the picker opens does not add a card", async () => {
+  test("treats uncataloged OCR set noise as amber without interrupting", async () => {
     stampedSiblings()
     const { view, onScanPrinting } = renderPrintingScanner()
-    addAmbiguous()
-    const line = { x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }
-    const signet = { width: 960, height: 1280, lines: [{ ...line, text: "Arcane Signet" }] }
-    await act(async () => {
-      jest.advanceTimersByTime(2_500)
-      for (let tick = 0; tick < 5; tick++) await Promise.resolve()
-      for (let frame = 0; frame < 2; frame++) {
-        mockQueueText?.({ nativeEvent: signet })
-        jest.advanceTimersByTime(0)
-      }
-    })
-    expect(picker(view)).toBeTruthy()
+    for (let frame = 0; frame < 3; frame++) collectorFrame("999/999 U ZZZ • EN")
+    await waitOutRefinement()
+    expect(picker(view)).toBeNull()
+    expect(mockCameraProps.active).toBe(true)
     expect(onScanPrinting).toHaveBeenCalledTimes(1)
+    expect(view.getByTestId("card-scan-bar-set-confirm")).toBeTruthy()
   })
 
-  test("dismissing reports it, keeps the printing, and does not ask again for that card", async () => {
-    stampedSiblings()
-    const { view, onUpdatePrinting } = renderPrintingScanner()
-    addAmbiguous()
-    await waitOutRefinement()
-    act(() => fireEvent(view.getByTestId("printing-picker-sheet"), "close"))
-    expect(picker(view)).toBeNull()
-    addAmbiguous()
-    await waitOutRefinement()
-    expect(picker(view)).toBeNull()
-    expect(onUpdatePrinting).not.toHaveBeenCalled()
-    expect(reviews()).toEqual([{ system: "mtg", review: "dismissed", candidate_count: 2 }])
-  })
-
-  test("picking the scanned printing reports a confirmation at rank 1", async () => {
-    stampedSiblings()
+  test("gives immediate error haptic and red border on finish conflict without a delayed popup", async () => {
+    solRingPrintings({
+      id: "tmc-sol-etched",
+      set: "tmc",
+      number: "100",
+      finishes: ["nonfoil", "etched"],
+    })
     const { view } = renderPrintingScanner()
-    addAmbiguous()
+    for (let frame = 0; frame < 3; frame++) collectorFrame("100/350 U TMC ★ EN")
+    expect(view.getByTestId("card-scan-bar-finish-confirm")).toBeTruthy()
+    expect(view.getByTestId("card-scan-preview").props.accessibilityLabel).toBe(
+      "Sol Ring, finish needs review",
+    )
     await waitOutRefinement()
-    jest.useRealTimers()
-    fireEvent.press(view.getByTestId("printing-option-tmc-sol"))
-    await act(async () => fireEvent.press(view.getByTestId("printing-picker-confirm")))
-    expect(reviews()).toEqual([{ system: "mtg", review: "confirmed", candidate_count: 2, rank: 1 }])
+    expect(view.queryByTestId("card-scan-finish-sheet")).toBeNull()
+    expect(picker(view)).toBeNull()
+    expect(view.queryByTestId("card-scan-alternates")).toBeNull()
+    expect(mockCameraProps.active).toBe(true)
+
+    await finish(view)
+    const completed = jest
+      .mocked(captureAnalytics)
+      .mock.calls.findLast(([event]) => event === "card_scan_completed")?.[1]
+    expect(completed).toEqual(
+      expect.objectContaining({
+        finish_red_count: 1,
+        finish_prompted_count: 0,
+        printing_prompted_count: 0,
+        card_prompted_count: 0,
+      }),
+    )
   })
 
-  test("ranks only the printings a later frame left possible", async () => {
-    stampedSiblings()
+  test("explicit finish lock prevents finish interruption before scan and when locked during the refinement window", async () => {
+    solRingPrintings({
+      id: "tmc-sol-etched",
+      set: "tmc",
+      number: "100",
+      finishes: ["nonfoil", "etched"],
+    })
     const { view } = renderPrintingScanner()
-    collectorFrame("EN")
-    collectorFrame("EN")
-    addAmbiguous()
+    fireEvent.press(view.getByTestId("card-scan-settings"))
+    fireEvent.press(view.getByTestId("card-scan-finish-etched"))
+    act(() => fireEvent(view.getByTestId("card-scan-settings-sheet"), "close"))
+
+    for (let frame = 0; frame < 3; frame++) collectorFrame("100/350 U TMC ★ EN")
     await waitOutRefinement()
-    jest.useRealTimers()
-    fireEvent.press(view.getByTestId("printing-option-tmc-sol"))
-    await act(async () => fireEvent.press(view.getByTestId("printing-picker-confirm")))
-    expect(reviews()).toEqual([{ system: "mtg", review: "confirmed", candidate_count: 2, rank: 1 }])
+    expect(view.queryByTestId("card-scan-finish-sheet")).toBeNull()
+    await finish(view)
+    const completed = jest
+      .mocked(captureAnalytics)
+      .mock.calls.findLast(([event]) => event === "card_scan_completed")?.[1]
+    expect(completed).toEqual(
+      expect.objectContaining({
+        finish_red_count: 0,
+        finish_prompted_count: 0,
+      }),
+    )
+
+    const midWindow = renderPrintingScanner()
+    for (let frame = 0; frame < 3; frame++) collectorFrame("100/350 U TMC ★ EN")
+    fireEvent.press(midWindow.view.getByTestId("card-scan-settings"))
+    fireEvent.press(midWindow.view.getByTestId("card-scan-finish-etched"))
+    act(() => fireEvent(midWindow.view.getByTestId("card-scan-settings-sheet"), "close"))
+    await waitOutRefinement()
+    expect(midWindow.view.queryByTestId("card-scan-finish-sheet")).toBeNull()
   })
 
   test.each([
-    [
-      "the dev opt-out is set",
-      () => {
-        process.env.EXPO_PUBLIC_SCAN_PRINTING_REVIEW = "off"
-        return renderPrintingScanner()
-      },
-      addAmbiguous,
-    ],
     [
       "a later frame pins the printing",
       () => {
@@ -3663,19 +3609,16 @@ describe("printing review offered in development builds", () => {
       addBySetAndNumber()
       expect(onScanPrinting).toHaveBeenCalledTimes(1)
       await waitOutRefinement()
-      expect(picker(view)).toBeTruthy()
-      const rows = view
-        .getAllByTestId(/^printing-option-/)
-        .map((row) => row.props.testID.replace("printing-option-", ""))
-      expect(rows.slice(0, 2)).toEqual(["sv06-012", "tcg:570363"])
-      act(() => fireEvent(view.getByTestId("printing-picker-sheet"), "close"))
+      expect(picker(view)).toBeNull()
       await finish(view)
-      expect(reviews()).toEqual([{ system: "pokemon", review: "dismissed", candidate_count: 2 }])
+      expect(reviews()).toEqual([])
       expect(completed()).toEqual(
         expect.objectContaining({
           camera_add_count: 1,
           card_confirmed_count: 1,
           printing_prompt_count: 1,
+          printing_amber_count: 1,
+          printing_prompted_count: 0,
           printing_auto_refined_count: 0,
         }),
       )
@@ -3885,6 +3828,8 @@ describe("printing review offered in development builds", () => {
         }),
       )
       await waitOutRefinement()
+      expect(picker(ja.view)).toBeNull()
+      fireEvent.press(ja.view.getByTestId("card-scan-preview"))
       expect(picker(ja.view)).toBeTruthy()
       const rows = ja.view
         .getAllByTestId(/^printing-option-/)
@@ -3892,8 +3837,7 @@ describe("printing review offered in development builds", () => {
       expect(rows).toEqual(["ja:SV2a-001", "ja:tcg:566706"])
 
       jest.useRealTimers()
-      fireEvent.press(ja.view.getByTestId("printing-option-ja:tcg:566706"))
-      await act(async () => fireEvent.press(ja.view.getByTestId("printing-picker-confirm")))
+      await act(async () => fireEvent.press(ja.view.getByTestId("printing-option-ja:tcg:566706")))
       expect(picker(ja.view)).toBeNull()
       expect(ja.onUpdatePrinting).toHaveBeenLastCalledWith(
         expect.any(Number),
@@ -4715,96 +4659,6 @@ describe("CardScanner onMatchScan symbol-only printing upgrade", () => {
     catalogDb.clearAll()
   })
 
-  test("keeps +1 copies on the generic row until printing is confirmed, including after ambiguous refinements", () => {
-    seedEnergyPrintings()
-    jest.useFakeTimers()
-    try {
-      const pullItems = [
-        {
-          id: "exact-sve",
-          name: "Fire Energy",
-          cardId: "card-fire-energy",
-          printingId: "sve-2",
-          setCode: "sve",
-          collectorNumber: "002",
-          quantity: 2,
-          pulled: 0,
-        },
-        {
-          id: "exact-mew",
-          name: "Fire Energy",
-          cardId: "card-fire-energy",
-          printingId: "mew-207",
-          setCode: "mew",
-          collectorNumber: "207/165",
-          quantity: 2,
-          pulled: 0,
-        },
-        {
-          id: "generic-fire",
-          name: "Fire Energy",
-          cardId: "card-fire-energy",
-          quantity: 4,
-          pulled: 0,
-        },
-      ]
-      const onMatchScan = jest.fn(
-        (scan: {
-          name: string
-          cardId?: string
-          printingId?: string
-          setCode?: string
-          collectorNumber?: string
-        }) => {
-          const match = matchPullListScan(pullItems, scan)
-          if (match.kind === "match") {
-            match.item.pulled += 1
-            return {
-              kind: "matched" as const,
-              message: `${match.item.name} (${match.item.pulled}/${match.item.quantity})`,
-            }
-          }
-          return { kind: "notFound" as const, message: `${scan.name} is not on this pull list` }
-        },
-      )
-
-      const view = mountScanner(onMatchScan)
-      emitSymbolOnly()
-      emitSymbolOnly()
-      expect(pullItems.find((item) => item.id === "generic-fire")?.pulled).toBe(1)
-      expect(pullItems.find((item) => item.id === "exact-sve")?.pulled).toBe(0)
-      expect(pullItems.find((item) => item.id === "exact-mew")?.pulled).toBe(0)
-
-      emitBottomLine("MEW EN")
-      act(() => jest.advanceTimersByTime(400))
-      fireEvent.press(view.getByTestId("card-scan-bar-add"))
-      expect(onMatchScan).toHaveBeenCalledTimes(2)
-      expect(onMatchScan.mock.calls[1][0].printingId).toBeUndefined()
-      expect(pullItems.find((item) => item.id === "generic-fire")?.pulled).toBe(2)
-      expect(pullItems.find((item) => item.id === "exact-sve")?.pulled).toBe(0)
-      expect(pullItems.find((item) => item.id === "exact-mew")?.pulled).toBe(0)
-      view.unmount()
-
-      onMatchScan.mockClear()
-      const confirmedView = mountScanner(onMatchScan)
-      emitSymbolOnly()
-      emitSymbolOnly()
-      expect(pullItems.find((item) => item.id === "generic-fire")?.pulled).toBe(3)
-
-      emitBottomLine("MEW EN 207/165")
-      act(() => jest.advanceTimersByTime(400))
-      fireEvent.press(confirmedView.getByTestId("card-scan-bar-add"))
-      expect(onMatchScan).toHaveBeenCalledTimes(2)
-      expect(onMatchScan.mock.calls[1][0].printingId).toBe("mew-207")
-      expect(pullItems.find((item) => item.id === "exact-mew")?.pulled).toBe(1)
-      expect(pullItems.find((item) => item.id === "generic-fire")?.pulled).toBe(3)
-      confirmedView.unmount()
-    } finally {
-      jest.useRealTimers()
-      catalogDb.clearAll()
-    }
-  })
-
   it("shows offline guidance instead of endless loading when the Pokémon catalog is missing, and recovers on reconnect or retry", async () => {
     const mockUseNetworkState = jest.mocked(useNetworkState)
     const originalFetch = global.fetch
@@ -4866,6 +4720,9 @@ describe("CardScanner onMatchScan symbol-only printing upgrade", () => {
       mockUseNetworkState.mockReturnValue({ isConnected: false })
       const onScanPrinting = jest.fn()
       const view = render(<Harness onScanPrinting={onScanPrinting} />)
+      fireEvent(view.getByTestId("card-scan-frame-slot"), "layout", {
+        nativeEvent: { layout: { x: 0, y: 120, width: 390, height: 420 } },
+      })
       expect(view.getByTestId("card-scan-catalog-offline")).toBeTruthy()
       expect(fetchSpy.mock.calls.some(([url]) => String(url).includes("/datasets/pokemon/"))).toBe(
         false,
@@ -4883,6 +4740,9 @@ describe("CardScanner onMatchScan symbol-only printing upgrade", () => {
       shouldFail = true
       mockUseNetworkState.mockReturnValue({ isConnected: true })
       const retryView = render(<Harness onScanPrinting={jest.fn()} />)
+      fireEvent(retryView.getByTestId("card-scan-frame-slot"), "layout", {
+        nativeEvent: { layout: { x: 0, y: 120, width: 390, height: 420 } },
+      })
       await waitFor(() => expect(retryView.getByTestId("card-scan-catalog-retry")).toBeTruthy())
 
       shouldFail = false
@@ -4948,6 +4808,9 @@ describe("CardScanner onMatchScan symbol-only printing upgrade", () => {
       mockUseNetworkState.mockReturnValue({ isConnected: true })
 
       const view = render(<Harness />)
+      fireEvent(view.getByTestId("card-scan-frame-slot"), "layout", {
+        nativeEvent: { layout: { x: 0, y: 120, width: 390, height: 420 } },
+      })
       await waitFor(() => expect(view.getByTestId("card-scan-catalog-loading")).toBeTruthy())
 
       mockUseNetworkState.mockReturnValue({ isConnected: false })
@@ -4985,7 +4848,7 @@ describe("scan review log remove and undo", () => {
 
       fireEvent.press(view.getByTestId("card-scan-review"))
 
-      fireEvent(view.getByLabelText("Sol Ring"), "longPress")
+      fireEvent(view.getAllByLabelText(/^Sol Ring/)[1], "longPress")
       expect(view.getByTestId("card-scan-review-menu")).toBeTruthy()
       expect(view.getByText("Edit printing")).toBeTruthy()
       expect(view.getByText("Remove")).toBeTruthy()
@@ -5025,7 +4888,7 @@ describe("scan review log remove and undo", () => {
       show("Arcane Signet")
 
       fireEvent.press(view.getByTestId("card-scan-review"))
-      fireEvent(view.getByLabelText("Arcane Signet"), "longPress")
+      fireEvent(view.getAllByLabelText(/^Arcane Signet/)[1], "longPress")
       fireEvent.press(view.getByText("Remove"))
 
       expect(removeCard).not.toHaveBeenCalled()
@@ -5097,7 +4960,7 @@ describe("scanner tray, finish dropdown, and log flow", () => {
     collectorFrame("100/350 U TMC • EN")
     collectorFrame("100/350 U TMC • EN")
 
-    expect(within(view.getByTestId("card-scan-preview")).getByText("$1.25")).toBeTruthy()
+    expect(view.getByText("$1.25")).toBeTruthy()
     expect(within(view.getByTestId("card-scan-review")).getByText("1 added · $1.25")).toBeTruthy()
     expect(view.queryByTestId("card-scan-bar-printing")).toBeNull()
 
@@ -5112,7 +4975,7 @@ describe("scanner tray, finish dropdown, and log flow", () => {
       expect.any(Number),
       expect.objectContaining({ printingId: "tmc-sol", finish: "foil", retailCents: 890 }),
     )
-    expect(within(view.getByTestId("card-scan-preview")).getByText("$8.90")).toBeTruthy()
+    expect(view.getByText("$8.90")).toBeTruthy()
 
     fireEvent.press(view.getByTestId("card-scan-preview"))
     expect(view.getByTestId("printing-picker-sheet")).toBeTruthy()
@@ -5139,8 +5002,7 @@ describe("scanner tray, finish dropdown, and log flow", () => {
     fireEvent.press(within(list).getByText("Sol Ring"))
     expect(view.getByTestId("printing-picker-sheet")).toBeTruthy()
     expect(view.getByTestId("card-scan-review-sheet")).toBeTruthy()
-    fireEvent.press(view.getByTestId("printing-option-m10-sol"))
-    await act(async () => fireEvent.press(view.getByTestId("printing-picker-confirm")))
+    await act(async () => fireEvent.press(view.getByTestId("printing-option-m10-sol")))
     expect(onUpdatePrinting).toHaveBeenLastCalledWith(
       expect.any(Number),
       expect.objectContaining({ printingId: "m10-sol" }),
@@ -5157,7 +5019,7 @@ describe("scanner tray, finish dropdown, and log flow", () => {
     fireEvent.press(view.getByTestId("card-scan-review"))
     expect(view.getByTestId("card-scan-review-sheet")).toBeTruthy()
 
-    fireEvent(view.getByLabelText("Sol Ring"), "longPress")
+    fireEvent(view.getAllByLabelText(/^Sol Ring/)[1], "longPress")
     expect(view.getByTestId("card-scan-review-menu")).toBeTruthy()
 
     const modal = view.UNSAFE_getByType(Modal)

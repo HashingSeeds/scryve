@@ -94,8 +94,10 @@ export type ScanBarItem = {
   label: string
   accessibilityLabel?: string
   tone?: "dim" | "tint" | "warn"
+  confidence?: "green" | "amber" | "red"
   dropdown?: boolean
   shrink?: boolean
+  onConfirm?: () => void
   onPress?: () => void
 }
 
@@ -113,28 +115,46 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
                 ? ON_CAMERA_DIM
                 : ON_CAMERA
         return (
-          <TouchableOpacity
+          <View
             key={item.key}
-            testID={`card-scan-bar-${item.key}`}
-            accessibilityRole="button"
-            accessibilityLabel={item.accessibilityLabel ?? item.label}
-            disabled={!item.onPress}
             style={[
-              $segment,
+              $segmentWrap,
               item.shrink ? $segmentShrink : $segmentFixed,
               index > 0 && $segmentDivider,
+              item.confidence === "amber" && $segmentAmber,
+              item.confidence === "red" && $segmentRed,
             ]}
-            onPress={item.onPress}
           >
-            <Text
-              size="xs"
-              weight="medium"
-              numberOfLines={1}
-              style={[{ color }, item.shrink && $segmentLabelShrink]}
-              text={item.label}
-            />
-            {item.dropdown ? <Icon icon="chevronDown" size={14} color={color} /> : null}
-          </TouchableOpacity>
+            <TouchableOpacity
+              testID={`card-scan-bar-${item.key}`}
+              accessibilityRole="button"
+              accessibilityLabel={item.accessibilityLabel ?? item.label}
+              disabled={!item.onPress}
+              style={$segmentButton}
+              onPress={item.onPress}
+            >
+              <Text
+                size="xs"
+                weight="medium"
+                numberOfLines={1}
+                style={{ color }}
+                text={item.label}
+              />
+              {item.dropdown ? <Icon icon="chevronDown" size={14} color={color} /> : null}
+            </TouchableOpacity>
+            {item.onConfirm ? (
+              <TouchableOpacity
+                testID={`card-scan-bar-${item.key}-confirm`}
+                accessibilityRole="button"
+                accessibilityLabel={translate("common:save")}
+                style={$confirmTick}
+                hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                onPress={item.onConfirm}
+              >
+                <Icon icon="check" size={14} color={theme.colors.tint} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
         )
       })}
     </View>
@@ -147,13 +167,19 @@ export function ScanRail({
   torchLevels,
   hasTorch = true,
   onTorch,
+  zoom,
+  zoomPresets,
+  onZoom,
   onSettings,
 }: {
-  frame: { x: number; y: number }
+  frame: { x: number; y: number; height: number }
   torchLevel: number
   torchLevels: number
   hasTorch?: boolean
   onTorch: () => void
+  zoom?: number
+  zoomPresets?: readonly number[]
+  onZoom?: (next: number) => void
   onSettings: () => void
 }) {
   const { theme } = useAppTheme()
@@ -165,43 +191,69 @@ export function ScanRail({
         steps.findIndex((step) => step >= torchLevel - 0.01),
       )
     : 0
+  const showZoom = zoom !== undefined && zoomPresets && zoomPresets.length > 1 && onZoom
+  const zoomed = zoom !== undefined && Math.abs(zoom - 1) > 0.05
+  function cycleZoom() {
+    if (!showZoom) return
+    const next = zoomPresets.find((preset) => preset > zoom + 0.05) ?? zoomPresets[0] ?? 1
+    onZoom(next)
+  }
   return (
-    <View style={[$rail, { top: frame.y, end: Math.max(0, (frame.x - RAIL_WIDTH) / 2) }]}>
-      {hasTorch ? (
+    <View pointerEvents="box-none" style={[$railWrap, { top: frame.y + frame.height + 12 }]}>
+      <View style={$rail}>
+        {hasTorch ? (
+          <TouchableOpacity
+            testID="card-scan-torch"
+            accessibilityRole="button"
+            accessibilityLabel={translate("decks:cardScan.torch")}
+            accessibilityValue={lit ? { text: formatPercent(torchLevel) } : undefined}
+            accessibilityState={{ selected: lit }}
+            style={$railButton}
+            onPress={onTorch}
+          >
+            <Icon icon="flash" size={22} color={lit ? theme.colors.tint : ON_CAMERA} />
+            {steps.length > 2 && lit ? (
+              <View style={$torchDots} pointerEvents="none">
+                {steps.slice(1).map((step, index) => (
+                  <View
+                    key={step}
+                    style={[
+                      $torchDot,
+                      index < litStepIndex ? { backgroundColor: theme.colors.tint } : $torchDotDim,
+                    ]}
+                  />
+                ))}
+              </View>
+            ) : null}
+          </TouchableOpacity>
+        ) : null}
+        {showZoom ? (
+          <TouchableOpacity
+            testID="card-scan-zoom-rail"
+            accessibilityRole="button"
+            accessibilityLabel={formatZoomValue(zoom, true)}
+            accessibilityState={{ selected: zoomed }}
+            style={$railButton}
+            onPress={cycleZoom}
+          >
+            <Text
+              size="xs"
+              weight="semiBold"
+              style={{ color: zoomed ? theme.colors.tint : ON_CAMERA }}
+              text={formatZoomValue(zoom, true)}
+            />
+          </TouchableOpacity>
+        ) : null}
         <TouchableOpacity
-          testID="card-scan-torch"
+          testID="card-scan-settings"
           accessibilityRole="button"
-          accessibilityLabel={translate("decks:cardScan.torch")}
-          accessibilityValue={lit ? { text: formatPercent(torchLevel) } : undefined}
-          accessibilityState={{ selected: lit }}
+          accessibilityLabel={translate("decks:cardScan.newScans")}
           style={$railButton}
-          onPress={onTorch}
+          onPress={onSettings}
         >
-          <Icon icon="flash" size={22} color={lit ? theme.colors.tint : ON_CAMERA} />
-          {steps.length > 2 && lit ? (
-            <View style={$torchDots} pointerEvents="none">
-              {steps.slice(1).map((step, index) => (
-                <View
-                  key={step}
-                  style={[
-                    $torchDot,
-                    index < litStepIndex ? { backgroundColor: theme.colors.tint } : $torchDotDim,
-                  ]}
-                />
-              ))}
-            </View>
-          ) : null}
+          <Icon icon="settings" size={22} color={ON_CAMERA} />
         </TouchableOpacity>
-      ) : null}
-      <TouchableOpacity
-        testID="card-scan-settings"
-        accessibilityRole="button"
-        accessibilityLabel={translate("decks:cardScan.newScans")}
-        style={$railButton}
-        onPress={onSettings}
-      >
-        <Icon icon="settings" size={22} color={ON_CAMERA} />
-      </TouchableOpacity>
+      </View>
     </View>
   )
 }
@@ -474,41 +526,71 @@ export function ScanLanguageSheet({
 
 const $bar: ViewStyle = {
   flexDirection: "row",
-  minHeight: 44,
+  minHeight: 40,
   borderTopWidth: StyleSheet.hairlineWidth,
   borderTopColor: CAMERA_HAIRLINE,
 }
-const $segment: ViewStyle = {
+const $segmentWrap: ViewStyle = {
   flexDirection: "row",
-  flexGrow: 1,
   alignItems: "center",
   justifyContent: "center",
-  gap: 3,
-  paddingHorizontal: 8,
+}
+const $segmentButton: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 2,
+  paddingHorizontal: 6,
+  minHeight: 38,
+}
+const $confirmTick: ViewStyle = {
+  paddingHorizontal: 5,
+  paddingVertical: 6,
+  borderStartWidth: StyleSheet.hairlineWidth,
+  borderStartColor: CAMERA_HAIRLINE,
 }
 const $segmentShrink: ViewStyle = {
-  flexShrink: 1,
+  flex: 1,
   minWidth: 0,
 }
 const $segmentFixed: ViewStyle = {
   flexShrink: 0,
 }
-const $segmentLabelShrink: TextStyle = {
-  flexShrink: 1,
+const $segmentAmber: ViewStyle = {
+  borderWidth: 1.5,
+  borderStyle: "dashed",
+  borderColor: CAMERA_WARN,
+  borderRadius: radius.xs,
+  margin: 2,
+}
+const $segmentRed: ViewStyle = {
+  borderWidth: 2,
+  borderStyle: "solid",
+  borderColor: "#FF5C5C",
+  borderRadius: radius.xs,
+  margin: 2,
 }
 const $segmentDivider: ViewStyle = {
   borderStartWidth: StyleSheet.hairlineWidth,
   borderStartColor: CAMERA_HAIRLINE,
 }
-const RAIL_WIDTH = 40
-const $rail: ViewStyle = {
+const $railWrap: ViewStyle = {
   position: "absolute",
-  width: RAIL_WIDTH,
-  borderRadius: radius.lg,
+  start: 0,
+  end: 0,
+  alignItems: "center",
+}
+const $rail: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  paddingHorizontal: 6,
+  borderRadius: radius.full,
   backgroundColor: CAMERA_BACKING,
 }
 const $railButton: ViewStyle = {
-  height: 48,
+  minWidth: 48,
+  height: 44,
+  paddingHorizontal: 10,
   alignItems: "center",
   justifyContent: "center",
   gap: 3,
