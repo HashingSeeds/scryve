@@ -876,7 +876,9 @@ export function RulesScreen({
         scrolledForEntry.current = activeEntry
       }}
       onScroll={(event) => {
-        scrollOffsets.current.set(activeEntry, event.nativeEvent.contentOffset.y)
+        const y = event.nativeEvent.contentOffset.y
+        if (y > 0) scrolledForEntry.current = activeEntry
+        scrollOffsets.current.set(activeEntry, y)
       }}
       onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
       onContentSizeChange={

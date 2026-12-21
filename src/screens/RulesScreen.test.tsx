@@ -681,3 +681,77 @@ it("clamps restored scroll offset to the closest reachable offset when the list 
   scrollToOffset.mockRestore()
   jest.useRealTimers()
 })
+
+it("cancels pending scroll restoration when the player scrolls first", () => {
+  jest.useFakeTimers()
+  const scrollToOffset = jest
+    .spyOn(FlatList.prototype, "scrollToOffset")
+    .mockImplementation(() => {})
+  const onOpenRule = jest.fn()
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="root"
+        ruleId="702.19g"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.scroll(view.getByTestId("rules-list"), {
+    nativeEvent: {
+      contentOffset: { x: 0, y: 240 },
+      contentSize: { width: 400, height: 1200 },
+      layoutMeasurement: { width: 400, height: 700 },
+    },
+  })
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="733-1"
+        ruleId="733"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  scrollToOffset.mockClear()
+
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <RulesScreen
+        source={GAME_RULES.mtg}
+        system="mtg"
+        entryKey="root"
+        ruleId="702.19g"
+        onOpenRule={onOpenRule}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent(view.getByTestId("rules-list"), "layout", {
+    nativeEvent: { layout: { height: 700 } },
+  })
+  fireEvent(view.getByTestId("rule-702.19"), "layout", {
+    nativeEvent: { layout: { height: 60 } },
+  })
+  fireEvent(view.getByTestId("rule-702.19a"), "layout", {
+    nativeEvent: { layout: { height: 140 } },
+  })
+  fireEvent(view.getByTestId("rules-list"), "contentSizeChange", 400, 900)
+  fireEvent.scroll(view.getByTestId("rules-list"), {
+    nativeEvent: {
+      contentOffset: { x: 0, y: 80 },
+      contentSize: { width: 400, height: 900 },
+      layoutMeasurement: { width: 400, height: 700 },
+    },
+  })
+
+  act(() => {
+    jest.advanceTimersByTime(150)
+  })
+  expect(scrollToOffset).not.toHaveBeenCalled()
+  scrollToOffset.mockRestore()
+  jest.useRealTimers()
+})
