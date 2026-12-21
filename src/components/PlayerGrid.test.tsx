@@ -1,5 +1,6 @@
 import { AccessibilityInfo, Dimensions, StyleSheet } from "react-native"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
+import * as Reanimated from "react-native-reanimated"
 import { LinearGradient } from "react-native-svg"
 
 import { asPlayerId } from "@/features/game/domain"
@@ -1349,5 +1350,32 @@ describe("PlayerGrid", () => {
     expect(getScreenCornerSquaringStyle({ rows, rowIndex: 0, columnIndex: 0 })).toEqual({
       borderTopLeftRadius: 0,
     })
+  })
+
+  it("skips seat entering animations on initial board mount", () => {
+    const spy = jest.spyOn(Reanimated, "LayoutAnimationConfig")
+    try {
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <PlayerGrid players={players(4)} onChange={jest.fn()} />
+        </ThemeProvider>,
+      )
+      expect(view.getByTestId("player-cell-seat-1")).toBeTruthy()
+      const rowWrapper = spy.mock.calls.find(
+        ([props]) =>
+          props.skipEntering === true &&
+          Array.isArray(props.children) &&
+          props.children.some(
+            (child) =>
+              child &&
+              typeof child === "object" &&
+              "props" in child &&
+              (child.props as { testID?: string }).testID === "player-grid-row-0",
+          ),
+      )
+      expect(rowWrapper).toBeDefined()
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
