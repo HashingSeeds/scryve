@@ -330,7 +330,15 @@ describe("AddDeckToCollectionSheet", () => {
       oracleId: "ora-kotis",
       scryfallId: "tdc-5",
     }
-    let syncState = { supported: true, syncing: true, printingsSyncing: true, version: 1 }
+    let syncState = {
+      supported: true,
+      syncing: true,
+      printingsSyncing: true,
+      version: 1,
+      offline: false,
+      failed: false,
+      retry: jest.fn(),
+    }
     const syncSpy = jest.spyOn(catalogSync, "useCatalogSync").mockImplementation(() => syncState)
 
     try {
@@ -375,7 +383,13 @@ describe("AddDeckToCollectionSheet", () => {
         ],
         "v2",
       )
-      syncState = { supported: true, syncing: true, printingsSyncing: false, version: 2 }
+      syncState = {
+        ...syncState,
+        supported: true,
+        syncing: true,
+        printingsSyncing: false,
+        version: 2,
+      }
       view.rerender(
         <ThemeProvider initialContext="dark">
           <AddDeckToCollectionSheet
@@ -404,7 +418,13 @@ describe("AddDeckToCollectionSheet", () => {
 
       localCardDb.clearAll()
       catalogDb.clearAll()
-      syncState = { supported: true, syncing: true, printingsSyncing: true, version: 2 }
+      syncState = {
+        ...syncState,
+        supported: true,
+        syncing: true,
+        printingsSyncing: true,
+        version: 2,
+      }
       const onStalledAdded = jest.fn()
       const stalledView = render(
         <ThemeProvider initialContext="dark">
@@ -440,7 +460,13 @@ describe("AddDeckToCollectionSheet", () => {
         collectorNumber: "410",
         quantity: 1,
       })
-      syncState = { supported: true, syncing: true, printingsSyncing: true, version: 3 }
+      syncState = {
+        ...syncState,
+        supported: true,
+        syncing: true,
+        printingsSyncing: true,
+        version: 3,
+      }
       const nameOnlyView = render(
         <ThemeProvider initialContext="dark">
           <AddDeckToCollectionSheet

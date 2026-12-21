@@ -454,6 +454,12 @@ function ScanSession({
     const names = catalogSync.version >= 0 ? catalogDb.listPrintingNames(catalogGame) : []
     return names.length > 0 ? cardNameIndex(names) : undefined
   }, [catalogGame, catalogSync.version, game, nameIndex])
+  const catalogUnavailable =
+    !effectiveNameIndex &&
+    catalogSync.supported &&
+    !catalogSync.syncing &&
+    (catalogSync.offline || catalogSync.failed)
+  const catalogLoading = !effectiveNameIndex && catalogSync.supported && catalogSync.syncing
   const languageHintState = useRef(newLanguageMismatchHintState())
   const [showLanguageHint, setShowLanguageHint] = useState(false)
   const chineseHintState = useRef(newLanguageMismatchHintState())
@@ -515,6 +521,9 @@ function ScanSession({
   const [added, setAdded] = useState<ScannedCard[]>([])
   const addedRef = useRef(added)
   const [status, setStatus] = useState<ScanStatus>("looking")
+  useEffect(() => {
+    if (effectiveNameIndex && status === "loading") setStatus("looking")
+  }, [effectiveNameIndex, status])
   const [fixing, setFixing] = useState<ScannedCard>()
   const [previewing, setPreviewing] = useState<ScannedCard>()
   const [pickingPrinting, setPickingPrinting] = useState<{
@@ -2056,7 +2065,41 @@ function ScanSession({
                   <View
                     style={[$hintSlot, { minHeight: 2 * $sizeStyles.sm.lineHeight * fontScale }]}
                   >
-                    {typeof status === "object" && "feedback" in status ? (
+                    {catalogUnavailable ? (
+                      catalogSync.offline ? (
+                        <Text
+                          testID="card-scan-catalog-offline"
+                          size="sm"
+                          numberOfLines={2}
+                          style={$hint}
+                          tx="decks:cardScan.catalogOffline"
+                        />
+                      ) : (
+                        <TouchableOpacity
+                          testID="card-scan-catalog-retry"
+                          accessibilityRole="button"
+                          style={[$samePill, { borderColor: CAMERA_WARN }]}
+                          hitSlop={PILL_HIT_SLOP}
+                          onPress={catalogSync.retry}
+                        >
+                          <Text
+                            size="sm"
+                            weight="medium"
+                            numberOfLines={1}
+                            style={{ color: CAMERA_WARN }}
+                            tx="decks:cardScan.catalogRetry"
+                          />
+                        </TouchableOpacity>
+                      )
+                    ) : catalogLoading ? (
+                      <Text
+                        testID="card-scan-catalog-loading"
+                        size="sm"
+                        numberOfLines={2}
+                        style={$hint}
+                        tx="decks:cardScan.loading"
+                      />
+                    ) : typeof status === "object" && "feedback" in status ? (
                       <TouchableOpacity
                         testID="card-scan-match-feedback"
                         accessibilityRole="button"

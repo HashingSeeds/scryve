@@ -441,6 +441,8 @@ export default {
     title: "Scanner des cartes",
     looking: "Placez une carte dans le cadre",
     loading: "Chargement des noms de cartes…",
+    catalogOffline: "Connectez-vous à Internet pour télécharger les noms de cartes.",
+    catalogRetry: "Impossible de télécharger les noms de cartes. Touchez pour réessayer.",
     steady: "Ne bougez pas",
     unsure: "Impossible d’identifier cette carte. Tenez-la à plat et réessayez.",
     same: "Même carte. Touchez pour en ajouter une autre.",
