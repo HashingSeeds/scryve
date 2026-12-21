@@ -31,6 +31,7 @@ import { BoardSearch } from "./BoardSearch"
 import type { DiceTool } from "./dice"
 import { GameBoardStage, type GameBoardStageProps } from "./GameBoardStage"
 import { getPlayerGridLayoutOptions, type PlayerGridLayoutVariant } from "./playerLayouts"
+import { setBoardSearchOpen, useOnReturnToGame } from "./returnToGame"
 import type { GamePlayer } from "./types"
 import { useDice, type DiceRollSync } from "./useDice"
 import type { SystemId } from "../../../convex/lib/systems"
@@ -136,7 +137,20 @@ export function useBoardChrome({
   const canPickLayout =
     !layout.locked && (getPlayerGridLayoutOptions(playerCount).length > 1 || Boolean(layout.seats))
 
-  const closeMenu = useCallback(() => setMenuOpen(false), [])
+  const updateSearching = useCallback((next: boolean) => {
+    setBoardSearchOpen(next)
+    setSearching(next)
+  }, [])
+  const closeMenu = useCallback(() => {
+    setBoardSearchOpen(false)
+    setMenuOpen(false)
+  }, [])
+  useOnReturnToGame(() => {
+    setBoardSearchOpen(false)
+    setMenuOpen(false)
+    setSearching(false)
+  })
+  useEffect(() => () => setBoardSearchOpen(false), [])
   const closeLayout = useCallback(() => setLayoutOpen(false), [])
   const closeGame = useCallback(() => setGameOpen(false), [])
   const fromMenu = useCallback(
@@ -244,7 +258,7 @@ export function useBoardChrome({
           accountEntry,
           midGame,
           onRules,
-          onSearchingChange: setSearching,
+          onSearchingChange: updateSearching,
           onLeave: closeMenu,
           go: {
             history: onHistory,

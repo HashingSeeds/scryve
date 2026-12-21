@@ -1,6 +1,7 @@
 import { Linking } from "react-native"
-import { act, fireEvent, render } from "@testing-library/react-native"
+import { act, render } from "@testing-library/react-native"
 
+import { setBoardSearchOpen } from "@/features/game/returnToGame"
 import { GAME_RULES } from "@/features/rules/gameRules"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
@@ -50,22 +51,21 @@ jest.mock("@/utils/analytics", () => ({
 }))
 
 type RulesScreenProps = {
-  active?: boolean
   ruleId?: string
   back?: { label: string; onPress: () => void }
   onOpenRule: (id: string, query?: string) => void
+  onReturnToGame?: () => void
   onCards?: () => void
 }
 
-function activeProps() {
-  for (let i = mockRulesScreen.mock.calls.length - 1; i >= 0; i--) {
-    const props = mockRulesScreen.mock.calls[i][0] as RulesScreenProps
-    if (props.active) return props
-  }
-  throw new Error("no active RulesScreen render")
+function latestProps() {
+  const last = mockRulesScreen.mock.calls.at(-1)?.[0]
+  if (!last) throw new Error("no RulesScreen render")
+  return last as RulesScreenProps
 }
 
 beforeEach(() => {
+  setBoardSearchOpen(false)
   mockRulesShown = true
   mockRulesScreen.mockClear()
   mockBack.mockClear()
@@ -121,40 +121,48 @@ it("links to the official page when the server switches a system's rules off", (
   expect(mockRulesScreen).not.toHaveBeenCalled()
 })
 
-it("tracks rule navigation inside the sheet and only shows back for rule history", () => {
+it("tracks rule navigation and offers Back to game once drilled in", () => {
   mockParams = { system: "mtg" }
   renderRoute()
 
-  expect(activeProps().ruleId).toBeUndefined()
-  expect(activeProps().back).toBeUndefined()
-  expect(activeProps().onCards).toBeUndefined()
+  expect(latestProps().ruleId).toBeUndefined()
+  expect(latestProps().back?.label).toBe("Play")
+  expect(latestProps().onReturnToGame).toBeUndefined()
+  expect(latestProps().onCards).toBeUndefined()
 
-  act(() => activeProps().onOpenRule("702.19"))
+  act(() => latestProps().onOpenRule("702.19"))
   expect(mockPush).not.toHaveBeenCalled()
-  expect(activeProps().ruleId).toBe("702.19")
-  expect(activeProps().back?.label).toBe("Rules")
+  expect(latestProps().ruleId).toBe("702.19")
+  expect(latestProps().back?.label).toBe("Rules")
+  expect(latestProps().onReturnToGame).toBeDefined()
 
-  act(() => activeProps().onOpenRule("704.5"))
-  expect(activeProps().ruleId).toBe("704.5")
-  expect(activeProps().back?.label).toBe("702.19")
+  act(() => latestProps().onOpenRule("704.5"))
+  expect(latestProps().ruleId).toBe("704.5")
+  expect(latestProps().back?.label).toBe("702.19")
 
-  act(() => activeProps().back?.onPress())
-  expect(activeProps().ruleId).toBe("702.19")
+  act(() => latestProps().back?.onPress())
+  expect(latestProps().ruleId).toBe("702.19")
   expect(mockBack).not.toHaveBeenCalled()
 
-  act(() => activeProps().back?.onPress())
-  expect(activeProps().ruleId).toBeUndefined()
-  expect(activeProps().back).toBeUndefined()
+  act(() => latestProps().back?.onPress())
+  expect(latestProps().ruleId).toBeUndefined()
+  expect(latestProps().back?.label).toBe("Play")
+  expect(latestProps().onReturnToGame).toBeUndefined()
   expect(mockBack).not.toHaveBeenCalled()
 })
 
-it("leaves the route from the sheet close button", () => {
-  mockParams = { system: "mtg" }
-  const view = renderRoute()
-  act(() => activeProps().onOpenRule("702.19"))
-  act(() => activeProps().onOpenRule("704.5"))
+it("labels back as Search and shows Back to game when opened from board search", () => {
+  setBoardSearchOpen(true)
+  mockParams = { system: "mtg", rule: "702.19", mid_game: "1" }
+  renderRoute()
 
-  fireEvent.press(view.getByTestId("rules-sheet-close"))
+  expect(latestProps().back?.label).toBe("Search")
+  expect(latestProps().onReturnToGame).toBeDefined()
+
+  act(() => latestProps().onOpenRule("704.5"))
+  expect(latestProps().back?.label).toBe("702.19")
+
+  act(() => latestProps().onReturnToGame?.())
   expect(mockBack).toHaveBeenCalledTimes(1)
 })
 
@@ -163,10 +171,10 @@ it("counts a rule again after going back and reopening it", () => {
   capture.mockClear()
   mockParams = { system: "mtg" }
   const view = renderRoute()
-  act(() => activeProps().onOpenRule("702.19", "trample"))
-  act(() => activeProps().back?.onPress())
-  expect(activeProps().ruleId).toBeUndefined()
-  act(() => activeProps().onOpenRule("702.19", "trample"))
+  act(() => latestProps().onOpenRule("702.19", "trample"))
+  act(() => latestProps().back?.onPress())
+  expect(latestProps().ruleId).toBeUndefined()
+  act(() => latestProps().onOpenRule("702.19", "trample"))
 
   view.unmount()
   expect(capture).toHaveBeenCalledWith(
@@ -180,7 +188,7 @@ it("reports the rules opened, in order, when the route closes", () => {
   capture.mockClear()
   mockParams = { system: "mtg", rule: "702.19", mid_game: "1" }
   const view = renderRoute()
-  act(() => activeProps().onOpenRule("704.5", "death"))
+  act(() => latestProps().onOpenRule("704.5", "death"))
 
   view.unmount()
   expect(capture).toHaveBeenCalledWith(

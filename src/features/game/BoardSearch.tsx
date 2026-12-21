@@ -2,7 +2,7 @@ import { type ComponentRef, useDeferredValue, useEffect, useMemo, useRef, useSta
 import type { TextStyle, ViewStyle } from "react-native"
 import { Keyboard, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
 import { useKeyboardState } from "react-native-keyboard-controller"
-import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated"
+import Animated, { FadeIn, FadeOut, FadeOutUp, ReduceMotion } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import type { AccountEntry } from "@/components/AppUtilityMenu"
@@ -78,9 +78,11 @@ const FIELD_HEIGHT = 46
 const TAB_SLOP = { top: 2, bottom: 2, left: 8, right: 8 }
 const ROW_GLYPH = 20
 const DIM_MS = 180
+const PANEL_EXIT_MS = 160
 // why: Reanimated reads the system setting only at startup, so the live preference gates these instead.
 const DIM_ENTERING = FadeIn.duration(DIM_MS).reduceMotion(ReduceMotion.Never)
 const DIM_EXITING = FadeOut.duration(DIM_MS).reduceMotion(ReduceMotion.Never)
+const PANEL_EXITING = FadeOutUp.duration(PANEL_EXIT_MS).reduceMotion(ReduceMotion.Never)
 // why: a web mouse-down would blur an empty field first, which ends the search before the click lands.
 const KEEP_FOCUS =
   Platform.OS === "web"
@@ -228,7 +230,7 @@ export function BoardSearch({
   const openRule = (ruleId?: string) => {
     if (!rules || !system) return
     if (ruleId) {
-      // why: an unhelpful rule should return to the same search, so the rules sheet opens over it and the query, tab, results and list position survive dismissal.
+      // why: an unhelpful rule should return to the same search, so the rules screen pushes over it and the query, tab, results and list position survive dismissal.
       holdViewport()
       Keyboard.dismiss()
       onRules?.(system, ruleId, midGame)
@@ -310,7 +312,12 @@ export function BoardSearch({
           />
         </>
       ) : null}
-      <View testID="board-search" pointerEvents="box-none" style={[themed($panel), { top }]}>
+      <Animated.View
+        testID="board-search"
+        pointerEvents="box-none"
+        exiting={animateFully ? PANEL_EXITING : undefined}
+        style={[themed($panel), { top }]}
+      >
         {ownerId && typed && tab === "all" ? (
           <AccountDecks ownerId={ownerId} onChange={setMine} />
         ) : null}
@@ -424,7 +431,7 @@ export function BoardSearch({
             }}
           />
         ) : null}
-      </View>
+      </Animated.View>
     </>
   )
 }

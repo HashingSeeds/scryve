@@ -1,17 +1,8 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentRef,
-  type ReactNode,
-} from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { FlatList, Keyboard, Pressable, useWindowDimensions, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 import type { ImageStyle } from "expo-image"
 import { useFocusEffect } from "expo-router"
-import { GestureDetector } from "react-native-gesture-handler"
 import { useKeyboardState } from "react-native-keyboard-controller"
 import Animated, {
   Easing,
@@ -20,7 +11,6 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated"
-import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { CardFocusDialog } from "@/components/CardFocusDialog"
 import { CardImage } from "@/components/CardImage"
@@ -68,7 +58,6 @@ import { useComprehensiveRules } from "@/features/rules/rulesSource"
 import { useRulesSearchAnalytics } from "@/features/rules/useRulesSearchAnalytics"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
-import type { SheetDragGesture } from "@/screens/RulesSheet"
 import { useAppTheme } from "@/theme/context"
 import { textEnd } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
@@ -111,13 +100,9 @@ export interface RulesScreenProps {
   ruleId?: string
   glossary?: boolean
   initialQuery?: string
-  active?: boolean
-  sheet?: boolean
-  sheetOpened?: boolean
   back?: BackAction
-  dragGesture?: SheetDragGesture
-  onOverscrollDismiss?: () => void
   onOpenRule: (id: string, query?: string) => void
+  onReturnToGame?: () => void
   onCards?: () => void
   /** why: true only when rules open from a game that's being played, so searches tell board lookups from deck building. */
   midGame?: boolean
@@ -228,25 +213,17 @@ export function RulesScreen({
   ruleId,
   glossary,
   initialQuery,
-  active = true,
-  sheet = false,
-  sheetOpened = false,
   back,
-  dragGesture,
-  onOverscrollDismiss,
   onOpenRule,
+  onReturnToGame,
   onCards,
   midGame = false,
 }: RulesScreenProps) {
   const { theme, themed } = useAppTheme()
-  const insets = useSafeAreaInsets()
   const reducedMotion = useReducedMotion()
   const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0))
   const { rules, failed, retry } = useComprehensiveRules(source)
   const [query, setQuery] = useState(initialQuery ?? "")
-  const [autoFocusSearch, setAutoFocusSearch] = useState(
-    () => !ruleId && !glossary && !initialQuery,
-  )
   const [recent, setRecent] = useState(() => recentRules(source.cacheKey))
   const [tab, setTab] = useState<Tab>(() =>
     glossary ? "glossary" : recent.length > 0 ? "recent" : "contents",
@@ -292,27 +269,12 @@ export function RulesScreen({
       ? above.reduce((sum, row) => sum + rowHeights[row.key], viewportHeight)
       : undefined
   const list = useRef<FlatList<Row>>(null)
-  const searchField = useRef<ComponentRef<typeof TextField>>(null)
-  const loaded = Boolean(rules)
-  // why: iOS blocks the UI thread over 100 ms to bring up the keyboard, so a sheet focuses search once it stops moving instead of hitching its slide.
-  useEffect(() => {
-    if (!sheet || !autoFocusSearch || (active && !(sheetOpened && loaded))) return
-    if (active) searchField.current?.focus()
-    setAutoFocusSearch(false)
-  }, [sheet, sheetOpened, loaded, autoFocusSearch, active])
   const scrolledForRule = useRef<string | undefined>(undefined)
   const section = rules && ruleId ? findRules(rules, ruleId)?.section : undefined
   useEffect(() => {
-    if (active && !ruleId) setRecent(recentRules(source.cacheKey))
-  }, [active, ruleId, source.cacheKey])
-  useEffect(() => {
     setPeek(undefined)
     scrolledForRule.current = undefined
-    if (ruleId) {
-      setAutoFocusSearch(false)
-    } else {
-      setRecent(recentRules(source.cacheKey))
-    }
+    if (!ruleId) setRecent(recentRules(source.cacheKey))
   }, [ruleId, source.cacheKey])
   useEffect(() => {
     if (section && ruleId) rememberRule(source.cacheKey, ruleId)
@@ -758,16 +720,15 @@ export function RulesScreen({
     paddingTop: interpolate(tabsOpen.value, [0, 1], [0, tabsGap]),
   }))
 
-  const topBar = home ? (
+  const searchBar = (
     <View style={themed($searchBar)}>
       <TextField
-        ref={searchField}
         testID="rules-search"
         accessibilityLabel={translate("play:rules.search")}
         placeholderTx="play:rules.search"
         value={query}
         onChangeText={setQuery}
-        autoFocus={autoFocusSearch && !sheet}
+        autoFocus={!ruleId && !glossary && !initialQuery}
         autoCorrect={false}
         autoCapitalize="none"
         returnKeyType="search"
@@ -792,22 +753,6 @@ export function RulesScreen({
         </View>
       </Animated.View>
     </View>
-  ) : (
-    <Header
-      title={title}
-      safeAreaEdges={sheet ? [] : ["top"]}
-      LeftActionComponent={back ? <HeaderBack testID="rules-back" {...back} /> : undefined}
-      rightTx={onCards ? "play:rules.cards" : undefined}
-      onRightPress={onCards}
-    />
-  )
-
-  const topChrome = dragGesture ? (
-    <GestureDetector gesture={dragGesture}>
-      <View>{topBar}</View>
-    </GestureDetector>
-  ) : (
-    topBar
   )
 
   const messageBody = !RULES_TEXT_IN_APP ? (
@@ -850,11 +795,6 @@ export function RulesScreen({
       onScrollToIndexFailed={({ index }) =>
         setTimeout(() => list.current?.scrollToIndex({ index, animated: false }), 50)
       }
-      onScrollEndDrag={(event) => {
-        if (sheet && onOverscrollDismiss && event.nativeEvent.contentOffset.y < -65) {
-          onOverscrollDismiss()
-        }
-      }}
       keyExtractor={(row) => row.key}
       renderItem={renderRow}
       automaticallyAdjustContentInsets={false}
@@ -863,7 +803,7 @@ export function RulesScreen({
       keyboardDismissMode="on-drag"
       contentContainerStyle={[
         themed($list),
-        sheet && { paddingBottom: Math.max(insets.bottom, keyboard) + theme.spacing.xl },
+        keyboard > 0 && { paddingBottom: keyboard + theme.spacing.xl },
         pinnedHeight !== undefined && { minHeight: pinnedHeight },
       ]}
       ListEmptyComponent={
@@ -933,20 +873,6 @@ export function RulesScreen({
     />
   ) : null
 
-  if (sheet) {
-    return (
-      <View style={$flex}>
-        {messageBody ?? (
-          <>
-            {topChrome}
-            {listNode}
-          </>
-        )}
-        {cardDialog}
-      </View>
-    )
-  }
-
   return (
     <Screen
       preset="fixed"
@@ -954,18 +880,19 @@ export function RulesScreen({
       backgroundColor={theme.colors.background}
       contentContainerStyle={$flex}
     >
-      {home || messageBody ? (
-        <Header
-          title={title}
-          safeAreaEdges={["top"]}
-          LeftActionComponent={back ? <HeaderBack testID="rules-back" {...back} /> : undefined}
-          rightTx={onCards ? "play:rules.cards" : undefined}
-          onRightPress={onCards}
-        />
-      ) : null}
+      <Header
+        title={title}
+        titleMode={onReturnToGame && !home ? "flex" : "center"}
+        safeAreaEdges={["top"]}
+        LeftActionComponent={back ? <HeaderBack testID="rules-back" {...back} /> : undefined}
+        rightTx={
+          onReturnToGame ? "connected:nearby.backToGame" : onCards ? "play:rules.cards" : undefined
+        }
+        onRightPress={onReturnToGame ?? onCards}
+      />
       {messageBody ?? (
         <>
-          {topBar}
+          {home ? searchBar : null}
           {listNode}
         </>
       )}

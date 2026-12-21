@@ -3,6 +3,8 @@ import type { StyleProp, TextStyle, ViewStyle } from "react-native"
 import { Platform, StyleSheet, View } from "react-native"
 import Animated, {
   Easing,
+  FadeIn,
+  FadeOut,
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
@@ -135,6 +137,8 @@ const ACTION_START_SCALE = 0.5
 const ACTION_START_ROTATION_LAG_DEG = 25
 const ACTION_POSE_SPRING = { damping: 13, stiffness: 210, mass: 0.8 } as const
 const SIGNAL_BADGE_SCALE_MS = 180
+const MENU_FADE_MS = 180
+const ACTION_LEAVE_MS = 160
 const ATTENTION_POP_SCALE = 1.1
 const ATTENTION_POP_RISE_MS = 130
 const ATTENTION_POP_SETTLE_MS = 190
@@ -147,6 +151,8 @@ const FADE_LEAVES = Platform.OS === "ios"
 const GATED_MOTION = ReduceMotion.Never
 const BADGE_ENTERING = ZoomIn.duration(SIGNAL_BADGE_SCALE_MS).reduceMotion(GATED_MOTION)
 const BADGE_EXITING = ZoomOut.duration(SIGNAL_BADGE_SCALE_MS).reduceMotion(GATED_MOTION)
+const BACKDROP_ENTERING = FadeIn.duration(MENU_FADE_MS).reduceMotion(GATED_MOTION)
+const BACKDROP_EXITING = FadeOut.duration(MENU_FADE_MS).reduceMotion(GATED_MOTION)
 const PENTAGON_SPIN_SPRING = {
   damping: 18,
   stiffness: 220,
@@ -298,16 +304,25 @@ function percentAnchorStyle(anchor: { x: number; y: number }): ViewStyle {
 
 export function GameMenuBackdrop({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { themed } = useAppTheme()
+  const animate = useReducedMotion() === false
   useCloseOnBack(open, onClose)
   if (!open) return null
   return (
-    <BoardPressable
-      testID="game-menu-backdrop"
-      accessibilityRole="button"
-      accessibilityLabel={translate("board:menu.close")}
-      style={themed($backdrop)}
-      onPress={onClose}
-    />
+    <>
+      <Animated.View
+        pointerEvents="none"
+        entering={animate ? BACKDROP_ENTERING : undefined}
+        exiting={animate ? BACKDROP_EXITING : undefined}
+        style={themed($backdrop)}
+      />
+      <BoardPressable
+        testID="game-menu-backdrop"
+        accessibilityRole="button"
+        accessibilityLabel={translate("board:menu.close")}
+        style={$backdropTarget}
+        onPress={onClose}
+      />
+    </>
   )
 }
 
@@ -686,7 +701,10 @@ function RadialAction({
 
   useEffect(() => {
     if (!open) {
-      arrive.value = 0
+      arrive.value =
+        animateFully && arrive.value > 0
+          ? withTiming(0, { duration: ACTION_LEAVE_MS, easing: POP_EASING })
+          : 0
       return
     }
     arrive.value = animateFully
@@ -795,6 +813,10 @@ const $cluster: ViewStyle = {
 const $clusterCenter: ViewStyle = { left: CLUSTER_SIZE / 2, top: CLUSTER_SIZE / 2 }
 // why: Android drops touches outside the cluster box, so half the box must stay larger than the status line's reach.
 const $clusterStatusRow: ViewStyle = { left: 0, right: 0, top: CLUSTER_SIZE / 2 }
+const $backdropTarget: ViewStyle = {
+  ...StyleSheet.absoluteFill,
+  zIndex: 10,
+}
 const $backdrop: ThemedStyle<ViewStyle> = ({ colors }) => ({
   ...StyleSheet.absoluteFill,
   zIndex: 10,

@@ -146,7 +146,8 @@ export function Header(props: HeaderProps) {
     paddingEnd: Math.max(sideInsets[endEdge] - sideGutter[endEdge], 0),
   }
   const { fontScale } = useWindowDimensions()
-  const centered = titleMode === "center" && fontScale <= CENTERED_TITLE_MAX_FONT_SCALE
+  const shrinksTitle = fontScale <= CENTERED_TITLE_MAX_FONT_SCALE
+  const centered = titleMode === "center" && shrinksTitle
 
   const titleContent = titleTx ? translate(titleTx, titleTxOptions) : title
   const centeredInset = Math.max(spacing.xxl, actionWidths.left, actionWidths.right)
@@ -169,7 +170,7 @@ export function Header(props: HeaderProps) {
       text={titleContent}
       onLayout={measuresTitle ? measureTitle("title") : undefined}
       numberOfLines={1}
-      adjustsFontSizeToFit={centered}
+      adjustsFontSizeToFit={shrinksTitle}
       minimumFontScale={TITLE_MIN_FONT_SCALE}
       maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
       style={[$title, $titleStyleOverride]}

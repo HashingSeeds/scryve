@@ -145,6 +145,7 @@ function renderRules(
     initialQuery?: string
     backLabel?: string
     onOpenRule?: (id: string) => void
+    onReturnToGame?: () => void
     midGame?: boolean
   } = {},
 ) {
@@ -155,6 +156,7 @@ function renderRules(
         system="mtg"
         back={{ label: props.backLabel ?? "Game", onPress: jest.fn() }}
         onOpenRule={props.onOpenRule ?? jest.fn()}
+        onReturnToGame={props.onReturnToGame}
         initialQuery={props.initialQuery}
         ruleId={props.ruleId}
         midGame={props.midGame}
@@ -503,4 +505,11 @@ it("shows reminder-text fallbacks for mechanics missing from the CR and skips du
 
   fireEvent.press(view.getByTestId("rules-reminder-Assimilate"))
   expect(view.getByText("The Borg Queen")).toBeTruthy()
+})
+
+it("shows Back to game in the header when provided", () => {
+  const onReturnToGame = jest.fn()
+  const view = renderRules({ ruleId: "702.19", backLabel: "Search", onReturnToGame })
+  fireEvent.press(view.getByText("Back to game"))
+  expect(onReturnToGame).toHaveBeenCalledTimes(1)
 })
