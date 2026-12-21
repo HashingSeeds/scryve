@@ -141,13 +141,18 @@ it("passes the mid-game flag from the route to the rules screen", () => {
   }
 })
 
-it("links to the official page and closes board search when the server switches a system's rules off", () => {
+it("links to the official page and closes board search only when launched from that search", () => {
   const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(true)
   setBoardMenuOpen("board-1", true)
-  mockParams = { system: "mtg", board: "board-1" }
   mockRulesShown = false
+
+  mockParams = { system: "mtg" }
   renderRoute()
   expect(openURL).toHaveBeenCalledWith(GAME_RULES.mtg.pageUrl)
+  expect(isReturnToGamePendingForTests("board-1")).toBe(false)
+
+  mockParams = { system: "mtg", board: "board-1" }
+  renderRoute()
   expect(mockRulesScreen).not.toHaveBeenCalled()
   expect(isReturnToGamePendingForTests("board-1")).toBe(true)
 })

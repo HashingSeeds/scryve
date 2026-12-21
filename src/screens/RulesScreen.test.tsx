@@ -607,6 +607,9 @@ it("waits for a two-stage layout to reach the saved height before restoring scro
     nativeEvent: { layout: { height: 140 } },
   })
   fireEvent(view.getByTestId("rules-list"), "contentSizeChange", 400, 900)
+  expect(scrollToOffset).not.toHaveBeenCalled()
+
+  fireEvent(view.getByTestId("rules-list"), "contentSizeChange", 400, 1000)
   expect(scrollToOffset).toHaveBeenCalledWith({ offset: 240, animated: false })
   scrollToOffset.mockRestore()
 })

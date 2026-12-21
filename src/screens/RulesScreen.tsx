@@ -308,7 +308,7 @@ export function RulesScreen({
       if (viewportHeight <= 0) return
       if (targetIndex > 0 && (pinnedHeight === undefined || contentHeight + 1 < pinnedHeight))
         return
-      if (savedScrollOffset > 0 && contentHeight < savedScrollOffset) return
+      if (savedScrollOffset > 0 && contentHeight + 1 < savedScrollOffset + viewportHeight) return
       scrolledForEntry.current = activeEntry
       list.current?.scrollToOffset({ offset: savedScrollOffset, animated: false })
       return

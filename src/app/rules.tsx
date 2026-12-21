@@ -90,10 +90,10 @@ export default function RulesRoute() {
 
   useEffect(() => {
     if (rules?.kind !== "link") return
-    if (boardBelowKey) requestReturnToGame(boardBelowKey)
+    if (fromSearch && boardBelowKey) requestReturnToGame(boardBelowKey)
     openRules(rules)
     leave()
-  }, [boardBelowKey, rules])
+  }, [boardBelowKey, fromSearch, rules])
 
   const source = rules?.kind === "text" ? rules : GAME_RULES.mtg
   const activeSystem = rules && system ? system : "mtg"
