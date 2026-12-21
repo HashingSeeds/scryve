@@ -51,7 +51,7 @@ it("only uploads allowlisted, opted-in events and discards the offline queue on 
     { id: "private-game-id", system: "mtg", format: "commander", playerCount: 4 },
     "local",
   )
-  await tick(31_000)
+  await tick(45_000)
   expect(fetchMock).toHaveBeenCalled()
   expect(fetchMock.mock.calls.every(([url]) => url === "https://analytics.invalid/batch/")).toBe(
     true,
@@ -717,4 +717,213 @@ it("keeps sync latency to whole milliseconds and the known transports", () => {
   expect(
     analyticsProperties("sync_latency", { transport: "cloud", scope: "lobby" }),
   ).not.toHaveProperty("scope")
+})
+
+it("allowlists scanner lifecycle events and drops invalid session ids, reasons, or private fields", () => {
+  const { analyticsProperties }: typeof import("./analytics") = require("./analytics")
+  expect(
+    analyticsProperties("card_scan_started", {
+      system: "pokemon",
+      scan_session_id: "scan_abc123456789",
+      name: "Pikachu",
+      ocr: "raw text",
+    }),
+  ).toEqual(
+    expect.objectContaining({
+      system: "pokemon",
+      scan_session_id: "scan_abc123456789",
+    }),
+  )
+  expect(
+    analyticsProperties("card_scan_started", {
+      system: "pokemon",
+      scan_session_id: "user_123456789",
+    }),
+  ).not.toHaveProperty("scan_session_id")
+
+  const progress = analyticsProperties("card_scan_progress", {
+    system: "mtg",
+    scan_session_id: "scan_abc123456789",
+    checkpoint_seq: 2.4,
+    checkpoint_reason: "background",
+    duration_ms: 45_000.6,
+    added_count: 54,
+    failed_count: 1,
+    skipped_count: 2,
+    fixed_count: 1,
+    read_count: 120,
+    outlined_read_count: 90,
+    cardName: "Sol Ring",
+  })
+  expect(progress).toEqual(
+    expect.objectContaining({
+      system: "mtg",
+      scan_session_id: "scan_abc123456789",
+      checkpoint_seq: 2,
+      checkpoint_reason: "background",
+      duration_ms: 45_001,
+      added_count: 54,
+      failed_count: 1,
+      skipped_count: 2,
+      fixed_count: 1,
+      read_count: 120,
+      outlined_read_count: 90,
+    }),
+  )
+  expect(progress).not.toHaveProperty("cardName")
+  expect(
+    analyticsProperties("card_scan_progress", { checkpoint_reason: "frame" }),
+  ).not.toHaveProperty("checkpoint_reason")
+
+  const interrupted = analyticsProperties("card_scan_interrupted", {
+    system: "pokemon",
+    scan_session_id: "scan_abc123456789",
+    exit_reason: "switch_game",
+    duration_ms: 10_000,
+    added_count: 5,
+    failed_count: 0,
+    skipped_count: 0,
+    fixed_count: 0,
+    read_count: 12,
+    outlined_read_count: 8,
+  })
+  expect(interrupted).toEqual(
+    expect.objectContaining({
+      system: "pokemon",
+      scan_session_id: "scan_abc123456789",
+      exit_reason: "switch_game",
+      added_count: 5,
+    }),
+  )
+  expect(
+    analyticsProperties("card_scan_interrupted", { exit_reason: "force_kill" }),
+  ).not.toHaveProperty("exit_reason")
+})
+
+it("retries transient HTTP 503 responses, does not retry permanent 400s, and aborts retries on opt-out", async () => {
+  jest.useFakeTimers()
+  global.fetch = fetchMock
+  jest.spyOn(console, "error").mockImplementation(() => undefined)
+  process.env.EXPO_PUBLIC_POSTHOG_KEY = "test-key"
+  process.env.EXPO_PUBLIC_POSTHOG_HOST = "https://analytics.invalid"
+
+  await jest.isolateModulesAsync(async () => {
+    const localStorage: typeof import("@/utils/storage") = require("@/utils/storage")
+    localStorage.storage.clearAll()
+    const analytics = requireIsolatedAnalytics()
+
+    fetchMock.mockReset()
+    fetchMock
+      .mockResolvedValueOnce({
+        status: 503,
+        text: async () => "unavailable",
+        json: async () => ({}),
+      })
+      .mockResolvedValueOnce({ status: 200, text: async () => "{}", json: async () => ({}) })
+
+    expect(analytics.setAnalyticsEnabled(true, "first_use")).toBe(true)
+    await tick()
+    analytics.captureAnalytics("card_scan_completed", {
+      system: "pokemon",
+      scan_session_id: "scan_retry503test",
+      duration_ms: 5000,
+      added_count: 54,
+      failed_count: 0,
+      skipped_count: 0,
+      fixed_count: 0,
+      read_count: 80,
+      outlined_read_count: 70,
+    })
+    analytics.flushAnalytics()
+    await tick(4_000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(String(fetchMock.mock.calls[1]?.[1].body)).toContain("scan_retry503test")
+
+    fetchMock.mockReset()
+    fetchMock.mockResolvedValue({
+      status: 400,
+      text: async () => "bad request",
+      json: async () => ({}),
+    })
+    analytics.captureAnalytics("card_scan_started", {
+      system: "mtg",
+      scan_session_id: "scan_perm400test",
+    })
+    analytics.flushAnalytics()
+    await tick(15_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    fetchMock.mockReset()
+    fetchMock.mockResolvedValue({
+      status: 503,
+      text: async () => "unavailable",
+      json: async () => ({}),
+    })
+    analytics.captureAnalytics("card_scan_started", {
+      system: "mtg",
+      scan_session_id: "scan_optoutretry",
+    })
+    analytics.flushAnalytics()
+    await tick(500)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    analytics.setAnalyticsEnabled(false)
+    await tick(15_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(
+      localStorage.storage.getAllKeys().filter((key) => key.startsWith("scryve.posthog.")),
+    ).toEqual([])
+
+    fetchMock.mockReset()
+    fetchMock.mockResolvedValue({
+      status: 503,
+      text: async () => "unavailable",
+      json: async () => ({}),
+    })
+    analytics.setAnalyticsEnabled(true)
+    await tick()
+    analytics.captureAnalytics("card_scan_started", {
+      system: "mtg",
+      scan_session_id: "scan_exhaust503",
+    })
+    analytics.flushAnalytics()
+    await tick(15_000)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+
+    fetchMock.mockReset()
+    fetchMock.mockResolvedValue({ status: 200, text: async () => "{}", json: async () => ({}) })
+    analytics.captureAnalytics("card_scan_started", {
+      system: "pokemon",
+      scan_session_id: "scan_afterexhaust",
+    })
+    analytics.flushAnalytics()
+    await tick(1_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(String(fetchMock.mock.calls[0]?.[1].body)).toContain("scan_afterexhaust")
+
+    fetchMock.mockReset()
+    fetchMock
+      .mockResolvedValueOnce({
+        status: 503,
+        text: async () => "unavailable",
+        json: async () => ({}),
+      })
+      .mockResolvedValue({ status: 200, text: async () => "{}", json: async () => ({}) })
+    analytics.captureAnalytics("card_scan_started", {
+      system: "mtg",
+      scan_session_id: "scan_reoptinold",
+    })
+    analytics.flushAnalytics()
+    await tick(500)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    analytics.setAnalyticsEnabled(false)
+    analytics.setAnalyticsEnabled(true)
+    await tick(5_000)
+    const sentBodies = fetchMock.mock.calls
+      .slice(1)
+      .map(([, opts]) => String(opts.body))
+      .join("")
+    expect(sentBodies).not.toContain("scan_reoptinold")
+    analytics.setAnalyticsEnabled(false)
+    await tick()
+  })
 })

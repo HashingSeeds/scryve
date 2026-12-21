@@ -52,6 +52,8 @@ const values = {
   card_certainty: ["confirmed", "ambiguous"],
   printing_certainty: ["confirmed", "ambiguous", "default", "none"],
   finish: ["nonfoil", "foil", "etched", "reverse_holo", "first_ed"],
+  exit_reason: ["switch_game", "unmount", "close_aborted"],
+  checkpoint_reason: ["periodic", "background"],
 } as const
 
 const LATENCY_KEYS = [
@@ -145,6 +147,7 @@ const NUMBER_KEYS = new Set<string>([
   "problem_count",
   "estimate_cents",
   "candidate_count",
+  "checkpoint_seq",
 ])
 
 export type GameEndSource = (typeof values.end_source)[number]
@@ -157,6 +160,25 @@ type GameProperties = {
   player_count: number
   mode: "local" | "connected"
 }
+export type CardScanSummaryProperties = {
+  system: string
+  scan_session_id?: string
+  duration_ms: number
+  processing_latency_ms?: number
+  first_outline_latency_ms?: number
+  first_band0_ocr_latency_ms?: number
+  first_band1_ocr_latency_ms?: number
+  accept_latency_ms?: number
+  peak_heat?: (typeof values.peak_heat)[number]
+} & Partial<Record<(typeof SCAN_COUNT_KEYS)[number], number>> &
+  Partial<Record<(typeof SCAN_BOOLEAN_KEYS)[number], boolean>> & {
+    added_count: number
+    skipped_count: number
+    fixed_count: number
+    failed_count: number
+    read_count: number
+    outlined_read_count: number
+  }
 type Events = {
   app_opened: Record<string, never>
   game_started: GameProperties
@@ -187,24 +209,27 @@ type Events = {
     role?: (typeof values.role)[number]
     scope?: (typeof values.scope)[number]
   } & Partial<Record<(typeof LATENCY_KEYS)[number], number>>
-  card_scan_completed: {
+  card_scan_started: {
     system: string
+    scan_session_id: string
+  }
+  card_scan_progress: {
+    system: string
+    scan_session_id: string
+    checkpoint_seq: number
+    checkpoint_reason: (typeof values.checkpoint_reason)[number]
     duration_ms: number
-    processing_latency_ms?: number
-    first_outline_latency_ms?: number
-    first_band0_ocr_latency_ms?: number
-    first_band1_ocr_latency_ms?: number
-    accept_latency_ms?: number
-    peak_heat?: (typeof values.peak_heat)[number]
-  } & Partial<Record<(typeof SCAN_COUNT_KEYS)[number], number>> &
-    Partial<Record<(typeof SCAN_BOOLEAN_KEYS)[number], boolean>> & {
-      added_count: number
-      skipped_count: number
-      fixed_count: number
-      failed_count: number
-      read_count: number
-      outlined_read_count: number
-    }
+    added_count: number
+    failed_count: number
+    skipped_count: number
+    fixed_count: number
+    read_count: number
+    outlined_read_count: number
+  }
+  card_scan_completed: CardScanSummaryProperties
+  card_scan_interrupted: CardScanSummaryProperties & {
+    exit_reason: (typeof values.exit_reason)[number]
+  }
   card_scan_printing_review: {
     system: string
     review: (typeof values.review)[number]
@@ -307,8 +332,37 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
   dice_rolled: ["tool", "system"],
   deck_browse_empty: ["system", "format", "status"],
   sync_latency: ["transport", "role", "scope", ...LATENCY_KEYS],
+  card_scan_started: ["system", "scan_session_id"],
+  card_scan_progress: [
+    "system",
+    "scan_session_id",
+    "checkpoint_seq",
+    "checkpoint_reason",
+    "duration_ms",
+    "added_count",
+    "failed_count",
+    "skipped_count",
+    "fixed_count",
+    "read_count",
+    "outlined_read_count",
+  ],
   card_scan_completed: [
     "system",
+    "scan_session_id",
+    "duration_ms",
+    "processing_latency_ms",
+    "first_outline_latency_ms",
+    "first_band0_ocr_latency_ms",
+    "first_band1_ocr_latency_ms",
+    "accept_latency_ms",
+    "peak_heat",
+    ...SCAN_COUNT_KEYS,
+    ...SCAN_BOOLEAN_KEYS,
+  ],
+  card_scan_interrupted: [
+    "system",
+    "scan_session_id",
+    "exit_reason",
     "duration_ms",
     "processing_latency_ms",
     "first_outline_latency_ms",
@@ -357,6 +411,7 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
 
 const RULE_ID = /^(?:\d{1,3}(?:\.\d{1,3}){0,2}[a-z]{0,2}|\d{1,2}-\d{1,2}(?:-\d{1,2})*)$/
 const PRINTING_ID = /^[A-Za-z0-9][A-Za-z0-9 :_./-]{0,79}$/
+const SCAN_SESSION_ID = /^scan_[A-Za-z0-9_-]{8,48}$/
 const LANGUAGE = /^[a-z]{2,3}$/
 const QUERY_LIMIT = 80
 export const RULE_PATH_LIMIT = 10
@@ -365,10 +420,16 @@ let enabled = loadString(CONSENT_KEY) === "yes"
 let revision = 0
 let transportEnabled = enabled
 let cleanup = Promise.resolve()
+let pendingCapture = Promise.resolve()
 let clearQueue: (() => void) | undefined
 let loading: Promise<PostHog> | undefined
 let listening = false
 const requests = new Set<AbortController>()
+const requestRevisions = new WeakMap<object, number>()
+
+export function analyticsConsentRevision() {
+  return enabled ? revision : undefined
+}
 
 export function analyticsEnabled() {
   return enabled
@@ -425,6 +486,8 @@ export function analyticsProperties(event: string, properties: Record<string, un
       if (typeof value === "string" && value) result[key] = value
     } else if (key === "scanned_printing_id" || key === "corrected_printing_id") {
       if (typeof value === "string" && PRINTING_ID.test(value)) result[key] = value
+    } else if (key === "scan_session_id") {
+      if (typeof value === "string" && SCAN_SESSION_ID.test(value)) result[key] = value
     } else if (key === "language") {
       if (typeof value === "string" && LANGUAGE.test(value)) result[key] = value
     } else if (key === "query") {
@@ -469,7 +532,16 @@ async function getClient() {
       // The SDK's optOut/reset retain queued events. Gate the transport too, including retries.
       class ConsentedPostHog extends SDK {
         async fetch(url: string, options: Parameters<PostHog["fetch"]>[1]) {
-          if (!enabled || !transportEnabled) throw new Error("Analytics disabled")
+          const retryKey =
+            options.headers && typeof options.headers === "object" ? options.headers : undefined
+          const batchRevision = retryKey ? (requestRevisions.get(retryKey) ?? revision) : revision
+          if (retryKey) requestRevisions.set(retryKey, batchRevision)
+          const disabledResponse = {
+            status: 400,
+            text: async () => "Analytics disabled",
+            json: async () => ({}),
+          }
+          if (!enabled || !transportEnabled || batchRevision !== revision) return disabledResponse
           // eslint-disable-next-line self-explanatory-code/prefer-self-explanatory-code
           // Remote config cannot be disabled in this SDK version. Only event batches may leave.
           if (new URL(url).pathname !== "/batch/")
@@ -480,11 +552,16 @@ async function getClient() {
           options.signal?.addEventListener("abort", abort)
           requests.add(request)
           try {
-            return await super.fetch(url, {
+            const response = await super.fetch(url, {
               ...options,
               signal: request.signal,
               credentials: "omit",
             })
+            if (revision !== batchRevision || !enabled || !transportEnabled) return disabledResponse
+            return response
+          } catch (error) {
+            if (revision !== batchRevision || !enabled || !transportEnabled) return disabledResponse
+            throw error
           } finally {
             requests.delete(request)
             options.signal?.removeEventListener("abort", abort)
@@ -523,7 +600,8 @@ async function getClient() {
         flushInterval: 30_000,
         maxBatchSize: 50,
         maxQueueSize: 200,
-        fetchRetryCount: 0,
+        fetchRetryCount: 3,
+        fetchRetryDelay: 3_000,
         requestTimeout: 5000,
         before_send: (event) => {
           if (!enabled || !event) return null
@@ -586,19 +664,41 @@ export function captureAnalytics<E extends keyof Events>(event: E, properties: E
   if (!enabled || !analyticsConfigured()) return
   const capturedRevision = revision
   const timestamp = new Date()
-  setTimeout(() => {
-    if (!enabled || revision !== capturedRevision) return
-    void getClient()
-      .then(async (sdk) => {
-        if (!enabled || revision !== capturedRevision) return
-        await cleanup
-        if (!enabled || revision !== capturedRevision) return
-        transportEnabled = true
-        await sdk.optIn()
-        if (enabled && revision === capturedRevision) sdk.capture(event, properties, { timestamp })
-      })
+  const captureWork = new Promise<void>((resolve) => {
+    setTimeout(() => {
+      if (!enabled || revision !== capturedRevision) {
+        resolve()
+        return
+      }
+      void getClient()
+        .then(async (sdk) => {
+          if (!enabled || revision !== capturedRevision) return
+          await cleanup
+          if (!enabled || revision !== capturedRevision) return
+          transportEnabled = true
+          await sdk.optIn()
+          if (enabled && revision === capturedRevision)
+            sdk.capture(event, properties, { timestamp })
+        })
+        .catch(() => undefined)
+        .finally(resolve)
+    }, 0)
+  })
+  pendingCapture = pendingCapture.then(() => captureWork)
+}
+
+export function flushAnalytics() {
+  if (!enabled || !analyticsConfigured()) return
+  const capturedRevision = revision
+  const afterCapture = pendingCapture
+  void afterCapture.then(() => {
+    if (!enabled || revision !== capturedRevision || !loading) return
+    void loading
+      .then((sdk) =>
+        enabled && revision === capturedRevision ? sdk.flush().catch(() => undefined) : undefined,
+      )
       .catch(() => undefined)
-  }, 0)
+  })
 }
 
 const isSyncTiming = (name: string): name is SyncTiming =>

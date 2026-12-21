@@ -85,7 +85,11 @@ jest.mock("./cardTextLayout", () => ({
   framedLinesFromCardBottom: (photo: CardPhotoText) =>
     photo.lines.slice(1).map((line) => line.text),
 }))
-jest.mock("@/utils/analytics", () => ({ captureAnalytics: jest.fn() }))
+jest.mock("@/utils/analytics", () => ({
+  captureAnalytics: jest.fn(),
+  analyticsConsentRevision: () => 1,
+  flushAnalytics: jest.fn(),
+}))
 jest.mock("expo-camera", () => ({
   useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()],
 }))
@@ -601,6 +605,7 @@ test("Done reports how the scan went without naming any card", async () => {
   await finish(view)
   expect(captureAnalytics).toHaveBeenCalledWith("card_scan_completed", {
     system: "mtg",
+    scan_session_id: expect.stringMatching(/^scan_/),
     duration_ms: expect.any(Number),
     added_count: 1,
     failed_count: 0,
