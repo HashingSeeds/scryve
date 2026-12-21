@@ -1,7 +1,12 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react"
 import type { LayoutChangeEvent, StyleProp, ViewStyle } from "react-native"
 import { Platform, StyleSheet, useWindowDimensions, View } from "react-native"
-import Animated, { FadeIn, FadeOut, useAnimatedStyle } from "react-native-reanimated"
+import Animated, {
+  FadeIn,
+  FadeOut,
+  LayoutAnimationConfig,
+  useAnimatedStyle,
+} from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { BoardLayoutEpochContext } from "@/devtools/perfMetrics"
@@ -1164,69 +1169,72 @@ export function PlayerGrid({
               (cellSize.cellWidth <= 0 || cellSize.cellHeight <= 0) && $unmeasured,
             ]}
           >
-            {rows.map((row, rowIndex) => (
-              <View
-                key={rowIndex}
-                testID={`player-grid-row-${rowIndex}`}
-                style={[themed($row), { flex: rowFlexes[rowIndex] }]}
-                onLayout={nameBoard.onRowLayout(rowIndex)}
-              >
-                {row.map((slot, columnIndex) => {
-                  if (slot !== null && teams) return renderTeamPanel(slot, rowIndex, columnIndex)
-                  const index = seatedRows[rowIndex]?.[columnIndex]
-                  const frame = frames[rowIndex]?.[columnIndex]
-                  if (!frame || index === null || index === undefined) {
+            {/* why: seats joining later fade in, but initial mount must appear with the center menu pentagon instead of leaving the pentagon alone on black. */}
+            <LayoutAnimationConfig skipEntering>
+              {rows.map((row, rowIndex) => (
+                <View
+                  key={rowIndex}
+                  testID={`player-grid-row-${rowIndex}`}
+                  style={[themed($row), { flex: rowFlexes[rowIndex] }]}
+                  onLayout={nameBoard.onRowLayout(rowIndex)}
+                >
+                  {row.map((slot, columnIndex) => {
+                    if (slot !== null && teams) return renderTeamPanel(slot, rowIndex, columnIndex)
+                    const index = seatedRows[rowIndex]?.[columnIndex]
+                    const frame = frames[rowIndex]?.[columnIndex]
+                    if (!frame || index === null || index === undefined) {
+                      return (
+                        <Animated.View
+                          key={`empty-${rowIndex}-${columnIndex}`}
+                          testID={`player-grid-empty-${rowIndex}-${columnIndex}`}
+                          entering={CELL_IN}
+                          exiting={CELL_OUT}
+                          style={themed($cell)}
+                        />
+                      )
+                    }
+                    const player = players[index]
+                    const seatNumber = index + 1
+                    const {
+                      rotation: contentRotation,
+                      screenEdges,
+                      contentInsets,
+                      menuCorner,
+                      menuEdgeCenter,
+                    } = frame
+                    const corners = getScreenCornerSquaringStyle({
+                      rows,
+                      rowIndex,
+                      columnIndex,
+                      insets: Platform.OS === "web" ? insets : undefined,
+                      displayRadii,
+                    })
                     return (
+                      // why: keyed by seat, not player id, so a rematch reuses cards; remounting every seat kept old native animation memory.
                       <Animated.View
-                        key={`empty-${rowIndex}-${columnIndex}`}
-                        testID={`player-grid-empty-${rowIndex}-${columnIndex}`}
+                        key={table?.tableRules.pokemon ? player.id : `seat-${index}`}
+                        testID={`player-cell-seat-${seatNumber}`}
                         entering={CELL_IN}
                         exiting={CELL_OUT}
                         style={themed($cell)}
-                      />
+                        onLayout={nameBoard.onCellLayout(`seat-${index}`, rowIndex)}
+                      >
+                        <CounterNameHostContext.Provider value={nameBoard.hostFor(`seat-${index}`)}>
+                          {seatCard(index, {
+                            contentRotation,
+                            screenEdges,
+                            contentInsets,
+                            menuCorner,
+                            menuEdgeCenter,
+                            style: corners,
+                          })}
+                        </CounterNameHostContext.Provider>
+                      </Animated.View>
                     )
-                  }
-                  const player = players[index]
-                  const seatNumber = index + 1
-                  const {
-                    rotation: contentRotation,
-                    screenEdges,
-                    contentInsets,
-                    menuCorner,
-                    menuEdgeCenter,
-                  } = frame
-                  const corners = getScreenCornerSquaringStyle({
-                    rows,
-                    rowIndex,
-                    columnIndex,
-                    insets: Platform.OS === "web" ? insets : undefined,
-                    displayRadii,
-                  })
-                  return (
-                    // why: keyed by seat, not player id, so a rematch reuses cards; remounting every seat kept old native animation memory.
-                    <Animated.View
-                      key={table?.tableRules.pokemon ? player.id : `seat-${index}`}
-                      testID={`player-cell-seat-${seatNumber}`}
-                      entering={CELL_IN}
-                      exiting={CELL_OUT}
-                      style={themed($cell)}
-                      onLayout={nameBoard.onCellLayout(`seat-${index}`, rowIndex)}
-                    >
-                      <CounterNameHostContext.Provider value={nameBoard.hostFor(`seat-${index}`)}>
-                        {seatCard(index, {
-                          contentRotation,
-                          screenEdges,
-                          contentInsets,
-                          menuCorner,
-                          menuEdgeCenter,
-                          style: corners,
-                        })}
-                      </CounterNameHostContext.Provider>
-                    </Animated.View>
-                  )
-                })}
-              </View>
-            ))}
+                  })}
+                </View>
+              ))}
+            </LayoutAnimationConfig>
             {nameBoard.panels}
             {renderCommanderTable()}
             {renderSeatPanel()}
