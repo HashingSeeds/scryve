@@ -1006,4 +1006,23 @@ describe("PrintingPickerSheet", () => {
       }),
     )
   })
+
+  it("loads catalog price rows once per catalog version instead of re-querying on filter or finish changes", () => {
+    const spy = jest.spyOn(catalogDb, "getPricesBatch")
+    try {
+      renderPicker({ choosesCopy: true, selectedPrintingId: "sol-dom-1" })
+      expect(spy).toHaveBeenCalledTimes(1)
+
+      fireEvent.changeText(screen.getByTestId("printing-filter-input"), "D")
+      fireEvent.changeText(screen.getByTestId("printing-filter-input"), "DM")
+      fireEvent.changeText(screen.getByTestId("printing-filter-input"), "DMU")
+      fireEvent.press(screen.getByRole("button", { name: "Foil" }))
+      fireEvent.press(screen.getByTestId("printing-condition-trigger"))
+      fireEvent.press(screen.getByTestId("printing-condition-option-LP"))
+
+      expect(spy).toHaveBeenCalledTimes(1)
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })

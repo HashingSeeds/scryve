@@ -13,13 +13,14 @@ import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import { formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
-import type { CatalogPrinting } from "@/storage/catalogDbTypes"
+import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
 import { CardFinishOverlay } from "./CardFinishOverlay"
-import { listCardPrintings, pricePrintingSummaries } from "./cardPricing"
+import { listCardPrintings, summarizePrintingPrices } from "./cardPricing"
 import { useCatalogSync } from "./catalogSync"
 import {
   groupPrintingsByFinish,
@@ -213,29 +214,26 @@ export function PrintingPickerSheet({
     ? previewVariant
     : translate(`decks:cardScan.finish.${previewFinish}`)
 
-  const priceSummariesByFinish = useMemo(() => {
-    const byFinish = new Map<CardFinish, ReturnType<typeof pricePrintingSummaries>>()
-    if (!visible || printings.length === 0) return byFinish
+  const priceRowsByPrinting = useMemo(() => {
+    if (!visible || printings.length === 0) return new Map<string, CatalogPrice[]>()
     void version
-    const finishesNeeded = new Set<CardFinish>([previewFinish])
-    for (const item of shownPrintings) {
-      finishesNeeded.add(resolveFinishForPrinting(item))
-    }
-    const ids = printings.map((item) => item.printingId)
-    for (const targetFinish of finishesNeeded) {
-      byFinish.set(targetFinish, pricePrintingSummaries(game, ids, targetFinish, condition))
-    }
-    return byFinish
-  }, [
-    visible,
-    game,
-    printings,
-    shownPrintings,
-    previewFinish,
-    resolveFinishForPrinting,
-    condition,
-    version,
-  ])
+    return catalogDb.getPricesBatch(
+      game,
+      printings.map((item) => item.printingId),
+    )
+  }, [visible, game, printings, version])
+
+  const priceSummaryForPrinting = useCallback(
+    (
+      item: CatalogPrinting,
+      targetFinish = resolveFinishForPrinting(item),
+      targetCondition = condition,
+    ) => {
+      const rows = priceRowsByPrinting.get(item.printingId)
+      return rows ? summarizePrintingPrices(rows, targetFinish, targetCondition) : {}
+    },
+    [priceRowsByPrinting, resolveFinishForPrinting, condition],
+  )
 
   const listSections = useMemo<PrintingListSection[] | undefined>(() => {
     if (!finishGroups) return undefined
@@ -257,30 +255,34 @@ export function PrintingPickerSheet({
 
   const previewPriceCents = useMemo(() => {
     if (!previewPrinting) return undefined
-    return priceSummariesByFinish.get(previewFinish)?.get(previewPrinting.printingId)?.retailCents
-  }, [previewPrinting, previewFinish, priceSummariesByFinish])
+    return priceSummaryForPrinting(previewPrinting, previewFinish).retailCents
+  }, [previewPrinting, previewFinish, priceSummaryForPrinting])
   const conditionPrices = useMemo(() => {
     const map = new Map<CardCondition, number | undefined>()
     if (!conditionOpen || !previewPrinting) return map
-    void version
     for (const option of CONDITIONS) {
       const cents =
         option === condition
           ? previewPriceCents
-          : pricePrintingSummaries(game, [previewPrinting.printingId], previewFinish, option).get(
-              previewPrinting.printingId,
-            )?.retailCents
+          : priceSummaryForPrinting(previewPrinting, previewFinish, option).retailCents
       map.set(option, cents)
     }
     return map
-  }, [conditionOpen, previewPrinting, version, condition, previewPriceCents, game, previewFinish])
+  }, [
+    conditionOpen,
+    previewPrinting,
+    condition,
+    previewPriceCents,
+    previewFinish,
+    priceSummaryForPrinting,
+  ])
   const previewImageUrl = previewPrinting?.imageUrl ?? previewPrinting?.smallImageUrl
   const showFilter = printings.length > PRINT_FILTER_THRESHOLD
   const isFullSheet = printings.length > 2
 
   function commitPick(item: CatalogPrinting) {
     const pickedFinish = resolveFinishForPrinting(item)
-    const price = priceSummariesByFinish.get(pickedFinish)?.get(item.printingId) ?? {}
+    const price = priceSummaryForPrinting(item, pickedFinish)
     onPick({
       printing: item,
       finish: pickedFinish,
@@ -496,10 +498,7 @@ export function PrintingPickerSheet({
               />
             )
           }
-          priceCents={(item) => {
-            const rowFinish = resolveFinishForPrinting(item)
-            return priceSummariesByFinish.get(rowFinish)?.get(item.printingId)?.retailCents
-          }}
+          priceCents={(item) => priceSummaryForPrinting(item).retailCents}
           onPick={(item) => {
             setConditionOpen(false)
             if (!choosesCopy) {
