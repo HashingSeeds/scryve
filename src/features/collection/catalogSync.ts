@@ -1,5 +1,7 @@
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useNetworkState } from "expo-network"
 
+import { useDevNetworkOffline } from "@/devtools/devNetwork"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrice, CatalogPrinting, CatalogStoreCondition } from "@/storage/catalogDbTypes"
@@ -160,9 +162,15 @@ interface CatalogSnapshot {
   syncing: boolean
   printingsSyncing: boolean
   version: number
+  failed: boolean
 }
 
-const IDLE_SNAPSHOT: CatalogSnapshot = { syncing: false, printingsSyncing: false, version: 0 }
+const IDLE_SNAPSHOT: CatalogSnapshot = {
+  syncing: false,
+  printingsSyncing: false,
+  version: 0,
+  failed: false,
+}
 const catalogSnapshots = new Map<string, CatalogSnapshot>()
 const catalogListeners = new Set<() => void>()
 
@@ -264,14 +272,21 @@ export async function syncCatalogPrintingsAndPrices(
   const pricesMaxAgeMs = options.pricesMaxAgeMs ?? PRICES_MAX_AGE_MS
 
   const manifestFailedAt = metaKey(game, META_MANIFEST_FAILED_AT)
-  if (CATALOG_MANIFEST_GAMES.has(game) && checkIsStale(manifestFailedAt, MANIFEST_CHECK_MS, now)) {
+  if (
+    CATALOG_MANIFEST_GAMES.has(game) &&
+    ((!options.pricesOnly && !catalogDb.hasPrintings(game)) ||
+      checkIsStale(manifestFailedAt, MANIFEST_CHECK_MS, now))
+  ) {
     const fromManifest = await syncFromManifest(game, {
       fetcher,
       now,
       force: Boolean(options.force),
       pricesOnly: Boolean(options.pricesOnly),
     })
-    if (fromManifest) return fromManifest
+    if (fromManifest) {
+      updateCatalogSnapshot(game, { failed: false })
+      return fromManifest
+    }
     catalogDb.setMeta(manifestFailedAt, String(now))
   }
 
@@ -287,7 +302,7 @@ export async function syncCatalogPrintingsAndPrices(
     options.force || checkIsStale(metaKey(game, META_PRICES_CHECKED_AT), pricesMaxAgeMs, now)
   if (!printingsStale && !pricesStale) return { printingsUpdated: false, pricesUpdated: false }
 
-  updateCatalogSnapshot(game, { syncing: true, printingsSyncing: printingsStale })
+  updateCatalogSnapshot(game, { syncing: true, printingsSyncing: printingsStale, failed: false })
   try {
     return await fetchStaleCatalog(game, {
       printingsStale,
@@ -296,6 +311,9 @@ export async function syncCatalogPrintingsAndPrices(
       fetcher,
       now,
     })
+  } catch (error) {
+    updateCatalogSnapshot(game, { failed: true })
+    throw error
   } finally {
     updateCatalogSnapshot(game, { syncing: false, printingsSyncing: false })
   }
@@ -573,7 +591,11 @@ async function syncFromManifest(
     const printingsUpdated = !options.pricesOnly && (needsPrintings || changed("printings"))
     const pricesUpdated = needsPrices || changed("prices")
     if (printingsUpdated || pricesUpdated) {
-      updateCatalogSnapshot(game, { syncing: true, printingsSyncing: printingsUpdated })
+      updateCatalogSnapshot(game, {
+        syncing: true,
+        printingsSyncing: printingsUpdated,
+        failed: false,
+      })
       try {
         if (printingsUpdated) {
           await storePrintingsPack(game, await loadPack("printings"))
@@ -1012,6 +1034,9 @@ export function ensureCheckoutPricesFresh(
 
 export function useCatalogSync(game: string, enabled = true) {
   const supported = supportsCardPricing(game)
+  const { isConnected } = useNetworkState()
+  const devOffline = useDevNetworkOffline()
+  const offline = devOffline || isConnected === false
   // why: passive callers (StoreCheckoutSheet) still observe refreshes; `enabled` only skips starting the general sync.
   const snapshot = useSyncExternalStore(
     subscribeCatalog,
@@ -1019,16 +1044,43 @@ export function useCatalogSync(game: string, enabled = true) {
     () => catalogSnapshot(game),
   )
 
+  const staleOfflineSyncRef = useRef<Promise<unknown> | undefined>(undefined)
+
   useEffect(() => {
+    if (offline) {
+      return () => {
+        staleOfflineSyncRef.current = inFlightGeneralSyncs.get(game)
+      }
+    }
+    const stalePending = staleOfflineSyncRef.current
+    staleOfflineSyncRef.current = undefined
     if (!enabled || !supported) return
+    let cancelled = false
+    const pending = ensureCatalogSynced(game)
+    pending.catch(() => {
+      if (cancelled || !stalePending || pending !== stalePending || catalogDb.hasPrintings(game)) {
+        return
+      }
+      ensureCatalogSynced(game).catch(() => {})
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [enabled, game, offline, supported])
+
+  const retry = useCallback(() => {
+    if (!supported || offline) return
     ensureCatalogSynced(game).catch(() => {})
-  }, [enabled, game, supported])
+  }, [game, offline, supported])
 
   return {
     supported,
     syncing: supported && snapshot.syncing,
     printingsSyncing: supported && snapshot.printingsSyncing,
     version: snapshot.version,
+    offline,
+    failed: supported && snapshot.failed,
+    retry,
   }
 }
 

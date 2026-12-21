@@ -435,6 +435,8 @@ export default {
     title: "Escanear cartas",
     looking: "Coloca una carta dentro del marco",
     loading: "Cargando nombres de cartas…",
+    catalogOffline: "Conéctate a internet para descargar los nombres de las cartas.",
+    catalogRetry: "No se pudieron descargar los nombres de las cartas. Toca para reintentar.",
     steady: "No la muevas",
     unsure: "No se pudo saber qué carta es. Colócala plana e inténtalo de nuevo.",
     same: "Misma carta. Toca para agregar otra.",

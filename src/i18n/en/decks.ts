@@ -518,6 +518,10 @@ const decks = {
     title: "Scan cards",
     looking: "Hold a card inside the frame",
     loading: "Loading card names…",
+    // Shown in the card scanner when the device is offline and has never downloaded card names for this game.
+    catalogOffline: "Connect to the internet to download card names.",
+    // Button in the card scanner when downloading card names failed and the user can tap to try again.
+    catalogRetry: "Couldn't download card names. Tap to retry.",
     // es: Camera prompt while scanning a card. Use "No la muevas".
     steady: "Hold steady",
     unsure: "Couldn't tell which card this is. Hold it flat and try again.",

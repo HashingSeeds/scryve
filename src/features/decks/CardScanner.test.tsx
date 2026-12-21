@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { AccessibilityInfo, Modal, Platform, View } from "react-native"
-import { act, fireEvent, render, within } from "@testing-library/react-native"
+import { useNetworkState } from "expo-network"
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
 import * as capabilities from "@/features/collection/systemCapabilities"
 import { DEFAULT_LOCAL_SETTINGS, localGameRepository } from "@/features/game/localPersistence"
@@ -22,6 +23,7 @@ import {
 import { matchPullListScan } from "./pullList"
 import { SCAN_FLIGHT_MS } from "./ScanFlight"
 import { reconcileReadWithHint } from "./scanReconcile"
+import { clearCardNameIndexCache, useCardNameIndex } from "./useCardNameIndex"
 import {
   scanHaptic,
   type CardCameraCapabilities,
@@ -4782,6 +4784,168 @@ describe("CardScanner onMatchScan symbol-only printing upgrade", () => {
     } finally {
       jest.useRealTimers()
       catalogDb.clearAll()
+    }
+  })
+
+  it("shows offline guidance instead of endless loading when the Pokémon catalog is missing, and recovers on reconnect or retry", async () => {
+    const mockUseNetworkState = jest.mocked(useNetworkState)
+    const originalFetch = global.fetch
+    let shouldFail = false
+    const fetchSpy = jest.fn(async (input: string | URL | Request) => {
+      if (shouldFail) throw new Error("network error")
+      const url = String(input)
+      if (url.includes("/manifest.json")) {
+        return new Response(
+          JSON.stringify({
+            printings: "0123456789abcdef0123456789abcdef",
+            prices: "fedcba9876543210fedcba9876543210",
+            pricesAsOf: 1,
+          }),
+          { status: 200 },
+        )
+      }
+      if (url.includes("printings")) {
+        return new Response(
+          JSON.stringify({
+            version: "2026-12-20",
+            sets: { sv01: "Scarlet & Violet" },
+            rows: [["sv01-1", "sv01-1", "Pikachu", "sv01", "1", "c", 1, 0, "front/1/2/card.jpg"]],
+          }),
+          { status: 200 },
+        )
+      }
+      if (url.includes("prices")) {
+        return new Response(
+          JSON.stringify({ version: "2026-12-20", asOf: 1, prices: { "sv01-1": [100] } }),
+          { status: 200 },
+        )
+      }
+      throw new Error(`Unexpected url: ${url}`)
+    })
+
+    function Harness({ onScanPrinting }: { onScanPrinting: jest.Mock }) {
+      const nameIndex = useCardNameIndex("pokemon", "device", true)
+      return (
+        <ThemeProvider>
+          <CardScanner
+            game="pokemon"
+            nameIndex={nameIndex}
+            singleton={false}
+            copiesInDeck={() => 0}
+            addCards={jest.fn(async () => [])}
+            onScanPrinting={onScanPrinting}
+            onClose={jest.fn()}
+          />
+        </ThemeProvider>
+      )
+    }
+
+    try {
+      catalogDb.clearAll()
+      clearCardNameIndexCache()
+      global.fetch = fetchSpy as unknown as typeof fetch
+
+      mockUseNetworkState.mockReturnValue({ isConnected: false })
+      const onScanPrinting = jest.fn()
+      const view = render(<Harness onScanPrinting={onScanPrinting} />)
+      expect(view.getByTestId("card-scan-catalog-offline")).toBeTruthy()
+      expect(fetchSpy.mock.calls.some(([url]) => String(url).includes("/datasets/pokemon/"))).toBe(
+        false,
+      )
+
+      mockUseNetworkState.mockReturnValue({ isConnected: true })
+      view.rerender(<Harness onScanPrinting={onScanPrinting} />)
+      await waitFor(() => expect(catalogDb.hasPrintings("pokemon")).toBe(true))
+      await waitFor(() => expect(view.queryByTestId("card-scan-catalog-offline")).toBeNull())
+      await waitFor(() => expect(view.queryByTestId("card-scan-catalog-loading")).toBeNull())
+      view.unmount()
+
+      catalogDb.clearAll()
+      clearCardNameIndexCache()
+      shouldFail = true
+      mockUseNetworkState.mockReturnValue({ isConnected: true })
+      const retryView = render(<Harness onScanPrinting={jest.fn()} />)
+      await waitFor(() => expect(retryView.getByTestId("card-scan-catalog-retry")).toBeTruthy())
+
+      shouldFail = false
+      fireEvent.press(retryView.getByTestId("card-scan-catalog-retry"))
+      await waitFor(() => expect(catalogDb.hasPrintings("pokemon")).toBe(true))
+      await waitFor(() => expect(retryView.queryByTestId("card-scan-catalog-retry")).toBeNull())
+      retryView.unmount()
+    } finally {
+      mockUseNetworkState.mockReturnValue({})
+      global.fetch = originalFetch
+      catalogDb.clearAll()
+      clearCardNameIndexCache()
+    }
+  })
+
+  it("shows offline guidance immediately when connectivity drops mid-download", async () => {
+    const mockUseNetworkState = jest.mocked(useNetworkState)
+    const originalFetch = global.fetch
+    let rejectPrintings: ((reason?: unknown) => void) | undefined
+    const fetchSpy = jest.fn((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes("/manifest.json")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              printings: "0123456789abcdef0123456789abcdef",
+              prices: "fedcba9876543210fedcba9876543210",
+              pricesAsOf: 1,
+            }),
+            { status: 200 },
+          ),
+        )
+      }
+      if (url.includes("/packs/printings-")) {
+        return new Promise<Response>((_resolve, reject) => {
+          rejectPrintings = reject
+        })
+      }
+      return Promise.reject(new Error("offline"))
+    })
+
+    function Harness() {
+      const nameIndex = useCardNameIndex("pokemon", "device", true)
+      return (
+        <ThemeProvider>
+          <CardScanner
+            game="pokemon"
+            nameIndex={nameIndex}
+            singleton={false}
+            copiesInDeck={() => 0}
+            addCards={jest.fn(async () => [])}
+            onScanPrinting={jest.fn()}
+            onClose={jest.fn()}
+          />
+        </ThemeProvider>
+      )
+    }
+
+    try {
+      catalogDb.clearAll()
+      clearCardNameIndexCache()
+      global.fetch = fetchSpy as unknown as typeof fetch
+      mockUseNetworkState.mockReturnValue({ isConnected: true })
+
+      const view = render(<Harness />)
+      await waitFor(() => expect(view.getByTestId("card-scan-catalog-loading")).toBeTruthy())
+
+      mockUseNetworkState.mockReturnValue({ isConnected: false })
+      view.rerender(<Harness />)
+      expect(view.getByTestId("card-scan-catalog-offline")).toBeTruthy()
+      expect(view.queryByTestId("card-scan-catalog-loading")).toBeNull()
+
+      rejectPrintings?.(new Error("offline"))
+      await waitFor(() => expect(fetchSpy.mock.calls.length).toBeGreaterThanOrEqual(3))
+      view.unmount()
+    } finally {
+      rejectPrintings?.(new Error("cleanup"))
+      mockUseNetworkState.mockReturnValue({})
+      global.fetch = originalFetch
+      catalogDb.clearAll()
+      clearCardNameIndexCache()
     }
   })
 })
