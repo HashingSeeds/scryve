@@ -240,9 +240,14 @@ export function DeckCardList({
     if (!rowOwnership) return undefined
     return resolveDeckCardRowMeta(game, cards, rowOwnership)
   }, [catalogSync.version, game, rowOwnership, cards])
+  const reserveMetaSpace =
+    ownershipEnabled &&
+    (onMarkOwned !== undefined
+      ? !rowMeta
+      : catalogSync.supported && (!rowMeta || catalogSync.syncing))
   const extraData = useMemo(
-    () => ({ rowMeta, issueFilter, selectedKeys }),
-    [rowMeta, issueFilter, selectedKeys],
+    () => ({ rowMeta, reserveMetaSpace, issueFilter, selectedKeys }),
+    [rowMeta, reserveMetaSpace, issueFilter, selectedKeys],
   )
   const checkoutSupported = supportsStoreCheckout(game)
   const catalogReady = useMemo(() => {
@@ -254,6 +259,8 @@ export function DeckCardList({
       catalogDb.hasPrices(game)
     )
   }, [catalogSync.version, checkoutSupported, game, ownershipEnabled])
+  const showBuyAction =
+    ownershipEnabled && checkoutSupported && (catalogReady || catalogSync.syncing)
   const openCheckout = () => {
     if (
       commanderSideboard &&
@@ -269,7 +276,7 @@ export function DeckCardList({
   const actionRow = actions
     ? [
         { ...actions.lead, primary: true },
-        ...(catalogReady
+        ...(showBuyAction
           ? [
               {
                 label:
@@ -277,8 +284,8 @@ export function DeckCardList({
                     ? translate("decks:deckView.buyCount", { count: buyMissingCount })
                     : translate("decks:deckView.buy"),
                 testID: "deck-buy-missing",
-                disabled: !ownership,
-                onPress: ownership ? openCheckout : undefined,
+                disabled: !catalogReady || !ownership,
+                onPress: catalogReady && ownership ? openCheckout : undefined,
               },
             ]
           : []),
@@ -471,7 +478,7 @@ export function DeckCardList({
               priceCents={meta?.priceCents}
               owned={tagsMissing ? meta?.owned : undefined}
               needed={tagsMissing ? meta?.needed : undefined}
-              reserveMetaSpace={ownershipEnabled}
+              reserveMetaSpace={reserveMetaSpace}
               selected={selectedKeys ? selectedKeys.has(printingKey(item)) : undefined}
               onFocus={selecting ? (onToggleCard ?? onFocus) : onFocus}
               onLongPress={onStartSelection}

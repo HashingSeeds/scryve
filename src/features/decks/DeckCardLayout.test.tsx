@@ -1,6 +1,6 @@
 import { Profiler } from "react"
 import { Dimensions, StyleSheet, type StyleProp, type ViewStyle } from "react-native"
-import { fireEvent, render } from "@testing-library/react-native"
+import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { CardFocusDialog } from "@/components/CardFocusDialog"
 import { DeckListSkeleton } from "@/components/DeckLoadingState"
@@ -350,5 +350,33 @@ describe("CardFocusDialog async details layout stability", () => {
       </ThemeProvider>,
     )
     expect(withError.getByTestId("card-rulings-section")).toBeTruthy()
+  })
+
+  it("reveals CardRulings after a bounded timeout if async card details stall", () => {
+    jest.useFakeTimers()
+    try {
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <CardFocusDialog
+            card={card}
+            details={undefined}
+            onRetryDetails={jest.fn()}
+            visible
+            onClose={jest.fn()}
+            onDismissed={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+
+      expect(view.queryByTestId("card-rulings-section")).toBeNull()
+
+      act(() => {
+        jest.advanceTimersByTime(2500)
+      })
+
+      expect(view.getByTestId("card-rulings-section")).toBeTruthy()
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })

@@ -241,6 +241,14 @@ export function CardFocusDialog({
   const userScrolled = useRef(false)
   const [popoverHeight, setPopoverHeight] = useState(0)
   const [printingsOpen, setPrintingsOpen] = useState(false)
+  const detailsPending = Boolean(onRetryDetails && !details && !detailsError)
+  const [detailsHoldExpired, setDetailsHoldExpired] = useState(false)
+  useEffect(() => {
+    setDetailsHoldExpired(false)
+    if (!visible || !detailsPending) return
+    const timer = setTimeout(() => setDetailsHoldExpired(true), 2500)
+    return () => clearTimeout(timer)
+  }, [visible, card.cardId, card.name, detailsPending])
   const hasPricingCatalog = supportsCardPricing(card.game)
   const showCycler = pricing !== "hidden" && hasPricingCatalog && visible && card.game !== undefined
   const syncPrintings =
@@ -469,7 +477,7 @@ export function CardFocusDialog({
       })?.length ?? 0) > 0 ||
         (isCardRulingsGame(rulingsGame) && catalogDb.hasCardRulings(rulingsGame))),
     )
-  const awaitingDetails = Boolean(onRetryDetails && !details && !detailsError)
+  const awaitingDetails = detailsPending && !detailsHoldExpired
   const showRulings =
     hasRulings &&
     Boolean(rulingsGame) &&

@@ -493,6 +493,7 @@ export function CardSearch({
     game,
     showCardMeta || (choosingCommander && format === "paupercommander"),
   )
+  const reserveCardMetaSpace = showCardMeta && catalogSync.syncing
   const [results, setResults] = useState<SearchCard[]>()
   const [nameResults, setNameResults] = useState<SearchCard[]>()
   const [textExcerpts, setTextExcerpts] = useState<ReadonlyMap<string, string>>()
@@ -2176,7 +2177,7 @@ export function CardSearch({
                       <CardMetaStrip
                         priceCents={meta?.priceCents}
                         owned={meta?.owned}
-                        reserveSpace={showCardMeta}
+                        reserveSpace={reserveCardMetaSpace}
                       />
                     </View>
                     {isCommanderPick({ game, format }, card) ? null : (
@@ -2243,7 +2244,7 @@ export function CardSearch({
                       <CardMetaStrip
                         priceCents={meta?.priceCents}
                         owned={meta?.owned}
-                        reserveSpace={showCardMeta}
+                        reserveSpace={reserveCardMetaSpace}
                       />
                     </View>
                   </TouchableOpacity>
@@ -2300,7 +2301,7 @@ export function CardSearch({
                       <CardMetaStrip
                         priceCents={meta?.priceCents}
                         owned={meta?.owned}
-                        reserveSpace={showCardMeta}
+                        reserveSpace={reserveCardMetaSpace}
                       />
                       {choosingCommander ? (
                         <Text
@@ -2332,7 +2333,13 @@ export function CardSearch({
               ) : null}
             </ResultSlot>
           }
-          extraData={collection ? collection.rowState : resultsMeta}
+          extraData={
+            collection
+              ? collection.rowState
+              : reserveCardMetaSpace
+                ? { resultsMeta, reserveCardMetaSpace }
+                : resultsMeta
+          }
           renderItem={({ item, index: position }) => {
             if ("kind" in item) {
               return item.kind === "owned" ? (
@@ -2376,7 +2383,7 @@ export function CardSearch({
                     priceCents={meta?.priceCents}
                     owned={meta?.owned}
                     compact
-                    reserveSpace={showCardMeta}
+                    reserveSpace={reserveCardMetaSpace}
                   />
                 </TouchableOpacity>
               )
@@ -2420,7 +2427,7 @@ export function CardSearch({
                   <CardMetaStrip
                     priceCents={meta?.priceCents}
                     owned={meta?.owned}
-                    reserveSpace={showCardMeta}
+                    reserveSpace={reserveCardMetaSpace}
                   />
                   {textExcerpts?.has(card.name) ? (
                     <Text
