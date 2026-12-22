@@ -719,8 +719,10 @@ const $scanButton: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
 const $listContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   width: "100%",
   maxWidth: 720,
-  alignSelf: "center",
-  paddingHorizontal: spacing.md,
+  marginLeft: "auto",
+  marginRight: "auto",
+  paddingLeft: spacing.md,
+  paddingRight: spacing.md,
   paddingBottom: spacing.xl,
 })
 const $sectionHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({
