@@ -133,9 +133,27 @@ export function PullListConfirmSheet({
 
   useEffect(() => {
     if (!visible) return
+    let cancelled = false
     if (ackImport) void flushPendingPullListAcks(token, ackImport)
-    if (applyDeckUpdates) void flushPendingPullListDeckUpdates(token, applyDeckUpdates)
-  }, [ackImport, applyDeckUpdates, token, visible])
+    if (applyDeckUpdates) {
+      void flushPendingPullListDeckUpdates(token, applyDeckUpdates).then((result) => {
+        if (cancelled) return
+        if (result.failed) {
+          setError(translate("decks:pullList.deckUpdateFailed"))
+        } else if (result.updatedCount > 0) {
+          onAdded?.({
+            importedCount: 0,
+            deckUpdatedCount: result.updatedCount,
+            deckUpdateFailed: false,
+          })
+        }
+        if (ackImport) void flushPendingPullListAcks(token, ackImport)
+      })
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [ackImport, applyDeckUpdates, onAdded, token, visible])
 
   const places = useMemo(() => {
     void revision
@@ -461,6 +479,12 @@ export function PullListConfirmSheet({
                   setError(translate("decks:pullList.deckUpdateFailed"))
                   return
                 }
+                if (ackImport) void flushPendingPullListAcks(token, ackImport)
+                onAdded?.({
+                  importedCount: 0,
+                  deckUpdatedCount: result.updatedCount,
+                  deckUpdateFailed: false,
+                })
                 onClose()
               } finally {
                 setSubmitting(false)

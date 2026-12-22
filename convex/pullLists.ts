@@ -204,6 +204,43 @@ function normalizePulledCopy(
   }
 }
 
+function rebuildSingletonOfferedItem(
+  item: PullListItem,
+  soleCopy: PullListPulledCopy,
+  quantity: number,
+  pulled: number,
+): PullListItem {
+  const sameCard = !soleCopy.name || nameSearchKey(soleCopy.name) === nameSearchKey(item.name)
+  const samePrinting =
+    sameCard &&
+    (!soleCopy.printingId || soleCopy.printingId === item.printingId) &&
+    (!soleCopy.setCode || soleCopy.setCode === item.setCode) &&
+    (!soleCopy.collectorNumber || soleCopy.collectorNumber === item.collectorNumber)
+  const normalizedFlat = normalizePulledCopy({
+    ...soleCopy,
+    name: soleCopy.name ?? item.name,
+    imageUrl: soleCopy.imageUrl ?? (samePrinting ? item.imageUrl : undefined),
+    smallImageUrl: soleCopy.smallImageUrl ?? (samePrinting ? item.smallImageUrl : undefined),
+    replacement: undefined,
+  })
+  const updatedItemBase: PullListItem = {
+    id: item.id,
+    name: normalizedFlat.name ?? item.name,
+    quantity,
+    pulled,
+    offered: true,
+    ...(normalizedFlat.cardId ? { cardId: normalizedFlat.cardId } : {}),
+    ...(normalizedFlat.printingId ? { printingId: normalizedFlat.printingId } : {}),
+    ...(normalizedFlat.setCode ? { setCode: normalizedFlat.setCode } : {}),
+    ...(normalizedFlat.collectorNumber ? { collectorNumber: normalizedFlat.collectorNumber } : {}),
+    ...(normalizedFlat.condition ? { condition: normalizedFlat.condition } : {}),
+    ...(normalizedFlat.imageUrl ? { imageUrl: normalizedFlat.imageUrl } : {}),
+    ...(normalizedFlat.smallImageUrl ? { smallImageUrl: normalizedFlat.smallImageUrl } : {}),
+  }
+  const nextCopy = normalizePulledCopy(normalizedFlat, updatedItemBase)
+  return { ...updatedItemBase, pulledCopies: [nextCopy] }
+}
+
 function withTrimmedCopies(
   item: PullListItem,
   nextPulled: number,
@@ -211,6 +248,9 @@ function withTrimmedCopies(
 ): PullListItem {
   const copies = item.pulledCopies
   const trimmed = copies && copies.length > nextPulled ? copies.slice(0, nextPulled) : copies
+  if (item.offered && trimmed?.length === 1) {
+    return rebuildSingletonOfferedItem(item, trimmed[0], nextQuantity, nextPulled)
+  }
   const { pulledCopies: _prev, ...rest } = item
   return {
     ...rest,
@@ -599,25 +639,7 @@ export const updatePulledCopy = mutation({
 
     const nextItems = doc.items.slice()
     if (item.offered && copies.length === 1) {
-      const normalizedFlat = normalizePulledCopy({ ...mergedRaw, replacement: undefined })
-      const updatedItemBase: PullListItem = {
-        id: item.id,
-        name: normalizedFlat.name ?? item.name,
-        quantity: item.quantity,
-        pulled: item.pulled,
-        offered: true,
-        ...(normalizedFlat.cardId ? { cardId: normalizedFlat.cardId } : {}),
-        ...(normalizedFlat.printingId ? { printingId: normalizedFlat.printingId } : {}),
-        ...(normalizedFlat.setCode ? { setCode: normalizedFlat.setCode } : {}),
-        ...(normalizedFlat.collectorNumber
-          ? { collectorNumber: normalizedFlat.collectorNumber }
-          : {}),
-        ...(normalizedFlat.condition ? { condition: normalizedFlat.condition } : {}),
-        ...(normalizedFlat.imageUrl ? { imageUrl: normalizedFlat.imageUrl } : {}),
-        ...(normalizedFlat.smallImageUrl ? { smallImageUrl: normalizedFlat.smallImageUrl } : {}),
-      }
-      const nextCopy = normalizePulledCopy(normalizedFlat, updatedItemBase)
-      nextItems[index] = { ...updatedItemBase, pulledCopies: [nextCopy] }
+      nextItems[index] = rebuildSingletonOfferedItem(item, mergedRaw, item.quantity, item.pulled)
     } else {
       const nextCopies = copies.slice()
       nextCopies[copyIndex] = normalizePulledCopy(mergedRaw, item)
@@ -658,6 +680,13 @@ export const removePulledCopy = mutation({
       const nextQuantity = Math.max(0, item.quantity - 1)
       if (nextQuantity === 0 || nextPulled === 0) {
         nextItems.splice(index, 1)
+      } else if (nextCopies.length === 1) {
+        nextItems[index] = rebuildSingletonOfferedItem(
+          item,
+          nextCopies[0],
+          nextQuantity,
+          Math.min(nextPulled, nextQuantity),
+        )
       } else {
         const { pulledCopies: _prev, ...rest } = item
         nextItems[index] = {
@@ -851,7 +880,8 @@ export const claimImport = mutation({
           inferredLegacyCopyIds = allCopies.slice(0, skip).map((copy) => copy.id)
           availableCopies = allCopies.slice(skip)
         }
-        const grantedCopyIds = availableCopies.slice(0, delta).map((copy) => copy.id)
+        const grantedCopies = availableCopies.slice(0, delta)
+        const grantedCopyIds = grantedCopies.map((copy) => copy.id)
         const nextCopyIds = new Set(knownCopyIds ?? inferredLegacyCopyIds)
         for (const copyId of grantedCopyIds) nextCopyIds.add(copyId)
         importedByItem.set(itemId, {
@@ -861,7 +891,7 @@ export const claimImport = mutation({
         granted.push({
           itemId,
           quantity: delta,
-          ...(grantedCopyIds.length > 0 ? { copyIds: grantedCopyIds } : {}),
+          ...(grantedCopyIds.length > 0 ? { copyIds: grantedCopyIds, copies: grantedCopies } : {}),
         })
       }
     }
@@ -922,9 +952,17 @@ export const ackImport = mutation({
       .unique()
     if (!existing) return null
     const nextRecentOps = existing.recentOps.filter((op) => op.operationId !== operationId)
-    if (nextRecentOps.length === existing.recentOps.length) return null
+    const currentDeckOps = existing.appliedDeckOps ?? []
+    const nextDeckOps = currentDeckOps.filter((op) => op.operationId !== operationId)
+    if (
+      nextRecentOps.length === existing.recentOps.length &&
+      nextDeckOps.length === currentDeckOps.length
+    ) {
+      return null
+    }
     await ctx.db.patch(existing._id, {
       recentOps: nextRecentOps,
+      ...(existing.appliedDeckOps !== undefined ? { appliedDeckOps: nextDeckOps } : {}),
       updatedAt: Date.now(),
     })
     return null
@@ -1016,17 +1054,25 @@ export const applyDeckListUpdates = mutation({
       })
     }
 
+    const currentDeckOps = existingImport?.appliedDeckOps ?? []
+    if (operationId && currentDeckOps.length >= MAX_RECENT_IMPORT_OPS) {
+      throw new ConvexError({
+        code: "pull_list_too_many_pending_imports",
+        message: "Too many pending imports; finish syncing before importing again",
+      })
+    }
+
     const recordDeckOp = async (result: {
       status: "updated" | "not_found"
       appliedCount: number
       skippedCount: number
     }) => {
-      if (!operationId) return result
+      if (!operationId || result.status !== "updated") return result
       const now = Date.now()
       const nextDeckOps = [
-        ...(existingImport?.appliedDeckOps ?? []).filter((op) => op.operationId !== operationId),
+        ...currentDeckOps.filter((op) => op.operationId !== operationId),
         { operationId, ...result },
-      ].slice(-MAX_RECENT_IMPORT_OPS)
+      ]
       if (existingImport) {
         await ctx.db.patch(existingImport._id, {
           appliedDeckOps: nextDeckOps,

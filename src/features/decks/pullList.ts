@@ -93,6 +93,7 @@ export interface ServerImportedCount {
   itemId: string
   quantity: number
   copyIds?: readonly string[]
+  copies?: readonly PullListPulledCopy[]
 }
 
 export interface ClaimImportResponse {
@@ -388,12 +389,20 @@ export async function flushPendingPullListAcks(
   ackImport: AckImportFn,
 ): Promise<void> {
   const startingScope = currentCollectionScope()
-  const pendingOpIds = readPullListImportLedger(token, startingScope).pendingAckOpIds
+  const initialLedger = readPullListImportLedger(token, startingScope)
+  const pendingDeckOpIds = new Set(
+    initialLedger.pendingDeckUpdateBatches.map((batch) => batch.operationId),
+  )
+  const pendingOpIds = initialLedger.pendingAckOpIds.filter((id) => !pendingDeckOpIds.has(id))
   if (pendingOpIds.length === 0) return
 
   let changed = false
   for (const operationId of pendingOpIds) {
     if (currentCollectionScope() !== startingScope) break
+    const currentLedger = readPullListImportLedger(token, startingScope)
+    if (currentLedger.pendingDeckUpdateBatches.some((batch) => batch.operationId === operationId)) {
+      continue
+    }
     const flightKey = `${startingScope}:${token}:${operationId}`
     if (inFlightAckKeys.has(flightKey)) continue
     inFlightAckKeys.add(flightKey)
@@ -468,22 +477,34 @@ export async function flushPendingPullListDeckUpdates(
             operationId: batch.operationId,
             changes: batch.changes,
           })
-          const batchFailed = updated.status !== "updated" || updated.skippedCount > 0
+          if (updated.status !== "updated") {
+            return { updatedCount: 0, failed: true }
+          }
           const latest = readPullListImportLedger(token, startingScope)
           const nextPending = latest.pendingDeckUpdateBatches.filter(
             (candidate) => candidate.operationId !== batch.operationId,
           )
-          if (nextPending.length !== latest.pendingDeckUpdateBatches.length) {
+          const nextPendingAckOpIds = latest.pendingAckOpIds.includes(batch.operationId)
+            ? latest.pendingAckOpIds
+            : [...latest.pendingAckOpIds, batch.operationId]
+          if (
+            nextPending.length !== latest.pendingDeckUpdateBatches.length ||
+            nextPendingAckOpIds.length !== latest.pendingAckOpIds.length
+          ) {
             writePullListImportLedger(
               token,
-              { ...latest, pendingDeckUpdateBatches: nextPending },
+              {
+                ...latest,
+                pendingDeckUpdateBatches: nextPending,
+                pendingAckOpIds: nextPendingAckOpIds,
+              },
               startingScope,
             )
             changed = true
           }
           return {
-            updatedCount: updated.status === "updated" ? updated.appliedCount : 0,
-            failed: batchFailed,
+            updatedCount: updated.appliedCount,
+            failed: updated.skippedCount > 0,
           }
         } catch {
           return { updatedCount: 0, failed: true }
@@ -865,6 +886,17 @@ function findExactSetCollectorPrinting(
   return matches.find((candidate) => !candidate.variant) ?? matches[0]
 }
 
+export function resolveCopyCatalogPrinting(
+  game: string,
+  copyName: string,
+  copy: Pick<PullListPulledCopy, "printingId" | "setCode" | "collectorNumber">,
+): CatalogPrinting | undefined {
+  if (copy.printingId) return catalogDb.getPrinting(game, copy.printingId)
+  if (!copy.setCode && !copy.collectorNumber) return undefined
+  const candidates = catalogDb.findPrintingsByName(game, normalizePrintingName(copyName))
+  return findExactSetCollectorPrinting(candidates, copy.setCode, copy.collectorNumber)
+}
+
 function resolveSinglePullListCopyInput(
   game: string,
   item: PullListItem,
@@ -872,8 +904,13 @@ function resolveSinglePullListCopyInput(
   capabilities: SystemCommerceCapabilities,
 ): AddCollectionCardInput {
   const copyName = copy.name ?? item.name
-  const isDifferentCard = Boolean(copy.name && copy.name !== item.name)
-  const catalogPrinting = copy.printingId ? catalogDb.getPrinting(game, copy.printingId) : undefined
+  const isDifferentCard = Boolean(
+    copy.name && nameSearchKey(copy.name) !== nameSearchKey(item.name),
+  )
+  const copyHasOwnSetOrCollector = Boolean(copy.setCode || copy.collectorNumber)
+  const canInheritItemPrinting =
+    !isDifferentCard && !item.offered && !copy.printingId && !copyHasOwnSetOrCollector
+  const catalogPrinting = resolveCopyCatalogPrinting(game, copyName, copy)
   const fallbackNameKey = normalizePrintingName(copyName) || copyName.trim().toLowerCase()
   const cardId =
     catalogPrinting?.cardId ??
@@ -883,22 +920,24 @@ function resolveSinglePullListCopyInput(
   const printingId =
     catalogPrinting?.printingId ??
     copy.printingId ??
-    (isDifferentCard ? undefined : item.printingId) ??
+    (canInheritItemPrinting ? item.printingId : undefined) ??
     `name:${fallbackNameKey}`
   const setCode =
-    catalogPrinting?.setCode ?? copy.setCode ?? (isDifferentCard ? "" : (item.setCode ?? ""))
+    catalogPrinting?.setCode ?? copy.setCode ?? (canInheritItemPrinting ? (item.setCode ?? "") : "")
   const collectorNumber =
     catalogPrinting?.collectorNumber ??
     copy.collectorNumber ??
-    (isDifferentCard ? "" : (item.collectorNumber ?? ""))
+    (canInheritItemPrinting ? (item.collectorNumber ?? "") : "")
   const condition = validCondition(copy.condition ?? item.condition)
   const finish = copy.finish || preferredFinish(catalogPrinting, capabilities)
   const imageUrl =
-    copy.imageUrl ?? catalogPrinting?.imageUrl ?? (isDifferentCard ? undefined : item.imageUrl)
+    copy.imageUrl ??
+    catalogPrinting?.imageUrl ??
+    (canInheritItemPrinting ? item.imageUrl : undefined)
   const smallImageUrl =
     copy.smallImageUrl ??
     catalogPrinting?.smallImageUrl ??
-    (isDifferentCard ? undefined : item.smallImageUrl)
+    (canInheritItemPrinting ? item.smallImageUrl : undefined)
 
   return {
     game,
@@ -1039,8 +1078,10 @@ export function buildPullListDeckChanges(
     const key = [
       change.kind,
       change.name,
+      change.cardId ?? "",
       change.printingId ?? "",
       change.replacedName ?? "",
+      change.replacedCardId ?? "",
       change.replacedPrintingId ?? "",
     ].join("|")
     const existing = byKey.get(key)
@@ -1059,15 +1100,31 @@ export function buildPullListDeckChanges(
     if (item.offered) {
       for (const copy of selectedCopies) {
         const copyName = copy.name ?? item.name
-        const printing = copy.printingId ? catalogDb.getPrinting(game, copy.printingId) : undefined
+        const isDifferentCard = Boolean(
+          copy.name && nameSearchKey(copy.name) !== nameSearchKey(item.name),
+        )
+        const copyHasOwnSetOrCollector = Boolean(copy.setCode || copy.collectorNumber)
+        const printing = resolveCopyCatalogPrinting(game, copyName, copy)
+        const canFallbackItem =
+          !isDifferentCard &&
+          !copy.printingId &&
+          !copyHasOwnSetOrCollector &&
+          (item.pulledCopies?.length ?? 0) <= 1
         push({
           kind: "add",
           name: printing?.name ?? copyName,
           quantity: 1,
-          cardId: printing?.cardId ?? copy.cardId ?? item.cardId,
-          printingId: printing?.printingId ?? copy.printingId ?? item.printingId,
-          imageUrl: copy.imageUrl ?? printing?.imageUrl ?? item.imageUrl,
-          smallImageUrl: copy.smallImageUrl ?? printing?.smallImageUrl ?? item.smallImageUrl,
+          cardId: printing?.cardId ?? copy.cardId ?? (isDifferentCard ? undefined : item.cardId),
+          printingId:
+            printing?.printingId ??
+            copy.printingId ??
+            (canFallbackItem ? item.printingId : undefined),
+          imageUrl:
+            copy.imageUrl ?? printing?.imageUrl ?? (canFallbackItem ? item.imageUrl : undefined),
+          smallImageUrl:
+            copy.smallImageUrl ??
+            printing?.smallImageUrl ??
+            (canFallbackItem ? item.smallImageUrl : undefined),
         })
       }
       const remaining = entry.quantity - selectedCopies.length
@@ -1089,7 +1146,7 @@ export function buildPullListDeckChanges(
     for (const copy of selectedCopies) {
       if (!copy.replacement) continue
       const copyName = copy.name ?? item.name
-      const printing = copy.printingId ? catalogDb.getPrinting(game, copy.printingId) : undefined
+      const printing = resolveCopyCatalogPrinting(game, copyName, copy)
       push({
         kind: "replace",
         name: printing?.name ?? copyName,
@@ -1393,27 +1450,33 @@ export async function importPullListFinds(args: {
         const currentItem = itemById.get(entry.itemId)
         const snapshotItem = snapshotById.get(entry.itemId)
         const item = snapshotItem ?? currentItem
-        if (!item) continue
+        if (!item) {
+          throw new Error(`Missing pull list item metadata for claimed item ${entry.itemId}`)
+        }
         if (entry.copyIds && entry.copyIds.length > 0) {
+          const grantedCopiesById = new Map((entry.copies ?? []).map((copy) => [copy.id, copy]))
           const snapshotCopiesById = new Map(
             (snapshotItem?.pulledCopies ?? []).map((copy) => [copy.id, copy]),
           )
           const currentCopiesById = new Map(
             (currentItem?.pulledCopies ?? []).map((copy) => [copy.id, copy]),
           )
-          const resolvedCopies = entry.copyIds
-            .map((copyId) => snapshotCopiesById.get(copyId) ?? currentCopiesById.get(copyId))
-            .filter((copy): copy is PullListPulledCopy => copy !== undefined)
-            .slice(0, entry.quantity)
-          const manualCount = Math.max(0, entry.quantity - entry.copyIds.length)
-          const effectiveQuantity = Math.min(entry.quantity, resolvedCopies.length + manualCount)
-          if (effectiveQuantity > 0) {
-            grantedItems.push({
-              item,
-              quantity: effectiveQuantity,
-              copies: resolvedCopies,
-            })
+          const resolvedCopies: PullListPulledCopy[] = []
+          for (const copyId of entry.copyIds.slice(0, entry.quantity)) {
+            const copy =
+              grantedCopiesById.get(copyId) ??
+              snapshotCopiesById.get(copyId) ??
+              currentCopiesById.get(copyId)
+            if (!copy) {
+              throw new Error(`Missing pull list copy metadata for claimed copy ${copyId}`)
+            }
+            resolvedCopies.push(copy)
           }
+          grantedItems.push({
+            item,
+            quantity: entry.quantity,
+            copies: resolvedCopies,
+          })
         } else {
           grantedItems.push({
             item,

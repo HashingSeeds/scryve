@@ -1,10 +1,12 @@
 import {
   buildPullListDeckChanges,
+  flushPendingPullListAcks,
   flushPendingPullListDeckUpdates,
   formatPullListCopiesSummary,
   importPullListFinds,
   matchPullListScan,
   pendingPullListDeckUpdateCount,
+  readPullListImportLedger,
   resolvePullListCollectionInputs,
   selectUnimportedCopies,
   unimportedPullListItems,
@@ -479,7 +481,8 @@ describe("pullList helpers", () => {
     )
   })
 
-  it("does not convert an unresolved authoritative copy ID into a manual pull", async () => {
+  it("keeps unresolved authoritative copy IDs retryable instead of dropping or converting them", async () => {
+    const token = "token-unresolved-copy"
     const item: PullListItem = {
       id: "bolt-unresolved",
       name: "Lightning Bolt",
@@ -495,21 +498,160 @@ describe("pullList helpers", () => {
       imported: [{ itemId: item.id, quantity: 1, copyIds: ["deleted-remote-copy"] }],
     }))
 
-    const result = await importPullListFinds({
-      token: "token-unresolved-copy",
-      title: "Unresolved Copy",
-      game: "mtg",
-      sourceDeckKey: "deck-unresolved",
-      place: "deck",
-      items: [item],
-      selections: [{ item, quantity: 1, copies: [] }],
-      claimImport,
-    })
+    await expect(
+      importPullListFinds({
+        token,
+        title: "Unresolved Copy",
+        game: "mtg",
+        sourceDeckKey: "deck-unresolved",
+        place: "deck",
+        items: [item],
+        selections: [{ item, quantity: 1, copies: [] }],
+        claimImport,
+      }),
+    ).rejects.toThrow("Missing pull list copy metadata")
 
-    expect(result.importedCount).toBe(0)
+    expect(readPullListImportLedger(token).pendingClaim).toBeDefined()
+    expect(readPullListImportLedger(token).importedByItem[item.id]).toBeUndefined()
   })
 
-  it("persists pending deck updates until server confirmation and flushes them idempotently", async () => {
+  it("uses server grant copy snapshots when another scanner replaced a copy before claim", async () => {
+    const token = "token-server-grant-snapshot"
+    const itemBefore: PullListItem = {
+      id: "bolt-concurrent",
+      name: "Lightning Bolt",
+      quantity: 1,
+      pulled: 1,
+      cardId: "11111111-1111-4111-8111-111111111111",
+      printingId: "22222222-2222-4222-8222-222222222222",
+      pulledCopies: [{ id: "c1-old", name: "Lightning Bolt", finish: "nonfoil" }],
+    }
+    const remoteCopy = {
+      id: "c2-remote",
+      name: "Chain Lightning",
+      cardId: "55555555-5555-4555-8555-555555555555",
+      printingId: "66666666-6666-4666-8666-666666666666",
+      finish: "foil",
+      replacement: true,
+    }
+    const claimImport = jest.fn(async ({ operationId }: { operationId: string }) => ({
+      operationId,
+      granted: [
+        { itemId: itemBefore.id, quantity: 1, copyIds: ["c2-remote"], copies: [remoteCopy] },
+      ],
+      imported: [{ itemId: itemBefore.id, quantity: 1, copyIds: ["c2-remote"] }],
+    }))
+    const applyDeckUpdates = jest.fn(async () => ({
+      status: "updated" as const,
+      appliedCount: 1,
+      skippedCount: 0,
+    }))
+
+    const result = await importPullListFinds({
+      token,
+      title: "Concurrent Scan",
+      game: "mtg",
+      sourceDeckKey: "deck-concurrent",
+      place: "deck",
+      items: [itemBefore],
+      selections: [{ item: itemBefore, quantity: 1, copies: itemBefore.pulledCopies }],
+      claimImport,
+      applyDeckUpdates,
+      updateDeckList: true,
+    })
+
+    expect(result.importedCount).toBe(1)
+    expect(applyDeckUpdates).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changes: [
+          expect.objectContaining({
+            kind: "replace",
+            name: "Chain Lightning",
+            replacedName: "Lightning Bolt",
+          }),
+        ],
+      }),
+    )
+  })
+
+  it("does not inherit item.printingId when a same-name copy supplies its own set or collector number", () => {
+    const item: PullListItem = {
+      id: "sol-ring-req",
+      name: "Sol Ring",
+      quantity: 1,
+      pulled: 1,
+      cardId: "11111111-1111-4111-8111-111111111111",
+      printingId: "slc-100",
+      setCode: "slc",
+      collectorNumber: "100",
+    }
+    const inputs = resolvePullListCollectionInputs("mtg", [
+      {
+        item,
+        quantity: 1,
+        copies: [
+          {
+            id: "c-other-set",
+            name: "Sol Ring",
+            setCode: "cmm",
+            collectorNumber: "410",
+            finish: "foil",
+          },
+        ],
+      },
+    ])
+    expect(inputs).toHaveLength(1)
+    expect(inputs[0].printingId).not.toBe("slc-100")
+    expect(inputs[0].setCode).toBe("cmm")
+    expect(inputs[0].collectorNumber).toBe("410")
+  })
+
+  it("keeps distinct same-name replacement targets separate by replacedCardId", () => {
+    const changes = buildPullListDeckChanges("mtg", [
+      {
+        item: {
+          id: "row-a",
+          name: "Split Card",
+          quantity: 1,
+          pulled: 1,
+          cardId: "card-a",
+        },
+        quantity: 1,
+        copies: [
+          {
+            id: "rep-1",
+            name: "Replacement",
+            cardId: "rep-card",
+            printingId: "rep-print",
+            replacement: true,
+          },
+        ],
+      },
+      {
+        item: {
+          id: "row-b",
+          name: "Split Card",
+          quantity: 1,
+          pulled: 1,
+          cardId: "card-b",
+        },
+        quantity: 1,
+        copies: [
+          {
+            id: "rep-2",
+            name: "Replacement",
+            cardId: "rep-card",
+            printingId: "rep-print",
+            replacement: true,
+          },
+        ],
+      },
+    ])
+    expect(changes).toHaveLength(2)
+    expect(changes.map((c) => c.replacedCardId).sort()).toEqual(["card-a", "card-b"])
+  })
+
+  it("persists pending deck updates across failures and not_found, and defers acks until deck sync finishes", async () => {
     const addedItem: PullListItem = {
       id: "offered-persist",
       name: "Pyroblast",
@@ -531,15 +673,24 @@ describe("pullList helpers", () => {
     const token = "token-persist-deck-update"
     const claimImport = jest.fn(async ({ operationId }: { operationId: string }) => ({
       operationId,
-      granted: [{ itemId: addedItem.id, quantity: 1, copyIds: ["c-pyro-1"] }],
+      granted: [
+        {
+          itemId: addedItem.id,
+          quantity: 1,
+          copyIds: ["c-pyro-1"],
+          copies: addedItem.pulledCopies,
+        },
+      ],
       imported: [{ itemId: addedItem.id, quantity: 1, copyIds: ["c-pyro-1"] }],
     }))
+    const ackImport = jest.fn(async () => null)
     let attempt = 0
     const seenOperationIds: (string | undefined)[] = []
     const applyDeckUpdates = jest.fn(async (args: { operationId?: string }) => {
       attempt += 1
       seenOperationIds.push(args.operationId)
       if (attempt === 1) throw new Error("connection dropped")
+      if (attempt === 2) return { status: "not_found" as const, appliedCount: 0, skippedCount: 1 }
       return { status: "updated" as const, appliedCount: 1, skippedCount: 0 }
     })
 
@@ -552,6 +703,7 @@ describe("pullList helpers", () => {
       items: [addedItem],
       selections: [{ item: addedItem, quantity: 1, copies: addedItem.pulledCopies }],
       claimImport,
+      ackImport,
       applyDeckUpdates,
       updateDeckList: true,
     })
@@ -559,11 +711,21 @@ describe("pullList helpers", () => {
     expect(first.importedCount).toBe(1)
     expect(first.deckUpdateFailed).toBe(true)
     expect(pendingPullListDeckUpdateCount(token)).toBe(1)
+    expect(ackImport).not.toHaveBeenCalled()
+
+    const notFoundFlush = await flushPendingPullListDeckUpdates(token, applyDeckUpdates)
+    expect(notFoundFlush).toEqual({ updatedCount: 0, failed: true })
+    expect(pendingPullListDeckUpdateCount(token)).toBe(1)
+    await flushPendingPullListAcks(token, ackImport)
+    expect(ackImport).not.toHaveBeenCalled()
 
     const flushed = await flushPendingPullListDeckUpdates(token, applyDeckUpdates)
     expect(flushed).toEqual({ updatedCount: 1, failed: false })
     expect(pendingPullListDeckUpdateCount(token)).toBe(0)
+    await flushPendingPullListAcks(token, ackImport)
+    expect(ackImport).toHaveBeenCalledTimes(1)
     expect(seenOperationIds[0]).toBeTruthy()
     expect(seenOperationIds[1]).toBe(seenOperationIds[0])
+    expect(seenOperationIds[2]).toBe(seenOperationIds[0])
   })
 })

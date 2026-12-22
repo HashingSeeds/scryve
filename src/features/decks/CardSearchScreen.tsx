@@ -1428,6 +1428,30 @@ export function CardSearch({
       const key = `${cardSection(scan.entry)}:${printingKey(scan.entry)}`
       activeAddedByTarget.set(key, (activeAddedByTarget.get(key) ?? 0) + scan.entry.quantity)
     }
+    const sectionRank = new Map(sections.map((item, idx) => [item.id, idx]))
+    const orderedDeckCards = [...deckCards].sort(
+      (a, b) =>
+        (sectionRank.get(cardSection(a)) ?? Number.MAX_SAFE_INTEGER) -
+        (sectionRank.get(cardSection(b)) ?? Number.MAX_SAFE_INTEGER),
+    )
+    const remainingByCard = new Map<string, number>()
+    const allocatedByTarget = new Map<string, number>()
+    for (const card of orderedDeckCards) {
+      const cardId = game === "onepiece" ? card.cardId : undefined
+      const poolKey = cardId
+        ? `id:${cardId.toLowerCase()}`
+        : `name:${normalizePrintingName(card.name)}`
+      let remaining = remainingByCard.get(poolKey)
+      if (remaining === undefined) {
+        remaining = placeEntries.reduce(
+          (total, entry) => total + (matchesScan(entry, card.name, cardId) ? entry.quantity : 0),
+          0,
+        )
+      }
+      const allocated = Math.min(remaining, card.quantity)
+      remainingByCard.set(poolKey, remaining - allocated)
+      allocatedByTarget.set(deckReplaceTargetId(card), allocated)
+    }
     const eligible = deckCards
       .filter((card) => {
         if (commanderLocked && cardSection(card) === "commander") return false
@@ -1436,22 +1460,15 @@ export function CardSearch({
         return card.quantity - addedByScans > 0
       })
       .map((card) => {
-        const cardId = game === "onepiece" ? card.cardId : undefined
-        const inPlace = placeEntries.reduce(
-          (total, entry) => total + (matchesScan(entry, card.name, cardId) ? entry.quantity : 0),
-          0,
-        )
-        const missing = Math.max(0, card.quantity - inPlace)
+        const allocated = allocatedByTarget.get(deckReplaceTargetId(card)) ?? 0
+        const missing = Math.max(0, card.quantity - allocated)
         const sec = cardSection(card)
         return {
           missing,
           target: {
             id: deckReplaceTargetId(card),
             name: card.name,
-            detail: joinParts([
-              sectionLabel(sec),
-              formatRatio(Math.min(inPlace, card.quantity), card.quantity),
-            ]),
+            detail: joinParts([sectionLabel(sec), formatRatio(allocated, card.quantity)]),
             imageUrl: card.smallImageUrl ?? card.imageUrl,
           } satisfies ScanReplaceTarget,
         }

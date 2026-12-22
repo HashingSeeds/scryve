@@ -8,14 +8,6 @@ export const MAX_PULL_LIST_BYTES = 128 * 1024
 export const ACCOUNT_DELETION_PULL_LIST_BATCH_SIZE = 20
 export const ACCOUNT_DELETION_IMPORT_RECEIPT_BATCH_SIZE = 10
 
-export const pullListImportQuantityValidator = v.object({
-  itemId: v.string(),
-  quantity: v.number(),
-  copyIds: v.optional(v.array(v.string())),
-})
-
-export type PullListImportQuantity = Infer<typeof pullListImportQuantityValidator>
-
 export const pullListPulledCopyValidator = v.object({
   id: v.string(),
   name: v.optional(v.string()),
@@ -32,6 +24,15 @@ export const pullListPulledCopyValidator = v.object({
 })
 
 export type PullListPulledCopy = Infer<typeof pullListPulledCopyValidator>
+
+export const pullListImportQuantityValidator = v.object({
+  itemId: v.string(),
+  quantity: v.number(),
+  copyIds: v.optional(v.array(v.string())),
+  copies: v.optional(v.array(pullListPulledCopyValidator)),
+})
+
+export type PullListImportQuantity = Infer<typeof pullListImportQuantityValidator>
 
 export const pullListItemValidator = v.object({
   id: v.string(),

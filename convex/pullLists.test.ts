@@ -965,7 +965,14 @@ describe("pull lists", () => {
       operationId: "op-c1",
       requests: [{ itemId: lightningBolt.id, upToPulled: 1 }],
     })
-    expect(claim1.granted).toEqual([{ itemId: lightningBolt.id, quantity: 1, copyIds: ["c1"] }])
+    expect(claim1.granted).toEqual([
+      {
+        itemId: lightningBolt.id,
+        quantity: 1,
+        copyIds: ["c1"],
+        copies: [{ id: "c1", printingId: "fdn-123", finish: "foil" }],
+      },
+    ])
 
     await t.mutation(api.pullLists.adjustItemPulled, {
       token,
@@ -1079,7 +1086,14 @@ describe("pull lists", () => {
       operationId: "op-legacy-2",
       requests: [{ itemId: lightningBolt.id, upToPulled: 2 }],
     })
-    expect(claim2.granted).toEqual([{ itemId: lightningBolt.id, quantity: 1, copyIds: ["c2"] }])
+    expect(claim2.granted).toEqual([
+      {
+        itemId: lightningBolt.id,
+        quantity: 1,
+        copyIds: ["c2"],
+        copies: [{ id: "c2", printingId: "fdn-2", finish: "foil" }],
+      },
+    ])
     expect(claim2.imported).toEqual([
       { itemId: lightningBolt.id, quantity: 2, copyIds: ["c1", "c2"] },
     ])
@@ -1096,7 +1110,14 @@ describe("pull lists", () => {
       operationId: "op-legacy-3",
       requests: [{ itemId: lightningBolt.id, upToPulled: 3 }],
     })
-    expect(claim3.granted).toEqual([{ itemId: lightningBolt.id, quantity: 1, copyIds: ["c3"] }])
+    expect(claim3.granted).toEqual([
+      {
+        itemId: lightningBolt.id,
+        quantity: 1,
+        copyIds: ["c3"],
+        copies: [{ id: "c3", printingId: "fdn-3", finish: "etched" }],
+      },
+    ])
     expect(claim3.imported).toEqual([
       { itemId: lightningBolt.id, quantity: 3, copyIds: ["c1", "c2", "c3"] },
     ])
@@ -1200,5 +1221,117 @@ describe("pull lists", () => {
       { name: "Lightning Bolt", quantity: 2 },
       { name: "Mountain", quantity: 999 },
     ])
+  })
+
+  it("refreshes offered parent metadata on removal, skips caching not_found, and acks deck receipts", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "offered-refresh-owner")
+    const boltOracle = "11111111-1111-4111-8111-111111111111"
+    const boltPrinting = "22222222-2222-4222-8222-222222222222"
+
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Offered refresh & ack test",
+      game: "mtg",
+      sourceDeckKey: "unsynced-deck-key",
+      items: [lightningBolt],
+    })
+
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "add",
+      itemId: "offer-signet",
+      name: "Arcane Signet",
+      copy: { id: "off-1", name: "Arcane Signet", printingId: "eld-331", finish: "nonfoil" },
+    })
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "add",
+      itemId: "offer-signet",
+      name: "Arcane Signet",
+      copy: { id: "off-2", name: "Arcane Signet", printingId: "eld-331", finish: "foil" },
+    })
+    await t.mutation(api.pullLists.updatePulledCopy, {
+      token,
+      itemId: "offer-signet",
+      copyId: "off-1",
+      patch: { name: "Sol Ring", printingId: "cmm-410", setCode: "cmm", collectorNumber: "410" },
+    })
+    await t.mutation(api.pullLists.removePulledCopy, {
+      token,
+      itemId: "offer-signet",
+      copyId: "off-2",
+    })
+    const refreshed = await owner.query(api.pullLists.resolveSharedLink, { token })
+    const offeredRow =
+      refreshed?.kind === "pullList"
+        ? refreshed.pullList.items.find((item) => item.id === "offer-signet")
+        : undefined
+    expect(offeredRow?.name).toBe("Sol Ring")
+    expect(offeredRow?.printingId).toBe("cmm-410")
+    expect(offeredRow?.setCode).toBe("cmm")
+
+    const notFoundResult = await owner.mutation(api.pullLists.applyDeckListUpdates, {
+      token,
+      operationId: "deck-op-not-found",
+      changes: [
+        {
+          kind: "add",
+          name: "Lightning Bolt",
+          quantity: 1,
+          cardId: boltOracle,
+          printingId: boltPrinting,
+        },
+      ],
+    })
+    expect(notFoundResult).toEqual({ status: "not_found", appliedCount: 0, skippedCount: 1 })
+
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Late Synced Deck",
+      format: "modern",
+      cards: [
+        {
+          name: "Mountain",
+          quantity: 1,
+          section: "main",
+          board: "main",
+          oracleId: "33333333-3333-4333-8333-333333333333",
+          scryfallId: "44444444-4444-4444-8444-444444444444",
+        },
+      ],
+    })
+    await t.run(async (ctx) => {
+      await ctx.db.patch(deckId, { deckKey: "unsynced-deck-key" })
+    })
+
+    const retriedAfterSync = await owner.mutation(api.pullLists.applyDeckListUpdates, {
+      token,
+      operationId: "deck-op-not-found",
+      changes: [
+        {
+          kind: "add",
+          name: "Lightning Bolt",
+          quantity: 1,
+          cardId: boltOracle,
+          printingId: boltPrinting,
+        },
+      ],
+    })
+    expect(retriedAfterSync).toEqual({ status: "updated", appliedCount: 1, skippedCount: 0 })
+
+    await owner.mutation(api.pullLists.ackImport, { token, operationId: "deck-op-not-found" })
+    const importRecord = await t.run(async (ctx) => {
+      const pullList = await ctx.db
+        .query("pullLists")
+        .withIndex("by_token", (q) => q.eq("token", token))
+        .unique()
+      if (!pullList) return null
+      return ctx.db
+        .query("pullListImports")
+        .withIndex("by_owner_token", (q) =>
+          q.eq("ownerUserId", pullList.ownerUserId).eq("token", token),
+        )
+        .unique()
+    })
+    expect(importRecord?.appliedDeckOps).toEqual([])
   })
 })

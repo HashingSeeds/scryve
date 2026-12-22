@@ -38,6 +38,7 @@ import {
   pendingPullListDeckUpdateCount,
   pendingPullListToBuyCount,
   readPullListImportLedger,
+  resolveCopyCatalogPrinting,
   sharePullListLink,
   unimportedPullListItems,
   usePullListImportRevision,
@@ -98,6 +99,37 @@ type ScannedPullCopy = {
   copy: PullListPulledCopy
 }
 
+function rebuildSingletonOfferedItem(
+  item: PullListItem,
+  soleCopy: PullListPulledCopy,
+  quantity: number,
+  pulled: number,
+): PullListItem {
+  const sameCard = !soleCopy.name || nameSearchKey(soleCopy.name) === nameSearchKey(item.name)
+  const samePrinting =
+    sameCard &&
+    (!soleCopy.printingId || soleCopy.printingId === item.printingId) &&
+    (!soleCopy.setCode || soleCopy.setCode === item.setCode) &&
+    (!soleCopy.collectorNumber || soleCopy.collectorNumber === item.collectorNumber)
+  const imageUrl = soleCopy.imageUrl ?? (samePrinting ? item.imageUrl : undefined)
+  const smallImageUrl = soleCopy.smallImageUrl ?? (samePrinting ? item.smallImageUrl : undefined)
+  return {
+    id: item.id,
+    name: soleCopy.name ?? item.name,
+    quantity,
+    pulled,
+    offered: true,
+    ...(soleCopy.cardId ? { cardId: soleCopy.cardId } : {}),
+    ...(soleCopy.printingId ? { printingId: soleCopy.printingId } : {}),
+    ...(soleCopy.setCode ? { setCode: soleCopy.setCode } : {}),
+    ...(soleCopy.collectorNumber ? { collectorNumber: soleCopy.collectorNumber } : {}),
+    ...(soleCopy.condition ? { condition: soleCopy.condition } : {}),
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(smallImageUrl ? { smallImageUrl } : {}),
+    pulledCopies: [soleCopy],
+  }
+}
+
 function trimItemCopies(
   item: PullListItem,
   nextPulled: number,
@@ -108,6 +140,9 @@ function trimItemCopies(
     pulledCopies && pulledCopies.length > nextPulled
       ? pulledCopies.slice(0, nextPulled)
       : pulledCopies
+  if (item.offered && trimmed?.length === 1) {
+    return rebuildSingletonOfferedItem(item, trimmed[0], nextQuantity, nextPulled)
+  }
   return {
     ...rest,
     quantity: nextQuantity,
@@ -198,18 +233,7 @@ function applyPendingOps(
       const nextCopies = copies.slice()
       nextCopies[copyIndex] = updatedCopy
       if (item.offered && nextCopies.length === 1) {
-        next[index] = {
-          ...item,
-          name: updatedCopy.name ?? item.name,
-          ...(updatedCopy.cardId ? { cardId: updatedCopy.cardId } : {}),
-          ...(updatedCopy.printingId ? { printingId: updatedCopy.printingId } : {}),
-          ...(updatedCopy.setCode ? { setCode: updatedCopy.setCode } : {}),
-          ...(updatedCopy.collectorNumber ? { collectorNumber: updatedCopy.collectorNumber } : {}),
-          ...(updatedCopy.condition ? { condition: updatedCopy.condition } : {}),
-          ...(updatedCopy.imageUrl ? { imageUrl: updatedCopy.imageUrl } : {}),
-          ...(updatedCopy.smallImageUrl ? { smallImageUrl: updatedCopy.smallImageUrl } : {}),
-          pulledCopies: nextCopies,
-        }
+        next[index] = rebuildSingletonOfferedItem(item, updatedCopy, item.quantity, item.pulled)
       } else {
         next[index] = { ...item, pulledCopies: nextCopies }
       }
@@ -229,6 +253,13 @@ function applyPendingOps(
         const quantity = Math.max(0, item.quantity - 1)
         if (quantity === 0 || pulled === 0) {
           next.splice(index, 1)
+        } else if (nextCopies.length === 1) {
+          next[index] = rebuildSingletonOfferedItem(
+            item,
+            nextCopies[0],
+            quantity,
+            Math.min(pulled, quantity),
+          )
         } else {
           const { pulledCopies: _, ...rest } = item
           next[index] = {
@@ -443,9 +474,31 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
 
   useEffect(() => {
     if (!pullList.isOwner) return
+    let cancelled = false
     void flushPendingPullListAcks(pullList.token, handleAckImport)
-    void flushPendingPullListDeckUpdates(pullList.token, handleApplyDeckUpdates)
-  }, [handleAckImport, handleApplyDeckUpdates, pullList.isOwner, pullList.token])
+    if (pullList.sourceDeckKey) {
+      void flushPendingPullListDeckUpdates(pullList.token, handleApplyDeckUpdates).then(
+        (result) => {
+          if (cancelled) return
+          if (result.failed) {
+            setError(translate("decks:pullList.deckUpdateFailed"))
+          } else if (result.updatedCount > 0) {
+            setError(undefined)
+          }
+          void flushPendingPullListAcks(pullList.token, handleAckImport)
+        },
+      )
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [
+    handleAckImport,
+    handleApplyDeckUpdates,
+    pullList.isOwner,
+    pullList.sourceDeckKey,
+    pullList.token,
+  ])
 
   const confirmPresence = useSheetPresence(confirmOpen ? "open" : undefined)
 
@@ -515,19 +568,18 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     scan: ScannedPrintingPayload,
     replacement: boolean,
   ): PullListPulledCopy {
-    const printing = scan.printingId
-      ? catalogDb.getPrinting(pullList.game, scan.printingId)
-      : undefined
-    const cardId = scan.cardId ?? printing?.cardId
-    const setCode = scan.setCode ?? printing?.setCode
-    const collectorNumber = scan.collectorNumber ?? printing?.collectorNumber
+    const printing = resolveCopyCatalogPrinting(pullList.game, scan.name, scan)
+    const printingId = printing?.printingId ?? scan.printingId
+    const cardId = printing?.cardId ?? scan.cardId
+    const setCode = printing?.setCode ?? scan.setCode
+    const collectorNumber = printing?.collectorNumber ?? scan.collectorNumber
     const imageUrl = printing?.imageUrl ?? scan.imageUrl
     const smallImageUrl = printing?.smallImageUrl ?? scan.imageUrl
     return {
       id: copyId,
       name: scan.name,
       ...(cardId ? { cardId } : {}),
-      ...(scan.printingId ? { printingId: scan.printingId } : {}),
+      ...(printingId ? { printingId } : {}),
       ...(setCode ? { setCode } : {}),
       ...(collectorNumber ? { collectorNumber } : {}),
       ...(scan.finish ? { finish: scan.finish } : {}),
@@ -1083,10 +1135,13 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
               if (importedCount > 0) {
                 setNotice(translate("decks:pullList.addedToCollection", { count: importedCount }))
               }
-            } else if (deckUpdatedCount > 0 && importedCount > 0) {
-              setNotice(translate("decks:pullList.addedAndUpdatedDeck", { count: importedCount }))
-            } else if (importedCount > 0) {
-              setNotice(translate("decks:pullList.addedToCollection", { count: importedCount }))
+            } else {
+              setError(undefined)
+              if (deckUpdatedCount > 0 && importedCount > 0) {
+                setNotice(translate("decks:pullList.addedAndUpdatedDeck", { count: importedCount }))
+              } else if (importedCount > 0) {
+                setNotice(translate("decks:pullList.addedToCollection", { count: importedCount }))
+              }
             }
           }}
           onClose={() => setConfirmOpen(false)}
@@ -1121,21 +1176,49 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
                 smallImageUrl: singleCopy.smallImageUrl,
               }
             }
+            const singleCopyHasOwnPrinting = Boolean(
+              singleCopy &&
+              (singleCopy.printingId || singleCopy.setCode || singleCopy.collectorNumber),
+            )
+            const resolvedSingle = singleCopy
+              ? resolveCopyCatalogPrinting(
+                  pullList.game,
+                  singleCopy.name ?? focusedItem.name,
+                  singleCopy,
+                )
+              : undefined
             return {
               name: focusedItem.name,
               quantity: focusedItem.quantity,
               boardLabel: translate("decks:pullList.title"),
               game: pullList.game,
               cardId:
+                resolvedSingle?.cardId ??
                 singleCopy?.cardId ??
                 focusedItem.cardId ??
+                resolvedSingle?.printingId ??
                 singleCopy?.printingId ??
-                focusedItem.printingId,
-              printingId: singleCopy?.printingId ?? focusedItem.printingId,
-              setCode: singleCopy?.setCode ?? focusedItem.setCode,
-              collectorNumber: singleCopy?.collectorNumber ?? focusedItem.collectorNumber,
-              imageUrl: singleCopy?.imageUrl ?? focusedItem.imageUrl,
-              smallImageUrl: singleCopy?.smallImageUrl ?? focusedItem.smallImageUrl,
+                (singleCopyHasOwnPrinting ? undefined : focusedItem.printingId),
+              printingId:
+                resolvedSingle?.printingId ??
+                singleCopy?.printingId ??
+                (singleCopyHasOwnPrinting ? undefined : focusedItem.printingId),
+              setCode:
+                resolvedSingle?.setCode ??
+                singleCopy?.setCode ??
+                (singleCopyHasOwnPrinting ? undefined : focusedItem.setCode),
+              collectorNumber:
+                resolvedSingle?.collectorNumber ??
+                singleCopy?.collectorNumber ??
+                (singleCopyHasOwnPrinting ? undefined : focusedItem.collectorNumber),
+              imageUrl:
+                singleCopy?.imageUrl ??
+                resolvedSingle?.imageUrl ??
+                (singleCopyHasOwnPrinting ? undefined : focusedItem.imageUrl),
+              smallImageUrl:
+                singleCopy?.smallImageUrl ??
+                resolvedSingle?.smallImageUrl ??
+                (singleCopyHasOwnPrinting ? undefined : focusedItem.smallImageUrl),
             }
           })()}
         />

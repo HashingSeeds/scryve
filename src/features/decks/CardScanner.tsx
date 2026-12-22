@@ -904,7 +904,28 @@ function ScanSession({
     settleLookup.current.delete(card.id)
     if (removedIds.current.has(card.id)) {
       if (!("error" in result)) {
-        removeCard?.(card.name, card.id)
+        const removal = removeCard?.(card.name, card.id)
+        if (removal && "error" in removal) {
+          removedIds.current.delete(card.id)
+          const pending =
+            pendingUndoRef.current?.card.id === card.id ? pendingUndoRef.current : undefined
+          if (pending) {
+            if (pending.cameraTally) cameraAdds.current.set(card.id, pending.cameraTally)
+            updatePendingUndo(undefined)
+          }
+          const restoredCard: ScannedCard = { ...card, ...result, state: "added" }
+          setAdded((current) => {
+            if (current.some((entry) => entry.id === card.id)) {
+              return current.map((entry) => (entry.id === card.id ? restoredCard : entry))
+            }
+            const next = current.slice()
+            const insertAt = pending ? Math.min(pending.index, next.length) : 0
+            next.splice(insertAt, 0, restoredCard)
+            return next
+          })
+          setStatus(removal)
+          return
+        }
         if (pendingUndoRef.current?.card.id === card.id) {
           updatePendingUndo({
             ...pendingUndoRef.current,
@@ -2171,7 +2192,6 @@ function ScanSession({
       holdCorrection(scan, correction, Date.now())
       setStatus(heldCardStatus(correction.name))
     }
-    setAdded((current) => current.filter((card) => card.id !== wrong.id))
     const stillWaiting = waiting.current.findIndex((card) => card.id === wrong.id)
     const retryTimer = retryTimers.current.get(wrong.id)
     if (stillWaiting >= 0 || retryTimer) {
@@ -2182,8 +2202,16 @@ function ScanSession({
       settleLookup.current.delete(wrong.id)
     } else {
       const result = await lookups.current.get(wrong.id)
-      if (result && !("error" in result)) removeCard?.(wrong.name, wrong.id)
+      if (result && !("error" in result)) {
+        const removal = removeCard?.(wrong.name, wrong.id)
+        if (removal && "error" in removal) {
+          if (correction && scan.corrected === correction) scan.corrected = undefined
+          setStatus(removal)
+          return
+        }
+      }
     }
+    setAdded((current) => current.filter((card) => card.id !== wrong.id))
     if (name) {
       const id = accept({
         name,
