@@ -13,6 +13,7 @@ import {
   Platform,
   ScrollView,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
@@ -483,6 +484,9 @@ export function CardSearch({
     >(),
   )
   const magicCards = useMagicCards(game)
+  const { width: windowWidth } = useWindowDimensions()
+  const gridContentWidth = Math.min(windowWidth, 720) - theme.spacing.md * 2
+  const gridTileWidth = Math.max(80, Math.floor((gridContentWidth - theme.spacing.sm) / 2))
   const showCardMeta = prereleaseBuild() && !collection
   const collectionRevision = useCollectionRevision(showCardMeta)
   const catalogSync = useCatalogSync(
@@ -2169,7 +2173,11 @@ export function CardSearch({
                           section: sectionLabel(cardSection(card)),
                         }}
                       />
-                      <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} />
+                      <CardMetaStrip
+                        priceCents={meta?.priceCents}
+                        owned={meta?.owned}
+                        reserveSpace={showCardMeta}
+                      />
                     </View>
                     {isCommanderPick({ game, format }, card) ? null : (
                       <TextAction
@@ -2232,7 +2240,11 @@ export function CardSearch({
                           card.name,
                         )}
                       />
-                      <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} />
+                      <CardMetaStrip
+                        priceCents={meta?.priceCents}
+                        owned={meta?.owned}
+                        reserveSpace={showCardMeta}
+                      />
                     </View>
                   </TouchableOpacity>
                 )
@@ -2285,7 +2297,11 @@ export function CardSearch({
                           txOptions={{ game: entry.game ?? game }}
                         />
                       ) : null}
-                      <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} />
+                      <CardMetaStrip
+                        priceCents={meta?.priceCents}
+                        owned={meta?.owned}
+                        reserveSpace={showCardMeta}
+                      />
                       {choosingCommander ? (
                         <Text
                           size="meta"
@@ -2352,10 +2368,16 @@ export function CardSearch({
                         : (card.imageUrl ?? card.smallImageUrl)
                     }
                     placeholder={card.smallImageUrl}
+                    estimatedWidth={gridTileWidth}
                     accessibilityLabel={card.name}
                     style={$tileImage}
                   />
-                  <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} compact />
+                  <CardMetaStrip
+                    priceCents={meta?.priceCents}
+                    owned={meta?.owned}
+                    compact
+                    reserveSpace={showCardMeta}
+                  />
                 </TouchableOpacity>
               )
             const detail = collection?.catalogDetail(card)
@@ -2395,7 +2417,11 @@ export function CardSearch({
                       text={detail ?? ("scryfallId" in card ? card.typeLine : card.typeLabel)}
                     />
                   ) : null}
-                  <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} />
+                  <CardMetaStrip
+                    priceCents={meta?.priceCents}
+                    owned={meta?.owned}
+                    reserveSpace={showCardMeta}
+                  />
                   {textExcerpts?.has(card.name) ? (
                     <Text
                       size="meta"
@@ -2700,7 +2726,7 @@ const $result: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.sm,
-  minHeight: 76,
+  minHeight: RESULT_HEIGHT,
   paddingVertical: spacing.xs,
   borderBottomWidth: 1,
   borderBottomColor: colors.separator,

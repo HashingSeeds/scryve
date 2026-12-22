@@ -814,6 +814,7 @@ const $dayHeading: ThemedStyle<TextStyle> = ({ colors, spacing }) => ({
   marginBottom: spacing.xs,
 })
 const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  minHeight: 68,
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.sm,

@@ -267,7 +267,7 @@ export function PrintingList({
         layout === "grid"
           ? (event) => {
               const next = event.nativeEvent.layout.width
-              if (next > 0 && Math.abs(next - listWidth) > 1) setListWidth(next)
+              if (next > 0 && Math.abs(next - effectiveListWidth) > 1) setListWidth(next)
             }
           : undefined
       }

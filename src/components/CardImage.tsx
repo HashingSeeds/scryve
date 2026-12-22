@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import type { LayoutChangeEvent, StyleProp, TextStyle, ViewStyle } from "react-native"
-import { StyleSheet, View } from "react-native"
+import { Dimensions, StyleSheet, View } from "react-native"
 import { Image, type ImageStyle } from "expo-image"
 import { useConvex } from "convex/react"
 
@@ -67,11 +67,19 @@ function deferLookup(lookup: Lookup, retryAfterMs: number) {
   pendingLookups.unshift(lookup)
 }
 
-const listeners = new Set<() => void>()
-const subscribe = (listener: () => void) => {
-  listeners.add(listener)
+const listenersByKey = new Map<string, Set<() => void>>()
+function subscribeKey(key: string, listener: () => void) {
+  let keyListeners = listenersByKey.get(key)
+  if (!keyListeners) {
+    keyListeners = new Set()
+    listenersByKey.set(key, keyListeners)
+  }
+  keyListeners.add(listener)
   return () => {
-    listeners.delete(listener)
+    const current = listenersByKey.get(key)
+    if (!current) return
+    current.delete(listener)
+    if (current.size === 0) listenersByKey.delete(key)
   }
 }
 function publish(key: string, value: Fallback) {
@@ -83,7 +91,7 @@ function publish(key: string, value: Fallback) {
       if (entry.expiresAt <= now) fallbacks.delete(cached)
     })
   }
-  listeners.forEach((listener) => listener())
+  listenersByKey.get(key)?.forEach((listener) => listener())
 }
 
 function publishPaused(key: string, failed: Set<string>) {
@@ -99,12 +107,51 @@ function publishPaused(key: string, failed: Set<string>) {
 
 /** why: card JPGs bake white into their rounded corners, and on iOS a clip near the scan's own radius still leaks a white sliver; 10% of width was the smallest that hid it. */
 const CORNER_RADIUS_RATIO = 0.1
+const DEFAULT_CORNER_RADIUS = 12
+const LAYOUT_WIDTH_TOLERANCE = 4
+
+export function resolveCardImageWidth(
+  flatStyle: ImageStyle | undefined,
+  estimatedWidth?: number,
+  windowWidth?: number,
+): { exactWidth?: number; initialWidth?: number } {
+  if (typeof flatStyle?.width === "number" && flatStyle.width > 0) {
+    return { exactWidth: flatStyle.width }
+  }
+  if (
+    typeof flatStyle?.height === "number" &&
+    flatStyle.height > 0 &&
+    typeof flatStyle?.aspectRatio === "number" &&
+    flatStyle.aspectRatio > 0
+  ) {
+    return { exactWidth: flatStyle.height * flatStyle.aspectRatio }
+  }
+  if (estimatedWidth !== undefined && estimatedWidth > 0) {
+    return { initialWidth: estimatedWidth }
+  }
+  if (typeof flatStyle?.width === "string" && flatStyle.width.endsWith("%")) {
+    const percent = Number.parseFloat(flatStyle.width) / 100
+    if (Number.isFinite(percent) && percent > 0 && percent <= 1) {
+      const viewport = windowWidth ?? Dimensions.get("window").width
+      let estimate = viewport * percent
+      if (typeof flatStyle.maxWidth === "number" && flatStyle.maxWidth > 0) {
+        estimate = Math.min(estimate, flatStyle.maxWidth)
+      }
+      if (estimate > 0) return { initialWidth: estimate }
+    }
+  }
+  if (typeof flatStyle?.maxWidth === "number" && flatStyle.maxWidth > 0) {
+    return { initialWidth: flatStyle.maxWidth }
+  }
+  return {}
+}
 
 export type CardImageIdentity = { game?: string; cardId?: string }
 type Props = CardImageIdentity & {
   source?: string
   placeholder?: string
   style: StyleProp<ImageStyle>
+  estimatedWidth?: number
   accessibilityLabel: string
   testID?: string
   compact?: boolean
@@ -116,6 +163,7 @@ export function CardImage({
   source,
   placeholder,
   style,
+  estimatedWidth,
   accessibilityLabel,
   testID,
   compact,
@@ -123,20 +171,39 @@ export function CardImage({
   const { theme } = useAppTheme()
   const client = useConvex()
   const key = game && cardId ? `${game}:${cardId}` : `image:${source ?? accessibilityLabel}`
+  const subscribe = useCallback((listener: () => void) => subscribeKey(key, listener), [key])
   const snapshot = useCallback(() => fallbacks.get(key), [key])
   const fallback = useSyncExternalStore(subscribe, snapshot, snapshot)
   const active = fallback && fallback.expiresAt > Date.now() ? fallback : undefined
   const imageUrl = active ? active.urls[0] : source
   const [measuredWidth, setMeasuredWidth] = useState<number>()
-  const styleWidth = StyleSheet.flatten(style)?.width
-  const width = typeof styleWidth === "number" ? styleWidth : measuredWidth
-  const corners = width
-    ? ({ borderRadius: width * CORNER_RADIUS_RATIO, overflow: "hidden" } as const)
-    : undefined
-  const onLayout =
-    typeof styleWidth === "number"
-      ? undefined
-      : (event: LayoutChangeEvent) => setMeasuredWidth(event.nativeEvent.layout.width)
+  const flatStyle = StyleSheet.flatten(style)
+  const { exactWidth, initialWidth } = resolveCardImageWidth(flatStyle, estimatedWidth)
+  const width = exactWidth ?? measuredWidth ?? initialWidth
+  const corners = {
+    borderRadius:
+      width !== undefined && width > 0
+        ? width * CORNER_RADIUS_RATIO
+        : typeof flatStyle?.borderRadius === "number"
+          ? flatStyle.borderRadius
+          : DEFAULT_CORNER_RADIUS,
+    overflow: "hidden",
+  } as const
+  const handleLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const next = Math.round(event.nativeEvent.layout.width)
+      if (next <= 0) return
+      setMeasuredWidth((current) => {
+        const baseline = current ?? initialWidth
+        if (baseline !== undefined && Math.abs(next - baseline) < LAYOUT_WIDTH_TOLERANCE) {
+          return current
+        }
+        return next
+      })
+    },
+    [initialWidth],
+  )
+  const onLayout = exactWidth !== undefined ? undefined : handleLayout
   const recover = useCallback(
     (failedUrl?: string) => {
       const current = fallbacks.get(key)

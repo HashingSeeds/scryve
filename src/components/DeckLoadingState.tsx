@@ -32,13 +32,11 @@ export function DeckListSkeleton({
   ))
 }
 
-const $sectionHeader: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+const $sectionHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
   paddingTop: spacing.md,
   paddingBottom: spacing.xxs,
-  borderBottomWidth: 1,
-  borderBottomColor: colors.separator,
 })
 const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   minHeight: 84,
@@ -49,8 +47,8 @@ const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderBottomColor: colors.separator,
 })
 const $thumbnail: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
-  width: 48,
-  height: 68,
+  width: 40,
+  height: 56,
   borderRadius: radius.xxs,
   backgroundColor: colors.separator,
 })

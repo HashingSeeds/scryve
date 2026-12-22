@@ -28,6 +28,7 @@ export function DeckCardRow({
   priceCents,
   owned,
   needed,
+  reserveMetaSpace,
   disabled,
   selected,
   onFocus,
@@ -47,6 +48,7 @@ export function DeckCardRow({
   priceCents?: number
   owned?: number
   needed?: number
+  reserveMetaSpace?: boolean
   disabled?: boolean
   selected?: boolean
   onFocus: (card: DeckCard) => void
@@ -112,7 +114,12 @@ export function DeckCardRow({
           ) : subtitle ? (
             <Text size="meta" tone="dim" text={subtitle} numberOfLines={1} />
           ) : null}
-          <CardMetaStrip priceCents={priceCents} owned={owned} needed={needed} />
+          <CardMetaStrip
+            priceCents={priceCents}
+            owned={owned}
+            needed={needed}
+            reserveSpace={reserveMetaSpace}
+          />
         </View>
         {selecting ? (
           <>
@@ -368,7 +375,7 @@ const $checkedBox: ThemedStyle<ViewStyle> = ({ colors }) => ({
 })
 const $partialBar: ViewStyle = { width: 10, height: 2, borderRadius: 1 }
 const $card: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  minHeight: 66,
+  minHeight: 84,
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.xs,

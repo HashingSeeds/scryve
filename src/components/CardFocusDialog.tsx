@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { GestureResponderEvent, TextStyle, ViewStyle } from "react-native"
-import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native"
+import {
+  AccessibilityInfo,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native"
 import { type ImageStyle } from "expo-image"
 import { Gesture, GestureDetector } from "react-native-gesture-handler"
 
@@ -214,6 +222,8 @@ export function CardFocusDialog({
   onDismissed,
 }: CardFocusDialogProps) {
   const { themed, theme } = useAppTheme()
+  const { width: windowWidth } = useWindowDimensions()
+  const focusedImageWidth = Math.max(120, Math.min(420, windowWidth - theme.spacing.lg * 2))
   const reducedMotion = useReducedMotion()
   const [commanderColor, setCommanderColor] = useState(card.commanderColor)
   const [faceIndex, setFaceIndex] = useState(0)
@@ -459,6 +469,11 @@ export function CardFocusDialog({
       })?.length ?? 0) > 0 ||
         (isCardRulingsGame(rulingsGame) && catalogDb.hasCardRulings(rulingsGame))),
     )
+  const awaitingDetails = Boolean(onRetryDetails && !details && !detailsError)
+  const showRulings =
+    hasRulings &&
+    Boolean(rulingsGame) &&
+    (!awaitingDetails || initialRulingsOpen || Boolean(focusRulingKey))
   const imageCredit = systemDefinition(card.game)?.integration.rights.imageCredit
   const colorIdentity = cardColorIdentityLabel(details, card.name)
   const smallImageUrl = face ? face.smallImageUrl : (details?.smallImageUrl ?? card.smallImageUrl)
@@ -540,6 +555,7 @@ export function CardFocusDialog({
                       : displayImageUrl
                   }
                   placeholder={cachedThumbnailUrl}
+                  estimatedWidth={focusedImageWidth}
                   style={$cardImage}
                 />
               </GestureDetector>
@@ -553,6 +569,7 @@ export function CardFocusDialog({
                   faceIndex === 0 ? (focusedPrinting.imageUrl ?? displayImageUrl) : displayImageUrl
                 }
                 placeholder={cachedThumbnailUrl}
+                estimatedWidth={focusedImageWidth}
                 style={$cardImage}
               />
             )
@@ -564,6 +581,7 @@ export function CardFocusDialog({
               accessibilityLabel={imageAccessibilityLabel}
               source={displayImageUrl}
               placeholder={cachedThumbnailUrl}
+              estimatedWidth={focusedImageWidth}
               style={$cardImage}
             />
           )}
@@ -670,7 +688,10 @@ export function CardFocusDialog({
                 onOpenRule={onOpenRule}
               />
             ) : null}
-            {hasRulings && rulingsGame ? (
+            {!details && !detailsError ? (
+              <Text size="sm" tone="dim" tx="decks:cardFocus.loadingDetails" />
+            ) : null}
+            {showRulings && rulingsGame ? (
               <CardRulings
                 key={`${rulingsGame}:${card.cardId ?? card.name}:${focusRulingKey ?? ""}`}
                 game={rulingsGame}
@@ -694,9 +715,8 @@ export function CardFocusDialog({
                 onPress={onChangePrinting}
               />
             ) : null}
-            {imageCredit ? <Text size="xxs" tone="dim" text={imageCredit} /> : null}
-            {!details && !detailsError ? (
-              <Text size="sm" tone="dim" tx="decks:cardFocus.loadingDetails" />
+            {imageCredit && !awaitingDetails ? (
+              <Text size="xxs" tone="dim" text={imageCredit} />
             ) : null}
             {detailsError ? (
               onRetryDetails ? (
