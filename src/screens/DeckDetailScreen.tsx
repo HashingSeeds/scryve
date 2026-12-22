@@ -1218,7 +1218,7 @@ function DeckDetailContent({
     }
     let cancelled = false
     void client
-      .query(api.decks.listMine, {})
+      .query(api.decks.listMine, { compact: true })
       .then((result) => {
         if (cancelled || !result || !Array.isArray(result.decks)) return
         setLiveAccountDecks(

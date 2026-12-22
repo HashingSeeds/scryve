@@ -551,6 +551,7 @@ export default defineSchema({
     note: v.optional(v.string()),
     cardCount: v.optional(v.number()),
     cardQuantity: v.optional(v.number()),
+    coverImageUrl: v.optional(v.union(v.string(), v.null())),
     archivedAt: v.optional(v.number()),
     updatedAt: v.optional(v.number()),
     createdAt: v.number(),

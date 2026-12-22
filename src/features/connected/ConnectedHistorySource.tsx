@@ -25,9 +25,13 @@ export function ConnectedHistorySource({
   const [migrationStatus, setMigrationStatus] = useState<"running" | "complete" | "failed">(
     "running",
   )
-  const history = usePaginatedQuery(api.history.entries, isAuthenticated ? {} : "skip", {
-    initialNumItems: PAGE_SIZE,
-  })
+  const history = usePaginatedQuery(
+    api.history.entries,
+    isAuthenticated ? { compact: true } : "skip",
+    {
+      initialNumItems: PAGE_SIZE,
+    },
+  )
   const retryMigration = useCallback(() => setMigrationAttempt((attempt) => attempt + 1), [])
 
   useEffect(() => {

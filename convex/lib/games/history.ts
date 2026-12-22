@@ -24,18 +24,23 @@ export const connectedHistory = queryHandler({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
     const user = await requireUser(ctx)
-    const premium = await hasFeature(ctx, user, PREMIUM_FEATURES.fullHistory)
-    const history = await ctx.db
-      .query("gameHistoryEntries")
-      .withIndex("by_user_and_finished_at", (q) => q.eq("userId", user._id))
-      .order("desc")
-      .paginate(boundedPaginationOptions(args.paginationOpts, CONNECTED_MEMBERSHIP_PAGE_MAX_ITEMS))
-    const blocked = await blockedUserIdsFor(ctx, user._id)
+    const [premium, history, blocked] = await Promise.all([
+      hasFeature(ctx, user, PREMIUM_FEATURES.fullHistory),
+      ctx.db
+        .query("gameHistoryEntries")
+        .withIndex("by_user_and_finished_at", (q) => q.eq("userId", user._id))
+        .order("desc")
+        .paginate(
+          boundedPaginationOptions(args.paginationOpts, CONNECTED_MEMBERSHIP_PAGE_MAX_ITEMS),
+        ),
+      blockedUserIdsFor(ctx, user._id),
+    ])
+    const gameEntries = history.page.filter((entry) => entry.source !== "manual")
+    const summaries = await Promise.all(gameEntries.map((entry) => ctx.db.get(entry.summaryId)))
     const page = []
-    for (const entry of history.page) {
-      // why: installed clients can only render games. Manual matches reach History in a new query.
-      if (entry.source === "manual") continue
-      const summary = await ctx.db.get(entry.summaryId)
+    for (let index = 0; index < gameEntries.length; index += 1) {
+      const entry = gameEntries[index]
+      const summary = summaries[index]
       if (summary) {
         page.push({
           publicId: summary.publicId,

@@ -780,54 +780,70 @@ export const activeConnectedGames = queryHandler({
   },
   handler: async (ctx, args) => {
     const user = await requireUser(ctx)
-    const memberships = await ctx.db
-      .query("gamePlayers")
-      .withIndex("by_user_resumable", (q) => q.eq("userId", user._id).eq("resumable", true))
-      .order("desc")
-      .paginate(boundedPaginationOptions(args.paginationOpts, CONNECTED_MEMBERSHIP_PAGE_MAX_ITEMS))
+    const [memberships, hostedLobbies, hostedActive] = await Promise.all([
+      ctx.db
+        .query("gamePlayers")
+        .withIndex("by_user_resumable", (q) => q.eq("userId", user._id).eq("resumable", true))
+        .order("desc")
+        .paginate(
+          boundedPaginationOptions(args.paginationOpts, CONNECTED_MEMBERSHIP_PAGE_MAX_ITEMS),
+        ),
+      args.paginationOpts.cursor === null
+        ? ctx.db
+            .query("games")
+            .withIndex("by_host_status", (q) => q.eq("hostUserId", user._id).eq("status", "lobby"))
+            .order("desc")
+            .take(MAX_HOSTED_GAMES_RECOVERY_READ)
+        : Promise.resolve([]),
+      args.paginationOpts.cursor === null
+        ? ctx.db
+            .query("games")
+            .withIndex("by_host_status", (q) => q.eq("hostUserId", user._id).eq("status", "active"))
+            .order("desc")
+            .take(MAX_HOSTED_GAMES_RECOVERY_READ)
+        : Promise.resolve([]),
+    ])
     const active = []
     const includedGameIds = new Set<string>()
-    if (args.paginationOpts.cursor === null) {
-      for (const status of ["lobby", "active"] as const) {
-        const hostedGames = await ctx.db
-          .query("games")
-          .withIndex("by_host_status", (q) => q.eq("hostUserId", user._id).eq("status", status))
-          .order("desc")
-          .take(MAX_HOSTED_GAMES_RECOVERY_READ)
-        for (const game of hostedGames) {
-          if (
-            includedGameIds.has(game._id) ||
-            !listsVariant(game, args.variants) ||
-            !clientSeesSeats(game.playerCount, args.maxSeats)
-          )
-            continue
-          includedGameIds.add(game._id)
-          active.push({
-            publicId: game.publicId,
-            status: game.status,
-            isHost: true,
-            playerCount: game.playerCount,
-            ruleset: game.ruleset,
-            deckRequired: game.deckRequired ?? false,
-            game: game.game ?? DEFAULT_DECK_GAME,
-            system: game.system ?? game.game ?? DEFAULT_DECK_GAME,
-            format: game.format ?? game.ruleset,
-            startingLife: game.startingLife,
-            updatedAt: game.updatedAt,
-          })
-        }
-      }
+    for (const game of [...hostedLobbies, ...hostedActive]) {
+      if (
+        includedGameIds.has(game._id) ||
+        !listsVariant(game, args.variants) ||
+        !clientSeesSeats(game.playerCount, args.maxSeats)
+      )
+        continue
+      includedGameIds.add(game._id)
+      active.push({
+        publicId: game.publicId,
+        status: game.status,
+        isHost: true,
+        playerCount: game.playerCount,
+        ruleset: game.ruleset,
+        deckRequired: game.deckRequired ?? false,
+        game: game.game ?? DEFAULT_DECK_GAME,
+        system: game.system ?? game.game ?? DEFAULT_DECK_GAME,
+        format: game.format ?? game.ruleset,
+        startingLife: game.startingLife,
+        updatedAt: game.updatedAt,
+      })
     }
-    for (const membership of memberships.page) {
-      if (includedGameIds.has(membership.gameId)) continue
-      const game = await ctx.db.get(membership.gameId)
+    const missingGameIds = [
+      ...new Set(
+        memberships.page
+          .map((membership) => membership.gameId)
+          .filter((gameId) => !includedGameIds.has(gameId)),
+      ),
+    ]
+    const membershipGames = await Promise.all(missingGameIds.map((gameId) => ctx.db.get(gameId)))
+    for (const game of membershipGames) {
       if (
         game &&
+        !includedGameIds.has(game._id) &&
         (game.status === "lobby" || game.status === "active") &&
         listsVariant(game, args.variants) &&
         clientSeesSeats(game.playerCount, args.maxSeats)
       ) {
-        includedGameIds.add(membership.gameId)
+        includedGameIds.add(game._id)
         active.push({
           publicId: game.publicId,
           status: game.status,

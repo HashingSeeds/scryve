@@ -86,6 +86,14 @@ export type DeckSelection = {
 
 type DeckCollection = "all" | "favorites" | "recent"
 
+const EMPTY_DECK_RECORD: DeckStatsRecord = {
+  games: 0,
+  wins: 0,
+  losses: 0,
+  draws: 0,
+  unknown: 0,
+}
+
 const ALL_SYSTEMS = "all"
 const COLLECTIONS = [
   { id: "all", labelTx: "decks:shelf.collectionAll" },
@@ -171,7 +179,10 @@ function DeckRow({
   const local = localId !== undefined
   const syncing = useLocalDeckSyncing(localId ?? "")
   const favorite = deck.favoritedAt !== undefined
-  const allResults = deck.keyRecord ?? deck.record
+  const allResults =
+    deck.keyRecord ??
+    deck.record ??
+    (!local && deck.versionCount !== undefined ? EMPTY_DECK_RECORD : undefined)
   const rate = tracksResults(game) && allResults ? honestRate(allRecord(allResults)) : undefined
   const identity = game === DEFAULT_DECK_GAME ? deck.identityColors : undefined
 
@@ -413,12 +424,14 @@ type OwnerTotals = { ownerId: string; rows: KeyTotals }
 
 function KeyTotalsQuery({
   ownerId,
+  deckKeys,
   onTotals,
 }: {
   ownerId: string
+  deckKeys: string[]
   onTotals: (totals: OwnerTotals) => void
 }) {
-  const rows = useQuery(api.deckStats.totalsByKey, {})
+  const rows = useQuery(api.deckStats.totalsByKey, deckKeys.length > 0 ? { deckKeys } : "skip")
   useEffect(() => {
     if (rows) onTotals({ ownerId, rows })
   }, [rows, ownerId, onTotals])
@@ -485,7 +498,10 @@ function DeckShelf({
 }) {
   const { theme, themed } = useAppTheme()
   const syncEnabled = useMemo(() => isDeckSyncEnabled(), [])
-  const onlineMine = useQuery(api.decks.listMine, access && !access.ready ? "skip" : {})
+  const onlineMine = useQuery(
+    api.decks.listMine,
+    access && !access.ready ? "skip" : { compact: true },
+  )
   const synced = useDeckSync(syncEnabled, access?.ownerId, access?.ready ?? false, onlineMine)
   const leftovers = useLocalDeckLeftovers(synced, access?.ownerId, access?.ready ?? false)
   const serverKeys = useMemo(
@@ -656,7 +672,7 @@ function DeckShelf({
                 text={translate("connected:seats.accountFull")}
               />
             ) : null}
-            <DeckCount access={access} detailed />
+            <DeckCount access={access} detailed capacity={onlineMine?.capacity ?? null} />
           </View>
         }
         ListHeaderComponent={
@@ -775,6 +791,13 @@ export function DecksScreen({
     useDeckFilters()
   const { deckIds: recentDeckIds } = useRecentDecks()
   const guestDecks = useGuestDecks()
+  const guestDeckKeysKey = [...new Set(guestDecks.map((guest) => guest.deckKey ?? guest.localId))]
+    .sort()
+    .join("\0")
+  const guestDeckKeys = useMemo(
+    () => (guestDeckKeysKey ? guestDeckKeysKey.split("\0") : []),
+    [guestDeckKeysKey],
+  )
   const [totals, setTotals] = useState<OwnerTotals>()
   const ownRows =
     access?.ready && totals && totals.ownerId === access.ownerId ? totals.rows : undefined
@@ -1019,9 +1042,9 @@ export function DecksScreen({
           </ConvexQueryBoundary>
         )}
       </View>
-      {access?.ready && access.ownerId && guestDecks.length > 0 ? (
+      {access?.ready && access.ownerId && guestDeckKeys.length > 0 ? (
         <ConvexQueryBoundary key={access.ownerId} fallback={() => null}>
-          <KeyTotalsQuery ownerId={access.ownerId} onTotals={setTotals} />
+          <KeyTotalsQuery ownerId={access.ownerId} deckKeys={guestDeckKeys} onTotals={setTotals} />
         </ConvexQueryBoundary>
       ) : null}
       <DialogCard

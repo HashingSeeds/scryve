@@ -314,7 +314,7 @@ it("hides an opponent's commanders behind a deck name that fails the name filter
       },
     ],
   })
-  const { deckKey } = (await actor.query(api.decks.listMine)).decks[0]
+  const { deckKey } = (await actor.query(api.decks.listMine, {})).decks[0]
   const page = await actor.query(api.deckStats.games, {
     deckKey,
     paginationOpts: { numItems: 10, cursor: null },
@@ -396,6 +396,11 @@ it("lists each of the caller's deck keys with its total record", async () => {
   expect(await actor.query(api.deckStats.totalsByKey, {})).toEqual([
     { deckKey: "burn", games: 1, wins: 1, losses: 0, draws: 0, unknown: 0 },
   ])
+  expect(await actor.query(api.deckStats.totalsByKey, { deckKeys: ["burn", "missing"] })).toEqual([
+    { deckKey: "burn", games: 1, wins: 1, losses: 0, draws: 0, unknown: 0 },
+  ])
+  expect(await actor.query(api.deckStats.totalsByKey, { deckKeys: ["missing"] })).toEqual([])
+  expect(await actor.query(api.deckStats.totalsByKey, { deckKeys: [] })).toEqual([])
   const other = await signedIn(t, "other")
   expect(await other.query(api.deckStats.totalsByKey, {})).toEqual([])
 })
@@ -614,7 +619,7 @@ it("excludes blocked opponents and filtered deck names from matchup rollups and 
       },
     ],
   })
-  const { deckKey } = (await actor.query(api.decks.listMine)).decks[0]
+  const { deckKey } = (await actor.query(api.decks.listMine, {})).decks[0]
   const summaryBeforeBlock = await actor.query(api.deckStats.summary, { deckKey })
   expect(summaryBeforeBlock.matchups.map((row) => row.key)).toEqual(["id:krenko"])
 
@@ -728,4 +733,40 @@ it("continues matchup pagination stably when a newer matching game is inserted b
   })
   expect(page2.page.map((row) => row.gamePublicId)).toEqual(["matchup-cursor-00001"])
   expect(page2.isDone).toBe(true)
+})
+
+it("resolves all requested deckKeys even when the owner has more than 1,000 totals", async () => {
+  const t = makeConvexTest()
+  const actor = await signedIn(t, "owner")
+  await t.run(async (ctx) => {
+    const userId = (await ctx.db.query("users").first())!._id
+    for (let index = 0; index < 1001; index++) {
+      await ctx.db.insert("deckKeyStats", {
+        userId,
+        deckKey: `deck-${String(index).padStart(4, "0")}`,
+        fingerprint: "all",
+        games: 1,
+        wins: index === 1000 ? 1 : 0,
+        losses: index === 1000 ? 0 : 1,
+        draws: 0,
+        unknown: 0,
+        updatedAt: T + index,
+      })
+    }
+  })
+
+  const requestedKeys = [
+    ...Array.from({ length: 49 }, (_, index) => `deck-${String(index).padStart(4, "0")}`),
+    "deck-1000",
+    "missing-deck",
+  ]
+  const rows = await actor.query(api.deckStats.totalsByKey, { deckKeys: requestedKeys })
+
+  expect(rows).toHaveLength(50)
+  expect(rows).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ deckKey: "deck-1000", games: 1, wins: 1, losses: 0 }),
+    ]),
+  )
+  expect(await actor.query(api.deckStats.totalsByKey, { deckKeys: [] })).toEqual([])
 })

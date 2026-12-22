@@ -33,17 +33,37 @@ export function deckCountVisible({ premium, used, limit }: DeckCapacity) {
   return !premium || limit - used <= PRO_COUNT_VISIBLE_REMAINING
 }
 
-export function DeckCount({ access, detailed }: { access?: CloudAccess; detailed?: boolean }) {
+export function DeckCount({
+  access,
+  detailed,
+  capacity,
+}: {
+  access?: CloudAccess
+  detailed?: boolean
+  capacity?: DeckCapacity | null
+}) {
   return (
     <ConvexQueryBoundary fallback={() => null}>
-      <DeckCountLabel access={access} detailed={detailed} />
+      <DeckCountLabel access={access} detailed={detailed} capacity={capacity} />
     </ConvexQueryBoundary>
   )
 }
 
-function DeckCountLabel({ access, detailed }: { access?: CloudAccess; detailed?: boolean }) {
+function DeckCountLabel({
+  access,
+  detailed,
+  capacity: providedCapacity,
+}: {
+  access?: CloudAccess
+  detailed?: boolean
+  capacity?: DeckCapacity | null
+}) {
   const billing = useRevenueCat()
-  const capacity = useQuery(api.decks.capacity, access && !access.ready ? "skip" : {})
+  const queriedCapacity = useQuery(
+    api.decks.capacity,
+    providedCapacity !== undefined || (access && !access.ready) ? "skip" : {},
+  )
+  const capacity = providedCapacity !== undefined ? providedCapacity : queriedCapacity
   if (!capacity || !deckCountVisible(capacity)) return null
   const upgradable = !capacity.premium && billing.configured
   return (
@@ -286,7 +306,7 @@ function DeckChoices({
   onChoose: (deckId: Id<"decks">, name: string) => void
 }) {
   const { themed } = useAppTheme()
-  const mine = useQuery(api.decks.listMine, access && !access.ready ? "skip" : {})
+  const mine = useQuery(api.decks.listMine, access && !access.ready ? "skip" : { compact: true })
   const queuedEdits = useDecksWithQueuedEdits(access?.ownerId, access?.ready ?? false)
   if (!mine) return <Text size="sm" tone="dim" tx="decks:deckLimit.loading" />
   return (

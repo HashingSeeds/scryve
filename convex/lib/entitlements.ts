@@ -41,17 +41,22 @@ export async function requireFeature(ctx: Ctx, user: Doc<"users">, feature: stri
   if (!(await hasFeature(ctx, user, feature))) throw new Error("Premium feature required")
 }
 
-export async function deckCapacity(ctx: Ctx, user: Doc<"users">) {
-  const premium = await hasFeature(ctx, user, PREMIUM_FEATURES.proDecksLimit)
+export function deckCapacityForCount(premium: boolean, used: number) {
   const limit = premium ? MAX_PREMIUM_DECKS : FREE_DECK_LIMIT
-  const active = await ctx.db
-    .query("decks")
-    .withIndex("by_owner_and_archived_at", (q) =>
-      q.eq("ownerUserId", user._id).eq("archivedAt", undefined),
-    )
-    .take(MAX_PREMIUM_DECKS + 1)
-  const used = active.length
   return { used, limit, premium, canCreate: used < limit }
+}
+
+export async function deckCapacity(ctx: Ctx, user: Doc<"users">) {
+  const [premium, active] = await Promise.all([
+    hasFeature(ctx, user, PREMIUM_FEATURES.proDecksLimit),
+    ctx.db
+      .query("decks")
+      .withIndex("by_owner_and_archived_at", (q) =>
+        q.eq("ownerUserId", user._id).eq("archivedAt", undefined),
+      )
+      .take(MAX_PREMIUM_DECKS + 1),
+  ])
+  return deckCapacityForCount(premium, active.length)
 }
 
 export function versionCapacity(premium: boolean, used: number) {

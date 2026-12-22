@@ -34,7 +34,7 @@ describe("premium deck tracking", () => {
 
       const capacity = await actor.query(api.decks.capacity)
       expect(capacity).toEqual(expected)
-      expect(capacity).toEqual((await actor.query(api.decks.listMine)).capacity)
+      expect(capacity).toEqual((await actor.query(api.decks.listMine, {})).capacity)
     },
   )
 
@@ -195,7 +195,7 @@ describe("premium deck tracking", () => {
         },
       ],
     })
-    await expect(actor.query(api.decks.listMine)).resolves.toMatchObject({
+    await expect(actor.query(api.decks.listMine, {})).resolves.toMatchObject({
       decks: [{ coverImageUrl: "https://cards.scryfall.io/small/example.jpg" }],
     })
   })
@@ -238,11 +238,11 @@ describe("premium deck tracking", () => {
     await expect(other.mutation(api.decks.importGuest, args)).resolves.toMatchObject({
       status: "imported",
     })
-    const otherDecks = await other.query(api.decks.listMine)
+    const otherDecks = await other.query(api.decks.listMine, {})
     await expect(
       owner.query(api.decks.detail, { deckId: otherDecks.decks[0]._id }),
     ).rejects.toMatchObject({ data: { code: "deck_not_found" } })
-    await expect(owner.query(api.decks.listMine)).resolves.toMatchObject({
+    await expect(owner.query(api.decks.listMine, {})).resolves.toMatchObject({
       capacity: { used: 2, limit: 2 },
     })
   })
@@ -446,7 +446,7 @@ describe("premium deck tracking", () => {
     const detail = await actor.query(api.decks.detail, { deckId })
     expect(detail.cards[0]).not.toHaveProperty("imageUrl")
     expect(detail.cards[0]).not.toHaveProperty("smallImageUrl")
-    const decks = await actor.query(api.decks.listMine)
+    const decks = await actor.query(api.decks.listMine, {})
     expect(decks.decks[0]).not.toHaveProperty("coverImageUrl")
   })
 
@@ -459,7 +459,7 @@ describe("premium deck tracking", () => {
     await expect(
       actor.mutation(api.decks.create, { name: "Second", format: "commander" }),
     ).resolves.toBeDefined()
-    await expect(actor.query(api.decks.listMine)).resolves.toMatchObject({
+    await expect(actor.query(api.decks.listMine, {})).resolves.toMatchObject({
       capacity: { used: 2, limit: 2, premium: false, canCreate: false },
     })
     await expect(
@@ -476,7 +476,7 @@ describe("premium deck tracking", () => {
     await expect(
       actor.mutation(api.decks.create, { name: "Third", format: "commander" }),
     ).resolves.toBeDefined()
-    await expect(actor.query(api.decks.listMine)).resolves.toMatchObject({
+    await expect(actor.query(api.decks.listMine, {})).resolves.toMatchObject({
       decks: [{ game: "mtg" }, { game: "mtg" }, { game: "mtg" }],
       capacity: { used: 3, limit: 100, premium: true, canCreate: true },
     })
@@ -501,7 +501,7 @@ describe("premium deck tracking", () => {
         updatedAt: Date.now(),
       })
     })
-    await expect(legacy.query(api.decks.listMine)).resolves.toMatchObject({
+    await expect(legacy.query(api.decks.listMine, {})).resolves.toMatchObject({
       capacity: { premium: true, limit: 100 },
     })
     await t.run(async (ctx) => {
@@ -513,7 +513,7 @@ describe("premium deck tracking", () => {
         updatedAt: Date.now(),
       })
     })
-    await expect(legacy.query(api.decks.listMine)).resolves.toMatchObject({
+    await expect(legacy.query(api.decks.listMine, {})).resolves.toMatchObject({
       capacity: { premium: false, limit: 2 },
     })
     await t.mutation(internal.entitlements.setUserFeature, {
@@ -528,7 +528,7 @@ describe("premium deck tracking", () => {
       enabled: false,
       source: "new-writer-revocation",
     })
-    await expect(legacy.query(api.decks.listMine)).resolves.toMatchObject({
+    await expect(legacy.query(api.decks.listMine, {})).resolves.toMatchObject({
       capacity: { premium: false, limit: 2 },
     })
     await t.mutation(internal.entitlements.setUserFeature, {
@@ -537,7 +537,7 @@ describe("premium deck tracking", () => {
       enabled: true,
       source: "legacy-writer-reenable",
     })
-    await expect(legacy.query(api.decks.listMine)).resolves.toMatchObject({
+    await expect(legacy.query(api.decks.listMine, {})).resolves.toMatchObject({
       capacity: { premium: true, limit: 100 },
     })
     const deckEntitlements = await t.run(
@@ -564,7 +564,7 @@ describe("premium deck tracking", () => {
     const actor = await signedIn(t, "archive-owner", "Archive Owner")
     const deckId = await actor.mutation(api.decks.create, { name: "Retired", format: "commander" })
     await expect(actor.mutation(api.decks.archive, { deckId })).resolves.toBeNull()
-    await expect(actor.query(api.decks.listMine)).resolves.toMatchObject({
+    await expect(actor.query(api.decks.listMine, {})).resolves.toMatchObject({
       decks: [],
       capacity: { used: 0, canCreate: true },
     })
@@ -606,7 +606,7 @@ describe("premium deck tracking", () => {
         })
     })
 
-    await expect(actor.query(api.decks.listMine)).resolves.toMatchObject({
+    await expect(actor.query(api.decks.listMine, {})).resolves.toMatchObject({
       decks: [{ _id: deckId, name: "Keeper" }],
       capacity: { used: 1 },
     })
@@ -687,12 +687,12 @@ describe("premium deck tracking", () => {
     const owner = await signedIn(t, "key-owner", "Owner")
     await signedIn(t, "key-other", "Other")
     const deckId = await owner.mutation(api.decks.create, { name: "Burn", format: "modern" })
-    const [empty] = (await owner.query(api.decks.listMine)).decks
+    const [empty] = (await owner.query(api.decks.listMine, {})).decks
     expect(empty.record).toMatchObject({ games: 0, wins: 0 })
     expect(empty.keyRecord).toEqual(empty.record)
     expect(empty.lastPlayedAt).toBeUndefined()
     expect((await owner.query(api.decks.detail, { deckId })).record).toEqual(empty.record)
-    expect(await owner.query(api.decks.stats, { deckId })).toMatchObject(empty.record)
+    expect(await owner.query(api.decks.stats, { deckId })).toMatchObject(empty.record!)
     await t.run(async (ctx) => {
       const deck = (await ctx.db.get(deckId))!
       const other = (await ctx.db
@@ -731,7 +731,7 @@ describe("premium deck tracking", () => {
         finishedAt: 40,
       })
     })
-    const [listed] = (await owner.query(api.decks.listMine)).decks
+    const [listed] = (await owner.query(api.decks.listMine, {})).decks
     expect(listed.record).toMatchObject({ games: 2, wins: 2 })
     expect(listed.keyRecord).toEqual(listed.record)
     expect(listed.lastPlayedAt).toBe(20)
@@ -777,7 +777,7 @@ describe("premium deck tracking", () => {
       ...record,
       byVersion: [{ deckVersionId, ...record }],
     })
-    await expect(owner.query(api.decks.listMine)).resolves.toMatchObject({
+    await expect(owner.query(api.decks.listMine, {})).resolves.toMatchObject({
       decks: [{ _id: deckId, record, lastPlayedAt: finishedAt }],
     })
   })
@@ -1234,15 +1234,15 @@ describe("deck versions", () => {
     const pickedId = await actor.mutation(api.decks.createVersion, { deckId, name: "Spicy" })
     await actor.mutation(api.decks.createVersion, { deckId, name: "Newest" })
     const bringing = async () => ({
-      list: (await actor.query(api.decks.listMine)).decks[0].bringingVersionId,
+      list: (await actor.query(api.decks.listMine, {})).decks[0].bringingVersionId,
       detail: (await actor.query(api.decks.detail, { deckId })).deck.bringingVersionId,
     })
     expect(await bringing()).toEqual({ list: undefined, detail: undefined })
 
-    const before = (await actor.query(api.decks.listMine)).decks[0].updatedAt
+    const before = (await actor.query(api.decks.listMine, {})).decks[0].updatedAt
     await actor.mutation(api.decks.setBringingVersion, { deckId, versionId: pickedId })
     expect(await bringing()).toEqual({ list: pickedId, detail: pickedId })
-    expect((await actor.query(api.decks.listMine)).decks[0].updatedAt).toBe(before)
+    expect((await actor.query(api.decks.listMine, {})).decks[0].updatedAt).toBe(before)
 
     await actor.mutation(api.decks.setBringingVersion, { deckId, versionId: null })
     expect(await bringing()).toEqual({ list: undefined, detail: undefined })
@@ -1286,16 +1286,16 @@ describe("deck versions", () => {
       name: "Favorite me",
       format: "commander",
     })
-    const before = await actor.query(api.decks.listMine)
+    const before = await actor.query(api.decks.listMine, {})
 
     await actor.mutation(api.decks.setFavorite, { deckId, favorite: true })
-    const favorite = await actor.query(api.decks.listMine)
+    const favorite = await actor.query(api.decks.listMine, {})
     expect(favorite.decks[0]).toMatchObject({ _id: deckId, name: "Favorite me" })
     expect(favorite.decks[0].favoritedAt).toEqual(expect.any(Number))
     expect(favorite.decks[0].updatedAt).toBe(before.decks[0].updatedAt)
 
     await actor.mutation(api.decks.setFavorite, { deckId, favorite: false })
-    expect((await actor.query(api.decks.listMine)).decks[0].favoritedAt).toBeUndefined()
+    expect((await actor.query(api.decks.listMine, {})).decks[0].favoritedAt).toBeUndefined()
   })
 
   it("accepts released systems and rejects unknown system or format pairs", async () => {
@@ -1396,10 +1396,244 @@ it("gives each version its own hero's life, and listMine reads only the brought 
   ])
   await actor.mutation(api.decks.setBringingVersion, { deckId, versionId: versionIds[0] })
 
-  const [deck] = (await actor.query(api.decks.listMine)).decks
+  const [deck] = (await actor.query(api.decks.listMine, {})).decks
   const { versions } = await actor.query(api.decks.detail, { deckId })
 
   expect(deck.versions.map((version) => version.startingValue)).toEqual([40, undefined, 36])
   expect(deck.startingValue).toBe(36)
   expect(versions.map((version) => version.startingValue)).toEqual([40, 38, 36])
+})
+
+describe("listMine compact shape and coverImageUrl cache", () => {
+  it("strips legacy-only fields in compact mode while keeping listMine({}) unchanged for installed clients", async () => {
+    const t = makeConvexTest()
+    const actor = await signedIn(t, "compact-owner", "CompactOwner")
+    const deckId = await actor.mutation(api.decks.importResolved, {
+      name: "Atraxa",
+      format: "commander",
+      note: "Keep ramp hands",
+      cards: [
+        {
+          oracleId: "11111111-1111-4111-8111-111111111111",
+          scryfallId: "11111111-1111-4111-8111-111111111111",
+          name: "Atraxa",
+          imageUrl: "https://cards.scryfall.io/normal/front/a/t/atraxa.jpg",
+          quantity: 1,
+          board: "commander",
+        },
+      ],
+    })
+
+    const legacy = await actor.query(api.decks.listMine, {})
+    const compact = await actor.query(api.decks.listMine, { compact: true })
+
+    expect(legacy.analyticsLocked).toBe(false)
+    expect(legacy.decks[0]).toMatchObject({
+      _id: deckId,
+      note: "Keep ramp hands",
+      coverImageUrl: "https://cards.scryfall.io/normal/front/a/t/atraxa.jpg",
+      record: { games: 0, wins: 0 },
+      keyRecord: { games: 0, wins: 0 },
+    })
+
+    expect("analyticsLocked" in compact).toBe(false)
+    expect("note" in compact.decks[0]).toBe(false)
+    expect("ownerUserId" in compact.decks[0]).toBe(false)
+    expect("keyRecord" in compact.decks[0]).toBe(false)
+    expect("record" in compact.decks[0]).toBe(false)
+    expect(compact.decks[0]).toMatchObject({
+      _id: deckId,
+      name: "Atraxa",
+      format: "commander",
+      coverImageUrl: "https://cards.scryfall.io/normal/front/a/t/atraxa.jpg",
+      versionCount: 1,
+      cardQuantity: 1,
+    })
+  })
+
+  it("falls back to deckCards scan for pre-rollout versions without cached coverImageUrl", async () => {
+    const t = makeConvexTest()
+    const actor = await signedIn(t, "legacy-cover-owner", "LegacyCover")
+    const deckId = await actor.mutation(api.decks.importResolved, {
+      name: "Legacy Cover",
+      format: "commander",
+      cards: [
+        {
+          oracleId: "22222222-2222-4222-8222-222222222222",
+          scryfallId: "22222222-2222-4222-8222-222222222222",
+          name: "Commander",
+          imageUrl: "https://cards.scryfall.io/normal/front/c/o/commander.jpg",
+          quantity: 1,
+          board: "commander",
+        },
+      ],
+    })
+
+    await t.run(async (ctx) => {
+      const version = (await ctx.db
+        .query("deckVersions")
+        .withIndex("by_deck_and_version_number", (q) => q.eq("deckId", deckId))
+        .first())!
+      expect(version.coverImageUrl).toBe("https://cards.scryfall.io/normal/front/c/o/commander.jpg")
+      await ctx.db.patch(version._id, { coverImageUrl: undefined })
+    })
+
+    const listed = await actor.query(api.decks.listMine, { compact: true })
+    expect(listed.decks[0].coverImageUrl).toBe(
+      "https://cards.scryfall.io/normal/front/c/o/commander.jpg",
+    )
+
+    await t.run(async (ctx) => {
+      const version = (await ctx.db
+        .query("deckVersions")
+        .withIndex("by_deck_and_version_number", (q) => q.eq("deckId", deckId))
+        .first())!
+      await ctx.db.patch(version._id, { coverImageUrl: null })
+    })
+
+    const cachedNone = await actor.query(api.decks.listMine, { compact: true })
+    expect(cachedNone.decks[0].coverImageUrl).toBeUndefined()
+  })
+
+  it("falls back to imageUrl when smallImageUrl is empty", async () => {
+    const t = makeConvexTest()
+    const actor = await signedIn(t, "empty-small-cover-owner", "EmptySmallCover")
+    await actor.mutation(api.decks.importResolved, {
+      name: "Empty Small Cover",
+      format: "commander",
+      cards: [
+        {
+          oracleId: "33333333-3333-4333-8333-333333333333",
+          scryfallId: "33333333-3333-4333-8333-333333333333",
+          name: "Commander",
+          smallImageUrl: "",
+          imageUrl: "https://cards.scryfall.io/normal/front/e/m/empty-small.jpg",
+          quantity: 1,
+          board: "commander",
+        },
+      ],
+    })
+
+    const listed = await actor.query(api.decks.listMine, { compact: true })
+    expect(listed.decks[0].coverImageUrl).toBe(
+      "https://cards.scryfall.io/normal/front/e/m/empty-small.jpg",
+    )
+  })
+
+  it("backfills coverImageUrl on legacy versions in resumable batches and skips on rerun", async () => {
+    const t = makeConvexTest()
+    const actor = await signedIn(t, "cover-backfill-owner", "CoverBackfill")
+    await t.mutation(internal.entitlements.setUserFeature, {
+      clerkUserId: "cover-backfill-owner",
+      feature: "pro_decks_limit",
+      enabled: true,
+      source: "test",
+    })
+
+    const withDeepCommander = await actor.mutation(api.decks.importResolved, {
+      name: "Deep Commander",
+      format: "commander",
+      cards: [
+        ...Array.from({ length: 22 }, (_, index) => ({
+          oracleId: `44444444-4444-4444-8444-${String(index).padStart(12, "0")}`,
+          scryfallId: `44444444-4444-4444-8444-${String(index).padStart(12, "0")}`,
+          name: `Filler ${index}`,
+          smallImageUrl: `https://cards.scryfall.io/small/front/f/i/filler-${index}.jpg`,
+          quantity: 1,
+          board: "main" as const,
+        })),
+        {
+          oracleId: "55555555-5555-4555-8555-555555555555",
+          scryfallId: "55555555-5555-4555-8555-555555555555",
+          name: "Deep Commander",
+          smallImageUrl: "https://cards.scryfall.io/small/front/d/e/deep-commander.jpg",
+          quantity: 1,
+          board: "commander",
+        },
+      ],
+    })
+    const withoutArt = await actor.mutation(api.decks.importResolved, {
+      name: "No Art",
+      format: "commander",
+      cards: [
+        {
+          oracleId: "66666666-6666-4666-8666-666666666666",
+          scryfallId: "66666666-6666-4666-8666-666666666666",
+          name: "Text Only",
+          quantity: 1,
+          board: "main",
+        },
+      ],
+    })
+    const archived = await actor.mutation(api.decks.create, {
+      name: "Archived",
+      format: "commander",
+    })
+    await actor.mutation(api.decks.archive, { deckId: archived })
+
+    await t.run(async (ctx) => {
+      for (const version of await ctx.db.query("deckVersions").collect()) {
+        await ctx.db.patch(version._id, { coverImageUrl: undefined })
+      }
+    })
+
+    await expect(
+      t.mutation(internal.decks.backfillDeckCoverImages, { cursor: null, batchSize: 0 }),
+    ).rejects.toThrow("Batch size must be 1–10")
+    await expect(
+      t.mutation(internal.decks.backfillDeckCoverImages, { cursor: null, batchSize: 11 }),
+    ).rejects.toThrow("Batch size must be 1–10")
+
+    let cursor: string | null = null
+    let totalPatched = 0
+    let batches = 0
+    for (;;) {
+      const batch: { patched: number; isDone: boolean; continueCursor: string } = await t.mutation(
+        internal.decks.backfillDeckCoverImages,
+        { cursor, batchSize: 1 },
+      )
+      totalPatched += batch.patched
+      batches += 1
+      if (batch.isDone) break
+      cursor = batch.continueCursor
+    }
+
+    expect(batches).toBeGreaterThanOrEqual(3)
+    expect(totalPatched).toBe(2)
+
+    const rerun = await t.mutation(internal.decks.backfillDeckCoverImages, {
+      cursor: null,
+      batchSize: 10,
+    })
+    expect(rerun.patched).toBe(0)
+    expect(rerun.isDone).toBe(true)
+
+    const versionsByDeck = await t.run(async (ctx) => {
+      const deep = await ctx.db
+        .query("deckVersions")
+        .withIndex("by_deck_and_version_number", (q) => q.eq("deckId", withDeepCommander))
+        .first()
+      const plain = await ctx.db
+        .query("deckVersions")
+        .withIndex("by_deck_and_version_number", (q) => q.eq("deckId", withoutArt))
+        .first()
+      const gone = await ctx.db
+        .query("deckVersions")
+        .withIndex("by_deck_and_version_number", (q) => q.eq("deckId", archived))
+        .first()
+      return { deep, plain, gone }
+    })
+
+    expect(versionsByDeck.deep?.coverImageUrl).toBe(
+      "https://cards.scryfall.io/small/front/d/e/deep-commander.jpg",
+    )
+    expect(versionsByDeck.plain?.coverImageUrl).toBeNull()
+    expect(versionsByDeck.gone?.coverImageUrl).toBeUndefined()
+
+    const listed = await actor.query(api.decks.listMine, { compact: true })
+    expect(listed.decks.find((deck) => deck._id === withDeepCommander)?.coverImageUrl).toBe(
+      "https://cards.scryfall.io/small/front/d/e/deep-commander.jpg",
+    )
+    expect(listed.decks.find((deck) => deck._id === withoutArt)?.coverImageUrl).toBeUndefined()
+  })
 })

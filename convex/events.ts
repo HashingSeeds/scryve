@@ -892,8 +892,8 @@ export const mine = query({
       .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
       .unique()
     if (!user) return []
-    const owned = (
-      await Promise.all(
+    const [ownedGroups, joined] = await Promise.all([
+      Promise.all(
         (["registration", "active", "finished"] as const).map((status) =>
           ctx.db
             .query("events")
@@ -903,19 +903,19 @@ export const mine = query({
             .order("desc")
             .take(MAX_LISTED_EVENTS),
         ),
-      )
-    ).flat()
-    const joined = await ctx.db
-      .query("eventPlayers")
-      .withIndex("by_user", (q) => q.eq("userId", user._id))
-      .order("desc")
-      .take(MAX_LISTED_EVENTS)
-    const events = new Map(owned.map((event) => [event._id, event]))
-    for (const player of joined)
-      if (!events.has(player.eventId)) {
-        const event = await ctx.db.get(player.eventId)
-        if (event) events.set(event._id, event)
-      }
+      ),
+      ctx.db
+        .query("eventPlayers")
+        .withIndex("by_user", (q) => q.eq("userId", user._id))
+        .order("desc")
+        .take(MAX_LISTED_EVENTS),
+    ])
+    const events = new Map(ownedGroups.flat().map((event) => [event._id, event]))
+    const joinedEventIds = [
+      ...new Set(joined.map((player) => player.eventId).filter((id) => !events.has(id))),
+    ]
+    const joinedEvents = await Promise.all(joinedEventIds.map((id) => ctx.db.get(id)))
+    for (const event of joinedEvents) if (event) events.set(event._id, event)
     return [...events.values()]
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, MAX_LISTED_EVENTS)

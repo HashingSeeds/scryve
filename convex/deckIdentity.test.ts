@@ -29,7 +29,7 @@ async function cache(t: ConvexTestHarness, ...cards: ReturnType<typeof card>[]) 
 }
 
 async function listed(owner: Awaited<ReturnType<typeof signedIn>>, deckId: string) {
-  const { decks } = await owner.query(api.decks.listMine)
+  const { decks } = await owner.query(api.decks.listMine, {})
   const deck = decks.find(({ _id }) => _id === deckId)
   return { identityColors: deck?.identityColors, commanderNames: deck?.commanderNames }
 }
