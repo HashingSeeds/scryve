@@ -9,6 +9,8 @@ export const $sheetScroll: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexShrink: 1,
   marginHorizontal: -spacing.lg,
 })
+// why: LegendList's web build styles a plain div, where paddingHorizontal is ignored.
 export const $sheetScrollContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  paddingHorizontal: spacing.lg,
+  paddingLeft: spacing.lg,
+  paddingRight: spacing.lg,
 })

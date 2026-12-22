@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { ActivityIndicator, FlatList, ScrollView, TouchableOpacity, View } from "react-native"
+import { ActivityIndicator, ScrollView, TouchableOpacity, View } from "react-native"
 import { useConvexConnectionState, useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import Svg, { Path } from "react-native-svg"
@@ -11,6 +11,7 @@ import { CardSymbolText } from "@/components/CardSymbolText"
 import { $dialogActions, $dialogButton, DialogCard } from "@/components/DialogCard"
 import { FilterButton, FilterGroup, FilterPill } from "@/components/FilterPill"
 import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
+import { List } from "@/components/List"
 import { NUMBER_LANE_WIDTH, TrailingNumber } from "@/components/NumberLane"
 import { Screen } from "@/components/Screen"
 import { SegmentedControl } from "@/components/SegmentedControl"
@@ -451,13 +452,15 @@ function LocalDeckList({
 }) {
   const { themed } = useAppTheme()
   return (
-    <FlatList
+    <List
       testID="local-decks-list"
+      style={$flex1}
       data={rows}
+      extraData={showGame}
       keyExtractor={(row) => String(row._id)}
+      estimatedItemSize={DECK_ROW_HEIGHT}
       contentContainerStyle={themed($listContent)}
       showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       renderItem={({ item: row }) => (
         <DeckRow deck={row} showGame={showGame} onPress={() => selectLocalDeck(row, onSelect)} />
@@ -647,20 +650,27 @@ function DeckShelf({
 
   return (
     <View style={$flex1}>
-      <FlatList
+      <List
         testID="decks-list"
+        style={$flex1}
         data={rows}
         extraData={{
+          showGame: system === ALL_SYSTEMS,
           failedDeckIds,
+          pendingIds,
+          pickable: Boolean(pickableIds),
           syncing: shelfSync.busy,
           offline,
+          accessReady: Boolean(access?.ready && access.ownerId),
+          accessMessage: access?.message,
           canCreate: capacity?.canCreate,
           versionPremium,
         }}
         keyExtractor={(row) => String(row.deck._id)}
+        getItemType={(row) => row.home}
+        estimatedItemSize={DECK_ROW_HEIGHT}
         contentContainerStyle={listContentStyle}
         showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         ListFooterComponent={
           <View style={themed($shelfFooter)}>
@@ -1175,8 +1185,9 @@ const $syncOverlay: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   paddingTop: spacing.xs,
   paddingBottom: spacing.sm,
 })
+const DECK_ROW_HEIGHT = 72
 const $row: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  minHeight: 72,
+  minHeight: DECK_ROW_HEIGHT,
   flexDirection: "row",
   alignItems: "center",
   borderBottomWidth: 1,

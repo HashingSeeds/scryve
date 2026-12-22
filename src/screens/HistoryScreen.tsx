@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { ScrollView, SectionList, TouchableOpacity, View } from "react-native"
+import { ScrollView, TouchableOpacity, View } from "react-native"
 
 import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
@@ -10,6 +10,7 @@ import { $dialogActions, $dialogButton, DialogCard } from "@/components/DialogCa
 import { EmptyState } from "@/components/EmptyState"
 import { FilterPill, FilterGroup, FilterButton } from "@/components/FilterPill"
 import { Header, HeaderBack } from "@/components/Header"
+import { List } from "@/components/List"
 import { Screen } from "@/components/Screen"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
@@ -73,6 +74,11 @@ export interface HistoryScreenProps {
   initialSource?: HistorySource
 }
 
+type HistoryListRow =
+  | { kind: "heading"; key: string; label: string }
+  | { kind: "entry"; key: string; entry: HistoryEntry }
+
+const HISTORY_ROW_HEIGHT = 64
 const MAX_COLOR_DOTS = 4
 const DATE_RANGES: DateRange[] = ["any", "7d", "30d", "year"]
 const OUTCOMES: HistoryOutcome[] = ["win", "loss", "draw", "unrecorded"]
@@ -331,14 +337,21 @@ export function HistoryScreen({
   }, [games, connectedPage])
   const now = Date.now()
   const visible = filterHistory(entries, filters, now)
-  const sections = daySections(visible, now).map((section) => ({
-    ...section,
-    data: section.data.flatMap((entry) =>
+  const rows = daySections(visible, now).flatMap((section): HistoryListRow[] => [
+    { kind: "heading", key: `heading:${section.label}`, label: section.label },
+    ...section.data.flatMap((entry): HistoryListRow[] =>
       entry.match?.games && expandedMatches.includes(entry.key)
-        ? [entry, ...entry.match.games]
-        : [entry],
+        ? [
+            { kind: "entry", key: entry.key, entry },
+            ...entry.match.games.map((game): HistoryListRow => ({
+              kind: "entry",
+              key: game.key,
+              entry: game,
+            })),
+          ]
+        : [{ kind: "entry", key: entry.key, entry }],
     ),
-  }))
+  ])
   const options = useMemo(() => filterOptions(entries), [entries])
 
   function addPastGames() {
@@ -481,13 +494,15 @@ export function HistoryScreen({
           ) : undefined
         }
       />
-      <SectionList
+      <List
         testID="history-list"
         style={$styles.flex1}
         contentContainerStyle={themed($listContent)}
-        sections={sections}
-        keyExtractor={(entry) => entry.key}
-        stickySectionHeadersEnabled={false}
+        data={rows}
+        extraData={expandedMatches}
+        keyExtractor={(row) => row.key}
+        getItemType={(row) => row.kind}
+        estimatedItemSize={HISTORY_ROW_HEIGHT}
         onScroll={onScroll}
         scrollEventThrottle={16}
         ListHeaderComponent={
@@ -535,24 +550,25 @@ export function HistoryScreen({
             ) : null}
           </View>
         }
-        renderSectionHeader={({ section }) => (
-          <Text weight="bold" size="xs" style={themed($dayHeading)} text={section.label} />
-        )}
-        renderItem={({ item }) => (
-          <HistoryRow
-            entry={item}
-            expanded={expandedMatches.includes(item.key)}
-            onPress={() =>
-              item.match?.games
-                ? setExpandedMatches((current) => toggled(current, item.key))
-                : item.source === "local"
-                  ? onSelectLocal(item.routeId)
-                  : item.source === "manual"
-                    ? onSelectManual(item.routeId)
-                    : onSelectConnected(item.routeId)
-            }
-          />
-        )}
+        renderItem={({ item: row }) =>
+          row.kind === "heading" ? (
+            <Text weight="bold" size="xs" style={themed($dayHeading)} text={row.label} />
+          ) : (
+            <HistoryRow
+              entry={row.entry}
+              expanded={expandedMatches.includes(row.entry.key)}
+              onPress={() =>
+                row.entry.match?.games
+                  ? setExpandedMatches((current) => toggled(current, row.entry.key))
+                  : row.entry.source === "local"
+                    ? onSelectLocal(row.entry.routeId)
+                    : row.entry.source === "manual"
+                      ? onSelectManual(row.entry.routeId)
+                      : onSelectConnected(row.entry.routeId)
+              }
+            />
+          )
+        }
         ListEmptyComponent={
           loadingFirstPage ? (
             <HistoryRowsSkeleton />
@@ -762,11 +778,14 @@ const BADGE_SIZE = 32
 const DOT_SIZE = 8
 
 const $screen: ThemedStyle<ViewStyle> = () => ({ flex: 1, width: "100%" })
+// why: LegendList's web build styles a plain div, where paddingHorizontal and alignSelf do nothing.
 const $listContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   width: "100%",
   maxWidth: 720,
-  alignSelf: "center",
-  paddingHorizontal: spacing.md,
+  marginLeft: "auto",
+  marginRight: "auto",
+  paddingLeft: spacing.md,
+  paddingRight: spacing.md,
   paddingBottom: spacing.md,
 })
 const $headerBlock: ThemedStyle<ViewStyle> = ({ spacing }) => ({

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { ComponentProps } from "react"
-import { FlatList, Modal, TouchableOpacity, View } from "react-native"
-import type { ListRenderItem, ViewStyle } from "react-native"
+import { Modal, TouchableOpacity, View } from "react-native"
+import type { ViewStyle } from "react-native"
 
 import { Button } from "@/components/Button"
+import { List } from "@/components/List"
 import { Screen } from "@/components/Screen"
 import { SegmentedControl } from "@/components/SegmentedControl"
 import { Text } from "@/components/Text"
@@ -60,6 +61,8 @@ interface TradeItem {
 
 type TradeItemDraft = Omit<TradeItem, "key" | "quantity">
 const NAME_SUGGESTIONS = 8
+const QUICK_ROW_HEIGHT = 44
+const TRADE_ROW_HEIGHT = 68
 type PrintingUpdate = Parameters<
   NonNullable<ComponentProps<typeof CardScanner>["onUpdatePrinting"]>
 >[1]
@@ -305,7 +308,7 @@ export function TradeCalculatorModal({
 
   const activeItems = side === "give" ? giveItems : receiveItems
 
-  const renderPrinting: ListRenderItem<CatalogPrinting> = ({ item: printing }) => {
+  const renderPrinting = ({ item: printing }: { item: CatalogPrinting }) => {
     const rowFinish = preferredFinish(printing, DEFAULT_FINISH)
     const price = lookupPrintingPrice(game, printing.printingId, rowFinish, DEFAULT_CONDITION)
     return (
@@ -344,7 +347,7 @@ export function TradeCalculatorModal({
     )
   }
 
-  const renderName: ListRenderItem<string> = ({ item: name }) => (
+  const renderName = ({ item: name }: { item: string }) => (
     <TouchableOpacity
       accessibilityRole="button"
       style={themed($quickRow)}
@@ -468,37 +471,41 @@ export function TradeCalculatorModal({
             </View>
 
             {searchResults?.printings.length ? (
-              <FlatList
+              <List
+                key="printings"
                 testID="trade-search-results"
                 style={$results}
                 data={searchResults.printings}
+                extraData={side}
                 keyExtractor={(printing) => printing.printingId}
+                estimatedItemSize={QUICK_ROW_HEIGHT}
                 renderItem={renderPrinting}
                 contentContainerStyle={themed($listContent)}
-                keyboardShouldPersistTaps="handled"
               />
             ) : searchResults?.names.length ? (
-              <FlatList
+              <List
+                key="names"
                 testID="trade-search-results"
                 style={$results}
                 data={searchResults.names}
                 keyExtractor={(name) => name}
+                estimatedItemSize={QUICK_ROW_HEIGHT}
                 renderItem={renderName}
                 contentContainerStyle={themed($listContent)}
-                keyboardShouldPersistTaps="handled"
               />
             ) : searchResults ? (
               <View style={[$results, themed($listContent)]}>
                 <Text style={{ color: theme.colors.textDim }} tx="decks:cardSearch.noResults" />
               </View>
             ) : (
-              <FlatList
+              <List
                 testID="trade-items-list"
                 style={$results}
                 data={activeItems}
+                extraData={side}
                 keyExtractor={(item) => item.key}
+                estimatedItemSize={TRADE_ROW_HEIGHT}
                 contentContainerStyle={themed($listContent)}
-                keyboardShouldPersistTaps="handled"
                 renderItem={({ item }) => (
                   <View style={themed($itemRow)}>
                     <TouchableOpacity
@@ -644,8 +651,10 @@ const $quickRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingHorizontal: spacing.xs,
   gap: spacing.xs,
 })
+// why: LegendList's web build styles a plain div, where paddingHorizontal is ignored.
 const $listContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  paddingHorizontal: spacing.md,
+  paddingLeft: spacing.md,
+  paddingRight: spacing.md,
   gap: spacing.xs,
 })
 const $itemRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({

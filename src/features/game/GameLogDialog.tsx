@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { FlatList, Pressable, View } from "react-native"
+import { Pressable, View } from "react-native"
 
 import { Button } from "@/components/Button"
 import { TableGlyph } from "@/components/CounterChips"
@@ -10,6 +10,7 @@ import {
   DialogCard,
   type DialogOrigin,
 } from "@/components/DialogCard"
+import { List } from "@/components/List"
 import { PlayerMark } from "@/components/PlayerMark"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
@@ -324,9 +325,10 @@ export function GameLogDialog({
       {rows.length === 0 ? (
         <Text tx="board:log.empty" style={{ color: colors.textDim }} />
       ) : (
-        <FlatList
+        <List
           testID="game-log-list"
           data={rows}
+          extraData={rollbackFloor}
           keyExtractor={(item) =>
             item.kind === "turn"
               ? `turn:${item.operationId}`
@@ -336,9 +338,11 @@ export function GameLogDialog({
                   ? `mode:${item.id}`
                   : item.id
           }
+          getItemType={(item) => ("kind" in item ? item.kind : "life")}
+          estimatedItemSize={LOG_ROW_HEIGHT}
           renderItem={renderRow}
           onEndReached={onMore}
-          style={themed($sheetScroll)}
+          style={[themed($sheetScroll), $logList]}
           contentContainerStyle={themed($sheetScrollContent)}
         />
       )}
@@ -371,11 +375,14 @@ const $turnRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 })
 const $rule: ViewStyle = { flex: 1, height: 1 }
 const SOURCE_MARK = 18
+const LOG_ROW_HEIGHT = 52
+// why: DialogCard sizes to its content, so without a floor the list measures height 0 on first layout before LegendList sizes its content container.
+const $logList: ViewStyle = { minHeight: LOG_ROW_HEIGHT }
 const $row: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.sm,
-  minHeight: 52,
+  minHeight: LOG_ROW_HEIGHT,
 })
 const $lines: ViewStyle = { flex: 1 }
 const $headline: ThemedStyle<ViewStyle> = ({ spacing }) => ({

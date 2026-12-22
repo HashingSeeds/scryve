@@ -9,9 +9,9 @@ import {
 } from "react"
 import { Platform, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
-import { SectionList } from "@legendapp/list/section-list"
 
 import { Button } from "@/components/Button"
+import { List } from "@/components/List"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { resolveDeckCardRowMeta } from "@/features/collection/cardRowMeta"
@@ -40,6 +40,18 @@ import { DeckIssuesSheet, deckIssueLine, useDeckIssues } from "./DeckIssues"
 import { searchCardEntry, type SearchCard } from "./searchCardEntry"
 import { useCatalogSuggestions } from "./useCatalogSuggestions"
 import { identitySection, systemDefinition } from "../../../convex/lib/systems"
+
+type DeckListRow =
+  | {
+      kind: "header"
+      key: string
+      board: string
+      label: string
+      quantity: number
+      cards: readonly DeckCard[]
+    }
+  | { kind: "catalog"; key: string; card: SearchCard }
+  | { kind: "card"; key: string; card: DeckCard }
 
 type DeckPageAction = {
   label: string
@@ -181,21 +193,43 @@ export function DeckCardList({
       quantity: 0,
     })
   }
-  const listSections: {
-    board: string
-    label: string
-    data: readonly (DeckCard | SearchCard)[]
-    quantity: number
-  }[] = catalogOffers
-    ? [
+  const listRows = useMemo<DeckListRow[]>(() => {
+    if (catalogOffers) {
+      return [
         {
+          kind: "header",
+          key: "header:catalog",
           board: "catalog",
           label: translate("decks:build.catalogResults"),
-          data: catalogSearch.suggestions,
           quantity: catalogSearch.suggestions.length,
+          cards: [],
         },
+        ...catalogSearch.suggestions.map((card, index): DeckListRow => {
+          const id = "scryfallId" in card ? card.scryfallId : card.cardId
+          return { kind: "catalog", key: `catalog:${id}:${index}`, card }
+        }),
       ]
-    : sections
+    }
+    const out: DeckListRow[] = []
+    sections.forEach((section, sectionIndex) => {
+      out.push({
+        kind: "header",
+        key: `header:${sectionIndex}:${section.board}:${section.label}`,
+        board: section.board,
+        label: section.label,
+        quantity: section.quantity,
+        cards: section.data,
+      })
+      section.data.forEach((card, itemIndex) => {
+        out.push({
+          kind: "card",
+          key: `card:${sectionIndex}:${printingKey(card)}:${itemIndex}`,
+          card,
+        })
+      })
+    })
+    return out
+  }, [catalogOffers, catalogSearch.suggestions, sections])
   const side = sideboardSection({ game, format })
   const sideCount = totalQuantity(cards.filter((card) => cardSection(card) === side?.id))
   const commanderSideboard = identitySection(game, format)?.id === "commander"
@@ -304,19 +338,17 @@ export function DeckCardList({
     : []
   return (
     <>
-      <SectionList
+      <List
         key={searching ? "search" : "list"}
-        {...NATIVE_LIST_PROPS}
+        // why: the keyboard would otherwise cover the last search results on iOS.
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         style={$flex}
         contentContainerStyle={themed($deckListContent)}
-        sections={listSections}
-        keyExtractor={(card, index) =>
-          `${"quantity" in card ? printingKey(card) : card.name}:${index}`
-        }
-        stickySectionHeadersEnabled={false}
-        estimatedItemSize={DECK_ROW_HEIGHT}
+        data={listRows}
+        keyExtractor={(row) => row.key}
+        getItemType={(row) => row.kind}
+        estimatedItemSize={ownershipEnabled ? DECK_ROW_HEIGHT_WITH_META : DECK_ROW_HEIGHT}
         extraData={extraData}
-        recycleItems
         ListHeaderComponent={
           <>
             {searching ? null : header}
@@ -421,50 +453,45 @@ export function DeckCardList({
             {searching ? null : notice}
           </>
         }
-        renderSectionHeader={({ section }) => {
-          const sectionCards =
-            selecting && section.board !== "catalog"
-              ? section.data.filter((item): item is DeckCard => "quantity" in item)
-              : []
-          const canToggle = selecting && sectionCards.length > 0 && Boolean(onToggleSection)
-          const selectedCount = canToggle
-            ? sectionCards.filter((card) => selectedKeys.has(printingKey(card))).length
-            : 0
-          const selectionState = !canToggle
-            ? undefined
-            : selectedCount === 0
-              ? "none"
-              : selectedCount === sectionCards.length
-                ? "all"
-                : "some"
-          return (
-            <DeckCardSectionHeader
-              label={section.label}
-              quantity={section.quantity}
-              onChooseCommander={
-                !selecting && section.board === "commander" ? onChooseCommander : undefined
-              }
-              disabled={commanderDisabled}
-              selectionState={selectionState}
-              onToggleSection={canToggle ? () => onToggleSection?.(sectionCards) : undefined}
-              testID={
-                canToggle ? `deck-section-header-${section.board}-${section.label}` : undefined
-              }
-            />
-          )
-        }}
-        renderItem={({ item }) => {
-          // why: deck rows carry a quantity; catalog suggestions are search results, which don't.
-          if (!("quantity" in item)) {
+        renderItem={({ item: row }) => {
+          if (row.kind === "header") {
+            const sectionCards = selecting && row.board !== "catalog" ? row.cards : []
+            const canToggle = selecting && sectionCards.length > 0 && Boolean(onToggleSection)
+            const selectedCount = canToggle
+              ? sectionCards.filter((card) => selectedKeys.has(printingKey(card))).length
+              : 0
+            const selectionState = !canToggle
+              ? undefined
+              : selectedCount === 0
+                ? "none"
+                : selectedCount === sectionCards.length
+                  ? "all"
+                  : "some"
+            return (
+              <DeckCardSectionHeader
+                label={row.label}
+                quantity={row.quantity}
+                onChooseCommander={
+                  !selecting && row.board === "commander" ? onChooseCommander : undefined
+                }
+                disabled={commanderDisabled}
+                selectionState={selectionState}
+                onToggleSection={canToggle ? () => onToggleSection?.(sectionCards) : undefined}
+                testID={canToggle ? `deck-section-header-${row.board}-${row.label}` : undefined}
+              />
+            )
+          }
+          if (row.kind === "catalog") {
             return (
               <CatalogResultRow
-                card={item}
+                card={row.card}
                 game={game}
                 disabled={addDisabled}
                 onAdd={(card) => onAdd?.(searchCardEntry(game, card, "main"))}
               />
             )
           }
+          const item = row.card
           const meta = rowMeta?.get(item)
           const tagsMissing = onMarkOwned !== undefined || (meta?.owned ?? 0) > 0
           return (
@@ -537,15 +564,8 @@ function replacementQuery(game: string, typeLine: string | undefined) {
   return type ? `t:${type.toLowerCase()}` : undefined
 }
 
-const DECK_ROW_HEIGHT = 84
-const NATIVE_LIST_PROPS = Platform.select({
-  native: { keyboardShouldPersistTaps: "handled" } as const,
-  // why: the keyboard would otherwise cover the last search results on iOS.
-  ios: {
-    keyboardShouldPersistTaps: "handled",
-    automaticallyAdjustKeyboardInsets: true,
-  } as const,
-})
+const DECK_ROW_HEIGHT = 73
+const DECK_ROW_HEIGHT_WITH_META = 84
 const $flex: ViewStyle = { flex: 1 }
 const $action: ViewStyle = { flex: 1, minHeight: 44 }
 // why: Legend List's web build styles a plain div, so RN-only keys like paddingHorizontal and alignSelf do nothing there.

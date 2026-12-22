@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react"
-import { FlatList, Keyboard, Platform, Pressable, useWindowDimensions, View } from "react-native"
+import { Keyboard, Platform, Pressable, useWindowDimensions, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 import type { ImageStyle } from "expo-image"
 import { useFocusEffect } from "expo-router"
@@ -26,6 +26,7 @@ import { CardImage } from "@/components/CardImage"
 import { CardSymbolText } from "@/components/CardSymbolText"
 import { Header, HeaderBack } from "@/components/Header"
 import { Icon } from "@/components/Icon"
+import { List } from "@/components/List"
 import { RetryableError } from "@/components/RetryableError"
 import { Screen } from "@/components/Screen"
 import { SegmentedControl } from "@/components/SegmentedControl"
@@ -79,6 +80,8 @@ import { textSearchKey } from "../../convex/lib/magicDataset"
 const TABS_COLLAPSE_MS = 180
 const TABS_FALLBACK_HEIGHT = 44
 const TABS_EASE = Easing.bezier(0.32, 0.72, 0, 1)
+const HOME_ROW_HEIGHT = 56
+const RULE_ROW_HEIGHT = 72
 
 const TABS = ["recent", "contents", "glossary"] as const
 type Tab = (typeof TABS)[number]
@@ -273,64 +276,30 @@ export function RulesScreen({
   )
   const targetIndex = rows.findIndex((row) => row.kind === "rule" && row.target)
   const activeEntry = entryKey ?? ruleId ?? "home"
-  const [viewportHeight, setViewportHeight] = useState(0)
-  const [measuredContent, setMeasuredContent] = useState({ entry: activeEntry, height: 0 })
-  const [measuredRows, setMeasuredRows] = useState<{
-    entry: string
-    heights: Readonly<Record<string, number>>
-  }>({ entry: activeEntry, heights: {} })
-  const contentHeight = measuredContent.entry === activeEntry ? measuredContent.height : 0
-  const rowHeights = measuredRows.entry === activeEntry ? measuredRows.heights : {}
-  const above = rows.slice(0, Math.max(0, targetIndex))
-  // why: the list stays at least one screen taller than the rules above the target, so the target can reach the top of a short section and stay there.
-  const pinnedHeight =
-    targetIndex > 0 && viewportHeight > 0 && above.every((row) => row.key in rowHeights)
-      ? above.reduce((sum, row) => sum + rowHeights[row.key], viewportHeight)
-      : undefined
-  const list = useRef<FlatList<Row>>(null)
   const searchField = useRef<ComponentRef<typeof TextField>>(null)
   const pendingAutoFocus = useRef(!ruleId && !glossary && !initialQuery)
   const scrollOffsets = useRef(new Map<string, number>())
-  const scrolledForEntry = useRef<string | undefined>(undefined)
   const savedScrollOffset = scrollOffsets.current.get(activeEntry)
   const section = rules && ruleId ? findRules(rules, ruleId)?.section : undefined
+  // why: keeps the target pinned to the top of a short section by reserving trailing space when content below it underflows.
+  const anchoredEndSpace = useMemo(
+    () => (targetIndex > 0 ? { anchorIndex: targetIndex } : undefined),
+    [targetIndex],
+  )
+  const initialScrollIndex = useMemo(
+    () =>
+      savedScrollOffset === undefined && targetIndex > 0
+        ? { index: targetIndex, viewPosition: 0 }
+        : undefined,
+    [savedScrollOffset, targetIndex],
+  )
   useEffect(() => {
     setPeek(undefined)
-    scrolledForEntry.current = undefined
     if (!ruleId) setRecent(recentRules(source.cacheKey))
   }, [activeEntry, ruleId, source.cacheKey])
   useEffect(() => {
     if (section && ruleId) rememberRule(source.cacheKey, ruleId)
   }, [section, ruleId, source.cacheKey])
-  useEffect(() => {
-    if (scrolledForEntry.current === activeEntry) return undefined
-    if (savedScrollOffset !== undefined) {
-      if (viewportHeight <= 0) return undefined
-      if (targetIndex > 0 && (pinnedHeight === undefined || contentHeight + 1 < pinnedHeight))
-        return undefined
-      if (savedScrollOffset === 0 || contentHeight + 1 >= savedScrollOffset + viewportHeight) {
-        scrolledForEntry.current = activeEntry
-        list.current?.scrollToOffset({ offset: savedScrollOffset, animated: false })
-        return undefined
-      }
-      if (contentHeight <= 0) return undefined
-      // why: clearing a bottom rule peek can leave the list shorter than the saved offset, so settle to the closest reachable offset if no taller layout arrives.
-      const timer = setTimeout(() => {
-        if (scrolledForEntry.current === activeEntry) return
-        scrolledForEntry.current = activeEntry
-        list.current?.scrollToOffset({
-          offset: Math.max(0, Math.min(savedScrollOffset, contentHeight - viewportHeight)),
-          animated: false,
-        })
-      }, 120)
-      return () => clearTimeout(timer)
-    }
-    // why: layout heights are pixel-rounded floats, so the content can measure a hair under the sum it was sized to.
-    if (pinnedHeight === undefined || contentHeight + 1 < pinnedHeight) return undefined
-    scrolledForEntry.current = activeEntry
-    list.current?.scrollToIndex({ index: targetIndex, animated: false })
-    return undefined
-  }, [activeEntry, contentHeight, pinnedHeight, savedScrollOffset, targetIndex, viewportHeight])
   const title = section ? `${section.id}. ${section.title}` : translate("play:rules.title")
   const home = !ruleId
   useEffect(() => {
@@ -374,9 +343,14 @@ export function RulesScreen({
       RULE_PREVIEW_LINES * $sizeStyles.xs.lineHeight) *
       fontScale,
   )
+  const resultRowHeight = resultText + 2 * theme.spacing.sm + 1
   const resultRow: ViewStyle | undefined = searching
-    ? { height: resultText + 2 * theme.spacing.sm + 1, overflow: "hidden" }
+    ? { height: resultRowHeight, overflow: "hidden" }
     : undefined
+  const listExtraData = useMemo(
+    () => ({ peek, rulingsRevision, resultRowHeight }),
+    [peek, rulingsRevision, resultRowHeight],
+  )
   const searchResults = rows.flatMap((row) =>
     row.kind === "result"
       ? [row.rule.id]
@@ -715,19 +689,6 @@ export function RulesScreen({
           <View
             style={[themed($rule), item.target && themed($ruleTarget)]}
             testID={`rule-${item.rule.id}`}
-            onLayout={
-              index < targetIndex
-                ? (event) => {
-                    const height = event.nativeEvent.layout.height
-                    setMeasuredRows((current) => {
-                      const prev = current.entry === activeEntry ? current.heights : {}
-                      return prev[item.key] === height
-                        ? current
-                        : { entry: activeEntry, heights: { ...prev, [item.key]: height } }
-                    })
-                  }
-                : undefined
-            }
           >
             <RuleText
               reference={source.references}
@@ -861,44 +822,28 @@ export function RulesScreen({
   ) : null
 
   const listNode = rules ? (
-    <FlatList
+    <List
       key={activeEntry}
-      ref={list}
       testID="rules-list"
       style={$flex}
       data={rows}
-      extraData={peek ?? rulingsRevision}
-      initialNumToRender={Math.max(10, targetIndex + 1)}
-      // why: the default window spans all 50 results, so every keystroke re-rendered every one.
-      windowSize={searching ? 3 : undefined}
+      extraData={listExtraData}
+      estimatedItemSize={searching ? resultRowHeight : ruleId ? RULE_ROW_HEIGHT : HOME_ROW_HEIGHT}
+      getFixedItemSize={searching ? () => resultRowHeight : undefined}
+      getItemType={(row) => row.kind}
+      anchoredEndSpace={anchoredEndSpace}
+      initialScrollIndex={initialScrollIndex}
+      initialScrollOffset={savedScrollOffset}
       scrollEventThrottle={100}
-      onScrollBeginDrag={() => {
-        scrolledForEntry.current = activeEntry
-      }}
       onScroll={(event) => {
-        const y = event.nativeEvent.contentOffset.y
-        if (y > 0) scrolledForEntry.current = activeEntry
-        scrollOffsets.current.set(activeEntry, y)
+        scrollOffsets.current.set(activeEntry, event.nativeEvent.contentOffset.y)
       }}
-      onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
-      onContentSizeChange={
-        targetIndex > 0 || savedScrollOffset !== undefined
-          ? (_, height) => setMeasuredContent({ entry: activeEntry, height })
-          : undefined
-      }
-      onScrollToIndexFailed={({ index }) =>
-        setTimeout(() => list.current?.scrollToIndex({ index, animated: false }), 50)
-      }
       keyExtractor={(row) => row.key}
       renderItem={renderRow}
       automaticallyAdjustContentInsets={false}
       contentInsetAdjustmentBehavior="never"
-      keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      contentContainerStyle={[
-        themed($list),
-        pinnedHeight !== undefined && { minHeight: pinnedHeight },
-      ]}
+      contentContainerStyle={themed($list)}
       ListEmptyComponent={
         <Text
           size="sm"
@@ -1126,8 +1071,10 @@ const $caretOpen = { transform: [{ rotate: "90deg" }] }
 const $active: TextStyle = { textDecorationLine: "underline" }
 const $pressed: ViewStyle = { opacity: 0.7 }
 const $tabsClip: ViewStyle = { overflow: "hidden" }
+// why: LegendList's web build styles a plain div, where paddingHorizontal is ignored.
 const $list: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  paddingHorizontal: spacing.md,
+  paddingLeft: spacing.md,
+  paddingRight: spacing.md,
   paddingBottom: spacing.xl,
 })
 const $searchBar: ThemedStyle<ViewStyle> = ({ spacing }) => ({

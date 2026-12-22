@@ -17,7 +17,6 @@ import {
   View,
 } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
-import { LegendList } from "@legendapp/list/react-native"
 import { useConvex } from "convex/react"
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller"
 import { useMMKVBoolean } from "react-native-mmkv"
@@ -31,6 +30,7 @@ import { DialogCard, $dialogActions, $dialogButton } from "@/components/DialogCa
 import { FilterButton, FilterPill, FilterGroup } from "@/components/FilterPill"
 import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
 import { Icon, PressableIcon } from "@/components/Icon"
+import { List } from "@/components/List"
 import { SectionHeader } from "@/components/NumberLane"
 import { RetryableError } from "@/components/RetryableError"
 import { Screen } from "@/components/Screen"
@@ -232,10 +232,6 @@ const TILE_HEIGHT = 240
 const SUGGESTIONS_BELOW_FIELD = 56
 const NO_RESULTS = [] as const
 const NO_OPTIONS: readonly string[] = []
-// why: LegendList's web build copies unknown props onto its <div>, so native-only props would warn.
-const NATIVE_RESULTS_PROPS = Platform.select({
-  native: { keyboardShouldPersistTaps: "handled", keyboardDismissMode: "on-drag" } as const,
-})
 const NO_CARD_FILTERS: readonly CardFilterDefinition[] = []
 const COMMANDER_REFRESH_BATCH_SIZE = 75
 
@@ -2116,9 +2112,8 @@ export function CardSearch({
             />
           ) : null}
         </View>
-        <LegendList
-          {...NATIVE_RESULTS_PROPS}
-          recycleItems
+        <List
+          keyboardDismissMode="on-drag"
           key={grid ? "grid" : "list"}
           numColumns={grid ? 2 : 1}
           style={$results}

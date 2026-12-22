@@ -95,7 +95,7 @@ Development and preview builds log `scryve-identity {...}` on boot (and set `glo
 - Complexity belongs at the adapter boundary. Orchestration stays pure, UI stays dumb.
 - Inferred types over annotations. `any` is the enemy.
 - Styles say start and end, not left and right, so right-to-left languages mirror on web too. The board keeps physical sides (it sits in a `$tableDirection` scope), and measured positions and safe-area insets outside it go through `src/theme/direction.ts`.
-- Scrolling lists use `List` from `src/components/List.tsx`. It owns the scroll, so headers go in `ListHeaderComponent`, never a wrapping ScrollView. Short fixed content stays a mapped ScrollView. Lint blocks other list imports; `LEGACY_LIST_FILES` in `.eslintrc.js` lists what still needs moving.
+- Scrolling lists use `List` from `src/components/List.tsx`. It owns the scroll, so headers go in `ListHeaderComponent`, never a wrapping ScrollView. Short fixed content stays a mapped ScrollView. Lint blocks other list imports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
 
 ## Languages
