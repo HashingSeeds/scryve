@@ -174,15 +174,37 @@ jobs:
           key: dev-client-gradle-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: dev-client-gradle-
 
+      - name: Set up ccache
+        if: matrix.platform == 'android'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ccache
+
+      - name: Restore ccache
+        if: matrix.platform == 'android'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: dev-client-ccache-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: dev-client-ccache-
+
       # why: a debug build signs with the React Native template's debug keystore and needs no
       # Expo token. EAS signs with the dev keystore it holds unless eas.json sets
       # `withoutCredentials`, and every profile's fingerprint (production too) hashes eas.json.
       - name: Build Android
         if: matrix.platform == 'android'
+        env:
+          CCACHE_MAXSIZE: 2G
+          CCACHE_COMPRESS: "1"
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: |
           set -euo pipefail
+          export CCACHE_DIR="$HOME/.cache/ccache"
+          ccache -z
           scripts/ci/dev-client-env.sh npx expo prebuild --platform android --no-install
-          scripts/ci/dev-client-env.sh android/gradlew -p android :app:assembleDebug
+          scripts/ci/dev-client-env.sh android/gradlew -p android :app:assembleDebug --build-cache
+          ccache -s
           mkdir -p "$(dirname "$ARTIFACT")"
           cp android/app/build/outputs/apk/debug/app-debug.apk "$ARTIFACT"
 
