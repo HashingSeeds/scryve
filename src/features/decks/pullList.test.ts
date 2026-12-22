@@ -345,4 +345,51 @@ describe("pullList helpers", () => {
     expect(retryResult.importedCount).toBe(1)
     expect(retryResult.deckUpdateFailed).toBe(true)
   })
+
+  it("treats a server grant without copyIds as zero scanned copies so prior replacements are not re-applied", async () => {
+    const item: PullListItem = {
+      id: "bolt-second-device",
+      name: "Lightning Bolt",
+      quantity: 2,
+      pulled: 2,
+      cardId: "11111111-1111-4111-8111-111111111111",
+      printingId: "22222222-2222-4222-8222-222222222222",
+      pulledCopies: [
+        {
+          id: "c1-replace",
+          name: "Chain Lightning",
+          cardId: "55555555-5555-4555-8555-555555555555",
+          printingId: "66666666-6666-4666-8666-666666666666",
+          finish: "foil",
+          replacement: true,
+        },
+      ],
+    }
+    const applyDeckUpdates = jest.fn(async () => ({
+      status: "updated" as const,
+      appliedCount: 1,
+      skippedCount: 0,
+    }))
+    const claimImport = jest.fn(async ({ operationId }: { operationId: string }) => ({
+      operationId,
+      granted: [{ itemId: item.id, quantity: 1 }],
+      imported: [{ itemId: item.id, quantity: 2, copyIds: ["c1-replace"] }],
+    }))
+
+    const result = await importPullListFinds({
+      token: "token-second-device-manual",
+      title: "Second Device",
+      game: "mtg",
+      sourceDeckKey: "deck-second",
+      place: "deck",
+      items: [item],
+      selections: [{ item, quantity: 1, copies: [] }],
+      claimImport,
+      applyDeckUpdates,
+      updateDeckList: true,
+    })
+
+    expect(result.importedCount).toBe(1)
+    expect(applyDeckUpdates).not.toHaveBeenCalled()
+  })
 })

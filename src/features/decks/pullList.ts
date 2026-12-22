@@ -1232,17 +1232,14 @@ export async function importPullListFinds(args: {
         const item = itemById.get(entry.itemId)
         if (item && entry.quantity > 0) {
           const copiesById = new Map((item.pulledCopies ?? []).map((copy) => [copy.id, copy]))
-          const resolvedCopies =
-            entry.copyIds !== undefined
-              ? entry.copyIds
-                  .map((copyId) => copiesById.get(copyId))
-                  .filter((copy): copy is PullListPulledCopy => copy !== undefined)
-                  .slice(0, entry.quantity)
-              : undefined
+          const resolvedCopies = (entry.copyIds ?? [])
+            .map((copyId) => copiesById.get(copyId))
+            .filter((copy): copy is PullListPulledCopy => copy !== undefined)
+            .slice(0, entry.quantity)
           grantedItems.push({
             item,
             quantity: entry.quantity,
-            ...(resolvedCopies !== undefined ? { copies: resolvedCopies } : {}),
+            copies: resolvedCopies,
           })
         }
       }

@@ -196,23 +196,26 @@ export function TradeCalculatorModal({
     const tracked = scanItemKeys.current.get(scanId)
     if (!tracked) return false
     const fromKey = tracked.key
+    const printingId = update.printingId ?? tracked.draft.printingId
+    const setCode = update.setCode ?? tracked.draft.setCode
+    const collectorNumber = update.collectorNumber ?? tracked.draft.collectorNumber
     const resolved = resolveCardPrinting(
       game,
-      { name: update.name, printingId: update.printingId },
+      { name: update.name, printingId },
       { match: "statedOnly" },
     )
     const printing = resolved.printing
     const next: TradeItemDraft = {
       cardId: printing?.cardId ?? `name:${resolved.nameKey}`,
-      printingId: update.printingId,
+      printingId,
       name: printing?.name ?? update.name,
-      setCode: update.setCode,
-      collectorNumber: update.collectorNumber,
+      setCode,
+      collectorNumber,
       finish: update.finish,
       condition: update.condition,
       unitPriceCents:
         update.retailCents ??
-        lookupPrintingPrice(game, update.printingId, update.finish, update.condition).retailCents ??
+        lookupPrintingPrice(game, printingId, update.finish, update.condition).retailCents ??
         0,
       imageUrl: update.imageUrl ?? printing?.imageUrl,
       smallImageUrl: update.smallImageUrl ?? printing?.smallImageUrl ?? update.imageUrl,

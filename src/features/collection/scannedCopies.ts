@@ -51,9 +51,12 @@ export function changeScannedCopy(
   const current = getCollectionEntry(entryId)
   if (!current) return undefined
   const catalogGame = localizedCatalogGame(game, update.language ?? current.language)
+  const printingId = update.printingId ?? current.printingId
+  const setCode = update.setCode ?? current.setCode
+  const collectorNumber = update.collectorNumber ?? current.collectorNumber
   const printing = resolveCardPrinting(
     catalogGame,
-    { name: update.name, printingId: update.printingId },
+    { name: update.name, printingId },
     { match: "statedOnly" },
   ).printing
   const cardId = printing?.cardId ?? current.cardId
@@ -66,10 +69,10 @@ export function changeScannedCopy(
       nextId = addCollectionCard({
         game,
         cardId,
-        printingId: update.printingId,
+        printingId,
         name: printing?.name ?? update.name,
-        setCode: update.setCode,
-        collectorNumber: update.collectorNumber,
+        setCode,
+        collectorNumber,
         finish: update.finish,
         condition: update.condition,
         language: update.language ?? current.language,
@@ -81,9 +84,9 @@ export function changeScannedCopy(
     } else {
       nextId = updateCollectionEntry(current.id, {
         cardId,
-        printingId: update.printingId,
-        setCode: update.setCode,
-        collectorNumber: update.collectorNumber,
+        printingId,
+        setCode,
+        collectorNumber,
         finish: update.finish,
         condition: update.condition,
         ...(update.language ? { language: update.language } : {}),

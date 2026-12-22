@@ -1596,13 +1596,23 @@ export function CardSearch({
   }
 
   function reprintListed(previous: ListEntry, update: ScannedPrintingUpdate) {
-    if (previous.scryfallId === update.printingId || previous.printingId === update.printingId) {
+    if (
+      !update.printingId ||
+      previous.scryfallId === update.printingId ||
+      previous.printingId === update.printingId
+    ) {
       return previous
     }
     const printing = catalogDb.getPrinting(game, update.printingId)
     const corrected = correctedListEntry({
       previous,
-      update,
+      update: {
+        printingId: update.printingId,
+        setCode: update.setCode ?? printing?.setCode ?? "",
+        collectorNumber: update.collectorNumber ?? printing?.collectorNumber ?? "",
+        imageUrl: update.imageUrl,
+        smallImageUrl: update.smallImageUrl,
+      },
       game,
       cardId: printing?.cardId ?? previous.cardId,
       localCategory:

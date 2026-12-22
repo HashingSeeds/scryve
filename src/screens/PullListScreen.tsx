@@ -542,6 +542,8 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     itemId: string
     mode: "match" | "replace" | "add"
     name?: string
+    cardName?: string
+    scanId?: number
     copy: PullListPulledCopy
   }) {
     const opId = nextOpId.current++
@@ -555,14 +557,23 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         name: args.name,
         copy: args.copy,
       },
-      () =>
-        recordPulledCopy({
+      async () => {
+        const result = await recordPulledCopy({
           token: pullList.token,
           mode: args.mode,
           itemId: args.itemId,
           ...(args.name ? { name: args.name } : {}),
           copy: args.copy,
-        }),
+        })
+        if (result.status === "full") {
+          if (args.scanId !== undefined) scanCopiesRef.current.delete(args.scanId)
+          setError(
+            translate("decks:pullList.scanAlreadyPulled", {
+              card: args.cardName ?? args.name ?? args.copy.name ?? "",
+            }),
+          )
+        }
+      },
     )
   }
 
@@ -600,7 +611,13 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       name: scan.name,
       copy,
     })
-    dispatchRecordCopy({ itemId: match.item.id, mode: "match", copy })
+    dispatchRecordCopy({
+      itemId: match.item.id,
+      mode: "match",
+      cardName: match.item.name,
+      scanId: scan.id,
+      copy,
+    })
     return {
       kind: "matched",
       message: translate("decks:pullList.scanMatched", {
@@ -633,7 +650,14 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         name: scan.name,
         copy,
       })
-      dispatchRecordCopy({ itemId, mode: "add", name: scan.name, copy })
+      dispatchRecordCopy({
+        itemId,
+        mode: "add",
+        name: scan.name,
+        cardName: scan.name,
+        scanId: scan.id,
+        copy,
+      })
       return {
         kind: "matched",
         message: translate("decks:pullList.scanAdded", { card: scan.name }),
@@ -659,7 +683,13 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       name: scan.name,
       copy,
     })
-    dispatchRecordCopy({ itemId: target.id, mode: "replace", copy })
+    dispatchRecordCopy({
+      itemId: target.id,
+      mode: "replace",
+      cardName: target.name,
+      scanId: scan.id,
+      copy,
+    })
     return {
       kind: "matched",
       message: translate("decks:pullList.scanReplaced", {
@@ -689,18 +719,30 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   function handleUpdateScanPrinting(scanId: number, update: ScannedPrintingUpdate): boolean {
     const tracked = scanCopiesRef.current.get(scanId)
     if (!tracked) return false
+    const hasConfirmedPrinting = Boolean(update.printingId)
     const printing = update.printingId
       ? catalogDb.getPrinting(pullList.game, update.printingId)
       : undefined
-    const cardId = printing?.cardId ?? tracked.copy.cardId
-    const setCode = printing?.setCode ?? update.setCode
-    const collectorNumber = printing?.collectorNumber ?? update.collectorNumber
-    const imageUrl = printing?.imageUrl ?? update.imageUrl
-    const smallImageUrl = printing?.smallImageUrl ?? update.smallImageUrl ?? update.imageUrl
+    const cardId = hasConfirmedPrinting
+      ? (printing?.cardId ?? tracked.copy.cardId)
+      : tracked.copy.cardId
+    const setCode = hasConfirmedPrinting
+      ? (printing?.setCode ?? update.setCode)
+      : tracked.copy.setCode
+    const collectorNumber = hasConfirmedPrinting
+      ? (printing?.collectorNumber ?? update.collectorNumber)
+      : tracked.copy.collectorNumber
+    const imageUrl = hasConfirmedPrinting
+      ? (printing?.imageUrl ?? update.imageUrl)
+      : tracked.copy.imageUrl
+    const smallImageUrl = hasConfirmedPrinting
+      ? (printing?.smallImageUrl ?? update.smallImageUrl ?? update.imageUrl)
+      : tracked.copy.smallImageUrl
     const currentItem = applyPendingOps(serverItemsRef.current, pendingOpsRef.current).find(
       (item) => item.id === tracked.itemId,
     )
     const violatesRequestedPrinting = Boolean(
+      hasConfirmedPrinting &&
       tracked.mode === "match" &&
       currentItem &&
       (nameSearchKey(update.name) !== nameSearchKey(currentItem.name) ||
@@ -718,7 +760,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     const patch: Omit<PullListPulledCopy, "id"> = {
       name: update.name,
       ...(cardId ? { cardId } : {}),
-      printingId: update.printingId,
+      ...(hasConfirmedPrinting && update.printingId ? { printingId: update.printingId } : {}),
       ...(setCode ? { setCode } : {}),
       ...(collectorNumber ? { collectorNumber } : {}),
       ...(update.finish ? { finish: update.finish } : {}),
@@ -729,8 +771,9 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       ...(tracked.mode !== "add" ? { replacement: isReplacement } : {}),
     }
     const nextCopy: PullListPulledCopy = {
-      id: tracked.copyId,
+      ...tracked.copy,
       ...patch,
+      id: tracked.copyId,
       ...(isReplacement ? { replacement: true } : { replacement: undefined }),
     }
     scanCopiesRef.current.set(scanId, { ...tracked, name: update.name, copy: nextCopy })
@@ -738,13 +781,17 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     enqueueCopyOp(
       tracked.copyId,
       { id: opId, itemId: tracked.itemId, kind: "updateCopy", copyId: tracked.copyId, patch },
-      () =>
-        updatePulledCopy({
+      async () => {
+        const result = await updatePulledCopy({
           token: pullList.token,
           itemId: tracked.itemId,
           copyId: tracked.copyId,
           patch,
-        }),
+        })
+        if (!result.updated) {
+          setError(translate("decks:pullList.updateFailed"))
+        }
+      },
     )
     return true
   }
@@ -777,6 +824,8 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       itemId: tracked.itemId,
       mode: tracked.mode,
       ...(tracked.mode === "add" ? { name: tracked.name } : {}),
+      cardName: tracked.name,
+      scanId,
       copy: tracked.copy,
     })
     return true

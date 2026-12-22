@@ -191,9 +191,9 @@ export type ScannedPrintingOverride = {
 
 export type ScannedPrintingUpdate = {
   name: string
-  printingId: string
-  setCode: string
-  collectorNumber: string
+  printingId?: string
+  setCode?: string
+  collectorNumber?: string
   finish: CardFinish
   condition: CardCondition
   language?: string
@@ -1330,24 +1330,34 @@ function ScanSession({
       scan.lastAccepted = next
       noteRefined(finishUpgraded)
       if (matchedScanIds.current.has(last.id)) {
+        const trustedPrinting = !last.symbolOnly || confirmedPrinting
         updateCard(last.id, {
           ...scannerUpdate,
           ...(confirmedPrinting ? { symbolOnly: undefined } : {}),
         })
-        if (onUpdatePrinting && committed) {
-          onUpdatePrinting(last.id, {
-            name: last.name,
-            printingId: committed.printingId,
-            setCode: committed.setCode,
-            collectorNumber: committed.collectorNumber,
-            finish: nextFinish,
-            condition: last.condition,
-            language: next.language,
-            imageUrl: committed.imageUrl,
-            smallImageUrl: committed.smallImageUrl,
-            retailCents: price?.retailCents,
-            buylistCents: price?.buylistCents,
-          })
+        if (onUpdatePrinting) {
+          if (trustedPrinting && committed) {
+            onUpdatePrinting(last.id, {
+              name: last.name,
+              printingId: committed.printingId,
+              setCode: committed.setCode,
+              collectorNumber: committed.collectorNumber,
+              finish: nextFinish,
+              condition: last.condition,
+              language: next.language,
+              imageUrl: committed.imageUrl,
+              smallImageUrl: committed.smallImageUrl,
+              retailCents: price?.retailCents,
+              buylistCents: price?.buylistCents,
+            })
+          } else if (!trustedPrinting && (finishUpgraded || next.language !== last.language)) {
+            onUpdatePrinting(last.id, {
+              name: last.name,
+              finish: nextFinish,
+              condition: last.condition,
+              language: next.language,
+            })
+          }
         }
         return
       }
