@@ -7,7 +7,7 @@ import { ChoiceButton } from "@/components/ChoiceButton"
 import { Icon } from "@/components/Icon"
 import { Sheet } from "@/components/Sheet"
 import { Text } from "@/components/Text"
-import { formatNumber, formatPercent, isolate } from "@/i18n/format"
+import { formatNumber, formatPercent, isolate, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
@@ -128,6 +128,20 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
                 style={[$outline, item.confidence === "amber" ? $segmentAmber : $segmentRed]}
               />
             ) : null}
+            {item.onConfirm ? (
+              <TouchableOpacity
+                testID={`card-scan-bar-${item.key}-confirm`}
+                accessibilityRole="button"
+                accessibilityLabel={joinParts([
+                  translate("common:save"),
+                  item.accessibilityLabel ?? item.label,
+                ])}
+                style={$confirmTick}
+                onPress={item.onConfirm}
+              >
+                <Icon icon="check" size={20} color={theme.colors.tint} />
+              </TouchableOpacity>
+            ) : null}
             <TouchableOpacity
               testID={`card-scan-bar-${item.key}`}
               accessibilityRole="button"
@@ -143,22 +157,13 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
                 size="xs"
                 weight="medium"
                 numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
                 style={[$segmentLabel, { color }]}
                 text={item.label}
               />
               {item.dropdown ? <Icon icon="chevronDown" size={14} color={color} /> : null}
             </TouchableOpacity>
-            {item.onConfirm ? (
-              <TouchableOpacity
-                testID={`card-scan-bar-${item.key}-confirm`}
-                accessibilityRole="button"
-                accessibilityLabel={translate("common:save")}
-                style={$confirmTick}
-                onPress={item.onConfirm}
-              >
-                <Icon icon="check" size={14} color={theme.colors.tint} />
-              </TouchableOpacity>
-            ) : null}
           </View>
         )
       })}
@@ -539,11 +544,11 @@ const $bar: ViewStyle = {
 }
 const $segmentWrap: ViewStyle = {
   flex: 1,
-  minWidth: 64,
+  minWidth: 90,
   flexDirection: "row",
-  minHeight: 40,
+  minHeight: 44,
 }
-const $finishSegment: ViewStyle = { flex: 1.2 }
+const $finishSegment: ViewStyle = { flex: 1.2, minWidth: 108 }
 const $sectionRow: ViewStyle = { flexBasis: "100%" }
 const $segmentButton: ViewStyle = {
   flex: 1,
@@ -552,13 +557,16 @@ const $segmentButton: ViewStyle = {
   alignItems: "center",
   justifyContent: "center",
   gap: 2,
-  paddingHorizontal: 4,
+  paddingHorizontal: 2,
 }
 const $segmentLabel: TextStyle = { flexShrink: 1 }
-const TICK_WIDTH = 32
-const $reserveTick: ViewStyle = { paddingEnd: TICK_WIDTH + 4 }
+const TICK_WIDTH = 44
+const $reserveTick: ViewStyle = { paddingStart: TICK_WIDTH + 2 }
 const $confirmTick: ViewStyle = {
   width: TICK_WIDTH,
+  borderEndColor: CAMERA_HAIRLINE,
+  borderEndWidth: 1,
+  backgroundColor: ON_CAMERA_FILL,
   alignItems: "center",
   justifyContent: "center",
 }

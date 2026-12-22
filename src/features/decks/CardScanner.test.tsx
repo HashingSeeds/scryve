@@ -3376,6 +3376,24 @@ describe("printing review offered in development builds", () => {
     expect(reviews()).toEqual([])
   })
 
+  test("the set check confirms only the printing and leaves the finish picker available", async () => {
+    stampedSiblings()
+    const { view } = renderPrintingScanner()
+    addAmbiguous()
+    await waitOutRefinement()
+    const setCheck = view.getByTestId("card-scan-bar-set-confirm")
+    expect(setCheck.props.accessibilityLabel).toContain("TMC")
+    expect(view.getByTestId("card-scan-bar-finish-confirm").props.accessibilityLabel).toContain(
+      "Nonfoil",
+    )
+    fireEvent.press(setCheck)
+    expect(picker(view)).toBeNull()
+    expect(view.queryByTestId("card-scan-bar-set-confirm")).toBeNull()
+    expect(view.getByTestId("card-scan-bar-finish-confirm")).toBeTruthy()
+    fireEvent.press(view.getByTestId("card-scan-bar-finish"))
+    expect(view.getByTestId("card-scan-finish-sheet")).toBeTruthy()
+  })
+
   test("manual printing pick clears amber confidence to green without prompting", async () => {
     stampedSiblings()
     const { view, onScanPrinting, onUpdatePrinting } = renderPrintingScanner()

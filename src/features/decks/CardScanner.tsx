@@ -41,7 +41,11 @@ import { Sheet } from "@/components/Sheet"
 import { SwipeActionRow } from "@/components/SwipeActionRow"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
-import { CardFinishOverlay } from "@/features/collection/CardFinishOverlay"
+import {
+  CardFinishIcon,
+  CardFinishOverlay,
+  finishMarkKind,
+} from "@/features/collection/CardFinishOverlay"
 import { listCardPrintings, lookupPrintingPrice } from "@/features/collection/cardPricing"
 import {
   createScanCatalogLookup,
@@ -3301,12 +3305,9 @@ function ScanSession({
                   >
                     <View style={$finishOptionLeft}>
                       <View style={$finishSwatch}>
-                        <CardFinishOverlay
-                          finish={choice.finish}
-                          variant={choice.variant}
-                          width={22}
-                          height={22}
-                          badgeSize={18}
+                        <CardFinishIcon
+                          kind={finishMarkKind(choice.finish, choice.variant)}
+                          size={22}
                         />
                       </View>
                       <Text
@@ -3784,8 +3785,6 @@ const $finishOptionRight: ViewStyle = {
 const $finishSwatch: ViewStyle = {
   width: 22,
   height: 22,
-  borderRadius: radius.xs,
-  overflow: "hidden",
   alignItems: "center",
   justifyContent: "center",
 }
