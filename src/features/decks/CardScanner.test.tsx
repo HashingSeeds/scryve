@@ -1751,14 +1751,28 @@ test("a foil star with no collector number keeps the accepted printing", async (
   catalogDb.clearAll()
 })
 
-test("an added card flies from the frame into the readout", async () => {
+test("Reduce Motion suppresses the flight even when artwork is missing", async () => {
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValueOnce(true)
+  try {
+    const { view } = renderScanner({ singleton: false })
+    await act(async () => undefined)
+    scan("Sol Ring")
+    expect(view.getByTestId("card-scan-preview")).toBeTruthy()
+    expect(view.queryByTestId("card-scan-flight", { includeHiddenElements: true })).toBeNull()
+  } finally {
+    resetReducedMotionCacheForTests()
+  }
+})
+
+test("an added card flies into the readout with its name before artwork arrives", async () => {
   jest.useFakeTimers()
   jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValueOnce(false)
   try {
     const { view } = renderScanner({ singleton: false })
     await act(async () => undefined)
     scan("Sol Ring")
-    expect(view.getByTestId("card-scan-flight", { includeHiddenElements: true })).toBeTruthy()
+    const flight = view.getByTestId("card-scan-flight", { includeHiddenElements: true })
+    expect(within(flight).getByText("Sol Ring", { includeHiddenElements: true })).toBeTruthy()
     act(() => jest.advanceTimersByTime(SCAN_FLIGHT_MS))
     expect(view.queryByTestId("card-scan-flight", { includeHiddenElements: true })).toBeNull()
   } finally {

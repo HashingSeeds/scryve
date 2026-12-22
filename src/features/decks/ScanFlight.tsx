@@ -1,5 +1,6 @@
 import { useEffect } from "react"
-import type { LayoutRectangle, ViewStyle } from "react-native"
+import { StyleSheet, View, type LayoutRectangle, type ViewStyle } from "react-native"
+import { Image } from "expo-image"
 import Animated, {
   Extrapolation,
   interpolate,
@@ -8,19 +9,19 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated"
 
-import { CardImage } from "@/components/CardImage"
+import { Icon } from "@/components/Icon"
+import { Text } from "@/components/Text"
+import { radius } from "@/theme/radius"
 
 export const SCAN_FLIGHT_MS = 500
 const FLIGHT_SPRING = { damping: 18, stiffness: 140 }
 
 export function ScanFlight({
-  game,
   imageUrl,
   name,
   from,
   to,
 }: {
-  game: string
   imageUrl?: string
   name: string
   from: LayoutRectangle & { rotation?: number }
@@ -61,13 +62,27 @@ export function ScanFlight({
       importantForAccessibility="no-hide-descendants"
       style={[landing, flying]}
     >
-      <CardImage
-        game={game}
-        source={imageUrl}
-        compact
-        style={{ width: to.width, height: to.height }}
-        accessibilityLabel={name}
-      />
+      <View style={$back}>
+        <Icon icon="cards" size={24} color="white" />
+        <Text size="xs" weight="medium" numberOfLines={2} style={$name} text={name} />
+      </View>
+      {imageUrl ? (
+        <Image source={imageUrl} style={$art} contentFit="contain" cachePolicy="memory-disk" />
+      ) : null}
     </Animated.View>
   )
 }
+
+const $back: ViewStyle = {
+  flex: 1,
+  justifyContent: "center",
+  alignItems: "center",
+  gap: 6,
+  padding: 6,
+  borderRadius: radius.lg,
+  borderWidth: 1.5,
+  borderColor: "rgba(255,255,255,0.8)",
+  backgroundColor: "#20242C",
+}
+const $name = { color: "white", textAlign: "center" } as const
+const $art = { ...StyleSheet.absoluteFill, borderRadius: radius.lg }

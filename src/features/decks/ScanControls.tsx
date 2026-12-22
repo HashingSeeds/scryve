@@ -96,7 +96,6 @@ export type ScanBarItem = {
   tone?: "dim" | "tint" | "warn"
   confidence?: "green" | "amber" | "red"
   dropdown?: boolean
-  shrink?: boolean
   onConfirm?: () => void
   onPress?: () => void
 }
@@ -105,7 +104,7 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
   const { theme } = useAppTheme()
   return (
     <View style={$bar}>
-      {items.map((item, index) => {
+      {items.map((item) => {
         const color =
           item.tone === "tint"
             ? theme.colors.tint
@@ -119,25 +118,32 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
             key={item.key}
             style={[
               $segmentWrap,
-              item.shrink ? $segmentShrink : $segmentFixed,
-              index > 0 && $segmentDivider,
-              item.confidence === "amber" && $segmentAmber,
-              item.confidence === "red" && $segmentRed,
+              item.key === "finish" && $finishSegment,
+              items.length > 2 && item.key === "where" && $sectionRow,
             ]}
           >
+            {item.confidence === "amber" || item.confidence === "red" ? (
+              <View
+                pointerEvents="none"
+                style={[$outline, item.confidence === "amber" ? $segmentAmber : $segmentRed]}
+              />
+            ) : null}
             <TouchableOpacity
               testID={`card-scan-bar-${item.key}`}
               accessibilityRole="button"
               accessibilityLabel={item.accessibilityLabel ?? item.label}
               disabled={!item.onPress}
-              style={$segmentButton}
+              style={[
+                $segmentButton,
+                !item.onConfirm && (item.key === "finish" || item.key === "set") && $reserveTick,
+              ]}
               onPress={item.onPress}
             >
               <Text
                 size="xs"
                 weight="medium"
                 numberOfLines={1}
-                style={{ color }}
+                style={[$segmentLabel, { color }]}
                 text={item.label}
               />
               {item.dropdown ? <Icon icon="chevronDown" size={14} color={color} /> : null}
@@ -148,7 +154,6 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
                 accessibilityRole="button"
                 accessibilityLabel={translate("common:save")}
                 style={$confirmTick}
-                hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
                 onPress={item.onConfirm}
               >
                 <Icon icon="check" size={14} color={theme.colors.tint} />
@@ -526,53 +531,49 @@ export function ScanLanguageSheet({
 
 const $bar: ViewStyle = {
   flexDirection: "row",
-  minHeight: 40,
+  flexWrap: "wrap",
+  gap: 4,
+  paddingVertical: 2,
   borderTopWidth: StyleSheet.hairlineWidth,
   borderTopColor: CAMERA_HAIRLINE,
 }
 const $segmentWrap: ViewStyle = {
+  flex: 1,
+  minWidth: 64,
   flexDirection: "row",
-  alignItems: "center",
-  justifyContent: "center",
+  minHeight: 40,
 }
+const $finishSegment: ViewStyle = { flex: 1.2 }
+const $sectionRow: ViewStyle = { flexBasis: "100%" }
 const $segmentButton: ViewStyle = {
+  flex: 1,
+  minWidth: 0,
   flexDirection: "row",
   alignItems: "center",
   justifyContent: "center",
   gap: 2,
-  paddingHorizontal: 6,
-  minHeight: 38,
+  paddingHorizontal: 4,
 }
+const $segmentLabel: TextStyle = { flexShrink: 1 }
+const TICK_WIDTH = 32
+const $reserveTick: ViewStyle = { paddingEnd: TICK_WIDTH + 4 }
 const $confirmTick: ViewStyle = {
-  paddingHorizontal: 5,
-  paddingVertical: 6,
-  borderStartWidth: StyleSheet.hairlineWidth,
-  borderStartColor: CAMERA_HAIRLINE,
+  width: TICK_WIDTH,
+  alignItems: "center",
+  justifyContent: "center",
 }
-const $segmentShrink: ViewStyle = {
-  flex: 1,
-  minWidth: 0,
-}
-const $segmentFixed: ViewStyle = {
-  flexShrink: 0,
+const $outline: ViewStyle = {
+  ...StyleSheet.absoluteFill,
+  borderRadius: radius.sm,
 }
 const $segmentAmber: ViewStyle = {
   borderWidth: 1.5,
   borderStyle: "dashed",
   borderColor: CAMERA_WARN,
-  borderRadius: radius.xs,
-  margin: 2,
 }
 const $segmentRed: ViewStyle = {
   borderWidth: 2,
-  borderStyle: "solid",
   borderColor: "#FF5C5C",
-  borderRadius: radius.xs,
-  margin: 2,
-}
-const $segmentDivider: ViewStyle = {
-  borderStartWidth: StyleSheet.hairlineWidth,
-  borderStartColor: CAMERA_HAIRLINE,
 }
 const $railWrap: ViewStyle = {
   position: "absolute",

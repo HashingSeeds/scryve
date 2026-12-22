@@ -345,6 +345,7 @@ const SESSION_PULSE_DELAY_MS = Math.round(SCAN_FLIGHT_MS * 0.65)
 const READOUT_PADDING = 10
 const PILL_HIT_SLOP = { top: spacing.xs, bottom: spacing.xs }
 const READOUT_IMAGE = { width: 50, height: 70 }
+const PREVIEW_INSET = 3
 const PREVIEW_IMAGE = { width: 104, height: 145 }
 const REVIEW_ROW_HEIGHT = 86
 
@@ -740,10 +741,7 @@ function ScanSession({
   const { width: screenWidth, height: screenHeight } = useWindowDimensions()
   const reducedMotion = useReducedMotion()
   const [readoutRect, setReadoutRect] = useState<LayoutRectangle>()
-  const [readoutRowLayout, setReadoutRowLayout] = useState<{ y: number; height: number }>({
-    y: 0,
-    height: 0,
-  })
+  const [readoutRowY, setReadoutRowY] = useState(0)
   const [flight, setFlight] = useState<{
     id: number
     name: string
@@ -2056,10 +2054,13 @@ function ScanSession({
     const prev = prevPreviewRef.current
     prevPreviewRef.current =
       lastId !== undefined ? { id: lastId, imageUrl: lastImageUrl } : undefined
-    if (lastId === undefined || !prev || prev.id !== lastId || prev.imageUrl === lastImageUrl) {
-      return
-    }
-    if (reducedMotion) {
+    if (
+      reducedMotion !== false ||
+      !prev?.imageUrl ||
+      prev.id !== lastId ||
+      !lastImageUrl ||
+      prev.imageUrl === lastImageUrl
+    ) {
       setSlidingOutImage(undefined)
       slideProgress.value = 1
       return
@@ -2213,7 +2214,6 @@ function ScanSession({
         tone: card.finish === "nonfoil" && !activeVariant ? "dim" : "tint",
         confidence: card.confidence?.finish,
         dropdown: hasMultipleFinishes,
-        shrink: true,
         onConfirm: finishUncertain ? () => editCopy(card, { finish: card.finish }) : undefined,
         onPress: hasMultipleFinishes ? () => setPickingFinish(card) : undefined,
       })
@@ -2460,12 +2460,7 @@ function ScanSession({
                     {last ? (
                       <View
                         style={$readoutMain}
-                        onLayout={(event) =>
-                          setReadoutRowLayout({
-                            y: event.nativeEvent.layout.y,
-                            height: event.nativeEvent.layout.height,
-                          })
-                        }
+                        onLayout={(event) => setReadoutRowY(event.nativeEvent.layout.y)}
                       >
                         <TouchableOpacity
                           testID="card-scan-preview"
@@ -2584,12 +2579,7 @@ function ScanSession({
                     ) : (
                       <View
                         style={$readoutEmptyRow}
-                        onLayout={(event) =>
-                          setReadoutRowLayout({
-                            y: event.nativeEvent.layout.y,
-                            height: event.nativeEvent.layout.height,
-                          })
-                        }
+                        onLayout={(event) => setReadoutRowY(event.nativeEvent.layout.y)}
                       >
                         <Text
                           size="sm"
@@ -2844,16 +2834,12 @@ function ScanSession({
               {flight && frame && readoutRect ? (
                 <ScanFlight
                   key={flight.id}
-                  game={game}
                   name={flight.name}
                   imageUrl={flight.imageUrl}
                   from={flight.from ?? frame}
                   to={{
-                    x: readoutRect.x + READOUT_PADDING,
-                    y:
-                      readoutRect.y +
-                      readoutRowLayout.y +
-                      (readoutRowLayout.height - PREVIEW_IMAGE.height) / 2,
+                    x: readoutRect.x + READOUT_PADDING + PREVIEW_INSET,
+                    y: readoutRect.y + readoutRowY + spacing.xs + PREVIEW_INSET,
                     ...PREVIEW_IMAGE,
                   }}
                 />
@@ -3636,7 +3622,7 @@ const $readoutEmptyRow: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
   justifyContent: "center",
-  minHeight: PREVIEW_IMAGE.height + 6 + spacing.xs + READOUT_PADDING,
+  minHeight: PREVIEW_IMAGE.height + 2 * PREVIEW_INSET + spacing.xs + READOUT_PADDING,
   paddingHorizontal: READOUT_PADDING,
 }
 const $readoutMain: ViewStyle = {
@@ -3667,8 +3653,8 @@ const $thumbFrame: ViewStyle = {
   justifyContent: "center",
 }
 const $previewThumbFrame: ViewStyle = {
-  width: PREVIEW_IMAGE.width + 6,
-  height: PREVIEW_IMAGE.height + 6,
+  width: PREVIEW_IMAGE.width + 2 * PREVIEW_INSET,
+  height: PREVIEW_IMAGE.height + 2 * PREVIEW_INSET,
   borderRadius: radius.xs + 2,
   alignItems: "center",
   justifyContent: "center",
