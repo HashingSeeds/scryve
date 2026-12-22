@@ -8,6 +8,7 @@ import { Icon } from "@/components/Icon"
 import { NUMBER_LANE_WIDTH, SectionHeader, TrailingNumber } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
+import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { formatCopies, formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -62,6 +63,9 @@ export function DeckCardRow({
 }) {
   const { themed, theme } = useAppTheme()
   const selecting = selected !== undefined
+  const hasMetaSpace = Boolean(
+    reserveMetaSpace || priceCents !== undefined || owned !== undefined || needed !== undefined,
+  )
   const suppressNextPressRef = useRef(false)
   const rowLabel = withCardMetaLabel(
     translate("decks:cardQuantity", {
@@ -71,7 +75,7 @@ export function DeckCardRow({
     { priceCents, owned, needed },
   )
   return (
-    <View style={themed($card)}>
+    <View style={[themed($card), hasMetaSpace && $cardWithMeta]}>
       <TouchableOpacity
         accessibilityRole={selecting ? "checkbox" : "button"}
         accessibilityState={selecting ? { checked: selected } : undefined}
@@ -313,6 +317,7 @@ export function DeckCardListSkeleton({
   commanderAction: boolean
 }) {
   const { themed } = useAppTheme()
+  const tallRows = prereleaseBuild()
   return sections.slice(0, 2).map((section, sectionIndex) => (
     <View key={section.id}>
       <SectionHeader
@@ -321,7 +326,7 @@ export function DeckCardListSkeleton({
         action={commanderAction && section.id === "commander" ? <View style={$lane} /> : undefined}
       />
       {Array.from({ length: sectionIndex === 0 ? 1 : 3 }).map((_, index) => (
-        <View key={index} style={themed($card)}>
+        <View key={index} style={[themed($card), tallRows && $cardWithMeta]}>
           <View style={themed($cardLink)}>
             <View style={[$image, themed($placeholder)]} />
             <View style={[themed($placeholder), $placeholderLine]} />
@@ -375,13 +380,13 @@ const $checkedBox: ThemedStyle<ViewStyle> = ({ colors }) => ({
 })
 const $partialBar: ViewStyle = { width: 10, height: 2, borderRadius: 1 }
 const $card: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  minHeight: 84,
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.xs,
   borderBottomWidth: 1,
   borderBottomColor: colors.separator,
 })
+const $cardWithMeta: ViewStyle = { minHeight: 84 }
 const $cardLink: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,
   flexDirection: "row",
