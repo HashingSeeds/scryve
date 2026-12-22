@@ -225,6 +225,7 @@ export type ScanMatchFeedback = {
   message: string
   badge?: string
   suggestedReplace?: ScanReplaceTarget
+  settled?: Promise<{ rejected?: string } | void>
 }
 
 export type ScanOfferAction = { kind: "add" } | { kind: "replace"; targetId: string }
@@ -392,7 +393,10 @@ type CardScannerProps = {
     names: string[],
     overrides?: readonly (ScannedPrintingOverride | undefined)[],
   ) => Promise<ScannedCardAdd[]>
-  removeCard?: (name: string, scanId?: number) => { error: string } | void
+  removeCard?: (
+    name: string,
+    scanId?: number,
+  ) => { error: string } | Promise<{ error: string } | void> | void
   restoreCard?: (scanId: number) => boolean | void
   onRead?: (scan: CardScan, match: string | undefined) => void
   onScanPrinting?: (scan: ScannedPrintingPayload) => void
@@ -715,6 +719,13 @@ function ScanSession({
   const batchTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const lookups = useRef(new Map<number, Promise<ScannedCardAdd>>())
   const matchedScanIds = useRef(new Set<number>())
+  const removingIds = useRef(new Set<number>())
+  const unmountedRef = useRef(false)
+  useEffect(() => {
+    return () => {
+      unmountedRef.current = true
+    }
+  }, [])
   const unmatchedSymbolScans = useRef(new Map<number, Omit<ScannedCard, "id" | "state">>())
   const settleLookup = useRef(new Map<number, (result: ScannedCardAdd) => void>())
   const retries = useRef(new Map<number, number>())
@@ -899,40 +910,77 @@ function ScanSession({
     else batchTimer.current = setTimeout(() => void addWaitingCards(), ADD_BATCH_WAIT_MS)
   }
 
+  function trackMatchedLookup(
+    id: number,
+    outcome: ScanMatchFeedback,
+    imageUrl: string | undefined,
+  ) {
+    const lookupPromise: Promise<ScannedCardAdd> = outcome.settled
+      ? outcome.settled.then((result) =>
+          result?.rejected ? { error: result.rejected } : { imageUrl },
+        )
+      : Promise.resolve({ imageUrl })
+    lookups.current.set(id, lookupPromise)
+    if (!outcome.settled) return
+    void outcome.settled.then((result) => {
+      if (!result?.rejected) return
+      matchedScanIds.current.delete(id)
+      lookups.current.delete(id)
+      if (unmountedRef.current || removedIds.current.has(id)) return
+      removedIds.current.add(id)
+      setAdded((current) => current.filter((entry) => entry.id !== id))
+      if (pendingUndoRef.current?.card.id === id) updatePendingUndo(undefined)
+      if (scanState.current.heldScanId === id) releaseHeld(scanState.current)
+      setStatus({ feedback: result.rejected, tone: "already" })
+      scanHaptic("skipped")
+    })
+  }
+
   function settle(card: ScannedCard, result: ScannedCardAdd) {
     settleLookup.current.get(card.id)?.(result)
     settleLookup.current.delete(card.id)
     if (removedIds.current.has(card.id)) {
       if (!("error" in result)) {
-        const removal = removeCard?.(card.name, card.id)
-        if (removal && "error" in removal) {
-          removedIds.current.delete(card.id)
-          const pending =
-            pendingUndoRef.current?.card.id === card.id ? pendingUndoRef.current : undefined
-          if (pending) {
-            if (pending.cameraTally) cameraAdds.current.set(card.id, pending.cameraTally)
-            updatePendingUndo(undefined)
-          }
-          const restoredCard: ScannedCard = { ...card, ...result, state: "added" }
-          setAdded((current) => {
-            if (current.some((entry) => entry.id === card.id)) {
-              return current.map((entry) => (entry.id === card.id ? restoredCard : entry))
+        const handleRemoval = (removal: { error: string } | void) => {
+          if (unmountedRef.current) return
+          if (removal && "error" in removal) {
+            removedIds.current.delete(card.id)
+            const pending =
+              pendingUndoRef.current?.card.id === card.id ? pendingUndoRef.current : undefined
+            if (pending) {
+              if (pending.cameraTally) cameraAdds.current.set(card.id, pending.cameraTally)
+              updatePendingUndo(undefined)
             }
-            const next = current.slice()
-            const insertAt = pending ? Math.min(pending.index, next.length) : 0
-            next.splice(insertAt, 0, restoredCard)
-            return next
-          })
-          setStatus(removal)
+            const restoredCard: ScannedCard = { ...card, ...result, state: "added" }
+            setAdded((current) => {
+              if (current.some((entry) => entry.id === card.id)) {
+                return current.map((entry) => (entry.id === card.id ? restoredCard : entry))
+              }
+              const next = current.slice()
+              const insertAt = pending ? Math.min(pending.index, next.length) : 0
+              next.splice(insertAt, 0, restoredCard)
+              return next
+            })
+            setStatus(removal)
+            return
+          }
+          if (pendingUndoRef.current?.card.id === card.id) {
+            updatePendingUndo({
+              ...pendingUndoRef.current,
+              card: { ...pendingUndoRef.current.card, ...result, state: "added" },
+              destinationState: "removed",
+            })
+          }
+        }
+        const removalResult = removeCard?.(card.name, card.id)
+        if (removalResult && "then" in removalResult) {
+          const task = removalResult
+            .then(handleRemoval)
+            .finally(() => corrections.current.delete(task))
+          corrections.current.add(task)
           return
         }
-        if (pendingUndoRef.current?.card.id === card.id) {
-          updatePendingUndo({
-            ...pendingUndoRef.current,
-            card: { ...pendingUndoRef.current.card, ...result, state: "added" },
-            destinationState: "removed",
-          })
-        }
+        handleRemoval(removalResult)
       } else if (pendingUndoRef.current?.card.id === card.id) {
         updatePendingUndo({
           ...pendingUndoRef.current,
@@ -1075,7 +1123,7 @@ function ScanSession({
         }
         setAdded((current) => [matchedScanned, ...current])
         confirm(matchedScanned)
-        lookups.current.set(id, Promise.resolve({ imageUrl: card.imageUrl }))
+        trackMatchedLookup(id, outcome, card.imageUrl)
         return id
       }
       if (symbolOnly) unmatchedSymbolScans.current.set(id, card)
@@ -1280,7 +1328,7 @@ function ScanSession({
         }
         setAdded((current) => [matchedScanned, ...current])
         confirm(matchedScanned)
-        lookups.current.set(id, Promise.resolve({ imageUrl: upgradedCard.imageUrl }))
+        trackMatchedLookup(id, outcome, upgradedCard.imageUrl)
         holdCameraAdd(scan, scan.held ?? scan.lastFrameKey ?? last.name, id)
         return
       }
@@ -1456,7 +1504,7 @@ function ScanSession({
             }
             setAdded((current) => [matchedScanned, ...current])
             confirm(matchedScanned)
-            lookups.current.set(nextOffer.id, Promise.resolve({ imageUrl: nextOffer.imageUrl }))
+            trackMatchedLookup(nextOffer.id, outcome, nextOffer.imageUrl)
             holdCameraAdd(scan, scan.held ?? scan.lastFrameKey ?? last.name, nextOffer.id)
             return
           }
@@ -1994,7 +2042,7 @@ function ScanSession({
           scanHaptic("added")
           setAdded((current) => [matchedCard, ...current])
           confirm(matchedCard)
-          lookups.current.set(updatedOffer.id, Promise.resolve({ imageUrl: updatedOffer.imageUrl }))
+          trackMatchedLookup(updatedOffer.id, outcome, updatedOffer.imageUrl)
           return
         }
         updatePendingOffer({
@@ -2108,10 +2156,7 @@ function ScanSession({
       scanHaptic("added")
       setAdded((current) => [committed, ...current])
       confirm(committed)
-      lookups.current.set(
-        offer.id,
-        Promise.resolve({ imageUrl: trustedPrinting ? offer.imageUrl : undefined }),
-      )
+      trackMatchedLookup(offer.id, outcome, trustedPrinting ? offer.imageUrl : undefined)
       return
     }
     scanHaptic("skipped")
@@ -2203,7 +2248,7 @@ function ScanSession({
     } else {
       const result = await lookups.current.get(wrong.id)
       if (result && !("error" in result)) {
-        const removal = removeCard?.(wrong.name, wrong.id)
+        const removal = await removeCard?.(wrong.name, wrong.id)
         if (removal && "error" in removal) {
           if (correction && scan.corrected === correction) scan.corrected = undefined
           setStatus(removal)
@@ -2235,50 +2280,73 @@ function ScanSession({
   }
 
   function removeFromReview(card: ScannedCard) {
+    if (removingIds.current.has(card.id)) return
     setOpenSwipeId(undefined)
     setReviewMenu(undefined)
     const currentCard = addedRef.current.find((entry) => entry.id === card.id) ?? card
     const stillWaiting = waiting.current.findIndex((entry) => entry.id === currentCard.id)
     const retryTimer = retryTimers.current.get(currentCard.id)
+    const finalizeRemoval = () => {
+      if (!addedRef.current.some((entry) => entry.id === currentCard.id)) return
+      const index = Math.max(
+        0,
+        addedRef.current.findIndex((entry) => entry.id === currentCard.id),
+      )
+      const cameraTally = cameraAdds.current.get(currentCard.id)
+      cameraAdds.current.delete(currentCard.id)
+      removedIds.current.add(currentCard.id)
+      setAdded((current) => current.filter((entry) => entry.id !== currentCard.id))
+      let destinationState: PendingUndo["destinationState"]
+      if (stillWaiting >= 0 || retryTimer) {
+        if (stillWaiting >= 0) waiting.current.splice(stillWaiting, 1)
+        clearTimeout(retryTimer)
+        retryTimers.current.delete(currentCard.id)
+        settleLookup.current.get(currentCard.id)?.({ error: translate("decks:cardScan.failed") })
+        settleLookup.current.delete(currentCard.id)
+        lookups.current.delete(currentCard.id)
+        destinationState = "cancelled"
+      } else if (currentCard.state === "failed") {
+        lookups.current.delete(currentCard.id)
+        destinationState = "failed"
+      } else if (currentCard.state === "added") {
+        lookups.current.delete(currentCard.id)
+        destinationState = "removed"
+      } else {
+        destinationState = "inFlight"
+      }
+      updatePendingUndo({
+        card: currentCard,
+        index,
+        cameraTally,
+        destinationState,
+      })
+    }
     if (stillWaiting < 0 && !retryTimer && currentCard.state === "added") {
-      const removal = removeCard?.(currentCard.name, currentCard.id)
-      if (removal && "error" in removal) {
-        setStatus(removal)
+      const removalResult = removeCard?.(currentCard.name, currentCard.id)
+      if (removalResult && "then" in removalResult) {
+        removingIds.current.add(currentCard.id)
+        const task = removalResult
+          .then((removal) => {
+            if (unmountedRef.current) return
+            if (removal && "error" in removal) {
+              setStatus(removal)
+              return
+            }
+            finalizeRemoval()
+          })
+          .finally(() => {
+            removingIds.current.delete(currentCard.id)
+            corrections.current.delete(task)
+          })
+        corrections.current.add(task)
+        return
+      }
+      if (removalResult && "error" in removalResult) {
+        setStatus(removalResult)
         return
       }
     }
-    const index = Math.max(
-      0,
-      addedRef.current.findIndex((entry) => entry.id === currentCard.id),
-    )
-    const cameraTally = cameraAdds.current.get(currentCard.id)
-    cameraAdds.current.delete(currentCard.id)
-    removedIds.current.add(currentCard.id)
-    setAdded((current) => current.filter((entry) => entry.id !== currentCard.id))
-    let destinationState: PendingUndo["destinationState"]
-    if (stillWaiting >= 0 || retryTimer) {
-      if (stillWaiting >= 0) waiting.current.splice(stillWaiting, 1)
-      clearTimeout(retryTimer)
-      retryTimers.current.delete(currentCard.id)
-      settleLookup.current.get(currentCard.id)?.({ error: translate("decks:cardScan.failed") })
-      settleLookup.current.delete(currentCard.id)
-      lookups.current.delete(currentCard.id)
-      destinationState = "cancelled"
-    } else if (currentCard.state === "failed") {
-      lookups.current.delete(currentCard.id)
-      destinationState = "failed"
-    } else if (currentCard.state === "added") {
-      lookups.current.delete(currentCard.id)
-      destinationState = "removed"
-    } else {
-      destinationState = "inFlight"
-    }
-    updatePendingUndo({
-      card: currentCard,
-      index,
-      cameraTally,
-      destinationState,
-    })
+    finalizeRemoval()
   }
 
   function undoRemove() {
@@ -2651,10 +2719,7 @@ function ScanSession({
                     scanHaptic("added")
                     setAdded((current) => [matchedCard, ...current])
                     confirm(matchedCard)
-                    lookups.current.set(
-                      nextOffer.id,
-                      Promise.resolve({ imageUrl: nextOffer.imageUrl }),
-                    )
+                    trackMatchedLookup(nextOffer.id, outcome, nextOffer.imageUrl)
                     return
                   }
                   updatePendingOffer({

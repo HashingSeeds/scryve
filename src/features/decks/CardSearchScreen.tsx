@@ -1346,14 +1346,26 @@ export function CardSearch({
     return { imageUrl }
   }
 
-  function swapDeckEntry(previous: ListEntry, next: ListEntry): string | undefined {
-    if (onReplace) return onReplace(previous, next)
-    if (!onAdd || !onRemove) return translate("decks:cardScan.addFailed")
+  function swapDeckEntry(
+    previous: ListEntry,
+    next: ListEntry,
+  ): { error: string; lostPrevious?: true } | undefined {
+    if (onReplace) {
+      const error = onReplace(previous, next)
+      return error ? { error } : undefined
+    }
+    if (!onAdd || !onRemove) return { error: translate("decks:cardScan.addFailed") }
     onRemove(previous)
     const error = onAdd(next)
     if (error) {
-      onAdd(previous)
-      return error
+      const restoreError = onAdd(previous)
+      if (restoreError) {
+        return {
+          error: joinParts([error, `${previous.name}: ${restoreError}`]),
+          lostPrevious: true,
+        }
+      }
+      return { error }
     }
     return undefined
   }
@@ -1361,10 +1373,25 @@ export function CardSearch({
   function moveExtra(scanId: number, next: string | undefined) {
     const scan = deckScans.current.get(scanId)
     if (!scan || scan.slot.kind !== "extra" || !onAdd) return undefined
+    const replacedSlot = scan.slot.replaced
+    const withoutEntrySlot = (): DeckScanSlot => ({
+      kind: "extra",
+      section: undefined,
+      ...(replacedSlot ? { replaced: replacedSlot } : {}),
+    })
     if (next === undefined) {
       if (scan.replacedCard && scan.entry) {
-        const error = swapDeckEntry(scan.entry, scan.replacedCard)
-        if (error) return { error }
+        const swap = swapDeckEntry(scan.entry, scan.replacedCard)
+        if (swap) {
+          if (swap.lostPrevious) {
+            deckScans.current.set(scanId, {
+              ...scan,
+              slot: withoutEntrySlot(),
+              entry: undefined,
+            })
+          }
+          return { error: swap.error }
+        }
       } else if (scan.replacedCard) {
         const restoreError = onAdd(scan.replacedCard)
         if (restoreError) return { error: restoreError }
@@ -1388,12 +1415,41 @@ export function CardSearch({
         if (restoreError) return { error: restoreError }
       }
     } else if (scan.entry) {
-      const swapError = swapDeckEntry(scan.entry, entry)
-      if (swapError) return { error: swapError }
+      const swap = swapDeckEntry(scan.entry, entry)
+      if (swap) {
+        if (swap.lostPrevious) {
+          deckScans.current.set(scanId, {
+            ...scan,
+            slot: withoutEntrySlot(),
+            entry: undefined,
+          })
+        }
+        return { error: swap.error }
+      }
       if (scan.replacedCard) {
         const restoreError = onAdd(scan.replacedCard)
         if (restoreError) {
-          swapDeckEntry(entry, scan.entry)
+          const rollback = swapDeckEntry(entry, scan.entry)
+          if (rollback?.lostPrevious) {
+            deckScans.current.set(scanId, {
+              ...scan,
+              slot: withoutEntrySlot(),
+              entry: undefined,
+            })
+            return { error: joinParts([restoreError, rollback.error]) }
+          }
+          if (rollback) {
+            deckScans.current.set(scanId, {
+              ...scan,
+              slot: {
+                kind: "extra",
+                section: next,
+                ...(scan.slot.replaced ? { replaced: scan.slot.replaced } : {}),
+              },
+              entry,
+            })
+            return { error: joinParts([restoreError, rollback.error]) }
+          }
           return { error: restoreError }
         }
       }
@@ -1501,23 +1557,76 @@ export function CardSearch({
         ? scan.entry
         : searchEntry(scan.card, targetSection)
     if (scan.replacedCard) {
-      const swapOldError = swapDeckEntry(nextReplaced, scan.replacedCard)
-      if (swapOldError) return { error: swapOldError }
+      const swapOld = swapDeckEntry(nextReplaced, scan.replacedCard)
+      if (swapOld) return { error: swapOld.error }
       if (entry !== scan.entry) {
-        const error = scan.entry ? swapDeckEntry(scan.entry, entry) : onAdd(entry)
-        if (error) {
-          swapDeckEntry(scan.replacedCard, nextReplaced)
-          return { error }
+        const swapNew: { error: string; lostPrevious?: true } | undefined = scan.entry
+          ? swapDeckEntry(scan.entry, entry)
+          : (() => {
+              const err = onAdd(entry)
+              return err ? { error: err } : undefined
+            })()
+        if (swapNew) {
+          const rollback = swapDeckEntry(scan.replacedCard, nextReplaced)
+          const reconciledEntry = swapNew.lostPrevious ? undefined : scan.entry
+          const reconciledSection = reconciledEntry ? scan.slot.section : undefined
+          if (rollback && !rollback.lostPrevious) {
+            deckScans.current.set(scanId, {
+              ...scan,
+              slot: {
+                kind: "extra",
+                section: reconciledSection,
+                replaced: { name: targetCard.name, section: targetSection },
+              },
+              entry: reconciledEntry,
+              replacedCard: nextReplaced,
+            })
+          } else if (swapNew.lostPrevious) {
+            deckScans.current.set(scanId, {
+              ...scan,
+              slot: {
+                kind: "extra",
+                section: undefined,
+                ...(scan.slot.replaced ? { replaced: scan.slot.replaced } : {}),
+              },
+              entry: undefined,
+            })
+          }
+          return {
+            error: rollback ? joinParts([swapNew.error, rollback.error]) : swapNew.error,
+          }
         }
       }
     } else if (entry !== scan.entry) {
       if (scan.entry) {
-        const swapError = swapDeckEntry(scan.entry, entry)
-        if (swapError) return { error: swapError }
+        const swap = swapDeckEntry(scan.entry, entry)
+        if (swap) {
+          if (swap.lostPrevious) {
+            deckScans.current.set(scanId, {
+              ...scan,
+              slot: { kind: "extra", section: undefined },
+              entry: undefined,
+            })
+          }
+          return { error: swap.error }
+        }
         onRemove(nextReplaced)
       } else {
-        const swapError = swapDeckEntry(nextReplaced, entry)
-        if (swapError) return { error: swapError }
+        const swap = swapDeckEntry(nextReplaced, entry)
+        if (swap) {
+          if (swap.lostPrevious) {
+            deckScans.current.set(scanId, {
+              ...scan,
+              slot: {
+                kind: "extra",
+                section: undefined,
+                replaced: { name: targetCard.name, section: targetSection },
+              },
+              replacedCard: nextReplaced,
+            })
+          }
+          return { error: swap.error }
+        }
       }
     } else {
       onRemove(nextReplaced)
@@ -1708,8 +1817,23 @@ export function CardSearch({
     const scan = scanId === undefined ? undefined : deckScans.current.get(scanId)
     if (scan && scanId !== undefined) {
       if (scan.replacedCard && scan.entry) {
-        const error = swapDeckEntry(scan.entry, scan.replacedCard)
-        if (error) return { error }
+        const swap = swapDeckEntry(scan.entry, scan.replacedCard)
+        if (swap) {
+          if (swap.lostPrevious) {
+            deckScans.current.set(scanId, {
+              ...scan,
+              slot: {
+                kind: "extra",
+                section: undefined,
+                ...(scan.slot.kind === "extra" && scan.slot.replaced
+                  ? { replaced: scan.slot.replaced }
+                  : {}),
+              },
+              entry: undefined,
+            })
+          }
+          return { error: swap.error }
+        }
       } else if (scan.replacedCard) {
         if (!onAdd) return { error: translate("decks:cardScan.addFailed") }
         const restoreError = onAdd(scan.replacedCard)
@@ -1749,8 +1873,16 @@ export function CardSearch({
     const removedDeck = removedDeckScans.current.get(scanId)
     if (removedDeck) {
       if (removedDeck.entry && removedDeck.replacedCard) {
-        const error = swapDeckEntry(removedDeck.replacedCard, removedDeck.entry)
-        if (error) return false
+        const swap = swapDeckEntry(removedDeck.replacedCard, removedDeck.entry)
+        if (swap) {
+          if (swap.lostPrevious) {
+            removedDeckScans.current.set(scanId, {
+              ...removedDeck,
+              replacedCard: undefined,
+            })
+          }
+          return false
+        }
       } else if (removedDeck.entry) {
         if (!onAdd) return false
         const error = onAdd(removedDeck.entry)

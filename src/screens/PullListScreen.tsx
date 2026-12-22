@@ -320,7 +320,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const [pendingOps, setPendingOps] = useState<readonly PendingPullOp[]>([])
   const pendingOpsRef = useRef<PendingPullOp[]>([])
   const nextOpId = useRef(1)
-  const copyQueueRef = useRef(new Map<string, Promise<void>>())
+  const copyQueueRef = useRef(new Map<string, Promise<unknown>>())
   const scanCopiesRef = useRef(new Map<number, ScannedPullCopy>())
   const removedScanCopiesRef = useRef(new Map<number, ScannedPullCopy>())
   const serverItemsRef = useRef(pullList.items)
@@ -477,17 +477,19 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     let cancelled = false
     void flushPendingPullListAcks(pullList.token, handleAckImport)
     if (pullList.sourceDeckKey) {
-      void flushPendingPullListDeckUpdates(pullList.token, handleApplyDeckUpdates).then(
-        (result) => {
-          if (cancelled) return
-          if (result.failed) {
-            setError(translate("decks:pullList.deckUpdateFailed"))
-          } else if (result.updatedCount > 0) {
-            setError(undefined)
-          }
-          void flushPendingPullListAcks(pullList.token, handleAckImport)
-        },
-      )
+      void flushPendingPullListDeckUpdates(
+        pullList.token,
+        handleApplyDeckUpdates,
+        handleAckImport,
+      ).then((result) => {
+        if (cancelled) return
+        if (result.failed) {
+          setError(translate("decks:pullList.deckUpdateFailed"))
+        } else if (result.updatedCount > 0) {
+          setError(undefined)
+        }
+        void flushPendingPullListAcks(pullList.token, handleAckImport)
+      })
     }
     return () => {
       cancelled = true
@@ -541,18 +543,23 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       })
   }
 
-  function enqueueCopyOp(copyId: string, op: PendingPullOp, run: () => Promise<unknown>) {
+  function enqueueCopyOp<T>(
+    copyId: string,
+    op: PendingPullOp,
+    run: () => Promise<T>,
+    onError: (message: string) => T,
+  ): Promise<T> {
     setError(undefined)
     pendingOpsRef.current = [...pendingOpsRef.current, op]
     setPendingOps(pendingOpsRef.current)
     const previous = copyQueueRef.current.get(copyId) ?? Promise.resolve()
-    const next: Promise<void> = previous
+    const next: Promise<T> = previous
       .catch(() => undefined)
-      .then(async () => {
-        await run()
-      })
+      .then(() => run())
       .catch((cause: unknown) => {
-        setError(convexErrorMessage(cause, translate("decks:pullList.updateFailed")))
+        const message = convexErrorMessage(cause, translate("decks:pullList.updateFailed"))
+        setError(message)
+        return onError(message)
       })
       .finally(() => {
         settlePendingOp(op.id)
@@ -561,6 +568,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         }
       })
     copyQueueRef.current.set(copyId, next)
+    return next
   }
 
   function buildPulledCopy(
@@ -611,9 +619,9 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     cardName?: string
     scanId?: number
     copy: PullListPulledCopy
-  }) {
+  }): Promise<{ rejected?: string } | void> {
     const opId = nextOpId.current++
-    enqueueCopyOp(
+    return enqueueCopyOp<{ rejected?: string } | void>(
       args.copy.id,
       {
         id: opId,
@@ -636,12 +644,20 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
             const current = scanCopiesRef.current.get(args.scanId)
             if (current?.copyId === args.copy.id) scanCopiesRef.current.delete(args.scanId)
           }
-          setError(
-            translate("decks:pullList.scanAlreadyPulled", {
-              card: args.cardName ?? args.name ?? args.copy.name ?? "",
-            }),
-          )
+          const message = translate("decks:pullList.scanAlreadyPulled", {
+            card: args.cardName ?? args.name ?? args.copy.name ?? "",
+          })
+          setError(message)
+          return { rejected: message }
         }
+        return undefined
+      },
+      (message) => {
+        if (args.scanId !== undefined) {
+          const current = scanCopiesRef.current.get(args.scanId)
+          if (current?.copyId === args.copy.id) scanCopiesRef.current.delete(args.scanId)
+        }
+        return { rejected: message }
       },
     )
   }
@@ -680,7 +696,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       name: scan.name,
       copy,
     })
-    dispatchRecordCopy({
+    const settled = dispatchRecordCopy({
       itemId: match.item.id,
       mode: "match",
       cardName: match.item.name,
@@ -693,6 +709,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         card: match.item.name,
         ratio: formatRatio(nextPulled, match.item.quantity),
       }),
+      settled,
     }
   }
 
@@ -719,7 +736,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         name: scan.name,
         copy,
       })
-      dispatchRecordCopy({
+      const settled = dispatchRecordCopy({
         itemId,
         mode: "add",
         name: scan.name,
@@ -731,6 +748,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         kind: "matched",
         message: translate("decks:pullList.scanAdded", { card: scan.name }),
         badge: translate("decks:pullList.addedBadge"),
+        settled,
       }
     }
 
@@ -752,7 +770,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       name: scan.name,
       copy,
     })
-    dispatchRecordCopy({
+    const settled = dispatchRecordCopy({
       itemId: target.id,
       mode: "replace",
       cardName: target.name,
@@ -767,6 +785,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         ratio: formatRatio(nextPulled, target.quantity),
       }),
       badge: translate("decks:pullList.replacesCard", { card: target.name }),
+      settled,
     }
   }
 
@@ -847,7 +866,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     }
     scanCopiesRef.current.set(scanId, { ...tracked, name: update.name, copy: nextCopy })
     const opId = nextOpId.current++
-    enqueueCopyOp(
+    void enqueueCopyOp(
       tracked.copyId,
       { id: opId, itemId: tracked.itemId, kind: "updateCopy", copyId: tracked.copyId, patch },
       async () => {
@@ -861,26 +880,35 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           setError(translate("decks:pullList.updateFailed"))
         }
       },
+      () => undefined,
     )
     return true
   }
 
-  function handleRemoveScan(_name: string, scanId?: number) {
-    if (scanId === undefined) return
+  function handleRemoveScan(
+    _name: string,
+    scanId?: number,
+  ): Promise<{ error: string } | void> | void {
+    if (scanId === undefined) return undefined
     const tracked = scanCopiesRef.current.get(scanId)
-    if (!tracked) return
-    scanCopiesRef.current.delete(scanId)
-    removedScanCopiesRef.current.set(scanId, tracked)
+    if (!tracked) return undefined
     const opId = nextOpId.current++
-    enqueueCopyOp(
+    return enqueueCopyOp<{ error: string } | void>(
       tracked.copyId,
       { id: opId, itemId: tracked.itemId, kind: "removeCopy", copyId: tracked.copyId },
-      () =>
-        removePulledCopy({
+      async () => {
+        await removePulledCopy({
           token: pullList.token,
           itemId: tracked.itemId,
           copyId: tracked.copyId,
-        }),
+        })
+        if (scanCopiesRef.current.get(scanId)?.copyId === tracked.copyId) {
+          scanCopiesRef.current.delete(scanId)
+        }
+        removedScanCopiesRef.current.set(scanId, tracked)
+        return undefined
+      },
+      (message) => ({ error: message }),
     )
   }
 

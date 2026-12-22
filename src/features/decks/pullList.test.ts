@@ -728,4 +728,219 @@ describe("pullList helpers", () => {
     expect(seenOperationIds[1]).toBe(seenOperationIds[0])
     expect(seenOperationIds[2]).toBe(seenOperationIds[0])
   })
+
+  it("chunks >300 deck updates into server-sized batches and defers parent ack until all chunks succeed", async () => {
+    const total = 305
+    const items: PullListItem[] = Array.from({ length: total }, (_, idx) => {
+      const hex = (idx + 1).toString(16).padStart(12, "0")
+      const cardId = `11111111-1111-4111-8111-${hex}`
+      const printingId = `22222222-2222-4222-8222-${hex}`
+      return {
+        id: `offer-chunk-${idx}`,
+        name: `Chunk Card ${idx}`,
+        quantity: 1,
+        pulled: 1,
+        offered: true,
+        cardId,
+        printingId,
+        pulledCopies: [
+          {
+            id: `copy-chunk-${idx}`,
+            name: `Chunk Card ${idx}`,
+            cardId,
+            printingId,
+            finish: "nonfoil",
+          },
+        ],
+      }
+    })
+    const token = "token-chunked-deck-updates"
+    const claimImport = jest.fn(async ({ operationId }: { operationId: string }) => ({
+      operationId,
+      granted: items.map((item) => ({
+        itemId: item.id,
+        quantity: 1,
+        copyIds: item.pulledCopies!.map((copy) => copy.id),
+        copies: item.pulledCopies,
+      })),
+      imported: items.map((item) => ({
+        itemId: item.id,
+        quantity: 1,
+        copyIds: item.pulledCopies!.map((copy) => copy.id),
+      })),
+    }))
+    const ackedOpIds: string[] = []
+    const ackImport = jest.fn(async ({ operationId }: { operationId: string }) => {
+      ackedOpIds.push(operationId)
+      return null
+    })
+    const batchesSeen: { operationId?: string; count: number }[] = []
+    let failSecondChunkOnce = true
+    const applyDeckUpdates = jest.fn(
+      async (args: { operationId?: string; changes: readonly unknown[] }) => {
+        batchesSeen.push({ operationId: args.operationId, count: args.changes.length })
+        if (args.changes.length === 5 && failSecondChunkOnce) {
+          failSecondChunkOnce = false
+          throw new Error("transient failure on chunk 2")
+        }
+        return { status: "updated" as const, appliedCount: args.changes.length, skippedCount: 0 }
+      },
+    )
+
+    const result = await importPullListFinds({
+      token,
+      title: "Large Pull List",
+      game: "mtg",
+      sourceDeckKey: "deck-chunked",
+      place: "deck",
+      items,
+      selections: items.map((item) => ({ item, quantity: 1, copies: item.pulledCopies })),
+      claimImport,
+      ackImport,
+      applyDeckUpdates,
+      updateDeckList: true,
+    })
+
+    const parentOpId = claimImport.mock.calls[0]?.[0]?.operationId
+    expect(parentOpId).toBeTruthy()
+    expect(batchesSeen).toEqual([
+      { operationId: `${parentOpId}:deck:0`, count: 300 },
+      { operationId: `${parentOpId}:deck:1`, count: 5 },
+    ])
+    expect(result.deckUpdatedCount).toBe(300)
+    expect(result.deckUpdateFailed).toBe(true)
+    expect(pendingPullListDeckUpdateCount(token)).toBe(5)
+    expect(ackedOpIds).toEqual([`${parentOpId}:deck:0`])
+
+    const flushed = await flushPendingPullListDeckUpdates(token, applyDeckUpdates, ackImport)
+    expect(flushed).toEqual({ updatedCount: 5, failed: false })
+    expect(pendingPullListDeckUpdateCount(token)).toBe(0)
+    expect(ackedOpIds).toEqual([`${parentOpId}:deck:0`, parentOpId, `${parentOpId}:deck:1`])
+  })
+
+  it("does not re-dispatch a deck batch that a concurrent flush already completed", async () => {
+    const makeItem = (idx: number): PullListItem => ({
+      id: `offer-conc-${idx}`,
+      name: `Concurrent Card ${idx}`,
+      quantity: 1,
+      pulled: 1,
+      offered: true,
+      cardId: `33333333-3333-4333-8333-00000000000${idx}`,
+      printingId: `44444444-4444-4444-8444-00000000000${idx}`,
+      pulledCopies: [
+        {
+          id: `copy-conc-${idx}`,
+          name: `Concurrent Card ${idx}`,
+          cardId: `33333333-3333-4333-8333-00000000000${idx}`,
+          printingId: `44444444-4444-4444-8444-00000000000${idx}`,
+          finish: "nonfoil",
+        },
+      ],
+    })
+    const itemA = makeItem(1)
+    const itemB = makeItem(2)
+    const token = "token-concurrent-flush"
+    const failOnce = jest.fn(async () => {
+      throw new Error("offline")
+    })
+    for (const item of [itemA, itemB]) {
+      await importPullListFinds({
+        token,
+        title: "Concurrent Flush",
+        game: "mtg",
+        sourceDeckKey: "deck-conc",
+        place: "deck",
+        items: [item],
+        selections: [{ item, quantity: 1, copies: item.pulledCopies }],
+        claimImport: async ({ operationId }) => ({
+          operationId,
+          granted: [
+            {
+              itemId: item.id,
+              quantity: 1,
+              copyIds: item.pulledCopies!.map((c) => c.id),
+              copies: item.pulledCopies,
+            },
+          ],
+          imported: [
+            { itemId: item.id, quantity: 1, copyIds: item.pulledCopies!.map((c) => c.id) },
+          ],
+        }),
+        applyDeckUpdates: failOnce,
+        updateDeckList: true,
+      })
+    }
+    expect(pendingPullListDeckUpdateCount(token)).toBe(2)
+
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    let calls = 0
+    const applyDeckUpdates = jest.fn(async () => {
+      calls += 1
+      if (calls === 1) await firstGate
+      return { status: "updated" as const, appliedCount: 1, skippedCount: 0 }
+    })
+
+    const flushA = flushPendingPullListDeckUpdates(token, applyDeckUpdates)
+    const flushB = flushPendingPullListDeckUpdates(token, applyDeckUpdates)
+    releaseFirst()
+    await Promise.all([flushA, flushB])
+
+    expect(applyDeckUpdates).toHaveBeenCalledTimes(2)
+    expect(pendingPullListDeckUpdateCount(token)).toBe(0)
+  })
+
+  it("keeps distinct synthetic printingIds per set/collector and preserves matching parent images", async () => {
+    const item: PullListItem = {
+      id: "row-printings",
+      name: "Unlisted Promo",
+      quantity: 3,
+      pulled: 3,
+      printingId: "promo-a",
+      setCode: "prm",
+      collectorNumber: "1",
+      imageUrl: "https://img.example/promo-a.jpg",
+      smallImageUrl: "https://img.example/promo-a-sm.jpg",
+      pulledCopies: [
+        {
+          id: "c-match",
+          name: "Unlisted Promo",
+          printingId: "promo-a",
+          setCode: "prm",
+          collectorNumber: "1",
+          finish: "nonfoil",
+        },
+        {
+          id: "c-set-1",
+          name: "Unlisted Promo",
+          setCode: "alt",
+          collectorNumber: "10",
+          finish: "nonfoil",
+        },
+        {
+          id: "c-set-2",
+          name: "Unlisted Promo",
+          setCode: "alt",
+          collectorNumber: "11",
+          finish: "nonfoil",
+        },
+      ],
+    }
+    const entries = resolvePullListCollectionInputs("mtg", [
+      { item, quantity: 3, copies: item.pulledCopies },
+    ])
+    expect(entries).toHaveLength(3)
+    const matched = entries.find((entry) => entry.printingId === "promo-a")
+    expect(matched?.imageUrl).toBe("https://img.example/promo-a.jpg")
+    expect(matched?.smallImageUrl).toBe("https://img.example/promo-a-sm.jpg")
+
+    const alt10 = entries.find((entry) => entry.collectorNumber === "10")
+    const alt11 = entries.find((entry) => entry.collectorNumber === "11")
+    expect(alt10?.printingId).toBe("name:unlisted promo:alt:10")
+    expect(alt11?.printingId).toBe("name:unlisted promo:alt:11")
+    expect(alt10?.imageUrl).toBeUndefined()
+    expect(alt11?.imageUrl).toBeUndefined()
+  })
 })

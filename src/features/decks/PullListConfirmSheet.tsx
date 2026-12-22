@@ -136,16 +136,17 @@ export function PullListConfirmSheet({
     let cancelled = false
     if (ackImport) void flushPendingPullListAcks(token, ackImport)
     if (applyDeckUpdates) {
-      void flushPendingPullListDeckUpdates(token, applyDeckUpdates).then((result) => {
+      void flushPendingPullListDeckUpdates(token, applyDeckUpdates, ackImport).then((result) => {
         if (cancelled) return
-        if (result.failed) {
-          setError(translate("decks:pullList.deckUpdateFailed"))
-        } else if (result.updatedCount > 0) {
+        if (result.updatedCount > 0) {
           onAdded?.({
             importedCount: 0,
             deckUpdatedCount: result.updatedCount,
-            deckUpdateFailed: false,
+            deckUpdateFailed: result.failed,
           })
+        }
+        if (result.failed) {
+          setError(translate("decks:pullList.deckUpdateFailed"))
         }
         if (ackImport) void flushPendingPullListAcks(token, ackImport)
       })
@@ -474,17 +475,23 @@ export function PullListConfirmSheet({
               setSubmitting(true)
               setError(undefined)
               try {
-                const result = await flushPendingPullListDeckUpdates(token, applyDeckUpdates)
+                const result = await flushPendingPullListDeckUpdates(
+                  token,
+                  applyDeckUpdates,
+                  ackImport,
+                )
+                if (ackImport) void flushPendingPullListAcks(token, ackImport)
+                if (result.updatedCount > 0 || !result.failed) {
+                  onAdded?.({
+                    importedCount: 0,
+                    deckUpdatedCount: result.updatedCount,
+                    deckUpdateFailed: result.failed,
+                  })
+                }
                 if (result.failed) {
                   setError(translate("decks:pullList.deckUpdateFailed"))
                   return
                 }
-                if (ackImport) void flushPendingPullListAcks(token, ackImport)
-                onAdded?.({
-                  importedCount: 0,
-                  deckUpdatedCount: result.updatedCount,
-                  deckUpdateFailed: false,
-                })
                 onClose()
               } finally {
                 setSubmitting(false)

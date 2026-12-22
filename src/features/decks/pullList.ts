@@ -86,6 +86,7 @@ export interface PendingPullListClaim {
 
 export interface PendingDeckUpdateBatch {
   operationId: string
+  parentOperationId?: string
   changes: PullListDeckChange[]
 }
 
@@ -332,7 +333,13 @@ export function readPullListImportLedger(
         ) {
           const changes = batch.changes.filter(isValidDeckChange)
           if (changes.length > 0) {
-            pendingDeckUpdateBatches.push({ operationId: batch.operationId, changes })
+            pendingDeckUpdateBatches.push({
+              operationId: batch.operationId,
+              ...(typeof batch.parentOperationId === "string" && batch.parentOperationId.length > 0
+                ? { parentOperationId: batch.parentOperationId }
+                : {}),
+              changes,
+            })
           }
         }
       }
@@ -384,15 +391,22 @@ function writePullListImportLedger(
   }
 }
 
+function blockedDeckAckIds(ledger: PullListImportLedger): Set<string> {
+  const blocked = new Set<string>()
+  for (const batch of ledger.pendingDeckUpdateBatches) {
+    blocked.add(batch.operationId)
+    if (batch.parentOperationId) blocked.add(batch.parentOperationId)
+  }
+  return blocked
+}
+
 export async function flushPendingPullListAcks(
   token: string,
   ackImport: AckImportFn,
 ): Promise<void> {
   const startingScope = currentCollectionScope()
   const initialLedger = readPullListImportLedger(token, startingScope)
-  const pendingDeckOpIds = new Set(
-    initialLedger.pendingDeckUpdateBatches.map((batch) => batch.operationId),
-  )
+  const pendingDeckOpIds = blockedDeckAckIds(initialLedger)
   const pendingOpIds = initialLedger.pendingAckOpIds.filter((id) => !pendingDeckOpIds.has(id))
   if (pendingOpIds.length === 0) return
 
@@ -400,7 +414,7 @@ export async function flushPendingPullListAcks(
   for (const operationId of pendingOpIds) {
     if (currentCollectionScope() !== startingScope) break
     const currentLedger = readPullListImportLedger(token, startingScope)
-    if (currentLedger.pendingDeckUpdateBatches.some((batch) => batch.operationId === operationId)) {
+    if (blockedDeckAckIds(currentLedger).has(operationId)) {
       continue
     }
     const flightKey = `${startingScope}:${token}:${operationId}`
@@ -457,6 +471,7 @@ export function pendingPullListDeckUpdateCount(token: string): number {
 export async function flushPendingPullListDeckUpdates(
   token: string,
   applyDeckUpdates: ApplyDeckUpdatesFn,
+  ackImport?: AckImportFn,
 ): Promise<{ updatedCount: number; failed: boolean }> {
   const startingScope = currentCollectionScope()
   const batches = readPullListImportLedger(token, startingScope).pendingDeckUpdateBatches
@@ -471,6 +486,14 @@ export async function flushPendingPullListDeckUpdates(
     const flightKey = `${startingScope}:${token}:${batch.operationId}`
     let inflight = inFlightDeckUpdatePromises.get(flightKey)
     if (!inflight) {
+      const currentLedger = readPullListImportLedger(token, startingScope)
+      if (
+        !currentLedger.pendingDeckUpdateBatches.some(
+          (candidate) => candidate.operationId === batch.operationId,
+        )
+      ) {
+        continue
+      }
       inflight = (async () => {
         try {
           const updated = await applyDeckUpdates({
@@ -501,6 +524,9 @@ export async function flushPendingPullListDeckUpdates(
               startingScope,
             )
             changed = true
+          }
+          if (ackImport && currentCollectionScope() === startingScope) {
+            await flushPendingPullListAcks(token, ackImport)
           }
           return {
             updatedCount: updated.appliedCount,
@@ -912,6 +938,12 @@ function resolveSinglePullListCopyInput(
     !isDifferentCard && !item.offered && !copy.printingId && !copyHasOwnSetOrCollector
   const catalogPrinting = resolveCopyCatalogPrinting(game, copyName, copy)
   const fallbackNameKey = normalizePrintingName(copyName) || copyName.trim().toLowerCase()
+  const fallbackSet = (copy.setCode ?? "").trim().toLowerCase()
+  const fallbackCollector = (copy.collectorNumber ?? "").trim().toLowerCase()
+  const fallbackPrintingId =
+    fallbackSet || fallbackCollector
+      ? `name:${fallbackNameKey}:${fallbackSet}:${fallbackCollector}`
+      : `name:${fallbackNameKey}`
   const cardId =
     catalogPrinting?.cardId ??
     copy.cardId ??
@@ -921,7 +953,7 @@ function resolveSinglePullListCopyInput(
     catalogPrinting?.printingId ??
     copy.printingId ??
     (canInheritItemPrinting ? item.printingId : undefined) ??
-    `name:${fallbackNameKey}`
+    fallbackPrintingId
   const setCode =
     catalogPrinting?.setCode ?? copy.setCode ?? (canInheritItemPrinting ? (item.setCode ?? "") : "")
   const collectorNumber =
@@ -930,14 +962,28 @@ function resolveSinglePullListCopyInput(
     (canInheritItemPrinting ? (item.collectorNumber ?? "") : "")
   const condition = validCondition(copy.condition ?? item.condition)
   const finish = copy.finish || preferredFinish(catalogPrinting, capabilities)
+  const samePrintingAsItem =
+    !isDifferentCard &&
+    (!copy.printingId || !item.printingId || copy.printingId === item.printingId) &&
+    (!copy.setCode ||
+      !item.setCode ||
+      copy.setCode.trim().toLowerCase() === item.setCode.trim().toLowerCase()) &&
+    (!copy.collectorNumber ||
+      !item.collectorNumber ||
+      copy.collectorNumber.trim().toLowerCase() === item.collectorNumber.trim().toLowerCase()) &&
+    (canInheritItemPrinting ||
+      Boolean(copy.printingId && item.printingId && copy.printingId === item.printingId) ||
+      Boolean(
+        !copy.printingId &&
+        !item.printingId &&
+        ((copy.setCode && item.setCode) || (copy.collectorNumber && item.collectorNumber)),
+      ))
   const imageUrl =
-    copy.imageUrl ??
-    catalogPrinting?.imageUrl ??
-    (canInheritItemPrinting ? item.imageUrl : undefined)
+    copy.imageUrl ?? catalogPrinting?.imageUrl ?? (samePrintingAsItem ? item.imageUrl : undefined)
   const smallImageUrl =
     copy.smallImageUrl ??
     catalogPrinting?.smallImageUrl ??
-    (canInheritItemPrinting ? item.smallImageUrl : undefined)
+    (samePrintingAsItem ? item.smallImageUrl : undefined)
 
   return {
     game,
@@ -1304,14 +1350,26 @@ function commitPullListOperation(args: {
       args.updateDeckList && activeGranted.length > 0
         ? buildPullListDeckChanges(args.game, activeGranted)
         : []
-    const nextPendingDeckUpdates =
-      deckChanges.length > 0 &&
-      !ledger.pendingDeckUpdateBatches.some((batch) => batch.operationId === args.operationId)
-        ? [
-            ...ledger.pendingDeckUpdateBatches,
-            { operationId: args.operationId, changes: deckChanges },
-          ]
-        : ledger.pendingDeckUpdateBatches
+    const nextPendingDeckUpdates = [...ledger.pendingDeckUpdateBatches]
+    if (deckChanges.length > 0) {
+      const existingDeckOpIds = new Set(nextPendingDeckUpdates.map((batch) => batch.operationId))
+      const chunkCount = Math.ceil(deckChanges.length / MAX_PULL_LIST_ITEMS)
+      for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex += 1) {
+        const chunk = deckChanges.slice(
+          chunkIndex * MAX_PULL_LIST_ITEMS,
+          (chunkIndex + 1) * MAX_PULL_LIST_ITEMS,
+        )
+        const batchOpId =
+          chunkCount === 1 ? args.operationId : `${args.operationId}:deck:${chunkIndex}`
+        if (existingDeckOpIds.has(batchOpId)) continue
+        existingDeckOpIds.add(batchOpId)
+        nextPendingDeckUpdates.push({
+          operationId: batchOpId,
+          ...(chunkCount > 1 ? { parentOperationId: args.operationId } : {}),
+          changes: chunk,
+        })
+      }
+    }
 
     const nextLedger: PullListImportLedger = {
       importedByItem: nextImported,
@@ -1535,7 +1593,11 @@ export async function importPullListFinds(args: {
   let deckUpdatedCount = 0
   let deckUpdateFailed = false
   if (args.applyDeckUpdates && currentCollectionScope() === startingScope) {
-    const flushed = await flushPendingPullListDeckUpdates(args.token, args.applyDeckUpdates)
+    const flushed = await flushPendingPullListDeckUpdates(
+      args.token,
+      args.applyDeckUpdates,
+      args.ackImport,
+    )
     deckUpdatedCount = flushed.updatedCount
     deckUpdateFailed = flushed.failed
   }

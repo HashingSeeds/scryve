@@ -617,22 +617,40 @@ export const updatePulledCopy = mutation({
     if (copyIndex === -1) return { updated: false }
 
     const existingCopy = copies[copyIndex]
+    const nextName = args.patch.name ?? existingCopy.name
+    const nextPrintingId = args.patch.printingId ?? existingCopy.printingId
+    const nextSetCode = args.patch.setCode ?? existingCopy.setCode
+    const nextCollectorNumber = args.patch.collectorNumber ?? existingCopy.collectorNumber
+    const sameParentPrinting =
+      (!nextName || nameSearchKey(nextName) === nameSearchKey(item.name)) &&
+      (!nextPrintingId || nextPrintingId === item.printingId) &&
+      (!nextSetCode || nextSetCode === item.setCode) &&
+      (!nextCollectorNumber || nextCollectorNumber === item.collectorNumber)
+    const printingChanged = Boolean(
+      (args.patch.printingId && args.patch.printingId !== existingCopy.printingId) ||
+      (args.patch.setCode && args.patch.setCode !== existingCopy.setCode) ||
+      (args.patch.collectorNumber && args.patch.collectorNumber !== existingCopy.collectorNumber) ||
+      (args.patch.name &&
+        nameSearchKey(args.patch.name) !== nameSearchKey(existingCopy.name ?? item.name)),
+    )
     const mergedRaw: PullListPulledCopy = {
       id: existingCopy.id,
-      name: args.patch.name ?? existingCopy.name,
+      name: nextName,
       cardId: args.patch.cardId ?? existingCopy.cardId,
-      printingId: args.patch.printingId ?? existingCopy.printingId,
-      setCode: args.patch.setCode ?? existingCopy.setCode,
-      collectorNumber: args.patch.collectorNumber ?? existingCopy.collectorNumber,
+      printingId: nextPrintingId,
+      setCode: nextSetCode,
+      collectorNumber: nextCollectorNumber,
       finish: args.patch.finish ?? existingCopy.finish,
       condition: args.patch.condition ?? existingCopy.condition,
       language: args.patch.language ?? existingCopy.language,
       imageUrl:
-        args.patch.imageUrl ?? existingCopy.imageUrl ?? (item.offered ? item.imageUrl : undefined),
+        args.patch.imageUrl ??
+        (printingChanged ? undefined : existingCopy.imageUrl) ??
+        (item.offered && sameParentPrinting ? item.imageUrl : undefined),
       smallImageUrl:
         args.patch.smallImageUrl ??
-        existingCopy.smallImageUrl ??
-        (item.offered ? item.smallImageUrl : undefined),
+        (printingChanged ? undefined : existingCopy.smallImageUrl) ??
+        (item.offered && sameParentPrinting ? item.smallImageUrl : undefined),
       replacement:
         args.patch.replacement !== undefined ? args.patch.replacement : existingCopy.replacement,
     }

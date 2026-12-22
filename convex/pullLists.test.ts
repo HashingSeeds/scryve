@@ -1334,4 +1334,53 @@ describe("pull lists", () => {
     })
     expect(importRecord?.appliedDeckOps).toEqual([])
   })
+
+  it("clears stale parent images when updatePulledCopy changes an offered item's printing without supplying new images", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "pull-image-clear-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Image Clear Pulls",
+      game: "mtg",
+      items: [lightningBolt],
+    })
+
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "add",
+      itemId: "offer-ring",
+      name: "Sol Ring",
+      copy: {
+        id: "ring-1",
+        name: "Sol Ring",
+        printingId: "eld-1",
+        setCode: "eld",
+        collectorNumber: "1",
+        imageUrl: "https://img.example/eld-1.jpg",
+        smallImageUrl: "https://img.example/eld-1-sm.jpg",
+        finish: "nonfoil",
+      },
+    })
+
+    await t.mutation(api.pullLists.updatePulledCopy, {
+      token,
+      itemId: "offer-ring",
+      copyId: "ring-1",
+      patch: {
+        printingId: "cmm-410",
+        setCode: "cmm",
+        collectorNumber: "410",
+      },
+    })
+
+    const refreshed = await owner.query(api.pullLists.resolveSharedLink, { token })
+    const offeredRow =
+      refreshed?.kind === "pullList"
+        ? refreshed.pullList.items.find((item) => item.id === "offer-ring")
+        : undefined
+    expect(offeredRow?.printingId).toBe("cmm-410")
+    expect(offeredRow?.imageUrl).toBeUndefined()
+    expect(offeredRow?.smallImageUrl).toBeUndefined()
+    expect(offeredRow?.pulledCopies?.[0]?.imageUrl).toBeUndefined()
+    expect(offeredRow?.pulledCopies?.[0]?.smallImageUrl).toBeUndefined()
+  })
 })
