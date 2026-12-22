@@ -281,7 +281,6 @@ export function RulesScreen({
   const scrollOffsets = useRef(new Map<string, number>())
   const savedScrollOffset = scrollOffsets.current.get(activeEntry)
   const section = rules && ruleId ? findRules(rules, ruleId)?.section : undefined
-  // why: keeps the target pinned to the top of a short section by reserving trailing space when content below it underflows.
   const anchoredEndSpace = useMemo(
     () => (targetIndex > 0 ? { anchorIndex: targetIndex } : undefined),
     [targetIndex],

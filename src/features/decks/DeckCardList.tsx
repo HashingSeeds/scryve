@@ -340,7 +340,6 @@ export function DeckCardList({
     <>
       <List
         key={searching ? "search" : "list"}
-        // why: the keyboard would otherwise cover the last search results on iOS.
         automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         style={$flex}
         contentContainerStyle={themed($deckListContent)}
