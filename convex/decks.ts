@@ -4,7 +4,7 @@ import { ConvexError, type Infer, v } from "convex/values"
 import { api } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import type { MutationCtx, QueryCtx } from "./_generated/server"
-import { mutation, query } from "./_generated/server"
+import { internalMutation, mutation, query } from "./_generated/server"
 import { requireSeatOwner, requireUser } from "./lib/auth"
 import { deckFingerprint } from "./lib/deckFingerprint"
 import {
@@ -2109,4 +2109,29 @@ export async function loadSharedDeckByToken(ctx: QueryCtx, token: string) {
 export const shared = query({
   args: { token: v.string() },
   handler: async (ctx, args) => loadSharedDeckByToken(ctx, args.token),
+})
+
+/** why: patches only active versions missing coverImageUrl, so reruns and restarts are safe. */
+export const backfillDeckCoverImages = internalMutation({
+  args: { cursor: v.union(v.string(), v.null()), batchSize: v.number() },
+  handler: async (ctx, args) => {
+    if (!Number.isSafeInteger(args.batchSize) || args.batchSize < 1 || args.batchSize > 10)
+      throw new Error("Batch size must be 1–10")
+    const page = await ctx.db
+      .query("deckVersions")
+      .paginate({ cursor: args.cursor, numItems: args.batchSize })
+    let patched = 0
+    for (const version of page.page) {
+      if (version.archivedAt !== undefined || version.coverImageUrl !== undefined) continue
+      const deck = await ctx.db.get(version.deckId)
+      if (!deck || deck.archivedAt !== undefined) continue
+      const cards = await ctx.db
+        .query("deckCards")
+        .withIndex("by_deck_version", (q) => q.eq("deckVersionId", version._id))
+        .take(MAX_DECK_CARDS + 1)
+      await ctx.db.patch(version._id, { coverImageUrl: coverImageFromCards(cards) })
+      patched += 1
+    }
+    return { patched, isDone: page.isDone, continueCursor: page.continueCursor }
+  },
 })

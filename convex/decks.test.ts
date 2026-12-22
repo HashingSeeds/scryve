@@ -1519,4 +1519,121 @@ describe("listMine compact shape and coverImageUrl cache", () => {
       "https://cards.scryfall.io/normal/front/e/m/empty-small.jpg",
     )
   })
+
+  it("backfills coverImageUrl on legacy versions in resumable batches and skips on rerun", async () => {
+    const t = makeConvexTest()
+    const actor = await signedIn(t, "cover-backfill-owner", "CoverBackfill")
+    await t.mutation(internal.entitlements.setUserFeature, {
+      clerkUserId: "cover-backfill-owner",
+      feature: "pro_decks_limit",
+      enabled: true,
+      source: "test",
+    })
+
+    const withDeepCommander = await actor.mutation(api.decks.importResolved, {
+      name: "Deep Commander",
+      format: "commander",
+      cards: [
+        ...Array.from({ length: 22 }, (_, index) => ({
+          oracleId: `44444444-4444-4444-8444-${String(index).padStart(12, "0")}`,
+          scryfallId: `44444444-4444-4444-8444-${String(index).padStart(12, "0")}`,
+          name: `Filler ${index}`,
+          smallImageUrl: `https://cards.scryfall.io/small/front/f/i/filler-${index}.jpg`,
+          quantity: 1,
+          board: "main" as const,
+        })),
+        {
+          oracleId: "55555555-5555-4555-8555-555555555555",
+          scryfallId: "55555555-5555-4555-8555-555555555555",
+          name: "Deep Commander",
+          smallImageUrl: "https://cards.scryfall.io/small/front/d/e/deep-commander.jpg",
+          quantity: 1,
+          board: "commander",
+        },
+      ],
+    })
+    const withoutArt = await actor.mutation(api.decks.importResolved, {
+      name: "No Art",
+      format: "commander",
+      cards: [
+        {
+          oracleId: "66666666-6666-4666-8666-666666666666",
+          scryfallId: "66666666-6666-4666-8666-666666666666",
+          name: "Text Only",
+          quantity: 1,
+          board: "main",
+        },
+      ],
+    })
+    const archived = await actor.mutation(api.decks.create, {
+      name: "Archived",
+      format: "commander",
+    })
+    await actor.mutation(api.decks.archive, { deckId: archived })
+
+    await t.run(async (ctx) => {
+      for (const version of await ctx.db.query("deckVersions").collect()) {
+        await ctx.db.patch(version._id, { coverImageUrl: undefined })
+      }
+    })
+
+    await expect(
+      t.mutation(internal.decks.backfillDeckCoverImages, { cursor: null, batchSize: 0 }),
+    ).rejects.toThrow("Batch size must be 1–10")
+    await expect(
+      t.mutation(internal.decks.backfillDeckCoverImages, { cursor: null, batchSize: 11 }),
+    ).rejects.toThrow("Batch size must be 1–10")
+
+    let cursor: string | null = null
+    let totalPatched = 0
+    let batches = 0
+    for (;;) {
+      const batch: { patched: number; isDone: boolean; continueCursor: string } = await t.mutation(
+        internal.decks.backfillDeckCoverImages,
+        { cursor, batchSize: 1 },
+      )
+      totalPatched += batch.patched
+      batches += 1
+      if (batch.isDone) break
+      cursor = batch.continueCursor
+    }
+
+    expect(batches).toBeGreaterThanOrEqual(3)
+    expect(totalPatched).toBe(2)
+
+    const rerun = await t.mutation(internal.decks.backfillDeckCoverImages, {
+      cursor: null,
+      batchSize: 10,
+    })
+    expect(rerun.patched).toBe(0)
+    expect(rerun.isDone).toBe(true)
+
+    const versionsByDeck = await t.run(async (ctx) => {
+      const deep = await ctx.db
+        .query("deckVersions")
+        .withIndex("by_deck_and_version_number", (q) => q.eq("deckId", withDeepCommander))
+        .first()
+      const plain = await ctx.db
+        .query("deckVersions")
+        .withIndex("by_deck_and_version_number", (q) => q.eq("deckId", withoutArt))
+        .first()
+      const gone = await ctx.db
+        .query("deckVersions")
+        .withIndex("by_deck_and_version_number", (q) => q.eq("deckId", archived))
+        .first()
+      return { deep, plain, gone }
+    })
+
+    expect(versionsByDeck.deep?.coverImageUrl).toBe(
+      "https://cards.scryfall.io/small/front/d/e/deep-commander.jpg",
+    )
+    expect(versionsByDeck.plain?.coverImageUrl).toBeNull()
+    expect(versionsByDeck.gone?.coverImageUrl).toBeUndefined()
+
+    const listed = await actor.query(api.decks.listMine, { compact: true })
+    expect(listed.decks.find((deck) => deck._id === withDeepCommander)?.coverImageUrl).toBe(
+      "https://cards.scryfall.io/small/front/d/e/deep-commander.jpg",
+    )
+    expect(listed.decks.find((deck) => deck._id === withoutArt)?.coverImageUrl).toBeUndefined()
+  })
 })
