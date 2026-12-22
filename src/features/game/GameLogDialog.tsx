@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Pressable, View } from "react-native"
+import { Platform, Pressable, View } from "react-native"
 
 import { Button } from "@/components/Button"
 import { TableGlyph } from "@/components/CounterChips"
@@ -314,7 +314,8 @@ export function GameLogDialog({
     <DialogCard
       visible
       onClose={onClose}
-      origin={origin}
+      // why: LegendList web measures items via getBoundingClientRect(), so a CSS scale entrance locks in shrunken row heights.
+      origin={Platform.OS === "web" ? undefined : origin}
       backdropTestID="game-log-backdrop"
       backdropAccessibilityLabel={translate("board:log.close")}
       dialogTestID="game-log-dialog"

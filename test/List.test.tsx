@@ -3,6 +3,7 @@ import { Platform, View } from "react-native"
 import { fireEvent, render } from "@testing-library/react-native"
 
 import { List, type ListRef } from "@/components/List"
+import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import type { DeckCard } from "@/features/decks/deckCards"
 import { ImportBuild } from "@/features/decks/ImportBuild"
 import type { SaveDestinationState } from "@/features/decks/SaveDestination"
@@ -199,6 +200,20 @@ describe("migrated lists", () => {
     )
 
     expect(capturedLegendListProps.at(-1)?.extraData).toBe(2)
+  })
+
+  it("uses web-safe horizontal margins and padding in sheetStyles", () => {
+    const scrollStyle = $sheetScroll({
+      spacing: { lg: 24 },
+    } as Parameters<typeof $sheetScroll>[0])
+    expect(scrollStyle).toMatchObject({ marginLeft: -24, marginRight: -24 })
+    expect("marginHorizontal" in scrollStyle).toBe(false)
+
+    const contentStyle = $sheetScrollContent({
+      spacing: { lg: 24 },
+    } as Parameters<typeof $sheetScrollContent>[0])
+    expect(contentStyle).toMatchObject({ paddingLeft: 24, paddingRight: 24 })
+    expect("paddingHorizontal" in contentStyle).toBe(false)
   })
 
   it("renders flattened section headers and indexed card testIDs in ImportBuild", () => {
