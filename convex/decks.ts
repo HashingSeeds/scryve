@@ -413,7 +413,7 @@ async function replaceVersionCards(
 const DECK_COVER_SCAN = 20
 
 function coverCandidate(card: Pick<DeckCardInput, "smallImageUrl" | "imageUrl">) {
-  return card.smallImageUrl ?? card.imageUrl
+  return card.smallImageUrl || card.imageUrl || undefined
 }
 
 function coverImageFromCards(

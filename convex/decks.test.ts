@@ -1494,4 +1494,29 @@ describe("listMine compact shape and coverImageUrl cache", () => {
     const cachedNone = await actor.query(api.decks.listMine, { compact: true })
     expect(cachedNone.decks[0].coverImageUrl).toBeUndefined()
   })
+
+  it("falls back to imageUrl when smallImageUrl is empty", async () => {
+    const t = makeConvexTest()
+    const actor = await signedIn(t, "empty-small-cover-owner", "EmptySmallCover")
+    await actor.mutation(api.decks.importResolved, {
+      name: "Empty Small Cover",
+      format: "commander",
+      cards: [
+        {
+          oracleId: "33333333-3333-4333-8333-333333333333",
+          scryfallId: "33333333-3333-4333-8333-333333333333",
+          name: "Commander",
+          smallImageUrl: "",
+          imageUrl: "https://cards.scryfall.io/normal/front/e/m/empty-small.jpg",
+          quantity: 1,
+          board: "commander",
+        },
+      ],
+    })
+
+    const listed = await actor.query(api.decks.listMine, { compact: true })
+    expect(listed.decks[0].coverImageUrl).toBe(
+      "https://cards.scryfall.io/normal/front/e/m/empty-small.jpg",
+    )
+  })
 })

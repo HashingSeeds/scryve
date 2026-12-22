@@ -4,7 +4,6 @@ import type { Id } from "./_generated/dataModel"
 import { addDeckResult } from "./lib/deckResults"
 import { expectWithinBudget } from "../test/perf/budget"
 
-// why: Convex sends values as JSON, and these hold no int64 or bytes that its encoding would wrap.
 const websocketBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value))
 
 function magicCard(index: number, board: "commander" | "main" = "main") {
@@ -292,7 +291,6 @@ async function seedDeckTotals(totalKeys: number) {
 
 describe("Convex query payload and read budgets", () => {
   beforeEach(() => {
-    // why: convex-test derives _creationTime and pagination cursors from Date.now(), so freezing it keeps byte counts deterministic across runs.
     jest.spyOn(Date, "now").mockReturnValue(1_700_000_000_000)
   })
 
