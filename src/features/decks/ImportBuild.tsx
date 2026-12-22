@@ -48,7 +48,7 @@ type ImportRow =
       card: DeckCard
     }
 
-const IMPORT_ROW_HEIGHT = 68
+const IMPORT_ROW_HEIGHT = 73
 
 export function ImportBuild({
   name,

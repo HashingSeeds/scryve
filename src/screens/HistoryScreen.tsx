@@ -78,7 +78,7 @@ type HistoryListRow =
   | { kind: "heading"; key: string; label: string }
   | { kind: "entry"; key: string; entry: HistoryEntry }
 
-const HISTORY_ROW_HEIGHT = 64
+const HISTORY_ROW_HEIGHT = 68
 const MAX_COLOR_DOTS = 4
 const DATE_RANGES: DateRange[] = ["any", "7d", "30d", "year"]
 const OUTCOMES: HistoryOutcome[] = ["win", "loss", "draw", "unrecorded"]
