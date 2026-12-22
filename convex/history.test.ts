@@ -191,6 +191,34 @@ describe("history.entries winners", () => {
     const grace = row.players.find((player) => player.displayName === "Grace")
     expect(row.winnerPlayerIds).toEqual([grace?.playerId])
   })
+
+  it("projects compact player rows while keeping legacy entries intact", async () => {
+    const t = makeConvexTest()
+    const actor = await signedIn(t, "history-compact", "Alice")
+    await actor.mutation(api.games.publishFinishedLocalGame, scryveMatchGame(1, "me"))
+
+    const [legacy] = (
+      await actor.query(api.history.entries, { paginationOpts: { cursor: null, numItems: 10 } })
+    ).page
+    const [compact] = (
+      await actor.query(api.history.entries, {
+        paginationOpts: { cursor: null, numItems: 10 },
+        compact: true,
+      })
+    ).page
+
+    if (legacy.kind !== "game" || compact.kind !== "game") throw new Error("expected games")
+    expect(legacy.players[0]).toHaveProperty("seat")
+    expect(compact.players[0]).not.toHaveProperty("seat")
+    expect(compact.players[0]).not.toHaveProperty("finalLife")
+    expect(compact.players[0]).toMatchObject({
+      playerId: legacy.players[0].playerId,
+      displayName: legacy.players[0].displayName,
+      color: legacy.players[0].color,
+    })
+    expect(compact.outcome).toBe(legacy.outcome)
+    expect(compact.winnerPlayerIds).toEqual(legacy.winnerPlayerIds)
+  })
 })
 
 describe("history.manualMatch", () => {

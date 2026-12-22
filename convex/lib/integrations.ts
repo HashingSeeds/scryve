@@ -70,7 +70,9 @@ export async function capabilityReleased(
   game: string,
   capability: CapabilityKey,
 ) {
-  const integrationState = await capabilityState(ctx, game, "integration")
-  const state = await capabilityState(ctx, game, capability)
+  const [integrationState, state] = await Promise.all([
+    capabilityState(ctx, game, "integration"),
+    capabilityState(ctx, game, capability),
+  ])
   return isReleased(integrationState, state)
 }

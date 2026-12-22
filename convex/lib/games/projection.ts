@@ -88,19 +88,26 @@ async function displayNamesForViewer(
   viewer: { actor: GameActor; isHost: boolean },
   players: Doc<"gamePlayers">[],
 ) {
-  const blocked =
-    viewer.actor.kind === "user"
-      ? await blockedUserIdsFor(ctx, viewer.actor.user._id)
-      : new Set<Id<"users">>()
-  const names = new Map<Id<"gamePlayers">, string>()
   const users = new Map<Id<"users">, Doc<"users">>(
     viewer.actor.kind === "user" ? [[viewer.actor.user._id, viewer.actor.user]] : [],
   )
+  const missingUserIds = [
+    ...new Set(
+      players.flatMap((player) =>
+        player.userId && !users.has(player.userId) ? [player.userId] : [],
+      ),
+    ),
+  ]
+  const [blocked, fetchedUsers] = await Promise.all([
+    viewer.actor.kind === "user"
+      ? blockedUserIdsFor(ctx, viewer.actor.user._id)
+      : Promise.resolve(new Set<Id<"users">>()),
+    Promise.all(missingUserIds.map((userId) => ctx.db.get(userId))),
+  ])
+  for (const user of fetchedUsers) if (user) users.set(user._id, user)
+  const names = new Map<Id<"gamePlayers">, string>()
   for (const player of players) {
-    const user = player.userId
-      ? (users.get(player.userId) ?? (await ctx.db.get(player.userId)))
-      : null
-    if (user) users.set(user._id, user)
+    const user = player.userId ? (users.get(player.userId) ?? null) : null
     names.set(
       player._id,
       displayNameForViewer(player, user, {

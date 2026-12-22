@@ -470,7 +470,7 @@ function LobbyDeckQuery({
   onUse: (seat: number, deckVersionId: string) => Promise<void>
   children: DeckRender
 }) {
-  const result = useQuery(api.decks.listMine)
+  const result = useQuery(api.decks.listMine, { compact: true })
   return (
     <LobbyDeviceDeckSource online={online} capacity={result?.capacity} onUse={onUse}>
       {(device) => children(remoteValue(result?.decks), device)}

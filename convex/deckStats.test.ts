@@ -314,7 +314,7 @@ it("hides an opponent's commanders behind a deck name that fails the name filter
       },
     ],
   })
-  const { deckKey } = (await actor.query(api.decks.listMine)).decks[0]
+  const { deckKey } = (await actor.query(api.decks.listMine, {})).decks[0]
   const page = await actor.query(api.deckStats.games, {
     deckKey,
     paginationOpts: { numItems: 10, cursor: null },
@@ -396,6 +396,11 @@ it("lists each of the caller's deck keys with its total record", async () => {
   expect(await actor.query(api.deckStats.totalsByKey, {})).toEqual([
     { deckKey: "burn", games: 1, wins: 1, losses: 0, draws: 0, unknown: 0 },
   ])
+  expect(await actor.query(api.deckStats.totalsByKey, { deckKeys: ["burn", "missing"] })).toEqual([
+    { deckKey: "burn", games: 1, wins: 1, losses: 0, draws: 0, unknown: 0 },
+  ])
+  expect(await actor.query(api.deckStats.totalsByKey, { deckKeys: ["missing"] })).toEqual([])
+  expect(await actor.query(api.deckStats.totalsByKey, { deckKeys: [] })).toEqual([])
   const other = await signedIn(t, "other")
   expect(await other.query(api.deckStats.totalsByKey, {})).toEqual([])
 })
@@ -614,7 +619,7 @@ it("excludes blocked opponents and filtered deck names from matchup rollups and 
       },
     ],
   })
-  const { deckKey } = (await actor.query(api.decks.listMine)).decks[0]
+  const { deckKey } = (await actor.query(api.decks.listMine, {})).decks[0]
   const summaryBeforeBlock = await actor.query(api.deckStats.summary, { deckKey })
   expect(summaryBeforeBlock.matchups.map((row) => row.key)).toEqual(["id:krenko"])
 

@@ -551,6 +551,8 @@ export default defineSchema({
     note: v.optional(v.string()),
     cardCount: v.optional(v.number()),
     cardQuantity: v.optional(v.number()),
+    // why: cached on card writes so listMine doesn't scan deckCards per deck; undefined means pre-rollout row.
+    coverImageUrl: v.optional(v.union(v.string(), v.null())),
     archivedAt: v.optional(v.number()),
     updatedAt: v.optional(v.number()),
     createdAt: v.number(),

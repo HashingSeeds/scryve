@@ -67,7 +67,7 @@ function AccountDecksQuery({
 }) {
   const profile = useConnectedProfile()
   const ready = profile.status === "ready"
-  const onlineMine = useQuery(api.decks.listMine, ready ? {} : "skip")
+  const onlineMine = useQuery(api.decks.listMine, ready ? { compact: true } : "skip")
   const { decks, hiddenLocalIds } = useMergedAccountDecks(ownerId, ready, onlineMine)
   useEffect(() => {
     onChange({ ownerId, decks, hiddenLocalIds })

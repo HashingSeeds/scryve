@@ -389,34 +389,36 @@ export const games = query({
           isDone || slice.length === 0 ? "" : encodeMatchupCursor(slice[slice.length - 1]),
       }
     }
-    const page = await resultsFor(ctx, key)
-      .filter((q) =>
-        q.and(
-          q.or(q.eq(q.field("kind"), "game"), q.eq(q.field("source"), "manual")),
-          args.fingerprint === undefined
-            ? true
-            : q.eq(q.field("fingerprint"), args.fingerprint ?? undefined),
-          args.podSize === undefined ? true : q.eq(q.field("podSize"), args.podSize),
-          args.podScope === undefined
-            ? true
-            : args.podScope === "duel"
-              ? q.eq(q.field("podSize"), 2)
-              : q.gte(q.field("podSize"), 3),
-          args.wentFirst === undefined
-            ? true
-            : q.eq(q.field("wentFirst"), args.wentFirst ?? undefined),
-          args.keptHand === undefined
-            ? true
-            : q.eq(q.field("keptHand"), args.keptHand ?? undefined),
-          args.source === undefined
-            ? true
-            : args.source === "manual"
-              ? q.eq(q.field("source"), "manual")
-              : q.neq(q.field("source"), "manual"),
-        ),
-      )
-      .paginate(opts)
-    const blocked = await blockedUserIdsFor(ctx, key.userId)
+    const [page, blocked] = await Promise.all([
+      resultsFor(ctx, key)
+        .filter((q) =>
+          q.and(
+            q.or(q.eq(q.field("kind"), "game"), q.eq(q.field("source"), "manual")),
+            args.fingerprint === undefined
+              ? true
+              : q.eq(q.field("fingerprint"), args.fingerprint ?? undefined),
+            args.podSize === undefined ? true : q.eq(q.field("podSize"), args.podSize),
+            args.podScope === undefined
+              ? true
+              : args.podScope === "duel"
+                ? q.eq(q.field("podSize"), 2)
+                : q.gte(q.field("podSize"), 3),
+            args.wentFirst === undefined
+              ? true
+              : q.eq(q.field("wentFirst"), args.wentFirst ?? undefined),
+            args.keptHand === undefined
+              ? true
+              : q.eq(q.field("keptHand"), args.keptHand ?? undefined),
+            args.source === undefined
+              ? true
+              : args.source === "manual"
+                ? q.eq(q.field("source"), "manual")
+                : q.neq(q.field("source"), "manual"),
+          ),
+        )
+        .paginate(opts),
+      blockedUserIdsFor(ctx, key.userId),
+    ])
     return {
       ...page,
       page: await Promise.all(
@@ -426,24 +428,66 @@ export const games = query({
   },
 })
 
+const MAX_POINT_DECK_TOTAL_KEYS = 50
+
+function projectDeckKeyTotal({
+  deckKey,
+  games,
+  wins,
+  losses,
+  draws,
+  unknown,
+  manualMatches,
+}: Doc<"deckKeyStats">) {
+  return {
+    deckKey,
+    games,
+    wins,
+    losses,
+    draws,
+    unknown,
+    ...(manualMatches ? { manualMatches } : {}),
+  }
+}
+
 export const totalsByKey = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { deckKeys: v.optional(v.array(v.string())) },
+  handler: async (ctx, args) => {
     const user = await requireUser(ctx)
+    if (args.deckKeys !== undefined) {
+      const keys = [...new Set(args.deckKeys.filter((key) => key.length > 0))].slice(
+        0,
+        MAX_DECK_TOTALS,
+      )
+      if (keys.length === 0) return []
+      if (keys.length <= MAX_POINT_DECK_TOTAL_KEYS) {
+        const rows = await Promise.all(
+          keys.map((deckKey) =>
+            ctx.db
+              .query("deckKeyStats")
+              .withIndex("by_user_and_deck_key_and_fingerprint", (q) =>
+                q.eq("userId", user._id).eq("deckKey", deckKey).eq("fingerprint", "all"),
+              )
+              .unique(),
+          ),
+        )
+        return rows.flatMap((row) => (row ? [projectDeckKeyTotal(row)] : []))
+      }
+      const wanted = new Set(keys)
+      const rows = await ctx.db
+        .query("deckKeyStats")
+        .withIndex("by_user_and_fingerprint", (q) =>
+          q.eq("userId", user._id).eq("fingerprint", "all"),
+        )
+        .take(MAX_DECK_TOTALS)
+      return rows.filter((row) => wanted.has(row.deckKey)).map(projectDeckKeyTotal)
+    }
     const rows = await ctx.db
       .query("deckKeyStats")
       .withIndex("by_user_and_fingerprint", (q) =>
         q.eq("userId", user._id).eq("fingerprint", "all"),
       )
       .take(MAX_DECK_TOTALS)
-    return rows.map(({ deckKey, games, wins, losses, draws, unknown, manualMatches }) => ({
-      deckKey,
-      games,
-      wins,
-      losses,
-      draws,
-      unknown,
-      ...(manualMatches ? { manualMatches } : {}),
-    }))
+    return rows.map(projectDeckKeyTotal)
   },
 })

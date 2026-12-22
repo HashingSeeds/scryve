@@ -42,7 +42,10 @@ import {
 import { DEFAULT_VERSION_NAME } from "./lib/deckVersions"
 import {
   deckCapacity,
+  deckCapacityForCount,
   deckVersionCapacity,
+  hasFeature,
+  PREMIUM_FEATURES,
   requireDeckCapacity,
   requireVersionCapacity,
 } from "./lib/entitlements"
@@ -252,6 +255,7 @@ function cardTotals(cards: DeckCardInput[]) {
     fingerprint: fingerprint(cards),
     cardCount: cards.length,
     cardQuantity: cards.reduce((total, card) => total + card.quantity, 0),
+    coverImageUrl: coverImageFromCards(cards),
   }
 }
 
@@ -408,18 +412,24 @@ async function replaceVersionCards(
 
 const DECK_COVER_SCAN = 20
 
+function coverCandidate(card: Pick<DeckCardInput, "smallImageUrl" | "imageUrl">) {
+  return card.smallImageUrl ?? card.imageUrl
+}
+
+function coverImageFromCards(
+  cards: readonly Pick<DeckCardInput, "board" | "smallImageUrl" | "imageUrl">[],
+): string | null {
+  const covers = cards.filter((card) => coverCandidate(card) !== undefined)
+  const illustrated = covers.find((card) => card.board === "commander") ?? covers[0]
+  return illustrated ? (coverCandidate(illustrated) ?? null) : null
+}
+
 async function deckCoverImageUrl(ctx: QueryCtx, deckVersionId: Id<"deckVersions">) {
   const cards = await ctx.db
     .query("deckCards")
     .withIndex("by_deck_version", (q) => q.eq("deckVersionId", deckVersionId))
     .take(DECK_COVER_SCAN)
-  const covers = cards.filter((card) => coverCandidate(card) !== undefined)
-  const illustrated = covers.find((card) => card.board === "commander") ?? covers[0]
-  return illustrated ? coverCandidate(illustrated) : undefined
-}
-
-function coverCandidate(card: Doc<"deckCards">) {
-  return card.smallImageUrl ?? card.imageUrl
+  return coverImageFromCards(cards) ?? undefined
 }
 
 function assertNotArchived(deck: Doc<"decks">) {
@@ -473,6 +483,18 @@ function statsRecord(stats: StatsCounters | null) {
   }
 }
 
+function compactStatsRecord(stats: StatsCounters | null) {
+  if (!stats || (stats.games === 0 && !stats.manualMatches?.total)) return undefined
+  return {
+    games: stats.games,
+    wins: stats.wins,
+    losses: stats.losses,
+    draws: stats.draws,
+    unknown: stats.unknown,
+    ...(stats.manualMatches?.total ? { manual: { matches: stats.manualMatches } } : {}),
+  }
+}
+
 async function versionRecord(ctx: QueryCtx, deckVersionId: Id<"deckVersions">) {
   return statsRecord(
     await ctx.db
@@ -482,14 +504,17 @@ async function versionRecord(ctx: QueryCtx, deckVersionId: Id<"deckVersions">) {
   )
 }
 
-async function keyRecord(ctx: QueryCtx, deck: Doc<"decks">) {
-  const stats = await ctx.db
+async function rawKeyStats(ctx: QueryCtx, deck: Doc<"decks">) {
+  return await ctx.db
     .query("deckKeyStats")
     .withIndex("by_user_and_deck_key_and_fingerprint", (q) =>
       q.eq("userId", deck.ownerUserId).eq("deckKey", deck.deckKey).eq("fingerprint", "all"),
     )
     .unique()
-  return statsRecord(stats)
+}
+
+async function keyRecord(ctx: QueryCtx, deck: Doc<"decks">) {
+  return statsRecord(await rawKeyStats(ctx, deck))
 }
 
 async function lastPlayedAt(ctx: QueryCtx, deck: Doc<"decks">) {
@@ -532,6 +557,24 @@ function publicDeck(deck: Doc<"decks">, versions: readonly Doc<"deckVersions">[]
   }
 }
 
+function compactPublicDeck(deck: Doc<"decks">, versions: readonly Doc<"deckVersions">[]) {
+  const { bringingVersionId } = deck
+  return {
+    _id: deck._id,
+    deckKey: deck.deckKey,
+    name: deck.name,
+    format: deck.format,
+    game: deck.game ?? DEFAULT_DECK_GAME,
+    updatedAt: deck.updatedAt,
+    ...(deck.favoritedAt !== undefined ? { favoritedAt: deck.favoritedAt } : {}),
+    ...(bringingVersionId && versions.some((version) => version._id === bringingVersionId)
+      ? { bringingVersionId }
+      : {}),
+    ...(deck.identityColors !== undefined ? { identityColors: deck.identityColors } : {}),
+    ...(deck.commanderNames !== undefined ? { commanderNames: deck.commanderNames } : {}),
+  }
+}
+
 export const capacity = query({
   args: {},
   handler: async (ctx) => {
@@ -541,58 +584,82 @@ export const capacity = query({
 })
 
 export const listMine = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { compact: v.optional(v.boolean()) },
+  handler: async (ctx, args) => {
     const user = await requireUser(ctx)
-    const capacity = await deckCapacity(ctx, user)
-    const active = await ctx.db
-      .query("decks")
-      .withIndex("by_owner_and_archived_at", (q) =>
-        q.eq("ownerUserId", user._id).eq("archivedAt", undefined),
-      )
-      .take(MAX_PREMIUM_DECKS + 1)
+    const [premium, active] = await Promise.all([
+      hasFeature(ctx, user, PREMIUM_FEATURES.proDecksLimit),
+      ctx.db
+        .query("decks")
+        .withIndex("by_owner_and_archived_at", (q) =>
+          q.eq("ownerUserId", user._id).eq("archivedAt", undefined),
+        )
+        .take(MAX_PREMIUM_DECKS + 1),
+    ])
+    const capacity = deckCapacityForCount(premium, active.length)
+    const visible = active
+      .sort((left, right) => right.updatedAt - left.updatedAt)
+      .slice(0, MAX_PREMIUM_DECKS)
+    const games = [...new Set(visible.map((deck) => deck.game ?? DEFAULT_DECK_GAME))]
+    const imagesByGame = new Map(
+      await Promise.all(
+        games.map(async (game) => [game, await capabilityReleased(ctx, game, "images")] as const),
+      ),
+    )
+    const compact = args.compact === true
     const decks = await Promise.all(
-      active
-        .sort((left, right) => right.updatedAt - left.updatedAt)
-        .slice(0, MAX_PREMIUM_DECKS)
-        .map(async (deck) => {
-          const versions = await activeVersions(ctx, deck._id)
-          const latest = versions[versions.length - 1]
-          const startingValues = await versionStartingValues(
+      visible.map(async (deck) => {
+        const [versions, stats] = await Promise.all([
+          activeVersions(ctx, deck._id),
+          rawKeyStats(ctx, deck),
+        ])
+        const latest = versions[versions.length - 1]
+        const includeImages = imagesByGame.get(deck.game ?? DEFAULT_DECK_GAME) ?? false
+        const [startingValues, coverImageUrl, playedAt] = await Promise.all([
+          versionStartingValues(
             ctx,
             deck,
             versions,
             (version) => version === latest || version._id === deck.bringingVersionId,
-          )
-          const includeImages = await capabilityReleased(
-            ctx,
-            deck.game ?? DEFAULT_DECK_GAME,
-            "images",
-          )
-          const record = await keyRecord(ctx, deck)
-          return {
-            ...publicDeck(deck, versions),
-            latestVersionId: latest?._id,
-            versionNumber: latest?.versionNumber,
-            versionCount: versions.length,
-            versions: versions.map((version, index) => ({
-              _id: version._id,
-              name: version.name,
-              versionNumber: version.versionNumber,
-              ...startingValues[index],
-            })),
-            cardQuantity: latest?.cardQuantity,
-            startingValue: startingValues.at(-1)?.startingValue,
-            coverImageUrl:
-              latest && includeImages ? await deckCoverImageUrl(ctx, latest._id) : undefined,
-            lastPlayedAt: await lastPlayedAt(ctx, deck),
-            record,
-            keyRecord: record,
-          }
-        }),
+          ),
+          latest && includeImages
+            ? latest.coverImageUrl !== undefined
+              ? Promise.resolve(latest.coverImageUrl ?? undefined)
+              : deckCoverImageUrl(ctx, latest._id)
+            : Promise.resolve(undefined),
+          stats !== null ? lastPlayedAt(ctx, deck) : Promise.resolve(undefined),
+        ])
+        const fullRecord = compact ? undefined : statsRecord(stats)
+        const record = compact ? compactStatsRecord(stats) : fullRecord
+        const latestStartingValue = startingValues.at(-1)?.startingValue
+        const legacyDeck = compact ? undefined : publicDeck(deck, versions)
+        return {
+          ...legacyDeck,
+          ...compactPublicDeck(deck, versions),
+          ...(latest ? { latestVersionId: latest._id, versionNumber: latest.versionNumber } : {}),
+          versionCount: versions.length,
+          versions: versions.map((version, index) => ({
+            _id: version._id,
+            ...(version.name !== undefined ? { name: version.name } : {}),
+            versionNumber: version.versionNumber,
+            ...startingValues[index],
+          })),
+          ...(latest?.cardQuantity !== undefined ? { cardQuantity: latest.cardQuantity } : {}),
+          ...(latestStartingValue !== undefined ? { startingValue: latestStartingValue } : {}),
+          ...(coverImageUrl !== undefined ? { coverImageUrl } : {}),
+          ...(playedAt !== undefined ? { lastPlayedAt: playedAt } : {}),
+          ...(record !== undefined ? { record } : {}),
+          ...(fullRecord !== undefined ? { keyRecord: fullRecord } : {}),
+        }
+      }),
     )
-    // eslint-disable-next-line self-explanatory-code/prefer-self-explanatory-code -- Deck stats are free; installed clients still read the retired lock flag.
-    return { ownerId: user.clerkUserId, decks, capacity, analyticsLocked: false }
+    return {
+      ownerId: user.clerkUserId,
+      decks,
+      capacity,
+      // eslint-disable-next-line self-explanatory-code/prefer-self-explanatory-code -- Deck stats are free; installed clients still read the retired lock flag.
+      ...(compact ? {} : { analyticsLocked: false }),
+    }
   },
 })
 
@@ -952,43 +1019,47 @@ export const detail = query({
   handler: async (ctx, args) => {
     const { user, deck } = await ownedDeck(ctx, args.deckId)
     const stored = await activeVersions(ctx, deck._id)
-    const startingValues = await versionStartingValues(ctx, deck, stored)
-    const versions = await Promise.all(
-      stored.map(async (version, index) => ({
-        _id: version._id,
-        versionNumber: version.versionNumber,
-        name: version.name,
-        note: version.note,
-        cardCount: version.cardCount ?? 0,
-        cardQuantity: version.cardQuantity ?? 0,
-        createdAt: version.createdAt,
-        updatedAt: version.updatedAt ?? version.createdAt,
-        record: await versionRecord(ctx, version._id),
-        ...startingValues[index],
-      })),
-    )
     const selected =
       stored.find((version) => version._id === args.versionId) ?? stored[stored.length - 1]
-    const cards = selected
-      ? await ctx.db
-          .query("deckCards")
-          .withIndex("by_deck_version", (q) => q.eq("deckVersionId", selected._id))
-          .take(MAX_DECK_CARDS + 1)
-      : []
-    const includeImages = await capabilityReleased(ctx, deck.game ?? DEFAULT_DECK_GAME, "images")
-    const share = await ctx.db
-      .query("deckShares")
-      .withIndex("by_deck", (q) => q.eq("deckId", deck._id))
-      .first()
+    const [startingValues, versionRecords, cards, includeImages, share, capacity, record] =
+      await Promise.all([
+        versionStartingValues(ctx, deck, stored),
+        Promise.all(stored.map((version) => versionRecord(ctx, version._id))),
+        selected
+          ? ctx.db
+              .query("deckCards")
+              .withIndex("by_deck_version", (q) => q.eq("deckVersionId", selected._id))
+              .take(MAX_DECK_CARDS + 1)
+          : Promise.resolve([]),
+        capabilityReleased(ctx, deck.game ?? DEFAULT_DECK_GAME, "images"),
+        ctx.db
+          .query("deckShares")
+          .withIndex("by_deck", (q) => q.eq("deckId", deck._id))
+          .first(),
+        deckVersionCapacity(ctx, user, stored.length),
+        keyRecord(ctx, deck),
+      ])
+    const versions = stored.map((version, index) => ({
+      _id: version._id,
+      versionNumber: version.versionNumber,
+      name: version.name,
+      note: version.note,
+      cardCount: version.cardCount ?? 0,
+      cardQuantity: version.cardQuantity ?? 0,
+      createdAt: version.createdAt,
+      updatedAt: version.updatedAt ?? version.createdAt,
+      record: versionRecords[index],
+      ...startingValues[index],
+    }))
     return {
       deck: publicDeck(deck, stored),
       versions,
       version: selected ?? null,
       cards: cards.slice(0, MAX_DECK_CARDS).map((card) => projectCard(deck, includeImages, card)),
-      capacity: await deckVersionCapacity(ctx, user, stored.length),
+      capacity,
       shared: share !== null,
       shareMode: share?.mode ?? "view",
-      record: await keyRecord(ctx, deck),
+      record,
       // eslint-disable-next-line self-explanatory-code/prefer-self-explanatory-code -- Deck stats are free; installed clients still read the retired lock flag.
       analyticsLocked: false,
     }
@@ -1917,20 +1988,23 @@ export const statsForKey = query({
     assertDeckKey(args.deckKey)
     const deckKey =
       (await resultDeckKey(ctx, { userId: user._id, deckKey: args.deckKey })) ?? args.deckKey
-    const rows = ctx.db
-      .query("deckKeyStats")
-      .withIndex("by_user_and_deck_key_and_fingerprint", (q) =>
-        q.eq("userId", user._id).eq("deckKey", deckKey),
-      )
-    const all = await ctx.db
-      .query("deckKeyStats")
-      .withIndex("by_user_and_deck_key_and_fingerprint", (q) =>
-        q.eq("userId", user._id).eq("deckKey", deckKey).eq("fingerprint", "all"),
-      )
-      .unique()
+    const [all, rows] = await Promise.all([
+      ctx.db
+        .query("deckKeyStats")
+        .withIndex("by_user_and_deck_key_and_fingerprint", (q) =>
+          q.eq("userId", user._id).eq("deckKey", deckKey).eq("fingerprint", "all"),
+        )
+        .unique(),
+      ctx.db
+        .query("deckKeyStats")
+        .withIndex("by_user_and_deck_key_and_fingerprint", (q) =>
+          q.eq("userId", user._id).eq("deckKey", deckKey),
+        )
+        .take(51),
+    ])
     return {
       all,
-      fingerprints: (await rows.take(51)).filter((row) => row.fingerprint !== "all").slice(0, 50),
+      fingerprints: rows.filter((row) => row.fingerprint !== "all").slice(0, 50),
     }
   },
 })

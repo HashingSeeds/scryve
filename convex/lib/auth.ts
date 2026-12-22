@@ -34,19 +34,21 @@ export function generateGuestToken() {
 export async function resolveOptionalUser(ctx: Ctx): Promise<Doc<"users"> | null> {
   const identity = await ctx.auth.getUserIdentity()
   if (!identity) return null
-  const deletionRequest = await ctx.db
-    .query("accountDeletionRequests")
-    .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
-    .unique()
+  const [deletionRequest, user] = await Promise.all([
+    ctx.db
+      .query("accountDeletionRequests")
+      .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
+      .unique(),
+    ctx.db
+      .query("users")
+      .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
+      .unique(),
+  ])
   if (deletionRequest)
     throw new ConvexError({
       code: "account_deletion_in_progress",
       message: "Account deletion is in progress",
     })
-  const user = await ctx.db
-    .query("users")
-    .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
-    .unique()
   if (!user)
     throw new ConvexError({
       code: "user_not_synced",
@@ -97,19 +99,21 @@ export async function requireIdentity(ctx: Ctx) {
 // why: production redacts plain Error messages to "Server Error"; installed clients still match these exact messages.
 export async function requireUser(ctx: Ctx): Promise<Doc<"users">> {
   const identity = await requireIdentity(ctx)
-  const deletionRequest = await ctx.db
-    .query("accountDeletionRequests")
-    .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
-    .unique()
+  const [deletionRequest, user] = await Promise.all([
+    ctx.db
+      .query("accountDeletionRequests")
+      .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
+      .unique(),
+    ctx.db
+      .query("users")
+      .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
+      .unique(),
+  ])
   if (deletionRequest)
     throw new ConvexError({
       code: "account_deletion_in_progress",
       message: "Account deletion is in progress",
     })
-  const user = await ctx.db
-    .query("users")
-    .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
-    .unique()
   if (!user)
     throw new ConvexError({
       code: "user_not_synced",

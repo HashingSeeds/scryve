@@ -29,7 +29,7 @@ function MyDecksQuery({
 }) {
   const client = useConvex()
   const profile = useConnectedProfile()
-  const mine = useQuery(api.decks.listMine, profile.status === "ready" ? {} : "skip")
+  const mine = useQuery(api.decks.listMine, profile.status === "ready" ? { compact: true } : "skip")
   const unreachable = profile.status === "offline" || profile.status === "error"
   useEffect(() => {
     if (mine) {
