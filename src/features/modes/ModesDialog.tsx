@@ -26,8 +26,11 @@ function PlaneImage({ card }: { card: ModeCard }) {
     <View
       testID="plane-image"
       accessibilityLabel={card.name}
-      onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-      style={[$landscape, { height: height || undefined }]}
+      onLayout={({ nativeEvent }) => {
+        const next = nativeEvent.layout.width
+        if (next > 0) setWidth((current) => (Math.abs(next - current) >= 1 ? next : current))
+      }}
+      style={$landscape}
     >
       {width > 0 ? (
         <Image
@@ -186,7 +189,12 @@ const $quarterTurn = {
   borderRadius: 12,
   transform: [{ rotate: "90deg" }],
 }
-const $landscape: ViewStyle = { width: "100%", overflow: "hidden", borderRadius: 12 }
+const $landscape: ViewStyle = {
+  width: "100%",
+  aspectRatio: CARD_RATIO,
+  overflow: "hidden",
+  borderRadius: 12,
+}
 const $row: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",

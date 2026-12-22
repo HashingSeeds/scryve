@@ -207,9 +207,10 @@ export function DeckCardList({
     [commanderSideboard, includeSideboard, cards, side?.id],
   )
   const hasCards = !cardsUnavailable && cards.length > 0
-  const showOwnership = prereleaseBuild() && settled && hasCards
+  const ownershipEnabled = prereleaseBuild() && hasCards
+  const showOwnership = ownershipEnabled && settled
   const collectionRevision = useCollectionRevision(showOwnership)
-  const catalogSync = useCatalogSync(game, prereleaseBuild() && hasCards)
+  const catalogSync = useCatalogSync(game, ownershipEnabled)
   const ownershipViews = useMemo(() => {
     void collectionRevision
     void catalogSync.version
@@ -239,20 +240,27 @@ export function DeckCardList({
     if (!rowOwnership) return undefined
     return resolveDeckCardRowMeta(game, cards, rowOwnership)
   }, [catalogSync.version, game, rowOwnership, cards])
+  const reserveMetaSpace =
+    ownershipEnabled &&
+    (onMarkOwned !== undefined
+      ? !rowMeta
+      : catalogSync.supported && (!rowMeta || catalogSync.syncing))
   const extraData = useMemo(
-    () => ({ rowMeta, issueFilter, selectedKeys }),
-    [rowMeta, issueFilter, selectedKeys],
+    () => ({ rowMeta, reserveMetaSpace, issueFilter, selectedKeys }),
+    [rowMeta, reserveMetaSpace, issueFilter, selectedKeys],
   )
   const checkoutSupported = supportsStoreCheckout(game)
   const catalogReady = useMemo(() => {
     void catalogSync.version
     return (
-      showOwnership &&
+      ownershipEnabled &&
       checkoutSupported &&
       catalogDb.hasPrintings(game) &&
       catalogDb.hasPrices(game)
     )
-  }, [catalogSync.version, checkoutSupported, game, showOwnership])
+  }, [catalogSync.version, checkoutSupported, game, ownershipEnabled])
+  const showBuyAction =
+    ownershipEnabled && checkoutSupported && (catalogReady || catalogSync.syncing)
   const openCheckout = () => {
     if (
       commanderSideboard &&
@@ -268,15 +276,16 @@ export function DeckCardList({
   const actionRow = actions
     ? [
         { ...actions.lead, primary: true },
-        ...(catalogReady && ownership
+        ...(showBuyAction
           ? [
               {
                 label:
-                  buyMissingCount > 0
+                  ownership && buyMissingCount > 0
                     ? translate("decks:deckView.buyCount", { count: buyMissingCount })
                     : translate("decks:deckView.buy"),
                 testID: "deck-buy-missing",
-                onPress: openCheckout,
+                disabled: !catalogReady || !ownership,
+                onPress: catalogReady && ownership ? openCheckout : undefined,
               },
             ]
           : []),
@@ -374,6 +383,13 @@ export function DeckCardList({
                   />
                 ) : null}
               </View>
+            ) : !searching && ownershipEnabled ? (
+              <View
+                testID="deck-ownership-bar-placeholder"
+                accessible={false}
+                importantForAccessibility="no-hide-descendants"
+                style={themed($line)}
+              />
             ) : null}
             {!searching && hasCards && issueLine ? (
               <View testID="deck-issues" style={themed($line)}>
@@ -462,6 +478,7 @@ export function DeckCardList({
               priceCents={meta?.priceCents}
               owned={tagsMissing ? meta?.owned : undefined}
               needed={tagsMissing ? meta?.needed : undefined}
+              reserveMetaSpace={reserveMetaSpace}
               selected={selectedKeys ? selectedKeys.has(printingKey(item)) : undefined}
               onFocus={selecting ? (onToggleCard ?? onFocus) : onFocus}
               onLongPress={onStartSelection}
@@ -520,7 +537,7 @@ function replacementQuery(game: string, typeLine: string | undefined) {
   return type ? `t:${type.toLowerCase()}` : undefined
 }
 
-const DECK_ROW_HEIGHT = 76
+const DECK_ROW_HEIGHT = 84
 const NATIVE_LIST_PROPS = Platform.select({
   native: { keyboardShouldPersistTaps: "handled" } as const,
   // why: the keyboard would otherwise cover the last search results on iOS.

@@ -9,6 +9,7 @@ import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
 const BADGE_MAX_FONT_SCALE = 1.5
+export const CARD_META_STRIP_HEIGHT = 22
 
 function cardMetaDisplay({
   priceCents,
@@ -51,11 +52,13 @@ export function CardMetaStrip({
   owned,
   needed,
   compact,
+  reserveSpace,
 }: {
   priceCents?: number
   owned?: number
   needed?: number
   compact?: boolean
+  reserveSpace?: boolean
 }) {
   const { themed } = useAppTheme()
   const { priceText, ownedLabel, partial, missing } = cardMetaDisplay({
@@ -63,7 +66,17 @@ export function CardMetaStrip({
     owned,
     needed,
   })
-  if (!priceText && !ownedLabel && !missing) return null
+  if (!priceText && !ownedLabel && !missing) {
+    if (!reserveSpace) return null
+    return (
+      <View
+        testID="card-meta-strip-placeholder"
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+        style={[themed($strip), compact && themed($compactStrip)]}
+      />
+    )
+  }
 
   return (
     <View style={[themed($strip), compact && themed($compactStrip)]}>
@@ -106,6 +119,7 @@ const $strip: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   flexWrap: "wrap",
   alignItems: "center",
+  minHeight: CARD_META_STRIP_HEIGHT,
   gap: spacing.xs,
   marginTop: spacing.xxxs,
 })

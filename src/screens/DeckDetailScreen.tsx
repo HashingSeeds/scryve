@@ -291,6 +291,12 @@ function DeckDetailPlaceholder({
         contentContainerStyle={themed($loadingContent)}
         scrollEnabled={false}
       >
+        <LoadingProgress
+          testID="deck-loading-progress"
+          edge="top"
+          state={failure || access?.message ? "unavailable" : "loading"}
+          accessibilityText={failure ? statusText : translate("decks:detail.loading")}
+        />
         <View style={themed($headerBlock)}>
           <View style={themed($titleBlock)}>
             <Text
@@ -298,12 +304,7 @@ function DeckDetailPlaceholder({
               size="xl"
               text={summary?.name ?? translate("decks:deckView.title")}
             />
-            {loadingMetadata ? <Text size="sm" tone="dim" text={loadingMetadata} /> : null}
-            <LoadingProgress
-              testID="deck-loading-progress"
-              state={failure || access?.message ? "unavailable" : "loading"}
-              accessibilityText={failure ? statusText : translate("decks:detail.loading")}
-            />
+            {loadingMetadata ? <Text size="xs" tone="dim" text={loadingMetadata} /> : null}
           </View>
           {access?.message ? (
             <Button text={access.actionLabel ?? access.message} onPress={access.request} />
@@ -323,6 +324,22 @@ function DeckDetailPlaceholder({
               {failure.kind === "unavailable" ? (
                 <Button testID="retry-deck-detail" tx="common:retry" onPress={failure.retry} />
               ) : null}
+            </View>
+          ) : !access?.message ? (
+            <View
+              testID="deck-loading-chrome"
+              accessible={false}
+              importantForAccessibility="no-hide-descendants"
+            >
+              <View style={themed($loadingActionsRow)}>
+                <View style={themed($loadingActionBar)} />
+                <View style={themed($loadingActionBar)} />
+              </View>
+              <View style={themed($loadingTools)}>
+                <View style={themed($loadingToolBar)} />
+                <View style={themed($loadingToolBar)} />
+              </View>
+              {prereleaseBuild() ? <View style={$loadingOwnershipBar} /> : null}
             </View>
           ) : null}
         </View>
@@ -3108,17 +3125,41 @@ const $loadingContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   width: "100%",
   maxWidth: 720,
   alignSelf: "center",
-  gap: spacing.sm,
   paddingHorizontal: spacing.md,
   paddingBottom: spacing.lg,
 })
 
 const $queryFailure: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
+  paddingTop: spacing.md,
   alignItems: "flex-start",
 })
-const $headerBlock: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.md })
-const $titleBlock: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xxs })
+const $headerBlock: ThemedStyle<ViewStyle> = () => ({})
+const $titleBlock: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  gap: spacing.xxs,
+  paddingTop: spacing.sm,
+})
+const $loadingActionsRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  gap: spacing.xs,
+  paddingTop: spacing.md,
+})
+const $loadingActionBar: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
+  flex: 1,
+  minHeight: 44,
+  borderRadius: radius.md,
+  backgroundColor: colors.separator,
+})
+const $loadingTools: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  gap: spacing.xs,
+  paddingTop: spacing.sm,
+})
+const $loadingToolBar: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
+  minHeight: 44,
+  borderRadius: radius.md,
+  backgroundColor: colors.separator,
+})
+const $loadingOwnershipBar: ViewStyle = { minHeight: 32 }
 
 const $syncFailure: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
 
