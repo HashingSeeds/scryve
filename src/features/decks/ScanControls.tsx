@@ -113,21 +113,17 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
               : item.tone === "dim"
                 ? ON_CAMERA_DIM
                 : ON_CAMERA
+        const isFinish = item.key === "finish"
         return (
           <View
             key={item.key}
+            testID={`card-scan-bar-${item.key}-segment`}
             style={[
               $segmentWrap,
-              item.key === "finish" && $finishSegment,
+              isFinish && $finishSegment,
               items.length > 2 && item.key === "where" && $sectionRow,
             ]}
           >
-            {item.confidence === "amber" || item.confidence === "red" ? (
-              <View
-                pointerEvents="none"
-                style={[$outline, item.confidence === "amber" ? $segmentAmber : $segmentRed]}
-              />
-            ) : null}
             {item.onConfirm ? (
               <TouchableOpacity
                 testID={`card-scan-bar-${item.key}-confirm`}
@@ -149,14 +145,14 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
               disabled={!item.onPress}
               style={[
                 $segmentButton,
-                !item.onConfirm && (item.key === "finish" || item.key === "set") && $reserveTick,
+                !item.onConfirm && (isFinish || item.key === "set") && $reserveTick,
               ]}
               onPress={item.onPress}
             >
               <Text
                 size="xs"
                 weight="medium"
-                numberOfLines={1}
+                numberOfLines={isFinish ? 2 : 1}
                 adjustsFontSizeToFit
                 minimumFontScale={0.85}
                 style={[$segmentLabel, { color }]}
@@ -164,6 +160,12 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
               />
               {item.dropdown ? <Icon icon="chevronDown" size={14} color={color} /> : null}
             </TouchableOpacity>
+            {item.confidence === "amber" || item.confidence === "red" ? (
+              <View
+                pointerEvents="none"
+                style={[$outline, item.confidence === "amber" ? $segmentAmber : $segmentRed]}
+              />
+            ) : null}
           </View>
         )
       })}
@@ -547,21 +549,24 @@ const $segmentWrap: ViewStyle = {
   minWidth: 90,
   flexDirection: "row",
   minHeight: 44,
+  borderRadius: radius.sm,
+  overflow: "hidden",
 }
-const $finishSegment: ViewStyle = { flex: 1.2, minWidth: 108 }
+const $finishSegment: ViewStyle = { flexBasis: "100%" }
 const $sectionRow: ViewStyle = { flexBasis: "100%" }
+const BUTTON_PAD = 6
 const $segmentButton: ViewStyle = {
   flex: 1,
   minWidth: 0,
   flexDirection: "row",
   alignItems: "center",
   justifyContent: "center",
-  gap: 2,
-  paddingHorizontal: 2,
+  gap: 4,
+  paddingHorizontal: BUTTON_PAD,
 }
-const $segmentLabel: TextStyle = { flexShrink: 1 }
+const $segmentLabel: TextStyle = { flexShrink: 1, textAlign: "center" }
 const TICK_WIDTH = 44
-const $reserveTick: ViewStyle = { paddingStart: TICK_WIDTH + 2 }
+const $reserveTick: ViewStyle = { paddingStart: TICK_WIDTH + BUTTON_PAD }
 const $confirmTick: ViewStyle = {
   width: TICK_WIDTH,
   borderEndColor: CAMERA_HAIRLINE,

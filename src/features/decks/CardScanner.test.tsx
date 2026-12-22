@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { AccessibilityInfo, Modal, Platform, View } from "react-native"
+import { AccessibilityInfo, Modal, Platform, StyleSheet, View } from "react-native"
 import { useNetworkState } from "expo-network"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
@@ -20,6 +20,7 @@ import {
   FACE_SIGNATURE_COLS,
   FACE_SIGNATURE_ROWS,
 } from "./faceSignature"
+import { LastCardBar } from "./ScanControls"
 import { SCAN_FLIGHT_MS } from "./ScanFlight"
 import { reconcileReadWithHint } from "./scanReconcile"
 import { clearCardNameIndexCache, useCardNameIndex } from "./useCardNameIndex"
@@ -3392,6 +3393,61 @@ describe("printing review offered in development builds", () => {
     expect(view.getByTestId("card-scan-bar-finish-confirm")).toBeTruthy()
     fireEvent.press(view.getByTestId("card-scan-bar-finish"))
     expect(view.getByTestId("card-scan-finish-sheet")).toBeTruthy()
+  })
+
+  test("the finish bar segment uses a full row, allows wrapping, and reserves the leading check slot", () => {
+    const onConfirm = jest.fn()
+    const onPress = jest.fn()
+    const view = render(
+      <ThemeProvider>
+        <LastCardBar
+          items={[
+            {
+              key: "finish",
+              label: "Double Rainbow Foil",
+              confidence: "amber",
+              dropdown: true,
+              onConfirm,
+              onPress,
+            },
+            {
+              key: "set",
+              label: "TMC",
+              confidence: "amber",
+              dropdown: true,
+              onConfirm,
+              onPress,
+            },
+          ]}
+        />
+      </ThemeProvider>,
+    )
+    const finishSegmentStyle = StyleSheet.flatten(
+      view.getByTestId("card-scan-bar-finish-segment").props.style,
+    )
+    expect(finishSegmentStyle.flexBasis).toBe("100%")
+    const finishText = view.getByText("Double Rainbow Foil")
+    expect(finishText.props.numberOfLines).toBe(2)
+    const confirmStyle = StyleSheet.flatten(
+      view.getByTestId("card-scan-bar-finish-confirm").props.style,
+    )
+    const buttonBefore = StyleSheet.flatten(view.getByTestId("card-scan-bar-finish").props.style)
+    expect(confirmStyle.width).toBe(44)
+    expect(buttonBefore.paddingHorizontal).toBe(6)
+
+    view.rerender(
+      <ThemeProvider>
+        <LastCardBar
+          items={[
+            { key: "finish", label: "Double Rainbow Foil", dropdown: true, onPress },
+            { key: "set", label: "TMC", dropdown: true, onPress },
+          ]}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.queryByTestId("card-scan-bar-finish-confirm")).toBeNull()
+    const buttonAfter = StyleSheet.flatten(view.getByTestId("card-scan-bar-finish").props.style)
+    expect(buttonAfter.paddingStart).toBe(50)
   })
 
   test("manual printing pick clears amber confidence to green without prompting", async () => {
