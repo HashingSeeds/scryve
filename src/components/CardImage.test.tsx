@@ -170,7 +170,6 @@ describe("CardImage", () => {
     expect(initialGridStyle.overflow).toBe("hidden")
     expect(gridRenders).toBe(1)
 
-    // why: minor layout rounding within tolerance should not force a second render pass.
     fireEvent(gridImage, "layout", { nativeEvent: { layout: { width: 174, height: 242 } } })
     expect(gridRenders).toBe(1)
 

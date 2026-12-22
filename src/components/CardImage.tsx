@@ -84,14 +84,21 @@ function subscribeKey(key: string, listener: () => void) {
 }
 function publish(key: string, value: Fallback) {
   fallbacks.set(key, value)
+  const evicted: string[] = []
   // why: a mounted card recreates an evicted live entry, which would evict another card's, looping forever.
   if (fallbacks.size > 200) {
     const now = Date.now()
     fallbacks.forEach((entry, cached) => {
-      if (entry.expiresAt <= now) fallbacks.delete(cached)
+      if (entry.expiresAt <= now) {
+        fallbacks.delete(cached)
+        if (cached !== key) evicted.push(cached)
+      }
     })
   }
   listenersByKey.get(key)?.forEach((listener) => listener())
+  for (const cached of evicted) {
+    listenersByKey.get(cached)?.forEach((listener) => listener())
+  }
 }
 
 function publishPaused(key: string, failed: Set<string>) {

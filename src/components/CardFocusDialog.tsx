@@ -696,7 +696,7 @@ export function CardFocusDialog({
                 onOpenRule={onOpenRule}
               />
             ) : null}
-            {!details && !detailsError ? (
+            {detailsPending ? (
               <Text size="sm" tone="dim" tx="decks:cardFocus.loadingDetails" />
             ) : null}
             {showRulings && rulingsGame ? (

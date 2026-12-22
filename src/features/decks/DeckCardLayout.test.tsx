@@ -379,4 +379,15 @@ describe("CardFocusDialog async details layout stability", () => {
       jest.useRealTimers()
     }
   })
+
+  it("omits loading details copy when no details loader is supplied", () => {
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardFocusDialog card={card} visible onClose={jest.fn()} onDismissed={jest.fn()} />
+      </ThemeProvider>,
+    )
+
+    expect(view.queryByText(/loading details/i)).toBeNull()
+    expect(view.getByTestId("card-rulings-section")).toBeTruthy()
+  })
 })
