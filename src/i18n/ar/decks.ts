@@ -616,6 +616,8 @@ export default {
     movedToCollection_many: "تم نقل {{count}} نسخةً إلى مقتنياتك",
     movedToCollection_other: "تم نقل {{count}} نسخة إلى مقتنياتك",
     places: "الأماكن",
+    binders: "الحافظات",
+    noBinders: "أضف حافظة أو صندوقًا لتنظيم البطاقات.",
     unsorted: "غير مصنّفة",
     addPlace: "جديد",
     newPlace: "ألبوم أو صندوق جديد",

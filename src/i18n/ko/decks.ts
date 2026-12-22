@@ -564,6 +564,8 @@ export default {
     moveBoughtToCollection: "컬렉션으로 이동",
     movedToCollection_other: "{{count}}장을 컬렉션으로 이동했습니다",
     places: "보관 장소",
+    binders: "바인더",
+    noBinders: "카드를 정리하려면 바인더나 보관함을 추가하세요.",
     unsorted: "미분류",
     addPlace: "새로 만들기",
     newPlace: "새 바인더 또는 박스",

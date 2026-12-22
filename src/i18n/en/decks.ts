@@ -772,6 +772,10 @@ const decks = {
     movedToCollection_other: "Moved {{count}} copies to your collection",
     // Heading over the places cards physically sit: each binder and box, and Unsorted.
     places: "Places",
+    // Section heading on My cards over the player's card binders and boxes (below Decks).
+    binders: "Binders",
+    // Dim empty state under the Binders heading when the player has not created any binders or boxes yet.
+    noBinders: "Add a binder or box to organize cards.",
     // The place for owned cards that aren't in any binder or box.
     unsorted: "Unsorted",
     // Short button beside the Places heading that makes a new binder or box.

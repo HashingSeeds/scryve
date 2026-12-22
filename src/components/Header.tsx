@@ -20,8 +20,17 @@ import type { ThemedStyle } from "@/theme/types"
 import { type BackRoute, fitBackLabel, useBackLabel } from "@/utils/useBackLabel"
 import { ExtendedEdge, useSafeAreaInsetsStyle } from "@/utils/useSafeAreaInsetsStyle"
 
+import { ActionMenu } from "./ActionMenu"
+import type { DeckAction } from "./DeckActionsSheet"
 import { Icon, IconTypes, PressableIcon } from "./Icon"
 import { Text, TextProps } from "./Text"
+
+export interface HeaderTitleMenu {
+  actions: readonly DeckAction[]
+  accessibilityLabel?: string
+  testID?: string
+  menuTestID?: string
+}
 
 export interface HeaderProps {
   /**
@@ -45,6 +54,7 @@ export interface HeaderProps {
   titleTestID?: string
   titleAccessibilityLabel?: string
   onTitlePress?: () => void
+  titleMenu?: HeaderTitleMenu
   leftIcon?: IconTypes
   leftIconColor?: string
   /**
@@ -135,6 +145,7 @@ export function Header(props: HeaderProps) {
     titleTestID,
     titleAccessibilityLabel,
     onTitlePress,
+    titleMenu,
     titleContainerStyle: $titleContainerStyleOverride,
     style: $styleOverride,
     titleStyle: $titleStyleOverride,
@@ -198,10 +209,10 @@ export function Header(props: HeaderProps) {
 
         {!!titleContent && (
           <View
-            testID={onTitlePress ? undefined : titleTestID}
+            testID={onTitlePress || titleMenu ? undefined : titleTestID}
             onLayout={measuresTitle ? measureTitle("row") : undefined}
             style={[
-              titleAccessory || onTitlePress
+              titleAccessory || onTitlePress || titleMenu
                 ? $titleWrapperAccessoryPointerEvents
                 : $titleWrapperPointerEvents,
               !!titleAccessory && themed($titleWrapperRow),
@@ -216,7 +227,23 @@ export function Header(props: HeaderProps) {
               $titleContainerStyleOverride,
             ]}
           >
-            {onTitlePress ? (
+            {titleMenu ? (
+              <ActionMenu
+                actions={titleMenu.actions}
+                align="center"
+                accessibilityLabel={
+                  titleMenu.accessibilityLabel ??
+                  titleAccessibilityLabel ??
+                  (typeof titleContent === "string" ? titleContent : "")
+                }
+                testID={titleMenu.testID ?? titleTestID}
+                menuTestID={titleMenu.menuTestID}
+                style={themed($titleButton)}
+              >
+                {titleText}
+                {titleAccessory}
+              </ActionMenu>
+            ) : onTitlePress ? (
               <TouchableOpacity
                 testID={titleTestID}
                 accessibilityRole="button"
@@ -280,6 +307,45 @@ export function HeaderIcon({
       onPress={onPress}
       containerStyle={[themed($actionIconContainer), disabled && $disabledIcon]}
     />
+  )
+}
+
+export function HeaderMenuIcon({
+  icon,
+  label,
+  actions,
+  header,
+  headerTestID,
+  disabled,
+  testID,
+  menuTestID,
+  badge,
+}: {
+  icon: IconTypes
+  label: string
+  actions: readonly DeckAction[]
+  header?: string
+  headerTestID?: string
+  disabled?: boolean
+  testID?: string
+  menuTestID?: string
+  badge?: ReactNode
+}) {
+  const { themed, theme } = useAppTheme()
+  return (
+    <ActionMenu
+      actions={actions}
+      header={header}
+      headerTestID={headerTestID}
+      accessibilityLabel={label}
+      disabled={disabled}
+      testID={testID}
+      menuTestID={menuTestID}
+      style={[themed($menuIconContainer), disabled && $disabledIcon]}
+    >
+      <Icon icon={icon} size={24} color={theme.colors.tint} />
+      {badge}
+    </ActionMenu>
   )
 }
 
@@ -469,6 +535,14 @@ const $actionIconContainer: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   zIndex: 2,
 })
 
+const $menuIconContainer: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  alignItems: "center",
+  justifyContent: "center",
+  height: 56,
+  minWidth: 44,
+  paddingHorizontal: spacing.md,
+})
+
 const $actionFillerContainer: ViewStyle = {
   width: 16,
 }
@@ -490,7 +564,9 @@ const $titleButton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexShrink: 1,
   flexDirection: "row",
   alignItems: "center",
+  justifyContent: "center",
   gap: spacing.xxs,
+  minWidth: 44,
   minHeight: 44,
 })
 
