@@ -1,9 +1,11 @@
 import {
   buildPullListDeckChanges,
   formatPullListCopiesSummary,
+  importPullListFinds,
   matchPullListScan,
   resolvePullListCollectionInputs,
   selectUnimportedCopies,
+  unimportedPullListItems,
 } from "./pullList"
 import type { PullListItem } from "../../../convex/lib/pullLists"
 
@@ -255,5 +257,92 @@ describe("pullList helpers", () => {
     expect(summary).toContain("#123")
     expect(summary).toContain("Chain Lightning")
     expect(summary).toContain("DMR")
+  })
+
+  it("excludes server-claimed copyIds even after a later manual pull increment", () => {
+    const item: PullListItem = {
+      id: "bolt-manual",
+      name: "Lightning Bolt",
+      quantity: 2,
+      pulled: 2,
+      pulledCopies: [{ id: "c1", printingId: "fdn-1", finish: "foil" }],
+    }
+    const unimported = unimportedPullListItems(
+      "token-copy-ids-test",
+      [item],
+      [{ itemId: "bolt-manual", quantity: 1, copyIds: ["c1"] }],
+    )
+    expect(unimported).toHaveLength(1)
+    expect(unimported[0].quantity).toBe(1)
+    expect(unimported[0].copies).toEqual([])
+  })
+
+  it("preserves updateDeckList across lost-response claim retries and reports skipped/not_found failures", async () => {
+    const item: PullListItem = {
+      id: "offer-retry",
+      name: "Arcane Signet",
+      quantity: 1,
+      pulled: 1,
+      offered: true,
+      cardId: "11111111-1111-4111-8111-111111111111",
+      printingId: "22222222-2222-4222-8222-222222222222",
+      pulledCopies: [
+        {
+          id: "copy-offer-retry",
+          name: "Arcane Signet",
+          cardId: "11111111-1111-4111-8111-111111111111",
+          printingId: "22222222-2222-4222-8222-222222222222",
+          finish: "foil",
+        },
+      ],
+    }
+    const token = "token-lost-response-retry"
+    let attempts = 0
+    const claimImport = jest.fn(async ({ operationId }: { operationId: string }) => {
+      attempts += 1
+      if (attempts === 1) throw new Error("network lost")
+      return {
+        operationId,
+        granted: [{ itemId: item.id, quantity: 1, copyIds: ["copy-offer-retry"] }],
+        imported: [{ itemId: item.id, quantity: 1, copyIds: ["copy-offer-retry"] }],
+      }
+    })
+    const applyDeckUpdates = jest.fn(async () => ({
+      status: "updated" as const,
+      appliedCount: 0,
+      skippedCount: 1,
+    }))
+
+    await expect(
+      importPullListFinds({
+        token,
+        title: "Retry Deck",
+        game: "mtg",
+        sourceDeckKey: "deck-retry",
+        place: "deck",
+        items: [item],
+        selections: [{ item, quantity: 1, copies: item.pulledCopies }],
+        claimImport,
+        applyDeckUpdates,
+        updateDeckList: true,
+      }),
+    ).rejects.toThrow("network lost")
+
+    const retryResult = await importPullListFinds({
+      token,
+      title: "Retry Deck",
+      game: "mtg",
+      sourceDeckKey: "deck-retry",
+      place: "deck",
+      items: [item],
+      selections: [],
+      claimImport,
+      applyDeckUpdates,
+      updateDeckList: false,
+    })
+
+    expect(applyDeckUpdates).toHaveBeenCalledTimes(1)
+    expect(retryResult.importedCount).toBe(1)
+    expect(retryResult.deckUpdateFailed).toBe(true)
   })
 })

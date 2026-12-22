@@ -224,7 +224,8 @@ export function PullListConfirmSheet({
         claimImport,
         ackImport,
         reconcileToBuy,
-        applyDeckUpdates: canUpdateDeck && updateDeckChecked ? applyDeckUpdates : undefined,
+        applyDeckUpdates,
+        updateDeckList: canUpdateDeck && updateDeckChecked,
       })
       if (result.importedCount > 0) {
         onAdded?.({

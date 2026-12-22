@@ -190,7 +190,9 @@ function applyPendingOps(
       if (!copies) continue
       const copyIndex = copies.findIndex((entry) => entry.id === op.copyId)
       if (copyIndex === -1) continue
-      const updatedCopy: PullListPulledCopy = { ...copies[copyIndex], ...op.patch, id: op.copyId }
+      const mergedCopy: PullListPulledCopy = { ...copies[copyIndex], ...op.patch, id: op.copyId }
+      const updatedCopy: PullListPulledCopy =
+        op.patch.replacement === false ? { ...mergedCopy, replacement: undefined } : mergedCopy
       const nextCopies = copies.slice()
       nextCopies[copyIndex] = updatedCopy
       if (item.offered && nextCopies.length === 1) {
@@ -669,18 +671,20 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     }
   }
 
-  function handleReplaceTargets(cardName: string): ScanReplaceTarget[] {
-    const currentItems = applyPendingOps(serverItemsRef.current, pendingOpsRef.current)
-    const key = nameSearchKey(cardName)
-    const open = currentItems.filter((item) => !item.offered && item.pulled < item.quantity)
-    open.sort((a, b) => {
-      const aSame = nameSearchKey(a.name) === key
-      const bSame = nameSearchKey(b.name) === key
-      if (aSame !== bSame) return aSame ? -1 : 1
-      return a.name.localeCompare(b.name)
-    })
-    return open.map(toReplaceTarget)
-  }
+  const handleReplaceTargets = useCallback(
+    (cardName: string): ScanReplaceTarget[] => {
+      const key = nameSearchKey(cardName)
+      const open = effectiveItems.filter((item) => !item.offered && item.pulled < item.quantity)
+      open.sort((a, b) => {
+        const aSame = nameSearchKey(a.name) === key
+        const bSame = nameSearchKey(b.name) === key
+        if (aSame !== bSame) return aSame ? -1 : 1
+        return a.name.localeCompare(b.name)
+      })
+      return open.map(toReplaceTarget)
+    },
+    [effectiveItems],
+  )
 
   function handleUpdateScanPrinting(scanId: number, update: ScannedPrintingUpdate): boolean {
     const tracked = scanCopiesRef.current.get(scanId)
@@ -693,6 +697,24 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     const collectorNumber = printing?.collectorNumber ?? update.collectorNumber
     const imageUrl = printing?.imageUrl ?? update.imageUrl
     const smallImageUrl = printing?.smallImageUrl ?? update.smallImageUrl ?? update.imageUrl
+    const currentItem = applyPendingOps(serverItemsRef.current, pendingOpsRef.current).find(
+      (item) => item.id === tracked.itemId,
+    )
+    const violatesRequestedPrinting = Boolean(
+      tracked.mode === "match" &&
+      currentItem &&
+      (nameSearchKey(update.name) !== nameSearchKey(currentItem.name) ||
+        (currentItem.printingId &&
+          update.printingId &&
+          currentItem.printingId !== update.printingId) ||
+        (currentItem.setCode &&
+          setCode &&
+          currentItem.setCode.toLowerCase() !== setCode.toLowerCase()) ||
+        (currentItem.collectorNumber &&
+          collectorNumber &&
+          currentItem.collectorNumber.toLowerCase() !== collectorNumber.toLowerCase())),
+    )
+    const isReplacement = tracked.mode === "replace" || violatesRequestedPrinting
     const patch: Omit<PullListPulledCopy, "id"> = {
       name: update.name,
       ...(cardId ? { cardId } : {}),
@@ -704,9 +726,13 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       ...(update.language ? { language: update.language } : {}),
       ...(imageUrl ? { imageUrl } : {}),
       ...(smallImageUrl ? { smallImageUrl } : {}),
-      ...(tracked.mode === "replace" ? { replacement: true } : {}),
+      ...(tracked.mode !== "add" ? { replacement: isReplacement } : {}),
     }
-    const nextCopy: PullListPulledCopy = { id: tracked.copyId, ...patch }
+    const nextCopy: PullListPulledCopy = {
+      id: tracked.copyId,
+      ...patch,
+      ...(isReplacement ? { replacement: true } : { replacement: undefined }),
+    }
     scanCopiesRef.current.set(scanId, { ...tracked, name: update.name, copy: nextCopy })
     const opId = nextOpId.current++
     enqueueCopyOp(
@@ -1003,10 +1029,27 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           card={(() => {
             const singleCopy =
               focusedItem.pulledCopies?.length === 1 ? focusedItem.pulledCopies[0] : undefined
-            const focusedName =
-              singleCopy?.replacement && singleCopy.name ? singleCopy.name : focusedItem.name
+            const isDifferentCardReplacement = Boolean(
+              singleCopy?.replacement &&
+              singleCopy.name &&
+              nameSearchKey(singleCopy.name) !== nameSearchKey(focusedItem.name),
+            )
+            if (isDifferentCardReplacement && singleCopy) {
+              return {
+                name: singleCopy.name!,
+                quantity: focusedItem.quantity,
+                boardLabel: translate("decks:pullList.title"),
+                game: pullList.game,
+                cardId: singleCopy.cardId ?? singleCopy.printingId,
+                printingId: singleCopy.printingId,
+                setCode: singleCopy.setCode,
+                collectorNumber: singleCopy.collectorNumber,
+                imageUrl: singleCopy.imageUrl,
+                smallImageUrl: singleCopy.smallImageUrl,
+              }
+            }
             return {
-              name: focusedName,
+              name: focusedItem.name,
               quantity: focusedItem.quantity,
               boardLabel: translate("decks:pullList.title"),
               game: pullList.game,

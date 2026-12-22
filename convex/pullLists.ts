@@ -810,7 +810,13 @@ export const claimImport = mutation({
 
     const serverItems = new Map(pullList.items.map((item) => [item.id, item]))
     const importedByItem = new Map(
-      (existing?.imported ?? []).map((entry) => [entry.itemId, entry.quantity]),
+      (existing?.imported ?? []).map((entry) => [
+        entry.itemId,
+        {
+          quantity: entry.quantity,
+          copyIds: entry.copyIds ? new Set(entry.copyIds) : undefined,
+        },
+      ]),
     )
     const requestedUpTo = new Map<string, number>()
     for (const request of args.requests) {
@@ -829,17 +835,42 @@ export const claimImport = mutation({
       const serverItem = serverItems.get(itemId)
       if (!serverItem) continue
       const target = Math.min(serverItem.pulled, upToPulled)
-      const currentImported = importedByItem.get(itemId) ?? 0
+      const currentEntry = importedByItem.get(itemId)
+      const currentImported = currentEntry?.quantity ?? 0
       const delta = Math.max(0, target - currentImported)
       if (delta > 0) {
-        importedByItem.set(itemId, currentImported + delta)
-        granted.push({ itemId, quantity: delta })
+        const allCopies = serverItem.pulledCopies ?? []
+        const knownCopyIds = currentEntry?.copyIds
+        let availableCopies = allCopies
+        if (knownCopyIds) {
+          availableCopies = allCopies.filter((copy) => !knownCopyIds.has(copy.id))
+        } else if (currentImported > 0 && allCopies.length > 0) {
+          const unscanned = Math.max(0, serverItem.pulled - allCopies.length)
+          const skip = Math.max(0, currentImported - unscanned)
+          availableCopies = allCopies.slice(skip)
+        }
+        const grantedCopyIds = availableCopies.slice(0, delta).map((copy) => copy.id)
+        const nextCopyIds = new Set(knownCopyIds ?? [])
+        for (const copyId of grantedCopyIds) nextCopyIds.add(copyId)
+        importedByItem.set(itemId, {
+          quantity: currentImported + delta,
+          copyIds: nextCopyIds.size > 0 ? nextCopyIds : undefined,
+        })
+        granted.push({
+          itemId,
+          quantity: delta,
+          ...(grantedCopyIds.length > 0 ? { copyIds: grantedCopyIds } : {}),
+        })
       }
     }
 
     const nextImported: PullListImportQuantity[] = [...importedByItem.entries()]
-      .filter(([, quantity]) => quantity > 0)
-      .map(([itemId, quantity]) => ({ itemId, quantity }))
+      .filter(([, entry]) => entry.quantity > 0)
+      .map(([itemId, entry]) => ({
+        itemId,
+        quantity: entry.quantity,
+        ...(entry.copyIds && entry.copyIds.size > 0 ? { copyIds: [...entry.copyIds] } : {}),
+      }))
     const nextRecentOps = [...currentRecentOps, { operationId, granted }]
     const now = Date.now()
 
@@ -913,7 +944,6 @@ const pullListDeckChangeValidator = v.object({
   replacedPrintingId: v.optional(v.string()),
 })
 
-/** why: lets the owner apply accepted pull-list additions and replacements directly to the source deck's latest version without manual re-editing. */
 export const applyDeckListUpdates = mutation({
   args: {
     token: v.string(),
@@ -977,10 +1007,11 @@ export const applyDeckListUpdates = mutation({
     const versions = (
       await ctx.db
         .query("deckVersions")
-        .withIndex("by_deck_and_version_number", (q) => q.eq("deckId", deck._id))
-        .order("asc")
+        .withIndex("by_deck_and_archived_at", (q) =>
+          q.eq("deckId", deck._id).eq("archivedAt", undefined),
+        )
         .take(MAX_DECK_VERSIONS * 4)
-    ).filter((version) => version.archivedAt === undefined)
+    ).sort((left, right) => left.versionNumber - right.versionNumber)
     const latest = versions[versions.length - 1]
     const existingRows = latest
       ? await ctx.db
@@ -1075,66 +1106,110 @@ export const applyDeckListUpdates = mutation({
         continue
       }
 
-      let targetSection = "main"
-      let targetBoard: "main" | "sideboard" | "commander" | undefined = "main"
-
       if (raw.kind === "replace") {
         const replacedPrinting = optionalTrimmed(raw.replacedPrintingId, MAX_FIELD_ID_LENGTH)
         const replacedCard = optionalTrimmed(raw.replacedCardId, MAX_FIELD_ID_LENGTH)
         const replacedKey = raw.replacedName ? nameSearchKey(raw.replacedName) : ""
-        let remainingToCut = quantity
-        const findCandidate = () => {
-          const indices = nextCards.map((_, idx) => idx)
-          const nonCommanderFirst = [
-            ...indices.filter(
-              (idx) => (nextCards[idx].section ?? nextCards[idx].board) !== "commander",
-            ),
-            ...indices.filter(
-              (idx) => (nextCards[idx].section ?? nextCards[idx].board) === "commander",
-            ),
-          ]
-          if (replacedPrinting) {
-            const exact = nonCommanderFirst.find(
-              (idx) =>
-                (nextCards[idx].printingId ?? nextCards[idx].scryfallId) === replacedPrinting,
-            )
-            if (exact !== undefined) return exact
+        const indices = nextCards.map((_, idx) => idx)
+        const orderedIndices = [
+          ...indices.filter(
+            (idx) => (nextCards[idx].section ?? nextCards[idx].board) !== "commander",
+          ),
+          ...indices.filter(
+            (idx) => (nextCards[idx].section ?? nextCards[idx].board) === "commander",
+          ),
+        ]
+        const matchedIndices: number[] = []
+        const seen = new Set<number>()
+        const collect = (predicate: (idx: number) => boolean) => {
+          for (const idx of orderedIndices) {
+            if (!seen.has(idx) && predicate(idx)) {
+              seen.add(idx)
+              matchedIndices.push(idx)
+            }
           }
-          if (replacedCard) {
-            const byCard = nonCommanderFirst.find(
-              (idx) => (nextCards[idx].cardId ?? nextCards[idx].oracleId) === replacedCard,
-            )
-            if (byCard !== undefined) return byCard
-          }
-          if (replacedKey) {
-            return nonCommanderFirst.find(
-              (idx) => nameSearchKey(nextCards[idx].name) === replacedKey,
-            )
-          }
-          return undefined
+        }
+        if (replacedPrinting) {
+          collect(
+            (idx) => (nextCards[idx].printingId ?? nextCards[idx].scryfallId) === replacedPrinting,
+          )
+        }
+        if (replacedCard) {
+          collect((idx) => (nextCards[idx].cardId ?? nextCards[idx].oracleId) === replacedCard)
+        }
+        if (replacedKey) {
+          collect((idx) => nameSearchKey(nextCards[idx].name) === replacedKey)
         }
 
-        let capturedSection = false
-        while (remainingToCut > 0) {
-          const idx = findCandidate()
-          if (idx === undefined) break
+        const plannedCuts: {
+          idx: number
+          cut: number
+          section: string
+          board: "main" | "sideboard" | "commander" | undefined
+        }[] = []
+        let remainingToCut = quantity
+        for (const idx of matchedIndices) {
+          if (remainingToCut <= 0) break
           const row = nextCards[idx]
-          if (!capturedSection) {
-            targetSection = row.section ?? row.board ?? "main"
-            targetBoard = row.board
-            capturedSection = true
-          }
+          if (row.quantity <= 0) continue
           const cut = Math.min(row.quantity, remainingToCut)
           remainingToCut -= cut
-          if (row.quantity <= cut) {
-            nextCards.splice(idx, 1)
+          plannedCuts.push({
+            idx,
+            cut,
+            section: row.section ?? row.board ?? "main",
+            board: row.board,
+          })
+        }
+
+        if (remainingToCut > 0) {
+          skippedCount += 1
+          continue
+        }
+
+        const sectionInserts = new Map<
+          string,
+          {
+            section: string
+            board: "main" | "sideboard" | "commander" | undefined
+            quantity: number
+          }
+        >()
+        for (const plan of plannedCuts) {
+          const existing = sectionInserts.get(plan.section)
+          if (existing) existing.quantity += plan.cut
+          else
+            sectionInserts.set(plan.section, {
+              section: plan.section,
+              board: plan.board,
+              quantity: plan.cut,
+            })
+        }
+
+        for (const plan of [...plannedCuts].sort((a, b) => b.idx - a.idx)) {
+          const row = nextCards[plan.idx]
+          if (row.quantity <= plan.cut) {
+            nextCards.splice(plan.idx, 1)
           } else {
-            nextCards[idx] = { ...row, quantity: row.quantity - cut }
+            nextCards[plan.idx] = { ...row, quantity: row.quantity - plan.cut }
           }
         }
+
+        for (const insert of sectionInserts.values()) {
+          upsertCard(insert.section, insert.board, {
+            name,
+            quantity: insert.quantity,
+            cardId,
+            printingId,
+            imageUrl,
+            smallImageUrl,
+          })
+        }
+        appliedCount += 1
+        continue
       }
 
-      upsertCard(targetSection, targetBoard, {
+      upsertCard("main", "main", {
         name,
         quantity,
         cardId,

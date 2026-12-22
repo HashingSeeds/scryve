@@ -80,11 +80,13 @@ export interface PendingPullListClaim {
   operationId: string
   place: "deck" | "unsorted" | (string & {})
   requests: PullListClaimRequest[]
+  updateDeckList?: boolean
 }
 
 export interface ServerImportedCount {
   itemId: string
   quantity: number
+  copyIds?: readonly string[]
 }
 
 export interface ClaimImportResponse {
@@ -235,6 +237,9 @@ export function readPullListImportLedger(
                   request.upToPulled >= 0,
                 ),
             ),
+            ...(typeof parsed.pendingClaim.updateDeckList === "boolean"
+              ? { updateDeckList: parsed.pendingClaim.updateDeckList }
+              : {}),
           }
         : undefined
     const pendingToBuyBatches: PendingToBuyBatch[] = []
@@ -362,19 +367,23 @@ export function selectUnimportedCopies(
   quantity: number,
   importedCount: number,
   importedCopyIds: ReadonlySet<string>,
+  hasAuthoritativeCopyIds = false,
 ): PullListPulledCopy[] {
   const allCopies = item.pulledCopies ?? []
   if (allCopies.length === 0 || quantity <= 0) return []
-  let locallyImportedCount = 0
+  let knownImportedCount = 0
   const remaining: PullListPulledCopy[] = []
   for (const copy of allCopies) {
     if (importedCopyIds.has(copy.id)) {
-      locallyImportedCount += 1
+      knownImportedCount += 1
     } else {
       remaining.push(copy)
     }
   }
-  const extraRemoteImported = Math.max(0, importedCount - locallyImportedCount)
+  if (hasAuthoritativeCopyIds) {
+    return remaining.slice(0, quantity)
+  }
+  const extraRemoteImported = Math.max(0, importedCount - knownImportedCount)
   const unscannedCount = Math.max(0, item.pulled - allCopies.length)
   const remoteConsumedCopies = Math.max(0, extraRemoteImported - unscannedCount)
   return remaining.slice(remoteConsumedCopies, remoteConsumedCopies + quantity)
@@ -387,13 +396,26 @@ export function unimportedPullListItems(
 ): UnimportedPullListItem[] {
   const ledger = readPullListImportLedger(token)
   const imported = mergedImportedByItem(token, serverImported)
-  const importedCopyIds = new Set(ledger.importedCopyIds)
+  const serverByItem = new Map((serverImported ?? []).map((entry) => [entry.itemId, entry]))
   const result: UnimportedPullListItem[] = []
   for (const item of items) {
     const importedCount = imported[item.id] ?? 0
     const delta = Math.max(0, item.pulled - importedCount)
     if (delta > 0) {
-      const copies = selectUnimportedCopies(item, delta, importedCount, importedCopyIds)
+      const serverEntry = serverByItem.get(item.id)
+      const importedCopyIds = new Set(ledger.importedCopyIds)
+      if (serverEntry?.copyIds) {
+        for (const copyId of serverEntry.copyIds) importedCopyIds.add(copyId)
+      }
+      const hasAuthoritativeCopyIds =
+        serverEntry !== undefined ? serverEntry.copyIds !== undefined : true
+      const copies = selectUnimportedCopies(
+        item,
+        delta,
+        importedCount,
+        importedCopyIds,
+        hasAuthoritativeCopyIds,
+      )
       result.push({ item, quantity: delta, copies })
     }
   }
@@ -1008,6 +1030,9 @@ function commitPullListOperation(args: {
             Math.floor(entry.quantity),
           )
         }
+        if (entry.copyIds) {
+          for (const copyId of entry.copyIds) importedCopyIdSet.add(copyId)
+        }
       }
     }
 
@@ -1016,7 +1041,7 @@ function commitPullListOperation(args: {
       mergeServerImported()
       const nextLedger: PullListImportLedger = {
         importedByItem: nextImported,
-        importedCopyIds: ledger.importedCopyIds,
+        importedCopyIds: [...importedCopyIdSet],
         appliedOpIds: ledger.appliedOpIds,
         ...(ledger.pendingClaim && ledger.pendingClaim.operationId !== args.operationId
           ? { pendingClaim: ledger.pendingClaim }
@@ -1028,17 +1053,23 @@ function commitPullListOperation(args: {
       return
     }
 
+    const serverByItem = new Map((args.serverImported ?? []).map((entry) => [entry.itemId, entry]))
     const activeGranted = args.granted
       .filter((entry) => entry.quantity > 0)
       .map((entry) => {
-        const copies =
-          entry.copies ??
-          selectUnimportedCopies(
-            entry.item,
-            entry.quantity,
-            ledger.importedByItem[entry.item.id] ?? 0,
-            importedCopyIdSet,
-          )
+        if (entry.copies !== undefined) return { ...entry, copies: entry.copies }
+        const serverEntry = serverByItem.get(entry.item.id)
+        const priorImportedCount = Math.max(
+          ledger.importedByItem[entry.item.id] ?? 0,
+          serverEntry ? Math.max(0, Math.floor(serverEntry.quantity) - entry.quantity) : 0,
+        )
+        const copies = selectUnimportedCopies(
+          entry.item,
+          entry.quantity,
+          priorImportedCount,
+          importedCopyIdSet,
+          serverEntry === undefined,
+        )
         return { ...entry, copies }
       })
     appliedEntries = activeGranted
@@ -1132,6 +1163,7 @@ export async function importPullListFinds(args: {
   ackImport?: AckImportFn
   reconcileToBuy?: ReconcileToBuyFn
   applyDeckUpdates?: ApplyDeckUpdatesFn
+  updateDeckList?: boolean
 }): Promise<{
   importedCount: number
   reconciledPending: boolean
@@ -1141,6 +1173,7 @@ export async function importPullListFinds(args: {
   const startingScope = currentCollectionScope()
   let importedCount = 0
   let appliedEntries: UnimportedPullListItem[] = []
+  let shouldUpdateDeck = Boolean(args.applyDeckUpdates && args.updateDeckList)
 
   if (args.claimImport) {
     if (args.ackImport) {
@@ -1169,6 +1202,7 @@ export async function importPullListFinds(args: {
           operationId: randomUUID(),
           place: args.place,
           requests,
+          ...(args.updateDeckList ? { updateDeckList: true } : {}),
         }
         writePullListImportLedger(args.token, {
           ...ledger,
@@ -1179,6 +1213,7 @@ export async function importPullListFinds(args: {
     }
 
     if (claim) {
+      shouldUpdateDeck = Boolean(args.applyDeckUpdates && claim.updateDeckList)
       const claimed = await args.claimImport({
         operationId: claim.operationId,
         requests: claim.requests,
@@ -1196,7 +1231,19 @@ export async function importPullListFinds(args: {
       for (const entry of claimed.granted) {
         const item = itemById.get(entry.itemId)
         if (item && entry.quantity > 0) {
-          grantedItems.push({ item, quantity: entry.quantity })
+          const copiesById = new Map((item.pulledCopies ?? []).map((copy) => [copy.id, copy]))
+          const resolvedCopies =
+            entry.copyIds !== undefined
+              ? entry.copyIds
+                  .map((copyId) => copiesById.get(copyId))
+                  .filter((copy): copy is PullListPulledCopy => copy !== undefined)
+                  .slice(0, entry.quantity)
+              : undefined
+          grantedItems.push({
+            item,
+            quantity: entry.quantity,
+            ...(resolvedCopies !== undefined ? { copies: resolvedCopies } : {}),
+          })
         }
       }
       const committed = commitPullListOperation({
@@ -1246,6 +1293,7 @@ export async function importPullListFinds(args: {
   let deckUpdatedCount = 0
   let deckUpdateFailed = false
   if (
+    shouldUpdateDeck &&
     args.applyDeckUpdates &&
     appliedEntries.length > 0 &&
     currentCollectionScope() === startingScope
@@ -1254,7 +1302,12 @@ export async function importPullListFinds(args: {
     if (changes.length > 0) {
       try {
         const updated = await args.applyDeckUpdates({ changes })
-        if (updated.status === "updated") deckUpdatedCount = updated.appliedCount
+        if (updated.status === "updated") {
+          deckUpdatedCount = updated.appliedCount
+          if (updated.skippedCount > 0) deckUpdateFailed = true
+        } else {
+          deckUpdateFailed = true
+        }
       } catch {
         deckUpdateFailed = true
       }
@@ -1264,11 +1317,13 @@ export async function importPullListFinds(args: {
   let reconciledPending = false
   let toBuyError: unknown
   let toBuyFailed = false
-  try {
-    reconciledPending = reconcilePendingPullListToBuy(args.token, args.game, args.reconcileToBuy)
-  } catch (cause) {
-    toBuyFailed = true
-    toBuyError = cause
+  if (currentCollectionScope() === startingScope) {
+    try {
+      reconciledPending = reconcilePendingPullListToBuy(args.token, args.game, args.reconcileToBuy)
+    } catch (cause) {
+      toBuyFailed = true
+      toBuyError = cause
+    }
   }
   if (args.claimImport && args.ackImport && currentCollectionScope() === startingScope) {
     await flushPendingPullListAcks(args.token, args.ackImport)

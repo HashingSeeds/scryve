@@ -11,6 +11,7 @@ export const ACCOUNT_DELETION_IMPORT_RECEIPT_BATCH_SIZE = 10
 export const pullListImportQuantityValidator = v.object({
   itemId: v.string(),
   quantity: v.number(),
+  copyIds: v.optional(v.array(v.string())),
 })
 
 export type PullListImportQuantity = Infer<typeof pullListImportQuantityValidator>

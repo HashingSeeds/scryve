@@ -892,4 +892,148 @@ describe("pull lists", () => {
       { name: "Red Elemental Blast", quantity: 2, section: "sideboard" },
     ])
   })
+
+  it("tracks claimed copyIds across devices and handles section splits, missing sources, and archived versions", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "pull-edge-cases-owner")
+
+    const boltOracle = "11111111-1111-4111-8111-111111111111"
+    const boltPrinting = "22222222-2222-4222-8222-222222222222"
+    const chainOracle = "55555555-5555-4555-8555-555555555555"
+    const chainPrinting = "66666666-6666-4666-8666-666666666666"
+    const missingOracle = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    const missingPrinting = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Split Burn",
+      format: "modern",
+      cards: [
+        {
+          oracleId: boltOracle,
+          scryfallId: boltPrinting,
+          name: "Lightning Bolt",
+          quantity: 1,
+          section: "main",
+          board: "main",
+        },
+        {
+          oracleId: boltOracle,
+          scryfallId: boltPrinting,
+          name: "Lightning Bolt",
+          quantity: 1,
+          section: "sideboard",
+          board: "sideboard",
+        },
+      ],
+    })
+    const deckDoc = await t.run((ctx) => ctx.db.get(deckId))
+
+    await t.run(async (ctx) => {
+      const existing = await ctx.db
+        .query("deckVersions")
+        .withIndex("by_deck_and_version_number", (q) => q.eq("deckId", deckId))
+        .collect()
+      const currentLatest = existing[existing.length - 1]!
+      await ctx.db.patch(currentLatest._id, { versionNumber: 25 })
+      for (let versionNumber = 1; versionNumber <= 24; versionNumber += 1) {
+        await ctx.db.insert("deckVersions", {
+          deckId,
+          versionNumber,
+          fingerprint: `archived-${versionNumber}`,
+          createdAt: versionNumber,
+          archivedAt: versionNumber + 100,
+        })
+      }
+    })
+
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Copy claim + deck edge cases",
+      game: "mtg",
+      sourceDeckKey: deckDoc?.deckKey,
+      items: [lightningBolt],
+    })
+
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "match",
+      itemId: lightningBolt.id,
+      copy: { id: "c1", printingId: "fdn-123", finish: "foil" },
+    })
+
+    const claim1 = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-c1",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 1 }],
+    })
+    expect(claim1.granted).toEqual([{ itemId: lightningBolt.id, quantity: 1, copyIds: ["c1"] }])
+
+    await t.mutation(api.pullLists.adjustItemPulled, {
+      token,
+      itemId: lightningBolt.id,
+      delta: 1,
+    })
+
+    const claim2 = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-manual",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 2 }],
+    })
+    expect(claim2.granted).toEqual([{ itemId: lightningBolt.id, quantity: 1 }])
+    expect(claim2.imported).toEqual([{ itemId: lightningBolt.id, quantity: 2, copyIds: ["c1"] }])
+
+    const updateResult = await owner.mutation(api.pullLists.applyDeckListUpdates, {
+      token,
+      changes: [
+        {
+          kind: "replace",
+          name: "Chain Lightning",
+          quantity: 2,
+          cardId: chainOracle,
+          printingId: chainPrinting,
+          replacedName: "Lightning Bolt",
+          replacedCardId: boltOracle,
+          replacedPrintingId: boltPrinting,
+        },
+        {
+          kind: "replace",
+          name: "Chain Lightning",
+          quantity: 1,
+          cardId: chainOracle,
+          printingId: chainPrinting,
+          replacedName: "Nonexistent Card",
+          replacedCardId: missingOracle,
+          replacedPrintingId: missingPrinting,
+        },
+      ],
+    })
+    expect(updateResult).toEqual({ status: "updated", appliedCount: 1, skippedCount: 1 })
+
+    const latestCards = await t.run(async (ctx) => {
+      const versions = (
+        await ctx.db
+          .query("deckVersions")
+          .withIndex("by_deck_and_archived_at", (q) =>
+            q.eq("deckId", deckId).eq("archivedAt", undefined),
+          )
+          .collect()
+      ).sort((a, b) => a.versionNumber - b.versionNumber)
+      const latest = versions[versions.length - 1]
+      if (!latest) return []
+      return ctx.db
+        .query("deckCards")
+        .withIndex("by_deck_version", (q) => q.eq("deckVersionId", latest._id))
+        .collect()
+    })
+    const summary = latestCards
+      .map((card) => ({
+        name: card.name,
+        quantity: card.quantity,
+        section: card.section ?? card.board,
+      }))
+      .sort((a, b) => `${a.section}:${a.name}`.localeCompare(`${b.section}:${b.name}`))
+    expect(summary).toEqual([
+      { name: "Chain Lightning", quantity: 1, section: "main" },
+      { name: "Chain Lightning", quantity: 1, section: "sideboard" },
+    ])
+  })
 })

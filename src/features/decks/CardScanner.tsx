@@ -392,7 +392,7 @@ type CardScannerProps = {
     names: string[],
     overrides?: readonly (ScannedPrintingOverride | undefined)[],
   ) => Promise<ScannedCardAdd[]>
-  removeCard?: (name: string, scanId?: number) => void
+  removeCard?: (name: string, scanId?: number) => { error: string } | void
   restoreCard?: (scanId: number) => boolean | void
   onRead?: (scan: CardScan, match: string | undefined) => void
   onScanPrinting?: (scan: ScannedPrintingPayload) => void
@@ -1948,22 +1948,24 @@ function ScanSession({
 
   function commitPendingOffer(offer: PendingScanOffer, action: ScanOfferAction) {
     if (!onOfferScan) return
-    const printing = offer.printingId
-      ? catalogDb.getPrinting(localizedCatalogGame(game, offer.language), offer.printingId)
-      : undefined
+    const trustedPrinting = !offer.symbolOnly
+    const printing =
+      trustedPrinting && offer.printingId
+        ? catalogDb.getPrinting(localizedCatalogGame(game, offer.language), offer.printingId)
+        : undefined
     const outcome = onOfferScan(action, {
       id: offer.id,
       name: offer.name,
-      cardId: offer.cardId ?? printing?.cardId,
-      printingId: offer.printingId,
-      setCode: offer.setCode,
-      collectorNumber: offer.collectorNumber,
+      cardId: trustedPrinting ? (offer.cardId ?? printing?.cardId) : undefined,
+      printingId: trustedPrinting ? offer.printingId : undefined,
+      setCode: trustedPrinting ? offer.setCode : undefined,
+      collectorNumber: trustedPrinting ? offer.collectorNumber : undefined,
       finish: offer.finish,
       condition: offer.condition,
       language: offer.language,
-      imageUrl: printing?.imageUrl ?? offer.imageUrl,
-      retailCents: offer.retailCents,
-      buylistCents: offer.buylistCents,
+      imageUrl: trustedPrinting ? (printing?.imageUrl ?? offer.imageUrl) : undefined,
+      retailCents: trustedPrinting ? offer.retailCents : undefined,
+      buylistCents: trustedPrinting ? offer.buylistCents : undefined,
     })
     setStatus({ feedback: outcome.message, tone: outcome.kind })
     if (outcome.kind === "matched") {
@@ -1978,7 +1980,10 @@ function ScanSession({
       scanHaptic("added")
       setAdded((current) => [committed, ...current])
       confirm(committed)
-      lookups.current.set(offer.id, Promise.resolve({ imageUrl: offer.imageUrl }))
+      lookups.current.set(
+        offer.id,
+        Promise.resolve({ imageUrl: trustedPrinting ? offer.imageUrl : undefined }),
+      )
       return
     }
     scanHaptic("skipped")
@@ -2098,6 +2103,15 @@ function ScanSession({
     setOpenSwipeId(undefined)
     setReviewMenu(undefined)
     const currentCard = addedRef.current.find((entry) => entry.id === card.id) ?? card
+    const stillWaiting = waiting.current.findIndex((entry) => entry.id === currentCard.id)
+    const retryTimer = retryTimers.current.get(currentCard.id)
+    if (stillWaiting < 0 && !retryTimer && currentCard.state === "added") {
+      const removal = removeCard?.(currentCard.name, currentCard.id)
+      if (removal && "error" in removal) {
+        setStatus(removal)
+        return
+      }
+    }
     const index = Math.max(
       0,
       addedRef.current.findIndex((entry) => entry.id === currentCard.id),
@@ -2106,8 +2120,6 @@ function ScanSession({
     cameraAdds.current.delete(currentCard.id)
     removedIds.current.add(currentCard.id)
     setAdded((current) => current.filter((entry) => entry.id !== currentCard.id))
-    const stillWaiting = waiting.current.findIndex((entry) => entry.id === currentCard.id)
-    const retryTimer = retryTimers.current.get(currentCard.id)
     let destinationState: PendingUndo["destinationState"]
     if (stillWaiting >= 0 || retryTimer) {
       if (stillWaiting >= 0) waiting.current.splice(stillWaiting, 1)
@@ -2122,7 +2134,6 @@ function ScanSession({
       destinationState = "failed"
     } else if (currentCard.state === "added") {
       lookups.current.delete(currentCard.id)
-      removeCard?.(currentCard.name, currentCard.id)
       destinationState = "removed"
     } else {
       destinationState = "inFlight"
@@ -2379,20 +2390,34 @@ function ScanSession({
     }
   }
 
+  const activeOfferId = pendingOffer?.id
+  const activeOfferName = pendingOffer?.name
+  const offerReplaceChoices = useMemo(
+    () =>
+      activeOfferId !== undefined && activeOfferName && onOfferScan
+        ? (replaceTargets?.(activeOfferName) ?? [])
+        : [],
+    [activeOfferId, activeOfferName, onOfferScan, replaceTargets],
+  )
+  const deckReplaceTargetsFn = deck?.replaceTargets
+  const deckHasReplaceExtra = Boolean(deck?.replaceExtra)
+  const deckExtraCardId = !pendingOffer && last?.slot?.kind === "extra" ? last.id : undefined
+  const deckExtraCardName = !pendingOffer && last?.slot?.kind === "extra" ? last.name : undefined
+  const deckExtraSlot = !pendingOffer && last?.slot?.kind === "extra" ? last.slot : undefined
+  const deckCanReplaceExtra = useMemo(() => {
+    if (deckExtraCardId === undefined || !deckExtraCardName || !deckExtraSlot) return false
+    if (!deckHasReplaceExtra || !deckReplaceTargetsFn) return false
+    if (deckExtraSlot.replaced) return true
+    return deckReplaceTargetsFn(deckExtraCardName).length > 0
+  }, [deckExtraCardId, deckExtraCardName, deckExtraSlot, deckHasReplaceExtra, deckReplaceTargetsFn])
+
   function barItems(card: ScannedCard): ScanBarItem[] {
     const isOffer = pendingOfferRef.current?.id === card.id
     const editsCopy = Boolean(
       (onScanPrinting || onMatchScan || deck) && (onUpdatePrinting || isOffer) && lastPrinting,
     )
     const activeVariant = lastPrinting && copyVariant(lastPrinting, card.finish)
-    const offerReplaceChoices = isOffer && onOfferScan ? (replaceTargets?.(card.name) ?? []) : []
-    const deckCanReplace = Boolean(
-      deck &&
-      card.slot?.kind === "extra" &&
-      deck.replaceExtra &&
-      deck.replaceTargets &&
-      (card.slot.replaced || deck.replaceTargets(card.name).length > 0),
-    )
+    const deckCanReplace = Boolean(!isOffer && card.id === deckExtraCardId && deckCanReplaceExtra)
     const hasSecondaryRow = Boolean(isOffer && onOfferScan) || deckCanReplace
     const items: ScanBarItem[] = []
     if (editsCopy && lastPrinting) {
@@ -2459,14 +2484,15 @@ function ScanSession({
         onPress: () => commitPendingOffer(pendingOffer, { kind: "add" }),
       })
       if (pendingOffer.suggestedReplace || offerReplaceChoices.length > 0) {
+        const replaceLabel = pendingOffer.suggestedReplace
+          ? translate("decks:pullList.offerReplaceCard", {
+              card: pendingOffer.suggestedReplace.name,
+            })
+          : translate("decks:pullList.offerReplace")
         items.push({
           key: "offerReplace",
-          label: pendingOffer.suggestedReplace
-            ? translate("decks:pullList.offerReplaceCard", {
-                card: pendingOffer.suggestedReplace.name,
-              })
-            : translate("decks:pullList.offerReplace"),
-          accessibilityLabel: translate("decks:pullList.offerReplace"),
+          label: replaceLabel,
+          accessibilityLabel: replaceLabel,
           tone: "warn",
           dropdown: offerReplaceChoices.length > 1 || !pendingOffer.suggestedReplace,
           onPress: () => {
@@ -2486,12 +2512,13 @@ function ScanSession({
     if (deck) {
       items.push(whereItem(card, deck))
       if (deckCanReplace && card.slot?.kind === "extra") {
+        const replaceLabel = card.slot.replaced
+          ? translate("decks:pullList.replacesCard", { card: card.slot.replaced.name })
+          : translate("decks:pullList.offerReplace")
         items.push({
           key: "replace",
-          label: card.slot.replaced
-            ? translate("decks:pullList.replacesCard", { card: card.slot.replaced.name })
-            : translate("decks:pullList.offerReplace"),
-          accessibilityLabel: translate("decks:pullList.offerReplace"),
+          label: replaceLabel,
+          accessibilityLabel: replaceLabel,
           tone: card.slot.replaced ? "tint" : "warn",
           dropdown: true,
           onPress: () => {
