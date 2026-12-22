@@ -428,8 +428,6 @@ export const games = query({
   },
 })
 
-const MAX_POINT_DECK_TOTAL_KEYS = 50
-
 function projectDeckKeyTotal({
   deckKey,
   games,
@@ -460,27 +458,17 @@ export const totalsByKey = query({
         MAX_DECK_TOTALS,
       )
       if (keys.length === 0) return []
-      if (keys.length <= MAX_POINT_DECK_TOTAL_KEYS) {
-        const rows = await Promise.all(
-          keys.map((deckKey) =>
-            ctx.db
-              .query("deckKeyStats")
-              .withIndex("by_user_and_deck_key_and_fingerprint", (q) =>
-                q.eq("userId", user._id).eq("deckKey", deckKey).eq("fingerprint", "all"),
-              )
-              .unique(),
-          ),
-        )
-        return rows.flatMap((row) => (row ? [projectDeckKeyTotal(row)] : []))
-      }
-      const wanted = new Set(keys)
-      const rows = await ctx.db
-        .query("deckKeyStats")
-        .withIndex("by_user_and_fingerprint", (q) =>
-          q.eq("userId", user._id).eq("fingerprint", "all"),
-        )
-        .take(MAX_DECK_TOTALS)
-      return rows.filter((row) => wanted.has(row.deckKey)).map(projectDeckKeyTotal)
+      const rows = await Promise.all(
+        keys.map((deckKey) =>
+          ctx.db
+            .query("deckKeyStats")
+            .withIndex("by_user_and_deck_key_and_fingerprint", (q) =>
+              q.eq("userId", user._id).eq("deckKey", deckKey).eq("fingerprint", "all"),
+            )
+            .unique(),
+        ),
+      )
+      return rows.flatMap((row) => (row ? [projectDeckKeyTotal(row)] : []))
     }
     const rows = await ctx.db
       .query("deckKeyStats")
