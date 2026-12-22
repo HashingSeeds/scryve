@@ -599,6 +599,8 @@ export default {
     movedToCollection_many: "Se movieron {{count}} copias a tu colección",
     movedToCollection_other: "Se movieron {{count}} copias a tu colección",
     places: "Lugares",
+    binders: "Carpetas",
+    noBinders: "Añade una carpeta o caja para organizar cartas.",
     unsorted: "Sin clasificar",
     addPlace: "Nuevo",
     newPlace: "Nuevo álbum o caja",

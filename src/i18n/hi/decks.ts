@@ -573,6 +573,8 @@ export default {
     movedToCollection_one: "{{count}} कॉपी आपके कलेक्शन में ले जाई गई",
     movedToCollection_other: "{{count}} कॉपियाँ आपके कलेक्शन में ले जाई गईं",
     places: "जगहें",
+    binders: "बाइंडर",
+    noBinders: "कार्ड व्यवस्थित करने के लिए बाइंडर या बॉक्स जोड़ें।",
     unsorted: "बिना छँटे",
     addPlace: "नया",
     newPlace: "नया बाइंडर या बॉक्स",

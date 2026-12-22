@@ -605,6 +605,8 @@ export default {
     movedToCollection_many: "{{count}} exemplaires déplacés vers votre collection",
     movedToCollection_other: "{{count}} exemplaires déplacés vers votre collection",
     places: "Emplacements",
+    binders: "Classeurs",
+    noBinders: "Ajoutez un classeur ou une boîte pour organiser vos cartes.",
     unsorted: "Non classées",
     addPlace: "Nouveau",
     newPlace: "Nouveau classeur ou nouvelle boîte",

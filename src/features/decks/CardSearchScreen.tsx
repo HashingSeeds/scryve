@@ -25,7 +25,7 @@ import { Button } from "@/components/Button"
 import type { BuyPrinting, FocusedCardDetails } from "@/components/CardFocusDialog"
 import { CardFocusDialog, cardColorIdentityLabel, colorLabel } from "@/components/CardFocusDialog"
 import { CardImage } from "@/components/CardImage"
-import { DeckActionsSheet } from "@/components/DeckActionsSheet"
+import type { DeckAction } from "@/components/DeckActionsSheet"
 import { DialogCard, $dialogActions, $dialogButton } from "@/components/DialogCard"
 import { FilterButton, FilterPill, FilterGroup } from "@/components/FilterPill"
 import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
@@ -184,9 +184,9 @@ type ListEntry = GuestDeckPayload["cards"][number]
 type DeckScan = { copyId: string; slot: DeckScanSlot; card: SearchCard; entry?: ListEntry }
 
 export type CardSearchCollection = {
-  actions: ReactNode
+  actions?: ReactNode
   headerTitle?: string
-  onHeaderTitlePress?: () => void
+  headerTitleActions?: readonly DeckAction[]
   ownedOnlySearch?: boolean
   hideGameFilters?: boolean
   /** why: System and Sort live in the filter dialog with the filter rules, per the page design. */
@@ -612,7 +612,6 @@ export function CardSearch({
   })
   const needsKeywords = (picked.keyword?.length ?? 0) > 0
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const [choosingGame, setChoosingGame] = useState(false)
   const [filterActionsHeight, setFilterActionsHeight] = useState(0)
   // why: the sheet's groups skip renders their picks didn't change, so their handlers keep one identity.
   const stable = useStableCallbacks()
@@ -1955,9 +1954,20 @@ export function CardSearch({
     </TextField>
   )
 
-  const switchesGame = Boolean(
-    (collection?.onHeaderTitlePress || onGameChange) && !choosingCommander,
-  )
+  const headerTitleActions = choosingCommander
+    ? undefined
+    : (collection?.headerTitleActions ??
+      (onGameChange
+        ? (collection ? COLLECTION_GAMES : VISIBLE_SYSTEM_IDS).map((id) => ({
+            id: `system-${id}`,
+            label: collectionGameLabel(id),
+            selected: id === game,
+            onPress: () => {
+              if (id !== game) onGameChange(id)
+            },
+          }))
+        : undefined))
+  const switchesGame = Boolean(headerTitleActions?.length)
   const headerTitle = choosingCommander
     ? translate("systems:section.commander")
     : collection?.headerTitle
@@ -1986,9 +1996,13 @@ export function CardSearch({
               <Icon icon="chevronDown" size={16} color={theme.colors.textDim} />
             ) : undefined
           }
-          onTitlePress={
-            switchesGame
-              ? (collection?.onHeaderTitlePress ?? (() => setChoosingGame(true)))
+          titleMenu={
+            headerTitleActions?.length
+              ? {
+                  actions: headerTitleActions,
+                  testID: "card-search-system-button",
+                  menuTestID: "card-search-system-menu",
+                }
               : undefined
           }
           LeftActionComponent={
@@ -2532,22 +2546,6 @@ export function CardSearch({
             />
           </View>
         </DialogCard>
-      ) : null}
-      {switchesGame && onGameChange ? (
-        <DeckActionsSheet
-          testID="card-search-system-sheet"
-          visible={choosingGame}
-          actions={(collection ? COLLECTION_GAMES : VISIBLE_SYSTEM_IDS).map((id) => ({
-            id: `system-${id}`,
-            label: collectionGameLabel(id),
-            selected: id === game,
-            onPress: () => {
-              setChoosingGame(false)
-              if (id !== game) onGameChange(id)
-            },
-          }))}
-          onClose={() => setChoosingGame(false)}
-        />
       ) : null}
       {scanning ? (
         <CardScanner

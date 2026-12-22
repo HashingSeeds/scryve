@@ -5,13 +5,13 @@ import * as Clipboard from "expo-clipboard"
 import { useConvex } from "convex/react"
 import { useMMKVString } from "react-native-mmkv"
 
+import { ActionMenu } from "@/components/ActionMenu"
 import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
 import { CardFocusDialog, type BuyPrinting } from "@/components/CardFocusDialog"
 import { ChoiceButton } from "@/components/ChoiceButton"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
 import { DialogCard } from "@/components/DialogCard"
-import { HeaderIcon } from "@/components/Header"
 import { Icon, PressableIcon } from "@/components/Icon"
 import { SectionHeader, TrailingNumber } from "@/components/NumberLane"
 import { SelectField } from "@/components/SelectField"
@@ -143,10 +143,7 @@ const COLLECTION_SYNC_TEXT = {
 
 type Opened = { kind: "all" } | { kind: "place"; binderId: string | undefined }
 type Menu =
-  | { kind: "actions" }
-  | { kind: "move"; ids: readonly string[] }
-  | { kind: "tradeGame" }
-  | { kind: "pullListGame" }
+  { kind: "move"; ids: readonly string[] } | { kind: "tradeGame" } | { kind: "pullListGame" }
 type Dialog =
   { kind: "name"; binder?: StoredBinder; moveIds?: readonly string[] } | { kind: "importExport" }
 type ScopedToBuy = { game: CollectionGame; entry: ToBuyEntry }
@@ -426,7 +423,6 @@ function CollectionView({
   const [selection, setSelection] = useState<ReadonlySet<string>>()
   const [sort, setSort] = useState<SortMode>("value")
   const [menu, setMenu] = useState<Menu>()
-  const [systemSheetOpen, setSystemSheetOpen] = useState(false)
   const afterSheet = useRef<() => void>(undefined)
   const [dialog, setDialog] = useState<Dialog>()
   const [placeName, setPlaceName] = useState("")
@@ -615,22 +611,21 @@ function CollectionView({
           {
             id: "import-export",
             label: translate("decks:collection.importExport"),
-            onPress: () => closeMenu(() => openDialog({ kind: "importExport" })),
+            onPress: () => openDialog({ kind: "importExport" }),
           },
         ]
       : []),
     {
       id: "trade",
       label: translate("decks:collection.trade"),
-      onPress: () =>
-        closeMenu(() => {
-          if (scopedGame) {
-            setTradeGame(scopedGame)
-            setTradeOpen(true)
-          } else {
-            setMenu({ kind: "tradeGame" })
-          }
-        }),
+      onPress: () => {
+        if (scopedGame) {
+          setTradeGame(scopedGame)
+          setTradeOpen(true)
+        } else {
+          setMenu({ kind: "tradeGame" })
+        }
+      },
     },
     ...(openBinder
       ? [
@@ -640,7 +635,7 @@ function CollectionView({
                 {
                   id: "rename-place",
                   label: translate("decks:collection.renamePlace"),
-                  onPress: () => closeMenu(() => openDialog({ kind: "name", binder: openBinder })),
+                  onPress: () => openDialog({ kind: "name", binder: openBinder }),
                 },
               ]),
           {
@@ -648,11 +643,10 @@ function CollectionView({
             label: translate("decks:collection.deletePlace"),
             detail: translate("decks:collection.deletePlaceDetail"),
             destructive: true,
-            onPress: () =>
-              closeMenu(() => {
-                deleteBinderKeepingCards(openBinder.id)
-                openView(undefined)
-              }),
+            onPress: () => {
+              deleteBinderKeepingCards(openBinder.id)
+              openView(undefined)
+            },
           },
         ]
       : []),
@@ -1128,44 +1122,47 @@ function CollectionView({
       )}
     </View>
   )
+  const binders = places.filter((binder) => binder.kind === "binder")
   const placesSummary = (
     <>
+      <PlaceRow
+        testID="collection-place-all"
+        name={allCardsHeading}
+        detail={
+          !showValue || totals.buylistCents > 0 || sync.syncing || collectionSync
+            ? joinParts([
+                !showValue
+                  ? translate("decks:collection.pricingUnavailable", { game: systemLabel })
+                  : "",
+                showValue && totals.buylistCents > 0
+                  ? translate("decks:collection.buylistTotal", {
+                      total: formatCurrency(totals.buylistCents, "USD"),
+                    })
+                  : "",
+                sync.syncing ? translate("decks:collection.syncingPrices") : "",
+                collectionSync ? translate(COLLECTION_SYNC_TEXT[collectionSync]) : "",
+              ])
+            : undefined
+        }
+        cards={totals.cards}
+        retailCents={totals.retailCents}
+        showValue={showValue}
+        onPress={() => openView({ kind: "all" })}
+      />
+      {placeRow(undefined)}
       {onSelectDeck && onAddDeck ? (
-        <MyDecksSection
-          system={game}
-          ownerId={ownerId}
-          onSelect={onSelectDeck}
-          onAddDeck={onAddDeck}
-        />
+        <View style={themed($placesHeader)}>
+          <MyDecksSection
+            system={game}
+            ownerId={ownerId}
+            onSelect={onSelectDeck}
+            onAddDeck={onAddDeck}
+          />
+        </View>
       ) : null}
-      <View style={onSelectDeck && onAddDeck ? themed($placesHeader) : undefined}>
-        <PlaceRow
-          testID="collection-place-all"
-          name={allCardsHeading}
-          detail={
-            !showValue || totals.buylistCents > 0 || sync.syncing || collectionSync
-              ? joinParts([
-                  !showValue
-                    ? translate("decks:collection.pricingUnavailable", { game: systemLabel })
-                    : "",
-                  showValue && totals.buylistCents > 0
-                    ? translate("decks:collection.buylistTotal", {
-                        total: formatCurrency(totals.buylistCents, "USD"),
-                      })
-                    : "",
-                  sync.syncing ? translate("decks:collection.syncingPrices") : "",
-                  collectionSync ? translate(COLLECTION_SYNC_TEXT[collectionSync]) : "",
-                ])
-              : undefined
-          }
-          cards={totals.cards}
-          retailCents={totals.retailCents}
-          showValue={showValue}
-          onPress={() => openView({ kind: "all" })}
-        />
-      </View>
       <SectionHeader
-        label={translate("decks:collection.places")}
+        label={translate("decks:collection.binders")}
+        count={binders.length || undefined}
         style={themed($placesHeader)}
         action={
           <TextAction
@@ -1176,8 +1173,17 @@ function CollectionView({
           />
         }
       />
-      {placeRow(undefined)}
-      {places.filter((binder) => binder.kind === "binder").map((binder) => placeRow(binder.id))}
+      {binders.length === 0 ? (
+        <Text
+          testID="collection-binders-empty"
+          size="sm"
+          tone="dim"
+          tx="decks:collection.noBinders"
+          style={themed($emptyBinders)}
+        />
+      ) : (
+        binders.map((binder) => placeRow(binder.id))
+      )}
     </>
   )
   const summary = isSearch
@@ -1244,35 +1250,59 @@ function CollectionView({
         if (id === "places") setSearchReset((count) => count + 1)
         setTab(id)
       }}
+      trailing={
+        <View style={$tabActions}>
+          <PressableIcon
+            testID="collection-scan-button"
+            icon="camera"
+            size={22}
+            color={theme.colors.tint}
+            accessibilityRole="button"
+            accessibilityLabel={translate("decks:cardSearch.scanLabel")}
+            containerStyle={$tabAction}
+            onPress={startScanning}
+          />
+          <ActionMenu
+            testID="collection-actions-button"
+            menuTestID="collection-actions-menu"
+            accessibilityLabel={translate("decks:collection.actions")}
+            actions={collectionActions()}
+            style={$tabAction}
+          >
+            <Icon icon="more" size={22} color={theme.colors.tint} />
+          </ActionMenu>
+        </View>
+      }
     />
   )
+
+  const systemActions: DeckAction[] = [
+    {
+      id: "system-all",
+      label: translate("decks:collection.allGames"),
+      selected: isAll,
+      onPress: () => {
+        if (!isAll) onGameChange("all")
+      },
+    },
+    ...COLLECTION_GAMES.map((id) => ({
+      id: `system-${id}`,
+      label: collectionGameLabel(id),
+      selected: !isAll && id === concreteGame,
+      onPress: () => {
+        if (game !== id) onGameChange(id)
+      },
+    })),
+  ]
 
   const buying = !isSearch && tab === "buy" && !view
   const hideSearch = !isSearch && !view
   const layer: CardSearchCollection = {
     priceOrder: sort === "value" ? "desc" : sort === "valueLow" ? "asc" : undefined,
     headerTitle: isSearch ? undefined : systemLabel,
-    onHeaderTitlePress: isSearch ? undefined : () => setSystemSheetOpen(true),
+    headerTitleActions: isSearch ? undefined : systemActions,
     ownedOnlySearch: isAll,
     hideGameFilters: isAll,
-    actions: (
-      <>
-        <HeaderIcon
-          testID="collection-scan-button"
-          icon="camera"
-          label={translate("decks:cardSearch.scanLabel")}
-          onPress={startScanning}
-        />
-        {!isSearch ? (
-          <HeaderIcon
-            testID="collection-actions-button"
-            icon="more"
-            label={translate("decks:collection.actions")}
-            onPress={() => setMenu({ kind: "actions" })}
-          />
-        ) : null}
-      </>
-    ),
     filterExtras,
     extraFilterCount: Number(sort !== "value"),
     onClearFilters: () => setSort("value"),
@@ -1375,34 +1405,6 @@ function CollectionView({
         </View>
       ) : null}
 
-      {!isSearch ? (
-        <DeckActionsSheet
-          testID="card-search-system-sheet"
-          visible={systemSheetOpen}
-          actions={[
-            {
-              id: "system-all",
-              label: translate("decks:collection.allGames"),
-              selected: isAll,
-              onPress: () => {
-                setSystemSheetOpen(false)
-                if (!isAll) onGameChange("all")
-              },
-            },
-            ...COLLECTION_GAMES.map((id) => ({
-              id: `system-${id}`,
-              label: collectionGameLabel(id),
-              selected: !isAll && id === concreteGame,
-              onPress: () => {
-                setSystemSheetOpen(false)
-                if (game !== id) onGameChange(id)
-              },
-            })),
-          ]}
-          onClose={() => setSystemSheetOpen(false)}
-        />
-      ) : null}
-
       <DeckActionsSheet
         testID="collection-menu"
         visible={menu !== undefined}
@@ -1413,7 +1415,7 @@ function CollectionView({
               ? tradeGameActions()
               : menu?.kind === "pullListGame"
                 ? pullListGameActions()
-                : collectionActions()
+                : []
         }
         onClose={() => closeMenu()}
         onDismissed={() => {
@@ -1872,6 +1874,14 @@ const $dialogHeader: ViewStyle = {
   justifyContent: "space-between",
 }
 const $placesHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({ marginTop: spacing.md })
+const $emptyBinders: ThemedStyle<ViewStyle> = ({ spacing }) => ({ paddingVertical: spacing.sm })
+const $tabActions: ViewStyle = { flexDirection: "row", alignItems: "center" }
+const $tabAction: ViewStyle = {
+  width: 44,
+  height: 44,
+  alignItems: "center",
+  justifyContent: "center",
+}
 // why: the Search landing is empty by design, so the hint fills it in without a section of its own.
 const $catalogLanding: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   alignItems: "center",

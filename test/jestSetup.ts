@@ -67,16 +67,148 @@ jest.mock("react-native-nitro-modules", () => ({ NitroModules: {} }))
 
 // why: the native sheet has no Jest renderer; holdSheetDismissals() lets a test end its exit animation itself.
 jest.mock("@expo/ui/swift-ui", () => {
-  const { createElement, Fragment, useEffect, useRef } =
+  const { createContext, createElement, Fragment, useContext, useEffect, useRef, useState } =
     jest.requireActual<typeof import("react")>("react")
   const pending: (() => void)[] = []
   let holding = false
+  type MockModifier = { $type?: string; value?: unknown }
+  const readModifiers = (modifiers?: readonly MockModifier[]) => {
+    let accessibilityLabel: string | undefined
+    let accessibilityHint: string | undefined
+    let accessibilityIdentifier: string | undefined
+    let disabled = false
+    let selected = false
+    for (const mod of modifiers ?? []) {
+      if (mod?.$type === "accessibilityLabel" && typeof mod.value === "string") {
+        accessibilityLabel = mod.value
+      } else if (mod?.$type === "accessibilityHint" && typeof mod.value === "string") {
+        accessibilityHint = mod.value
+      } else if (mod?.$type === "accessibilityIdentifier" && typeof mod.value === "string") {
+        accessibilityIdentifier = mod.value
+      } else if (mod?.$type === "disabled") {
+        disabled = Boolean(mod.value)
+      } else if (
+        mod?.$type === "accessibilityAddTraits" &&
+        Array.isArray(mod.value) &&
+        mod.value.includes("isSelected")
+      ) {
+        selected = true
+      }
+    }
+    return { accessibilityLabel, accessibilityHint, accessibilityIdentifier, disabled, selected }
+  }
+  const MenuContext = createContext<{ close: () => void } | undefined>(undefined)
   const passThrough = ({ children }: { children: ReactNode }) => children
   return {
     Host: passThrough,
-    Group: passThrough,
+    Group: function Group({ testID, children }: { testID?: string; children: ReactNode }) {
+      if (!testID) return children
+      const { View } = jest.requireActual<typeof import("react-native")>("react-native")
+      return createElement(View, { testID }, children)
+    },
     RNHostView: passThrough,
-    Button: () => null,
+    Text: function SwiftText({ testID, children }: { testID?: string; children?: ReactNode }) {
+      const { Text } = jest.requireActual<typeof import("react-native")>("react-native")
+      return createElement(Text, { testID }, children)
+    },
+    Image: () => null,
+    Section: function Section({
+      title,
+      testID,
+      modifiers,
+      children,
+    }: {
+      title?: string
+      testID?: string
+      modifiers?: readonly MockModifier[]
+      children: ReactNode
+    }) {
+      const { Text } = jest.requireActual<typeof import("react-native")>("react-native")
+      const meta = readModifiers(modifiers)
+      return createElement(
+        Fragment,
+        null,
+        title
+          ? createElement(Text, { testID: testID ?? meta.accessibilityIdentifier }, title)
+          : null,
+        children,
+      )
+    },
+    Menu: function Menu({
+      label,
+      testID,
+      modifiers,
+      children,
+    }: {
+      label: ReactNode
+      testID?: string
+      modifiers?: readonly MockModifier[]
+      children: ReactNode
+    }) {
+      const [open, setOpen] = useState(false)
+      const { Pressable } = jest.requireActual<typeof import("react-native")>("react-native")
+      const meta = readModifiers(modifiers)
+      return createElement(
+        Fragment,
+        null,
+        createElement(
+          Pressable,
+          {
+            testID: testID ?? meta.accessibilityIdentifier,
+            accessibilityRole: "button",
+            accessibilityLabel: meta.accessibilityLabel,
+            accessibilityHint: meta.accessibilityHint,
+            accessibilityState: { disabled: meta.disabled, expanded: open },
+            disabled: meta.disabled,
+            onPress: () => {
+              if (!meta.disabled) setOpen((was: boolean) => !was)
+            },
+          },
+          label,
+        ),
+        open
+          ? createElement(
+              MenuContext.Provider,
+              { value: { close: () => setOpen(false) } },
+              children,
+            )
+          : null,
+      )
+    },
+    Button: function Button({
+      label,
+      testID,
+      modifiers,
+      onPress,
+      children,
+    }: {
+      label?: string
+      testID?: string
+      modifiers?: readonly MockModifier[]
+      onPress?: () => void
+      children?: ReactNode
+    }) {
+      const menu = useContext(MenuContext)
+      if (!menu) return null
+      const { Pressable, Text } = jest.requireActual<typeof import("react-native")>("react-native")
+      const meta = readModifiers(modifiers)
+      return createElement(
+        Pressable,
+        {
+          testID: testID ?? meta.accessibilityIdentifier,
+          accessibilityRole: "button",
+          accessibilityHint: meta.accessibilityHint,
+          accessibilityState: { disabled: meta.disabled, selected: meta.selected },
+          disabled: meta.disabled,
+          onPress: () => {
+            if (meta.disabled) return
+            menu.close()
+            onPress?.()
+          },
+        },
+        label ? createElement(Text, null, label) : children,
+      )
+    },
     BottomSheet: function BottomSheet({
       isPresented,
       onDismiss,
@@ -115,15 +247,27 @@ jest.mock("@expo/ui/swift-ui", () => {
   }
 })
 jest.mock("@expo/ui/swift-ui/modifiers", () => ({
+  accessibilityAddTraits: (value: readonly string[]) => ({
+    $type: "accessibilityAddTraits",
+    value,
+  }),
+  accessibilityHint: (value: string) => ({ $type: "accessibilityHint", value }),
+  accessibilityIdentifier: (value: string) => ({ $type: "accessibilityIdentifier", value }),
+  accessibilityLabel: (value: string) => ({ $type: "accessibilityLabel", value }),
   buttonBorderShape: () => ({}),
   buttonStyle: () => ({}),
+  contentShape: () => ({}),
   controlSize: () => ({}),
+  disabled: (value = true) => ({ $type: "disabled", value }),
   frame: () => ({}),
   interactiveDismissDisabled: () => ({}),
   labelStyle: () => ({}),
+  menuIndicator: () => ({}),
+  menuStyle: () => ({}),
   presentationBackground: () => ({}),
   presentationDetents: () => ({}),
   presentationDragIndicator: () => ({}),
+  shapes: { rectangle: () => ({}) },
   tint: () => ({}),
 }))
 

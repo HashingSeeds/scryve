@@ -571,6 +571,8 @@ export default {
     moveBoughtToCollection: "コレクションに移動",
     movedToCollection_other: "{{count}}枚をコレクションに移動しました",
     places: "保管場所",
+    binders: "バインダー",
+    noBinders: "バインダーやボックスを追加してカードを整理してください。",
     unsorted: "未整理",
     addPlace: "新規",
     newPlace: "新しいバインダーまたはボックス",

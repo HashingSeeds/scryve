@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import type { PressableProps, TextStyle, ViewStyle } from "react-native"
-import { Pressable, ScrollView, StyleSheet, View } from "react-native"
+import { Pressable, StyleSheet, View } from "react-native"
 import Animated, {
   interpolate,
   useAnimatedStyle,
@@ -21,10 +21,9 @@ import type { ThemedStyle } from "@/theme/types"
 import { useCloseOnBack } from "@/utils/useCloseOnBack"
 import { motionDuration, useReducedMotion } from "@/utils/useReducedMotion"
 
-import { HeaderIcon } from "./Header"
+import type { DeckAction } from "./DeckActionsSheet"
+import { HeaderMenuIcon } from "./Header"
 import { Icon, type IconTypes } from "./Icon"
-import { Sheet } from "./Sheet"
-import { $sheetScroll, $sheetScrollContent } from "./sheetStyles"
 import { Text, type TextProps } from "./Text"
 
 export type AccountEntry = "account" | "signIn"
@@ -212,10 +211,11 @@ export function AppUtilityHeaderButton({
   testID?: string
 }) {
   const { themed } = useAppTheme()
-  const [open, setOpen] = useState(false)
-  const pending = useRef<() => void>(undefined)
   const updateReady = useAppUpdate().status === "ready"
   const storeUpdate = useStoreUpdate()
+  const nearbyOnly = useNearbyOnly()
+  const testsNearby = nearbyBetaAvailable()
+  const accountEntry = utility.accountEntry ?? "account"
   const label = translate(
     storeUpdate
       ? "common:appMenu.menuStoreUpdate"
@@ -223,40 +223,69 @@ export function AppUtilityHeaderButton({
         ? "common:appMenu.menuUpdateReady"
         : "common:appMenu.menu",
   )
+  const actions: DeckAction[] = [
+    ...(storeUpdate
+      ? [
+          {
+            id: "store-update",
+            label: translate("common:appMenu.updateApp"),
+            onPress: () => void updateFromStore(),
+          },
+        ]
+      : []),
+    ...(utility.onHistory
+      ? [
+          {
+            id: "history",
+            label: translate("common:appMenu.history"),
+            onPress: utility.onHistory,
+          },
+        ]
+      : []),
+    ...(testsNearby
+      ? [
+          {
+            id: "nearby-only",
+            label: translate(
+              nearbyOnly ? "common:appMenu.nearbyOnlyOn" : "common:appMenu.nearbyOnlyOff",
+            ),
+            selected: nearbyOnly,
+            onPress: () => setNearbyOnly(!nearbyOnly),
+          },
+        ]
+      : []),
+    {
+      id: "account",
+      label: translate(`common:appMenu.${accountEntry}`),
+      onPress: utility.onAccount,
+    },
+    {
+      id: "support",
+      label: translate("common:appMenu.support"),
+      onPress: utility.onSupport,
+    },
+    {
+      id: "settings",
+      label: translate(
+        updateReady ? "common:appMenu.settingsUpdateReady" : "common:appMenu.settings",
+      ),
+      onPress: utility.onSettings,
+    },
+  ]
 
   return (
-    <>
-      <View>
-        <HeaderIcon testID={testID} icon="account" label={label} onPress={() => setOpen(true)} />
-        {storeUpdate || updateReady ? (
+    <HeaderMenuIcon
+      testID={testID}
+      menuTestID="app-utility-menu"
+      icon="account"
+      label={label}
+      actions={actions}
+      badge={
+        storeUpdate || updateReady ? (
           <View pointerEvents="none" testID="app-utility-header-dot" style={themed($headerDot)} />
-        ) : null}
-      </View>
-      <Sheet
-        visible={open}
-        testID="app-utility-sheet"
-        onClose={() => setOpen(false)}
-        onDismissed={() => {
-          const action = pending.current
-          pending.current = undefined
-          action?.()
-        }}
-      >
-        <ScrollView
-          style={themed($sheetScroll)}
-          contentContainerStyle={themed($sheetScrollContent)}
-        >
-          <AppUtilityItems
-            {...utility}
-            showEvents={false}
-            choose={(action) => {
-              pending.current = action
-              setOpen(false)
-            }}
-          />
-        </ScrollView>
-      </Sheet>
-    </>
+        ) : null
+      }
+    />
   )
 }
 
