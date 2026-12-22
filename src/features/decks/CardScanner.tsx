@@ -1279,7 +1279,40 @@ function ScanSession({
       noteRefined()
       if (onMatchScan) {
         if (matchedScanIds.current.has(last.id)) {
-          if (confirmedPrinting) updateCard(last.id, { symbolOnly: undefined })
+          if (confirmedPrinting) {
+            updateCard(last.id, { symbolOnly: undefined })
+            if (last.symbolOnly && onUpdatePrinting && last.printingId) {
+              const confirmedCatalog = catalogDb.getPrinting(catalogGame, last.printingId)
+              if (confirmedCatalog) {
+                const confirmedPrice = lookupPrintingPrice(
+                  catalogGame,
+                  confirmedCatalog.printingId,
+                  next.finish,
+                  last.condition,
+                )
+                onUpdatePrinting(last.id, {
+                  name: last.name,
+                  printingId: confirmedCatalog.printingId,
+                  setCode: confirmedCatalog.setCode,
+                  collectorNumber: confirmedCatalog.collectorNumber,
+                  finish: next.finish,
+                  condition: last.condition,
+                  language: next.language,
+                  imageUrl: confirmedCatalog.imageUrl,
+                  smallImageUrl: confirmedCatalog.smallImageUrl,
+                  retailCents: confirmedPrice.retailCents,
+                  buylistCents: confirmedPrice.buylistCents,
+                })
+              }
+            }
+          }
+        } else if (pendingOfferRef.current?.id === last.id) {
+          if (confirmedPrinting && pendingOfferRef.current.symbolOnly) {
+            finishMatchUpgrade(last.id, {
+              ...pendingOfferRef.current,
+              symbolOnly: undefined,
+            })
+          }
         } else {
           const pendingSymbolCard = unmatchedSymbolScans.current.get(last.id)
           if (pendingSymbolCard) finishMatchUpgrade(last.id, pendingSymbolCard)
@@ -1362,11 +1395,62 @@ function ScanSession({
         return
       }
       if (pendingOfferRef.current?.id === last.id) {
-        updatePendingOffer({
-          ...pendingOfferRef.current,
+        const previousOffer = pendingOfferRef.current
+        const nextOffer: PendingScanOffer = {
+          ...previousOffer,
           ...scannerUpdate,
           ...(confirmedPrinting ? { symbolOnly: undefined } : {}),
-        })
+        }
+        updatePendingOffer(nextOffer)
+        const printingRefined = Boolean(
+          committed && committed.printingId !== previousOffer.printingId,
+        )
+        const becameTrusted = Boolean(previousOffer.symbolOnly && confirmedPrinting)
+        if (!nextOffer.symbolOnly && (printingRefined || becameTrusted)) {
+          unmatchedSymbolScans.current.delete(last.id)
+          const outcome = onMatchScan({
+            id: nextOffer.id,
+            name: nextOffer.name,
+            cardId: nextOffer.cardId,
+            printingId: nextOffer.printingId,
+            setCode: nextOffer.setCode,
+            collectorNumber: nextOffer.collectorNumber,
+            finish: nextOffer.finish,
+            condition: nextOffer.condition,
+            language: nextOffer.language,
+            imageUrl: committed?.imageUrl ?? nextOffer.imageUrl,
+            retailCents: nextOffer.retailCents,
+            buylistCents: nextOffer.buylistCents,
+          })
+          setStatus({ feedback: outcome.message, tone: outcome.kind })
+          if (outcome.kind === "matched") {
+            updatePendingOffer(undefined)
+            matchedScanIds.current.add(nextOffer.id)
+            scanHaptic("added")
+            const matchedScanned: ScannedCard = {
+              ...nextOffer,
+              ...(outcome.badge ? { badge: outcome.badge } : {}),
+              symbolOnly: undefined,
+              state: "added",
+            }
+            setAdded((current) => [matchedScanned, ...current])
+            confirm(matchedScanned)
+            lookups.current.set(nextOffer.id, Promise.resolve({ imageUrl: nextOffer.imageUrl }))
+            holdCameraAdd(scan, scan.held ?? scan.lastFrameKey ?? last.name, nextOffer.id)
+            return
+          }
+          updatePendingOffer({
+            ...nextOffer,
+            offerKind: outcome.kind,
+            suggestedReplace: outcome.suggestedReplace,
+          })
+          scanHaptic("skipped")
+          return
+        }
+        if (nextOffer.symbolOnly && unmatchedSymbolScans.current.has(last.id)) {
+          unmatchedSymbolScans.current.set(last.id, nextOffer)
+        }
+        return
       }
       const pendingSymbolCard = unmatchedSymbolScans.current.get(last.id)
       if (!pendingSymbolCard || (!committed && !pendingSymbolCard.printingId)) return
@@ -1836,6 +1920,8 @@ function ScanSession({
         finishLocked,
       },
     )
+    const printingConfirmed = printingChanged || Boolean(edit.confirmed?.printing)
+    const trustedPrinting = !target.symbolOnly || printingConfirmed
     const revision = (printingEditRevision.current.get(target.id) ?? 0) + 1
     printingEditRevision.current.set(target.id, revision)
     const change = {
@@ -1849,15 +1935,16 @@ function ScanSession({
       imageUrl: printing.smallImageUrl ?? printing.imageUrl,
       retailCents: edit.retailCents,
       buylistCents: edit.buylistCents,
-      symbolOnly: undefined,
+      symbolOnly: trustedPrinting ? undefined : (true as const),
       confidence: nextConfidence,
     }
     if (pendingOfferRef.current?.id === target.id) {
+      const becameTrusted = Boolean(pendingOfferRef.current.symbolOnly && printingConfirmed)
       const updatedOffer: PendingScanOffer = {
         ...pendingOfferRef.current,
         ...change,
       }
-      if (printingChanged && onMatchScan) {
+      if ((printingChanged || becameTrusted) && !updatedOffer.symbolOnly && onMatchScan) {
         const outcome = onMatchScan({
           id: updatedOffer.id,
           name: updatedOffer.name,
@@ -1912,19 +1999,29 @@ function ScanSession({
       await lookups.current.get(target.id)
       if (printingEditRevision.current.get(target.id) !== revision) return
       if (!onUpdatePrinting) return
-      const accepted = onUpdatePrinting(target.id, {
-        name: target.name,
-        printingId: printing.printingId,
-        setCode: printing.setCode,
-        collectorNumber: printing.collectorNumber,
-        finish: edit.finish,
-        condition: edit.condition,
-        language: edit.language,
-        imageUrl: printing.imageUrl,
-        smallImageUrl: printing.smallImageUrl,
-        retailCents: edit.retailCents,
-        buylistCents: edit.buylistCents,
-      })
+      const accepted = onUpdatePrinting(
+        target.id,
+        trustedPrinting
+          ? {
+              name: target.name,
+              printingId: printing.printingId,
+              setCode: printing.setCode,
+              collectorNumber: printing.collectorNumber,
+              finish: edit.finish,
+              condition: edit.condition,
+              language: edit.language,
+              imageUrl: printing.imageUrl,
+              smallImageUrl: printing.smallImageUrl,
+              retailCents: edit.retailCents,
+              buylistCents: edit.buylistCents,
+            }
+          : {
+              name: target.name,
+              finish: edit.finish,
+              condition: edit.condition,
+              language: edit.language,
+            },
+      )
       if (accepted === false) return
       if (printingEditRevision.current.get(target.id) !== revision) return
       if (tally) tally.confidence = nextConfidence
@@ -2461,15 +2558,87 @@ function ScanSession({
         fullRow: hasSecondaryRow,
         onConfirm: printingUncertain
           ? () => {
+              const targetCatalog = localizedCatalogGame(game, card.language)
+              const confirmedCatalog = card.printingId
+                ? catalogDb.getPrinting(targetCatalog, card.printingId)
+                : undefined
+              if (
+                confirmedCatalog &&
+                (pendingOfferRef.current?.id === card.id || card.symbolOnly)
+              ) {
+                const price = lookupPrintingPrice(
+                  targetCatalog,
+                  confirmedCatalog.printingId,
+                  card.finish,
+                  card.condition,
+                )
+                editCard(card, {
+                  printing: confirmedCatalog,
+                  finish: card.finish,
+                  condition: card.condition,
+                  language: card.language,
+                  retailCents: price.retailCents,
+                  buylistCents: price.buylistCents,
+                  confirmed: { printing: true },
+                })
+                return
+              }
               const nextConfidence = card.confidence
                 ? resolveConfidenceAfterEdit(card.confidence, { printing: true })
                 : CONFIDENT_SCAN
               const tally = cameraAdds.current.get(card.id)
               if (tally) tally.confidence = nextConfidence
               if (pendingOfferRef.current?.id === card.id) {
-                updatePendingOffer({ ...pendingOfferRef.current, confidence: nextConfidence })
+                const becameTrusted = Boolean(pendingOfferRef.current.symbolOnly)
+                const nextOffer: PendingScanOffer = {
+                  ...pendingOfferRef.current,
+                  confidence: nextConfidence,
+                  symbolOnly: undefined,
+                }
+                if (becameTrusted && onMatchScan) {
+                  const outcome = onMatchScan({
+                    id: nextOffer.id,
+                    name: nextOffer.name,
+                    cardId: nextOffer.cardId,
+                    printingId: nextOffer.printingId,
+                    setCode: nextOffer.setCode,
+                    collectorNumber: nextOffer.collectorNumber,
+                    finish: nextOffer.finish,
+                    condition: nextOffer.condition,
+                    language: nextOffer.language,
+                    imageUrl: nextOffer.imageUrl,
+                    retailCents: nextOffer.retailCents,
+                    buylistCents: nextOffer.buylistCents,
+                  })
+                  setStatus({ feedback: outcome.message, tone: outcome.kind })
+                  if (outcome.kind === "matched") {
+                    matchedScanIds.current.add(nextOffer.id)
+                    unmatchedSymbolScans.current.delete(nextOffer.id)
+                    updatePendingOffer(undefined)
+                    const matchedCard: ScannedCard = {
+                      ...nextOffer,
+                      ...(outcome.badge ? { badge: outcome.badge } : {}),
+                      state: "added",
+                    }
+                    scanHaptic("added")
+                    setAdded((current) => [matchedCard, ...current])
+                    confirm(matchedCard)
+                    lookups.current.set(
+                      nextOffer.id,
+                      Promise.resolve({ imageUrl: nextOffer.imageUrl }),
+                    )
+                    return
+                  }
+                  updatePendingOffer({
+                    ...nextOffer,
+                    offerKind: outcome.kind,
+                    suggestedReplace: outcome.suggestedReplace,
+                  })
+                  return
+                }
+                updatePendingOffer(nextOffer)
               } else {
-                updateCard(card.id, { confidence: nextConfidence })
+                updateCard(card.id, { confidence: nextConfidence, symbolOnly: undefined })
               }
             }
           : undefined,

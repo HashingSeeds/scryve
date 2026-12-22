@@ -20,8 +20,10 @@ import {
 import {
   buildPullListDeckChanges,
   flushPendingPullListAcks,
+  flushPendingPullListDeckUpdates,
   formatPullListCopiesSummary,
   importPullListFinds,
+  pendingPullListDeckUpdateCount,
   pendingPullListToBuyCount,
   PullListToBuySyncError,
   readPullListImportLedger,
@@ -124,10 +126,16 @@ export function PullListConfirmSheet({
     return pendingPullListToBuyCount(token)
   }, [ledgerRevision, token])
 
+  const pendingDeckUpdateCount = useMemo(() => {
+    void ledgerRevision
+    return pendingPullListDeckUpdateCount(token)
+  }, [ledgerRevision, token])
+
   useEffect(() => {
-    if (!visible || !ackImport) return
-    void flushPendingPullListAcks(token, ackImport)
-  }, [ackImport, token, visible])
+    if (!visible) return
+    if (ackImport) void flushPendingPullListAcks(token, ackImport)
+    if (applyDeckUpdates) void flushPendingPullListDeckUpdates(token, applyDeckUpdates)
+  }, [ackImport, applyDeckUpdates, token, visible])
 
   const places = useMemo(() => {
     void revision
@@ -206,7 +214,16 @@ export function PullListConfirmSheet({
   ])
   const hasPendingClaim = Boolean(pendingClaim)
   const onlyPendingToBuy = !hasPendingClaim && unimported.length === 0 && pendingToBuyCount > 0
-  const nothingToImport = !hasPendingClaim && unimported.length === 0 && pendingToBuyCount === 0
+  const onlyPendingDeckUpdates =
+    !hasPendingClaim &&
+    unimported.length === 0 &&
+    pendingToBuyCount === 0 &&
+    pendingDeckUpdateCount > 0
+  const nothingToImport =
+    !hasPendingClaim &&
+    unimported.length === 0 &&
+    pendingToBuyCount === 0 &&
+    pendingDeckUpdateCount === 0
 
   async function runImport(selections: typeof selectedEntries) {
     if (submitting || hasPendingUpdates || !importStateReady) return
@@ -266,7 +283,9 @@ export function PullListConfirmSheet({
                   ? "decks:pullList.alreadyAdded"
                   : onlyPendingToBuy
                     ? "decks:pullList.pendingToBuyBody"
-                    : "decks:pullList.confirmSubtitle"
+                    : onlyPendingDeckUpdates
+                      ? "decks:pullList.deckUpdateFailed"
+                      : "decks:pullList.confirmSubtitle"
             }
           />
         </View>
@@ -423,6 +442,28 @@ export function PullListConfirmSheet({
                 onClose()
               } catch {
                 setError(translate("decks:pullList.toBuySyncFailed"))
+              }
+            }}
+          />
+        ) : onlyPendingDeckUpdates ? (
+          <Button
+            testID="pull-list-confirm-retry-deck"
+            preset="primary"
+            disabled={submitting || !applyDeckUpdates}
+            tx="decks:pullList.updateDeckList"
+            onPress={async () => {
+              if (!applyDeckUpdates || submitting) return
+              setSubmitting(true)
+              setError(undefined)
+              try {
+                const result = await flushPendingPullListDeckUpdates(token, applyDeckUpdates)
+                if (result.failed) {
+                  setError(translate("decks:pullList.deckUpdateFailed"))
+                  return
+                }
+                onClose()
+              } finally {
+                setSubmitting(false)
               }
             }}
           />

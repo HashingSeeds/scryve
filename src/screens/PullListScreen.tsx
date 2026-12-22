@@ -32,8 +32,10 @@ import {
 } from "@/features/decks/CardScanner"
 import {
   flushPendingPullListAcks,
+  flushPendingPullListDeckUpdates,
   formatPullListCopiesSummary,
   matchPullListScan,
+  pendingPullListDeckUpdateCount,
   pendingPullListToBuyCount,
   readPullListImportLedger,
   sharePullListLink,
@@ -340,6 +342,12 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     return pendingPullListToBuyCount(pullList.token)
   }, [ledgerRevision, pullList.isOwner, pullList.token])
 
+  const pendingDeckUpdateCount = useMemo(() => {
+    void ledgerRevision
+    if (!pullList.isOwner) return 0
+    return pendingPullListDeckUpdateCount(pullList.token)
+  }, [ledgerRevision, pullList.isOwner, pullList.token])
+
   const requestedItems = effectiveItems.filter((item) => !item.offered)
   const offeredItems = effectiveItems.filter((item) => item.offered)
   const totalNeeded = requestedItems.reduce((sum, item) => sum + item.quantity, 0)
@@ -424,14 +432,20 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     [ackImport, pullList.token],
   )
   const handleApplyDeckUpdates = useCallback<ApplyDeckUpdatesFn>(
-    (args) => applyDeckListUpdates({ token: pullList.token, changes: args.changes }),
+    (args) =>
+      applyDeckListUpdates({
+        token: pullList.token,
+        ...(args.operationId ? { operationId: args.operationId } : {}),
+        changes: args.changes,
+      }),
     [applyDeckListUpdates, pullList.token],
   )
 
   useEffect(() => {
     if (!pullList.isOwner) return
     void flushPendingPullListAcks(pullList.token, handleAckImport)
-  }, [handleAckImport, pullList.isOwner, pullList.token])
+    void flushPendingPullListDeckUpdates(pullList.token, handleApplyDeckUpdates)
+  }, [handleAckImport, handleApplyDeckUpdates, pullList.isOwner, pullList.token])
 
   const confirmPresence = useSheetPresence(confirmOpen ? "open" : undefined)
 
@@ -566,7 +580,10 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           copy: args.copy,
         })
         if (result.status === "full") {
-          if (args.scanId !== undefined) scanCopiesRef.current.delete(args.scanId)
+          if (args.scanId !== undefined) {
+            const current = scanCopiesRef.current.get(args.scanId)
+            if (current?.copyId === args.copy.id) scanCopiesRef.current.delete(args.scanId)
+          }
           setError(
             translate("decks:pullList.scanAlreadyPulled", {
               card: args.cardName ?? args.name ?? args.copy.name ?? "",
@@ -972,7 +989,10 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
             disabled={
               hasPendingUpdates ||
               !importStateReady ||
-              (unimportedCount === 0 && !hasPendingClaim && pendingToBuyCount === 0)
+              (unimportedCount === 0 &&
+                !hasPendingClaim &&
+                pendingToBuyCount === 0 &&
+                pendingDeckUpdateCount === 0)
             }
             text={
               hasPendingClaim
@@ -981,9 +1001,11 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
                   ? translate("decks:pullList.addFound", { count: unimportedCount })
                   : pendingToBuyCount > 0
                     ? translate("decks:pullList.retryToBuySync")
-                    : confirmedTotalPulled > 0
-                      ? translate("decks:pullList.allAdded")
-                      : translate("decks:pullList.addFound", { count: 0 })
+                    : pendingDeckUpdateCount > 0
+                      ? translate("decks:pullList.updateDeckList")
+                      : confirmedTotalPulled > 0
+                        ? translate("decks:pullList.allAdded")
+                        : translate("decks:pullList.addFound", { count: 0 })
             }
             onPress={() => {
               if (hasPendingUpdates || !importStateReady) return
@@ -1058,10 +1080,12 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           onAdded={({ importedCount, deckUpdatedCount, deckUpdateFailed }) => {
             if (deckUpdateFailed) {
               setError(translate("decks:pullList.deckUpdateFailed"))
-              setNotice(translate("decks:pullList.addedToCollection", { count: importedCount }))
-            } else if (deckUpdatedCount > 0) {
+              if (importedCount > 0) {
+                setNotice(translate("decks:pullList.addedToCollection", { count: importedCount }))
+              }
+            } else if (deckUpdatedCount > 0 && importedCount > 0) {
               setNotice(translate("decks:pullList.addedAndUpdatedDeck", { count: importedCount }))
-            } else {
+            } else if (importedCount > 0) {
               setNotice(translate("decks:pullList.addedToCollection", { count: importedCount }))
             }
           }}

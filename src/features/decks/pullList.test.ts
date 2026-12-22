@@ -1,8 +1,10 @@
 import {
   buildPullListDeckChanges,
+  flushPendingPullListDeckUpdates,
   formatPullListCopiesSummary,
   importPullListFinds,
   matchPullListScan,
+  pendingPullListDeckUpdateCount,
   resolvePullListCollectionInputs,
   selectUnimportedCopies,
   unimportedPullListItems,
@@ -391,5 +393,177 @@ describe("pullList helpers", () => {
 
     expect(result.importedCount).toBe(1)
     expect(applyDeckUpdates).not.toHaveBeenCalled()
+  })
+
+  it("retains claimed copy snapshots on retry even if the scanned copy is removed before retrying", async () => {
+    const replacementCopy = {
+      id: "c-lost-replace",
+      name: "Chain Lightning",
+      cardId: "55555555-5555-4555-8555-555555555555",
+      printingId: "66666666-6666-4666-8666-666666666666",
+      finish: "foil",
+      replacement: true,
+    }
+    const itemBeforeRetry: PullListItem = {
+      id: "bolt-lost-claim",
+      name: "Lightning Bolt",
+      quantity: 1,
+      pulled: 1,
+      cardId: "11111111-1111-4111-8111-111111111111",
+      printingId: "22222222-2222-4222-8222-222222222222",
+      pulledCopies: [replacementCopy],
+    }
+    const itemAfterRemoval: PullListItem = {
+      ...itemBeforeRetry,
+      pulled: 0,
+      pulledCopies: [],
+    }
+    let attempt = 0
+    const claimImport = jest.fn(async ({ operationId }: { operationId: string }) => {
+      attempt += 1
+      if (attempt === 1) throw new Error("network lost")
+      return {
+        operationId,
+        granted: [{ itemId: itemBeforeRetry.id, quantity: 1, copyIds: [replacementCopy.id] }],
+        imported: [{ itemId: itemBeforeRetry.id, quantity: 1, copyIds: [replacementCopy.id] }],
+      }
+    })
+    const applyDeckUpdates = jest.fn(async () => ({
+      status: "updated" as const,
+      appliedCount: 1,
+      skippedCount: 0,
+    }))
+
+    await expect(
+      importPullListFinds({
+        token: "token-lost-claim-snapshot",
+        title: "Lost Snapshot",
+        game: "mtg",
+        sourceDeckKey: "deck-lost-snap",
+        place: "deck",
+        items: [itemBeforeRetry],
+        selections: [{ item: itemBeforeRetry, quantity: 1, copies: [replacementCopy] }],
+        claimImport,
+        applyDeckUpdates,
+        updateDeckList: true,
+      }),
+    ).rejects.toThrow("network lost")
+
+    const retryResult = await importPullListFinds({
+      token: "token-lost-claim-snapshot",
+      title: "Lost Snapshot",
+      game: "mtg",
+      sourceDeckKey: "deck-lost-snap",
+      place: "deck",
+      items: [itemAfterRemoval],
+      selections: [],
+      claimImport,
+      applyDeckUpdates,
+      updateDeckList: false,
+    })
+
+    expect(retryResult.importedCount).toBe(1)
+    expect(retryResult.deckUpdatedCount).toBe(1)
+    expect(retryResult.deckUpdateFailed).toBe(false)
+    expect(applyDeckUpdates).toHaveBeenCalledTimes(1)
+    expect(applyDeckUpdates).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changes: [
+          expect.objectContaining({
+            kind: "replace",
+            name: "Chain Lightning",
+            replacedName: "Lightning Bolt",
+          }),
+        ],
+      }),
+    )
+  })
+
+  it("does not convert an unresolved authoritative copy ID into a manual pull", async () => {
+    const item: PullListItem = {
+      id: "bolt-unresolved",
+      name: "Lightning Bolt",
+      quantity: 1,
+      pulled: 1,
+      cardId: "11111111-1111-4111-8111-111111111111",
+      printingId: "22222222-2222-4222-8222-222222222222",
+      pulledCopies: [],
+    }
+    const claimImport = jest.fn(async ({ operationId }: { operationId: string }) => ({
+      operationId,
+      granted: [{ itemId: item.id, quantity: 1, copyIds: ["deleted-remote-copy"] }],
+      imported: [{ itemId: item.id, quantity: 1, copyIds: ["deleted-remote-copy"] }],
+    }))
+
+    const result = await importPullListFinds({
+      token: "token-unresolved-copy",
+      title: "Unresolved Copy",
+      game: "mtg",
+      sourceDeckKey: "deck-unresolved",
+      place: "deck",
+      items: [item],
+      selections: [{ item, quantity: 1, copies: [] }],
+      claimImport,
+    })
+
+    expect(result.importedCount).toBe(0)
+  })
+
+  it("persists pending deck updates until server confirmation and flushes them idempotently", async () => {
+    const addedItem: PullListItem = {
+      id: "offered-persist",
+      name: "Pyroblast",
+      quantity: 1,
+      pulled: 1,
+      offered: true,
+      cardId: "77777777-7777-4777-8777-777777777777",
+      printingId: "88888888-8888-4888-8888-888888888888",
+      pulledCopies: [
+        {
+          id: "c-pyro-1",
+          name: "Pyroblast",
+          cardId: "77777777-7777-4777-8777-777777777777",
+          printingId: "88888888-8888-4888-8888-888888888888",
+          finish: "nonfoil",
+        },
+      ],
+    }
+    const token = "token-persist-deck-update"
+    const claimImport = jest.fn(async ({ operationId }: { operationId: string }) => ({
+      operationId,
+      granted: [{ itemId: addedItem.id, quantity: 1, copyIds: ["c-pyro-1"] }],
+      imported: [{ itemId: addedItem.id, quantity: 1, copyIds: ["c-pyro-1"] }],
+    }))
+    let attempt = 0
+    const seenOperationIds: (string | undefined)[] = []
+    const applyDeckUpdates = jest.fn(async (args: { operationId?: string }) => {
+      attempt += 1
+      seenOperationIds.push(args.operationId)
+      if (attempt === 1) throw new Error("connection dropped")
+      return { status: "updated" as const, appliedCount: 1, skippedCount: 0 }
+    })
+
+    const first = await importPullListFinds({
+      token,
+      title: "Persist Deck Update",
+      game: "mtg",
+      sourceDeckKey: "deck-persist",
+      place: "deck",
+      items: [addedItem],
+      selections: [{ item: addedItem, quantity: 1, copies: addedItem.pulledCopies }],
+      claimImport,
+      applyDeckUpdates,
+      updateDeckList: true,
+    })
+
+    expect(first.importedCount).toBe(1)
+    expect(first.deckUpdateFailed).toBe(true)
+    expect(pendingPullListDeckUpdateCount(token)).toBe(1)
+
+    const flushed = await flushPendingPullListDeckUpdates(token, applyDeckUpdates)
+    expect(flushed).toEqual({ updatedCount: 1, failed: false })
+    expect(pendingPullListDeckUpdateCount(token)).toBe(0)
+    expect(seenOperationIds[0]).toBeTruthy()
+    expect(seenOperationIds[1]).toBe(seenOperationIds[0])
   })
 })

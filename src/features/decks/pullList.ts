@@ -81,6 +81,12 @@ export interface PendingPullListClaim {
   place: "deck" | "unsorted" | (string & {})
   requests: PullListClaimRequest[]
   updateDeckList?: boolean
+  itemSnapshots?: PullListItem[]
+}
+
+export interface PendingDeckUpdateBatch {
+  operationId: string
+  changes: PullListDeckChange[]
 }
 
 export interface ServerImportedCount {
@@ -115,6 +121,7 @@ export interface PullListImportLedger {
   pendingClaim?: PendingPullListClaim
   pendingAckOpIds: string[]
   pendingToBuyBatches: PendingToBuyBatch[]
+  pendingDeckUpdateBatches: PendingDeckUpdateBatch[]
 }
 
 export interface UnimportedPullListItem {
@@ -137,6 +144,7 @@ export interface PullListDeckChange {
 }
 
 export type ApplyDeckUpdatesFn = (args: {
+  operationId?: string
   changes: PullListDeckChange[]
 }) => Promise<{ status: "updated" | "not_found"; appliedCount: number; skippedCount: number }>
 
@@ -148,6 +156,10 @@ const ledgerKey = (token: string, scope = currentCollectionScope()) =>
 
 const ledgerListeners = new Set<() => void>()
 const inFlightAckKeys = new Set<string>()
+const inFlightDeckUpdatePromises = new Map<
+  string,
+  Promise<{ updatedCount: number; failed: boolean }>
+>()
 let ledgerRevision = 0
 
 function notifyLedger() {
@@ -184,6 +196,43 @@ function isValidDeduction(entry: unknown): entry is PendingToBuyDeduction {
   )
 }
 
+function isValidDeckChange(entry: unknown): entry is PullListDeckChange {
+  if (!entry || typeof entry !== "object") return false
+  const candidate = entry as Partial<PullListDeckChange>
+  return (
+    (candidate.kind === "add" || candidate.kind === "replace") &&
+    typeof candidate.name === "string" &&
+    typeof candidate.quantity === "number" &&
+    candidate.quantity > 0
+  )
+}
+
+function isValidPulledCopy(entry: unknown): entry is PullListPulledCopy {
+  if (!entry || typeof entry !== "object") return false
+  const candidate = entry as Partial<PullListPulledCopy>
+  return typeof candidate.id === "string" && candidate.id.length > 0
+}
+
+function sanitizeItemSnapshot(entry: unknown): PullListItem | undefined {
+  if (!entry || typeof entry !== "object") return undefined
+  const candidate = entry as Partial<PullListItem>
+  if (
+    typeof candidate.id !== "string" ||
+    typeof candidate.name !== "string" ||
+    typeof candidate.quantity !== "number" ||
+    typeof candidate.pulled !== "number"
+  ) {
+    return undefined
+  }
+  const pulledCopies = Array.isArray(candidate.pulledCopies)
+    ? candidate.pulledCopies.filter(isValidPulledCopy)
+    : undefined
+  return {
+    ...(candidate as PullListItem),
+    ...(pulledCopies ? { pulledCopies } : {}),
+  }
+}
+
 export function readPullListImportLedger(
   token: string,
   scope = currentCollectionScope(),
@@ -196,6 +245,7 @@ export function readPullListImportLedger(
       appliedOpIds: [],
       pendingAckOpIds: [],
       pendingToBuyBatches: [],
+      pendingDeckUpdateBatches: [],
     }
   }
   try {
@@ -219,6 +269,11 @@ export function readPullListImportLedger(
     const pendingAckOpIds = Array.isArray(parsed.pendingAckOpIds)
       ? parsed.pendingAckOpIds.filter((id): id is string => typeof id === "string" && id.length > 0)
       : []
+    const itemSnapshots = Array.isArray(parsed.pendingClaim?.itemSnapshots)
+      ? parsed.pendingClaim.itemSnapshots
+          .map(sanitizeItemSnapshot)
+          .filter((item): item is PullListItem => item !== undefined)
+      : undefined
     const pendingClaim =
       parsed.pendingClaim &&
       typeof parsed.pendingClaim === "object" &&
@@ -240,6 +295,7 @@ export function readPullListImportLedger(
             ...(typeof parsed.pendingClaim.updateDeckList === "boolean"
               ? { updateDeckList: parsed.pendingClaim.updateDeckList }
               : {}),
+            ...(itemSnapshots && itemSnapshots.length > 0 ? { itemSnapshots } : {}),
           }
         : undefined
     const pendingToBuyBatches: PendingToBuyBatch[] = []
@@ -263,6 +319,23 @@ export function readPullListImportLedger(
         pendingToBuyBatches.push({ batchId: `legacy:${token}`, deductions: legacy })
       }
     }
+    const pendingDeckUpdateBatches: PendingDeckUpdateBatch[] = []
+    if (Array.isArray(parsed.pendingDeckUpdateBatches)) {
+      for (const batch of parsed.pendingDeckUpdateBatches) {
+        if (
+          batch &&
+          typeof batch === "object" &&
+          typeof batch.operationId === "string" &&
+          batch.operationId.length > 0 &&
+          Array.isArray(batch.changes)
+        ) {
+          const changes = batch.changes.filter(isValidDeckChange)
+          if (changes.length > 0) {
+            pendingDeckUpdateBatches.push({ operationId: batch.operationId, changes })
+          }
+        }
+      }
+    }
     return {
       importedByItem,
       importedCopyIds,
@@ -270,6 +343,7 @@ export function readPullListImportLedger(
       ...(pendingClaim ? { pendingClaim } : {}),
       pendingAckOpIds,
       pendingToBuyBatches,
+      pendingDeckUpdateBatches,
     }
   } catch {
     return {
@@ -278,6 +352,7 @@ export function readPullListImportLedger(
       appliedOpIds: [],
       pendingAckOpIds: [],
       pendingToBuyBatches: [],
+      pendingDeckUpdateBatches: [],
     }
   }
 }
@@ -293,7 +368,8 @@ function writePullListImportLedger(
     ledger.appliedOpIds.length === 0 &&
     !ledger.pendingClaim &&
     ledger.pendingAckOpIds.length === 0 &&
-    ledger.pendingToBuyBatches.length === 0
+    ledger.pendingToBuyBatches.length === 0 &&
+    ledger.pendingDeckUpdateBatches.length === 0
   ) {
     localCardDb.deleteKv(ledgerKey(token, scope))
   } else {
@@ -360,6 +436,70 @@ export function pendingPullListToBuyCount(token: string): number {
       sum + batch.deductions.reduce((batchSum, entry) => batchSum + entry.quantity, 0),
     0,
   )
+}
+
+export function pendingPullListDeckUpdateCount(token: string): number {
+  return readPullListImportLedger(token).pendingDeckUpdateBatches.reduce(
+    (sum, batch) => sum + batch.changes.reduce((batchSum, change) => batchSum + change.quantity, 0),
+    0,
+  )
+}
+
+export async function flushPendingPullListDeckUpdates(
+  token: string,
+  applyDeckUpdates: ApplyDeckUpdatesFn,
+): Promise<{ updatedCount: number; failed: boolean }> {
+  const startingScope = currentCollectionScope()
+  const batches = readPullListImportLedger(token, startingScope).pendingDeckUpdateBatches
+  if (batches.length === 0) return { updatedCount: 0, failed: false }
+
+  let updatedCount = 0
+  let failed = false
+  let changed = false
+
+  for (const batch of batches) {
+    if (currentCollectionScope() !== startingScope) break
+    const flightKey = `${startingScope}:${token}:${batch.operationId}`
+    let inflight = inFlightDeckUpdatePromises.get(flightKey)
+    if (!inflight) {
+      inflight = (async () => {
+        try {
+          const updated = await applyDeckUpdates({
+            operationId: batch.operationId,
+            changes: batch.changes,
+          })
+          const batchFailed = updated.status !== "updated" || updated.skippedCount > 0
+          const latest = readPullListImportLedger(token, startingScope)
+          const nextPending = latest.pendingDeckUpdateBatches.filter(
+            (candidate) => candidate.operationId !== batch.operationId,
+          )
+          if (nextPending.length !== latest.pendingDeckUpdateBatches.length) {
+            writePullListImportLedger(
+              token,
+              { ...latest, pendingDeckUpdateBatches: nextPending },
+              startingScope,
+            )
+            changed = true
+          }
+          return {
+            updatedCount: updated.status === "updated" ? updated.appliedCount : 0,
+            failed: batchFailed,
+          }
+        } catch {
+          return { updatedCount: 0, failed: true }
+        } finally {
+          inFlightDeckUpdatePromises.delete(flightKey)
+        }
+      })()
+      inFlightDeckUpdatePromises.set(flightKey, inflight)
+    }
+    const result = await inflight
+    updatedCount += result.updatedCount
+    if (result.failed) failed = true
+  }
+
+  if (changed && currentCollectionScope() === startingScope) notifyLedger()
+  return { updatedCount, failed }
 }
 
 export function selectUnimportedCopies(
@@ -1004,6 +1144,7 @@ function commitPullListOperation(args: {
   granted: readonly UnimportedPullListItem[]
   serverImported?: readonly ServerImportedCount[]
   queueAck?: boolean
+  updateDeckList?: boolean
 }): {
   importedCount: number
   alreadyApplied: boolean
@@ -1048,6 +1189,7 @@ function commitPullListOperation(args: {
           : {}),
         pendingAckOpIds: nextPendingAckOpIds,
         pendingToBuyBatches: ledger.pendingToBuyBatches,
+        pendingDeckUpdateBatches: ledger.pendingDeckUpdateBatches,
       }
       writePullListImportLedger(args.token, nextLedger)
       return
@@ -1101,6 +1243,19 @@ function commitPullListOperation(args: {
           ]
         : ledger.pendingToBuyBatches
 
+    const deckChanges =
+      args.updateDeckList && activeGranted.length > 0
+        ? buildPullListDeckChanges(args.game, activeGranted)
+        : []
+    const nextPendingDeckUpdates =
+      deckChanges.length > 0 &&
+      !ledger.pendingDeckUpdateBatches.some((batch) => batch.operationId === args.operationId)
+        ? [
+            ...ledger.pendingDeckUpdateBatches,
+            { operationId: args.operationId, changes: deckChanges },
+          ]
+        : ledger.pendingDeckUpdateBatches
+
     const nextLedger: PullListImportLedger = {
       importedByItem: nextImported,
       importedCopyIds: [...importedCopyIdSet],
@@ -1110,6 +1265,7 @@ function commitPullListOperation(args: {
         : {}),
       pendingAckOpIds: nextPendingAckOpIds,
       pendingToBuyBatches: nextPendingBatches,
+      pendingDeckUpdateBatches: nextPendingDeckUpdates,
     }
 
     if (inputs.length > 0) {
@@ -1191,18 +1347,21 @@ export async function importPullListFinds(args: {
     const ledger = readPullListImportLedger(args.token)
     let claim = ledger.pendingClaim
     if (!claim) {
-      const requests: PullListClaimRequest[] = args.selections
-        .filter((selection) => selection.quantity > 0 && selection.item.pulled > 0)
-        .map(({ item }) => ({
-          itemId: item.id,
-          upToPulled: item.pulled,
-        }))
+      const selected = args.selections.filter(
+        (selection) => selection.quantity > 0 && selection.item.pulled > 0,
+      )
+      const requests: PullListClaimRequest[] = selected.map(({ item }) => ({
+        itemId: item.id,
+        upToPulled: item.pulled,
+      }))
       if (requests.length > 0) {
+        const itemSnapshots = selected.map(({ item }) => item)
         claim = {
           operationId: randomUUID(),
           place: args.place,
           requests,
           ...(args.updateDeckList ? { updateDeckList: true } : {}),
+          ...(itemSnapshots.length > 0 ? { itemSnapshots } : {}),
         }
         writePullListImportLedger(args.token, {
           ...ledger,
@@ -1227,19 +1386,39 @@ export async function importPullListFinds(args: {
         }
       }
       const itemById = new Map(args.items.map((item) => [item.id, item]))
+      const snapshotById = new Map((claim.itemSnapshots ?? []).map((item) => [item.id, item]))
       const grantedItems: UnimportedPullListItem[] = []
       for (const entry of claimed.granted) {
-        const item = itemById.get(entry.itemId)
-        if (item && entry.quantity > 0) {
-          const copiesById = new Map((item.pulledCopies ?? []).map((copy) => [copy.id, copy]))
-          const resolvedCopies = (entry.copyIds ?? [])
-            .map((copyId) => copiesById.get(copyId))
+        if (entry.quantity <= 0) continue
+        const currentItem = itemById.get(entry.itemId)
+        const snapshotItem = snapshotById.get(entry.itemId)
+        const item = snapshotItem ?? currentItem
+        if (!item) continue
+        if (entry.copyIds && entry.copyIds.length > 0) {
+          const snapshotCopiesById = new Map(
+            (snapshotItem?.pulledCopies ?? []).map((copy) => [copy.id, copy]),
+          )
+          const currentCopiesById = new Map(
+            (currentItem?.pulledCopies ?? []).map((copy) => [copy.id, copy]),
+          )
+          const resolvedCopies = entry.copyIds
+            .map((copyId) => snapshotCopiesById.get(copyId) ?? currentCopiesById.get(copyId))
             .filter((copy): copy is PullListPulledCopy => copy !== undefined)
             .slice(0, entry.quantity)
+          const manualCount = Math.max(0, entry.quantity - entry.copyIds.length)
+          const effectiveQuantity = Math.min(entry.quantity, resolvedCopies.length + manualCount)
+          if (effectiveQuantity > 0) {
+            grantedItems.push({
+              item,
+              quantity: effectiveQuantity,
+              copies: resolvedCopies,
+            })
+          }
+        } else {
           grantedItems.push({
             item,
             quantity: entry.quantity,
-            copies: resolvedCopies,
+            copies: [],
           })
         }
       }
@@ -1253,6 +1432,7 @@ export async function importPullListFinds(args: {
         granted: grantedItems,
         serverImported: claimed.imported,
         queueAck: Boolean(args.ackImport),
+        updateDeckList: shouldUpdateDeck,
       })
       importedCount = committed.importedCount
       appliedEntries = committed.appliedEntries
@@ -1281,34 +1461,20 @@ export async function importPullListFinds(args: {
         place: args.place,
         operationId: randomUUID(),
         granted: clamped,
+        updateDeckList: shouldUpdateDeck,
       })
       importedCount = committed.importedCount
       appliedEntries = committed.appliedEntries
     }
   }
 
+  void appliedEntries
   let deckUpdatedCount = 0
   let deckUpdateFailed = false
-  if (
-    shouldUpdateDeck &&
-    args.applyDeckUpdates &&
-    appliedEntries.length > 0 &&
-    currentCollectionScope() === startingScope
-  ) {
-    const changes = buildPullListDeckChanges(args.game, appliedEntries)
-    if (changes.length > 0) {
-      try {
-        const updated = await args.applyDeckUpdates({ changes })
-        if (updated.status === "updated") {
-          deckUpdatedCount = updated.appliedCount
-          if (updated.skippedCount > 0) deckUpdateFailed = true
-        } else {
-          deckUpdateFailed = true
-        }
-      } catch {
-        deckUpdateFailed = true
-      }
-    }
+  if (args.applyDeckUpdates && currentCollectionScope() === startingScope) {
+    const flushed = await flushPendingPullListDeckUpdates(args.token, args.applyDeckUpdates)
+    deckUpdatedCount = flushed.updatedCount
+    deckUpdateFailed = flushed.failed
   }
 
   let reconciledPending = false

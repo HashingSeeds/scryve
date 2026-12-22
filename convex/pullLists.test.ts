@@ -1036,4 +1036,169 @@ describe("pull lists", () => {
       { name: "Chain Lightning", quantity: 1, section: "sideboard" },
     ])
   })
+
+  it("preserves inferred legacy imported copy IDs across subsequent scans and claims", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "legacy-copy-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Legacy copy tracking",
+      game: "mtg",
+      items: [lightningBolt],
+    })
+
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "match",
+      itemId: lightningBolt.id,
+      copy: { id: "c1", printingId: "fdn-1", finish: "nonfoil" },
+    })
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "match",
+      itemId: lightningBolt.id,
+      copy: { id: "c2", printingId: "fdn-2", finish: "foil" },
+    })
+
+    await t.run(async (ctx) => {
+      const pullList = await ctx.db
+        .query("pullLists")
+        .withIndex("by_token", (q) => q.eq("token", token))
+        .unique()
+      if (!pullList) throw new Error("missing pull list")
+      await ctx.db.insert("pullListImports", {
+        ownerUserId: pullList.ownerUserId,
+        token,
+        imported: [{ itemId: lightningBolt.id, quantity: 1 }],
+        recentOps: [],
+        updatedAt: Date.now(),
+      })
+    })
+
+    const claim2 = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-legacy-2",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 2 }],
+    })
+    expect(claim2.granted).toEqual([{ itemId: lightningBolt.id, quantity: 1, copyIds: ["c2"] }])
+    expect(claim2.imported).toEqual([
+      { itemId: lightningBolt.id, quantity: 2, copyIds: ["c1", "c2"] },
+    ])
+
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "match",
+      itemId: lightningBolt.id,
+      copy: { id: "c3", printingId: "fdn-3", finish: "etched" },
+    })
+
+    const claim3 = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-legacy-3",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 3 }],
+    })
+    expect(claim3.granted).toEqual([{ itemId: lightningBolt.id, quantity: 1, copyIds: ["c3"] }])
+    expect(claim3.imported).toEqual([
+      { itemId: lightningBolt.id, quantity: 3, copyIds: ["c1", "c2", "c3"] },
+    ])
+  })
+
+  it("deduplicates deck updates by operationId and skips replacements that exceed row capacity", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "deck-idempotent-owner")
+    const boltOracle = "11111111-1111-4111-8111-111111111111"
+    const boltPrinting = "22222222-2222-4222-8222-222222222222"
+    const fullOracle = "33333333-3333-4333-8333-333333333333"
+    const fullPrinting = "44444444-4444-4444-8444-444444444444"
+    const addedOracle = "55555555-5555-4555-8555-555555555555"
+    const addedPrinting = "66666666-6666-4666-8666-666666666666"
+
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Capacity & Idempotency Deck",
+      format: "modern",
+      cards: [
+        {
+          name: "Lightning Bolt",
+          quantity: 2,
+          section: "main",
+          board: "main",
+          oracleId: boltOracle,
+          scryfallId: boltPrinting,
+        },
+        {
+          name: "Mountain",
+          quantity: 999,
+          section: "main",
+          board: "main",
+          oracleId: fullOracle,
+          scryfallId: fullPrinting,
+        },
+      ],
+    })
+    const deckDoc = await t.run(async (ctx) => ctx.db.get(deckId))
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Idempotency test",
+      game: "mtg",
+      sourceDeckKey: deckDoc?.deckKey,
+      items: [lightningBolt],
+    })
+
+    const changes = [
+      {
+        kind: "replace" as const,
+        name: "Mountain",
+        quantity: 1,
+        cardId: fullOracle,
+        printingId: fullPrinting,
+        replacedName: "Lightning Bolt",
+        replacedCardId: boltOracle,
+        replacedPrintingId: boltPrinting,
+      },
+      {
+        kind: "add" as const,
+        name: "Chain Lightning",
+        quantity: 1,
+        cardId: addedOracle,
+        printingId: addedPrinting,
+      },
+    ]
+
+    const first = await owner.mutation(api.pullLists.applyDeckListUpdates, {
+      token,
+      operationId: "deck-op-1",
+      changes,
+    })
+    expect(first).toEqual({ status: "updated", appliedCount: 1, skippedCount: 1 })
+
+    const replay = await owner.mutation(api.pullLists.applyDeckListUpdates, {
+      token,
+      operationId: "deck-op-1",
+      changes,
+    })
+    expect(replay).toEqual(first)
+
+    const latestCards = await t.run(async (ctx) => {
+      const versions = (
+        await ctx.db
+          .query("deckVersions")
+          .withIndex("by_deck_and_archived_at", (q) =>
+            q.eq("deckId", deckId).eq("archivedAt", undefined),
+          )
+          .collect()
+      ).sort((a, b) => a.versionNumber - b.versionNumber)
+      const latest = versions[versions.length - 1]
+      if (!latest) return []
+      return ctx.db
+        .query("deckCards")
+        .withIndex("by_deck_version", (q) => q.eq("deckVersionId", latest._id))
+        .collect()
+    })
+    const summary = latestCards
+      .map((card) => ({ name: card.name, quantity: card.quantity }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+    expect(summary).toEqual([
+      { name: "Chain Lightning", quantity: 1 },
+      { name: "Lightning Bolt", quantity: 2 },
+      { name: "Mountain", quantity: 999 },
+    ])
+  })
 })

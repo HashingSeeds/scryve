@@ -511,6 +511,16 @@ export default defineSchema({
         granted: v.array(pullListImportQuantityValidator),
       }),
     ),
+    appliedDeckOps: v.optional(
+      v.array(
+        v.object({
+          operationId: v.string(),
+          status: v.union(v.literal("updated"), v.literal("not_found")),
+          appliedCount: v.number(),
+          skippedCount: v.number(),
+        }),
+      ),
+    ),
     updatedAt: v.number(),
   })
     .index("by_owner_token", ["ownerUserId", "token"])
