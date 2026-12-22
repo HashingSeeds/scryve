@@ -1023,16 +1023,11 @@ export function CardFinishOverlay({
   if (!kind) return null
   const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, "")
   const sheenGradId = `finish-sheen-${safeId}`
-  const rimGradId = `finish-rim-${safeId}`
-  const clipId = `finish-clip-${safeId}`
   const sheenUrl = `url(#${sheenGradId})`
-  const rimUrl = `url(#${rimGradId})`
-  const clipUrl = `url(#${clipId})`
   const cornerRadius = Math.round(width * 0.1)
   const spec = FINISH_SPECS[kind]
   const [rimStart, rimMid, rimEnd] = spec.rim
   const sheenContent = renderSheen(spec, sheenUrl)
-  const medallionGlyph = renderMedallionGlyph(kind, rimUrl)
 
   return (
     <View
@@ -1063,42 +1058,49 @@ export function CardFinishOverlay({
         </Svg>
       ) : null}
       <View style={[$medallion, { width: badgeSize, height: badgeSize }]}>
-        <Svg
-          width={badgeSize}
-          height={badgeSize}
-          viewBox="0 0 24 24"
-          {...decorativeSvgProps({ accessible: false })}
-        >
-          <Defs>
-            {/* why: userSpaceOnUse keeps purely vertical/horizontal stroke gradients visible in react-native-svg. */}
-            <LinearGradient
-              id={rimGradId}
-              gradientUnits="userSpaceOnUse"
-              x1={0}
-              y1={0}
-              x2={24}
-              y2={24}
-            >
-              <Stop offset={0} stopColor={rimStart} />
-              <Stop offset={0.5} stopColor={rimMid} />
-              <Stop offset={1} stopColor={rimEnd} />
-            </LinearGradient>
-            <ClipPath id={clipId}>
-              <Circle cx={12} cy={12} r={10.2} />
-            </ClipPath>
-          </Defs>
-          <Circle
-            cx={12}
-            cy={12}
-            r={10.8}
-            fill="rgba(16, 15, 19, 0.88)"
-            stroke={rimUrl}
-            strokeWidth={1.55}
-          />
-          <G clipPath={clipUrl}>{medallionGlyph}</G>
-        </Svg>
+        <CardFinishIcon kind={kind} size={badgeSize} />
       </View>
     </View>
+  )
+}
+
+export function CardFinishIcon({ kind, size }: { kind?: FinishMarkKind; size: number }) {
+  const safeId = useId().replace(/[^a-zA-Z0-9_-]/g, "")
+  if (!kind) return null
+  const [rimStart, rimMid, rimEnd] = FINISH_SPECS[kind].rim
+  const rimGradId = `finish-rim-${safeId}`
+  const clipId = `finish-clip-${safeId}`
+  const rimUrl = `url(#${rimGradId})`
+  const clipUrl = `url(#${clipId})`
+  const medallionGlyph = renderMedallionGlyph(kind, rimUrl)
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      {...decorativeSvgProps({ accessible: false })}
+    >
+      <Defs>
+        {/* why: userSpaceOnUse keeps purely vertical/horizontal stroke gradients visible in react-native-svg. */}
+        <LinearGradient id={rimGradId} gradientUnits="userSpaceOnUse" x1={0} y1={0} x2={24} y2={24}>
+          <Stop offset={0} stopColor={rimStart} />
+          <Stop offset={0.5} stopColor={rimMid} />
+          <Stop offset={1} stopColor={rimEnd} />
+        </LinearGradient>
+        <ClipPath id={clipId}>
+          <Circle cx={12} cy={12} r={10.2} />
+        </ClipPath>
+      </Defs>
+      <Circle
+        cx={12}
+        cy={12}
+        r={10.8}
+        fill="rgba(16, 15, 19, 0.88)"
+        stroke={rimUrl}
+        strokeWidth={1.55}
+      />
+      <G clipPath={clipUrl}>{medallionGlyph}</G>
+    </Svg>
   )
 }
 

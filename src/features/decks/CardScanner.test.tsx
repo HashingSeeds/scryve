@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { AccessibilityInfo, Modal, Platform, View } from "react-native"
+import { AccessibilityInfo, Modal, Platform, StyleSheet, View } from "react-native"
 import { useNetworkState } from "expo-network"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
@@ -20,6 +20,7 @@ import {
   FACE_SIGNATURE_COLS,
   FACE_SIGNATURE_ROWS,
 } from "./faceSignature"
+import { LastCardBar } from "./ScanControls"
 import { SCAN_FLIGHT_MS } from "./ScanFlight"
 import { reconcileReadWithHint } from "./scanReconcile"
 import { clearCardNameIndexCache, useCardNameIndex } from "./useCardNameIndex"
@@ -1751,14 +1752,28 @@ test("a foil star with no collector number keeps the accepted printing", async (
   catalogDb.clearAll()
 })
 
-test("an added card flies from the frame into the readout", async () => {
+test("Reduce Motion suppresses the flight even when artwork is missing", async () => {
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValueOnce(true)
+  try {
+    const { view } = renderScanner({ singleton: false })
+    await act(async () => undefined)
+    scan("Sol Ring")
+    expect(view.getByTestId("card-scan-preview")).toBeTruthy()
+    expect(view.queryByTestId("card-scan-flight", { includeHiddenElements: true })).toBeNull()
+  } finally {
+    resetReducedMotionCacheForTests()
+  }
+})
+
+test("an added card flies into the readout with its name before artwork arrives", async () => {
   jest.useFakeTimers()
   jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValueOnce(false)
   try {
     const { view } = renderScanner({ singleton: false })
     await act(async () => undefined)
     scan("Sol Ring")
-    expect(view.getByTestId("card-scan-flight", { includeHiddenElements: true })).toBeTruthy()
+    const flight = view.getByTestId("card-scan-flight", { includeHiddenElements: true })
+    expect(within(flight).getByText("Sol Ring", { includeHiddenElements: true })).toBeTruthy()
     act(() => jest.advanceTimersByTime(SCAN_FLIGHT_MS))
     expect(view.queryByTestId("card-scan-flight", { includeHiddenElements: true })).toBeNull()
   } finally {
@@ -3360,6 +3375,79 @@ describe("printing review offered in development builds", () => {
       }),
     )
     expect(reviews()).toEqual([])
+  })
+
+  test("the set check confirms only the printing and leaves the finish picker available", async () => {
+    stampedSiblings()
+    const { view } = renderPrintingScanner()
+    addAmbiguous()
+    await waitOutRefinement()
+    const setCheck = view.getByTestId("card-scan-bar-set-confirm")
+    expect(setCheck.props.accessibilityLabel).toContain("TMC")
+    expect(view.getByTestId("card-scan-bar-finish-confirm").props.accessibilityLabel).toContain(
+      "Nonfoil",
+    )
+    fireEvent.press(setCheck)
+    expect(picker(view)).toBeNull()
+    expect(view.queryByTestId("card-scan-bar-set-confirm")).toBeNull()
+    expect(view.getByTestId("card-scan-bar-finish-confirm")).toBeTruthy()
+    fireEvent.press(view.getByTestId("card-scan-bar-finish"))
+    expect(view.getByTestId("card-scan-finish-sheet")).toBeTruthy()
+  })
+
+  test("the finish bar segment uses a full row, allows wrapping, and reserves the leading check slot", () => {
+    const onConfirm = jest.fn()
+    const onPress = jest.fn()
+    const view = render(
+      <ThemeProvider>
+        <LastCardBar
+          items={[
+            {
+              key: "finish",
+              label: "Double Rainbow Foil",
+              confidence: "amber",
+              dropdown: true,
+              onConfirm,
+              onPress,
+            },
+            {
+              key: "set",
+              label: "TMC",
+              confidence: "amber",
+              dropdown: true,
+              onConfirm,
+              onPress,
+            },
+          ]}
+        />
+      </ThemeProvider>,
+    )
+    const finishSegmentStyle = StyleSheet.flatten(
+      view.getByTestId("card-scan-bar-finish-segment").props.style,
+    )
+    expect(finishSegmentStyle.flexBasis).toBe("100%")
+    const finishText = view.getByText("Double Rainbow Foil")
+    expect(finishText.props.numberOfLines).toBe(2)
+    const confirmStyle = StyleSheet.flatten(
+      view.getByTestId("card-scan-bar-finish-confirm").props.style,
+    )
+    const buttonBefore = StyleSheet.flatten(view.getByTestId("card-scan-bar-finish").props.style)
+    expect(confirmStyle.width).toBe(44)
+    expect(buttonBefore.paddingHorizontal).toBe(6)
+
+    view.rerender(
+      <ThemeProvider>
+        <LastCardBar
+          items={[
+            { key: "finish", label: "Double Rainbow Foil", dropdown: true, onPress },
+            { key: "set", label: "TMC", dropdown: true, onPress },
+          ]}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.queryByTestId("card-scan-bar-finish-confirm")).toBeNull()
+    const buttonAfter = StyleSheet.flatten(view.getByTestId("card-scan-bar-finish").props.style)
+    expect(buttonAfter.paddingStart).toBe(50)
   })
 
   test("manual printing pick clears amber confidence to green without prompting", async () => {
