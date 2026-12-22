@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Platform, Pressable, TouchableOpacity, View } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
+import { randomUUID } from "expo-crypto"
 import { useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 
@@ -24,10 +25,14 @@ import { supportsCardScanning } from "@/features/collection/systemCapabilities"
 import {
   CardScanner,
   type ScanMatchFeedback,
+  type ScanOfferAction,
   type ScannedPrintingPayload,
+  type ScannedPrintingUpdate,
+  type ScanReplaceTarget,
 } from "@/features/decks/CardScanner"
 import {
   flushPendingPullListAcks,
+  formatPullListCopiesSummary,
   matchPullListScan,
   pendingPullListToBuyCount,
   readPullListImportLedger,
@@ -35,6 +40,7 @@ import {
   unimportedPullListItems,
   usePullListImportRevision,
   type AckImportFn,
+  type ApplyDeckUpdatesFn,
   type ClaimImportFn,
 } from "@/features/decks/pullList"
 import { PullListConfirmSheet } from "@/features/decks/PullListConfirmSheet"
@@ -42,6 +48,7 @@ import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { formatCopies, formatRatio, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
+import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { accessibleForeground } from "@/utils/colorContrast"
@@ -50,7 +57,11 @@ import { convexErrorMessage } from "@/utils/convexError"
 import { api } from "../../convex/_generated/api"
 import { CONDITION_MULTIPLIERS, type CardCondition } from "../../convex/lib/cardPricing"
 import { nameSearchKey } from "../../convex/lib/games/cards"
-import type { PullListItem } from "../../convex/lib/pullLists"
+import {
+  MAX_PULL_LIST_QUANTITY,
+  type PullListItem,
+  type PullListPulledCopy,
+} from "../../convex/lib/pullLists"
 
 export type PullListView = Extract<
   FunctionReturnType<typeof api.pullLists.resolveSharedLink>,
@@ -60,30 +71,180 @@ export type PullListView = Extract<
 type PendingPullOp =
   | { id: number; itemId: string; kind: "delta"; delta: number }
   | { id: number; itemId: string; kind: "set"; value: number }
+  | {
+      id: number
+      itemId: string
+      kind: "recordCopy"
+      mode: "match" | "replace" | "add"
+      name?: string
+      copy: PullListPulledCopy
+    }
+  | {
+      id: number
+      itemId: string
+      kind: "updateCopy"
+      copyId: string
+      patch: Omit<PullListPulledCopy, "id">
+    }
+  | { id: number; itemId: string; kind: "removeCopy"; copyId: string }
+
+type ScannedPullCopy = {
+  itemId: string
+  copyId: string
+  mode: "match" | "replace" | "add"
+  name: string
+  copy: PullListPulledCopy
+}
+
+function trimItemCopies(
+  item: PullListItem,
+  nextPulled: number,
+  nextQuantity: number,
+): PullListItem {
+  const { pulledCopies, ...rest } = item
+  const trimmed =
+    pulledCopies && pulledCopies.length > nextPulled
+      ? pulledCopies.slice(0, nextPulled)
+      : pulledCopies
+  return {
+    ...rest,
+    quantity: nextQuantity,
+    pulled: nextPulled,
+    ...(trimmed && trimmed.length > 0 ? { pulledCopies: trimmed } : {}),
+  }
+}
 
 function applyPendingOps(
   items: readonly PullListItem[],
   ops: readonly PendingPullOp[],
 ): PullListItem[] {
   if (ops.length === 0) return items.slice()
-  const opsByItem = new Map<string, PendingPullOp[]>()
+  const next = items.map((item) => ({
+    ...item,
+    ...(item.pulledCopies ? { pulledCopies: item.pulledCopies.slice() } : {}),
+  }))
   for (const op of ops) {
-    const list = opsByItem.get(op.itemId)
-    if (list) list.push(op)
-    else opsByItem.set(op.itemId, [op])
-  }
-  return items.map((item) => {
-    const itemOps = opsByItem.get(item.id)
-    if (!itemOps) return item
-    let pulled = item.pulled
-    for (const op of itemOps) {
-      pulled =
+    const index = next.findIndex((item) => item.id === op.itemId)
+    if (op.kind === "set" || op.kind === "delta") {
+      if (index === -1) continue
+      const item = next[index]
+      const pulled =
         op.kind === "set"
           ? Math.max(0, Math.min(item.quantity, op.value))
-          : Math.max(0, Math.min(item.quantity, pulled + op.delta))
+          : Math.max(0, Math.min(item.quantity, item.pulled + op.delta))
+      if (item.offered && pulled === 0) {
+        next.splice(index, 1)
+      } else {
+        const quantity = item.offered && pulled < item.quantity ? pulled : item.quantity
+        next[index] = trimItemCopies(item, pulled, quantity)
+      }
+      continue
     }
-    return pulled === item.pulled ? item : { ...item, pulled }
-  })
+    if (op.kind === "recordCopy") {
+      if (op.mode === "add") {
+        if (index !== -1) {
+          const existing = next[index]
+          if (!existing.offered) continue
+          if (existing.pulledCopies?.some((entry) => entry.id === op.copy.id)) continue
+          if (existing.quantity >= MAX_PULL_LIST_QUANTITY) continue
+          const copies = [...(existing.pulledCopies ?? []), op.copy]
+          const quantity = Math.min(MAX_PULL_LIST_QUANTITY, existing.quantity + 1)
+          const pulled = Math.min(quantity, Math.max(existing.pulled + 1, copies.length))
+          next[index] = { ...existing, quantity, pulled, pulledCopies: copies }
+        } else {
+          const name = op.name ?? op.copy.name
+          if (!name) continue
+          next.push({
+            id: op.itemId,
+            name,
+            quantity: 1,
+            pulled: 1,
+            offered: true,
+            ...(op.copy.cardId ? { cardId: op.copy.cardId } : {}),
+            ...(op.copy.printingId ? { printingId: op.copy.printingId } : {}),
+            ...(op.copy.setCode ? { setCode: op.copy.setCode } : {}),
+            ...(op.copy.collectorNumber ? { collectorNumber: op.copy.collectorNumber } : {}),
+            ...(op.copy.condition ? { condition: op.copy.condition } : {}),
+            ...(op.copy.imageUrl ? { imageUrl: op.copy.imageUrl } : {}),
+            ...(op.copy.smallImageUrl ? { smallImageUrl: op.copy.smallImageUrl } : {}),
+            pulledCopies: [op.copy],
+          })
+        }
+        continue
+      }
+      if (index === -1) continue
+      const item = next[index]
+      if (item.pulledCopies?.some((entry) => entry.id === op.copy.id)) continue
+      if (item.pulled >= item.quantity) continue
+      const copy: PullListPulledCopy =
+        op.mode === "replace" ? { ...op.copy, replacement: true } : op.copy
+      const copies = [...(item.pulledCopies ?? []), copy]
+      const pulled = Math.min(item.quantity, Math.max(item.pulled + 1, copies.length))
+      next[index] = { ...item, pulled, pulledCopies: copies }
+      continue
+    }
+    if (op.kind === "updateCopy") {
+      if (index === -1) continue
+      const item = next[index]
+      const copies = item.pulledCopies
+      if (!copies) continue
+      const copyIndex = copies.findIndex((entry) => entry.id === op.copyId)
+      if (copyIndex === -1) continue
+      const updatedCopy: PullListPulledCopy = { ...copies[copyIndex], ...op.patch, id: op.copyId }
+      const nextCopies = copies.slice()
+      nextCopies[copyIndex] = updatedCopy
+      if (item.offered && nextCopies.length === 1) {
+        next[index] = {
+          ...item,
+          name: updatedCopy.name ?? item.name,
+          ...(updatedCopy.cardId ? { cardId: updatedCopy.cardId } : {}),
+          ...(updatedCopy.printingId ? { printingId: updatedCopy.printingId } : {}),
+          ...(updatedCopy.setCode ? { setCode: updatedCopy.setCode } : {}),
+          ...(updatedCopy.collectorNumber ? { collectorNumber: updatedCopy.collectorNumber } : {}),
+          ...(updatedCopy.condition ? { condition: updatedCopy.condition } : {}),
+          ...(updatedCopy.imageUrl ? { imageUrl: updatedCopy.imageUrl } : {}),
+          ...(updatedCopy.smallImageUrl ? { smallImageUrl: updatedCopy.smallImageUrl } : {}),
+          pulledCopies: nextCopies,
+        }
+      } else {
+        next[index] = { ...item, pulledCopies: nextCopies }
+      }
+      continue
+    }
+    if (op.kind === "removeCopy") {
+      if (index === -1) continue
+      const item = next[index]
+      const copies = item.pulledCopies
+      if (!copies) continue
+      const copyIndex = copies.findIndex((entry) => entry.id === op.copyId)
+      if (copyIndex === -1) continue
+      const nextCopies = copies.slice()
+      nextCopies.splice(copyIndex, 1)
+      const pulled = Math.max(0, item.pulled - 1)
+      if (item.offered) {
+        const quantity = Math.max(0, item.quantity - 1)
+        if (quantity === 0 || pulled === 0) {
+          next.splice(index, 1)
+        } else {
+          const { pulledCopies: _, ...rest } = item
+          next[index] = {
+            ...rest,
+            quantity,
+            pulled: Math.min(pulled, quantity),
+            ...(nextCopies.length > 0 ? { pulledCopies: nextCopies } : {}),
+          }
+        }
+      } else {
+        const { pulledCopies: _, ...rest } = item
+        next[index] = {
+          ...rest,
+          pulled,
+          ...(nextCopies.length > 0 ? { pulledCopies: nextCopies } : {}),
+        }
+      }
+    }
+  }
+  return next
 }
 
 type PullListRowData =
@@ -108,6 +269,10 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const { themed, theme } = useAppTheme()
   const setPulled = useMutation(api.pullLists.setPulled)
   const adjustItemPulled = useMutation(api.pullLists.adjustItemPulled)
+  const recordPulledCopy = useMutation(api.pullLists.recordPulledCopy)
+  const updatePulledCopy = useMutation(api.pullLists.updatePulledCopy)
+  const removePulledCopy = useMutation(api.pullLists.removePulledCopy)
+  const applyDeckListUpdates = useMutation(api.pullLists.applyDeckListUpdates)
   const claimImport = useMutation(api.pullLists.claimImport)
   const ackImport = useMutation(api.pullLists.ackImport)
   const revokePullList = useMutation(api.pullLists.revoke)
@@ -120,6 +285,9 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const [pendingOps, setPendingOps] = useState<readonly PendingPullOp[]>([])
   const pendingOpsRef = useRef<PendingPullOp[]>([])
   const nextOpId = useRef(1)
+  const copyQueueRef = useRef(new Map<string, Promise<void>>())
+  const scanCopiesRef = useRef(new Map<number, ScannedPullCopy>())
+  const removedScanCopiesRef = useRef(new Map<number, ScannedPullCopy>())
   const serverItemsRef = useRef(pullList.items)
   serverItemsRef.current = pullList.items
   const [error, setError] = useState<string>()
@@ -170,8 +338,11 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     return pendingPullListToBuyCount(pullList.token)
   }, [ledgerRevision, pullList.isOwner, pullList.token])
 
-  const totalNeeded = effectiveItems.reduce((sum, item) => sum + item.quantity, 0)
-  const totalPulled = effectiveItems.reduce((sum, item) => sum + item.pulled, 0)
+  const requestedItems = effectiveItems.filter((item) => !item.offered)
+  const offeredItems = effectiveItems.filter((item) => item.offered)
+  const totalNeeded = requestedItems.reduce((sum, item) => sum + item.quantity, 0)
+  const totalPulled = requestedItems.reduce((sum, item) => sum + item.pulled, 0)
+  const totalOffered = offeredItems.reduce((sum, item) => sum + item.pulled, 0)
   const confirmedTotalPulled = pullList.items.reduce((sum, item) => sum + item.pulled, 0)
   const totalRemaining = Math.max(0, totalNeeded - totalPulled)
   const systemLabel = collectionGameLabel(pullList.game)
@@ -184,13 +355,24 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       if (item.setCode && nameSearchKey(item.setCode).includes(filterKey)) return true
       if (item.collectorNumber && nameSearchKey(item.collectorNumber).includes(filterKey))
         return true
+      if (
+        item.pulledCopies?.some(
+          (copy) =>
+            (copy.name && nameSearchKey(copy.name).includes(filterKey)) ||
+            (copy.setCode && nameSearchKey(copy.setCode).includes(filterKey)) ||
+            (copy.collectorNumber && nameSearchKey(copy.collectorNumber).includes(filterKey)),
+        )
+      ) {
+        return true
+      }
       return false
     })
   }, [effectiveItems, filterKey])
 
   const rows = useMemo<PullListRowData[]>(() => {
-    const remaining = filteredItems.filter((item) => item.pulled < item.quantity)
-    const pulled = filteredItems.filter((item) => item.pulled >= item.quantity)
+    const remaining = filteredItems.filter((item) => !item.offered && item.pulled < item.quantity)
+    const added = filteredItems.filter((item) => item.offered && item.pulled > 0)
+    const pulled = filteredItems.filter((item) => !item.offered && item.pulled >= item.quantity)
     const result: PullListRowData[] = []
     if (remaining.length > 0) {
       result.push({
@@ -200,6 +382,15 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         count: remaining.reduce((sum, item) => sum + (item.quantity - item.pulled), 0),
       })
       for (const item of remaining) result.push({ kind: "item", id: item.id, item, done: false })
+    }
+    if (added.length > 0) {
+      result.push({
+        kind: "header",
+        id: "section-added",
+        label: translate("decks:pullList.addedSection"),
+        count: added.reduce((sum, item) => sum + item.pulled, 0),
+      })
+      for (const item of added) result.push({ kind: "item", id: item.id, item, done: false })
     }
     if (pulled.length > 0) {
       result.push({
@@ -229,6 +420,10 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const handleAckImport = useCallback<AckImportFn>(
     (args) => ackImport({ token: pullList.token, ...args }),
     [ackImport, pullList.token],
+  )
+  const handleApplyDeckUpdates = useCallback<ApplyDeckUpdatesFn>(
+    (args) => applyDeckListUpdates({ token: pullList.token, changes: args.changes }),
+    [applyDeckListUpdates, pullList.token],
   )
 
   useEffect(() => {
@@ -277,6 +472,98 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       })
   }
 
+  function enqueueCopyOp(copyId: string, op: PendingPullOp, run: () => Promise<unknown>) {
+    setError(undefined)
+    pendingOpsRef.current = [...pendingOpsRef.current, op]
+    setPendingOps(pendingOpsRef.current)
+    const previous = copyQueueRef.current.get(copyId) ?? Promise.resolve()
+    const next: Promise<void> = previous
+      .catch(() => undefined)
+      .then(async () => {
+        await run()
+      })
+      .catch((cause: unknown) => {
+        setError(convexErrorMessage(cause, translate("decks:pullList.updateFailed")))
+      })
+      .finally(() => {
+        settlePendingOp(op.id)
+        if (copyQueueRef.current.get(copyId) === next) {
+          copyQueueRef.current.delete(copyId)
+        }
+      })
+    copyQueueRef.current.set(copyId, next)
+  }
+
+  function buildPulledCopy(
+    copyId: string,
+    scan: ScannedPrintingPayload,
+    replacement: boolean,
+  ): PullListPulledCopy {
+    const printing = scan.printingId
+      ? catalogDb.getPrinting(pullList.game, scan.printingId)
+      : undefined
+    const cardId = scan.cardId ?? printing?.cardId
+    const setCode = scan.setCode ?? printing?.setCode
+    const collectorNumber = scan.collectorNumber ?? printing?.collectorNumber
+    const imageUrl = printing?.imageUrl ?? scan.imageUrl
+    const smallImageUrl = printing?.smallImageUrl ?? scan.imageUrl
+    return {
+      id: copyId,
+      name: scan.name,
+      ...(cardId ? { cardId } : {}),
+      ...(scan.printingId ? { printingId: scan.printingId } : {}),
+      ...(setCode ? { setCode } : {}),
+      ...(collectorNumber ? { collectorNumber } : {}),
+      ...(scan.finish ? { finish: scan.finish } : {}),
+      ...(scan.condition ? { condition: scan.condition } : {}),
+      ...(scan.language ? { language: scan.language } : {}),
+      ...(imageUrl ? { imageUrl } : {}),
+      ...(smallImageUrl ? { smallImageUrl } : {}),
+      ...(replacement ? { replacement: true } : {}),
+    }
+  }
+
+  function toReplaceTarget(item: PullListItem): ScanReplaceTarget {
+    return {
+      id: item.id,
+      name: item.name,
+      detail: joinParts([
+        formatRatio(item.pulled, item.quantity),
+        item.setCode ? item.setCode.toUpperCase() : "",
+        item.collectorNumber ? `#${item.collectorNumber}` : "",
+      ]),
+      imageUrl: item.smallImageUrl ?? item.imageUrl,
+    }
+  }
+
+  function dispatchRecordCopy(args: {
+    itemId: string
+    mode: "match" | "replace" | "add"
+    name?: string
+    copy: PullListPulledCopy
+  }) {
+    const opId = nextOpId.current++
+    enqueueCopyOp(
+      args.copy.id,
+      {
+        id: opId,
+        itemId: args.itemId,
+        kind: "recordCopy",
+        mode: args.mode,
+        name: args.name,
+        copy: args.copy,
+      },
+      () =>
+        recordPulledCopy({
+          token: pullList.token,
+          mode: args.mode,
+          itemId: args.itemId,
+          ...(args.name ? { name: args.name } : {}),
+          copy: args.copy,
+        }),
+    )
+  }
+
   function handleScanMatch(scan: ScannedPrintingPayload): ScanMatchFeedback {
     const currentItems = applyPendingOps(serverItemsRef.current, pendingOpsRef.current)
     const match = matchPullListScan(currentItems, {
@@ -290,6 +577,9 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       return {
         kind: "notFound",
         message: translate("decks:pullList.scanNotOnList", { card: scan.name }),
+        ...(match.suggestedReplaceItem
+          ? { suggestedReplace: toReplaceTarget(match.suggestedReplaceItem) }
+          : {}),
       }
     }
     if (match.kind === "already") {
@@ -298,8 +588,17 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         message: translate("decks:pullList.scanAlreadyPulled", { card: match.item.name }),
       }
     }
+    const copyId = randomUUID()
+    const copy = buildPulledCopy(copyId, scan, false)
     const nextPulled = Math.min(match.item.quantity, match.item.pulled + 1)
-    adjustPulled(match.item, 1)
+    scanCopiesRef.current.set(scan.id, {
+      itemId: match.item.id,
+      copyId,
+      mode: "match",
+      name: scan.name,
+      copy,
+    })
+    dispatchRecordCopy({ itemId: match.item.id, mode: "match", copy })
     return {
       kind: "matched",
       message: translate("decks:pullList.scanMatched", {
@@ -307,6 +606,154 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         ratio: formatRatio(nextPulled, match.item.quantity),
       }),
     }
+  }
+
+  function handleOfferScan(
+    action: ScanOfferAction,
+    scan: ScannedPrintingPayload,
+  ): ScanMatchFeedback {
+    const currentItems = applyPendingOps(serverItemsRef.current, pendingOpsRef.current)
+    const copyId = randomUUID()
+    if (action.kind === "add") {
+      const scanKey = nameSearchKey(scan.name)
+      const existingOffered = currentItems.find(
+        (item) =>
+          item.offered &&
+          nameSearchKey(item.name) === scanKey &&
+          item.quantity < MAX_PULL_LIST_QUANTITY,
+      )
+      const itemId = existingOffered?.id ?? `offer-${randomUUID().slice(0, 12)}`
+      const copy = buildPulledCopy(copyId, scan, false)
+      scanCopiesRef.current.set(scan.id, {
+        itemId,
+        copyId,
+        mode: "add",
+        name: scan.name,
+        copy,
+      })
+      dispatchRecordCopy({ itemId, mode: "add", name: scan.name, copy })
+      return {
+        kind: "matched",
+        message: translate("decks:pullList.scanAdded", { card: scan.name }),
+        badge: translate("decks:pullList.addedBadge"),
+      }
+    }
+
+    const target = currentItems.find((item) => item.id === action.targetId && !item.offered)
+    if (!target || target.pulled >= target.quantity) {
+      return {
+        kind: "already",
+        message: translate("decks:pullList.scanAlreadyPulled", {
+          card: target?.name ?? scan.name,
+        }),
+      }
+    }
+    const copy = buildPulledCopy(copyId, scan, true)
+    const nextPulled = Math.min(target.quantity, target.pulled + 1)
+    scanCopiesRef.current.set(scan.id, {
+      itemId: target.id,
+      copyId,
+      mode: "replace",
+      name: scan.name,
+      copy,
+    })
+    dispatchRecordCopy({ itemId: target.id, mode: "replace", copy })
+    return {
+      kind: "matched",
+      message: translate("decks:pullList.scanReplaced", {
+        card: scan.name,
+        replaced: target.name,
+        ratio: formatRatio(nextPulled, target.quantity),
+      }),
+      badge: translate("decks:pullList.replacesCard", { card: target.name }),
+    }
+  }
+
+  function handleReplaceTargets(cardName: string): ScanReplaceTarget[] {
+    const currentItems = applyPendingOps(serverItemsRef.current, pendingOpsRef.current)
+    const key = nameSearchKey(cardName)
+    const open = currentItems.filter((item) => !item.offered && item.pulled < item.quantity)
+    open.sort((a, b) => {
+      const aSame = nameSearchKey(a.name) === key
+      const bSame = nameSearchKey(b.name) === key
+      if (aSame !== bSame) return aSame ? -1 : 1
+      return a.name.localeCompare(b.name)
+    })
+    return open.map(toReplaceTarget)
+  }
+
+  function handleUpdateScanPrinting(scanId: number, update: ScannedPrintingUpdate): boolean {
+    const tracked = scanCopiesRef.current.get(scanId)
+    if (!tracked) return false
+    const printing = update.printingId
+      ? catalogDb.getPrinting(pullList.game, update.printingId)
+      : undefined
+    const cardId = printing?.cardId ?? tracked.copy.cardId
+    const setCode = printing?.setCode ?? update.setCode
+    const collectorNumber = printing?.collectorNumber ?? update.collectorNumber
+    const imageUrl = printing?.imageUrl ?? update.imageUrl
+    const smallImageUrl = printing?.smallImageUrl ?? update.smallImageUrl ?? update.imageUrl
+    const patch: Omit<PullListPulledCopy, "id"> = {
+      name: update.name,
+      ...(cardId ? { cardId } : {}),
+      printingId: update.printingId,
+      ...(setCode ? { setCode } : {}),
+      ...(collectorNumber ? { collectorNumber } : {}),
+      ...(update.finish ? { finish: update.finish } : {}),
+      ...(update.condition ? { condition: update.condition } : {}),
+      ...(update.language ? { language: update.language } : {}),
+      ...(imageUrl ? { imageUrl } : {}),
+      ...(smallImageUrl ? { smallImageUrl } : {}),
+      ...(tracked.mode === "replace" ? { replacement: true } : {}),
+    }
+    const nextCopy: PullListPulledCopy = { id: tracked.copyId, ...patch }
+    scanCopiesRef.current.set(scanId, { ...tracked, name: update.name, copy: nextCopy })
+    const opId = nextOpId.current++
+    enqueueCopyOp(
+      tracked.copyId,
+      { id: opId, itemId: tracked.itemId, kind: "updateCopy", copyId: tracked.copyId, patch },
+      () =>
+        updatePulledCopy({
+          token: pullList.token,
+          itemId: tracked.itemId,
+          copyId: tracked.copyId,
+          patch,
+        }),
+    )
+    return true
+  }
+
+  function handleRemoveScan(_name: string, scanId?: number) {
+    if (scanId === undefined) return
+    const tracked = scanCopiesRef.current.get(scanId)
+    if (!tracked) return
+    scanCopiesRef.current.delete(scanId)
+    removedScanCopiesRef.current.set(scanId, tracked)
+    const opId = nextOpId.current++
+    enqueueCopyOp(
+      tracked.copyId,
+      { id: opId, itemId: tracked.itemId, kind: "removeCopy", copyId: tracked.copyId },
+      () =>
+        removePulledCopy({
+          token: pullList.token,
+          itemId: tracked.itemId,
+          copyId: tracked.copyId,
+        }),
+    )
+  }
+
+  function handleRestoreScan(scanId: number): boolean {
+    const tracked = removedScanCopiesRef.current.get(scanId)
+    if (!tracked) return false
+    removedScanCopiesRef.current.delete(scanId)
+    scanCopiesRef.current.set(scanId, tracked)
+    dispatchRecordCopy({
+      itemId: tracked.itemId,
+      mode: tracked.mode,
+      ...(tracked.mode === "add" ? { name: tracked.name } : {}),
+      copy: tracked.copy,
+    })
+    return true
   }
 
   async function handleShareLink() {
@@ -340,6 +787,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     totalRemaining > 0
       ? translate("decks:pullList.remainingCount", { count: totalRemaining })
       : translate("decks:pullList.allPulled"),
+    totalOffered > 0 ? translate("decks:pullList.addedCount", { count: totalOffered }) : "",
   ])
 
   return (
@@ -529,8 +977,18 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           hasPendingUpdates={hasPendingUpdates}
           claimImport={pullList.isOwner ? handleClaimImport : undefined}
           ackImport={pullList.isOwner ? handleAckImport : undefined}
-          onAdded={(count) => {
-            setNotice(translate("decks:pullList.addedToCollection", { count }))
+          applyDeckUpdates={
+            pullList.isOwner && pullList.sourceDeckKey ? handleApplyDeckUpdates : undefined
+          }
+          onAdded={({ importedCount, deckUpdatedCount, deckUpdateFailed }) => {
+            if (deckUpdateFailed) {
+              setError(translate("decks:pullList.deckUpdateFailed"))
+              setNotice(translate("decks:pullList.addedToCollection", { count: importedCount }))
+            } else if (deckUpdatedCount > 0) {
+              setNotice(translate("decks:pullList.addedAndUpdatedDeck", { count: importedCount }))
+            } else {
+              setNotice(translate("decks:pullList.addedToCollection", { count: importedCount }))
+            }
           }}
           onClose={() => setConfirmOpen(false)}
         />
@@ -542,18 +1000,28 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           onDismissed={focus.onDismissed}
           onClose={() => setFocusedId(undefined)}
           showQuantity={false}
-          card={{
-            name: focusedItem.name,
-            quantity: focusedItem.quantity,
-            boardLabel: translate("decks:pullList.title"),
-            game: pullList.game,
-            cardId: focusedItem.cardId ?? focusedItem.printingId,
-            printingId: focusedItem.printingId,
-            setCode: focusedItem.setCode,
-            collectorNumber: focusedItem.collectorNumber,
-            imageUrl: focusedItem.imageUrl,
-            smallImageUrl: focusedItem.smallImageUrl,
-          }}
+          card={(() => {
+            const singleCopy =
+              focusedItem.pulledCopies?.length === 1 ? focusedItem.pulledCopies[0] : undefined
+            const focusedName =
+              singleCopy?.replacement && singleCopy.name ? singleCopy.name : focusedItem.name
+            return {
+              name: focusedName,
+              quantity: focusedItem.quantity,
+              boardLabel: translate("decks:pullList.title"),
+              game: pullList.game,
+              cardId:
+                singleCopy?.cardId ??
+                focusedItem.cardId ??
+                singleCopy?.printingId ??
+                focusedItem.printingId,
+              printingId: singleCopy?.printingId ?? focusedItem.printingId,
+              setCode: singleCopy?.setCode ?? focusedItem.setCode,
+              collectorNumber: singleCopy?.collectorNumber ?? focusedItem.collectorNumber,
+              imageUrl: singleCopy?.imageUrl ?? focusedItem.imageUrl,
+              smallImageUrl: singleCopy?.smallImageUrl ?? focusedItem.smallImageUrl,
+            }
+          })()}
         />
       ) : null}
 
@@ -565,7 +1033,17 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           copiesInDeck={() => 0}
           addCards={async (names) => names.map(() => ({}))}
           onMatchScan={handleScanMatch}
-          onClose={() => setScanning(false)}
+          onOfferScan={handleOfferScan}
+          replaceTargets={handleReplaceTargets}
+          onUpdatePrinting={handleUpdateScanPrinting}
+          removeCard={handleRemoveScan}
+          restoreCard={handleRestoreScan}
+          editsLanguage
+          onClose={() => {
+            scanCopiesRef.current.clear()
+            removedScanCopiesRef.current.clear()
+            setScanning(false)
+          }}
         />
       ) : null}
     </Screen>
@@ -588,27 +1066,36 @@ function PullListItemRow({
   onShow: () => void
 }) {
   const { themed, theme } = useAppTheme()
-  const detail = joinParts([
+  const checked = item.pulled >= item.quantity
+  const pulledSummary = formatPullListCopiesSummary(item)
+  const requestedDetail = joinParts([
+    item.offered ? translate("decks:pullList.addedBadge") : "",
     item.setCode ? item.setCode.toUpperCase() : "",
     item.collectorNumber ? `#${item.collectorNumber}` : "",
     formatCondition(item.condition),
   ])
+  const detail = item.offered
+    ? joinParts([translate("decks:pullList.addedBadge"), pulledSummary || requestedDetail])
+    : pulledSummary || requestedDetail
+  const singleCopy = item.pulledCopies?.length === 1 ? item.pulledCopies[0] : undefined
+  const thumbSource =
+    singleCopy?.smallImageUrl ?? singleCopy?.imageUrl ?? item.smallImageUrl ?? item.imageUrl
 
   return (
     <View testID={`pull-list-row-${item.id}`} style={[themed($row), done && $rowDone]}>
       <Pressable
         testID={`pull-list-check-${item.id}`}
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: done }}
+        accessibilityState={{ checked }}
         accessibilityLabel={translate(
-          done ? "decks:pullList.unmarkPulled" : "decks:pullList.markPulled",
+          checked ? "decks:pullList.unmarkPulled" : "decks:pullList.markPulled",
           { card: item.name },
         )}
         hitSlop={6}
-        style={[themed($checkbox), done && themed($checkboxDone)]}
-        onPress={() => onSetPulled(done ? 0 : item.quantity)}
+        style={[themed($checkbox), checked && themed($checkboxDone)]}
+        onPress={() => onSetPulled(checked ? 0 : item.quantity)}
       >
-        {done ? (
+        {checked ? (
           <Icon icon="check" size={15} color={accessibleForeground(theme.colors.tint)} />
         ) : null}
       </Pressable>
@@ -621,7 +1108,7 @@ function PullListItemRow({
       >
         <CardImage
           game={game}
-          source={item.smallImageUrl ?? item.imageUrl}
+          source={thumbSource}
           compact
           style={$thumb}
           accessibilityLabel={item.name}
@@ -634,7 +1121,7 @@ function PullListItemRow({
             style={done ? themed($doneName) : undefined}
             text={item.name}
           />
-          {detail ? <Text size="xs" tone="dim" numberOfLines={1} text={detail} /> : null}
+          {detail ? <Text size="xs" tone="dim" numberOfLines={2} text={detail} /> : null}
         </View>
       </Pressable>
       {item.quantity > 1 ? (

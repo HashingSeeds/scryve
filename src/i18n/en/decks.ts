@@ -1789,6 +1789,8 @@ const decks = {
     progress: "{{pulled}} of {{total}} pulled",
     // Remaining copies count shown beside progress, e.g. "9 left".
     remainingCount: "{{count}} left",
+    // Extra copies added beyond the original pull list, shown beside progress, e.g. "+2 added".
+    addedCount: "{{count, signed}} added",
     // Shown when every copy on the pull list has been pulled.
     allPulled: "All pulled",
     // Placeholder for the instant search/filter input at the top of the pull list.
@@ -1799,12 +1801,40 @@ const decks = {
     scanPrompt: "Scan cards to mark them pulled.",
     // Banner shown when a scanned card matches an unpulled item on the pull list, e.g. "Pulled: Sol Ring (1/1)".
     scanMatched: "Pulled: {{card}} ({{ratio}})",
+    // Banner shown when an off-list scanned card is added to the pull list as an extra.
+    scanAdded: "Added: {{card}}",
+    // Banner shown when an off-list scanned card replaces an unpulled card on the pull list.
+    scanReplaced: "Replaced {{replaced}} with {{card}} ({{ratio}})",
     // Non-blocking feedback when a scanned card is on the pull list but all copies are already pulled.
     scanAlreadyPulled: "Already pulled: {{card}}",
     // Non-blocking feedback when a scanned card is not on the pull list.
     scanNotOnList: "Not on this list: {{card}}",
+    // Short status label on the scanner preview bar when every copy of the scanned card is already pulled.
+    alreadyPulledBadge: "Already pulled",
+    // Short status label on the scanner preview bar when the scanned card is not on the pull list.
+    notOnListBadge: "Not on list",
+    // Short scanner bar action to add an off-list scanned card to the pull list.
+    offerAdd: "Add to list",
+    // Short scanner bar action to pick an unpulled card on the pull list (or a deck card) that the scanned card replaces.
+    offerReplace: "Replace…",
+    // Short scanner bar action suggesting replacing a specific card that shares the same name (e.g. different printing).
+    offerReplaceCard: "Replace {{card}}",
+    // Short status label showing that a scanned card replaces another card, e.g. "Replaces Sol Ring".
+    replacesCard: "Replaces {{card}}",
+    // Short detail on a requested pull-list row when a different card was pulled in its place.
+    replacedWith: "Replaced with {{card}}",
+    // Short tag for an extra card added to the pull list that was not originally requested.
+    addedBadge: "Added",
+    // Title of the sheet where the user chooses which card the scanned card replaces.
+    replaceWhichTitle: "Replace which card?",
+    // Subtitle under replaceWhichTitle showing the scanned card's name.
+    replaceWhichSubtitle: "Using {{card}}",
+    // Option at the top of the replace picker to undo a replacement and keep the scanned card as an addition instead.
+    keepAsAddition: "Keep as addition",
     // Section heading over cards that still have copies left to pull.
     remaining: "Remaining",
+    // Section heading over extra cards added to the pull list beyond what was requested.
+    addedSection: "Added",
     // Section heading over cards whose needed copies have all been pulled.
     pulled: "Pulled",
     // Shown when a search filter matches no items on the pull list.
@@ -1855,6 +1885,20 @@ const decks = {
     // Confirmation notice after adding found cards to the owner's collection.
     addedToCollection_one: "Added {{count}} card to your collection.",
     addedToCollection_other: "Added {{count}} cards to your collection.",
+    // Confirmation notice after adding found cards to the owner's collection and updating their source deck list with additions or replacements.
+    addedAndUpdatedDeck_one: "Added {{count}} card and updated deck list.",
+    addedAndUpdatedDeck_other: "Added {{count}} cards and updated deck list.",
+    // Error shown when cards were added to the owner's collection, but updating the source deck list failed.
+    deckUpdateFailed:
+      "Cards were added to your collection, but the deck list could not be updated.",
+    // Checkbox in the Add found cards sheet to also apply additions and replacements to the source deck list.
+    updateDeckList: "Also update deck list",
+    // Summary part under updateDeckList showing how many cards will be swapped in the deck list.
+    deckChangesSwap_one: "Swap {{count}} card",
+    deckChangesSwap_other: "Swap {{count}} cards",
+    // Summary part under updateDeckList showing how many extra cards will be added to the deck list.
+    deckChangesAdd_one: "Add {{count}} card",
+    deckChangesAdd_other: "Add {{count}} cards",
     // Title of the confirmation sheet where the owner reviews pulled cards before adding them to their collection.
     confirmTitle: "Add found cards",
     // Subtitle explaining the owner can uncheck cards they passed on at the register.

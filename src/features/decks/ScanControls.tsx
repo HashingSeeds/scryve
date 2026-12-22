@@ -78,6 +78,14 @@ function formatZoomValue(zoom: number, withUnit: boolean) {
   return isolate(withUnit ? `${digits}\u00d7` : digits)
 }
 
+export type ScanReplaceTarget = {
+  id: string
+  name: string
+  detail?: string
+  imageUrl?: string
+  section?: string
+}
+
 export type ScanDeck = {
   sections: readonly { id: string; label: string }[]
   extras: readonly string[]
@@ -86,6 +94,11 @@ export type ScanDeck = {
   moveExtra: (
     scanId: number,
     section: string | undefined,
+  ) => DeckScanSlot | { error: string } | undefined
+  replaceTargets?: (cardName: string) => readonly ScanReplaceTarget[]
+  replaceExtra?: (
+    scanId: number,
+    targetId: string | undefined,
   ) => DeckScanSlot | { error: string } | undefined
 }
 
@@ -96,6 +109,7 @@ export type ScanBarItem = {
   tone?: "dim" | "tint" | "warn"
   confidence?: "green" | "amber" | "red"
   dropdown?: boolean
+  fullRow?: boolean
   onConfirm?: () => void
   onPress?: () => void
 }
@@ -121,7 +135,12 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
             style={[
               $segmentWrap,
               isFinish && $finishSegment,
-              items.length > 2 && item.key === "where" && $sectionRow,
+              item.fullRow && $sectionRow,
+              !item.fullRow &&
+                items.length > 2 &&
+                item.key === "where" &&
+                !items.some((entry) => entry.key === "replace") &&
+                $sectionRow,
             ]}
           >
             {item.onConfirm ? (

@@ -14,7 +14,7 @@ export function matchesScan(
 
 export type DeckScanSlot =
   | { kind: "slot"; section: string; nth: number; of: number }
-  | { kind: "extra"; section: string | undefined }
+  | { kind: "extra"; section: string | undefined; replaced?: { name: string; section: string } }
 
 /** why: open slots are derived, not stored, so a copy moved out of the deck reopens its slot with no bookkeeping. */
 export function deckScanSlot({

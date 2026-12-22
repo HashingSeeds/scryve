@@ -26,13 +26,18 @@ import {
 } from "@/features/collection/toBuyStore"
 import type { DeckCard } from "@/features/decks/deckCards"
 import { shareUrl } from "@/features/decks/shareLinks"
+import { formatCopies, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
 import { onStorageClear } from "@/utils/storage"
 
-import { CONDITION_MULTIPLIERS, type CardCondition } from "../../../convex/lib/cardPricing"
+import {
+  CONDITION_MULTIPLIERS,
+  type CardCondition,
+  type CardFinish,
+} from "../../../convex/lib/cardPricing"
 import { nameSearchKey } from "../../../convex/lib/games/cards"
 import {
   MAX_PULL_LIST_BYTES,
@@ -41,12 +46,13 @@ import {
   pullListPayloadBytes,
   type PullListItem,
   type PullListItemInput,
+  type PullListPulledCopy,
 } from "../../../convex/lib/pullLists"
 
 export type PullListScanMatch =
   | { kind: "match"; item: PullListItem }
   | { kind: "already"; item: PullListItem }
-  | { kind: "notFound" }
+  | { kind: "notFound"; suggestedReplaceItem?: PullListItem }
 
 export type PullListBuildError =
   | { ok: false; reason: "empty" }
@@ -102,6 +108,7 @@ export type ReconcileToBuyFn = (
 
 export interface PullListImportLedger {
   importedByItem: Record<string, number>
+  importedCopyIds: string[]
   appliedOpIds: string[]
   pendingClaim?: PendingPullListClaim
   pendingAckOpIds: string[]
@@ -111,7 +118,25 @@ export interface PullListImportLedger {
 export interface UnimportedPullListItem {
   item: PullListItem
   quantity: number
+  copies?: readonly PullListPulledCopy[]
 }
+
+export interface PullListDeckChange {
+  kind: "add" | "replace"
+  name: string
+  quantity: number
+  cardId?: string
+  printingId?: string
+  imageUrl?: string
+  smallImageUrl?: string
+  replacedName?: string
+  replacedCardId?: string
+  replacedPrintingId?: string
+}
+
+export type ApplyDeckUpdatesFn = (args: {
+  changes: PullListDeckChange[]
+}) => Promise<{ status: "updated" | "not_found"; appliedCount: number; skippedCount: number }>
 
 const IMPORT_LEDGER_PREFIX = "scryve.pullListImport.v1"
 const MAX_APPLIED_OP_IDS = 64
@@ -163,7 +188,13 @@ export function readPullListImportLedger(
 ): PullListImportLedger {
   const raw = localCardDb.getKv(ledgerKey(token, scope))
   if (!raw) {
-    return { importedByItem: {}, appliedOpIds: [], pendingAckOpIds: [], pendingToBuyBatches: [] }
+    return {
+      importedByItem: {},
+      importedCopyIds: [],
+      appliedOpIds: [],
+      pendingAckOpIds: [],
+      pendingToBuyBatches: [],
+    }
   }
   try {
     const parsed = JSON.parse(raw) as Partial<
@@ -177,6 +208,9 @@ export function readPullListImportLedger(
         }
       }
     }
+    const importedCopyIds = Array.isArray(parsed.importedCopyIds)
+      ? parsed.importedCopyIds.filter((id): id is string => typeof id === "string" && id.length > 0)
+      : []
     const appliedOpIds = Array.isArray(parsed.appliedOpIds)
       ? parsed.appliedOpIds.filter((id): id is string => typeof id === "string" && id.length > 0)
       : []
@@ -226,13 +260,20 @@ export function readPullListImportLedger(
     }
     return {
       importedByItem,
+      importedCopyIds,
       appliedOpIds,
       ...(pendingClaim ? { pendingClaim } : {}),
       pendingAckOpIds,
       pendingToBuyBatches,
     }
   } catch {
-    return { importedByItem: {}, appliedOpIds: [], pendingAckOpIds: [], pendingToBuyBatches: [] }
+    return {
+      importedByItem: {},
+      importedCopyIds: [],
+      appliedOpIds: [],
+      pendingAckOpIds: [],
+      pendingToBuyBatches: [],
+    }
   }
 }
 
@@ -243,6 +284,7 @@ function writePullListImportLedger(
 ): void {
   if (
     Object.keys(ledger.importedByItem).length === 0 &&
+    ledger.importedCopyIds.length === 0 &&
     ledger.appliedOpIds.length === 0 &&
     !ledger.pendingClaim &&
     ledger.pendingAckOpIds.length === 0 &&
@@ -315,17 +357,45 @@ export function pendingPullListToBuyCount(token: string): number {
   )
 }
 
+export function selectUnimportedCopies(
+  item: PullListItem,
+  quantity: number,
+  importedCount: number,
+  importedCopyIds: ReadonlySet<string>,
+): PullListPulledCopy[] {
+  const allCopies = item.pulledCopies ?? []
+  if (allCopies.length === 0 || quantity <= 0) return []
+  let locallyImportedCount = 0
+  const remaining: PullListPulledCopy[] = []
+  for (const copy of allCopies) {
+    if (importedCopyIds.has(copy.id)) {
+      locallyImportedCount += 1
+    } else {
+      remaining.push(copy)
+    }
+  }
+  const extraRemoteImported = Math.max(0, importedCount - locallyImportedCount)
+  const unscannedCount = Math.max(0, item.pulled - allCopies.length)
+  const remoteConsumedCopies = Math.max(0, extraRemoteImported - unscannedCount)
+  return remaining.slice(remoteConsumedCopies, remoteConsumedCopies + quantity)
+}
+
 export function unimportedPullListItems(
   token: string,
   items: readonly PullListItem[],
   serverImported?: readonly ServerImportedCount[],
 ): UnimportedPullListItem[] {
+  const ledger = readPullListImportLedger(token)
   const imported = mergedImportedByItem(token, serverImported)
+  const importedCopyIds = new Set(ledger.importedCopyIds)
   const result: UnimportedPullListItem[] = []
   for (const item of items) {
     const importedCount = imported[item.id] ?? 0
     const delta = Math.max(0, item.pulled - importedCount)
-    if (delta > 0) result.push({ item, quantity: delta })
+    if (delta > 0) {
+      const copies = selectUnimportedCopies(item, delta, importedCount, importedCopyIds)
+      result.push({ item, quantity: delta, copies })
+    }
   }
   return result
 }
@@ -565,17 +635,18 @@ export function matchPullListScan(
     collectorNumber?: string
   },
 ): PullListScanMatch {
+  const requested = items.filter((item) => !item.offered)
   const scanSet = scan.setCode?.trim().toLowerCase()
   const scanCollector = scan.collectorNumber?.trim().toLowerCase()
   const key = nameSearchKey(scan.name)
 
   const tiers: PullListItem[][] = []
   if (scan.printingId) {
-    tiers.push(items.filter((item) => item.printingId === scan.printingId))
+    tiers.push(requested.filter((item) => item.printingId === scan.printingId))
   }
   if (scanSet && scanCollector) {
     tiers.push(
-      items.filter(
+      requested.filter(
         (item) =>
           !item.printingId &&
           item.setCode?.trim().toLowerCase() === scanSet &&
@@ -585,12 +656,12 @@ export function matchPullListScan(
   }
   if (scan.cardId) {
     tiers.push(
-      items.filter((item) => !rowRequiresSpecificPrinting(item) && item.cardId === scan.cardId),
+      requested.filter((item) => !rowRequiresSpecificPrinting(item) && item.cardId === scan.cardId),
     )
   }
   if (key) {
     tiers.push(
-      items.filter(
+      requested.filter(
         (item) => !rowRequiresSpecificPrinting(item) && nameSearchKey(item.name) === key,
       ),
     )
@@ -602,7 +673,16 @@ export function matchPullListScan(
     if (open) return { kind: "match", item: open }
     if (!firstAlready && matches.length > 0) firstAlready = matches[0]
   }
-  return firstAlready ? { kind: "already", item: firstAlready } : { kind: "notFound" }
+  if (firstAlready) return { kind: "already", item: firstAlready }
+
+  const sameCardOpen = requested.find(
+    (item) =>
+      item.pulled < item.quantity &&
+      ((scan.cardId && item.cardId === scan.cardId) || (key && nameSearchKey(item.name) === key)),
+  )
+  return sameCardOpen
+    ? { kind: "notFound", suggestedReplaceItem: sameCardOpen }
+    : { kind: "notFound" }
 }
 
 function findExactSetCollectorPrinting(
@@ -623,6 +703,57 @@ function findExactSetCollectorPrinting(
   return matches.find((candidate) => !candidate.variant) ?? matches[0]
 }
 
+function resolveSinglePullListCopyInput(
+  game: string,
+  item: PullListItem,
+  copy: PullListPulledCopy,
+  capabilities: SystemCommerceCapabilities,
+): AddCollectionCardInput {
+  const copyName = copy.name ?? item.name
+  const isDifferentCard = Boolean(copy.name && copy.name !== item.name)
+  const catalogPrinting = copy.printingId ? catalogDb.getPrinting(game, copy.printingId) : undefined
+  const fallbackNameKey = normalizePrintingName(copyName) || copyName.trim().toLowerCase()
+  const cardId =
+    catalogPrinting?.cardId ??
+    copy.cardId ??
+    (isDifferentCard ? undefined : item.cardId) ??
+    `name:${fallbackNameKey}`
+  const printingId =
+    catalogPrinting?.printingId ??
+    copy.printingId ??
+    (isDifferentCard ? undefined : item.printingId) ??
+    `name:${fallbackNameKey}`
+  const setCode =
+    catalogPrinting?.setCode ?? copy.setCode ?? (isDifferentCard ? "" : (item.setCode ?? ""))
+  const collectorNumber =
+    catalogPrinting?.collectorNumber ??
+    copy.collectorNumber ??
+    (isDifferentCard ? "" : (item.collectorNumber ?? ""))
+  const condition = validCondition(copy.condition ?? item.condition)
+  const finish = copy.finish || preferredFinish(catalogPrinting, capabilities)
+  const imageUrl =
+    copy.imageUrl ?? catalogPrinting?.imageUrl ?? (isDifferentCard ? undefined : item.imageUrl)
+  const smallImageUrl =
+    copy.smallImageUrl ??
+    catalogPrinting?.smallImageUrl ??
+    (isDifferentCard ? undefined : item.smallImageUrl)
+
+  return {
+    game,
+    cardId,
+    printingId,
+    name: catalogPrinting?.name ?? copyName,
+    setCode,
+    collectorNumber,
+    finish,
+    ...(condition ? { condition } : {}),
+    ...(copy.language ? { language: copy.language } : {}),
+    quantity: 1,
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(smallImageUrl ? { smallImageUrl } : {}),
+  }
+}
+
 export function resolvePullListCollectionInputs(
   game: string,
   entries: readonly UnimportedPullListItem[],
@@ -630,9 +761,26 @@ export function resolvePullListCollectionInputs(
   const active = entries.filter((entry) => entry.quantity > 0)
   if (active.length === 0) return []
   const capabilities = systemCommerceCapabilities(game)
+
+  const results: AddCollectionCardInput[] = []
+  const fallbackEntries: { item: PullListItem; quantity: number }[] = []
+
+  for (const entry of active) {
+    const selectedCopies = (entry.copies ?? []).slice(0, entry.quantity)
+    for (const copy of selectedCopies) {
+      results.push(resolveSinglePullListCopyInput(game, entry.item, copy, capabilities))
+    }
+    const remainingQty = entry.quantity - selectedCopies.length
+    if (remainingQty > 0) {
+      fallbackEntries.push({ item: entry.item, quantity: remainingQty })
+    }
+  }
+
+  if (fallbackEntries.length === 0) return results
+
   const resolved = resolveCardPrintings(
     game,
-    active.map(({ item }) => ({
+    fallbackEntries.map(({ item }) => ({
       name: item.name,
       cardId: item.cardId,
       printingId: item.printingId,
@@ -643,7 +791,7 @@ export function resolvePullListCollectionInputs(
   )
 
   const statedMetadataNameKeys: string[] = []
-  for (const { item } of active) {
+  for (const { item } of fallbackEntries) {
     if (!item.printingId && (item.setCode || item.collectorNumber)) {
       const nameKey = normalizePrintingName(item.name)
       if (nameKey) statedMetadataNameKeys.push(nameKey)
@@ -654,7 +802,8 @@ export function resolvePullListCollectionInputs(
       ? catalogDb.findPrintingsByNamesBatch(game, statedMetadataNameKeys)
       : new Map<string, CatalogPrinting[]>()
 
-  return active.map(({ item, quantity }, index) => {
+  for (let index = 0; index < fallbackEntries.length; index += 1) {
+    const { item, quantity } = fallbackEntries[index]
     const match = resolved[index]
     const condition = validCondition(item.condition)
     const hasStatedSetOrCollector = Boolean(
@@ -665,7 +814,7 @@ export function resolvePullListCollectionInputs(
       const candidates = byNameForStated.get(match.nameKey) ?? []
       const exact = findExactSetCollectorPrinting(candidates, item.setCode, item.collectorNumber)
       if (exact) {
-        return {
+        results.push({
           game,
           cardId: exact.cardId,
           printingId: exact.printingId,
@@ -677,12 +826,13 @@ export function resolvePullListCollectionInputs(
           quantity,
           imageUrl: exact.imageUrl ?? item.imageUrl,
           smallImageUrl: exact.smallImageUrl ?? item.smallImageUrl,
-        }
+        })
+        continue
       }
       const setPart = item.setCode?.trim().toLowerCase() ?? ""
       const collectorPart = item.collectorNumber?.trim().toLowerCase() ?? ""
       const fallbackNameKey = match.nameKey || item.name.trim().toLowerCase()
-      return {
+      results.push({
         game,
         cardId: item.cardId ?? `name:${fallbackNameKey}`,
         printingId: `stated:${fallbackNameKey}:${setPart}:${collectorPart}`,
@@ -694,12 +844,13 @@ export function resolvePullListCollectionInputs(
         quantity,
         imageUrl: item.imageUrl,
         smallImageUrl: item.smallImageUrl,
-      }
+      })
+      continue
     }
 
     const printing = match.printing
     const fallbackNameKey = match.nameKey || item.name.trim().toLowerCase()
-    return {
+    results.push({
       game,
       cardId: printing?.cardId ?? item.cardId ?? `name:${fallbackNameKey}`,
       printingId: printing?.printingId ?? match.statedId ?? `name:${fallbackNameKey}`,
@@ -711,8 +862,88 @@ export function resolvePullListCollectionInputs(
       quantity,
       imageUrl: printing?.imageUrl ?? item.imageUrl,
       smallImageUrl: printing?.smallImageUrl ?? item.smallImageUrl,
+    })
+  }
+
+  return results
+}
+
+export function buildPullListDeckChanges(
+  game: string,
+  entries: readonly UnimportedPullListItem[],
+): PullListDeckChange[] {
+  const byKey = new Map<string, PullListDeckChange>()
+  const push = (change: PullListDeckChange) => {
+    const key = [
+      change.kind,
+      change.name,
+      change.printingId ?? "",
+      change.replacedName ?? "",
+      change.replacedPrintingId ?? "",
+    ].join("|")
+    const existing = byKey.get(key)
+    if (existing) {
+      existing.quantity += change.quantity
+    } else {
+      byKey.set(key, { ...change })
     }
-  })
+  }
+
+  for (const entry of entries) {
+    if (entry.quantity <= 0) continue
+    const { item } = entry
+    const selectedCopies = (entry.copies ?? []).slice(0, entry.quantity)
+
+    if (item.offered) {
+      for (const copy of selectedCopies) {
+        const copyName = copy.name ?? item.name
+        const printing = copy.printingId ? catalogDb.getPrinting(game, copy.printingId) : undefined
+        push({
+          kind: "add",
+          name: printing?.name ?? copyName,
+          quantity: 1,
+          cardId: printing?.cardId ?? copy.cardId ?? item.cardId,
+          printingId: printing?.printingId ?? copy.printingId ?? item.printingId,
+          imageUrl: copy.imageUrl ?? printing?.imageUrl ?? item.imageUrl,
+          smallImageUrl: copy.smallImageUrl ?? printing?.smallImageUrl ?? item.smallImageUrl,
+        })
+      }
+      const remaining = entry.quantity - selectedCopies.length
+      if (remaining > 0) {
+        const printing = item.printingId ? catalogDb.getPrinting(game, item.printingId) : undefined
+        push({
+          kind: "add",
+          name: printing?.name ?? item.name,
+          quantity: remaining,
+          cardId: printing?.cardId ?? item.cardId,
+          printingId: printing?.printingId ?? item.printingId,
+          imageUrl: printing?.imageUrl ?? item.imageUrl,
+          smallImageUrl: printing?.smallImageUrl ?? item.smallImageUrl,
+        })
+      }
+      continue
+    }
+
+    for (const copy of selectedCopies) {
+      if (!copy.replacement) continue
+      const copyName = copy.name ?? item.name
+      const printing = copy.printingId ? catalogDb.getPrinting(game, copy.printingId) : undefined
+      push({
+        kind: "replace",
+        name: printing?.name ?? copyName,
+        quantity: 1,
+        cardId: printing?.cardId ?? copy.cardId,
+        printingId: printing?.printingId ?? copy.printingId,
+        imageUrl: copy.imageUrl ?? printing?.imageUrl,
+        smallImageUrl: copy.smallImageUrl ?? printing?.smallImageUrl,
+        replacedName: item.name,
+        replacedCardId: item.cardId,
+        replacedPrintingId: item.printingId,
+      })
+    }
+  }
+
+  return [...byKey.values()]
 }
 
 export function reconcilePendingPullListToBuy(
@@ -751,13 +982,19 @@ function commitPullListOperation(args: {
   granted: readonly UnimportedPullListItem[]
   serverImported?: readonly ServerImportedCount[]
   queueAck?: boolean
-}): { importedCount: number; alreadyApplied: boolean } {
+}): {
+  importedCount: number
+  alreadyApplied: boolean
+  appliedEntries: UnimportedPullListItem[]
+} {
   let importedCount = 0
   let alreadyApplied = false
+  let appliedEntries: UnimportedPullListItem[] = []
 
   localCardDb.transaction(() => {
     const ledger = readPullListImportLedger(args.token)
     const nextImported = { ...ledger.importedByItem }
+    const importedCopyIdSet = new Set(ledger.importedCopyIds)
     const nextPendingAckOpIds =
       args.queueAck && !ledger.pendingAckOpIds.includes(args.operationId)
         ? [...ledger.pendingAckOpIds, args.operationId]
@@ -779,6 +1016,7 @@ function commitPullListOperation(args: {
       mergeServerImported()
       const nextLedger: PullListImportLedger = {
         importedByItem: nextImported,
+        importedCopyIds: ledger.importedCopyIds,
         appliedOpIds: ledger.appliedOpIds,
         ...(ledger.pendingClaim && ledger.pendingClaim.operationId !== args.operationId
           ? { pendingClaim: ledger.pendingClaim }
@@ -790,13 +1028,27 @@ function commitPullListOperation(args: {
       return
     }
 
-    const activeGranted = args.granted.filter((entry) => entry.quantity > 0)
+    const activeGranted = args.granted
+      .filter((entry) => entry.quantity > 0)
+      .map((entry) => {
+        const copies =
+          entry.copies ??
+          selectUnimportedCopies(
+            entry.item,
+            entry.quantity,
+            ledger.importedByItem[entry.item.id] ?? 0,
+            importedCopyIdSet,
+          )
+        return { ...entry, copies }
+      })
+    appliedEntries = activeGranted
     const inputs =
       activeGranted.length > 0 ? resolvePullListCollectionInputs(args.game, activeGranted) : []
     const batchDeductions: PendingToBuyDeduction[] = []
 
-    for (const { item, quantity } of activeGranted) {
+    for (const { item, quantity, copies } of activeGranted) {
       nextImported[item.id] = (nextImported[item.id] ?? 0) + quantity
+      for (const copy of copies) importedCopyIdSet.add(copy.id)
       batchDeductions.push({
         itemId: item.id,
         id: item.id,
@@ -820,6 +1072,7 @@ function commitPullListOperation(args: {
 
     const nextLedger: PullListImportLedger = {
       importedByItem: nextImported,
+      importedCopyIds: [...importedCopyIdSet],
       appliedOpIds: [...ledger.appliedOpIds, args.operationId],
       ...(ledger.pendingClaim && ledger.pendingClaim.operationId !== args.operationId
         ? { pendingClaim: ledger.pendingClaim }
@@ -854,7 +1107,7 @@ function commitPullListOperation(args: {
   })
 
   notifyLedger()
-  return { importedCount, alreadyApplied }
+  return { importedCount, alreadyApplied, appliedEntries }
 }
 
 export class PullListToBuySyncError extends Error {
@@ -878,15 +1131,27 @@ export async function importPullListFinds(args: {
   claimImport?: ClaimImportFn
   ackImport?: AckImportFn
   reconcileToBuy?: ReconcileToBuyFn
-}): Promise<{ importedCount: number; reconciledPending: boolean }> {
+  applyDeckUpdates?: ApplyDeckUpdatesFn
+}): Promise<{
+  importedCount: number
+  reconciledPending: boolean
+  deckUpdatedCount: number
+  deckUpdateFailed: boolean
+}> {
   const startingScope = currentCollectionScope()
   let importedCount = 0
+  let appliedEntries: UnimportedPullListItem[] = []
 
   if (args.claimImport) {
     if (args.ackImport) {
       await flushPendingPullListAcks(args.token, args.ackImport)
       if (currentCollectionScope() !== startingScope) {
-        return { importedCount: 0, reconciledPending: false }
+        return {
+          importedCount: 0,
+          reconciledPending: false,
+          deckUpdatedCount: 0,
+          deckUpdateFailed: false,
+        }
       }
     }
 
@@ -919,7 +1184,12 @@ export async function importPullListFinds(args: {
         requests: claim.requests,
       })
       if (currentCollectionScope() !== startingScope) {
-        return { importedCount: 0, reconciledPending: false }
+        return {
+          importedCount: 0,
+          reconciledPending: false,
+          deckUpdatedCount: 0,
+          deckUpdateFailed: false,
+        }
       }
       const itemById = new Map(args.items.map((item) => [item.id, item]))
       const grantedItems: UnimportedPullListItem[] = []
@@ -941,6 +1211,7 @@ export async function importPullListFinds(args: {
         queueAck: Boolean(args.ackImport),
       })
       importedCount = committed.importedCount
+      appliedEntries = committed.appliedEntries
     }
   } else {
     const ledger = readPullListImportLedger(args.token)
@@ -949,7 +1220,13 @@ export async function importPullListFinds(args: {
       const alreadyImported = ledger.importedByItem[selection.item.id] ?? 0
       const available = Math.max(0, selection.item.pulled - alreadyImported)
       const quantity = Math.min(available, Math.max(0, Math.floor(selection.quantity)))
-      if (quantity > 0) clamped.push({ item: selection.item, quantity })
+      if (quantity > 0) {
+        clamped.push({
+          item: selection.item,
+          quantity,
+          ...(selection.copies ? { copies: selection.copies.slice(0, quantity) } : {}),
+        })
+      }
     }
     if (clamped.length > 0) {
       const committed = commitPullListOperation({
@@ -962,6 +1239,25 @@ export async function importPullListFinds(args: {
         granted: clamped,
       })
       importedCount = committed.importedCount
+      appliedEntries = committed.appliedEntries
+    }
+  }
+
+  let deckUpdatedCount = 0
+  let deckUpdateFailed = false
+  if (
+    args.applyDeckUpdates &&
+    appliedEntries.length > 0 &&
+    currentCollectionScope() === startingScope
+  ) {
+    const changes = buildPullListDeckChanges(args.game, appliedEntries)
+    if (changes.length > 0) {
+      try {
+        const updated = await args.applyDeckUpdates({ changes })
+        if (updated.status === "updated") deckUpdatedCount = updated.appliedCount
+      } catch {
+        deckUpdateFailed = true
+      }
     }
   }
 
@@ -980,7 +1276,61 @@ export async function importPullListFinds(args: {
   if (toBuyFailed) {
     throw new PullListToBuySyncError(importedCount, toBuyError)
   }
-  return { importedCount, reconciledPending }
+  return { importedCount, reconciledPending, deckUpdatedCount, deckUpdateFailed }
+}
+
+const KNOWN_FINISHES: ReadonlySet<string> = new Set<CardFinish>([
+  "nonfoil",
+  "foil",
+  "etched",
+  "reverse_holo",
+  "first_ed",
+])
+
+function formatFinishLabel(finish: string | undefined): string {
+  if (!finish || !KNOWN_FINISHES.has(finish)) return ""
+  return translate(`decks:cardScan.finish.${finish as CardFinish}`)
+}
+
+function formatConditionLabel(condition: string | undefined): string {
+  if (!condition || !(condition in CONDITION_MULTIPLIERS)) return ""
+  return translate(`decks:cardScan.condition.${condition as CardCondition}`)
+}
+
+export function formatPullListCopiesSummary(
+  item: PullListItem,
+  copies: readonly PullListPulledCopy[] = item.pulledCopies ?? [],
+  options?: { omitReplacementName?: boolean },
+): string {
+  if (copies.length === 0) return ""
+  const itemKey = nameSearchKey(item.name)
+  const grouped = new Map<string, { label: string; count: number }>()
+  for (const copy of copies) {
+    const replacementName =
+      !options?.omitReplacementName &&
+      copy.replacement &&
+      copy.name &&
+      nameSearchKey(copy.name) !== itemKey
+        ? copy.name
+        : undefined
+    const label = joinParts([
+      replacementName ? translate("decks:pullList.replacedWith", { card: replacementName }) : "",
+      copy.setCode ? copy.setCode.toUpperCase() : "",
+      copy.collectorNumber ? `#${copy.collectorNumber}` : "",
+      formatFinishLabel(copy.finish),
+      formatConditionLabel(copy.condition),
+    ])
+    if (!label) continue
+    const existing = grouped.get(label)
+    if (existing) existing.count += 1
+    else grouped.set(label, { label, count: 1 })
+  }
+  if (grouped.size === 0) return ""
+  return joinParts(
+    [...grouped.values()].map(({ label, count }) =>
+      count > 1 ? `${formatCopies(count)} ${label}` : label,
+    ),
+  )
 }
 
 export async function sharePullListLink(

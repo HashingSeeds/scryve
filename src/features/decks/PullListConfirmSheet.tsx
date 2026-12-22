@@ -18,7 +18,9 @@ import {
   useCollectionRevision,
 } from "@/features/collection/collectionStore"
 import {
+  buildPullListDeckChanges,
   flushPendingPullListAcks,
+  formatPullListCopiesSummary,
   importPullListFinds,
   pendingPullListToBuyCount,
   PullListToBuySyncError,
@@ -27,17 +29,19 @@ import {
   unimportedPullListItems,
   usePullListImportRevision,
   type AckImportFn,
+  type ApplyDeckUpdatesFn,
   type ClaimImportFn,
   type ReconcileToBuyFn,
   type ServerImportedCount,
 } from "@/features/decks/pullList"
-import { formatCopies } from "@/i18n/format"
+import { formatCopies, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { accessibleForeground } from "@/utils/colorContrast"
 import { convexErrorMessage } from "@/utils/convexError"
 
+import { nameSearchKey } from "../../../convex/lib/games/cards"
 import type { PullListItem } from "../../../convex/lib/pullLists"
 
 type PlaceChoice = "deck" | "unsorted" | (string & {})
@@ -57,6 +61,7 @@ export function PullListConfirmSheet({
   claimImport,
   ackImport,
   reconcileToBuy,
+  applyDeckUpdates,
   onClose,
   onDismissed,
   onAdded,
@@ -73,21 +78,34 @@ export function PullListConfirmSheet({
   claimImport?: ClaimImportFn
   ackImport?: AckImportFn
   reconcileToBuy?: ReconcileToBuyFn
+  applyDeckUpdates?: ApplyDeckUpdatesFn
   onClose: () => void
   onDismissed?: () => void
-  onAdded?: (count: number) => void
+  onAdded?: (result: {
+    importedCount: number
+    deckUpdatedCount: number
+    deckUpdateFailed: boolean
+  }) => void
 }) {
   const { themed, theme } = useAppTheme()
   const revision = useCollectionRevision(visible)
   const ledgerRevision = usePullListImportRevision()
   const [pickedPlace, setPickedPlace] = useState<PlaceChoice>()
   const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(NONE)
+  const [updateDeckChoice, setUpdateDeckChoice] = useState<boolean>()
   const [error, setError] = useState<string>()
   const [submitting, setSubmitting] = useState(false)
 
-  if (!visible && (pickedPlace !== undefined || unchecked.size > 0 || error !== undefined)) {
+  if (
+    !visible &&
+    (pickedPlace !== undefined ||
+      unchecked.size > 0 ||
+      updateDeckChoice !== undefined ||
+      error !== undefined)
+  ) {
     setPickedPlace(undefined)
     setUnchecked(NONE)
+    setUpdateDeckChoice(undefined)
     setError(undefined)
   }
 
@@ -170,6 +188,22 @@ export function PullListConfirmSheet({
   const selectedEntries = unimported.filter(({ item }) => !unchecked.has(item.id))
   const selectedCount = selectedEntries.reduce((sum, entry) => sum + entry.quantity, 0)
   const allChecked = unimported.every(({ item }) => !unchecked.has(item.id))
+  const deckChanges = useMemo(
+    () => (sourceDeckKey ? buildPullListDeckChanges(game, selectedEntries) : []),
+    [game, selectedEntries, sourceDeckKey],
+  )
+  const deckSwapCount = deckChanges
+    .filter((change) => change.kind === "replace")
+    .reduce((sum, change) => sum + change.quantity, 0)
+  const deckAddCount = deckChanges
+    .filter((change) => change.kind === "add")
+    .reduce((sum, change) => sum + change.quantity, 0)
+  const canUpdateDeck = Boolean(applyDeckUpdates && sourceDeckKey && deckChanges.length > 0)
+  const updateDeckChecked = updateDeckChoice ?? selectedPlace === "deck"
+  const deckChangesSummary = joinParts([
+    deckSwapCount > 0 ? translate("decks:pullList.deckChangesSwap", { count: deckSwapCount }) : "",
+    deckAddCount > 0 ? translate("decks:pullList.deckChangesAdd", { count: deckAddCount }) : "",
+  ])
   const hasPendingClaim = Boolean(pendingClaim)
   const onlyPendingToBuy = !hasPendingClaim && unimported.length === 0 && pendingToBuyCount > 0
   const nothingToImport = !hasPendingClaim && unimported.length === 0 && pendingToBuyCount === 0
@@ -179,7 +213,7 @@ export function PullListConfirmSheet({
     setSubmitting(true)
     setError(undefined)
     try {
-      const { importedCount } = await importPullListFinds({
+      const result = await importPullListFinds({
         token,
         title,
         game,
@@ -190,8 +224,15 @@ export function PullListConfirmSheet({
         claimImport,
         ackImport,
         reconcileToBuy,
+        applyDeckUpdates: canUpdateDeck && updateDeckChecked ? applyDeckUpdates : undefined,
       })
-      if (importedCount > 0) onAdded?.(importedCount)
+      if (result.importedCount > 0) {
+        onAdded?.({
+          importedCount: result.importedCount,
+          deckUpdatedCount: result.deckUpdatedCount,
+          deckUpdateFailed: result.deckUpdateFailed,
+        })
+      }
       onClose()
     } catch (cause) {
       if (cause instanceof PullListToBuySyncError) {
@@ -257,8 +298,26 @@ export function PullListConfirmSheet({
                   ) : undefined
                 }
               />
-              {unimported.map(({ item, quantity }) => {
+              {unimported.map(({ item, quantity, copies }) => {
                 const checked = !unchecked.has(item.id)
+                const singleCopy = quantity === 1 && copies?.length === 1 ? copies[0] : undefined
+                const singleReplacementName =
+                  singleCopy?.replacement &&
+                  singleCopy.name &&
+                  nameSearchKey(singleCopy.name) !== nameSearchKey(item.name)
+                    ? singleCopy.name
+                    : undefined
+                const displayName = singleReplacementName ?? item.name
+                const copySummary = formatPullListCopiesSummary(item, copies ?? [], {
+                  omitReplacementName: Boolean(singleReplacementName),
+                })
+                const detail = joinParts([
+                  item.offered ? translate("decks:pullList.addedBadge") : "",
+                  singleReplacementName
+                    ? translate("decks:pullList.replacesCard", { card: item.name })
+                    : "",
+                  copySummary,
+                ])
                 return (
                   <TouchableOpacity
                     key={item.id}
@@ -281,7 +340,12 @@ export function PullListConfirmSheet({
                         />
                       ) : null}
                     </View>
-                    <Text size="sm" numberOfLines={1} style={$flex} text={item.name} />
+                    <View style={$flex}>
+                      <Text size="sm" numberOfLines={1} text={displayName} />
+                      {detail ? (
+                        <Text size="xs" tone="dim" numberOfLines={2} text={detail} />
+                      ) : null}
+                    </View>
                     {quantity > 1 ? (
                       <Text size="sm" tone="dim" text={formatCopies(quantity)} />
                     ) : null}
@@ -305,6 +369,27 @@ export function PullListConfirmSheet({
                 ))}
               </View>
             </View>
+            {canUpdateDeck ? (
+              <TouchableOpacity
+                testID="pull-list-confirm-update-deck"
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: updateDeckChecked }}
+                style={themed($deckUpdateRow)}
+                onPress={() => setUpdateDeckChoice(!updateDeckChecked)}
+              >
+                <View style={[themed($check), updateDeckChecked && themed($checkOn)]}>
+                  {updateDeckChecked ? (
+                    <Icon icon="check" size={16} color={accessibleForeground(theme.colors.tint)} />
+                  ) : null}
+                </View>
+                <View style={$flex}>
+                  <Text size="sm" weight="medium" tx="decks:pullList.updateDeckList" />
+                  {deckChangesSummary ? (
+                    <Text size="xs" tone="dim" text={deckChangesSummary} />
+                  ) : null}
+                </View>
+              </TouchableOpacity>
+            ) : null}
           </ScrollView>
         ) : null}
         {hasPendingClaim ? (
@@ -370,8 +455,21 @@ const $cardRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   alignItems: "center",
   gap: spacing.sm,
   minHeight: 44,
+  paddingVertical: spacing.xxs,
   borderBottomWidth: 1,
   borderBottomColor: colors.separator,
+})
+const $deckUpdateRow: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.sm,
+  minHeight: 48,
+  paddingHorizontal: spacing.sm,
+  paddingVertical: spacing.xs,
+  borderRadius: radius.md,
+  borderWidth: 1,
+  borderColor: colors.border,
+  backgroundColor: colors.background,
 })
 const $check: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
   width: 20,

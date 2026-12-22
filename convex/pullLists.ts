@@ -4,9 +4,12 @@ import { ConvexError, v } from "convex/values"
 import { components } from "./_generated/api"
 import type { MutationCtx, QueryCtx } from "./_generated/server"
 import { mutation, query } from "./_generated/server"
-import { loadSharedDeckByToken } from "./decks"
+import { loadSharedDeckByToken, saveVersionCards } from "./decks"
 import { requireUser } from "./lib/auth"
+import { DEFAULT_DECK_GAME } from "./lib/deckGames"
 import { SHARE_TOKEN, shareToken } from "./lib/deckShares"
+import { nameSearchKey } from "./lib/games/cards"
+import { MAX_DECK_CARDS, MAX_DECK_VERSIONS } from "./lib/policy"
 import {
   MAX_ACTIVE_PULL_LISTS_PER_USER,
   MAX_PULL_LIST_BYTES,
@@ -16,9 +19,11 @@ import {
   pullListImportQuantityValidator,
   pullListItemInputValidator,
   pullListPayloadBytes,
+  pullListPulledCopyValidator,
   type PullListImportQuantity,
   type PullListItem,
   type PullListItemInput,
+  type PullListPulledCopy,
 } from "./lib/pullLists"
 import { isSystemId } from "./lib/systems"
 
@@ -161,7 +166,79 @@ async function loadPullListByToken(ctx: QueryCtx, token: string) {
   }
 }
 
-async function loadEditablePullListItem(ctx: MutationCtx, token: string, itemId: string) {
+function normalizePulledCopy(
+  raw: PullListPulledCopy,
+  parent?: Pick<PullListItem, "name" | "imageUrl" | "smallImageUrl">,
+): PullListPulledCopy {
+  const id = raw.id.trim()
+  if (!id || id.length > MAX_ITEM_ID_LENGTH) {
+    throw new ConvexError({ code: "invalid_pull_list_copy", message: "Invalid pulled copy id" })
+  }
+  const rawName = optionalTrimmed(raw.name, MAX_CARD_NAME_LENGTH)
+  const name = rawName && rawName !== parent?.name ? rawName : undefined
+  const cardId = optionalTrimmed(raw.cardId, MAX_FIELD_ID_LENGTH)
+  const printingId = optionalTrimmed(raw.printingId, MAX_FIELD_ID_LENGTH)
+  const setCode = optionalTrimmed(raw.setCode, MAX_SHORT_META_LENGTH)
+  const collectorNumber = optionalTrimmed(raw.collectorNumber, MAX_SHORT_META_LENGTH)
+  const finish = optionalTrimmed(raw.finish, MAX_SHORT_META_LENGTH)
+  const condition = optionalTrimmed(raw.condition, MAX_SHORT_META_LENGTH)
+  const language = optionalTrimmed(raw.language, MAX_SHORT_META_LENGTH)
+  const rawImageUrl = optionalHttpsUrl(raw.imageUrl)
+  const rawSmallImageUrl = optionalHttpsUrl(raw.smallImageUrl)
+  const imageUrl = rawImageUrl && rawImageUrl !== parent?.imageUrl ? rawImageUrl : undefined
+  const smallImageUrl =
+    rawSmallImageUrl && rawSmallImageUrl !== parent?.smallImageUrl ? rawSmallImageUrl : undefined
+  return {
+    id,
+    ...(name ? { name } : {}),
+    ...(cardId ? { cardId } : {}),
+    ...(printingId ? { printingId } : {}),
+    ...(setCode ? { setCode } : {}),
+    ...(collectorNumber ? { collectorNumber } : {}),
+    ...(finish ? { finish } : {}),
+    ...(condition ? { condition } : {}),
+    ...(language ? { language } : {}),
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(smallImageUrl ? { smallImageUrl } : {}),
+    ...(raw.replacement ? { replacement: true } : {}),
+  }
+}
+
+function withTrimmedCopies(
+  item: PullListItem,
+  nextPulled: number,
+  nextQuantity = item.quantity,
+): PullListItem {
+  const copies = item.pulledCopies
+  const trimmed = copies && copies.length > nextPulled ? copies.slice(0, nextPulled) : copies
+  const { pulledCopies: _prev, ...rest } = item
+  return {
+    ...rest,
+    quantity: nextQuantity,
+    pulled: nextPulled,
+    ...(trimmed && trimmed.length > 0 ? { pulledCopies: trimmed } : {}),
+  }
+}
+
+function assertPullListWithinBytes(
+  doc: { title: string; game: string; sourceDeckKey?: string },
+  items: readonly PullListItem[],
+) {
+  const bytes = pullListPayloadBytes({
+    title: doc.title,
+    game: doc.game,
+    ...(doc.sourceDeckKey ? { sourceDeckKey: doc.sourceDeckKey } : {}),
+    items,
+  })
+  if (bytes > MAX_PULL_LIST_BYTES) {
+    throw new ConvexError({
+      code: "pull_list_too_large",
+      message: "Pull list exceeds the maximum size limit",
+    })
+  }
+}
+
+async function loadEditablePullList(ctx: MutationCtx, token: string) {
   if (!SHARE_TOKEN.test(token)) {
     throw new ConvexError({
       code: "pull_list_not_found",
@@ -184,6 +261,11 @@ async function loadEditablePullListItem(ctx: MutationCtx, token: string, itemId:
       message: "Too many updates; try again in a moment",
     })
   }
+  return doc
+}
+
+async function loadEditablePullListItem(ctx: MutationCtx, token: string, itemId: string) {
+  const doc = await loadEditablePullList(ctx, token)
   const index = doc.items.findIndex((item) => item.id === itemId)
   if (index === -1) {
     throw new ConvexError({
@@ -300,7 +382,12 @@ export const setPulled = mutation({
       return { itemId: item.id, pulled: item.pulled }
     }
     const nextItems = doc.items.slice()
-    nextItems[index] = { ...item, pulled: args.pulled }
+    if (item.offered && args.pulled === 0) {
+      nextItems.splice(index, 1)
+    } else {
+      const nextQuantity = item.offered ? args.pulled : item.quantity
+      nextItems[index] = withTrimmedCopies(item, args.pulled, nextQuantity)
+    }
     await ctx.db.patch(doc._id, {
       items: nextItems,
       updatedAt: Date.now(),
@@ -329,12 +416,267 @@ export const adjustItemPulled = mutation({
       return { itemId: item.id, pulled: item.pulled }
     }
     const nextItems = doc.items.slice()
-    nextItems[index] = { ...item, pulled: nextPulled }
+    if (item.offered && nextPulled === 0) {
+      nextItems.splice(index, 1)
+    } else {
+      const nextQuantity = item.offered && nextPulled < item.quantity ? nextPulled : item.quantity
+      nextItems[index] = withTrimmedCopies(item, nextPulled, nextQuantity)
+    }
     await ctx.db.patch(doc._id, {
       items: nextItems,
       updatedAt: Date.now(),
     })
     return { itemId: item.id, pulled: nextPulled }
+  },
+})
+
+export const recordPulledCopy = mutation({
+  args: {
+    token: v.string(),
+    mode: v.union(v.literal("match"), v.literal("replace"), v.literal("add")),
+    itemId: v.string(),
+    name: v.optional(v.string()),
+    copy: pullListPulledCopyValidator,
+  },
+  returns: v.object({
+    status: v.union(v.literal("recorded"), v.literal("full")),
+    itemId: v.string(),
+    pulled: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    const doc = await loadEditablePullList(ctx, args.token)
+    const itemId = args.itemId.trim()
+    if (!itemId || itemId.length > MAX_ITEM_ID_LENGTH) {
+      throw new ConvexError({ code: "invalid_pull_list_item", message: "Invalid item id" })
+    }
+    const copyId = args.copy.id.trim()
+    if (!copyId || copyId.length > MAX_ITEM_ID_LENGTH) {
+      throw new ConvexError({ code: "invalid_pull_list_copy", message: "Invalid pulled copy id" })
+    }
+
+    const index = doc.items.findIndex((item) => item.id === itemId)
+    const nextItems = doc.items.slice()
+
+    if (args.mode === "add") {
+      if (index !== -1) {
+        const existing = doc.items[index]
+        if (!existing.offered) {
+          throw new ConvexError({
+            code: "invalid_pull_list_item",
+            message: "Cannot add offered copy to a requested item",
+          })
+        }
+        if (existing.pulledCopies?.some((entry) => entry.id === copyId)) {
+          return { status: "recorded" as const, itemId: existing.id, pulled: existing.pulled }
+        }
+        if (existing.quantity >= MAX_PULL_LIST_QUANTITY) {
+          return { status: "full" as const, itemId: existing.id, pulled: existing.pulled }
+        }
+        const normalizedCopy = normalizePulledCopy(
+          { ...args.copy, replacement: undefined },
+          existing,
+        )
+        const nextCopies = [...(existing.pulledCopies ?? []), normalizedCopy]
+        const nextQuantity = Math.min(MAX_PULL_LIST_QUANTITY, existing.quantity + 1)
+        const nextPulled = Math.min(nextQuantity, Math.max(existing.pulled + 1, nextCopies.length))
+        nextItems[index] = {
+          ...existing,
+          quantity: nextQuantity,
+          pulled: nextPulled,
+          pulledCopies: nextCopies,
+        }
+        assertPullListWithinBytes(doc, nextItems)
+        await ctx.db.patch(doc._id, { items: nextItems, updatedAt: Date.now() })
+        return { status: "recorded" as const, itemId: existing.id, pulled: nextPulled }
+      }
+
+      if (doc.items.length >= MAX_PULL_LIST_ITEMS) {
+        throw new ConvexError({
+          code: "pull_list_too_large",
+          message: `Pull list cannot exceed ${MAX_PULL_LIST_ITEMS} items`,
+        })
+      }
+      const name = optionalTrimmed(args.name ?? args.copy.name, MAX_CARD_NAME_LENGTH)
+      if (!name) {
+        throw new ConvexError({ code: "invalid_pull_list_item", message: "Invalid card name" })
+      }
+      const rawCopy = normalizePulledCopy({ ...args.copy, name, replacement: undefined })
+      const newItemBase: PullListItem = {
+        id: itemId,
+        name,
+        quantity: 1,
+        pulled: 1,
+        offered: true,
+        ...(rawCopy.cardId ? { cardId: rawCopy.cardId } : {}),
+        ...(rawCopy.printingId ? { printingId: rawCopy.printingId } : {}),
+        ...(rawCopy.setCode ? { setCode: rawCopy.setCode } : {}),
+        ...(rawCopy.collectorNumber ? { collectorNumber: rawCopy.collectorNumber } : {}),
+        ...(rawCopy.condition ? { condition: rawCopy.condition } : {}),
+        ...(rawCopy.imageUrl ? { imageUrl: rawCopy.imageUrl } : {}),
+        ...(rawCopy.smallImageUrl ? { smallImageUrl: rawCopy.smallImageUrl } : {}),
+      }
+      const normalizedCopy = normalizePulledCopy(
+        { ...args.copy, name, replacement: undefined },
+        newItemBase,
+      )
+      nextItems.push({ ...newItemBase, pulledCopies: [normalizedCopy] })
+      assertPullListWithinBytes(doc, nextItems)
+      await ctx.db.patch(doc._id, { items: nextItems, updatedAt: Date.now() })
+      return { status: "recorded" as const, itemId, pulled: 1 }
+    }
+
+    if (index === -1) {
+      throw new ConvexError({
+        code: "pull_list_item_not_found",
+        message: "Card not found on this pull list",
+      })
+    }
+    const item = doc.items[index]
+    if (item.pulledCopies?.some((entry) => entry.id === copyId)) {
+      return { status: "recorded" as const, itemId: item.id, pulled: item.pulled }
+    }
+    if (item.pulled >= item.quantity) {
+      return { status: "full" as const, itemId: item.id, pulled: item.pulled }
+    }
+    const normalizedCopy = normalizePulledCopy(
+      {
+        ...args.copy,
+        ...(args.mode === "replace" ? { replacement: true } : {}),
+      },
+      item,
+    )
+    const nextCopies = [...(item.pulledCopies ?? []), normalizedCopy]
+    const nextPulled = Math.min(item.quantity, Math.max(item.pulled + 1, nextCopies.length))
+    nextItems[index] = {
+      ...item,
+      pulled: nextPulled,
+      pulledCopies: nextCopies,
+    }
+    assertPullListWithinBytes(doc, nextItems)
+    await ctx.db.patch(doc._id, { items: nextItems, updatedAt: Date.now() })
+    return { status: "recorded" as const, itemId: item.id, pulled: nextPulled }
+  },
+})
+
+export const updatePulledCopy = mutation({
+  args: {
+    token: v.string(),
+    itemId: v.string(),
+    copyId: v.string(),
+    patch: pullListPulledCopyValidator.omit("id"),
+  },
+  returns: v.object({ updated: v.boolean() }),
+  handler: async (ctx, args) => {
+    const doc = await loadEditablePullList(ctx, args.token)
+    const index = doc.items.findIndex((item) => item.id === args.itemId)
+    if (index === -1) return { updated: false }
+    const item = doc.items[index]
+    const copies = item.pulledCopies
+    if (!copies) return { updated: false }
+    const copyIndex = copies.findIndex((entry) => entry.id === args.copyId)
+    if (copyIndex === -1) return { updated: false }
+
+    const existingCopy = copies[copyIndex]
+    const mergedRaw: PullListPulledCopy = {
+      id: existingCopy.id,
+      name: args.patch.name ?? existingCopy.name,
+      cardId: args.patch.cardId ?? existingCopy.cardId,
+      printingId: args.patch.printingId ?? existingCopy.printingId,
+      setCode: args.patch.setCode ?? existingCopy.setCode,
+      collectorNumber: args.patch.collectorNumber ?? existingCopy.collectorNumber,
+      finish: args.patch.finish ?? existingCopy.finish,
+      condition: args.patch.condition ?? existingCopy.condition,
+      language: args.patch.language ?? existingCopy.language,
+      imageUrl:
+        args.patch.imageUrl ?? existingCopy.imageUrl ?? (item.offered ? item.imageUrl : undefined),
+      smallImageUrl:
+        args.patch.smallImageUrl ??
+        existingCopy.smallImageUrl ??
+        (item.offered ? item.smallImageUrl : undefined),
+      replacement:
+        args.patch.replacement !== undefined ? args.patch.replacement : existingCopy.replacement,
+    }
+
+    const nextItems = doc.items.slice()
+    if (item.offered && copies.length === 1) {
+      const normalizedFlat = normalizePulledCopy({ ...mergedRaw, replacement: undefined })
+      const updatedItemBase: PullListItem = {
+        id: item.id,
+        name: normalizedFlat.name ?? item.name,
+        quantity: item.quantity,
+        pulled: item.pulled,
+        offered: true,
+        ...(normalizedFlat.cardId ? { cardId: normalizedFlat.cardId } : {}),
+        ...(normalizedFlat.printingId ? { printingId: normalizedFlat.printingId } : {}),
+        ...(normalizedFlat.setCode ? { setCode: normalizedFlat.setCode } : {}),
+        ...(normalizedFlat.collectorNumber
+          ? { collectorNumber: normalizedFlat.collectorNumber }
+          : {}),
+        ...(normalizedFlat.condition ? { condition: normalizedFlat.condition } : {}),
+        ...(normalizedFlat.imageUrl ? { imageUrl: normalizedFlat.imageUrl } : {}),
+        ...(normalizedFlat.smallImageUrl ? { smallImageUrl: normalizedFlat.smallImageUrl } : {}),
+      }
+      const nextCopy = normalizePulledCopy(normalizedFlat, updatedItemBase)
+      nextItems[index] = { ...updatedItemBase, pulledCopies: [nextCopy] }
+    } else {
+      const nextCopies = copies.slice()
+      nextCopies[copyIndex] = normalizePulledCopy(mergedRaw, item)
+      nextItems[index] = { ...item, pulledCopies: nextCopies }
+    }
+
+    assertPullListWithinBytes(doc, nextItems)
+    await ctx.db.patch(doc._id, { items: nextItems, updatedAt: Date.now() })
+    return { updated: true }
+  },
+})
+
+export const removePulledCopy = mutation({
+  args: {
+    token: v.string(),
+    itemId: v.string(),
+    copyId: v.string(),
+  },
+  returns: v.object({
+    removed: v.boolean(),
+    pulled: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    const doc = await loadEditablePullList(ctx, args.token)
+    const index = doc.items.findIndex((item) => item.id === args.itemId)
+    if (index === -1) return { removed: false, pulled: 0 }
+    const item = doc.items[index]
+    const copies = item.pulledCopies
+    if (!copies) return { removed: false, pulled: item.pulled }
+    const copyIndex = copies.findIndex((entry) => entry.id === args.copyId)
+    if (copyIndex === -1) return { removed: false, pulled: item.pulled }
+
+    const nextCopies = copies.slice()
+    nextCopies.splice(copyIndex, 1)
+    const nextPulled = Math.max(0, item.pulled - 1)
+    const nextItems = doc.items.slice()
+    if (item.offered) {
+      const nextQuantity = Math.max(0, item.quantity - 1)
+      if (nextQuantity === 0 || nextPulled === 0) {
+        nextItems.splice(index, 1)
+      } else {
+        const { pulledCopies: _prev, ...rest } = item
+        nextItems[index] = {
+          ...rest,
+          quantity: nextQuantity,
+          pulled: Math.min(nextPulled, nextQuantity),
+          ...(nextCopies.length > 0 ? { pulledCopies: nextCopies } : {}),
+        }
+      }
+    } else {
+      const { pulledCopies: _prev, ...rest } = item
+      nextItems[index] = {
+        ...rest,
+        pulled: nextPulled,
+        ...(nextCopies.length > 0 ? { pulledCopies: nextCopies } : {}),
+      }
+    }
+    await ctx.db.patch(doc._id, { items: nextItems, updatedAt: Date.now() })
+    return { removed: true, pulled: nextPulled }
   },
 })
 
@@ -553,5 +895,264 @@ export const ackImport = mutation({
       updatedAt: Date.now(),
     })
     return null
+  },
+})
+
+const UUID_PATTERN = /^[0-9a-f-]{36}$/i
+
+const pullListDeckChangeValidator = v.object({
+  kind: v.union(v.literal("add"), v.literal("replace")),
+  name: v.string(),
+  quantity: v.number(),
+  cardId: v.optional(v.string()),
+  printingId: v.optional(v.string()),
+  imageUrl: v.optional(v.string()),
+  smallImageUrl: v.optional(v.string()),
+  replacedName: v.optional(v.string()),
+  replacedCardId: v.optional(v.string()),
+  replacedPrintingId: v.optional(v.string()),
+})
+
+/** why: lets the owner apply accepted pull-list additions and replacements directly to the source deck's latest version without manual re-editing. */
+export const applyDeckListUpdates = mutation({
+  args: {
+    token: v.string(),
+    changes: v.array(pullListDeckChangeValidator),
+  },
+  returns: v.object({
+    status: v.union(v.literal("updated"), v.literal("not_found")),
+    appliedCount: v.number(),
+    skippedCount: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx)
+    if (!SHARE_TOKEN.test(args.token)) {
+      throw new ConvexError({
+        code: "pull_list_not_found",
+        message: "This pull list is no longer available",
+      })
+    }
+    if (args.changes.length > MAX_PULL_LIST_ITEMS) {
+      throw new ConvexError({
+        code: "pull_list_too_large",
+        message: `Pull list cannot exceed ${MAX_PULL_LIST_ITEMS} items`,
+      })
+    }
+
+    const pullList = await ctx.db
+      .query("pullLists")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .unique()
+    if (!pullList) {
+      throw new ConvexError({
+        code: "pull_list_not_found",
+        message: "This pull list is no longer available",
+      })
+    }
+    if (pullList.ownerUserId !== user._id) {
+      throw new ConvexError({
+        code: "pull_list_not_owner",
+        message: "Only the pull list owner can update this deck",
+      })
+    }
+    if (args.changes.length === 0) {
+      return { status: "updated" as const, appliedCount: 0, skippedCount: 0 }
+    }
+    if (!pullList.sourceDeckKey) {
+      return { status: "not_found" as const, appliedCount: 0, skippedCount: args.changes.length }
+    }
+
+    const candidateDecks = await ctx.db
+      .query("decks")
+      .withIndex("by_owner_and_deck_key", (q) =>
+        q.eq("ownerUserId", user._id).eq("deckKey", pullList.sourceDeckKey!),
+      )
+      .take(10)
+    const deck = candidateDecks.find((candidate) => candidate.archivedAt === undefined)
+    if (!deck) {
+      return { status: "not_found" as const, appliedCount: 0, skippedCount: args.changes.length }
+    }
+
+    const game = deck.game ?? DEFAULT_DECK_GAME
+    const versions = (
+      await ctx.db
+        .query("deckVersions")
+        .withIndex("by_deck_and_version_number", (q) => q.eq("deckId", deck._id))
+        .order("asc")
+        .take(MAX_DECK_VERSIONS * 4)
+    ).filter((version) => version.archivedAt === undefined)
+    const latest = versions[versions.length - 1]
+    const existingRows = latest
+      ? await ctx.db
+          .query("deckCards")
+          .withIndex("by_deck_version", (q) => q.eq("deckVersionId", latest._id))
+          .take(MAX_DECK_CARDS + 1)
+      : []
+
+    type MutableDeckCard = Parameters<typeof saveVersionCards>[3][number]
+
+    const nextCards: MutableDeckCard[] = existingRows
+      .slice(0, MAX_DECK_CARDS)
+      .map(({ _id: _, _creationTime: __, deckVersionId: ___, ...card }) => ({ ...card }))
+
+    let appliedCount = 0
+    let skippedCount = 0
+
+    const upsertCard = (
+      section: string,
+      board: "main" | "sideboard" | "commander" | undefined,
+      entry: {
+        name: string
+        quantity: number
+        cardId?: string
+        printingId?: string
+        imageUrl?: string
+        smallImageUrl?: string
+      },
+    ) => {
+      const targetPrinting = entry.printingId
+      const targetKey = nameSearchKey(entry.name)
+      const matchIndex = nextCards.findIndex((row) => {
+        const rowSection = row.section ?? row.board ?? "main"
+        if (rowSection !== section) return false
+        const rowPrinting = row.printingId ?? row.scryfallId
+        if (targetPrinting && rowPrinting) return rowPrinting === targetPrinting
+        return nameSearchKey(row.name) === targetKey && !rowPrinting && !targetPrinting
+      })
+      if (matchIndex !== -1) {
+        const existing = nextCards[matchIndex]
+        nextCards[matchIndex] = {
+          ...existing,
+          quantity: Math.min(999, existing.quantity + entry.quantity),
+        }
+        return
+      }
+      const isMtg = game === DEFAULT_DECK_GAME
+      nextCards.push({
+        game,
+        ...(entry.cardId ? { cardId: entry.cardId } : {}),
+        ...(entry.printingId
+          ? { printingId: entry.printingId, providerCardId: entry.printingId }
+          : {}),
+        ...(isMtg && entry.cardId ? { oracleId: entry.cardId } : {}),
+        ...(isMtg && entry.printingId ? { scryfallId: entry.printingId } : {}),
+        section,
+        ...(board
+          ? { board }
+          : section === "sideboard"
+            ? { board: "sideboard" }
+            : { board: "main" }),
+        name: entry.name,
+        ...(entry.imageUrl ? { imageUrl: entry.imageUrl } : {}),
+        ...(entry.smallImageUrl ? { smallImageUrl: entry.smallImageUrl } : {}),
+        quantity: Math.min(999, entry.quantity),
+      })
+    }
+
+    for (const raw of args.changes) {
+      const name = optionalTrimmed(raw.name, MAX_CARD_NAME_LENGTH)
+      const quantity = Math.floor(raw.quantity)
+      const cardId = optionalTrimmed(raw.cardId, MAX_FIELD_ID_LENGTH)
+      const printingId = optionalTrimmed(raw.printingId, MAX_FIELD_ID_LENGTH)
+      const imageUrl = optionalHttpsUrl(raw.imageUrl)
+      const smallImageUrl = optionalHttpsUrl(raw.smallImageUrl)
+      if (!name || !Number.isInteger(quantity) || quantity < 1) {
+        skippedCount += 1
+        continue
+      }
+      if (game === DEFAULT_DECK_GAME) {
+        if (
+          !cardId ||
+          !printingId ||
+          !UUID_PATTERN.test(cardId) ||
+          !UUID_PATTERN.test(printingId)
+        ) {
+          skippedCount += 1
+          continue
+        }
+      } else if (!cardId && !printingId) {
+        skippedCount += 1
+        continue
+      }
+
+      let targetSection = "main"
+      let targetBoard: "main" | "sideboard" | "commander" | undefined = "main"
+
+      if (raw.kind === "replace") {
+        const replacedPrinting = optionalTrimmed(raw.replacedPrintingId, MAX_FIELD_ID_LENGTH)
+        const replacedCard = optionalTrimmed(raw.replacedCardId, MAX_FIELD_ID_LENGTH)
+        const replacedKey = raw.replacedName ? nameSearchKey(raw.replacedName) : ""
+        let remainingToCut = quantity
+        const findCandidate = () => {
+          const indices = nextCards.map((_, idx) => idx)
+          const nonCommanderFirst = [
+            ...indices.filter(
+              (idx) => (nextCards[idx].section ?? nextCards[idx].board) !== "commander",
+            ),
+            ...indices.filter(
+              (idx) => (nextCards[idx].section ?? nextCards[idx].board) === "commander",
+            ),
+          ]
+          if (replacedPrinting) {
+            const exact = nonCommanderFirst.find(
+              (idx) =>
+                (nextCards[idx].printingId ?? nextCards[idx].scryfallId) === replacedPrinting,
+            )
+            if (exact !== undefined) return exact
+          }
+          if (replacedCard) {
+            const byCard = nonCommanderFirst.find(
+              (idx) => (nextCards[idx].cardId ?? nextCards[idx].oracleId) === replacedCard,
+            )
+            if (byCard !== undefined) return byCard
+          }
+          if (replacedKey) {
+            return nonCommanderFirst.find(
+              (idx) => nameSearchKey(nextCards[idx].name) === replacedKey,
+            )
+          }
+          return undefined
+        }
+
+        let capturedSection = false
+        while (remainingToCut > 0) {
+          const idx = findCandidate()
+          if (idx === undefined) break
+          const row = nextCards[idx]
+          if (!capturedSection) {
+            targetSection = row.section ?? row.board ?? "main"
+            targetBoard = row.board
+            capturedSection = true
+          }
+          const cut = Math.min(row.quantity, remainingToCut)
+          remainingToCut -= cut
+          if (row.quantity <= cut) {
+            nextCards.splice(idx, 1)
+          } else {
+            nextCards[idx] = { ...row, quantity: row.quantity - cut }
+          }
+        }
+      }
+
+      upsertCard(targetSection, targetBoard, {
+        name,
+        quantity,
+        cardId,
+        printingId,
+        imageUrl,
+        smallImageUrl,
+      })
+      appliedCount += 1
+    }
+
+    if (appliedCount > 0) {
+      await saveVersionCards(ctx, deck, latest?._id, nextCards)
+    }
+
+    return {
+      status: "updated" as const,
+      appliedCount,
+      skippedCount,
+    }
   },
 })
