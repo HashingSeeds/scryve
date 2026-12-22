@@ -104,7 +104,7 @@ app-dependency-graph.png
 .plans/
 docs/
 builds/
-app-store-assets/
+app-store-assets/working/
 play-store-assets/
 dist/
 dist-export-check/
