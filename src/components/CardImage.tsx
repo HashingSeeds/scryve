@@ -67,38 +67,23 @@ function deferLookup(lookup: Lookup, retryAfterMs: number) {
   pendingLookups.unshift(lookup)
 }
 
-const listenersByKey = new Map<string, Set<() => void>>()
-function subscribeKey(key: string, listener: () => void) {
-  let keyListeners = listenersByKey.get(key)
-  if (!keyListeners) {
-    keyListeners = new Set()
-    listenersByKey.set(key, keyListeners)
-  }
-  keyListeners.add(listener)
+const listeners = new Set<() => void>()
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
   return () => {
-    const current = listenersByKey.get(key)
-    if (!current) return
-    current.delete(listener)
-    if (current.size === 0) listenersByKey.delete(key)
+    listeners.delete(listener)
   }
 }
 function publish(key: string, value: Fallback) {
   fallbacks.set(key, value)
-  const evicted: string[] = []
   // why: a mounted card recreates an evicted live entry, which would evict another card's, looping forever.
   if (fallbacks.size > 200) {
     const now = Date.now()
     fallbacks.forEach((entry, cached) => {
-      if (entry.expiresAt <= now) {
-        fallbacks.delete(cached)
-        if (cached !== key) evicted.push(cached)
-      }
+      if (entry.expiresAt <= now) fallbacks.delete(cached)
     })
   }
-  listenersByKey.get(key)?.forEach((listener) => listener())
-  for (const cached of evicted) {
-    listenersByKey.get(cached)?.forEach((listener) => listener())
-  }
+  listeners.forEach((listener) => listener())
 }
 
 function publishPaused(key: string, failed: Set<string>) {
@@ -178,7 +163,6 @@ export function CardImage({
   const { theme } = useAppTheme()
   const client = useConvex()
   const key = game && cardId ? `${game}:${cardId}` : `image:${source ?? accessibilityLabel}`
-  const subscribe = useCallback((listener: () => void) => subscribeKey(key, listener), [key])
   const snapshot = useCallback(() => fallbacks.get(key), [key])
   const fallback = useSyncExternalStore(subscribe, snapshot, snapshot)
   const active = fallback && fallback.expiresAt > Date.now() ? fallback : undefined

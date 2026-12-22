@@ -1,7 +1,7 @@
 import { Profiler } from "react"
 import { StyleSheet } from "react-native"
 import type { ImageStyle } from "react-native"
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
+import { fireEvent, render } from "@testing-library/react-native"
 
 import { ThemeProvider } from "@/theme/context"
 
@@ -61,72 +61,6 @@ describe("CardImage", () => {
     mockAction.mockReset()
   })
 
-  it("notifies only the matching card key when fallback state updates", async () => {
-    let resolveFallback!: (urls: string[]) => void
-    mockAction.mockImplementation(
-      () =>
-        new Promise<string[]>((resolve) => {
-          resolveFallback = resolve
-        }),
-    )
-
-    const renders = { a: 0, b: 0, c: 0 }
-    const view = render(
-      <ThemeProvider initialContext="dark">
-        <Profiler id="card-a" onRender={() => (renders.a += 1)}>
-          <CardImage
-            game="mtg"
-            cardId="fallback-isolation-a"
-            source="https://cards.example/a-primary.jpg"
-            accessibilityLabel="Card A"
-            testID="card-a"
-            style={$thumbStyle}
-          />
-        </Profiler>
-        <Profiler id="card-b" onRender={() => (renders.b += 1)}>
-          <CardImage
-            game="mtg"
-            cardId="fallback-isolation-b"
-            source="https://cards.example/b-primary.jpg"
-            accessibilityLabel="Card B"
-            testID="card-b"
-            style={$thumbStyle}
-          />
-        </Profiler>
-        <Profiler id="card-c" onRender={() => (renders.c += 1)}>
-          <CardImage
-            game="mtg"
-            cardId="fallback-isolation-c"
-            source="https://cards.example/c-primary.jpg"
-            accessibilityLabel="Card C"
-            testID="card-c"
-            style={$thumbStyle}
-          />
-        </Profiler>
-      </ThemeProvider>,
-    )
-
-    expect(renders).toEqual({ a: 1, b: 1, c: 1 })
-
-    fireEvent(view.getByTestId("card-a"), "error")
-    await waitFor(() => expect(view.getByTestId("card-a-placeholder")).toBeTruthy())
-
-    expect(renders.a).toBeGreaterThan(1)
-    expect(renders.b).toBe(1)
-    expect(renders.c).toBe(1)
-
-    await act(async () => {
-      resolveFallback(["https://cards.example/a-fallback.jpg"])
-      await Promise.resolve()
-    })
-
-    await waitFor(() =>
-      expect(view.getByTestId("card-a").props.source).toBe("https://cards.example/a-fallback.jpg"),
-    )
-    expect(renders.b).toBe(1)
-    expect(renders.c).toBe(1)
-  })
-
   it("paints rounded corners on frame 1 and avoids redundant onLayout re-renders", () => {
     let gridRenders = 0
     let rulesRenders = 0
@@ -180,6 +114,5 @@ describe("CardImage", () => {
   })
 })
 
-const $thumbStyle: ImageStyle = { width: 40, height: 56 }
 const $gridStyle: ImageStyle = { width: "100%", aspectRatio: 488 / 680 }
 const $rulesStyle: ImageStyle = { height: 68, aspectRatio: 488 / 680 }
