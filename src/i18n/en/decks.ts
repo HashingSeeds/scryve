@@ -1766,16 +1766,16 @@ const decks = {
     linkSuggest: "Anyone with the link can suggest edits.",
     modeSuggest: "Suggestions welcome",
     modeView: "View only",
-    // Radio option in Share deck: creates a checklist link a game-store employee can open without signing in and check off cards as they pull them.
-    modePullList: "Store pull list",
-    linkPullList: "Anyone with the link can check off cards as they pull them.",
+    // Radio option in Share deck: creates a checklist link anyone can open without signing in and mark cards as they pull.
+    modePullList: "Pull list",
+    linkPullList: "Anyone with the link can mark cards as they pull.",
     // Shown on /deck/<token> when a shared deck or store pull list link has been revoked or does not exist.
     linkUnavailable: "This link is no longer available.",
   },
   // Shareable store pull list opened on /deck/<token>: a store employee checks off or scans cards as they pull them, and the owner can add found cards to their collection.
   pullList: {
-    // Fallback title and card-preview section label for a store pull list.
-    title: "Store pull list",
+    // Fallback title and card-preview section label for a pull list.
+    title: "Pull list",
     // Screen reader label while the pull list loads.
     loading: "Loading pull list",
     // Shown when the pull list was revoked or does not exist.

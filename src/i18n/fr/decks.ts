@@ -1394,13 +1394,12 @@ export default {
     linkSuggest: "Toute personne ayant le lien peut suggérer des modifications.",
     modeSuggest: "Suggestions ouvertes",
     modeView: "Lecture seule",
-    modePullList: "Liste pour boutique",
-    linkPullList:
-      "Toute personne ayant le lien peut cocher les cartes à mesure qu’elles sont préparées.",
+    modePullList: "Liste de préparation",
+    linkPullList: "Toute personne ayant le lien peut cocher les cartes au fur et à mesure.",
     linkUnavailable: "Ce lien n’est plus disponible.",
   },
   pullList: {
-    title: "Liste pour boutique",
+    title: "Liste de préparation",
     loading: "Chargement de la liste pour boutique",
     unavailable: "Cette liste pour boutique n’est plus disponible.",
     loadFailed: "Impossible de charger cette liste pour boutique.",
