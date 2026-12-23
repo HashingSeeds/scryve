@@ -63,6 +63,7 @@ export function artHashDistance(left: string, right: string): number | undefined
 export function pickClosestArtHash<T extends { artHash?: string }>(
   printings: readonly T[],
   scanned: string | undefined,
+  minMargin = 1,
 ): T | undefined {
   if (!scanned) return undefined
   const ranked = printings.flatMap((printing) => {
@@ -74,7 +75,7 @@ export function pickClosestArtHash<T extends { artHash?: string }>(
   const best = ranked[0]
   const next = ranked[1]
   if (!best || best.distance > ART_HASH_MATCH_DISTANCE) return undefined
-  if (next && next.distance <= best.distance) return undefined
+  if (next && next.distance - best.distance < minMargin) return undefined
   return best.printing
 }
 

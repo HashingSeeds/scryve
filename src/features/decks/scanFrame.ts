@@ -155,11 +155,20 @@ export function scanBottomHint(
   frame: Pick<ScanFrameRead, "frameHint" | "recoveredHint">,
   lookup?: ScanCatalogLookup,
 ): CollectorHint {
-  return {
-    ...scanHintForCard(game, name, bottomLines, lookup),
+  const fromBottom = scanHintForCard(game, name, bottomLines, lookup)
+  const merged = {
+    ...fromBottom,
     ...(usesCardCodes(profile) ? frame.frameHint : {}),
     ...frame.recoveredHint,
   }
+  if (
+    fromBottom.variantHint &&
+    (!merged.variantHint ||
+      (fromBottom.variantHint.includes("SP") && !merged.variantHint.includes("SP")))
+  ) {
+    merged.variantHint = fromBottom.variantHint
+  }
+  return merged
 }
 
 // why: fastEligible (adds alone) and voteSafe (a steady second frame adds it) ignore cooldown and vote history, which only the live session holds; replay must not claim them.
@@ -244,6 +253,7 @@ export function judgeScanFrame(input: {
       artRefuted,
       ambiguousIdentity,
       confirmedCode,
+      artHashSelected: resolved.artHashSelected,
     })
   // why: Pokémon packs give each stamped or promo variant its own cardId, so variants sharing a name, set and number are one card in several printings.
   const viableCards = new Set(

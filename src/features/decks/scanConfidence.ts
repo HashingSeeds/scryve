@@ -1,6 +1,6 @@
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
-import { collectorKey, type CollectorHint } from "./cardScan"
+import { collectorKey, matchesVariantHint, type CollectorHint } from "./cardScan"
 import type { ScanFrameJudgment } from "./scanFrame"
 import type { CardFinish } from "../../../convex/lib/cardPricing"
 
@@ -76,8 +76,14 @@ export type ScanConfidenceInput = {
     | "voteSafe"
     | "typeOnly"
   >
-  bottomHint?: Pick<CollectorHint, "setCode" | "collectorNumber" | "isFoilStar" | "isFirstEdition">
-  printing?: Pick<CatalogPrinting, "printingId" | "setCode" | "collectorNumber" | "finishes">
+  bottomHint?: Pick<
+    CollectorHint,
+    "setCode" | "collectorNumber" | "isFoilStar" | "isFirstEdition" | "variantHint"
+  >
+  printing?: Pick<
+    CatalogPrinting,
+    "printingId" | "setCode" | "collectorNumber" | "finishes" | "variant"
+  >
   alternates?: readonly Pick<CatalogPrinting, "setCode" | "collectorNumber">[]
   alternateCount: number
   finish: CardFinish
@@ -163,6 +169,12 @@ export function assessScanConfidence(input: ScanConfidenceInput): ScanConfidence
     printing && printing.finishes.length > 0 && !printing.finishes.includes(finish),
   )
 
+  const variantHintMatched = Boolean(
+    bottomHint?.variantHint &&
+    printing &&
+    matchesVariantHint(printing.variant, bottomHint.variantHint),
+  )
+
   let finishLevel: ConfidenceLevel
   if (finishLocked) {
     finishLevel = "green"
@@ -171,6 +183,7 @@ export function assessScanConfidence(input: ScanConfidenceInput): ScanConfidence
   } else if (
     (Boolean(printing) && finishChoiceCount === 1) ||
     (foilStarSeen && finish === "foil") ||
+    (variantHintMatched && finish === "foil") ||
     (firstEditionSeen && finish === "first_ed")
   ) {
     finishLevel = "green"
