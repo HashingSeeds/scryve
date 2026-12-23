@@ -340,9 +340,10 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   }>()
   const [scanning, setScanning] = useState(false)
   const [focusedId, setFocusedId] = useState<string>()
+  const focus = useSheetPresence(focusedId)
   const focusedCopies = useQuery(
     api.pullLists.itemCopies,
-    focusedId ? { token: pullList.token, itemId: focusedId } : "skip",
+    focus.shown ? { token: pullList.token, itemId: focus.shown } : "skip",
   )
   const revokeAfterMenu = useRef(false)
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
@@ -458,7 +459,6 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     return result
   }, [filteredItems])
 
-  const focus = useSheetPresence(focusedId)
   const focusedItem = effectiveItems.find((item) => item.id === focus.shown)
   useEffect(() => {
     if (focus.shown && !focusedItem) {

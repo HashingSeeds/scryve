@@ -1483,4 +1483,94 @@ describe("pullList helpers", () => {
     ])
     expect(built.ok).toBe(true)
   })
+
+  it("reports deckUpdateFailed when deck changes are discarded for lacking valid IDs", async () => {
+    const token = "token-discarded-deck-change"
+    const untrustedOffered: PullListItem = {
+      id: "offer-no-id",
+      name: "Unknown Symbol Card",
+      quantity: 1,
+      pulled: 1,
+      offered: true,
+      pulledCopies: [{ id: "copy-no-id", name: "Unknown Symbol Card", finish: "nonfoil" }],
+    }
+    const applyDeckUpdates = jest.fn(async () => ({
+      status: "updated" as const,
+      appliedCount: 0,
+      skippedCount: 0,
+    }))
+
+    const result = await importPullListFinds({
+      token,
+      title: "Untrusted Offer Deck",
+      game: "mtg",
+      place: "unsorted",
+      sourceDeckKey: "deck-discarded-id",
+      items: [untrustedOffered],
+      selections: [{ item: untrustedOffered, quantity: 1, copies: untrustedOffered.pulledCopies }],
+      updateDeckList: true,
+      applyDeckUpdates,
+    })
+
+    expect(result.importedCount).toBe(1)
+    expect(result.deckUpdateFailed).toBe(true)
+    expect(applyDeckUpdates).not.toHaveBeenCalled()
+    expect(readPullListImportLedger(token).pendingDeckUpdateBatches).toEqual([])
+  })
+
+  it("preserves copy.cardId instead of substituting a different catalog cardId on name lookup", () => {
+    const { catalogDb } = require("@/storage/catalogDb") as typeof import("@/storage/catalogDb")
+    const spy = jest.spyOn(catalogDb, "findPrintingsByName").mockReturnValue([
+      {
+        game: "pokemon",
+        printingId: "sv1-001-print",
+        cardId: "sv1-001",
+        name: "Pikachu",
+        nameNormalized: "pikachu",
+        setCode: "sv1",
+        collectorNumber: "001",
+        finishes: ["nonfoil"],
+        rarity: "common",
+      },
+    ])
+    try {
+      const offered: PullListItem = {
+        id: "offer-pika",
+        name: "Pikachu",
+        quantity: 1,
+        pulled: 1,
+        offered: true,
+        pulledCopies: [{ id: "copy-pika", name: "Pikachu", cardId: "sv2-062", finish: "nonfoil" }],
+      }
+      expect(
+        buildPullListDeckChanges("pokemon", [
+          { item: offered, quantity: 1, copies: offered.pulledCopies },
+        ]),
+      ).toEqual([
+        {
+          kind: "add",
+          name: "Pikachu",
+          cardId: "sv2-062",
+          quantity: 1,
+        },
+      ])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it("rejects unknown finish strings on pulled copies when resolving collection inputs", () => {
+    const item: PullListItem = {
+      id: "bolt-bad-finish",
+      name: "Lightning Bolt",
+      quantity: 1,
+      pulled: 1,
+      pulledCopies: [{ id: "copy-bad-finish", finish: "shiny" }],
+    }
+    const inputs = resolvePullListCollectionInputs("mtg", [
+      { item, quantity: 1, copies: item.pulledCopies },
+    ])
+    expect(inputs).toHaveLength(1)
+    expect(inputs[0]?.finish).toBe("nonfoil")
+  })
 })

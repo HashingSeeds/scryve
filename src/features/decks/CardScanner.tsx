@@ -284,6 +284,7 @@ type AcceptOptions = {
 const ALTERNATE_COUNT = 5
 const ADD_BATCH_SIZE = 10
 const ADD_BATCH_WAIT_MS = 1500
+const CLOSE_CORRECTION_DRAIN_MS = 750
 // why: a tap meant for the readout or a button just after a card is added should not add it again.
 const ADD_ANOTHER_DEBOUNCE_MS = 350
 
@@ -2474,11 +2475,31 @@ function ScanSession({
       if (result && !("error" in result)) {
         const removal = await removeCard?.(wrong.name, wrong.id)
         if (removal && "error" in removal) {
+          if (unmountedRef.current) return
           if (correction && scan.corrected === correction) scan.corrected = undefined
           setStatus(removal)
           return
         }
       }
+    }
+    if (unmountedRef.current) {
+      if (name && onMatchScan) {
+        onMatchScan({
+          id: nextId.current++,
+          name,
+          cardId: replacement?.printing?.cardId,
+          printingId: replacement?.printing?.printingId,
+          setCode: replacement?.printing?.setCode,
+          collectorNumber: replacement?.printing?.collectorNumber,
+          finish: replacement?.finish ?? wrong.finish,
+          condition: wrong.condition,
+          language: wrong.language,
+          imageUrl: replacement?.printing?.imageUrl,
+          retailCents: replacement?.price.retailCents,
+          buylistCents: replacement?.price.buylistCents,
+        })
+      }
+      return
     }
     setAdded((current) => current.filter((card) => card.id !== wrong.id))
     if (name) {
@@ -2667,9 +2688,25 @@ function ScanSession({
     setOpenSwipeId(undefined)
     setReviewMenu(undefined)
     setClosing(true)
+    const deadline = onMatchScan ? Date.now() + CLOSE_CORRECTION_DRAIN_MS : undefined
     const drainCorrections = async () => {
       while (corrections.current.size > 0) {
-        await Promise.all([...corrections.current])
+        const pending = Promise.all([...corrections.current])
+        if (deadline === undefined) {
+          await pending
+          continue
+        }
+        const remaining = deadline - Date.now()
+        if (remaining <= 0) return
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const settled = await Promise.race([
+          pending.then(() => true),
+          new Promise<boolean>((resolve) => {
+            timer = setTimeout(() => resolve(false), remaining)
+          }),
+        ])
+        clearTimeout(timer)
+        if (!settled) return
       }
     }
     await drainCorrections()
@@ -2681,6 +2718,7 @@ function ScanSession({
       })),
     )
     await drainCorrections()
+    if (unmountedRef.current) return
     const results = settledLookups
       .filter(({ id }) => !removedIds.current.has(id))
       .map(({ result }) => result)
@@ -2866,7 +2904,11 @@ function ScanSession({
               const next = choices[(choices.indexOf(slot.section) + 1) % choices.length]
               const moved = deck.moveExtra(card.id, next)
               if (!moved) return
-              if ("error" in moved) return setStatus(moved)
+              if ("error" in moved) {
+                if (moved.slot) updateCard(card.id, { slot: moved.slot })
+                setStatus({ error: moved.error })
+                return
+              }
               updateCard(card.id, { slot: moved })
               const heldName = scanFrameName(scanState.current.held)
               setStatus(heldName ? heldCardStatus(heldName) : "looking")
@@ -4505,7 +4547,11 @@ function ScanSession({
                       setPickingReplace(undefined)
                       setReplaceQuery("")
                       if (!moved) return
-                      if ("error" in moved) return setStatus(moved)
+                      if ("error" in moved) {
+                        if (moved.slot) updateCard(pickingReplace.card.id, { slot: moved.slot })
+                        setStatus({ error: moved.error })
+                        return
+                      }
                       updateCard(pickingReplace.card.id, { slot: moved })
                     }}
                   />
@@ -4525,7 +4571,7 @@ function ScanSession({
                       <TouchableOpacity
                         testID={`card-scan-replace-target-${target.id}`}
                         accessibilityRole="button"
-                        accessibilityLabel={target.name}
+                        accessibilityLabel={joinParts([target.name, target.detail])}
                         style={themed($replaceTargetRow)}
                         onPress={() => {
                           if (pickingReplace.mode === "pullList") {
@@ -4539,7 +4585,11 @@ function ScanSession({
                           setPickingReplace(undefined)
                           setReplaceQuery("")
                           if (!moved) return
-                          if ("error" in moved) return setStatus(moved)
+                          if ("error" in moved) {
+                            if (moved.slot) updateCard(pickingReplace.card.id, { slot: moved.slot })
+                            setStatus({ error: moved.error })
+                            return
+                          }
                           updateCard(pickingReplace.card.id, { slot: moved })
                           const heldName = scanFrameName(scanState.current.held)
                           setStatus(heldName ? heldCardStatus(heldName) : "looking")

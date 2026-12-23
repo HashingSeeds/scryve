@@ -800,4 +800,44 @@ describe("deck version card writes", () => {
     expect(storage.loadString(`deckScan.lostCards.${scope}.${fromKey}`)).toBeNull()
     saveUnresolvedLostCards(toKey, [], scope)
   })
+
+  it("does not duplicate source cards after a failed target save while still merging newer sources", () => {
+    const scope = scopedOwnerId("owner-no-dup-source")
+    const source1 = `synced:${deckId}:local:provisional-s1`
+    const source2 = `synced:${deckId}:local:provisional-s2`
+    const toKey = `synced:${deckId}:server-no-dup-dest`
+    saveUnresolvedLostCards(source1, [{ name: "Counterspell", quantity: 1 }], scope)
+
+    const realSave = storage.saveString
+    const spy = jest.spyOn(storage, "saveString").mockImplementation((key, value) => {
+      if (key.includes(toKey)) return false
+      return realSave(key, value)
+    })
+    try {
+      migrateUnresolvedLostCards(source1, toKey, scope)
+      const firstLoaded = loadUnresolvedLostCards(toKey, scope)
+      expect(firstLoaded).toEqual([{ name: "Counterspell", quantity: 1 }])
+
+      expect(saveUnresolvedLostCards(toKey, firstLoaded, scope)).toBe(false)
+      expect(loadUnresolvedLostCards(toKey, scope)).toEqual([{ name: "Counterspell", quantity: 1 }])
+      expect(storage.loadString(`deckScan.lostCards.${scope}.${source1}`)).not.toBeNull()
+
+      saveUnresolvedLostCards(source2, [{ name: "Ponder", quantity: 1 }], scope)
+      migrateUnresolvedLostCards(source2, toKey, scope)
+      expect(loadUnresolvedLostCards(toKey, scope)).toEqual([
+        { name: "Counterspell", quantity: 1 },
+        { name: "Ponder", quantity: 1 },
+      ])
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(loadUnresolvedLostCards(toKey, scope)).toEqual([
+      { name: "Counterspell", quantity: 1 },
+      { name: "Ponder", quantity: 1 },
+    ])
+    expect(storage.loadString(`deckScan.lostCards.${scope}.${source1}`)).toBeNull()
+    expect(storage.loadString(`deckScan.lostCards.${scope}.${source2}`)).toBeNull()
+    saveUnresolvedLostCards(toKey, [], scope)
+  })
 })

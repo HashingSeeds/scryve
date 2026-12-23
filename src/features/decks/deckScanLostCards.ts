@@ -6,10 +6,12 @@ import type { GuestDeckPayload } from "./guestDeck"
 export type DeckScanLostCard = GuestDeckPayload["cards"][number]
 
 const failedLostCardsByKey = new Map<string, DeckScanLostCard[]>()
+const failedIncludedSourcesByKey = new Map<string, Set<string>>()
 const sessionAliasesByScope = new Map<string, Map<string, string>>()
 
 onStorageClear(() => {
   failedLostCardsByKey.clear()
+  failedIncludedSourcesByKey.clear()
   sessionAliasesByScope.clear()
 })
 
@@ -155,6 +157,14 @@ function writeRawLostCards(key: string, cards: readonly DeckScanLostCard[]): boo
   return false
 }
 
+function clearPersistedSources(sourceKeys: Iterable<string>, scope: string): void {
+  for (const sourceKey of sourceKeys) {
+    const sourceStorageKey = lostCardsStorageKey(sourceKey, scope)
+    if (sourceStorageKey) clearRawLostCards(sourceStorageKey)
+    clearPersistedAlias(sourceKey, scope)
+  }
+}
+
 function tryMigrateSourceToTarget(
   fromVersionKey: string,
   toVersionKey: string,
@@ -172,6 +182,9 @@ function tryMigrateSourceToTarget(
   const merged = [...toCards, ...fromCards]
   if (saveString(toStorageKey, JSON.stringify(merged))) {
     failedLostCardsByKey.delete(toStorageKey)
+    const includedSources = failedIncludedSourcesByKey.get(toStorageKey)
+    failedIncludedSourcesByKey.delete(toStorageKey)
+    if (includedSources) clearPersistedSources(includedSources, scope)
     clearRawLostCards(fromStorageKey)
     clearPersistedAlias(fromVersionKey, scope)
     return []
@@ -187,14 +200,20 @@ export function loadUnresolvedLostCards(
   const resolvedKey = resolveVersionKey(deckVersionKey, scope)
   const key = lostCardsStorageKey(resolvedKey, scope)
   if (!key) return []
+  const alreadyIncluded = failedIncludedSourcesByKey.get(key)
   const pendingFromSources: DeckScanLostCard[] = []
   for (const sourceKey of sourceKeysForTarget(resolvedKey, scope)) {
+    if (alreadyIncluded?.has(sourceKey)) continue
     pendingFromSources.push(...tryMigrateSourceToTarget(sourceKey, resolvedKey, scope))
   }
   const failed = failedLostCardsByKey.get(key)
   if (failed) {
     if (pendingFromSources.length === 0) {
-      writeRawLostCards(key, failed)
+      if (writeRawLostCards(key, failed)) {
+        const includedSources = failedIncludedSourcesByKey.get(key)
+        failedIncludedSourcesByKey.delete(key)
+        if (includedSources) clearPersistedSources(includedSources, scope)
+      }
     }
     return pendingFromSources.length > 0 ? [...failed, ...pendingFromSources] : [...failed]
   }
@@ -211,13 +230,15 @@ export function saveUnresolvedLostCards(
   const resolvedKey = resolveVersionKey(deckVersionKey, scope)
   const key = lostCardsStorageKey(resolvedKey, scope)
   if (!key) return true
+  const sources = sourceKeysForTarget(resolvedKey, scope)
   const saved = writeRawLostCards(key, cards)
   if (saved) {
-    for (const sourceKey of sourceKeysForTarget(resolvedKey, scope)) {
-      const sourceStorageKey = lostCardsStorageKey(sourceKey, scope)
-      if (sourceStorageKey) clearRawLostCards(sourceStorageKey)
-      clearPersistedAlias(sourceKey, scope)
-    }
+    const includedSources = failedIncludedSourcesByKey.get(key)
+    failedIncludedSourcesByKey.delete(key)
+    clearPersistedSources(new Set([...sources, ...(includedSources ?? [])]), scope)
+  } else if (sources.length > 0) {
+    const existing = failedIncludedSourcesByKey.get(key)
+    failedIncludedSourcesByKey.set(key, new Set([...(existing ?? []), ...sources]))
   }
   return saved
 }

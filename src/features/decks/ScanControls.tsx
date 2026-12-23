@@ -94,12 +94,12 @@ export type ScanDeck = {
   moveExtra: (
     scanId: number,
     section: string | undefined,
-  ) => DeckScanSlot | { error: string } | undefined
+  ) => DeckScanSlot | { error: string; slot?: DeckScanSlot } | undefined
   replaceTargets?: (cardName: string) => readonly ScanReplaceTarget[]
   replaceExtra?: (
     scanId: number,
     targetId: string | undefined,
-  ) => DeckScanSlot | { error: string } | undefined
+  ) => DeckScanSlot | { error: string; slot?: DeckScanSlot } | undefined
 }
 
 export type ScanBarItem = {

@@ -2063,8 +2063,11 @@ function DeckDetailContent({
       const sourceDeckVersionId = activeVersionId
         ? serverVersionId(activeVersionId, versionWrites.mappedVersionId)
         : undefined
-      const boundDeckKey =
-        statsDeckKey && (!activeVersionId || sourceDeckVersionId) ? statsDeckKey : undefined
+      if (statsDeckKey && activeVersionId && !sourceDeckVersionId) {
+        setError(translate("decks:actions.editsSyncing"))
+        return
+      }
+      const boundDeckKey = statsDeckKey
       const built = buildDeckPullListItems(game, cards, title, boundDeckKey)
       if (!built.ok) {
         setError(pullListBuildErrorMessage(built, "deck"))

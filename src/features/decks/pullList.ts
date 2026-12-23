@@ -717,6 +717,19 @@ function preferredFinish(
   return printing.finishes.includes("nonfoil") ? "nonfoil" : printing.finishes[0]
 }
 
+const KNOWN_FINISHES: ReadonlySet<string> = new Set<CardFinish>([
+  "nonfoil",
+  "foil",
+  "etched",
+  "reverse_holo",
+  "first_ed",
+])
+
+function validFinish(finish: string | undefined): CardFinish | undefined {
+  if (!finish) return undefined
+  return KNOWN_FINISHES.has(finish) ? (finish as CardFinish) : undefined
+}
+
 function validCondition(condition: string | undefined): CardCondition | undefined {
   if (!condition) return undefined
   return condition in CONDITION_MULTIPLIERS ? (condition as CardCondition) : undefined
@@ -1064,7 +1077,7 @@ function resolveSinglePullListCopyInput(
     copy.collectorNumber ??
     (canInheritItemPrinting ? (item.collectorNumber ?? "") : "")
   const condition = validCondition(copy.condition ?? item.condition)
-  const finish = copy.finish || preferredFinish(catalogPrinting, capabilities)
+  const finish = validFinish(copy.finish) ?? preferredFinish(catalogPrinting, capabilities)
   const samePrintingAsItem =
     !isDifferentCard &&
     !copyHasDifferentCardId &&
@@ -1228,16 +1241,23 @@ function resolveDeckChangePrinting(
   if (exact) return exact
   if (copy.printingId || copy.setCode || copy.collectorNumber) return undefined
   const candidates = catalogDb.findPrintingsByName(game, normalizePrintingName(copyName))
-  return candidates.find((candidate) => !candidate.variant) ?? candidates[0]
+  const scoped = copy.cardId
+    ? candidates.filter((candidate) => candidate.cardId === copy.cardId)
+    : candidates
+  return scoped.find((candidate) => !candidate.variant) ?? scoped[0]
 }
 
-export function buildPullListDeckChanges(
+function planPullListDeckChanges(
   game: string,
   entries: readonly UnimportedPullListItem[],
-): PullListDeckChange[] {
+): { changes: PullListDeckChange[]; discardedCount: number } {
   const byKey = new Map<string, PullListDeckChange>()
+  let discardedCount = 0
   const push = (change: PullListDeckChange) => {
-    if (!hasValidPullListDeckChangeIds(game, change)) return
+    if (!hasValidPullListDeckChangeIds(game, change)) {
+      discardedCount += change.quantity
+      return
+    }
     const key = [
       change.kind,
       change.name,
@@ -1328,7 +1348,14 @@ export function buildPullListDeckChanges(
     }
   }
 
-  return [...byKey.values()]
+  return { changes: [...byKey.values()], discardedCount }
+}
+
+export function buildPullListDeckChanges(
+  game: string,
+  entries: readonly UnimportedPullListItem[],
+): PullListDeckChange[] {
+  return planPullListDeckChanges(game, entries).changes
 }
 
 export function reconcilePendingPullListToBuy(
@@ -1372,10 +1399,12 @@ function commitPullListOperation(args: {
   importedCount: number
   alreadyApplied: boolean
   appliedEntries: UnimportedPullListItem[]
+  discardedDeckChangeCount: number
 } {
   let importedCount = 0
   let alreadyApplied = false
   let appliedEntries: UnimportedPullListItem[] = []
+  let discardedDeckChangeCount = 0
 
   localCardDb.transaction(() => {
     const ledger = readPullListImportLedger(args.token)
@@ -1489,10 +1518,12 @@ function commitPullListOperation(args: {
           ]
         : ledger.pendingToBuyBatches
 
-    const deckChanges =
+    const plannedDeckChanges =
       args.updateDeckList && activeGranted.length > 0
-        ? buildPullListDeckChanges(args.game, activeGranted)
-        : []
+        ? planPullListDeckChanges(args.game, activeGranted)
+        : { changes: [], discardedCount: 0 }
+    const deckChanges = plannedDeckChanges.changes
+    discardedDeckChangeCount = plannedDeckChanges.discardedCount
     const nextPendingDeckUpdates = [...ledger.pendingDeckUpdateBatches]
     if (deckChanges.length > 0) {
       const existingDeckOpIds = new Set(nextPendingDeckUpdates.map((batch) => batch.operationId))
@@ -1551,7 +1582,7 @@ function commitPullListOperation(args: {
   })
 
   notifyLedger()
-  return { importedCount, alreadyApplied, appliedEntries }
+  return { importedCount, alreadyApplied, appliedEntries, discardedDeckChangeCount }
 }
 
 export class PullListToBuySyncError extends Error {
@@ -1586,6 +1617,7 @@ export async function importPullListFinds(args: {
   const startingScope = currentCollectionScope()
   let importedCount = 0
   let appliedEntries: UnimportedPullListItem[] = []
+  let discardedDeckChangeCount = 0
   let shouldUpdateDeck = Boolean(args.applyDeckUpdates && args.updateDeckList)
 
   if (args.claimImport) {
@@ -1699,6 +1731,7 @@ export async function importPullListFinds(args: {
       })
       importedCount = committed.importedCount
       appliedEntries = committed.appliedEntries
+      discardedDeckChangeCount = committed.discardedDeckChangeCount
     }
   } else {
     const ledger = readPullListImportLedger(args.token)
@@ -1752,12 +1785,13 @@ export async function importPullListFinds(args: {
       })
       importedCount = committed.importedCount
       appliedEntries = committed.appliedEntries
+      discardedDeckChangeCount = committed.discardedDeckChangeCount
     }
   }
 
   void appliedEntries
   let deckUpdatedCount = 0
-  let deckUpdateFailed = false
+  let deckUpdateFailed = discardedDeckChangeCount > 0
   if (args.applyDeckUpdates && currentCollectionScope() === startingScope) {
     const flushed = await flushPendingPullListDeckUpdates(
       args.token,
@@ -1765,7 +1799,7 @@ export async function importPullListFinds(args: {
       args.ackImport,
     )
     deckUpdatedCount = flushed.updatedCount
-    deckUpdateFailed = flushed.failed
+    deckUpdateFailed = flushed.failed || discardedDeckChangeCount > 0
   }
 
   let reconciledPending = false
@@ -1787,14 +1821,6 @@ export async function importPullListFinds(args: {
   }
   return { importedCount, reconciledPending, deckUpdatedCount, deckUpdateFailed }
 }
-
-const KNOWN_FINISHES: ReadonlySet<string> = new Set<CardFinish>([
-  "nonfoil",
-  "foil",
-  "etched",
-  "reverse_holo",
-  "first_ed",
-])
 
 function formatFinishLabel(finish: string | undefined): string {
   if (!finish || !KNOWN_FINISHES.has(finish)) return ""
