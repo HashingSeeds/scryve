@@ -1356,6 +1356,14 @@ export function CardSearch({
     return result.slot
   }
 
+  function reservedScanEntries(excludeScanId: number) {
+    const entries: ListEntry[] = []
+    for (const [id, entry] of deckScans.current) {
+      if (id !== excludeScanId && entry.entry) entries.push(entry.entry)
+    }
+    return entries
+  }
+
   function replaceCandidatesForScan(scan: { id: number; name: string; cardId?: string }) {
     if (!scanDeck || !deckCards?.length) return []
     const recorded = deckScans.current.get(scan.id)
@@ -1365,10 +1373,6 @@ export function CardSearch({
           ? recorded.card.cardId
           : scan.cardId
         : undefined
-    const reservedEntries: ListEntry[] = []
-    for (const [id, entry] of deckScans.current) {
-      if (id !== scan.id && entry.entry) reservedEntries.push(entry.entry)
-    }
     return deckReplaceCandidates({
       cards: deckCards,
       sections: sections.map((item) => item.id),
@@ -1377,7 +1381,7 @@ export function CardSearch({
       scannedCardId,
       lockedSection: lockedIdentitySection,
       useCardId: game === "onepiece",
-      reservedEntries,
+      reservedEntries: reservedScanEntries(scan.id),
     })
   }
 
@@ -1637,6 +1641,7 @@ export function CardSearch({
         entry: removedDeck.entry,
         replaced: removedDeck.replaced,
         currentCards: deckCards,
+        reservedEntries: reservedScanEntries(scanId),
         mutator: deckMutator,
       })
       if (!applied) return false

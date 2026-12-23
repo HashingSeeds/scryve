@@ -320,17 +320,26 @@ export function reapplyDeckScanListEffect<Entry extends DeckCard>({
   entry,
   replaced,
   currentCards,
+  reservedEntries,
   mutator,
 }: {
   entry?: Entry
   replaced?: Entry
   currentCards?: readonly DeckCard[]
+  reservedEntries?: Iterable<DeckCard>
   mutator: DeckListMutator<Entry>
 }): boolean {
   if (replaced) {
+    const replacedKey = printingKey(replaced)
+    let reserved = 0
+    if (reservedEntries) {
+      for (const item of reservedEntries) {
+        if (printingKey(item) === replacedKey) reserved += 1
+      }
+    }
     const stillPresent =
       !currentCards ||
-      currentCards.some((card) => card.quantity > 0 && printingKey(card) === printingKey(replaced))
+      currentCards.some((card) => printingKey(card) === replacedKey && card.quantity > reserved)
     if (!stillPresent) return false
     if (entry) {
       return !swapDeckEntries(mutator, replaced, entry)

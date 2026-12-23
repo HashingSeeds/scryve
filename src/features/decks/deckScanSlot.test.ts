@@ -508,6 +508,33 @@ describe("revertDeckScanListEffect and reapplyDeckScanListEffect", () => {
     expect(store.cards).toEqual([])
   })
 
+  it("refuses undo when the only remaining copy of the replaced card is reserved by another scan", () => {
+    const replaced: DeckCard = {
+      name: "Ponder",
+      scryfallId: "ponder",
+      section: "main",
+      quantity: 1,
+    }
+    const entry: DeckCard = {
+      name: "Sol Ring",
+      scryfallId: "sol-ring",
+      section: "main",
+      quantity: 1,
+    }
+    const store = makeDeckStore([replaced])
+    const ok = reapplyDeckScanListEffect({
+      entry,
+      replaced,
+      currentCards: store.cards,
+      reservedEntries: [replaced],
+      mutator: store.mutator,
+    })
+    expect(ok).toBe(false)
+    expect(store.cards.map((c) => `${c.section}:${c.name}:${c.quantity}`)).toEqual([
+      "main:Ponder:1",
+    ])
+  })
+
   it("still removes the scanned card when restoring the replaced card fails", () => {
     const store = makeDeckStore([
       { name: "Sol Ring", scryfallId: "sol-ring", section: "main", quantity: 1 },
