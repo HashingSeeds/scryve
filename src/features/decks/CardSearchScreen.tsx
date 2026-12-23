@@ -81,6 +81,7 @@ import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import { findLocalCardByName, useLocalCatalogSearch } from "@/features/rules/localCards"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
+import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
@@ -126,6 +127,7 @@ import {
   type ScannedCardAdd,
   type ScannedPrintingOverride,
   type ScannedPrintingUpdate,
+  type ScanReplaceTarget,
 } from "./CardScanner"
 import { cardSource, SCRYFALL_SOURCE } from "./cardSources"
 import {
@@ -146,7 +148,16 @@ import {
   type DeckCard,
 } from "./deckCards"
 import { isCommanderPick, sideboardSection } from "./deckDraft"
-import { deckScanSlot, matchesScan, type DeckScanSlot } from "./deckScanSlot"
+import {
+  deckReplaceCandidates,
+  deckScanSlot,
+  matchesScan,
+  moveExtraDeckScan,
+  reapplyDeckScanListEffect,
+  replaceExtraDeckScan,
+  revertDeckScanListEffect,
+  type DeckScanEntry,
+} from "./deckScanSlot"
 import type { KnownCardEntry } from "./deckVersionsCache"
 import type { GuestDeckPayload } from "./guestDeck"
 import {
@@ -170,6 +181,7 @@ import type { CatalogCard } from "../../../convex/lib/games/cards"
 import { cardTypeSection, type SectionCard } from "../../../convex/lib/games/deckSections"
 import { isLocalCardGame, localCardToCatalogCard } from "../../../convex/lib/localCards"
 import {
+  identitySection,
   isSystemId,
   MAGIC_CARD_FILTERS,
   picksCommander,
@@ -182,7 +194,7 @@ type PreviewCard = DeckCard & Pick<BuyPrinting, "setCode" | "collectorNumber">
 type OwnedCard = ValuedCollectionEntry<StoredCollectionEntry>
 type ListEntry = GuestDeckPayload["cards"][number]
 /** why: Wrong card must undo both the owned copy and any list add, which no longer match one to one. */
-type DeckScan = { copyId: string; slot: DeckScanSlot; card: SearchCard; entry?: ListEntry }
+type DeckScan = DeckScanEntry<SearchCard, ListEntry>
 
 export type CardSearchCollection = {
   actions?: ReactNode
@@ -474,10 +486,7 @@ export function CardSearch({
   const [scanDeck, setScanDeck] = useState<{ place: string; extra: string | undefined }>()
   const deckScans = useRef(new Map<number, DeckScan>())
   const removedDeckScans = useRef(
-    new Map<
-      number,
-      { copy: RemovedScannedCopy; slot: DeckScanSlot; card: SearchCard; entry?: ListEntry }
-    >(),
+    new Map<number, Omit<DeckScan, "copyId"> & { copy: RemovedScannedCopy }>(),
   )
   const magicCards = useMagicCards(game)
   const { width: windowWidth } = useWindowDimensions()
@@ -1328,16 +1337,91 @@ export function CardSearch({
     return { imageUrl }
   }
 
+  const lockedIdentitySection = identitySection(game, format)?.id
+  const deckMutator = onAdd ? { add: onAdd, remove: onRemove, replace: onReplace } : undefined
+
   function moveExtra(scanId: number, next: string | undefined) {
     const scan = deckScans.current.get(scanId)
-    if (!scan || scan.slot.kind !== "extra" || !onAdd) return undefined
-    const entry = next === undefined ? undefined : searchEntry(scan.card, next)
-    const error = entry ? onAdd(entry) : undefined
-    if (error) return { error }
-    if (scan.entry) onRemove?.(scan.entry)
-    const slot: DeckScanSlot = { kind: "extra", section: next }
-    deckScans.current.set(scanId, { ...scan, slot, entry })
-    return slot
+    if (!scan || !deckMutator) return undefined
+    if (next !== undefined) remember(scan.card)
+    const result = moveExtraDeckScan({
+      scan,
+      nextSection: next,
+      entryForSection: searchEntry,
+      mutator: deckMutator,
+    })
+    if (!result) return undefined
+    if ("error" in result) return result
+    deckScans.current.set(scanId, result.scan)
+    return result.slot
+  }
+
+  function replaceCandidatesForScan(scan: { id: number; name: string; cardId?: string }) {
+    if (!scanDeck || !deckCards?.length) return []
+    const recorded = deckScans.current.get(scan.id)
+    const scannedCardId =
+      game === "onepiece"
+        ? recorded && "cardId" in recorded.card
+          ? recorded.card.cardId
+          : scan.cardId
+        : undefined
+    const reservedEntries: ListEntry[] = []
+    for (const [id, entry] of deckScans.current) {
+      if (id !== scan.id && entry.entry) reservedEntries.push(entry.entry)
+    }
+    return deckReplaceCandidates({
+      cards: deckCards,
+      sections: sections.map((item) => item.id),
+      placeEntries: listCollectionEntries({ game, binderId: scanDeck.place }),
+      scannedName: recorded?.card.name ?? scan.name,
+      scannedCardId,
+      lockedSection: lockedIdentitySection,
+      useCardId: game === "onepiece",
+      reservedEntries,
+    })
+  }
+
+  function replaceTargetsForScan(scan: {
+    id: number
+    name: string
+    cardId?: string
+  }): ScanReplaceTarget[] {
+    return replaceCandidatesForScan(scan).map((candidate) => {
+      const missingLabel =
+        candidate.missing > 0
+          ? candidate.needed === 1 && candidate.owned === 0
+            ? translate("decks:collection.missingTag")
+            : translate("decks:collection.missingCount", { count: candidate.missing })
+          : ""
+      return {
+        id: candidate.id,
+        name: candidate.card.name,
+        detail: joinParts([sectionLabel(candidate.section), missingLabel]),
+        imageUrl: candidate.card.smallImageUrl ?? candidate.card.imageUrl,
+      }
+    })
+  }
+
+  function replaceExtra(scanId: number, targetId: string) {
+    const scan = deckScans.current.get(scanId)
+    if (!scan || !deckMutator || !onRemove) return undefined
+    const targetCard = replaceCandidatesForScan({
+      id: scanId,
+      name: scan.card.name,
+      cardId: "cardId" in scan.card ? scan.card.cardId : undefined,
+    }).find((candidate) => candidate.id === targetId)?.card
+    if (!targetCard) return undefined
+    remember(scan.card)
+    const result = replaceExtraDeckScan({
+      scan,
+      targetCard,
+      entryForSection: searchEntry,
+      mutator: deckMutator,
+    })
+    if (!result) return undefined
+    if ("error" in result) return result
+    deckScans.current.set(scanId, result.scan)
+    return result.slot
   }
 
   async function addScannedCards(
@@ -1507,14 +1591,25 @@ export function CardSearch({
     const scan = scanId === undefined ? undefined : deckScans.current.get(scanId)
     if (scan && scanId !== undefined) {
       const copy = removeScannedCopy(scan.copyId)
-      if (scan.entry) onRemove?.(scan.entry)
+      const { restoredReplaced } = deckMutator
+        ? revertDeckScanListEffect({
+            entry: scan.entry,
+            replaced: scan.replaced,
+            mutator: deckMutator,
+          })
+        : { restoredReplaced: false }
       deckScans.current.delete(scanId)
       if (copy) {
+        const slot =
+          scan.replaced && !restoredReplaced && scan.slot.kind === "extra"
+            ? { kind: "extra" as const, section: scan.slot.section }
+            : scan.slot
         removedDeckScans.current.set(scanId, {
           copy,
-          slot: scan.slot,
+          slot,
           card: scan.card,
           entry: scan.entry,
+          replaced: restoredReplaced ? scan.replaced : undefined,
         })
       }
       return
@@ -1537,11 +1632,14 @@ export function CardSearch({
   function restoreScannedCard(scanId: number) {
     const removedDeck = removedDeckScans.current.get(scanId)
     if (removedDeck) {
-      if (removedDeck.entry) {
-        if (!onAdd) return false
-        const error = onAdd(removedDeck.entry)
-        if (error) return false
-      }
+      if (!deckMutator) return false
+      const applied = reapplyDeckScanListEffect({
+        entry: removedDeck.entry,
+        replaced: removedDeck.replaced,
+        currentCards: deckCards,
+        mutator: deckMutator,
+      })
+      if (!applied) return false
       removedDeckScans.current.delete(scanId)
       const copyId = restoreScannedCopy(removedDeck.copy)
       deckScans.current.set(scanId, {
@@ -1549,6 +1647,7 @@ export function CardSearch({
         slot: removedDeck.slot,
         card: removedDeck.card,
         entry: removedDeck.entry,
+        replaced: removedDeck.replaced,
       })
       return true
     }
@@ -2610,6 +2709,8 @@ export function CardSearch({
                 }
               : undefined
           }
+          replaceTargets={scanDeck && onAdd && onRemove ? replaceTargetsForScan : undefined}
+          onReplaceExtra={scanDeck && onAdd && onRemove ? replaceExtra : undefined}
           onClose={() => {
             scannedEntries.current.clear()
             scannedEntriesById.current.clear()
