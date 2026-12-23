@@ -182,7 +182,7 @@ export const termsContent = {
         },
         {
           type: "paragraph",
-          text: 'The Content and Marks are provided in or through the Services "AS IS" for your personal or commercial use in accordance with these Legal Terms. Scryve\'s open-source code is also made available under its MIT License, which governs your rights to use, copy, modify, and distribute that source code.',
+          text: 'The Content and Marks are provided in or through the Services "AS IS" for your personal or commercial use in accordance with these Legal Terms. Scryve\'s source code is made available under the MIT License in our public repository; our brand assets, app icons, artwork, and Marks are not covered by the MIT License and remain protected by copyright and trademark law (all rights reserved).',
         },
       ],
     },
@@ -354,7 +354,7 @@ export const termsContent = {
         },
         {
           type: "paragraph",
-          text: 'Any software and any related documentation is provided "AS IS" without warranty of any kind, either express or implied, including, without limitation, the implied warranties of merchantability, fitness for a particular purpose, or non-infringement. You accept any and all risk arising out of use or performance of any software. Open-source components published in our public repository may be reproduced, modified, and redistributed under the MIT License; other proprietary assets or Marks may not be reproduced or redistributed except in accordance with the applicable end user license agreement or these Legal Terms.',
+          text: 'Any software and any related documentation is provided "AS IS" without warranty of any kind, either express or implied, including, without limitation, the implied warranties of merchantability, fitness for a particular purpose, or non-infringement. You accept any and all risk arising out of use or performance of any software. Source code published under the MIT License in our public repository may be reproduced, modified, and redistributed under that license. Our brand assets, app icons, artwork, Marks, and other non-code materials are protected by copyright and trademark law (all rights reserved) and are not covered by the MIT License; they may not be reproduced or redistributed except in accordance with the applicable end user license agreement or these Legal Terms.',
         },
       ],
     },
@@ -386,7 +386,7 @@ export const termsContent = {
             "Interfere with, disrupt, or create an undue burden on the Services or the networks or services connected to the Services.",
             "Harass, annoy, intimidate, or threaten any of our employees or agents engaged in providing any portion of the Services to you.",
             "Attempt to bypass any measures of the Services designed to prevent or restrict access to the Services, or any portion of the Services.",
-            "Copy or adapt any proprietary portion of the Services that is not published under an open-source license.",
+            "Copy or adapt any proprietary assets, Marks, or other non-code materials from the Services that are not published under an open-source license.",
             "Except as may be the result of standard search engine or Internet browser usage, use, launch, develop, or distribute any automated system, including without limitation, any spider, robot, cheat utility, scraper, or offline reader that accesses the Services, or use or launch any unauthorized script or other software.",
             "Use a buying agent or purchasing agent to make purchases on the Services.",
             "Make any unauthorized use of the Services, including collecting usernames and/or email addresses of users by electronic or other means for the purpose of sending unsolicited email, or creating user accounts by automated means or under false pretenses.",
