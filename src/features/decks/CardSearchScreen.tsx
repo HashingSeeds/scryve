@@ -91,11 +91,7 @@ import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
-import type {
-  OwnedPrinting,
-  PricedCollectionEntry,
-  StoredCollectionEntry,
-} from "@/storage/localDbTypes"
+import type { PricedCollectionEntry, StoredCollectionEntry } from "@/storage/localDbTypes"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { convexErrorMessage, convexRetryAfterMs } from "@/utils/convexError"
@@ -1783,43 +1779,47 @@ export function CardSearch({
   // why: catalog results arriving for a plain search must not send the owned list back to its first page.
   const syntaxResults = syntaxSearch ? freshCatalogResults : undefined
   const ownedFilter = useMemo<OwnedFilter | undefined>(() => {
-    // why: a price filter needs the owned printing's own price; every other filter reads the card's rules by name.
-    const matches = (name: string, using: CardFilterState, retailCents?: number) => {
-      const known = magicCards?.byName.get(name)
-      return (
-        matchesCardFilters(
-          SCRYFALL_SOURCE,
-          { ...known, usd: retailCents ? retailCents / 100 : undefined },
-          cardFilters,
-          using,
-        ) && matchesColors(known?.colorIdentity, colorFilters, colorMatch)
-      )
+    const using = {
+      ...picked,
+      price: [],
+      ...(printingScoped && picked.rarity?.length ? { rarity: [] } : {}),
     }
-    const using = printingScoped && picked.rarity?.length ? { ...picked, rarity: [] } : picked
-    const byName = filtersOwned
-      ? (name: string) => matches(name, { ...using, price: [] })
-      : undefined
-    const byPrice = using.price?.length
-      ? ({ entry, retailCents }: OwnedPrinting) => matches(entry.name, using, retailCents)
+    const matchesName =
+      pickedCount(cardFilters, using) > 0 || colorFilters.length > 0
+        ? (name: string) => {
+            const known = magicCards?.byName.get(name)
+            return (
+              matchesCardFilters(SCRYFALL_SOURCE, { ...known }, cardFilters, using) &&
+              matchesColors(known?.colorIdentity, colorFilters, colorMatch)
+            )
+          }
+        : undefined
+    // why: a price filter reads the owned printing's own price, not the card's.
+    const cents = (mode: ">=" | "<=") =>
+      (picked.price ?? [])
+        .filter((bound) => bound.startsWith(mode))
+        .map((bound) => Math.round(Number(bound.slice(2)) * 100))
+    const retailCents = picked.price?.length
+      ? { min: Math.max(1, ...cents(">=")), max: Math.min(Number.MAX_SAFE_INTEGER, ...cents("<=")) }
       : undefined
     if (!syntaxSearch) {
       if (!needle && !filtersOwned && searchesOwned) return undefined
-      return { needle, matchesName: byName, matchesCard: byPrice }
+      return { needle, matchesName, retailCents }
     }
     // why: syntax never matches an owned name, and results lag behind an in-flight edit, so owned rows follow only resolved results for the current query.
     if (!syntaxResults) return undefined
     const names = syntaxResults.map((card) => card.name)
-    if (!printingScoped) return { names, matchesName: byName, matchesCard: byPrice }
+    if (!printingScoped) return { names, matchesName, retailCents }
     const packNames = catalogDb.getPrintingsBatch(
       game,
       syntaxResults.flatMap((card) => statedPrintingId(card) ?? []),
     )
     return {
       names: [...names, ...[...packNames.values()].map((printing) => printing.name)],
-      matchesName: byName,
-      matchesCard: (owned) =>
-        syntaxResults.some((card) => printingMatchesCatalogCard(card, owned.entry)) &&
-        (!byPrice || byPrice(owned)),
+      matchesName,
+      retailCents,
+      matchesCard: ({ entry }) =>
+        syntaxResults.some((card) => printingMatchesCatalogCard(card, entry)),
     }
   }, [
     game,

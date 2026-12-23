@@ -58,11 +58,17 @@ describe("owned cards", () => {
     expect(view.result.current.rows.every(({ entry }) => entry.name === "Opt")).toBe(true)
   })
 
-  it("fills a page past cards a filter rejects", () => {
-    const filter: OwnedFilter = { matchesCard: ({ entry }) => Number(entry.collectorNumber) >= 440 }
-    const { result } = renderHook(() => useOwnedCards(everything(), filter))
-    expect(result.current.rows).toHaveLength(10)
-    expect(result.current.hasMore).toBe(false)
+  it("fills pages past cards a filter rejects, without growing on a refresh", () => {
+    const filter: OwnedFilter = { matchesCard: ({ entry }) => entry.name === "Opt" }
+    const view = renderHook(({ owned }: { owned: OwnedCards }) => useOwnedCards(owned, filter), {
+      initialProps: { owned: everything() },
+    })
+    expect(view.result.current.rows).toHaveLength(200)
+    view.rerender({ owned: everything() })
+    expect(view.result.current.rows).toHaveLength(200)
+    act(() => view.result.current.loadMore())
+    expect(new Set(ids(view.result.current.rows)).size).toBe(225)
+    expect(view.result.current.hasMore).toBe(false)
   })
 
   it("leaves a catalog result alone when its owned copy is not in the owned rows", () => {

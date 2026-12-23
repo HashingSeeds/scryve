@@ -157,6 +157,11 @@ export async function benchCollection(games: readonly string[]) {
   const allNames = time("searchEveryName", () => collectionNames(games, ""))
   for (const needle of ["sol ring", "dragon", "a", "zzzz"])
     p95(`search:${needle}`, () => page("value", 0, needle))
+  for (const [name, retailCents] of [
+    ["priceUpTo5", { min: 1, max: 500 }],
+    ["priceNoMatch", { min: 1_000_000_000, max: 2_000_000_000 }],
+  ] as const)
+    p95(name, () => collectionPage({ places, sort: "value", retailCents, offset: 0, limit: 200 }))
   time("ownedAmong175Results", () =>
     ownedAmong(
       { view: "bench", places, sort: "value" },

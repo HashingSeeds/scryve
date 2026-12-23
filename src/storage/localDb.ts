@@ -73,13 +73,17 @@ const ENTRY_COLUMNS = [
   "deleted_at",
   "name_key",
 ]
-const PRICED_BY = ["game", "printing_id", "finish", "condition", "language"]
+const SAME_PRICE = ["game", "printing_id", "finish", "condition", "language"]
+  .map((column) => `${column} = excluded.${column}`)
+  .join(" AND ")
 
 // why: INSERT OR REPLACE skips the delete triggers that keep the totals right. A row keeps its price until what it is priced by changes.
 const UPSERT_ENTRY_SQL = `INSERT INTO collection_entries (${ENTRY_COLUMNS.join(",")})
   VALUES (${ENTRY_COLUMNS.map(() => "?").join(",")})
   ON CONFLICT (owner_scope, id) DO UPDATE SET
-    priced = priced AND ${PRICED_BY.map((column) => `${column} = excluded.${column}`).join(" AND ")},
+    priced = priced AND ${SAME_PRICE},
+    retail_cents = iif(${SAME_PRICE}, retail_cents, 0),
+    buylist_cents = iif(${SAME_PRICE}, buylist_cents, 0),
     ${ENTRY_COLUMNS.slice(2)
       .map((column) => `${column} = excluded.${column}`)
       .join(",")}`
@@ -404,7 +408,7 @@ function createCollectionReadModel(db: SQLiteDatabase) {
     .map(
       ([sort, order]) => `
     CREATE INDEX IF NOT EXISTS idx_collection_sort_${sort}
-      ON collection_entries (owner_scope, game, binder_id, ${order}) WHERE deleted_at IS NULL;`,
+      ON collection_entries (owner_scope, game, binder_id, ${order}, retail_cents) WHERE deleted_at IS NULL;`,
     )
     .join("")
   db.execSync(`
@@ -461,7 +465,7 @@ function createCollectionReadModel(db: SQLiteDatabase) {
       ${totalsDelta("NEW", "")}
     END;
     CREATE TRIGGER IF NOT EXISTS collection_entry_named
-      AFTER UPDATE OF game, name_key, name, deleted_at ON collection_entries
+      AFTER UPDATE OF game, name, deleted_at ON collection_entries
       WHEN OLD.name IS NOT NEW.name OR OLD.game IS NOT NEW.game OR OLD.deleted_at IS NOT NEW.deleted_at BEGIN
       ${namesDelta("OLD", "-")}
       ${namesDelta("NEW", "")}
@@ -1067,7 +1071,7 @@ const NAME_LOOKUP_LIMIT = 200
 // why: SQLite rejects more than 500 queries in one UNION.
 const MAX_MERGED_PLACES = 400
 
-type PlacesQuery = Pick<CollectionPageQuery, "places" | "names" | "nameContains">
+type PlacesQuery = Pick<CollectionPageQuery, "places" | "names" | "nameContains" | "retailCents">
 
 // why: a page joins one query per place, and SQLite would rebuild an inline name list for each of them.
 function fillWantedNames(ownerScope: string, { places, names, nameContains }: PlacesQuery): number {
@@ -1092,26 +1096,28 @@ function fillWantedNames(ownerScope: string, { places, names, nameContains }: Pl
   ).changes
 }
 
-function placesQuery(ownerScope: string, query: PlacesQuery, columns: string) {
-  const { places, names, nameContains } = query
+function placesQuery(ownerScope: string, query: PlacesQuery, columns: string, sorted: boolean) {
+  const { places, names, nameContains, retailCents } = query
   if (places.length === 0) return undefined
   const wanted = names || nameContains ? fillWantedNames(ownerScope, query) : undefined
   if (wanted === 0) return undefined
   // why: the unary plus keeps SQLite on the sort index.
-  const nameColumn = (wanted ?? 0) > NAME_LOOKUP_LIMIT ? "+name_key" : "name_key"
+  const nameColumn = sorted && (wanted ?? 0) > NAME_LOOKUP_LIMIT ? "+name_key" : "name_key"
   const nameClause = wanted ? `AND ${nameColumn} IN (SELECT name_key FROM temp.wanted_names)` : ""
-  const select = `SELECT ${columns} FROM collection_entries WHERE owner_scope = ? AND deleted_at IS NULL ${nameClause}`
+  const priceClause = retailCents ? "AND retail_cents BETWEEN ? AND ?" : ""
+  const select = `SELECT ${columns} FROM collection_entries WHERE owner_scope = ? AND deleted_at IS NULL ${nameClause} ${priceClause}`
+  const selectParams = retailCents ? [ownerScope, retailCents.min, retailCents.max] : [ownerScope]
   if (places.length > MAX_MERGED_PLACES)
     return {
       sql: `${select} AND game || '/' || ifnull(binder_id, '') IN (SELECT value FROM json_each(?))`,
       params: [
-        ownerScope,
+        ...selectParams,
         JSON.stringify(places.map(({ game, binderId }) => `${game}/${binderId ?? ""}`)),
       ],
     }
   return {
     sql: places.map(() => `${select} AND game = ? AND binder_id IS ?`).join(" UNION ALL "),
-    params: places.flatMap(({ game, binderId }) => [ownerScope, game, binderId ?? null]),
+    params: places.flatMap(({ game, binderId }) => [...selectParams, game, binderId ?? null]),
   }
 }
 
@@ -1157,6 +1163,7 @@ export const collectionDb = {
       ownerScope,
       query,
       `*, (retail_cents = 0) AS unvalued, ${STACK_VALUE} AS stack_value`,
+      true,
     )
     if (!source) return []
     const order = SORT_ORDER[sort]
@@ -1177,12 +1184,13 @@ export const collectionDb = {
 
   printings(
     ownerScope: string,
-    query: Pick<CollectionPageQuery, "places" | "names">,
+    query: Pick<CollectionPageQuery, "places" | "names" | "retailCents">,
   ): OwnedPrinting[] {
     const source = placesQuery(
       ownerScope,
       query,
       "name, card_id, printing_id, set_code, collector_number, retail_cents",
+      false,
     )
     if (!source) return []
     return openNativeDb()

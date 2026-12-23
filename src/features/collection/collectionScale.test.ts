@@ -1,6 +1,6 @@
 import { openDatabaseSync } from "expo-sqlite"
 
-import { benchCatalog, benchCollection, seedBenchCollection } from "@/devtools/collectionBench"
+import { benchCatalog, seedBenchCollection } from "@/devtools/collectionBench"
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 
@@ -29,12 +29,13 @@ describe("collection at scale", () => {
     const places = collectionTotals(["mtg"])
     __queriedSql.length = 0
     for (const sort of ["value", "valueLow", "name", "recent"] as const)
-      collectionPage({ places, sort, offset: 0, limit: 200 })
+      for (const retailCents of [undefined, { min: 1, max: 500 }])
+        collectionPage({ places, sort, retailCents, offset: 0, limit: 200 })
     listCollectionEntries({ game: "mtg", binderId: null, cardId: "c-1" })
     findCollectionEntries("mtg", "cardId", ["c-1"])
     findCollectionEntries("mtg", "printingId", ["p-1"])
     const queries = [...__queriedSql]
-    expect(queries).toHaveLength(7)
+    expect(queries).toHaveLength(11)
     const raw = openDatabaseSync("scryve-cards.db")
     for (const sql of queries) {
       const plan = raw
@@ -51,17 +52,4 @@ describe("collection at scale", () => {
         expect(plan.join()).toMatch(/idx_collection_scope_(game_card|printing)/)
     }
   })
-
-  const benchmark = process.env.COLLECTION_BENCH ? it : it.skip
-  benchmark(
-    "benchmarks COLLECTION_BENCH entries",
-    async () => {
-      const started = performance.now()
-      await seed(Number(process.env.COLLECTION_BENCH), 90_000)
-      const seedMs = Math.round(performance.now() - started)
-      const result = await benchCollection(["mtg", "pokemon", "yugioh"])
-      process.stderr.write(`${JSON.stringify({ seedMs, ...result }, null, 1)}\n`)
-    },
-    600_000,
-  )
 })

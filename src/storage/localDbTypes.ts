@@ -89,6 +89,8 @@ export interface CollectionPageQuery {
   sort: "value" | "valueLow" | "name" | "recent"
   names?: readonly string[]
   nameContains?: string
+  /** why: a card without a price matches no price range, so `min` is at least 1. */
+  retailCents?: { min: number; max: number }
   offset: number
   limit: number
 }

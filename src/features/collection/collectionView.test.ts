@@ -70,7 +70,12 @@ function expectSameView() {
     )
   for (const sort of SORTS)
     for (const places of [totals, totals.filter((place) => place.binderId === undefined)])
-      for (const named of [{}, { names: ["Opt", "Zuran Orb"] }, { nameContains: "Dul" }]) {
+      for (const named of [
+        {},
+        { names: ["Opt", "Zuran Orb"] },
+        { nameContains: "Dul" },
+        { retailCents: { min: 125, max: 200 } },
+      ]) {
         const query = { places, sort, ...named, offset: 30, limit: 50 }
         expect(native.collectionPage(query)).toEqual(web.collectionPage(query))
         if (named.names) {
@@ -112,8 +117,23 @@ describe("collection view", () => {
     expectSameView()
   })
 
+  it("drops an edited card's old price until the new one is known", () => {
+    addCollectionCard(entry(1))
+    const places = native.collectionTotals(["mtg"])
+    const read = () => native.collectionPage({ places, sort: "name", offset: 0, limit: 1 })[0]
+    expect(read().retailCents).toBeGreaterThan(0)
+
+    catalogDb.clearAll()
+    updateCollectionEntry(read().entry.id, { condition: "LP" })
+    expect(read().retailCents).toBe(0)
+    expect(native.collectionTotals(["mtg"])[0].retailCents).toBe(0)
+  })
+
   it("reprices the whole collection in the background after the catalog changes", () => {
     jest.useFakeTimers({ doNotFake: ["performance"] })
+    const realNow = performance.now
+    let clock = 0
+    performance.now = () => (clock += 4)
     try {
       localCardDb.upsertCollectionEntries(
         Array.from({ length: 2_000 }, (_, i) => ({ ...entry(i), printingId: `p-${i}` })),
@@ -125,9 +145,11 @@ describe("collection view", () => {
 
       setPrices((i) => 5_000 - i)
       native.collectionTotals(GAMES)
+      expect(native.collectionPricesSettling(GAMES)).toBe(true)
       jest.runAllTimers()
       expectSameView()
     } finally {
+      performance.now = realNow
       jest.useRealTimers()
     }
   })

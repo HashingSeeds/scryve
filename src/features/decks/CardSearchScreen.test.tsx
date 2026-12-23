@@ -2,6 +2,8 @@ import { act, fireEvent, render } from "@testing-library/react-native"
 
 import type { ListProps } from "@/components/List"
 import { Text } from "@/components/Text"
+import { collectionTotals } from "@/features/collection/collectionView"
+import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
 
@@ -48,15 +50,15 @@ const collection: CardSearchCollection = {
   catalogAction: () => null,
 }
 
-function own(names: readonly string[]) {
+function own(cards: readonly { name: string; setCode?: string }[]) {
   localCardDb.upsertCollectionEntries(
-    names.map((name, i) => ({
+    cards.map(({ name, setCode = "fdn" }, i) => ({
       id: `entry-${i}`,
       game: "mtg",
       cardId: `card-${name}`,
-      printingId: `p-${name}`,
+      printingId: `p-${i}`,
       name,
-      setCode: "fdn",
+      setCode,
       collectorNumber: String(i),
       finish: "nonfoil",
       condition: "NM",
@@ -90,21 +92,46 @@ async function search(query: string) {
 beforeEach(() => {
   jest.useFakeTimers()
   localCardDb.clearAll()
+  catalogDb.clearAll()
 })
 afterEach(() => jest.useRealTimers())
 
-it.each(["o:draw", "set:fdn"])("shows the owned cards a %s search finds", async (query) => {
-  own(["Opt", "Sol Ring"])
-  mockSearch.mockResolvedValue([{ name: "Opt", scryfallId: "p-Opt" }])
-  const view = await search(query)
-  expect(view.getByText("owned Opt")).toBeTruthy()
-  expect(view.queryByText("owned Sol Ring")).toBeNull()
+it("shows every owned copy of a card a rules search finds, and only the found printing of a set search", async () => {
+  own([{ name: "Opt" }, { name: "Opt", setCode: "xln" }, { name: "Sol Ring" }])
+  mockSearch.mockResolvedValue([{ name: "Opt", scryfallId: "p-0" }])
+  const rules = await search("o:draw")
+  expect(rules.getAllByText("owned Opt")).toHaveLength(2)
+  expect(rules.queryByText("owned Sol Ring")).toBeNull()
+  rules.unmount()
+
+  const set = await search("set:fdn")
+  expect(set.getAllByText("owned Opt")).toHaveLength(1)
+})
+
+it("filters owned cards by the price of the owned printing", async () => {
+  own([{ name: "Opt" }, { name: "Opt" }, { name: "Opt" }])
+  catalogDb.replacePrices(
+    "mtg",
+    [0.5, 5, 50].map((usd, i) => ({
+      game: "mtg",
+      printingId: `p-${i}`,
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: usd * 100,
+      updatedAt: "2026-12-01T00:00:00Z",
+    })),
+  )
+  collectionTotals(["mtg"])
+  mockSearch.mockResolvedValue([])
+  const view = await search("opt usd>=1 usd<=5")
+  expect(view.getAllByText("owned Opt")).toHaveLength(1)
 })
 
 it("keeps every loaded owned row after a tap on a catalog card", async () => {
-  own(Array.from({ length: 250 }, () => "Opt"))
+  own(Array.from({ length: 250 }, () => ({ name: "Opt" })))
   mockSearch.mockResolvedValue([
-    { name: "Opt", scryfallId: "p-Opt" },
+    { name: "Opt", scryfallId: "p-0" },
     { name: "Brainstorm", scryfallId: "p-Brainstorm" },
   ])
   const view = await search("o:draw")

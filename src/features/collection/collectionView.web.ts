@@ -71,8 +71,10 @@ export function collectionPage(query: CollectionPageQuery): PricedCollectionEntr
   return [...new Set(query.places.map(({ game }) => game))]
     .flatMap((game) => valuedCollection(game))
     .filter(
-      ({ entry }) =>
+      ({ entry, retailCents }) =>
         places.has(placeKey(entry)) &&
+        (!query.retailCents ||
+          (retailCents >= query.retailCents.min && retailCents <= query.retailCents.max)) &&
         (names
           ? names.has(collectionNameKey(entry.name))
           : collectionNameKey(entry.name).includes(needle)),
@@ -82,7 +84,7 @@ export function collectionPage(query: CollectionPageQuery): PricedCollectionEntr
 }
 
 export function ownedPrintings(
-  query: Pick<CollectionPageQuery, "places" | "names">,
+  query: Pick<CollectionPageQuery, "places" | "names" | "retailCents">,
 ): OwnedPrinting[] {
   return collectionPage({ ...query, sort: "name", offset: 0, limit: Number.MAX_SAFE_INTEGER })
 }
