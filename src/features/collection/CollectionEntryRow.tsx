@@ -6,13 +6,32 @@ import { Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import { formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
+import { catalogDb } from "@/storage/catalogDb"
 import type { StoredCollectionEntry } from "@/storage/localDbTypes"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { accessibleForeground } from "@/utils/colorContrast"
 
+import { useCatalogSync } from "./catalogSync"
 import { updateCollectionEntry } from "./collectionStore"
+import { supportsCardPricing } from "./systemCapabilities"
 import { CONDITION_MULTIPLIERS, type CardCondition } from "../../../convex/lib/cardPricing"
+import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
+
+export function resolveCollectionEntryThumbnail(
+  entry: Pick<
+    StoredCollectionEntry,
+    "game" | "printingId" | "language" | "imageUrl" | "smallImageUrl"
+  >,
+): string | undefined {
+  const stored = entry.smallImageUrl ?? entry.imageUrl
+  if (stored) return stored
+  const catalogGame = localizedCatalogGame(entry.game, entry.language)
+  const printing =
+    catalogDb.getPrinting(catalogGame, entry.printingId) ??
+    (catalogGame !== entry.game ? catalogDb.getPrinting(entry.game, entry.printingId) : undefined)
+  return printing?.smallImageUrl ?? printing?.imageUrl
+}
 
 export function entryDetail(
   entry: Pick<
@@ -36,6 +55,29 @@ export function entryDetail(
   ])
 }
 
+function PendingCatalogThumbnail({
+  entry,
+  catalogGame,
+}: {
+  entry: Pick<
+    StoredCollectionEntry,
+    "game" | "printingId" | "language" | "name" | "imageUrl" | "smallImageUrl"
+  >
+  catalogGame: string
+}) {
+  useCatalogSync(catalogGame, true)
+  useCatalogSync(entry.game, catalogGame !== entry.game)
+  return (
+    <CardImage
+      game={entry.game}
+      source={resolveCollectionEntryThumbnail(entry)}
+      compact
+      style={$thumb}
+      accessibilityLabel={entry.name}
+    />
+  )
+}
+
 export function CollectionEntryRow({
   entry,
   retailCents,
@@ -51,6 +93,10 @@ export function CollectionEntryRow({
 }) {
   const { themed, theme } = useAppTheme()
   const selecting = selected !== undefined
+  const thumbnail = resolveCollectionEntryThumbnail(entry)
+  const catalogGame = localizedCatalogGame(entry.game, entry.language)
+  const waitForCatalog =
+    !thumbnail && (supportsCardPricing(catalogGame) || supportsCardPricing(entry.game))
   return (
     <View style={themed($row)}>
       <TouchableOpacity
@@ -59,13 +105,17 @@ export function CollectionEntryRow({
         style={themed($lead)}
         onPress={onPress}
       >
-        <CardImage
-          game={entry.game}
-          source={entry.smallImageUrl ?? entry.imageUrl}
-          compact
-          style={$thumb}
-          accessibilityLabel={entry.name}
-        />
+        {waitForCatalog ? (
+          <PendingCatalogThumbnail entry={entry} catalogGame={catalogGame} />
+        ) : (
+          <CardImage
+            game={entry.game}
+            source={thumbnail}
+            compact
+            style={$thumb}
+            accessibilityLabel={entry.name}
+          />
+        )}
         <View style={$flex1}>
           <Text size="sm" weight="medium" numberOfLines={1} text={entry.name} />
           <Text

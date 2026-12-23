@@ -15,6 +15,7 @@ import { valueCollectionEntries, type ValuedCollectionEntry } from "./cardPricin
 import { catalogVersion } from "./catalogSync"
 import {
   binderRecord,
+  catalogPrintingsForPulledRecords,
   claimRestrictionOf,
   dropPendingSyncRecord,
   enqueueSyncRecords,
@@ -795,6 +796,7 @@ function moveEntries(
 export function applySyncedRecords(scope: string, records: readonly PulledRecord[]): Set<string> {
   const matched = new Set<string>()
   if (records.length === 0) return matched
+  const printingsByRecord = catalogPrintingsForPulledRecords(records)
   localCardDb.transaction(() => {
     const binders = new Map(
       localCardDb.listBinders(undefined, scope).map((binder) => [binder.id, binder]),
@@ -810,7 +812,17 @@ export function applySyncedRecords(scope: string, records: readonly PulledRecord
       matched.add(key)
       dropPendingSyncRecord(scope, key)
       if (record.type === "collectionEntry") {
-        const { type: _type, revision: _revision, ...entry } = record
+        const { type: _type, revision: _revision, ...rawEntry } = record
+        const printing = printingsByRecord.get(record)
+        const entry: StoredCollectionEntry = printing
+          ? {
+              ...rawEntry,
+              ...(!rawEntry.imageUrl && printing.imageUrl ? { imageUrl: printing.imageUrl } : {}),
+              ...(!rawEntry.smallImageUrl && printing.smallImageUrl
+                ? { smallImageUrl: printing.smallImageUrl }
+                : {}),
+            }
+          : rawEntry
         localCardDb.upsertCollectionEntry(entry, scope)
       } else if (record.deletedAt !== undefined) {
         localCardDb.deleteBinder(record.id, scope)

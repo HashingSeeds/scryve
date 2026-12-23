@@ -152,6 +152,15 @@ export const localCardDb: LocalCardDb = {
     return storage.getAllKeys()
   },
 
+  listKvKeysByPrefix(prefix, limit) {
+    if (limit !== undefined && limit <= 0) return []
+    const keys = storage
+      .getAllKeys()
+      .filter((key) => key.startsWith(prefix))
+      .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+    return limit === undefined ? keys : keys.slice(0, Math.floor(limit))
+  },
+
   listGuestDecks(): StoredGuestDeckRow[] {
     const rows: { localId: string; payload: string; createdAt: number }[] = []
     for (const key of storage.getAllKeys()) {

@@ -489,6 +489,15 @@ function hydrateCollectionEntry(row: RawCollectionEntryRow): StoredCollectionEnt
   }
 }
 
+function kvPrefixUpperBound(prefix: string): string | undefined {
+  if (!prefix) return undefined
+  const code = prefix.charCodeAt(prefix.length - 1)
+  if (code < 0xd7ff || (code >= 0xe000 && code < 0xffff)) {
+    return prefix.slice(0, -1) + String.fromCharCode(code + 1)
+  }
+  return undefined
+}
+
 export function resetLocalCardDbConnection() {
   if (cachedDb) {
     try {
@@ -523,6 +532,28 @@ export const localCardDb: LocalCardDb = {
     return openNativeDb()
       .getAllSync<{ key: string }>("SELECT key FROM kv_entries")
       .map((row) => row.key)
+  },
+
+  listKvKeysByPrefix(prefix, limit) {
+    if (limit !== undefined && limit <= 0) return []
+    const max = limit !== undefined ? Math.floor(limit) : -1
+    const db = openNativeDb()
+    const upperBound = kvPrefixUpperBound(prefix)
+    if (upperBound) {
+      return db
+        .getAllSync<{ key: string }>(
+          "SELECT key FROM kv_entries WHERE key >= ? AND key < ? ORDER BY key ASC LIMIT ?",
+          [prefix, upperBound, max],
+        )
+        .map((row) => row.key)
+    }
+    return db
+      .getAllSync<{ key: string }>(
+        "SELECT key FROM kv_entries WHERE key >= ? ORDER BY key ASC LIMIT ?",
+        [prefix, max],
+      )
+      .map((row) => row.key)
+      .filter((key) => key.startsWith(prefix))
   },
 
   listGuestDecks() {

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { Pressable, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
@@ -73,7 +73,7 @@ import {
   preferredFinish,
   resolveCardPrinting,
   resolveCardPrintings,
-  valueCollectionEntries,
+  unitRetailCents,
   type CardPrintingRef,
   type ValuedCollectionEntry,
 } from "./cardPricing"
@@ -113,6 +113,13 @@ import {
   removeScannedCopy,
   restoreScannedCopy,
 } from "./scannedCopies"
+import {
+  createScanSession,
+  recordScannedItem,
+  removeScannedItem,
+  repriceScanSession,
+  resetScanSession,
+} from "./scanSession"
 import { NO_STORE_PICKS, type StorePicks } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
@@ -225,8 +232,13 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
       ? SCAN_INTO_KEY
       : `${SCAN_INTO_KEY}.${collectionScope}`
   const [savedInto, setSavedInto] = useMMKVString(scanIntoKey, storage)
-  const scanEntryIdByScanId = useRef(new Map<number, string>())
+  const scanSession = useRef(createScanSession())
   const removedScanCopies = useRef(new Map<number, RemovedScannedCopy>())
+  const [scanTotalCents, setScanTotalCents] = useState(0)
+  const [scanBinderCounts, setScanBinderCounts] = useState<ReadonlyMap<string | undefined, number>>(
+    () => new Map(),
+  )
+  const lastPriceKey = useRef(`${scanGame}:${sync.version}`)
   const nameIndex = useCardNameIndex(scanGame, deviceId, scanner.open)
 
   // why: another device can delete the place being scanned into; scans then go to Unsorted.
@@ -242,6 +254,8 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
     return scanner.open ? listPlaces(scanGame) : []
   }, [liveRevision, scanner.open, scanGame])
 
+  const intoPlaceIds = useMemo(() => new Set(intoPlaces.map((binder) => binder.id)), [intoPlaces])
+
   // why: counted once per scanning game from the list the view already read; re-listing after every scan slowed the scanner.
   const intoCounts = useMemo(() => {
     const counts = new Map<string | undefined, number>()
@@ -255,17 +269,31 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
     return counts
   }, [scanner.open, scanGame])
 
-  const scannedTotalCents = useMemo(() => {
-    if (!scanner.open) return undefined
-    void liveRevision
-    void sync.version
-    // why: each scan is one copy, though its entry may hold copies owned before this scan.
-    const scanned = [...scanEntryIdByScanId.current.values()].flatMap((id) => {
-      const entry = getCollectionEntry(id)
-      return entry ? [{ ...entry, quantity: 1 }] : []
-    })
-    return valueCollectionEntries(scanGame, scanned).totals.retailCents
-  }, [scanner.open, liveRevision, sync.version, scanGame])
+  useEffect(() => {
+    const key = `${scanGame}:${sync.version}`
+    if (lastPriceKey.current === key) return
+    lastPriceKey.current = key
+    if (!scanner.open || scanSession.current.items.size === 0) return
+    repriceScanSession(scanSession.current, scanGame, getCollectionEntry)
+    setScanTotalCents(scanSession.current.totalCents)
+  }, [scanner.open, scanGame, sync.version])
+
+  const scannedTotalCents = scanner.open ? scanTotalCents : undefined
+
+  function syncScanSessionView() {
+    setScanTotalCents(scanSession.current.totalCents)
+    setScanBinderCounts(new Map(scanSession.current.countsByBinder))
+  }
+
+  function intoCount(binderId: string | undefined) {
+    const base = intoCounts.get(binderId) ?? 0
+    if (binderId !== undefined) return base + (scanBinderCounts.get(binderId) ?? 0)
+    let added = scanBinderCounts.get(undefined) ?? 0
+    for (const [id, count] of scanBinderCounts) {
+      if (id !== undefined && !intoPlaceIds.has(id)) added += count
+    }
+    return base + added
+  }
 
   function startScanning(place?: { binderId: string | undefined }) {
     if (place) setSavedInto(place.binderId)
@@ -285,36 +313,59 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
   }
 
   function finishScanning() {
-    scanEntryIdByScanId.current.clear()
+    resetScanSession(scanSession.current)
     removedScanCopies.current.clear()
+    syncScanSessionView()
     setScanner((current) => ({ ...current, open: false, openGamePicker: false }))
   }
 
   function scanIntoPlace(scanPayload: ScannedPrintingPayload) {
-    scanEntryIdByScanId.current.set(scanPayload.id, addScannedCopy(scanGame, scanPayload, into?.id))
+    const entryId = addScannedCopy(scanGame, scanPayload, into?.id)
+    const entry = getCollectionEntry(entryId)
+    recordScannedItem(scanSession.current, scanPayload.id, {
+      entryId,
+      binderId: entry ? entry.binderId : into?.id,
+      cents: entry ? unitRetailCents(scanGame, entry) : 0,
+    })
+    syncScanSessionView()
   }
 
   function updateScannedPrinting(scanId: number, update: ScannedPrintingUpdate) {
-    const entryId = scanEntryIdByScanId.current.get(scanId)
-    const nextId = entryId ? changeScannedCopy(scanGame, entryId, update) : undefined
-    if (nextId) scanEntryIdByScanId.current.set(scanId, nextId)
-    return Boolean(nextId)
+    const existing = scanSession.current.items.get(scanId)
+    const nextId = existing ? changeScannedCopy(scanGame, existing.entryId, update) : undefined
+    if (!nextId) return false
+    const entry = getCollectionEntry(nextId)
+    recordScannedItem(scanSession.current, scanId, {
+      entryId: nextId,
+      binderId: entry ? entry.binderId : existing?.binderId,
+      cents: entry ? unitRetailCents(scanGame, entry) : 0,
+    })
+    syncScanSessionView()
+    return true
   }
 
   function removeScannedIntoPlace(_name: string, scanId?: number) {
     if (scanId === undefined) return
-    const entryId = scanEntryIdByScanId.current.get(scanId)
-    if (!entryId) return
-    scanEntryIdByScanId.current.delete(scanId)
-    const snapshot = removeScannedCopy(entryId)
+    const existing = scanSession.current.items.get(scanId)
+    if (!existing) return
+    const snapshot = removeScannedCopy(existing.entryId)
+    removeScannedItem(scanSession.current, scanId)
     if (snapshot) removedScanCopies.current.set(scanId, snapshot)
+    syncScanSessionView()
   }
 
   function restoreScannedIntoPlace(scanId: number) {
     const snapshot = removedScanCopies.current.get(scanId)
     if (!snapshot) return false
+    const entryId = restoreScannedCopy(snapshot)
     removedScanCopies.current.delete(scanId)
-    scanEntryIdByScanId.current.set(scanId, restoreScannedCopy(snapshot))
+    const entry = getCollectionEntry(entryId)
+    recordScannedItem(scanSession.current, scanId, {
+      entryId,
+      binderId: entry ? entry.binderId : snapshot.binderId,
+      cents: entry ? unitRetailCents(scanGame, entry) : 0,
+    })
+    syncScanSessionView()
     return true
   }
 
@@ -332,8 +383,9 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
           game={scanGame}
           openGamePicker={scanner.openGamePicker}
           onGameChange={(next) => {
-            scanEntryIdByScanId.current.clear()
+            resetScanSession(scanSession.current)
             removedScanCopies.current.clear()
+            syncScanSessionView()
             setScanner((current) => ({ ...current, game: next, openGamePicker: false }))
             if (game !== "all") onGameChange(next)
           }}
@@ -352,12 +404,7 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
             title: translate("decks:collection.scanInto", {
               place: into?.name ?? translate("decks:collection.unsorted"),
             }),
-            options: placeActions(
-              intoPlaces,
-              (binderId) => intoCounts.get(binderId) ?? 0,
-              "into",
-              setSavedInto,
-            ).map((option) => ({
+            options: placeActions(intoPlaces, intoCount, "into", setSavedInto).map((option) => ({
               ...option,
               selected: option.id === `into-${into?.id ?? "unsorted"}`,
             })),

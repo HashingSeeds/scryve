@@ -9,6 +9,7 @@ import {
   activeSyncScope,
   enqueueSyncRecords,
   localSyncRecords,
+  omitCatalogImageUrls,
   onSyncRecordsQueued,
   pendingSyncRecords,
   readSyncState,
@@ -113,7 +114,8 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
   }
 
   async function push(state: SyncState, records: SyncRecord[]) {
-    const result = await live(client.mutation(api.sync.push, { expectedOwnerId, records }))
+    const payload = omitCatalogImageUrls(records)
+    const result = await live(client.mutation(api.sync.push, { expectedOwnerId, records: payload }))
     if (result.status === "limit_reached") {
       limited = true
       return false
