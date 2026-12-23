@@ -13,6 +13,7 @@ import type { CardNameMatch } from "./cardNameMatch"
 import {
   collectorHintFromCardBottom,
   collectorKey,
+  matchesVariantHint,
   sameScanFrame,
   scanFrameKey,
   scanFrameName,
@@ -247,6 +248,26 @@ function starMatches(
   )
 }
 
+const RARITY_PLUS = /\b(LR|C|U|R)(\+{1,2})(?!\+)/i
+
+function isVariantDowngrade(heldVariant: string | undefined, hint: string): boolean {
+  if (!heldVariant) return false
+  const heldHasSp = matchesVariantHint(heldVariant, "SP")
+  const hintHasSp = hint.toUpperCase().split(/\s+/).includes("SP")
+  if (heldHasSp && !hintHasSp) return true
+  const heldRarity = RARITY_PLUS.exec(heldVariant)
+  const hintRarity = RARITY_PLUS.exec(hint)
+  if (
+    heldRarity &&
+    hintRarity &&
+    heldRarity[1].toUpperCase() === hintRarity[1].toUpperCase() &&
+    heldRarity[2].length > hintRarity[2].length
+  ) {
+    return true
+  }
+  return false
+}
+
 export function planUpgrade(
   state: ScanSessionState,
   ctx: ScanSessionContext,
@@ -274,6 +295,15 @@ export function planUpgrade(
       ? ctx.finish
       : last.finish
   const wantsFoilUpgrade = lastFinish === "nonfoil" && !ctx.finishLocked && input.frameHasFoilStar
+  const effectiveVariantHint =
+    bottomHint.variantHint && !isVariantDowngrade(lastPrinting?.variant, bottomHint.variantHint)
+      ? bottomHint.variantHint
+      : undefined
+  const wantsVariantUpgrade = Boolean(
+    !ctx.finishLocked &&
+    effectiveVariantHint &&
+    (!lastPrinting || !matchesVariantHint(lastPrinting.variant, effectiveVariantHint)),
+  )
   const wantsFirstEdUpgrade =
     lastFinish === "nonfoil" &&
     !ctx.finishLocked &&
@@ -299,18 +329,25 @@ export function planUpgrade(
     ctx.canUpdateLanguage !== false && bottomHint.language && bottomHint.language !== last.language
       ? bottomHint.language
       : undefined
-  if (!wantsFoilUpgrade && !wantsFirstEdUpgrade && !wantsPrintingRefine && !wantsArtRefine) {
+  if (
+    !wantsFoilUpgrade &&
+    !wantsVariantUpgrade &&
+    !wantsFirstEdUpgrade &&
+    !wantsPrintingRefine &&
+    !wantsArtRefine
+  ) {
     return language ? { last, next: { ...last, language }, language } : undefined
   }
-  const targetFinish: CardFinish = wantsFoilUpgrade
-    ? "foil"
-    : wantsFirstEdUpgrade
-      ? "first_ed"
-      : lastFinish
+  const targetFinish: CardFinish =
+    wantsFoilUpgrade || wantsVariantUpgrade ? "foil" : wantsFirstEdUpgrade ? "first_ed" : lastFinish
   // why: a foil star alone says nothing about the printing, so keep the accepted one and only reprice it.
   const hint = wantsPrintingRefine
-    ? { artist: earlierArtist, ...bottomHint }
-    : { setCode: last.setCode, collectorNumber: last.collectorNumber }
+    ? { artist: earlierArtist, ...bottomHint, variantHint: effectiveVariantHint }
+    : {
+        setCode: last.setCode,
+        collectorNumber: last.collectorNumber,
+        ...(effectiveVariantHint ? { variantHint: effectiveVariantHint } : {}),
+      }
   // why: a foil star or language upgrade resolves against the symbol's guessed set and number, where a face match would only pick among that guess's siblings.
   const visualMatch = !last.symbolOnly || wantsPrintingRefine
   const refined = resolveScannedPrinting(
@@ -334,16 +371,46 @@ export function planUpgrade(
       ? printingEvidence(game, hint, lockedSet, nextPrinting)
       : last.evidence
   const readImproved = wantsPrintingRefine && refinesEvidence(readEvidence)
+  const variantMatchedNext = Boolean(
+    wantsVariantUpgrade &&
+    effectiveVariantHint &&
+    nextPrinting &&
+    matchesVariantHint(nextPrinting.variant, effectiveVariantHint),
+  )
+  const sameCollectorAsLast = Boolean(
+    lastPrinting?.setCode &&
+    nextPrinting?.setCode &&
+    lastPrinting.collectorNumber &&
+    nextPrinting.collectorNumber &&
+    lastPrinting.setCode.toLowerCase() === nextPrinting.setCode.toLowerCase() &&
+    collectorKey(lastPrinting.collectorNumber) === collectorKey(nextPrinting.collectorNumber),
+  )
+  const readDropsVariant = Boolean(
+    sameCollectorAsLast &&
+    !pick &&
+    lastPrinting?.variant &&
+    !(effectiveVariantHint && matchesVariantHint(nextPrinting?.variant, effectiveVariantHint)),
+  )
   const printingChanged = Boolean(
+    !readDropsVariant &&
     nextPrinting?.printingId &&
     nextPrinting.printingId !== last.printingId &&
-    (readImproved || pick),
+    (readImproved || pick || variantMatchedNext),
+  )
+  const artDropsVariant = Boolean(
+    pick === "art" &&
+    !variantMatchedNext &&
+    lastPrinting?.variant &&
+    (!nextPrinting?.variant || isVariantDowngrade(lastPrinting.variant, nextPrinting.variant)) &&
+    (sameCollectorAsLast || !readImproved),
   )
   if (
-    last.visualPick &&
-    pick &&
-    printingChanged &&
-    (pick === "art" || last.visualPick === "signature")
+    artDropsVariant ||
+    (last.visualPick &&
+      pick &&
+      printingChanged &&
+      !variantMatchedNext &&
+      (pick === "art" || last.visualPick === "signature"))
   ) {
     return language ? { last, next: { ...last, language }, language } : undefined
   }
@@ -548,7 +615,7 @@ export function stepScanSession(
   const detectedFoilStar = frameHasFoilStar || Boolean(candidate?.foilStar)
   const effectiveFinish: CardFinish = ctx.finishLocked
     ? ctx.finish
-    : detectedFoilStar
+    : detectedFoilStar || Boolean(bottomHint.variantHint)
       ? "foil"
       : bottomHint.isFirstEdition &&
           ctx.finish === "nonfoil" &&

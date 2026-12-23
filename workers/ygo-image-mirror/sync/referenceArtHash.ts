@@ -8,11 +8,47 @@ export const REFERENCE_WIDTH = 252
 export const REFERENCE_HEIGHT = 352
 const WIDTH = REFERENCE_WIDTH
 const HEIGHT = REFERENCE_HEIGHT
+// why: standard TCG thumbnails are ~0.72 aspect (200x279); wider square thumbnails (200x200) carry white pillarbox bars that otherwise skew every row of the art hash.
+const MAX_UNPADDED_ASPECT = 0.82
+
+function imageDimensions(image: Buffer): { width: number; height: number } | undefined {
+  try {
+    const out = execFileSync("identify", ["-ping", "-format", "%w %h\n", "-[0]"], {
+      input: image,
+      stdio: ["pipe", "pipe", "pipe"],
+      timeout: 5_000,
+    })
+      .toString("utf8")
+      .trim()
+      .split(/\s+/)
+    const width = Number(out[0])
+    const height = Number(out[1])
+    if (width > 0 && height > 0) return { width, height }
+  } catch {
+    return undefined
+  }
+  return undefined
+}
 
 export function referenceGrayscale(image: Buffer): Buffer {
+  const dims = imageDimensions(image)
+  const trimArgs =
+    dims && dims.height > 0 && dims.width / dims.height > MAX_UNPADDED_ASPECT
+      ? ["-fuzz", "5%", "-trim", "+repage"]
+      : []
   const grayscale = execFileSync(
     "convert",
-    ["-", "-resize", `${WIDTH}x${HEIGHT}!`, "-colorspace", "gray", "-depth", "8", "gray:-"],
+    [
+      "-",
+      ...trimArgs,
+      "-resize",
+      `${WIDTH}x${HEIGHT}!`,
+      "-colorspace",
+      "gray",
+      "-depth",
+      "8",
+      "gray:-",
+    ],
     { input: image, stdio: ["pipe", "pipe", "pipe"], timeout: 10_000 },
   )
   if (grayscale.length !== WIDTH * HEIGHT) throw new Error("Expected one reference card image")

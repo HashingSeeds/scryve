@@ -101,6 +101,7 @@ export function safeVoteAdd(input: {
   usesCollectorCodes?: boolean
   collectorNumber?: string
   confirmedCode?: boolean
+  artHashSelected?: boolean
   conflictingNames: number
   sublineSuspect?: boolean
   codeInTitleBand?: boolean
@@ -110,7 +111,7 @@ export function safeVoteAdd(input: {
   if (!input.printingLevelIdentity) return true
   if (!input.usesCollectorCodes) return !input.ambiguousIdentity
   if (input.codeInTitleBand || input.artRefuted) return false
-  if (input.ambiguousIdentity) return Boolean(input.confirmedCode)
+  if (input.ambiguousIdentity) return Boolean(input.confirmedCode || input.artHashSelected)
   return Boolean(input.confirmedCode) || (input.conflictingNames === 0 && !input.sublineSuspect)
 }
 

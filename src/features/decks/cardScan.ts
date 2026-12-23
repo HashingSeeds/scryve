@@ -136,6 +136,7 @@ export type CollectorHint = {
   isFoilStar?: boolean
   isFirstEdition?: boolean
   isToken?: boolean
+  variantHint?: string
   // why: set by scanHintForCard from the card's own printings (Magic) or parsed from "Illus. <name>" (Pokémon).
   artist?: string
 }
@@ -540,17 +541,53 @@ function extractLorcanaHint(raw: readonly string[]): CollectorHint {
   }
 }
 
-const GUNDAM_CODE = /\b((?:GD|ST|EB|SC)[0-9O]{2}|EX[BR]P?|RP?|T)\s*[-–—]\s*([0-9O]{3})(?![0-9O])/i
+const GUNDAM_CODE =
+  /(?:(?:^|[\s[|(])(?:(SP)[\s\]|)]+)?(?:(LR|C|U|R)(\+{1,2})(?!\+)[\s\]|)]+)?)?\b((?:GD|ST|EB|SC)[0-9O]{2}|EX[BR]P?|RP?|T)\s*[-–—]\s*([0-9O]{3})(?![0-9O])(?:\s*[\[|(]?\s*(LR|C|U|R)(\+{1,2})(?!\+))?/i
+const GUNDAM_STANDALONE_SP = /^[\[|(]?SP[\]|)]?$/
+const GUNDAM_STANDALONE_RARITY_PLUS =
+  /^(?:[\[|(]?(SP)[\]|)]?\s+)?[\[|(]?(LR|C|U|R)(\+{1,2})(?!\+)[\]|)]?(?:\s*[<([]?\d+[>)\]]?)?$/
+
+const variantHintTokens = (value: string) => value.trim().toUpperCase().split(/\s+/).filter(Boolean)
+
+export function matchesVariantHint(variant: string | undefined, variantHint: string): boolean {
+  if (!variant) return false
+  const hintTokens = variantHintTokens(variantHint)
+  if (!hintTokens.length) return false
+  const tokens = variantHintTokens(variant)
+  if (hintTokens.includes("SP") !== tokens.includes("SP")) return false
+  return hintTokens.every((token) => tokens.includes(token))
+}
 
 function extractGundamHint(raw: readonly string[]): CollectorHint {
+  let hasStandaloneSp = raw.some((line) => GUNDAM_STANDALONE_SP.test(line))
+  let standaloneRarityPlus: string | undefined
+  for (const line of raw) {
+    const rarity = GUNDAM_STANDALONE_RARITY_PLUS.exec(line)
+    if (rarity) {
+      if (rarity[1]) hasStandaloneSp = true
+      standaloneRarityPlus = `${rarity[2]}${rarity[3]}`
+      break
+    }
+  }
   for (const line of raw) {
     const match = GUNDAM_CODE.exec(line)
     if (!match) continue
-    const set = match[1].toUpperCase().replaceAll("O", "0")
-    const number = match[2].toUpperCase().replaceAll("O", "0")
-    return { setCode: set.toLowerCase(), collectorNumber: `${set}-${number}` }
+    const hasSp = Boolean(match[1]) || hasStandaloneSp
+    const leadingRarityPlus =
+      match[2] && match[3] ? `${match[2].toUpperCase()}${match[3]}` : undefined
+    const trailingRarityPlus =
+      match[6] && match[7] ? `${match[6].toUpperCase()}${match[7]}` : undefined
+    const rarityPlus = trailingRarityPlus ?? leadingRarityPlus ?? standaloneRarityPlus
+    const variantHint = [hasSp ? "SP" : "", rarityPlus ?? ""].filter(Boolean).join(" ") || undefined
+    const set = match[4].toUpperCase().replaceAll("O", "0")
+    const number = match[5].toUpperCase().replaceAll("O", "0")
+    return {
+      setCode: set.toLowerCase(),
+      collectorNumber: `${set}-${number}`,
+      ...(variantHint ? { variantHint } : {}),
+    }
   }
-  return {}
+  return hasStandaloneSp ? { variantHint: "SP" } : {}
 }
 
 function extractYugiohHint(raw: readonly string[]): CollectorHint {
@@ -697,7 +734,7 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
     cardAspect: 63 / 88,
     ocrBands: [
       { top: 0.82, bottom: 0.93 },
-      { top: 0.93, bottom: 1 },
+      { top: 0.89, bottom: 1 },
     ],
     artBand: CODE_CARD_ART_BAND,
     codeNumberLength: 3,
@@ -713,7 +750,7 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
     cardAspect: 63 / 88,
     ocrBands: [
       { top: 0.56, bottom: 0.8 },
-      { top: 0, bottom: 0.08 },
+      { top: 0, bottom: 0.11 },
     ],
     artBand: CODE_CARD_ART_BAND,
     codeNumberLength: 3,

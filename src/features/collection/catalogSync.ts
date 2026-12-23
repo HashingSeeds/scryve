@@ -35,6 +35,7 @@ import {
   collectorDenominatorKey,
   collectorHintFromCardBottom,
   collectorKey,
+  matchesVariantHint,
   type CollectorHint,
 } from "../decks/cardScan"
 import { pickClosestFaceSignature } from "../decks/faceSignature"
@@ -930,12 +931,36 @@ export function resolveScannedPrinting(
       const numbered = pool.filter(
         (candidate) => candidate.setCode === preferredSet && sameNumber(candidate),
       )
-      const byArt = pickClosestArtHash(numbered, options.artHash)
+      const variantMatched = hint.variantHint
+        ? numbered.filter((candidate) => matchesVariantHint(candidate.variant, hint.variantHint!))
+        : []
+      const byArt = variantMatched.length
+        ? (pickClosestArtHash(variantMatched, options.artHash) ??
+          pickClosestArtHash(
+            numbered.filter((candidate) => Boolean(candidate.variant)),
+            options.artHash,
+          ))
+        : pickClosestArtHash(numbered, options.artHash)
       if (byArt) {
         found = byArt
         artHashSelected = true
+      } else if (variantMatched.length) {
+        found = variantMatched.find(sameRatio) ?? variantMatched[0]
       } else {
         found = numbered.find(sameRatio) ?? numbered[0]
+      }
+    }
+    if (!found && !collector && options.artHash) {
+      const artBase = preferredSet ? setPool : pool
+      const variantArt = hint.variantHint
+        ? artBase.filter((candidate) => matchesVariantHint(candidate.variant, hint.variantHint!))
+        : []
+      const byArt =
+        (variantArt.length ? pickClosestArtHash(variantArt, options.artHash, 4) : undefined) ??
+        pickClosestArtHash(artBase, options.artHash, 4)
+      if (byArt) {
+        found = byArt
+        artHashSelected = true
       }
     }
     if (!found && hintDenominator && collector) {
