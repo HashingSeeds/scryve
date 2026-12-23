@@ -56,16 +56,24 @@ export default {
     first: "첫 번째",
     all: "전체",
   },
-  whatYouPlay: {
-    heading: "어떤 게임을 플레이하나요?",
-    changeLater: "설정에서 변경할 수 있습니다.",
-    play: "플레이",
-    shareUsageHelper:
-      "기본값은 꺼짐입니다. 공유하면 원하시는 기능을 만드는 데 도움이 됩니다. 자세한 내용은 개인정보 처리방침을 확인하세요.",
-    sharingSaveFailed: "공유 설정을 저장하지 못했습니다. 다시 시도하거나 공유를 끄고 계속하세요.",
+  welcome: {
+    heading: "Scryve를 어떻게 사용하시나요?",
+    play: "게임 플레이",
+    playDetail: "생명점, 덱, 기록",
+    sell: "카드 판매",
+    sellDetail: "재고 스캔, 분류, 내보내기",
+    store: "매장 운영",
+    storeDetail: "이벤트, 대진표, 매장 TV",
+    pickAll: "해당하는 항목을 모두 선택하세요.",
+    continue: "계속",
+    haveAccount: "이미 계정이 있음",
+    skip: "건너뛰기",
+    whichGames: "어떤 게임을 플레이하시나요?",
+    start: "시작하기",
     acceptance:
-      "플레이하면 <terms>이용약관</terms>과 <privacy>개인정보 처리방침</privacy>에 동의하게 됩니다.",
-    haveAccount: "이미 계정이 있나요? 로그인",
+      "시작하면 <terms>이용약관</terms> 및 <privacy>개인정보 처리방침</privacy>에 동의하게 됩니다.",
+    back: "다시 오신 것을 환영합니다",
+    games: "게임",
   },
   newGame: {
     planechase: "플레인체이스",

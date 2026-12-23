@@ -43,6 +43,7 @@ export interface SettingsOptions {
 export const LAUNCH_DESTINATION_TX: Record<LaunchDestination, TxKeyPath> = {
   play: "account:settings.launchDestination.play",
   decks: "common:appNavigation.myCards",
+  events: "common:appNavigation.events",
 }
 
 export function defaultGameLabel({ defaultSystem, defaultFormat }: LocalSettings) {

@@ -111,7 +111,8 @@ export const LOCAL_KEYS = {
 const NO_SYSTEM_RELEASED_AT = Date.parse("2026-09-04T16:15:49Z")
 
 export type ThemePreference = "system" | "light" | "dark"
-export type LaunchDestination = "play" | "decks"
+export const LAUNCH_DESTINATIONS = ["play", "decks", "events"] as const
+export type LaunchDestination = (typeof LAUNCH_DESTINATIONS)[number]
 
 export interface LocalSettings {
   schemaVersion: 1
@@ -122,6 +123,7 @@ export interface LocalSettings {
   launchDestination: LaunchDestination
   defaultSystem?: PlaySystemId
   defaultFormat?: string
+  playedSystems?: readonly PlaySystemId[]
   askWhatYouPlay?: true
   syncStats?: boolean
   turnTab?: true
@@ -668,8 +670,12 @@ function parseSettings(value: unknown): LocalSettings | null {
     defaultStartingLife: migrated.defaultStartingLife,
     hapticsEnabled: migrated.hapticsEnabled,
     themePreference: migrated.themePreference,
-    launchDestination: migrated.launchDestination === "decks" ? "decks" : "play",
+    launchDestination:
+      LAUNCH_DESTINATIONS.find((id) => id === migrated.launchDestination) ?? "play",
     ...systemPreference,
+    ...(Array.isArray(migrated.playedSystems)
+      ? { playedSystems: migrated.playedSystems.filter(isPlaySystemId) }
+      : {}),
     ...(migrated.askWhatYouPlay === true ? { askWhatYouPlay: true } : {}),
     ...(typeof migrated.syncStats === "boolean" ? { syncStats: migrated.syncStats } : {}),
     ...(migrated.turnTab === true ? { turnTab: true } : {}),

@@ -62,17 +62,24 @@ export default {
     first: "Le premier",
     all: "Tous",
   },
-  whatYouPlay: {
-    heading: "À quoi jouez-vous ?",
-    changeLater: "Vous pouvez modifier ce choix dans les réglages.",
-    play: "Jouer",
-    shareUsageHelper:
-      "Désactivé par défaut. Le partage nous aide à créer ce que vous voulez. Détails dans la politique de confidentialité.",
-    sharingSaveFailed:
-      "Impossible d’enregistrer votre choix de partage. Réessayez ou désactivez le partage pour continuer.",
+  welcome: {
+    heading: "Comment utilisez-vous Scryve ?",
+    play: "Je joue",
+    playDetail: "Points de vie, decks et résultats",
+    sell: "Je vends des cartes",
+    sellDetail: "Scanner, trier et exporter l’inventaire",
+    store: "Je gère une boutique",
+    storeDetail: "Événements, appariements et TV en boutique",
+    pickAll: "Choisissez tout ce qui convient.",
+    continue: "Continuer",
+    haveAccount: "J’ai un compte",
+    skip: "Passer",
+    whichGames: "Quels jeux ?",
+    start: "Commencer",
     acceptance:
-      "En jouant, vous acceptez les <terms>conditions d’utilisation</terms> et la <privacy>politique de confidentialité</privacy>.",
-    haveAccount: "Déjà un compte ? Se connecter",
+      "En commençant, vous acceptez les <terms>conditions d’utilisation</terms> et la <privacy>politique de confidentialité</privacy>.",
+    back: "Bon retour",
+    games: "Parties",
   },
   newGame: {
     planechase: "Planechase",

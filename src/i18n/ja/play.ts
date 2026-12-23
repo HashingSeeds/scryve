@@ -58,17 +58,24 @@ export default {
     first: "最初のみ",
     all: "すべて",
   },
-  whatYouPlay: {
-    heading: "何をプレイしますか？",
-    changeLater: "設定で変更できます。",
-    play: "プレイ",
-    shareUsageHelper:
-      "初期設定はオフです。共有していただくと、ご要望に合った開発に役立ちます。詳細はプライバシーポリシーをご覧ください。",
-    sharingSaveFailed:
-      "共有の選択を保存できませんでした。もう一度お試しいただくか、共有をオフにして続けてください。",
+  welcome: {
+    heading: "Scryveをどのように使いますか？",
+    play: "プレイする",
+    playDetail: "ライフ、デッキ、対戦記録",
+    sell: "カードを売る",
+    sellDetail: "在庫のスキャン、整理、エクスポート",
+    store: "ショップを運営する",
+    storeDetail: "イベント、対戦表、店内テレビ",
+    pickAll: "当てはまるものをすべて選んでください。",
+    continue: "続ける",
+    haveAccount: "アカウントをお持ちの方",
+    skip: "スキップ",
+    whichGames: "どのゲームをプレイしますか？",
+    start: "始める",
     acceptance:
-      "プレイすると、<terms>利用規約</terms>と<privacy>プライバシーポリシー</privacy>に同意したものとみなされます。",
-    haveAccount: "すでにアカウントをお持ちですか？サインイン",
+      "開始すると、<terms>利用規約</terms>と<privacy>プライバシーポリシー</privacy>に同意したことになります。",
+    back: "おかえりなさい",
+    games: "ゲーム",
   },
   newGame: {
     planechase: "プレインチェイス",

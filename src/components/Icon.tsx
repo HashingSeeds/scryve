@@ -174,6 +174,12 @@ const glyphRegistry = {
       <Path d="M12 16v-4M12 8h.01" />
     </>
   ),
+  board: () => (
+    <>
+      <Rect x={3.5} y={3.5} width={17} height={17} rx={4} />
+      <Path d="M12 3.5v17M3.5 12h17" />
+    </>
+  ),
   decks: () => (
     <>
       <Rect x={7} y={3.5} width={12} height={15.5} rx={2} />

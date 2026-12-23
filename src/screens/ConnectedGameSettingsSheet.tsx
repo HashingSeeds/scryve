@@ -309,6 +309,7 @@ function ConnectedGameSettingsSheet({
         chosen: defaults.defaultSystem
           ? { system: defaults.defaultSystem, format: defaults.defaultFormat }
           : undefined,
+        played: defaults.playedSystems,
         recent: recentPlayed,
         connected: connectedTabs,
       }),

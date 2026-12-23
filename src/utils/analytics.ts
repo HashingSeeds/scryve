@@ -731,10 +731,10 @@ async function getClient() {
   return loading
 }
 
-export function setAnalyticsEnabled(next: boolean, source: "first_use" | "settings" = "settings") {
+export function setAnalyticsEnabled(next: boolean) {
   if (next && !analyticsId()) {
     try {
-      if (!saveString(SOURCE_KEY, source) || !saveString(ID_KEY, createClientId("analytics")))
+      if (!saveString(SOURCE_KEY, "settings") || !saveString(ID_KEY, createClientId("analytics")))
         return false
     } catch {
       return false

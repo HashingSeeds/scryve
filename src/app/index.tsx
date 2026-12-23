@@ -15,7 +15,7 @@ import { createLocalGame, PLAYER_COLORS } from "@/features/game/domain"
 import { localGameRepository, type LocalSettings } from "@/features/game/localPersistence"
 import { discardActiveGame, localGamePhase } from "@/features/game/localSession"
 import { usePushBoardRules } from "@/features/game/usePushBoardRules"
-import { settingsForWhatYouPlay } from "@/features/game/whatYouPlay"
+import { settingsForReturning, settingsForWelcome } from "@/features/game/welcomeSettings"
 import { lanPlayAvailable, savedHostedGame } from "@/features/lan/lanAvailability"
 import { settingsHref } from "@/features/settings/settingsItems"
 import { restartIntoNewestUpdate } from "@/features/updates/appUpdate"
@@ -23,9 +23,11 @@ import { updateFromStore, useStoreUpdate } from "@/features/updates/storeUpdate"
 import { translate } from "@/i18n/translate"
 import { CurrentGameScreen } from "@/screens/CurrentGameScreen"
 import { NewerGameScreen } from "@/screens/NewerGameScreen"
-import { WhatYouPlayScreen } from "@/screens/WhatYouPlayScreen"
+import { WelcomeScreen } from "@/screens/WelcomeScreen"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
+
+const LAUNCH_HREFS = { decks: "/connected/decks", events: "/events" } as const
 
 const STALE_GAME_HOURS = 24
 const STALE_GAME_MS = STALE_GAME_HOURS * 60 * 60 * 1000
@@ -158,20 +160,25 @@ export default function Index() {
   if (restoringAccount) return null
 
   if (settings.askWhatYouPlay && !activeGame && !prepared) {
+    const finish = (next: LocalSettings) => {
+      localGameRepository.saveSettings(next)
+      setSettings(next)
+      setFreshGame(createFreshGame(prepared, next))
+    }
     return (
-      <WhatYouPlayScreen
-        onChoose={(type) => {
-          const next = settingsForWhatYouPlay(localGameRepository.loadSettings(), type)
-          localGameRepository.saveSettings(next)
-          setSettings(next)
-          setFreshGame(createFreshGame(prepared, next))
-        }}
+      <WelcomeScreen
+        onStart={(answers) =>
+          finish(settingsForWelcome(localGameRepository.loadSettings(), answers))
+        }
+        onReturn={(newestDeck) =>
+          finish(settingsForReturning(localGameRepository.loadSettings(), newestDeck))
+        }
       />
     )
   }
 
-  if (destination !== "play" && (!activeGame || stale) && settings.launchDestination === "decks") {
-    return <Redirect href="/connected/decks" />
+  if (destination !== "play" && (!activeGame || stale) && settings.launchDestination !== "play") {
+    return <Redirect href={LAUNCH_HREFS[settings.launchDestination]} />
   }
 
   if (newerGame) {

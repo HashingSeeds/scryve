@@ -41,7 +41,7 @@ export interface GamePickerBodyProps {
   onClose: () => void
 }
 
-const tabKey = (tab: Pick<GameTab, "system">) => tab.system ?? "none"
+const tabKey = (tab: { system?: PlaySystemId }) => tab.system ?? "none"
 
 const SYSTEM_ACCENT: Record<PlaySystemId, (colors: Colors) => string> = {
   mtg: (colors) => colors.brandText,
@@ -297,7 +297,6 @@ export function GamePickerBody({
   const browsingTab = browsingKey ? tabs.find((tab) => tabKey(tab) === browsingKey) : undefined
   const showRecents =
     recentTypes.length > 0 && (recentTypes.length > 1 || recentTypes[0]?.id !== selectedId)
-  const gridRows = useMemo(() => pairRows(tabs), [tabs])
 
   if (browsingTab) {
     const systemTitle = playSystemShortLabel(browsingTab.system)
@@ -439,63 +438,78 @@ export function GamePickerBody({
               style={themed($groupHeading)}
             />
           ) : null}
-          <View style={themed($grid)}>
-            {gridRows.map(([first, second]) => (
-              <View key={tabKey(first)} style={themed($gridRow)}>
-                <SystemTile
-                  tab={first}
-                  selected={first === selectedTab}
-                  counterDetail={counterDetail}
-                  onPress={() => {
-                    if (first.types.length === 1 && first.types[0]) onChoose(first.types[0])
-                    else setBrowsingKey(tabKey(first))
-                  }}
-                />
-                {second ? (
-                  <SystemTile
-                    tab={second}
-                    selected={second === selectedTab}
-                    counterDetail={counterDetail}
-                    onPress={() => {
-                      if (second.types.length === 1 && second.types[0]) onChoose(second.types[0])
-                      else setBrowsingKey(tabKey(second))
-                    }}
-                  />
-                ) : (
-                  <View style={[themed($tile), $gridSpacer]} />
-                )}
-              </View>
-            ))}
-          </View>
+          <SystemGrid items={tabs}>
+            {(tab) => (
+              <SystemTile
+                testID={`game-tab-${tabKey(tab)}`}
+                system={tab.system}
+                subtitle={
+                  tab.types.length === 1 && tab.types[0]
+                    ? counterDetail(tab.types[0])
+                    : translate("play:newGame.formatCount", { count: tab.types.length })
+                }
+                selected={tab === selectedTab}
+                onPress={() => {
+                  if (tab.types.length === 1 && tab.types[0]) onChoose(tab.types[0])
+                  else setBrowsingKey(tabKey(tab))
+                }}
+              />
+            )}
+          </SystemGrid>
         </View>
       </ScrollView>
     </View>
   )
 }
 
-function SystemTile({
-  tab,
-  selected,
-  counterDetail,
-  onPress,
+export function SystemGrid<T extends { system?: PlaySystemId }>({
+  items,
+  children,
 }: {
-  tab: GameTab
-  selected: boolean
-  counterDetail: (type: GameType) => string
-  onPress: () => void
+  items: readonly T[]
+  children: (item: T) => ReactNode
 }) {
   const { themed } = useAppTheme()
-  const name = playSystemShortLabel(tab.system)
-  const subtitle =
-    tab.types.length === 1 && tab.types[0]
-      ? counterDetail(tab.types[0])
-      : translate("play:newGame.formatCount", { count: tab.types.length })
+  return (
+    <View style={themed($grid)}>
+      {pairRows(items).map(([first, second]) => (
+        <View key={tabKey(first)} style={themed($gridRow)}>
+          {children(first)}
+          {second ? children(second) : <View style={[themed($tile), $gridSpacer]} />}
+        </View>
+      ))}
+    </View>
+  )
+}
+
+export function SystemTile({
+  testID,
+  system,
+  subtitle,
+  selected,
+  multiple = false,
+  onPress,
+}: {
+  testID: string
+  system: PlaySystemId | undefined
+  subtitle?: string
+  selected: boolean
+  /** why: a tile that toggles reads as a checkbox and shows a check, so several can be on at once. */
+  multiple?: boolean
+  onPress: () => void
+}) {
+  const {
+    themed,
+    theme: { colors },
+  } = useAppTheme()
+  const name = playSystemShortLabel(system)
 
   return (
     <Pressable
-      testID={`game-tab-${tabKey(tab)}`}
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
+      testID={testID}
+      accessibilityRole={multiple ? "checkbox" : "button"}
+      accessibilityState={multiple ? { checked: selected } : { selected }}
+      aria-checked={multiple ? selected : undefined}
       accessibilityLabel={joinParts([name, subtitle])}
       style={({ pressed }) => [
         themed($tile),
@@ -504,19 +518,22 @@ function SystemTile({
       ]}
       onPress={onPress}
     >
-      <SystemEmblem system={tab.system} size="sm" />
+      <SystemEmblem system={system} size="sm" />
       <View style={$tileMeta}>
         <Text text={name} size="sm" weight="semiBold" numberOfLines={1} style={themed($tileName)} />
-        <Text
-          text={subtitle}
-          size="xs"
-          tone="dim"
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={TILE_TEXT_MIN_SCALE}
-          style={themed($tileSubtitle)}
-        />
+        {subtitle ? (
+          <Text
+            text={subtitle}
+            size="xs"
+            tone="dim"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={TILE_TEXT_MIN_SCALE}
+            style={themed($tileSubtitle)}
+          />
+        ) : null}
       </View>
+      {multiple && selected ? <Icon icon="check" size={16} color={colors.tint} /> : null}
     </Pressable>
   )
 }

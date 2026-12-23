@@ -342,10 +342,17 @@ function NewGameForm({
         chosen: defaults.defaultSystem
           ? { system: defaults.defaultSystem, format: defaults.defaultFormat }
           : undefined,
+        played: defaults.playedSystems,
         recent: recentPlayed,
         connected: connectedMode,
       }),
-    [connectedMode, defaults.defaultFormat, defaults.defaultSystem, recentPlayed],
+    [
+      connectedMode,
+      defaults.defaultFormat,
+      defaults.defaultSystem,
+      defaults.playedSystems,
+      recentPlayed,
+    ],
   )
   const recentTypes = useMemo(
     () => recentGameTypes({ tabs: gameTabs, recent: recentPlayed }),
