@@ -393,6 +393,27 @@ describe("Gundam and One Piece scanner parsing and resolution", () => {
     })
     expect(artDowngradesSp?.change).toBeUndefined()
 
+    state.lastAccepted = {
+      ...state.lastAccepted,
+      printingId: lrPlus.printingId,
+      evidence: "none",
+      visualPick: undefined,
+    }
+    const lockedUpgrade = planUpgrade(
+      state,
+      { ...ctx, finish: "foil", finishLocked: true },
+      {
+        name: "Wing Zero",
+        bottomHint: { setCode: "gd05", collectorNumber: "GD05-001", variantHint: "LR++" },
+        frameHasFoilStar: false,
+        lockedSet: "",
+        contradicted: false,
+        now: 1700,
+      },
+    )
+    expect(lockedUpgrade?.change?.printing?.printingId).toBe(lrPlusPlus.printingId)
+    expect(lockedUpgrade?.next.evidence).toBe("setAndNumber")
+
     expect(collectorHintFromCardBottom(["SP C+", "GD01-001"], "gundam").variantHint).toBe("SP C+")
     expect(collectorHintFromCardBottom(["LR+ GD01-001"], "gundam").variantHint).toBe("LR+")
   })

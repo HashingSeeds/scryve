@@ -385,8 +385,12 @@ export function planUpgrade(
     lastPrinting.setCode.toLowerCase() === nextPrinting.setCode.toLowerCase() &&
     collectorKey(lastPrinting.collectorNumber) === collectorKey(nextPrinting.collectorNumber),
   )
+  const downgradesHeldVariant = Boolean(
+    lastPrinting?.variant &&
+    (!nextPrinting?.variant || isVariantDowngrade(lastPrinting.variant, nextPrinting.variant)),
+  )
   const readDropsVariant = Boolean(
-    sameCollectorAsLast && !pick && !variantMatchedNext && lastPrinting?.variant,
+    sameCollectorAsLast && !pick && !variantMatchedNext && downgradesHeldVariant,
   )
   const printingChanged = Boolean(
     !readDropsVariant &&
@@ -397,8 +401,7 @@ export function planUpgrade(
   const artDropsVariant = Boolean(
     pick === "art" &&
     !variantMatchedNext &&
-    lastPrinting?.variant &&
-    (!nextPrinting?.variant || isVariantDowngrade(lastPrinting.variant, nextPrinting.variant)) &&
+    downgradesHeldVariant &&
     (sameCollectorAsLast || !readImproved),
   )
   if (
