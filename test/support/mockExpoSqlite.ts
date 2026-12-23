@@ -89,6 +89,15 @@ function wrapDatabase(db: NodeSqliteDatabase) {
         lastInsertRowId: Number(result.lastInsertRowid),
       }
     },
+    prepareSync(source: string) {
+      const stmt = db.prepare(source)
+      return {
+        executeSync(...args: unknown[]) {
+          stmt.run(...normalizeParams(args))
+        },
+        finalizeSync() {},
+      }
+    },
     async prepareAsync(source: string) {
       const stmt = db.prepare(source)
       return {

@@ -1,3 +1,4 @@
+import { normalizePrintingName } from "@/features/collection/cardPricing"
 import {
   addCollectionCard,
   addCollectionCards,
@@ -12,7 +13,7 @@ import {
   collectionTotals,
 } from "@/features/collection/collectionView"
 import { ownedCardsNamed } from "@/features/collection/useOwnedCards"
-import type { CatalogPrinting } from "@/storage/catalogDbTypes"
+import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
 import type { StoredCollectionEntry } from "@/storage/localDbTypes"
 
@@ -23,6 +24,40 @@ const REPEATS = 20
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0))
 const benchId = (index: number) => `bench-${String(index).padStart(7, "0")}`
+
+const WORDS = ["Sol", "Ring", "Dragon", "Storm", "Élan", "Knight", "of", "Ash", "River", "Oath"]
+
+export function benchCatalog(size: number): {
+  printings: CatalogPrinting[]
+  prices: CatalogPrice[]
+} {
+  const printings = Array.from({ length: size }, (_, i): CatalogPrinting => {
+    const card = Math.floor(i / 3)
+    const name = `${WORDS[card % 10]} ${WORDS[Math.floor(card / 10) % 10]} ${card}`
+    return {
+      game: "mtg",
+      printingId: `bench-p-${i}`,
+      cardId: `bench-c-${card}`,
+      name,
+      nameNormalized: normalizePrintingName(name),
+      setCode: `s${i % 300}`,
+      collectorNumber: String(i),
+      finishes: ["nonfoil", "foil"],
+    }
+  })
+  const prices = printings.flatMap(({ game, printingId, finishes }, i) =>
+    finishes.map((finish): CatalogPrice => ({
+      game,
+      printingId,
+      finish,
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: ((i * 7_919) % 9_000) + (finish === "foil" ? 50 : 0),
+      updatedAt: "2026-12-01T00:00:00Z",
+    })),
+  )
+  return { printings, prices }
+}
 
 function benchEntry(printing: CatalogPrinting, index: number): StoredCollectionEntry {
   const place = index % (PLACES * 2)

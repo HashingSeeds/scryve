@@ -1205,14 +1205,16 @@ export const collectionDb = {
     prices: readonly { group: PriceGroup; retailCents: number; buylistCents: number }[],
   ) {
     localCardDb.transaction(() => {
-      const db = openNativeDb()
-      for (const { group, retailCents, buylistCents } of prices)
-        db.runSync(
-          `UPDATE collection_entries SET retail_cents = ?, buylist_cents = ?, priced = 1
-           WHERE owner_scope = ? AND game = ?
-             AND printing_id = ? AND finish = ? AND condition = ? AND language = ?
-             AND (priced = 0 OR retail_cents <> ? OR buylist_cents <> ?)`,
-          [
+      // why: compiling this update and its triggers for every printing took most of the pricing time on a phone.
+      const update = openNativeDb().prepareSync(
+        `UPDATE collection_entries SET retail_cents = ?, buylist_cents = ?, priced = 1
+         WHERE owner_scope = ? AND game = ?
+           AND printing_id = ? AND finish = ? AND condition = ? AND language = ?
+           AND (priced = 0 OR retail_cents <> ? OR buylist_cents <> ?)`,
+      )
+      try {
+        for (const { group, retailCents, buylistCents } of prices)
+          update.executeSync([
             retailCents,
             buylistCents,
             ownerScope,
@@ -1223,8 +1225,10 @@ export const collectionDb = {
             group.language,
             retailCents,
             buylistCents,
-          ],
-        )
+          ])
+      } finally {
+        update.finalizeSync()
+      }
     })
   },
 }

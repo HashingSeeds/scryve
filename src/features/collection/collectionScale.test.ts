@@ -1,8 +1,7 @@
 import { openDatabaseSync } from "expo-sqlite"
 
-import { benchCollection, seedBenchCollection } from "@/devtools/collectionBench"
+import { benchCatalog, benchCollection, seedBenchCollection } from "@/devtools/collectionBench"
 import { catalogDb } from "@/storage/catalogDb"
-import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
 
 import {
@@ -14,44 +13,12 @@ import {
 import { collectionPage, collectionTotals } from "./collectionView"
 import { __queriedSql } from "../../../test/support/mockExpoSqlite"
 
-const WORDS = ["Sol", "Ring", "Dragon", "Storm", "Élan", "Knight", "of", "Ash", "River", "Oath"]
-
-function catalog(size: number): CatalogPrinting[] {
-  return Array.from({ length: size }, (_, i) => {
-    const card = Math.floor(i / 3)
-    const name = `${WORDS[card % 10]} ${WORDS[Math.floor(card / 10) % 10]} ${card}`
-    return {
-      game: "mtg",
-      printingId: `p-${i}`,
-      cardId: `c-${card}`,
-      name,
-      nameNormalized: name.toLowerCase(),
-      setCode: `s${i % 300}`,
-      collectorNumber: String(i),
-      finishes: ["nonfoil", "foil"],
-    }
-  })
-}
-
 async function seed(entries: number, printingCount: number) {
   localCardDb.clearAll()
   catalogDb.clearAll()
   setCollectionScope(LOCAL_COLLECTION_SCOPE)
-  const printings = catalog(printingCount)
-  catalogDb.replacePrices(
-    "mtg",
-    printings.flatMap(({ printingId }, i) =>
-      (["nonfoil", "foil"] as const).map((finish) => ({
-        game: "mtg",
-        printingId,
-        finish,
-        source: "tcgplayer",
-        currency: "USD" as const,
-        retailCents: ((i * 7_919) % 9_000) + (finish === "foil" ? 50 : 0),
-        updatedAt: "2026-12-01T00:00:00Z",
-      })),
-    ),
-  )
+  const { printings, prices } = benchCatalog(printingCount)
+  catalogDb.replacePrices("mtg", prices)
   await seedBenchCollection(printings, entries)
 }
 
