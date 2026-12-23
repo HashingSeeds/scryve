@@ -19,6 +19,7 @@ import {
 } from "@/features/collection/collectionStore"
 import {
   buildPullListDeckChanges,
+  clearPendingPullListDeckUpdates,
   flushPendingPullListAcks,
   flushPendingPullListDeckUpdates,
   formatPullListCopiesSummary,
@@ -137,6 +138,7 @@ export function PullListConfirmSheet({
   tokenRef.current = token
   const mountedRef = useRef(true)
   useEffect(() => {
+    mountedRef.current = true
     return () => {
       mountedRef.current = false
     }
@@ -223,12 +225,16 @@ export function PullListConfirmSheet({
       ? pickedPlace
       : defaultPlace
 
-  const selectedEntries = unimported.filter(({ item }) => !unchecked.has(item.id))
+  const selectedEntries = useMemo(
+    () => unimported.filter(({ item }) => !unchecked.has(item.id)),
+    [unchecked, unimported],
+  )
   const selectedCount = selectedEntries.reduce((sum, entry) => sum + entry.quantity, 0)
   const allChecked = unimported.every(({ item }) => !unchecked.has(item.id))
   const deckChanges = useMemo(
-    () => (sourceDeckKey ? buildPullListDeckChanges(game, selectedEntries) : []),
-    [game, selectedEntries, sourceDeckKey],
+    () =>
+      sourceDeckKey && applyDeckUpdates ? buildPullListDeckChanges(game, selectedEntries) : [],
+    [applyDeckUpdates, game, selectedEntries, sourceDeckKey],
   )
   const deckSwapCount = deckChanges
     .filter((change) => change.kind === "replace")
@@ -320,6 +326,22 @@ export function PullListConfirmSheet({
           />
         </View>
         {error ? <AlertNote testID="pull-list-confirm-error" text={error} /> : null}
+        {!onlyPendingDeckUpdates && pendingDeckUpdateCount > 0 ? (
+          <TextAction
+            testID="pull-list-confirm-skip-deck"
+            tx="decks:pullList.skipDeckUpdate"
+            disabled={submitting}
+            onPress={() => {
+              clearPendingPullListDeckUpdates(token)
+              setError(undefined)
+              onAddedRef.current?.({
+                importedCount: 0,
+                deckUpdatedCount: 0,
+                deckUpdateFailed: false,
+              })
+            }}
+          />
+        ) : null}
         {!hasPendingClaim && unimported.length > 0 ? (
           <ScrollView
             style={themed($sheetScroll)}
@@ -476,39 +498,57 @@ export function PullListConfirmSheet({
             }}
           />
         ) : onlyPendingDeckUpdates ? (
-          <Button
-            testID="pull-list-confirm-retry-deck"
-            preset="primary"
-            disabled={submitting || !applyDeckUpdates}
-            tx="decks:pullList.updateDeckList"
-            onPress={async () => {
-              if (!applyDeckUpdates || submitting) return
-              setSubmitting(true)
-              setError(undefined)
-              try {
-                const result = await flushPendingPullListDeckUpdates(
-                  token,
-                  applyDeckUpdates,
-                  ackImport,
-                )
-                if (ackImport) void flushPendingPullListAcks(token, ackImport)
-                if (result.updatedCount > 0 || !result.failed) {
-                  onAdded?.({
-                    importedCount: 0,
-                    deckUpdatedCount: result.updatedCount,
-                    deckUpdateFailed: result.failed,
-                  })
+          <View style={themed($choices)}>
+            <Button
+              testID="pull-list-confirm-retry-deck"
+              preset="primary"
+              disabled={submitting || !applyDeckUpdates}
+              tx="decks:pullList.updateDeckList"
+              onPress={async () => {
+                if (!applyDeckUpdates || submitting) return
+                setSubmitting(true)
+                setError(undefined)
+                try {
+                  const result = await flushPendingPullListDeckUpdates(
+                    token,
+                    applyDeckUpdates,
+                    ackImport,
+                  )
+                  if (ackImport) void flushPendingPullListAcks(token, ackImport)
+                  if (result.updatedCount > 0 || !result.failed) {
+                    onAddedRef.current?.({
+                      importedCount: 0,
+                      deckUpdatedCount: result.updatedCount,
+                      deckUpdateFailed: result.failed,
+                    })
+                  }
+                  if (result.failed) {
+                    setError(translate("decks:pullList.deckUpdateFailed"))
+                    return
+                  }
+                  onClose()
+                } finally {
+                  setSubmitting(false)
                 }
-                if (result.failed) {
-                  setError(translate("decks:pullList.deckUpdateFailed"))
-                  return
-                }
+              }}
+            />
+            <Button
+              testID="pull-list-confirm-skip-deck"
+              preset="secondary"
+              disabled={submitting}
+              tx="decks:pullList.skipDeckUpdate"
+              onPress={() => {
+                clearPendingPullListDeckUpdates(token)
+                setError(undefined)
+                onAddedRef.current?.({
+                  importedCount: 0,
+                  deckUpdatedCount: 0,
+                  deckUpdateFailed: false,
+                })
                 onClose()
-              } finally {
-                setSubmitting(false)
-              }
-            }}
-          />
+              }}
+            />
+          </View>
         ) : (
           <Button
             testID="pull-list-confirm-submit"

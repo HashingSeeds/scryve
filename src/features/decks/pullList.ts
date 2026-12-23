@@ -86,7 +86,6 @@ export interface PendingPullListClaim {
 
 export interface PendingDeckUpdateBatch {
   operationId: string
-  parentOperationId?: string
   changes: PullListDeckChange[]
 }
 
@@ -335,9 +334,6 @@ export function readPullListImportLedger(
           if (changes.length > 0) {
             pendingDeckUpdateBatches.push({
               operationId: batch.operationId,
-              ...(typeof batch.parentOperationId === "string" && batch.parentOperationId.length > 0
-                ? { parentOperationId: batch.parentOperationId }
-                : {}),
               changes,
             })
           }
@@ -392,12 +388,7 @@ function writePullListImportLedger(
 }
 
 function blockedDeckAckIds(ledger: PullListImportLedger): Set<string> {
-  const blocked = new Set<string>()
-  for (const batch of ledger.pendingDeckUpdateBatches) {
-    blocked.add(batch.operationId)
-    if (batch.parentOperationId) blocked.add(batch.parentOperationId)
-  }
-  return blocked
+  return new Set(ledger.pendingDeckUpdateBatches.map((batch) => batch.operationId))
 }
 
 export async function flushPendingPullListAcks(
@@ -466,6 +457,14 @@ export function pendingPullListDeckUpdateCount(token: string): number {
     (sum, batch) => sum + batch.changes.reduce((batchSum, change) => batchSum + change.quantity, 0),
     0,
   )
+}
+
+export function clearPendingPullListDeckUpdates(token: string): void {
+  const scope = currentCollectionScope()
+  const ledger = readPullListImportLedger(token, scope)
+  if (ledger.pendingDeckUpdateBatches.length === 0) return
+  writePullListImportLedger(token, { ...ledger, pendingDeckUpdateBatches: [] }, scope)
+  notifyLedger()
 }
 
 export async function flushPendingPullListDeckUpdates(
@@ -1359,13 +1358,11 @@ function commitPullListOperation(args: {
           chunkIndex * MAX_PULL_LIST_ITEMS,
           (chunkIndex + 1) * MAX_PULL_LIST_ITEMS,
         )
-        const batchOpId =
-          chunkCount === 1 ? args.operationId : `${args.operationId}:deck:${chunkIndex}`
+        const batchOpId = `${args.operationId}:deck:${chunkIndex}`
         if (existingDeckOpIds.has(batchOpId)) continue
         existingDeckOpIds.add(batchOpId)
         nextPendingDeckUpdates.push({
           operationId: batchOpId,
-          ...(chunkCount > 1 ? { parentOperationId: args.operationId } : {}),
           changes: chunk,
         })
       }

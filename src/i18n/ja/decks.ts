@@ -1345,8 +1345,10 @@ export default {
       "カードはコレクションに追加されましたが、購入リストを更新できませんでした。もう一度お試しください。",
     addedToCollection_other: "コレクションに{{count}}枚追加しました。",
     addedAndUpdatedDeck_other: "{{count}}枚を追加し、デッキリストを更新しました。",
+    deckUpdated: "デッキリストを更新しました。",
     deckUpdateFailed:
       "カードはコレクションに追加されましたが、デッキリストを更新できませんでした。",
+    skipDeckUpdate: "デッキの更新をスキップ",
     updateDeckList: "デッキリストも更新する",
     deckChangesSwap_other: "{{count}}枚を差し替え",
     deckChangesAdd_other: "{{count}}枚を追加",

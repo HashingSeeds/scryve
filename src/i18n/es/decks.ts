@@ -1453,8 +1453,10 @@ export default {
     addedAndUpdatedDeck_one: "Se añadió {{count}} carta y se actualizó la lista del mazo.",
     addedAndUpdatedDeck_many: "Se añadieron {{count}} cartas y se actualizó la lista del mazo.",
     addedAndUpdatedDeck_other: "Se añadieron {{count}} cartas y se actualizó la lista del mazo.",
+    deckUpdated: "Lista del mazo actualizada.",
     deckUpdateFailed:
       "Se añadieron las cartas a tu colección, pero no se pudo actualizar la lista del mazo.",
+    skipDeckUpdate: "Omitir actualización del mazo",
     updateDeckList: "Actualizar también la lista del mazo",
     deckChangesSwap_one: "Cambiar {{count}} carta",
     deckChangesSwap_many: "Cambiar {{count}} cartas",

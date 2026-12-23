@@ -1888,9 +1888,13 @@ const decks = {
     // Confirmation notice after adding found cards to the owner's collection and updating their source deck list with additions or replacements.
     addedAndUpdatedDeck_one: "Added {{count}} card and updated deck list.",
     addedAndUpdatedDeck_other: "Added {{count}} cards and updated deck list.",
+    // Confirmation notice after retrying or completing a pending source deck list update without importing new cards.
+    deckUpdated: "Updated deck list.",
     // Error shown when cards were added to the owner's collection, but updating the source deck list failed.
     deckUpdateFailed:
       "Cards were added to your collection, but the deck list could not be updated.",
+    // Secondary action to drop a pending source deck list update that can no longer be applied.
+    skipDeckUpdate: "Skip deck update",
     // Checkbox in the Add found cards sheet to also apply additions and replacements to the source deck list.
     updateDeckList: "Also update deck list",
     // Summary part under updateDeckList showing how many cards will be swapped in the deck list.

@@ -487,6 +487,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           setError(translate("decks:pullList.deckUpdateFailed"))
         } else if (result.updatedCount > 0) {
           setError(undefined)
+          setNotice(translate("decks:pullList.deckUpdated"))
         }
         void flushPendingPullListAcks(pullList.token, handleAckImport)
       })
@@ -1177,6 +1178,8 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
               setError(undefined)
               if (deckUpdatedCount > 0 && importedCount > 0) {
                 setNotice(translate("decks:pullList.addedAndUpdatedDeck", { count: importedCount }))
+              } else if (deckUpdatedCount > 0) {
+                setNotice(translate("decks:pullList.deckUpdated"))
               } else if (importedCount > 0) {
                 setNotice(translate("decks:pullList.addedToCollection", { count: importedCount }))
               }

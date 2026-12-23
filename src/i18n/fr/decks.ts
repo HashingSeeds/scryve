@@ -1465,8 +1465,10 @@ export default {
     addedAndUpdatedDeck_one: "{{count}} carte ajoutée et liste du deck mise à jour.",
     addedAndUpdatedDeck_many: "{{count}} de cartes ajoutées et liste du deck mise à jour.",
     addedAndUpdatedDeck_other: "{{count}} cartes ajoutées et liste du deck mise à jour.",
+    deckUpdated: "Liste du deck mise à jour.",
     deckUpdateFailed:
       "Les cartes ont été ajoutées à votre collection, mais la liste du deck n’a pas pu être mise à jour.",
+    skipDeckUpdate: "Ignorer la mise à jour du deck",
     updateDeckList: "Mettre aussi à jour la liste du deck",
     deckChangesSwap_one: "Échanger {{count}} carte",
     deckChangesSwap_many: "Échanger {{count}} de cartes",

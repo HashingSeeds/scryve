@@ -1,6 +1,6 @@
 import {
   buildPullListDeckChanges,
-  flushPendingPullListAcks,
+  clearPendingPullListDeckUpdates,
   flushPendingPullListDeckUpdates,
   formatPullListCopiesSummary,
   importPullListFinds,
@@ -651,7 +651,7 @@ describe("pullList helpers", () => {
     expect(changes.map((c) => c.replacedCardId).sort()).toEqual(["card-a", "card-b"])
   })
 
-  it("persists pending deck updates across failures and not_found, and defers acks until deck sync finishes", async () => {
+  it("persists pending deck updates across failures and not_found without blocking claim acks, and allows dropping them", async () => {
     const addedItem: PullListItem = {
       id: "offered-persist",
       name: "Pyroblast",
@@ -683,7 +683,11 @@ describe("pullList helpers", () => {
       ],
       imported: [{ itemId: addedItem.id, quantity: 1, copyIds: ["c-pyro-1"] }],
     }))
-    const ackImport = jest.fn(async () => null)
+    const ackedOpIds: string[] = []
+    const ackImport = jest.fn(async ({ operationId }: { operationId: string }) => {
+      ackedOpIds.push(operationId)
+      return null
+    })
     let attempt = 0
     const seenOperationIds: (string | undefined)[] = []
     const applyDeckUpdates = jest.fn(async (args: { operationId?: string }) => {
@@ -708,28 +712,28 @@ describe("pullList helpers", () => {
       updateDeckList: true,
     })
 
+    const claimOpId = claimImport.mock.calls[0]?.[0]?.operationId
+    expect(claimOpId).toBeTruthy()
     expect(first.importedCount).toBe(1)
     expect(first.deckUpdateFailed).toBe(true)
     expect(pendingPullListDeckUpdateCount(token)).toBe(1)
-    expect(ackImport).not.toHaveBeenCalled()
+    expect(ackedOpIds).toEqual([claimOpId])
 
-    const notFoundFlush = await flushPendingPullListDeckUpdates(token, applyDeckUpdates)
+    const notFoundFlush = await flushPendingPullListDeckUpdates(token, applyDeckUpdates, ackImport)
     expect(notFoundFlush).toEqual({ updatedCount: 0, failed: true })
     expect(pendingPullListDeckUpdateCount(token)).toBe(1)
-    await flushPendingPullListAcks(token, ackImport)
-    expect(ackImport).not.toHaveBeenCalled()
+    expect(ackedOpIds).toEqual([claimOpId])
 
-    const flushed = await flushPendingPullListDeckUpdates(token, applyDeckUpdates)
+    const flushed = await flushPendingPullListDeckUpdates(token, applyDeckUpdates, ackImport)
     expect(flushed).toEqual({ updatedCount: 1, failed: false })
     expect(pendingPullListDeckUpdateCount(token)).toBe(0)
-    await flushPendingPullListAcks(token, ackImport)
-    expect(ackImport).toHaveBeenCalledTimes(1)
-    expect(seenOperationIds[0]).toBeTruthy()
+    expect(ackedOpIds).toEqual([claimOpId, `${claimOpId}:deck:0`])
+    expect(seenOperationIds[0]).toBe(`${claimOpId}:deck:0`)
     expect(seenOperationIds[1]).toBe(seenOperationIds[0])
     expect(seenOperationIds[2]).toBe(seenOperationIds[0])
   })
 
-  it("chunks >300 deck updates into server-sized batches and defers parent ack until all chunks succeed", async () => {
+  it("chunks >300 deck updates into server-sized batches and clears pending batches when dropped", async () => {
     const total = 305
     const items: PullListItem[] = Array.from({ length: total }, (_, idx) => {
       const hex = (idx + 1).toString(16).padStart(12, "0")
@@ -810,12 +814,10 @@ describe("pullList helpers", () => {
     expect(result.deckUpdatedCount).toBe(300)
     expect(result.deckUpdateFailed).toBe(true)
     expect(pendingPullListDeckUpdateCount(token)).toBe(5)
-    expect(ackedOpIds).toEqual([`${parentOpId}:deck:0`])
+    expect(ackedOpIds).toEqual([parentOpId, `${parentOpId}:deck:0`])
 
-    const flushed = await flushPendingPullListDeckUpdates(token, applyDeckUpdates, ackImport)
-    expect(flushed).toEqual({ updatedCount: 5, failed: false })
+    clearPendingPullListDeckUpdates(token)
     expect(pendingPullListDeckUpdateCount(token)).toBe(0)
-    expect(ackedOpIds).toEqual([`${parentOpId}:deck:0`, parentOpId, `${parentOpId}:deck:1`])
   })
 
   it("does not re-dispatch a deck batch that a concurrent flush already completed", async () => {

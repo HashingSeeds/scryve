@@ -723,7 +723,16 @@ function ScanSession({
   const lookups = useRef(new Map<number, Promise<ScannedCardAdd>>())
   const matchedScanIds = useRef(new Set<number>())
   const removingIds = useRef(new Set<number>())
-  const restoringUndoRef = useRef(false)
+  const restoringIds = useRef(new Set<number>())
+  const pendingInFlightRemovals = useRef(
+    new Map<
+      number,
+      {
+        promise: Promise<{ error: string } | void>
+        result: Exclude<ScannedCardAdd, { error: string }>
+      }
+    >(),
+  )
   const unmountedRef = useRef(false)
   useEffect(() => {
     return () => {
@@ -995,7 +1004,7 @@ function ScanSession({
             setStatus(removal)
             return
           }
-          if (pendingUndoRef.current?.card.id === card.id) {
+          if (!restoringIds.current.has(card.id) && pendingUndoRef.current?.card.id === card.id) {
             updatePendingUndo({
               ...pendingUndoRef.current,
               card: { ...pendingUndoRef.current.card, ...result, state: "added" },
@@ -1005,9 +1014,11 @@ function ScanSession({
         }
         const removalResult = removeCard?.(card.name, card.id)
         if (removalResult && "then" in removalResult) {
-          const task = removalResult
-            .then(handleRemoval)
-            .finally(() => corrections.current.delete(task))
+          pendingInFlightRemovals.current.set(card.id, { promise: removalResult, result })
+          const task = removalResult.then(handleRemoval).finally(() => {
+            pendingInFlightRemovals.current.delete(card.id)
+            corrections.current.delete(task)
+          })
           corrections.current.add(task)
           return
         }
@@ -2401,40 +2412,61 @@ function ScanSession({
 
   function undoRemove() {
     const pending = pendingUndoRef.current
-    if (!pending || restoringUndoRef.current) return
-    const finalizeRestore = () => {
-      if (pendingUndoRef.current !== pending) return
-      if (pending.destinationState === "removed") {
-        lookups.current.set(pending.card.id, Promise.resolve({ imageUrl: pending.card.imageUrl }))
-        if (onMatchScan) matchedScanIds.current.add(pending.card.id)
+    if (!pending || restoringIds.current.has(pending.card.id)) return
+    const finalizeRestore = (
+      restoredCard: ScannedCard = pending.card,
+      asRemovedDestination = pending.destinationState === "removed",
+    ) => {
+      if (asRemovedDestination) {
+        lookups.current.set(restoredCard.id, Promise.resolve({ imageUrl: restoredCard.imageUrl }))
+        if (onMatchScan) matchedScanIds.current.add(restoredCard.id)
       } else if (pending.destinationState === "cancelled") {
         lookups.current.set(
-          pending.card.id,
-          new Promise((resolve) => settleLookup.current.set(pending.card.id, resolve)),
+          restoredCard.id,
+          new Promise((resolve) => settleLookup.current.set(restoredCard.id, resolve)),
         )
-        queue(pending.card)
+        queue(restoredCard)
       }
-      updatePendingUndo(undefined)
-      removedIds.current.delete(pending.card.id)
-      if (pending.cameraTally) cameraAdds.current.set(pending.card.id, pending.cameraTally)
+      if (pendingUndoRef.current === pending) updatePendingUndo(undefined)
+      removedIds.current.delete(restoredCard.id)
+      if (pending.cameraTally) cameraAdds.current.set(restoredCard.id, pending.cameraTally)
       setAdded((current) => {
-        if (current.some((entry) => entry.id === pending.card.id)) return current
+        if (current.some((entry) => entry.id === restoredCard.id)) return current
         const next = [...current]
-        next.splice(Math.min(pending.index, next.length), 0, pending.card)
+        next.splice(Math.min(pending.index, next.length), 0, restoredCard)
         return next
       })
+    }
+    if (pending.destinationState === "inFlight") {
+      const inFlightRemoval = pendingInFlightRemovals.current.get(pending.card.id)
+      if (inFlightRemoval) {
+        restoringIds.current.add(pending.card.id)
+        const task = (async () => {
+          const removal = await inFlightRemoval.promise
+          if (unmountedRef.current) return
+          if (removal && "error" in removal) return
+          const restored = await restoreCard?.(pending.card.id)
+          if (unmountedRef.current || restored === false) return
+          finalizeRestore({ ...pending.card, ...inFlightRemoval.result, state: "added" }, true)
+        })().finally(() => {
+          restoringIds.current.delete(pending.card.id)
+          corrections.current.delete(task)
+        })
+        corrections.current.add(task)
+        return
+      }
     }
     if (pending.destinationState === "removed") {
       const restored = restoreCard?.(pending.card.id)
       if (restored && typeof restored === "object" && "then" in restored) {
-        restoringUndoRef.current = true
+        restoringIds.current.add(pending.card.id)
         const task = restored
           .then((ok) => {
             if (unmountedRef.current || ok === false) return
             finalizeRestore()
           })
           .finally(() => {
-            restoringUndoRef.current = false
+            restoringIds.current.delete(pending.card.id)
             corrections.current.delete(task)
           })
         corrections.current.add(task)
