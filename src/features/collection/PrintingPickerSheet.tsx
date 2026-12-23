@@ -27,6 +27,7 @@ import {
   copyVariant,
   isFoilTreatmentVariant,
   likelyPrintingsFirst,
+  pickPrintingForFinish,
   pickerFinishOptions,
   resolvePrintingFinish,
   sortPrintingsForPicker,
@@ -416,7 +417,12 @@ export function PrintingPickerSheet({
                         activeGroup.printings.length > 0 &&
                         !activeGroup.printings.some((item) => item.printingId === draftPrintingId)
                       ) {
-                        setDraftPrintingId(activeGroup.printings[0].printingId)
+                        const nextPrinting = pickPrintingForFinish(
+                          game,
+                          anchorPrinting,
+                          activeGroup.printings,
+                        )
+                        if (nextPrinting) setDraftPrintingId(nextPrinting.printingId)
                       }
                     }}
                   />

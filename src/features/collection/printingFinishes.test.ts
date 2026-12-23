@@ -3,8 +3,11 @@ import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import {
   copyVariant,
   finishChoicesForPrinting,
+  groupPrintingsByFinish,
   isFoilTreatmentVariant,
+  pickPrintingForFinish,
   pickerFinishOptions,
+  sortPrintingsForPicker,
 } from "./printingFinishes"
 import { isSystemFinishVariant } from "./systemCapabilities"
 
@@ -31,6 +34,8 @@ describe("system finish variants and printing finishes", () => {
     expect(isSystemFinishVariant("gundam", "Edition Beta")).toBe(false)
     expect(isSystemFinishVariant("gundam", "Resource")).toBe(false)
 
+    expect(isSystemFinishVariant("pokemon", "Poke Ball")).toBe(true)
+    expect(isSystemFinishVariant("pokemon", "Poké Ball")).toBe(true)
     expect(isSystemFinishVariant("pokemon", "Poke Ball Pattern")).toBe(true)
     expect(isSystemFinishVariant("pokemon", "Master Ball Pattern")).toBe(true)
     expect(isSystemFinishVariant("pokemon", "Cosmos Holo")).toBe(true)
@@ -110,8 +115,57 @@ describe("system finish variants and printing finishes", () => {
       "SP C+",
     ])
 
+    const pickerGroups = groupPrintingsByFinish(
+      sortPrintingsForPicker("gundam", alternates, purpleNonfoil.printingId, purpleNonfoil),
+      "foil",
+      "C+",
+      ["nonfoil", "foil"],
+      "gundam",
+    )
+    const activeCPlusGroup = pickerGroups.find((group) => group.isActive)
+    expect(
+      pickPrintingForFinish("gundam", purpleNonfoil, activeCPlusGroup?.printings ?? [])?.printingId,
+    ).toBe("tcg:662944")
+
     expect(copyVariant(purpleCPlus, "foil", "gundam")).toBe("C+")
     expect(copyVariant(spCPlus, "foil", "gundam")).toBe("SP C+")
     expect(copyVariant(editionBeta, "nonfoil", "gundam")).toBeUndefined()
+  })
+
+  it("prefers plain base printings over closer-hash promos when building finish choices from a finish variant", () => {
+    const plainNonfoil = gundamPrinting({
+      printingId: "tcg:641436",
+      collectorNumber: "ST01-001",
+      setCode: "st01",
+      finishes: ["nonfoil"],
+      artHash: "ffffffffffffffff",
+    })
+    const promoFoil = gundamPrinting({
+      printingId: "tcg:699999",
+      collectorNumber: "ST01-001",
+      setCode: "st01",
+      variant: "Premium Card Collection",
+      finishes: ["foil"],
+      artHash: "0000000000000001",
+    })
+    const lrPlus = gundamPrinting({
+      printingId: "tcg:641452",
+      collectorNumber: "ST01-001",
+      setCode: "st01",
+      variant: "LR+",
+      finishes: ["foil"],
+      artHash: "0000000000000000",
+    })
+
+    const choices = finishChoicesForPrinting(
+      "gundam",
+      lrPlus,
+      [promoFoil, plainNonfoil, lrPlus],
+      ["nonfoil", "foil"],
+    )
+    expect(choices.map((choice) => choice.variant ?? choice.finish)).toEqual(["nonfoil", "LR+"])
+    expect(choices.find((choice) => choice.finish === "nonfoil")?.printing.printingId).toBe(
+      "tcg:641436",
+    )
   })
 })

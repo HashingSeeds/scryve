@@ -36,6 +36,8 @@ const POKEMON_FINISH_VARIANTS = new Set([
   "energy symbol pattern",
   "energy symbol holo",
   "energy symbol foil",
+  "poké ball",
+  "poke ball",
   "poké ball foil",
   "poke ball foil",
   "poké ball pattern",
@@ -219,20 +221,14 @@ export function supportsStoreCheckout(game: string | undefined): boolean {
   return systemCommerceCapabilities(game).stores.length > 0
 }
 
-export function isSystemFinishVariant(
-  game: string | undefined,
-  variant: string | undefined,
-): boolean {
+export function isSystemFinishVariant(game: string, variant: string | undefined): boolean {
   if (!variant) return false
   const trimmed = variant.trim()
   if (!trimmed || trimmed.includes("·") || trimmed.includes("(")) return false
   const lower = trimmed.toLowerCase()
   if (lower.endsWith(" foil")) return true
-  if (game) {
-    const capabilities = systemCommerceCapabilities(game)
-    if (capabilities.finishVariants?.has(lower)) return true
-    if (capabilities.finishVariantPattern?.test(trimmed)) return true
-    return false
-  }
-  return POKEMON_FINISH_VARIANTS.has(lower)
+  const capabilities = systemCommerceCapabilities(game)
+  if (capabilities.finishVariants?.has(lower)) return true
+  if (capabilities.finishVariantPattern?.test(trimmed)) return true
+  return false
 }

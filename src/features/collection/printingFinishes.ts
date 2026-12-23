@@ -5,14 +5,14 @@ import { preferredFinish } from "./cardPricing"
 import { isSystemFinishVariant, systemCommerceCapabilities } from "./systemCapabilities"
 import type { CardFinish } from "../../../convex/lib/cardPricing"
 
-export function isFoilTreatmentVariant(variant: string | undefined, game?: string): boolean {
+export function isFoilTreatmentVariant(variant: string | undefined, game: string): boolean {
   return isSystemFinishVariant(game, variant)
 }
 
 export function copyVariant(
   printing: Pick<CatalogPrinting, "variant" | "finishes">,
   finish: CardFinish,
-  game?: string,
+  game: string,
 ): string | undefined {
   if (!isFoilTreatmentVariant(printing.variant, game)) return undefined
   const treatedFinishOnly =
@@ -50,7 +50,7 @@ export interface FinishChoice {
   printing: CatalogPrinting
 }
 
-function closestArtworkSibling(
+export function closestArtworkSibling(
   current: CatalogPrinting,
   candidates: readonly CatalogPrinting[],
 ): CatalogPrinting | undefined {
@@ -70,6 +70,19 @@ function closestArtworkSibling(
   return best
 }
 
+export function pickPrintingForFinish(
+  game: string,
+  anchorPrinting: CatalogPrinting | undefined,
+  candidates: readonly CatalogPrinting[],
+): CatalogPrinting | undefined {
+  if (candidates.length === 0) return undefined
+  if (!anchorPrinting) return candidates[0]
+  const siblingCandidates = candidates.filter((item) =>
+    samePrintingSibling(game, anchorPrinting, item),
+  )
+  return closestArtworkSibling(anchorPrinting, siblingCandidates) ?? candidates[0]
+}
+
 export function finishChoicesForPrinting(
   game: string,
   current: CatalogPrinting,
@@ -83,12 +96,17 @@ export function finishChoicesForPrinting(
   if (!siblings.some((candidate) => candidate.printingId === current.printingId)) {
     siblings.unshift(current)
   }
-  const baseCandidates = siblings.filter(
-    (candidate) =>
-      !isFoilTreatmentVariant(candidate.variant, game) ||
-      (candidate.finishes.includes("nonfoil") && !copyVariant(candidate, "nonfoil", game)),
-  )
-  const basePrinting = closestArtworkSibling(current, baseCandidates)
+  const isBaseCandidate = (candidate: CatalogPrinting) =>
+    !isFoilTreatmentVariant(candidate.variant, game) ||
+    (candidate.finishes.includes("nonfoil") && !copyVariant(candidate, "nonfoil", game))
+  const baseCandidates = siblings.filter(isBaseCandidate)
+  const plainBaseCandidates = baseCandidates.filter((candidate) => !candidate.variant)
+  const basePrinting = isBaseCandidate(current)
+    ? current
+    : closestArtworkSibling(
+        current,
+        plainBaseCandidates.length > 0 ? plainBaseCandidates : baseCandidates,
+      )
 
   const choices: FinishChoice[] = []
   if (basePrinting) {
@@ -133,9 +151,9 @@ export interface PickerFinishOption {
 export function pickerFinishOptions(
   printings: readonly CatalogPrinting[],
   gameFinishes: readonly CardFinish[],
-  prioritize?: { game: string; printing?: CatalogPrinting },
+  prioritize: { game: string; printing?: CatalogPrinting },
 ): PickerFinishOption[] {
-  const game = prioritize?.game
+  const { game } = prioritize
   const standardFinishes =
     printings.length > 0
       ? gameFinishes.filter((option) =>
@@ -252,7 +270,7 @@ function matchesActiveFinish(
   printing: Pick<CatalogPrinting, "finishes" | "variant">,
   activeFinish: CardFinish,
   activeVariant: string | undefined,
-  game?: string,
+  game: string,
 ): boolean {
   const activeVariantKey = activeVariant?.toLowerCase()
   return activeVariantKey
@@ -270,7 +288,7 @@ export function resolvePrintingFinish(
   activeFinish: CardFinish,
   activeVariant: string | undefined,
   gameFinishes: readonly CardFinish[],
-  game?: string,
+  game: string,
 ): CardFinish {
   if (matchesActiveFinish(printing, activeFinish, activeVariant, game)) {
     return activeVariant ? preferredFinish(printing, "foil") : activeFinish
@@ -286,7 +304,7 @@ export function groupPrintingsByFinish(
   activeFinish: CardFinish,
   activeVariant: string | undefined,
   gameFinishes: readonly CardFinish[],
-  game?: string,
+  game: string,
 ): PrintingFinishGroup[] {
   if (printings.length === 0) return []
   const activeVariantKey = activeVariant?.toLowerCase()
