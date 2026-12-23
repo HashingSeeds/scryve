@@ -248,6 +248,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const revokeAfterMenu = useRef(false)
   const scannedCopiesByScanId = useRef(new Map<number, TrackedPulledScan>())
   const removedScansByScanId = useRef(new Map<number, TrackedPulledScan>())
+  const removedCopyIds = useRef(new Set<string>())
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
   const canScan = Platform.OS !== "web" && supportsCardScanning(pullList.game)
   const nameIndex = useCardNameIndex(pullList.game, deviceId, scanning && canScan)
@@ -341,7 +342,8 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
 
   const focus = useSheetPresence(focusedId)
   const focusedItem = effectiveItems.find((item) => item.id === focus.shown)
-  const focusedLatestCopy = focusedItem?.pulledCopies?.at(-1)
+  const focusedDone = Boolean(focusedItem && focusedItem.pulled >= focusedItem.quantity)
+  const focusedLatestCopy = focusedDone ? focusedItem?.pulledCopies?.at(-1) : undefined
   const focusedCopyImages = pulledCopyImages(pullList.game, focusedLatestCopy)
   useEffect(() => {
     if (focus.shown && !focusedItem) {
@@ -446,10 +448,11 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         const tracked = scannedCopiesByScanId.current.get(scanId)
         if (
           convexErrorCode(cause) === "pull_list_too_large" &&
-          tracked?.kind === "copy" &&
-          tracked.copy.copyId === copy.copyId
+          !removedCopyIds.current.has(copy.copyId)
         ) {
-          scannedCopiesByScanId.current.set(scanId, { kind: "count", itemId })
+          if (tracked?.kind === "copy" && tracked.copy.copyId === copy.copyId) {
+            scannedCopiesByScanId.current.set(scanId, { kind: "count", itemId })
+          }
           adjustScannedCountMutation(itemId, 1, scanId)
           return
         }
@@ -459,6 +462,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         setError(convexErrorMessage(cause, translate("decks:pullList.updateFailed")))
       })
       .finally(() => {
+        removedCopyIds.current.delete(copy.copyId)
         settlePendingOp(opId)
       })
   }
@@ -534,6 +538,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       adjustScannedCountMutation(tracked.itemId, -1)
       return
     }
+    removedCopyIds.current.add(tracked.copy.copyId)
     setError(undefined)
     const opId = nextOpId.current++
     enqueuePendingOp({
@@ -567,6 +572,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       adjustScannedCountMutation(snapshot.itemId, 1, scanId)
       return true
     }
+    removedCopyIds.current.delete(snapshot.copy.copyId)
     recordCopyMutation(snapshot.itemId, snapshot.copy, scanId)
     return true
   }
@@ -864,8 +870,10 @@ function PullListItemRow({
     formatCondition(item.condition),
   ])
   const pulledDetail = item.pulledCopies?.length ? summarizePulledCopies(item.pulledCopies) : ""
-  const detail = pulledDetail || requestedDetail
-  const latestPulledCopy = item.pulledCopies?.at(-1)
+  const detail = done ? pulledDetail || requestedDetail : requestedDetail || pulledDetail
+  const secondaryDetail =
+    !done && requestedDetail && pulledDetail && pulledDetail !== requestedDetail ? pulledDetail : ""
+  const latestPulledCopy = done ? item.pulledCopies?.at(-1) : undefined
   const latestCopyImages = pulledCopyImages(game, latestPulledCopy)
   const thumbSource =
     latestCopyImages.smallImageUrl ??
@@ -914,6 +922,9 @@ function PullListItemRow({
             text={item.name}
           />
           {detail ? <Text size="xs" tone="dim" numberOfLines={1} text={detail} /> : null}
+          {secondaryDetail ? (
+            <Text size="xs" tone="dim" numberOfLines={1} text={secondaryDetail} />
+          ) : null}
         </View>
       </Pressable>
       {item.quantity > 1 ? (
