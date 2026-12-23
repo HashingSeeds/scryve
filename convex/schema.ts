@@ -519,10 +519,10 @@ export default defineSchema({
     replacement: v.optional(v.boolean()),
     createdAt: v.number(),
   })
-    .index("by_pull_list", ["pullListId"])
-    .index("by_pull_list_item", ["pullListId", "itemId"])
-    .index("by_pull_list_item_copy", ["pullListId", "itemId", "copyId"])
-    .index("by_owner", ["ownerUserId"]),
+    .index("by_pullListId", ["pullListId"])
+    .index("by_pullListId_and_itemId", ["pullListId", "itemId"])
+    .index("by_pullListId_and_itemId_and_copyId", ["pullListId", "itemId", "copyId"])
+    .index("by_ownerUserId", ["ownerUserId"]),
 
   // why: synced per-owner import receipt table with bounded recentOps so a second device cannot double-import the same pull list.
   pullListImports: defineTable({
@@ -559,9 +559,9 @@ export default defineSchema({
     chunked: v.optional(v.boolean()),
     createdAt: v.number(),
   })
-    .index("by_owner_token_op", ["ownerUserId", "token", "operationId"])
-    .index("by_owner_token", ["ownerUserId", "token"])
-    .index("by_owner", ["ownerUserId"]),
+    .index("by_ownerUserId_and_token_and_operationId", ["ownerUserId", "token", "operationId"])
+    .index("by_ownerUserId_and_token", ["ownerUserId", "token"])
+    .index("by_ownerUserId", ["ownerUserId"]),
 
   pullListImportReceiptChunks: defineTable({
     ownerUserId: v.id("users"),
@@ -571,9 +571,14 @@ export default defineSchema({
     granted: v.array(pullListImportQuantityValidator),
     createdAt: v.number(),
   })
-    .index("by_owner_token_op", ["ownerUserId", "token", "operationId", "chunkIndex"])
-    .index("by_owner_token", ["ownerUserId", "token"])
-    .index("by_owner", ["ownerUserId"]),
+    .index("by_ownerUserId_and_token_and_operationId_and_chunkIndex", [
+      "ownerUserId",
+      "token",
+      "operationId",
+      "chunkIndex",
+    ])
+    .index("by_ownerUserId_and_token", ["ownerUserId", "token"])
+    .index("by_ownerUserId", ["ownerUserId"]),
 
   pullListImportedCopies: defineTable({
     ownerUserId: v.id("users"),
@@ -582,9 +587,14 @@ export default defineSchema({
     copyId: v.string(),
     importedAt: v.number(),
   })
-    .index("by_owner_token_item_copy", ["ownerUserId", "token", "itemId", "copyId"])
-    .index("by_owner_token", ["ownerUserId", "token"])
-    .index("by_owner", ["ownerUserId"]),
+    .index("by_ownerUserId_and_token_and_itemId_and_copyId", [
+      "ownerUserId",
+      "token",
+      "itemId",
+      "copyId",
+    ])
+    .index("by_ownerUserId_and_token", ["ownerUserId", "token"])
+    .index("by_ownerUserId", ["ownerUserId"]),
 
   deckSuggestions: defineTable({
     deckId: v.id("decks"),

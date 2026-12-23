@@ -1,4 +1,5 @@
 import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter"
+import { paginationOptsValidator, paginationResultValidator } from "convex/server"
 import { ConvexError, v } from "convex/values"
 
 import { components, internal } from "./_generated/api"
@@ -72,7 +73,7 @@ async function deletePullListCopies(
 ): Promise<boolean> {
   const copies = await ctx.db
     .query("pullListCopies")
-    .withIndex("by_pull_list", (q) => q.eq("pullListId", pullListId))
+    .withIndex("by_pullListId", (q) => q.eq("pullListId", pullListId))
     .take(IMPORT_CLEANUP_BATCH_SIZE)
   for (const copy of copies) await ctx.db.delete(copy._id)
   return copies.length >= IMPORT_CLEANUP_BATCH_SIZE
@@ -133,7 +134,9 @@ async function loadItemCopyRows(
 ): Promise<Doc<"pullListCopies">[]> {
   return ctx.db
     .query("pullListCopies")
-    .withIndex("by_pull_list_item", (q) => q.eq("pullListId", pullListId).eq("itemId", itemId))
+    .withIndex("by_pullListId_and_itemId", (q) =>
+      q.eq("pullListId", pullListId).eq("itemId", itemId),
+    )
     .order("asc")
     .take(MAX_PULL_LIST_QUANTITY)
 }
@@ -152,7 +155,7 @@ async function loadSpecificPullListItemsWithCopies(
   if (targets.length > 20) {
     const rows = await ctx.db
       .query("pullListCopies")
-      .withIndex("by_pull_list", (q) => q.eq("pullListId", doc._id))
+      .withIndex("by_pullListId", (q) => q.eq("pullListId", doc._id))
       .order("asc")
       .take(MAX_PULL_LIST_COPIES + 1)
     if (rows.length <= MAX_PULL_LIST_COPIES) {
@@ -269,7 +272,7 @@ async function loadReceiptGranted(
   if (!receipt.chunked) return receipt.granted
   const chunks = await ctx.db
     .query("pullListImportReceiptChunks")
-    .withIndex("by_owner_token_op", (q) =>
+    .withIndex("by_ownerUserId_and_token_and_operationId_and_chunkIndex", (q) =>
       q
         .eq("ownerUserId", receipt.ownerUserId)
         .eq("token", receipt.token)
@@ -314,21 +317,27 @@ async function deletePullListImportArtifacts(
 ): Promise<boolean> {
   const receipts = await ctx.db
     .query("pullListImportReceipts")
-    .withIndex("by_owner_token", (q) => q.eq("ownerUserId", ownerUserId).eq("token", token))
+    .withIndex("by_ownerUserId_and_token", (q) =>
+      q.eq("ownerUserId", ownerUserId).eq("token", token),
+    )
     .take(IMPORT_CLEANUP_BATCH_SIZE)
   for (const receipt of receipts) await ctx.db.delete(receipt._id)
   if (receipts.length >= IMPORT_CLEANUP_BATCH_SIZE) return true
 
   const chunks = await ctx.db
     .query("pullListImportReceiptChunks")
-    .withIndex("by_owner_token", (q) => q.eq("ownerUserId", ownerUserId).eq("token", token))
+    .withIndex("by_ownerUserId_and_token", (q) =>
+      q.eq("ownerUserId", ownerUserId).eq("token", token),
+    )
     .take(IMPORT_CHUNK_CLEANUP_BATCH_SIZE)
   for (const chunk of chunks) await ctx.db.delete(chunk._id)
   if (chunks.length >= IMPORT_CHUNK_CLEANUP_BATCH_SIZE) return true
 
   const copies = await ctx.db
     .query("pullListImportedCopies")
-    .withIndex("by_owner_token", (q) => q.eq("ownerUserId", ownerUserId).eq("token", token))
+    .withIndex("by_ownerUserId_and_token", (q) =>
+      q.eq("ownerUserId", ownerUserId).eq("token", token),
+    )
     .take(IMPORT_CLEANUP_BATCH_SIZE)
   for (const copy of copies) await ctx.db.delete(copy._id)
   return copies.length >= IMPORT_CLEANUP_BATCH_SIZE
@@ -347,7 +356,9 @@ async function loadTokenImportedCopyMap(
 ): Promise<TokenImportedCopyIndex> {
   const rows = await ctx.db
     .query("pullListImportedCopies")
-    .withIndex("by_owner_token", (q) => q.eq("ownerUserId", ownerUserId).eq("token", token))
+    .withIndex("by_ownerUserId_and_token", (q) =>
+      q.eq("ownerUserId", ownerUserId).eq("token", token),
+    )
     .order("desc")
     .take(MAX_IMPORTED_COPY_ROWS_PER_PULL_LIST + 1)
   const truncated = rows.length > MAX_IMPORTED_COPY_ROWS_PER_PULL_LIST
@@ -386,7 +397,7 @@ async function knownLiveImportedCopyIds(
     const checks = await mapWithConcurrency(missing, COPY_IO_CONCURRENCY, async (copyId) => {
       const row = await ctx.db
         .query("pullListImportedCopies")
-        .withIndex("by_owner_token_item_copy", (q) =>
+        .withIndex("by_ownerUserId_and_token_and_itemId_and_copyId", (q) =>
           q
             .eq("ownerUserId", ownerUserId)
             .eq("token", token)
@@ -431,7 +442,7 @@ async function recordImportedCopyIds(
     if (importedIndex.truncated && !alreadyCheckedMissing?.has(copyId)) {
       const existing = await ctx.db
         .query("pullListImportedCopies")
-        .withIndex("by_owner_token_item_copy", (q) =>
+        .withIndex("by_ownerUserId_and_token_and_itemId_and_copyId", (q) =>
           q
             .eq("ownerUserId", ownerUserId)
             .eq("token", token)
@@ -1065,42 +1076,36 @@ export const itemCopies = query({
   },
 })
 
+const pulledCopyPageItemValidator = v.object({
+  itemId: v.string(),
+  copy: pullListPulledCopyValidator,
+})
+
 export const listPulledCopies = query({
   args: {
     token: v.string(),
-    cursor: v.optional(v.string()),
-    limit: v.optional(v.number()),
+    paginationOpts: paginationOptsValidator,
   },
-  returns: v.object({
-    entries: v.array(
-      v.object({
-        itemId: v.string(),
-        copy: pullListPulledCopyValidator,
-      }),
-    ),
-    nextCursor: v.optional(v.string()),
-    isDone: v.boolean(),
-  }),
+  returns: paginationResultValidator(pulledCopyPageItemValidator),
   handler: async (ctx, args) => {
     if (!SHARE_TOKEN.test(args.token)) {
-      return { entries: [], isDone: true }
+      return { page: [], isDone: true, continueCursor: "" }
     }
     const doc = await ctx.db
       .query("pullLists")
       .withIndex("by_token", (q) => q.eq("token", args.token))
       .unique()
     if (!doc) {
-      return { entries: [], isDone: true }
+      return { page: [], isDone: true, continueCursor: "" }
     }
-    const numItems = Math.min(Math.max(Math.floor(args.limit ?? 150), 1), 200)
     const page = await ctx.db
       .query("pullListCopies")
-      .withIndex("by_pull_list", (q) => q.eq("pullListId", doc._id))
+      .withIndex("by_pullListId", (q) => q.eq("pullListId", doc._id))
       .order("asc")
-      .paginate({ numItems, cursor: args.cursor ?? null })
+      .paginate(args.paginationOpts)
     const entries: { itemId: string; copy: PullListPulledCopy }[] = []
     const seen = new Set<string>()
-    if (!args.cursor) {
+    if (!args.paginationOpts.cursor) {
       for (const item of doc.items) {
         for (const copy of item.pulledCopies ?? []) {
           const key = `${item.id}\u0000${copy.id}`
@@ -1117,9 +1122,8 @@ export const listPulledCopies = query({
       entries.push({ itemId: row.itemId, copy: toPulledCopy(row) })
     }
     return {
-      entries,
-      ...(page.isDone ? {} : { nextCursor: page.continueCursor }),
-      isDone: page.isDone,
+      ...page,
+      page: entries,
     }
   },
 })
@@ -1232,7 +1236,7 @@ export const recordPulledCopy = mutation({
       if (item.pulledCopies?.some((entry) => entry.id === copyId)) return true
       const row = await ctx.db
         .query("pullListCopies")
-        .withIndex("by_pull_list_item_copy", (q) =>
+        .withIndex("by_pullListId_and_itemId_and_copyId", (q) =>
           q.eq("pullListId", doc._id).eq("itemId", item.id).eq("copyId", copyId),
         )
         .unique()
@@ -1243,7 +1247,7 @@ export const recordPulledCopy = mutation({
       if (totalPulled < MAX_PULL_LIST_COPIES) return
       const existingCopyRows = await ctx.db
         .query("pullListCopies")
-        .withIndex("by_pull_list", (q) => q.eq("pullListId", doc._id))
+        .withIndex("by_pullListId", (q) => q.eq("pullListId", doc._id))
         .take(MAX_PULL_LIST_COPIES)
       const legacyCopyCount = doc.items.reduce(
         (sum, entry) => sum + (entry.pulledCopies?.length ?? 0),
@@ -1408,7 +1412,7 @@ export const updatePulledCopy = mutation({
     const item = doc.items[index]
     const copyRow = await ctx.db
       .query("pullListCopies")
-      .withIndex("by_pull_list_item_copy", (q) =>
+      .withIndex("by_pullListId_and_itemId_and_copyId", (q) =>
         q.eq("pullListId", doc._id).eq("itemId", args.itemId).eq("copyId", args.copyId),
       )
       .unique()
@@ -1549,7 +1553,7 @@ export const removePulledCopy = mutation({
     const item = doc.items[index]
     const copyRow = await ctx.db
       .query("pullListCopies")
-      .withIndex("by_pull_list_item_copy", (q) =>
+      .withIndex("by_pullListId_and_itemId_and_copyId", (q) =>
         q.eq("pullListId", doc._id).eq("itemId", args.itemId).eq("copyId", args.copyId),
       )
       .unique()
@@ -1844,7 +1848,7 @@ export const claimImport = mutation({
         .unique(),
       ctx.db
         .query("pullListImportReceipts")
-        .withIndex("by_owner_token_op", (q) =>
+        .withIndex("by_ownerUserId_and_token_and_operationId", (q) =>
           q.eq("ownerUserId", user._id).eq("token", args.token).eq("operationId", operationId),
         )
         .unique(),
@@ -1895,7 +1899,9 @@ export const claimImport = mutation({
     const currentLegacyOps = existing?.recentOps ?? []
     const pendingReceipts = await ctx.db
       .query("pullListImportReceipts")
-      .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))
+      .withIndex("by_ownerUserId_and_token", (q) =>
+        q.eq("ownerUserId", user._id).eq("token", args.token),
+      )
       .take(MAX_RECENT_IMPORT_OPS)
     if (pendingReceipts.length + currentLegacyOps.length >= MAX_RECENT_IMPORT_OPS) {
       throw new ConvexError({
@@ -2135,14 +2141,14 @@ export const ackImport = mutation({
     }
     const receipt = await ctx.db
       .query("pullListImportReceipts")
-      .withIndex("by_owner_token_op", (q) =>
+      .withIndex("by_ownerUserId_and_token_and_operationId", (q) =>
         q.eq("ownerUserId", user._id).eq("token", args.token).eq("operationId", operationId),
       )
       .unique()
     if (receipt) await ctx.db.delete(receipt._id)
     const receiptChunks = await ctx.db
       .query("pullListImportReceiptChunks")
-      .withIndex("by_owner_token_op", (q) =>
+      .withIndex("by_ownerUserId_and_token_and_operationId_and_chunkIndex", (q) =>
         q.eq("ownerUserId", user._id).eq("token", args.token).eq("operationId", operationId),
       )
       .take(MAX_RECEIPT_CHUNKS)

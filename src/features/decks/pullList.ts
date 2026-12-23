@@ -1058,26 +1058,6 @@ function resolveSinglePullListCopyInput(
     fallbackSet || fallbackCollector
       ? `name:${fallbackNameKey}:${fallbackSet}:${fallbackCollector}`
       : `name:${fallbackNameKey}`
-  const canInheritItemCardId =
-    !isDifferentCard && (!copy.printingId || copy.printingId === item.printingId)
-  const cardId =
-    catalogPrinting?.cardId ??
-    copy.cardId ??
-    (canInheritItemCardId ? item.cardId : undefined) ??
-    `name:${fallbackNameKey}`
-  const printingId =
-    catalogPrinting?.printingId ??
-    copy.printingId ??
-    (canInheritItemPrinting ? item.printingId : undefined) ??
-    fallbackPrintingId
-  const setCode =
-    catalogPrinting?.setCode ?? copy.setCode ?? (canInheritItemPrinting ? (item.setCode ?? "") : "")
-  const collectorNumber =
-    catalogPrinting?.collectorNumber ??
-    copy.collectorNumber ??
-    (canInheritItemPrinting ? (item.collectorNumber ?? "") : "")
-  const condition = validCondition(copy.condition ?? item.condition)
-  const finish = validFinish(copy.finish) ?? preferredFinish(catalogPrinting, capabilities)
   const samePrintingAsItem =
     !isDifferentCard &&
     !copyHasDifferentCardId &&
@@ -1092,9 +1072,40 @@ function resolveSinglePullListCopyInput(
       Boolean(copy.printingId && item.printingId && copy.printingId === item.printingId) ||
       Boolean(
         !copy.printingId &&
-        !item.printingId &&
         ((copy.setCode && item.setCode) || (copy.collectorNumber && item.collectorNumber)),
       ))
+  const confirmedSamePrintingAsItem =
+    samePrintingAsItem &&
+    (canInheritItemPrinting ||
+      Boolean(copy.printingId && item.printingId && copy.printingId === item.printingId) ||
+      Boolean(
+        !copy.printingId &&
+        copy.setCode &&
+        item.setCode &&
+        copy.collectorNumber &&
+        item.collectorNumber,
+      ))
+  const canInheritItemCardId = capabilities.printingLevelIdentity
+    ? confirmedSamePrintingAsItem
+    : !isDifferentCard && (!copy.printingId || copy.printingId === item.printingId)
+  const cardId =
+    catalogPrinting?.cardId ??
+    copy.cardId ??
+    (canInheritItemCardId ? item.cardId : undefined) ??
+    (capabilities.printingLevelIdentity ? fallbackPrintingId : `name:${fallbackNameKey}`)
+  const printingId =
+    catalogPrinting?.printingId ??
+    copy.printingId ??
+    (canInheritItemPrinting ? item.printingId : undefined) ??
+    fallbackPrintingId
+  const setCode =
+    catalogPrinting?.setCode ?? copy.setCode ?? (canInheritItemPrinting ? (item.setCode ?? "") : "")
+  const collectorNumber =
+    catalogPrinting?.collectorNumber ??
+    copy.collectorNumber ??
+    (canInheritItemPrinting ? (item.collectorNumber ?? "") : "")
+  const condition = validCondition(copy.condition ?? item.condition)
+  const finish = validFinish(copy.finish) ?? preferredFinish(catalogPrinting, capabilities)
   const imageUrl =
     copy.imageUrl ?? catalogPrinting?.imageUrl ?? (samePrintingAsItem ? item.imageUrl : undefined)
   const smallImageUrl =
@@ -1275,6 +1286,7 @@ function planPullListDeckChanges(
     }
   }
 
+  const capabilities = systemCommerceCapabilities(game)
   for (const entry of entries) {
     if (entry.quantity <= 0) continue
     const { item } = entry
@@ -1293,8 +1305,28 @@ function planPullListDeckChanges(
           !copy.printingId &&
           !copyHasOwnSetOrCollector &&
           (item.pulledCopies?.length ?? 0) <= 1
-        const canInheritItemCardId =
-          !isDifferentCard && (!copy.printingId || copy.printingId === item.printingId)
+        const confirmedSameOfferedPrinting =
+          !isDifferentCard &&
+          (!copy.printingId || !item.printingId || copy.printingId === item.printingId) &&
+          (!copy.setCode ||
+            !item.setCode ||
+            copy.setCode.trim().toLowerCase() === item.setCode.trim().toLowerCase()) &&
+          (!copy.collectorNumber ||
+            !item.collectorNumber ||
+            copy.collectorNumber.trim().toLowerCase() ===
+              item.collectorNumber.trim().toLowerCase()) &&
+          (canFallbackItem ||
+            Boolean(copy.printingId && item.printingId && copy.printingId === item.printingId) ||
+            Boolean(
+              !copy.printingId &&
+              copy.setCode &&
+              item.setCode &&
+              copy.collectorNumber &&
+              item.collectorNumber,
+            ))
+        const canInheritItemCardId = capabilities.printingLevelIdentity
+          ? confirmedSameOfferedPrinting
+          : !isDifferentCard && (!copy.printingId || copy.printingId === item.printingId)
         push({
           kind: "add",
           name: printing?.name ?? copyName,
@@ -1330,7 +1362,8 @@ function planPullListDeckChanges(
     }
 
     for (const copy of selectedCopies) {
-      if (!copy.replacement) continue
+      const isRenamed = Boolean(copy.name && nameSearchKey(copy.name) !== nameSearchKey(item.name))
+      if (!copy.replacement && !isRenamed) continue
       const copyName = copy.name ?? item.name
       const printing = resolveDeckChangePrinting(game, copyName, copy)
       push({

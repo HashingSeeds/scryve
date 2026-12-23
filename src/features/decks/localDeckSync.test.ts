@@ -3,7 +3,13 @@ import { ConvexError } from "convex/values"
 
 import { captureAnalytics } from "@/utils/analytics"
 import { ErrorType, reportCrash } from "@/utils/crashReporting"
+import * as storage from "@/utils/storage"
 
+import {
+  loadUnresolvedLostCards,
+  lostCardsStorageKey,
+  saveUnresolvedLostCards,
+} from "./deckScanLostCards"
 import type { DeckSyncSnapshot } from "./decksSync"
 import {
   addGuestDeckVersion,
@@ -736,5 +742,41 @@ describe("versions", () => {
       { number: 1, name: "Current", note: undefined, cards: bolt },
       { number: 3, name: "Tuned", note: "More reach", cards: shock },
     ])
+  })
+
+  test("migrates unresolved lost cards across guest sync and move back to device", async () => {
+    const local = saveGuestDeck({ ...deck, cards: bolt }, { deckKey: "stable-key" })
+    const guestKey = `guest:${local.localId}:v1`
+    saveUnresolvedLostCards(guestKey, [{ name: "Lightning Bolt", quantity: 1 }])
+
+    const serverVersion = { _id: "version-1", versionNumber: 1, name: "Current", updatedAt: 10 }
+    mockImportGuest.mockResolvedValue({
+      status: "imported",
+      deckId,
+      localUpdatedAt: local.updatedAt,
+    })
+    mockQuery.mockResolvedValue({
+      deck: { ...deck, _id: deckId, deckKey: "stable-key", syncRevision: 2 },
+      version: { ...serverVersion, createdAt: 10 },
+      versions: [serverVersion],
+      cards: [{ _id: "card-1", _creationTime: 1, deckVersionId: serverVersion._id, ...bolt[0] }],
+    })
+
+    await expect(renderSync().sync(local.localId)).resolves.toEqual({ status: "synced", deckId })
+    expect(loadUnresolvedLostCards(`synced:${deckId}:${serverVersion._id}`)).toEqual({
+      ok: true,
+      cards: [{ name: "Lightning Bolt", quantity: 1 }],
+    })
+    expect(storage.loadString(lostCardsStorageKey(guestKey)!)).toBeNull()
+
+    const movedLocalId = await renderSync().keepOnDevice(deckId)
+    expect(loadUnresolvedLostCards(`guest:${movedLocalId}:v1`)).toEqual({
+      ok: true,
+      cards: [{ name: "Lightning Bolt", quantity: 1 }],
+    })
+    expect(
+      storage.loadString(lostCardsStorageKey(`synced:${deckId}:${serverVersion._id}`)!),
+    ).toBeNull()
+    saveUnresolvedLostCards(`guest:${movedLocalId}:v1`, [])
   })
 })

@@ -149,9 +149,11 @@ import {
 } from "./deckCards"
 import { isCommanderPick, sideboardSection } from "./deckDraft"
 import {
+  appendUnresolvedLostCards,
   loadUnresolvedLostCards,
   lostCardsStorageKey,
   saveUnresolvedLostCards,
+  type LostCardsLoadResult,
 } from "./deckScanLostCards"
 import { deckScanSlot, matchesScan, type DeckScanSlot } from "./deckScanSlot"
 import type { KnownCardEntry } from "./deckVersionsCache"
@@ -1401,8 +1403,8 @@ export function CardSearch({
   function removeRestoredFromPendingLostCards(restored: readonly ListEntry[]) {
     if (restored.length === 0) return
     const pending = readPendingLostCards()
-    if (pending.length === 0) return
-    const nextPending = [...pending]
+    if (!pending.ok || pending.cards.length === 0) return
+    const nextPending = [...pending.cards]
     let removedAny = false
     for (const entry of restored) {
       const target = JSON.stringify(entry)
@@ -1791,7 +1793,7 @@ export function CardSearch({
               lostCards: [...(scan.lostCards ?? []), nextReplaced],
             })
           } else if (rollback) {
-            persistUnresolvedLostCards([...readPendingLostCards(), scan.replacedCard])
+            appendPendingLostCards([scan.replacedCard])
             const nextSlot: DeckScanSlot = {
               kind: "extra",
               section: targetSection,
@@ -2161,9 +2163,9 @@ export function CardSearch({
     return true
   }
 
-  function readPendingLostCards(): ListEntry[] {
+  function readPendingLostCards(): LostCardsLoadResult {
     const key = deckKey ? lostCardsStorageKey(deckVersionKey) : undefined
-    if (!key) return unresolvedLostCards.current
+    if (!key) return { ok: true, cards: unresolvedLostCards.current }
     return loadUnresolvedLostCards(deckVersionKey)
   }
 
@@ -2173,11 +2175,20 @@ export function CardSearch({
     saveUnresolvedLostCards(deckVersionKey, cards)
   }
 
+  function appendPendingLostCards(extraCards: ListEntry[]) {
+    if (extraCards.length === 0) return
+    if (!deckKey) {
+      unresolvedLostCards.current = [...unresolvedLostCards.current, ...extraCards]
+      return
+    }
+    appendUnresolvedLostCards(deckVersionKey, extraCards)
+  }
+
   const restorePendingLostRef = useRef<() => void>(() => {})
   restorePendingLostRef.current = () => {
     const pending = readPendingLostCards()
-    if (pending.length === 0) return
-    const result = restoreLostCards(pending)
+    if (!pending.ok || pending.cards.length === 0) return
+    const result = restoreLostCards(pending.cards)
     persistUnresolvedLostCards(result.remaining)
   }
 
@@ -3239,19 +3250,26 @@ export function CardSearch({
               : undefined
           }
           onClose={() => {
-            const pendingLost: ListEntry[] = [...readPendingLostCards()]
+            const sessionLost: ListEntry[] = []
             for (const scan of deckScans.current.values()) {
-              if (scan.lostCards?.length) pendingLost.push(...scan.lostCards)
-              if (scan.replacedCard && scan.replacedCardLost) pendingLost.push(scan.replacedCard)
+              if (scan.lostCards?.length) sessionLost.push(...scan.lostCards)
+              if (scan.replacedCard && scan.replacedCardLost) sessionLost.push(scan.replacedCard)
             }
             for (const removed of removedDeckScans.current.values()) {
-              if (removed.lostCards?.length) pendingLost.push(...removed.lostCards)
+              if (removed.lostCards?.length) sessionLost.push(...removed.lostCards)
               if (removed.replacedCard && removed.replacedCardRemoved) {
-                pendingLost.push(removed.replacedCard)
+                sessionLost.push(removed.replacedCard)
               }
             }
-            const restored = restoreLostCards(pendingLost)
-            persistUnresolvedLostCards(restored.remaining)
+            const pending = readPendingLostCards()
+            const restored = restoreLostCards(
+              pending.ok ? [...pending.cards, ...sessionLost] : sessionLost,
+            )
+            if (pending.ok) {
+              persistUnresolvedLostCards(restored.remaining)
+            } else if (restored.remaining.length > 0) {
+              appendPendingLostCards(restored.remaining)
+            }
             if (restored.error) setMessage(restored.error)
             scannedEntries.current.clear()
             scannedEntriesById.current.clear()

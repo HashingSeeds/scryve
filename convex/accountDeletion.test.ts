@@ -1069,7 +1069,7 @@ describe("account deletion", () => {
       await t.run((ctx) =>
         ctx.db
           .query("pullListImportReceipts")
-          .withIndex("by_owner", (q) => q.eq("ownerUserId", ownerId))
+          .withIndex("by_ownerUserId", (q) => q.eq("ownerUserId", ownerId))
           .collect(),
       ),
     ).toHaveLength(0)
@@ -1077,7 +1077,7 @@ describe("account deletion", () => {
       await t.run((ctx) =>
         ctx.db
           .query("pullListImportReceipts")
-          .withIndex("by_owner", (q) => q.eq("ownerUserId", otherId))
+          .withIndex("by_ownerUserId", (q) => q.eq("ownerUserId", otherId))
           .collect(),
       ),
     ).toHaveLength(1)
@@ -1089,7 +1089,7 @@ describe("account deletion", () => {
       await t.run((ctx) =>
         ctx.db
           .query("pullListImportReceiptChunks")
-          .withIndex("by_owner", (q) => q.eq("ownerUserId", ownerId))
+          .withIndex("by_ownerUserId", (q) => q.eq("ownerUserId", ownerId))
           .collect(),
       ),
     ).toHaveLength(0)
@@ -1097,7 +1097,7 @@ describe("account deletion", () => {
       await t.run((ctx) =>
         ctx.db
           .query("pullListImportReceiptChunks")
-          .withIndex("by_owner", (q) => q.eq("ownerUserId", otherId))
+          .withIndex("by_ownerUserId", (q) => q.eq("ownerUserId", otherId))
           .collect(),
       ),
     ).toHaveLength(1)

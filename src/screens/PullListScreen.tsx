@@ -534,15 +534,15 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       try {
         const byItem = new Map<string, PullListPulledCopy[]>()
         const seen = new Set<string>()
-        let cursor: string | undefined
+        let cursor: string | null = null
         while (true) {
-          const page = await convex.query(api.pullLists.listPulledCopies, {
-            token: pullList.token,
-            ...(cursor ? { cursor } : {}),
-            limit: 150,
-          })
+          const page: FunctionReturnType<typeof api.pullLists.listPulledCopies> =
+            await convex.query(api.pullLists.listPulledCopies, {
+              token: pullList.token,
+              paginationOpts: { numItems: 150, cursor },
+            })
           if (cancelled) return
-          for (const entry of page.entries) {
+          for (const entry of page.page) {
             const key = `${entry.itemId}\u0000${entry.copy.id}`
             if (seen.has(key)) continue
             seen.add(key)
@@ -550,8 +550,8 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
             if (list) list.push(entry.copy)
             else byItem.set(entry.itemId, [entry.copy])
           }
-          if (page.isDone || !page.nextCursor) break
-          cursor = page.nextCursor
+          if (page.isDone || !page.continueCursor) break
+          cursor = page.continueCursor
         }
         if (cancelled) return
         setConfirmCopiesState({
@@ -783,18 +783,20 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     const copyId = randomUUID()
     const copy = buildPulledCopy(copyId, scan, false)
     const nextPulled = Math.min(match.item.quantity, match.item.pulled + 1)
-    scanCopiesRef.current.set(scan.id, {
-      itemId: match.item.id,
-      copyId,
-      mode: "match",
-      name: scan.name,
-      copy,
-    })
+    if (!scan.detached) {
+      scanCopiesRef.current.set(scan.id, {
+        itemId: match.item.id,
+        copyId,
+        mode: "match",
+        name: scan.name,
+        copy,
+      })
+    }
     const settled = dispatchRecordCopy({
       itemId: match.item.id,
       mode: "match",
       cardName: match.item.name,
-      scanId: scan.id,
+      ...(scan.detached ? {} : { scanId: scan.id }),
       copy,
     })
     return {

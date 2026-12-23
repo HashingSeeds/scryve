@@ -1668,13 +1668,13 @@ describe("pull lists", () => {
         .unique()
       const receipts = await ctx.db
         .query("pullListImportReceipts")
-        .withIndex("by_owner_token", (q) =>
+        .withIndex("by_ownerUserId_and_token", (q) =>
           q.eq("ownerUserId", pullList.ownerUserId).eq("token", token),
         )
         .collect()
       const importedCopies = await ctx.db
         .query("pullListImportedCopies")
-        .withIndex("by_owner_token", (q) =>
+        .withIndex("by_ownerUserId_and_token", (q) =>
           q.eq("ownerUserId", pullList.ownerUserId).eq("token", token),
         )
         .collect()
@@ -1706,7 +1706,7 @@ describe("pull lists", () => {
       if (!pullList) return []
       return ctx.db
         .query("pullListImportReceipts")
-        .withIndex("by_owner_token", (q) =>
+        .withIndex("by_ownerUserId_and_token", (q) =>
           q.eq("ownerUserId", pullList.ownerUserId).eq("token", token),
         )
         .collect()
@@ -1902,15 +1902,17 @@ describe("pull lists", () => {
     const item49Copies = await owner.query(api.pullLists.itemCopies, { token, itemId: "item-49" })
     expect(item49Copies[0]?.id).toBe("copy-49")
 
-    const page1 = await owner.query(api.pullLists.listPulledCopies, { token, limit: 30 })
-    expect(page1.entries).toHaveLength(30)
+    const page1 = await owner.query(api.pullLists.listPulledCopies, {
+      token,
+      paginationOpts: { numItems: 30, cursor: null },
+    })
+    expect(page1.page).toHaveLength(30)
     expect(page1.isDone).toBe(false)
     const page2 = await owner.query(api.pullLists.listPulledCopies, {
       token,
-      cursor: page1.nextCursor,
-      limit: 30,
+      paginationOpts: { numItems: 30, cursor: page1.continueCursor },
     })
-    expect(page2.entries).toHaveLength(20)
+    expect(page2.page).toHaveLength(20)
     expect(page2.isDone).toBe(true)
 
     await t.mutation(api.pullLists.setPulled, { token, itemId: "item-1", pulled: 0 })
@@ -1933,7 +1935,7 @@ describe("pull lists", () => {
     const remainingCopies = await t.run((ctx) =>
       ctx.db
         .query("pullListCopies")
-        .withIndex("by_pull_list", (q) => q.eq("pullListId", docId))
+        .withIndex("by_pullListId", (q) => q.eq("pullListId", docId))
         .collect(),
     )
     expect(remainingCopies).toHaveLength(0)

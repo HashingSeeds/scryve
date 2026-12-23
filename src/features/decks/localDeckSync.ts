@@ -4,12 +4,17 @@ import { type ConvexReactClient, useConvex, useMutation } from "convex/react"
 import type { FunctionArgs, FunctionReturnType } from "convex/server"
 import { ConvexError } from "convex/values"
 
+import {
+  currentCollectionScope,
+  LOCAL_COLLECTION_SCOPE,
+} from "@/features/collection/collectionStore"
 import { translate } from "@/i18n/translate"
 import { captureAnalytics } from "@/utils/analytics"
 import { convexErrorCode } from "@/utils/convexError"
 import { ErrorType, reportCrash } from "@/utils/crashReporting"
 
 import { storedVersionName } from "./deckCopy"
+import { loadUnresolvedLostCards, migrateUnresolvedLostCards } from "./deckScanLostCards"
 import { getDeckSyncController, isDeckSyncEnabled, type DeckSyncSnapshot } from "./decksSync"
 import { useDeckMetadataWrites } from "./decksSyncWrites"
 import { useDeckVersionWrites } from "./decksVersionWrites"
@@ -217,13 +222,43 @@ export function useLocalDeckSync(ownerId: string | undefined) {
   // why: importGuest has no pick, so a device deck bringing an older version points the new account deck at the same position.
   const carryBringing = useCallback(
     async (deckId: Id<"decks">, local: GuestDeck) => {
-      const position = guestDeckVersions(local).findIndex(
+      const guestVersions = guestDeckVersions(local)
+      const position = guestVersions.findIndex(
         (version) => version.number === guestDeckBringing(local),
       )
-      if (!local.versions || position === local.versions.length - 1) return
-      const { versions } = await convex.query(api.decks.detail, { deckId })
-      const versionId = versions[position]?._id
-      if (versionId) await setBringing({ deckId, versionId })
+      const needsBringing = Boolean(local.versions && position !== local.versions.length - 1)
+      const activeScope = currentCollectionScope()
+      const scopesToCheck =
+        activeScope === LOCAL_COLLECTION_SCOPE
+          ? [LOCAL_COLLECTION_SCOPE]
+          : [LOCAL_COLLECTION_SCOPE, activeScope]
+      const hasGuestLostCards = guestVersions.some((version) => {
+        const guestKey = `guest:${local.localId}:v${version.number}`
+        return scopesToCheck.some((scope) => {
+          const loaded = loadUnresolvedLostCards(guestKey, scope)
+          return !loaded.ok || loaded.cards.length > 0
+        })
+      })
+      if (!needsBringing && !hasGuestLostCards) return
+      const { versions, version: selectedVersion } = await convex.query(api.decks.detail, {
+        deckId,
+      })
+      if (needsBringing) {
+        const versionId = versions[position]?._id
+        if (versionId) await setBringing({ deckId, versionId })
+      }
+      if (hasGuestLostCards) {
+        guestVersions.forEach((version, index) => {
+          const versionId =
+            versions[index]?._id ?? (guestVersions.length === 1 ? selectedVersion?._id : undefined)
+          if (!versionId) return
+          const guestKey = `guest:${local.localId}:v${version.number}`
+          const syncedKey = `synced:${deckId}:${versionId}`
+          for (const fromScope of scopesToCheck) {
+            migrateUnresolvedLostCards(guestKey, syncedKey, activeScope, fromScope)
+          }
+        })
+      }
     },
     [convex, setBringing],
   )
@@ -379,6 +414,26 @@ export function useLocalDeckSync(ownerId: string | undefined) {
             })),
           })
           getDeckSyncController(convex, ownerId).acceptMetadata([removed])
+          const activeScope = currentCollectionScope()
+          const targetVersions =
+            detail.versions.length > 0
+              ? detail.versions.map((version) => ({
+                  id: version._id,
+                  number: version.versionNumber,
+                }))
+              : detail.version
+                ? [{ id: detail.version._id, number: 1 }]
+                : []
+          for (const version of targetVersions) {
+            const syncedKey = `synced:${deckId}:${version.id}`
+            const loaded = loadUnresolvedLostCards(syncedKey, activeScope)
+            if (loaded.ok && loaded.cards.length === 0) continue
+            migrateUnresolvedLostCards(
+              syncedKey,
+              `guest:${draft.localId}:v${version.number}`,
+              activeScope,
+            )
+          }
         } catch (cause) {
           // why: a lost reply may hide a committed move; only a server refusal can discard the copy.
           if (!existing && cause instanceof ConvexError) deleteGuestDeck(draft.localId)

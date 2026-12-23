@@ -1584,4 +1584,62 @@ describe("pullList helpers", () => {
     }
     expect(formatPullListCopiesSummary(item)).toBe("")
   })
+
+  it("does not inherit a parent Pokemon cardId for a different set/collector printing when catalog is unavailable", () => {
+    const item: PullListItem = {
+      id: "pika-sv1",
+      name: "Pikachu",
+      cardId: "sv1-001",
+      printingId: "sv1-001",
+      setCode: "sv1",
+      collectorNumber: "001",
+      quantity: 2,
+      pulled: 2,
+      pulledCopies: [
+        { id: "pika-same", setCode: "sv1", collectorNumber: "001", finish: "nonfoil" },
+        { id: "pika-other", setCode: "sv2", collectorNumber: "062", finish: "nonfoil" },
+      ],
+    }
+    const inputs = resolvePullListCollectionInputs("pokemon", [
+      { item, quantity: 2, copies: item.pulledCopies },
+    ])
+    expect(inputs).toHaveLength(2)
+    expect(inputs[0]?.cardId).toBe("sv1-001")
+    expect(inputs[1]?.cardId).toBe("name:pikachu:sv2:062")
+    expect(inputs[1]?.printingId).toBe("name:pikachu:sv2:062")
+  })
+
+  it("treats renamed requested copies as replacements in deck changes even without replacement flag", () => {
+    const item: PullListItem = {
+      id: "req-bolt",
+      name: "Lightning Bolt",
+      cardId: "11111111-1111-4111-8111-111111111111",
+      printingId: "22222222-2222-4222-8222-222222222222",
+      quantity: 1,
+      pulled: 1,
+      pulledCopies: [
+        {
+          id: "copy-chain",
+          name: "Chain Lightning",
+          cardId: "33333333-3333-4333-8333-333333333333",
+          printingId: "44444444-4444-4444-8444-444444444444",
+          finish: "nonfoil",
+        },
+      ],
+    }
+    expect(
+      buildPullListDeckChanges("mtg", [{ item, quantity: 1, copies: item.pulledCopies }]),
+    ).toEqual([
+      {
+        kind: "replace",
+        name: "Chain Lightning",
+        quantity: 1,
+        cardId: "33333333-3333-4333-8333-333333333333",
+        printingId: "44444444-4444-4444-8444-444444444444",
+        replacedName: "Lightning Bolt",
+        replacedCardId: "11111111-1111-4111-8111-111111111111",
+        replacedPrintingId: "22222222-2222-4222-8222-222222222222",
+      },
+    ])
+  })
 })

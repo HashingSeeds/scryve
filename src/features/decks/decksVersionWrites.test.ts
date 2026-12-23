@@ -1,9 +1,11 @@
 import type { ConvexReactClient } from "convex/react"
 import { ConvexError } from "convex/values"
 
+import { LOCAL_COLLECTION_SCOPE } from "@/features/collection/collectionStore"
 import * as storage from "@/utils/storage"
 
 import {
+  appendUnresolvedLostCards,
   loadUnresolvedLostCards,
   migrateUnresolvedLostCards,
   saveUnresolvedLostCards,
@@ -720,12 +722,14 @@ describe("deck version card writes", () => {
     await flush()
     stop()
 
-    expect(loadUnresolvedLostCards(provisionalKey, scope)).toEqual([
-      { name: "Lightning Bolt", quantity: 1 },
-    ])
-    expect(loadUnresolvedLostCards(serverKey, scope)).toEqual([
-      { name: "Lightning Bolt", quantity: 1 },
-    ])
+    expect(loadUnresolvedLostCards(provisionalKey, scope)).toEqual({
+      ok: true,
+      cards: [{ name: "Lightning Bolt", quantity: 1 }],
+    })
+    expect(loadUnresolvedLostCards(serverKey, scope)).toEqual({
+      ok: true,
+      cards: [{ name: "Lightning Bolt", quantity: 1 }],
+    })
     saveUnresolvedLostCards(
       provisionalKey,
       [
@@ -734,10 +738,13 @@ describe("deck version card writes", () => {
       ],
       scope,
     )
-    expect(loadUnresolvedLostCards(serverKey, scope)).toEqual([
-      { name: "Lightning Bolt", quantity: 1 },
-      { name: "Counterspell", quantity: 1 },
-    ])
+    expect(loadUnresolvedLostCards(serverKey, scope)).toEqual({
+      ok: true,
+      cards: [
+        { name: "Lightning Bolt", quantity: 1 },
+        { name: "Counterspell", quantity: 1 },
+      ],
+    })
     saveUnresolvedLostCards(serverKey, [], scope)
   })
 
@@ -754,17 +761,22 @@ describe("deck version card writes", () => {
     })
     try {
       migrateUnresolvedLostCards(fromKey, toKey, scope)
-      expect(loadUnresolvedLostCards(toKey, scope)).toEqual([
-        { name: "Path to Exile", quantity: 1 },
-      ])
-      expect(loadUnresolvedLostCards(toKey, scope)).toEqual([
-        { name: "Path to Exile", quantity: 1 },
-      ])
+      expect(loadUnresolvedLostCards(toKey, scope)).toEqual({
+        ok: true,
+        cards: [{ name: "Path to Exile", quantity: 1 }],
+      })
+      expect(loadUnresolvedLostCards(toKey, scope)).toEqual({
+        ok: true,
+        cards: [{ name: "Path to Exile", quantity: 1 }],
+      })
     } finally {
       spy.mockRestore()
     }
 
-    expect(loadUnresolvedLostCards(toKey, scope)).toEqual([{ name: "Path to Exile", quantity: 1 }])
+    expect(loadUnresolvedLostCards(toKey, scope)).toEqual({
+      ok: true,
+      cards: [{ name: "Path to Exile", quantity: 1 }],
+    })
     expect(storage.loadString(`deckScan.lostCards.${scope}.${fromKey}`)).toBeNull()
     saveUnresolvedLostCards(toKey, [], scope)
   })
@@ -785,18 +797,24 @@ describe("deck version card writes", () => {
         false,
       )
       migrateUnresolvedLostCards(fromKey, toKey, scope)
-      expect(loadUnresolvedLostCards(toKey, scope)).toEqual([
-        { name: "Brainstorm", quantity: 1 },
-        { name: "Swords to Plowshares", quantity: 1 },
-      ])
+      expect(loadUnresolvedLostCards(toKey, scope)).toEqual({
+        ok: true,
+        cards: [
+          { name: "Brainstorm", quantity: 1 },
+          { name: "Swords to Plowshares", quantity: 1 },
+        ],
+      })
     } finally {
       spy.mockRestore()
     }
 
-    expect(loadUnresolvedLostCards(toKey, scope)).toEqual([
-      { name: "Brainstorm", quantity: 1 },
-      { name: "Swords to Plowshares", quantity: 1 },
-    ])
+    expect(loadUnresolvedLostCards(toKey, scope)).toEqual({
+      ok: true,
+      cards: [
+        { name: "Brainstorm", quantity: 1 },
+        { name: "Swords to Plowshares", quantity: 1 },
+      ],
+    })
     expect(storage.loadString(`deckScan.lostCards.${scope}.${fromKey}`)).toBeNull()
     saveUnresolvedLostCards(toKey, [], scope)
   })
@@ -816,32 +834,46 @@ describe("deck version card writes", () => {
     try {
       migrateUnresolvedLostCards(source1, toKey, scope)
       const firstLoaded = loadUnresolvedLostCards(toKey, scope)
-      expect(firstLoaded).toEqual([{ name: "Counterspell", quantity: 1 }])
+      expect(firstLoaded).toEqual({
+        ok: true,
+        cards: [{ name: "Counterspell", quantity: 1 }],
+      })
 
-      expect(saveUnresolvedLostCards(toKey, firstLoaded, scope)).toBe(false)
-      expect(loadUnresolvedLostCards(toKey, scope)).toEqual([{ name: "Counterspell", quantity: 1 }])
+      expect(saveUnresolvedLostCards(toKey, firstLoaded.ok ? firstLoaded.cards : [], scope)).toBe(
+        false,
+      )
+      expect(loadUnresolvedLostCards(toKey, scope)).toEqual({
+        ok: true,
+        cards: [{ name: "Counterspell", quantity: 1 }],
+      })
       expect(storage.loadString(`deckScan.lostCards.${scope}.${source1}`)).not.toBeNull()
 
       saveUnresolvedLostCards(source2, [{ name: "Ponder", quantity: 1 }], scope)
       migrateUnresolvedLostCards(source2, toKey, scope)
-      expect(loadUnresolvedLostCards(toKey, scope)).toEqual([
-        { name: "Counterspell", quantity: 1 },
-        { name: "Ponder", quantity: 1 },
-      ])
+      expect(loadUnresolvedLostCards(toKey, scope)).toEqual({
+        ok: true,
+        cards: [
+          { name: "Counterspell", quantity: 1 },
+          { name: "Ponder", quantity: 1 },
+        ],
+      })
     } finally {
       spy.mockRestore()
     }
 
-    expect(loadUnresolvedLostCards(toKey, scope)).toEqual([
-      { name: "Counterspell", quantity: 1 },
-      { name: "Ponder", quantity: 1 },
-    ])
+    expect(loadUnresolvedLostCards(toKey, scope)).toEqual({
+      ok: true,
+      cards: [
+        { name: "Counterspell", quantity: 1 },
+        { name: "Ponder", quantity: 1 },
+      ],
+    })
     expect(storage.loadString(`deckScan.lostCards.${scope}.${source1}`)).toBeNull()
     expect(storage.loadString(`deckScan.lostCards.${scope}.${source2}`)).toBeNull()
     saveUnresolvedLostCards(toKey, [], scope)
   })
 
-  it("does not duplicate cards on replayed migration or overwrite destination when reads fail", () => {
+  it("does not duplicate cards on replayed migration, preserves unread destination on read failure, and supports cross-scope migration", () => {
     const scope = scopedOwnerId("owner-replay-and-read-fail")
     const sourceReplay = `synced:${deckId}:local:provisional-replay`
     const targetReplay = `synced:${deckId}:server-replay-dest`
@@ -855,14 +887,21 @@ describe("deck version card writes", () => {
     try {
       migrateUnresolvedLostCards(sourceReplay, targetReplay, scope)
       const loaded = loadUnresolvedLostCards(targetReplay, scope)
-      expect(saveUnresolvedLostCards(targetReplay, loaded, scope)).toBe(false)
+      expect(loaded).toEqual({
+        ok: true,
+        cards: [{ name: "Dark Ritual", quantity: 1 }],
+      })
+      expect(saveUnresolvedLostCards(targetReplay, loaded.ok ? loaded.cards : [], scope)).toBe(
+        false,
+      )
     } finally {
       saveSpy.mockRestore()
     }
     migrateUnresolvedLostCards(sourceReplay, targetReplay, scope)
-    expect(loadUnresolvedLostCards(targetReplay, scope)).toEqual([
-      { name: "Dark Ritual", quantity: 1 },
-    ])
+    expect(loadUnresolvedLostCards(targetReplay, scope)).toEqual({
+      ok: true,
+      cards: [{ name: "Dark Ritual", quantity: 1 }],
+    })
     saveUnresolvedLostCards(targetReplay, [], scope)
 
     const sourceReadFail = `synced:${deckId}:local:provisional-read-fail`
@@ -877,14 +916,36 @@ describe("deck version card writes", () => {
     })
     try {
       migrateUnresolvedLostCards(sourceReadFail, targetReadFail, scope)
+      expect(loadUnresolvedLostCards(targetReadFail, scope)).toEqual({ ok: false })
+      expect(appendUnresolvedLostCards(targetReadFail, [{ name: "Opt", quantity: 1 }], scope)).toBe(
+        false,
+      )
     } finally {
       getSpy.mockRestore()
     }
 
-    expect(loadUnresolvedLostCards(targetReadFail, scope)).toEqual([
-      { name: "Brainstorm", quantity: 1 },
-      { name: "Swords to Plowshares", quantity: 1 },
-    ])
+    expect(loadUnresolvedLostCards(targetReadFail, scope)).toEqual({
+      ok: true,
+      cards: [
+        { name: "Brainstorm", quantity: 1 },
+        { name: "Opt", quantity: 1 },
+        { name: "Swords to Plowshares", quantity: 1 },
+      ],
+    })
     saveUnresolvedLostCards(targetReadFail, [], scope)
+
+    const guestKey = `guest:local-guest-1:v1`
+    const syncedKey = `synced:${deckId}:server-from-guest`
+    saveUnresolvedLostCards(guestKey, [{ name: "Fatal Push", quantity: 1 }], LOCAL_COLLECTION_SCOPE)
+    migrateUnresolvedLostCards(guestKey, syncedKey, scope, LOCAL_COLLECTION_SCOPE)
+    expect(loadUnresolvedLostCards(syncedKey, scope)).toEqual({
+      ok: true,
+      cards: [{ name: "Fatal Push", quantity: 1 }],
+    })
+    expect(loadUnresolvedLostCards(guestKey, LOCAL_COLLECTION_SCOPE)).toEqual({
+      ok: true,
+      cards: [],
+    })
+    saveUnresolvedLostCards(syncedKey, [], scope)
   })
 })

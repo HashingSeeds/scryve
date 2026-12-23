@@ -566,7 +566,7 @@ export const processUserLinkedData = internalMutation({
       }
       const pullListImportReceipts = await ctx.db
         .query("pullListImportReceipts")
-        .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))
+        .withIndex("by_ownerUserId", (q) => q.eq("ownerUserId", request.userId!))
         .take(ACCOUNT_DELETION_IMPORT_RECEIPT_BATCH_SIZE)
       if (pullListImportReceipts.length) {
         for (const receipt of pullListImportReceipts) await ctx.db.delete(receipt._id)
@@ -575,7 +575,7 @@ export const processUserLinkedData = internalMutation({
       }
       const pullListImportReceiptChunks = await ctx.db
         .query("pullListImportReceiptChunks")
-        .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))
+        .withIndex("by_ownerUserId", (q) => q.eq("ownerUserId", request.userId!))
         .take(ACCOUNT_DELETION_IMPORT_RECEIPT_BATCH_SIZE)
       if (pullListImportReceiptChunks.length) {
         for (const chunk of pullListImportReceiptChunks) await ctx.db.delete(chunk._id)
@@ -584,7 +584,7 @@ export const processUserLinkedData = internalMutation({
       }
       const pullListImportedCopies = await ctx.db
         .query("pullListImportedCopies")
-        .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))
+        .withIndex("by_ownerUserId", (q) => q.eq("ownerUserId", request.userId!))
         .take(USER_DATA_BATCH_SIZE)
       if (pullListImportedCopies.length) {
         for (const copy of pullListImportedCopies) await ctx.db.delete(copy._id)
@@ -602,7 +602,7 @@ export const processUserLinkedData = internalMutation({
       }
       const pullListCopies = await ctx.db
         .query("pullListCopies")
-        .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))
+        .withIndex("by_ownerUserId", (q) => q.eq("ownerUserId", request.userId!))
         .take(USER_DATA_BATCH_SIZE)
       if (pullListCopies.length) {
         for (const copy of pullListCopies) await ctx.db.delete(copy._id)

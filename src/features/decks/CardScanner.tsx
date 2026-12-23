@@ -216,6 +216,7 @@ export type ScannedPrintingPayload = {
   imageUrl?: string
   retailCents?: number
   buylistCents?: number
+  detached?: boolean
 }
 
 export type { ScanReplaceTarget } from "./ScanControls"
@@ -2497,6 +2498,7 @@ function ScanSession({
           imageUrl: replacement?.printing?.imageUrl,
           retailCents: replacement?.price.retailCents,
           buylistCents: replacement?.price.buylistCents,
+          detached: true,
         })
       }
       return
