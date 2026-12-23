@@ -804,7 +804,10 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     [effectiveItems],
   )
 
-  function handleUpdateScanPrinting(scanId: number, update: ScannedPrintingUpdate): boolean {
+  function handleUpdateScanPrinting(
+    scanId: number,
+    update: ScannedPrintingUpdate,
+  ): Promise<boolean> | boolean {
     const tracked = scanCopiesRef.current.get(scanId)
     if (!tracked) return false
     const hasConfirmedPrinting = Boolean(update.printingId)
@@ -864,9 +867,8 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       id: tracked.copyId,
       ...(isReplacement ? { replacement: true } : { replacement: undefined }),
     }
-    scanCopiesRef.current.set(scanId, { ...tracked, name: update.name, copy: nextCopy })
     const opId = nextOpId.current++
-    void enqueueCopyOp(
+    return enqueueCopyOp<boolean>(
       tracked.copyId,
       { id: opId, itemId: tracked.itemId, kind: "updateCopy", copyId: tracked.copyId, patch },
       async () => {
@@ -878,11 +880,15 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         })
         if (!result.updated) {
           setError(translate("decks:pullList.updateFailed"))
+          return false
         }
+        if (scanCopiesRef.current.get(scanId)?.copyId === tracked.copyId) {
+          scanCopiesRef.current.set(scanId, { ...tracked, name: update.name, copy: nextCopy })
+        }
+        return true
       },
-      () => undefined,
+      () => false,
     )
-    return true
   }
 
   function handleRemoveScan(
@@ -912,20 +918,24 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     )
   }
 
-  function handleRestoreScan(scanId: number): boolean {
+  function handleRestoreScan(scanId: number): Promise<boolean> | boolean {
     const tracked = removedScanCopiesRef.current.get(scanId)
     if (!tracked) return false
-    removedScanCopiesRef.current.delete(scanId)
-    scanCopiesRef.current.set(scanId, tracked)
-    dispatchRecordCopy({
+    return dispatchRecordCopy({
       itemId: tracked.itemId,
       mode: tracked.mode,
       ...(tracked.mode === "add" ? { name: tracked.name } : {}),
       cardName: tracked.name,
       scanId,
       copy: tracked.copy,
+    }).then((result) => {
+      if (result?.rejected) return false
+      if (removedScanCopiesRef.current.get(scanId)?.copyId === tracked.copyId) {
+        removedScanCopiesRef.current.delete(scanId)
+      }
+      scanCopiesRef.current.set(scanId, tracked)
+      return true
     })
-    return true
   }
 
   async function handleShareLink() {

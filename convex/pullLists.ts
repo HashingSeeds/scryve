@@ -898,7 +898,10 @@ export const claimImport = mutation({
           inferredLegacyCopyIds = allCopies.slice(0, skip).map((copy) => copy.id)
           availableCopies = allCopies.slice(skip)
         }
-        const grantedCopies = availableCopies.slice(0, delta)
+        const grantedCopies = availableCopies.slice(0, delta).map((copy) => ({
+          ...copy,
+          name: copy.name ?? serverItem.name,
+        }))
         const grantedCopyIds = grantedCopies.map((copy) => copy.id)
         const nextCopyIds = new Set(knownCopyIds ?? inferredLegacyCopyIds)
         for (const copyId of grantedCopyIds) nextCopyIds.add(copyId)

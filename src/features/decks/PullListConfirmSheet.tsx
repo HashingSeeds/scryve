@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { ScrollView, TouchableOpacity, View } from "react-native"
 import type { ViewStyle } from "react-native"
 
@@ -131,21 +131,32 @@ export function PullListConfirmSheet({
     return pendingPullListDeckUpdateCount(token)
   }, [ledgerRevision, token])
 
+  const onAddedRef = useRef(onAdded)
+  onAddedRef.current = onAdded
+  const tokenRef = useRef(token)
+  tokenRef.current = token
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   useEffect(() => {
     if (!visible) return
     let cancelled = false
     if (ackImport) void flushPendingPullListAcks(token, ackImport)
     if (applyDeckUpdates) {
       void flushPendingPullListDeckUpdates(token, applyDeckUpdates, ackImport).then((result) => {
-        if (cancelled) return
+        if (!mountedRef.current || tokenRef.current !== token) return
         if (result.updatedCount > 0) {
-          onAdded?.({
+          onAddedRef.current?.({
             importedCount: 0,
             deckUpdatedCount: result.updatedCount,
             deckUpdateFailed: result.failed,
           })
         }
-        if (result.failed) {
+        if (!cancelled && result.failed) {
           setError(translate("decks:pullList.deckUpdateFailed"))
         }
         if (ackImport) void flushPendingPullListAcks(token, ackImport)
@@ -154,7 +165,7 @@ export function PullListConfirmSheet({
     return () => {
       cancelled = true
     }
-  }, [ackImport, applyDeckUpdates, onAdded, token, visible])
+  }, [ackImport, applyDeckUpdates, token, visible])
 
   const places = useMemo(() => {
     void revision

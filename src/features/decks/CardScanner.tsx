@@ -397,13 +397,16 @@ type CardScannerProps = {
     name: string,
     scanId?: number,
   ) => { error: string } | Promise<{ error: string } | void> | void
-  restoreCard?: (scanId: number) => boolean | void
+  restoreCard?: (scanId: number) => boolean | Promise<boolean | void> | void
   onRead?: (scan: CardScan, match: string | undefined) => void
   onScanPrinting?: (scan: ScannedPrintingPayload) => void
   onMatchScan?: (scan: ScannedPrintingPayload) => ScanMatchFeedback
   onOfferScan?: (action: ScanOfferAction, scan: ScannedPrintingPayload) => ScanMatchFeedback
   replaceTargets?: (cardName: string) => readonly ScanReplaceTarget[]
-  onUpdatePrinting?: (id: number, update: ScannedPrintingUpdate) => boolean | void
+  onUpdatePrinting?: (
+    id: number,
+    update: ScannedPrintingUpdate,
+  ) => boolean | Promise<boolean | void> | void
   editsLanguage?: boolean
   instantLocalLookup?: boolean
   sessionTotalCents?: number
@@ -720,6 +723,7 @@ function ScanSession({
   const lookups = useRef(new Map<number, Promise<ScannedCardAdd>>())
   const matchedScanIds = useRef(new Set<number>())
   const removingIds = useRef(new Set<number>())
+  const restoringUndoRef = useRef(false)
   const unmountedRef = useRef(false)
   useEffect(() => {
     return () => {
@@ -908,6 +912,33 @@ function ScanSession({
     clearTimeout(batchTimer.current)
     if (instantLocalLookup || waiting.current.length >= ADD_BATCH_SIZE) void addWaitingCards()
     else batchTimer.current = setTimeout(() => void addWaitingCards(), ADD_BATCH_WAIT_MS)
+  }
+
+  function applyMatchPrintingUpdate(
+    id: number,
+    update: ScannedPrintingUpdate,
+    nextState: Partial<ScannedCard>,
+  ) {
+    if (!onUpdatePrinting) {
+      updateCard(id, nextState)
+      return
+    }
+    const revision = (printingEditRevision.current.get(id) ?? 0) + 1
+    printingEditRevision.current.set(id, revision)
+    const accepted = onUpdatePrinting(id, update)
+    if (accepted && typeof accepted === "object" && "then" in accepted) {
+      const task = accepted
+        .then((ok) => {
+          if (unmountedRef.current || ok === false) return
+          if (printingEditRevision.current.get(id) !== revision) return
+          updateCard(id, nextState)
+        })
+        .finally(() => corrections.current.delete(task))
+      corrections.current.add(task)
+      return
+    }
+    if (accepted === false) return
+    updateCard(id, nextState)
   }
 
   function trackMatchedLookup(
@@ -1349,7 +1380,6 @@ function ScanSession({
       if (onMatchScan) {
         if (matchedScanIds.current.has(last.id)) {
           if (confirmedPrinting) {
-            updateCard(last.id, { symbolOnly: undefined })
             if (last.symbolOnly && onUpdatePrinting && last.printingId) {
               const confirmedCatalog = catalogDb.getPrinting(catalogGame, last.printingId)
               if (confirmedCatalog) {
@@ -1359,20 +1389,28 @@ function ScanSession({
                   next.finish,
                   last.condition,
                 )
-                onUpdatePrinting(last.id, {
-                  name: last.name,
-                  printingId: confirmedCatalog.printingId,
-                  setCode: confirmedCatalog.setCode,
-                  collectorNumber: confirmedCatalog.collectorNumber,
-                  finish: next.finish,
-                  condition: last.condition,
-                  language: next.language,
-                  imageUrl: confirmedCatalog.imageUrl,
-                  smallImageUrl: confirmedCatalog.smallImageUrl,
-                  retailCents: confirmedPrice.retailCents,
-                  buylistCents: confirmedPrice.buylistCents,
-                })
+                applyMatchPrintingUpdate(
+                  last.id,
+                  {
+                    name: last.name,
+                    printingId: confirmedCatalog.printingId,
+                    setCode: confirmedCatalog.setCode,
+                    collectorNumber: confirmedCatalog.collectorNumber,
+                    finish: next.finish,
+                    condition: last.condition,
+                    language: next.language,
+                    imageUrl: confirmedCatalog.imageUrl,
+                    smallImageUrl: confirmedCatalog.smallImageUrl,
+                    retailCents: confirmedPrice.retailCents,
+                    buylistCents: confirmedPrice.buylistCents,
+                  },
+                  { symbolOnly: undefined },
+                )
+              } else {
+                updateCard(last.id, { symbolOnly: undefined })
               }
+            } else {
+              updateCard(last.id, { symbolOnly: undefined })
             }
           }
         } else if (pendingOfferRef.current?.id === last.id) {
@@ -1433,33 +1471,45 @@ function ScanSession({
       noteRefined(finishUpgraded)
       if (matchedScanIds.current.has(last.id)) {
         const trustedPrinting = !last.symbolOnly || confirmedPrinting
-        updateCard(last.id, {
+        const nextRowState: Partial<ScannedCard> = {
           ...scannerUpdate,
           ...(confirmedPrinting ? { symbolOnly: undefined } : {}),
-        })
+        }
         if (onUpdatePrinting) {
           if (trustedPrinting && committed) {
-            onUpdatePrinting(last.id, {
-              name: last.name,
-              printingId: committed.printingId,
-              setCode: committed.setCode,
-              collectorNumber: committed.collectorNumber,
-              finish: nextFinish,
-              condition: last.condition,
-              language: next.language,
-              imageUrl: committed.imageUrl,
-              smallImageUrl: committed.smallImageUrl,
-              retailCents: price?.retailCents,
-              buylistCents: price?.buylistCents,
-            })
+            applyMatchPrintingUpdate(
+              last.id,
+              {
+                name: last.name,
+                printingId: committed.printingId,
+                setCode: committed.setCode,
+                collectorNumber: committed.collectorNumber,
+                finish: nextFinish,
+                condition: last.condition,
+                language: next.language,
+                imageUrl: committed.imageUrl,
+                smallImageUrl: committed.smallImageUrl,
+                retailCents: price?.retailCents,
+                buylistCents: price?.buylistCents,
+              },
+              nextRowState,
+            )
           } else if (!trustedPrinting && (finishUpgraded || next.language !== last.language)) {
-            onUpdatePrinting(last.id, {
-              name: last.name,
-              finish: nextFinish,
-              condition: last.condition,
-              language: next.language,
-            })
+            applyMatchPrintingUpdate(
+              last.id,
+              {
+                name: last.name,
+                finish: nextFinish,
+                condition: last.condition,
+                language: next.language,
+              },
+              nextRowState,
+            )
+          } else {
+            updateCard(last.id, nextRowState)
           }
+        } else {
+          updateCard(last.id, nextRowState)
         }
         return
       }
@@ -2068,7 +2118,7 @@ function ScanSession({
       await lookups.current.get(target.id)
       if (printingEditRevision.current.get(target.id) !== revision) return
       if (!onUpdatePrinting) return
-      const accepted = onUpdatePrinting(
+      const accepted = await onUpdatePrinting(
         target.id,
         trustedPrinting
           ? {
@@ -2091,7 +2141,7 @@ function ScanSession({
               language: edit.language,
             },
       )
-      if (accepted === false) return
+      if (unmountedRef.current || accepted === false) return
       if (printingEditRevision.current.get(target.id) !== revision) return
       if (tally) tally.confidence = nextConfidence
       updateCard(target.id, change)
@@ -2351,27 +2401,48 @@ function ScanSession({
 
   function undoRemove() {
     const pending = pendingUndoRef.current
-    if (!pending) return
+    if (!pending || restoringUndoRef.current) return
+    const finalizeRestore = () => {
+      if (pendingUndoRef.current !== pending) return
+      if (pending.destinationState === "removed") {
+        lookups.current.set(pending.card.id, Promise.resolve({ imageUrl: pending.card.imageUrl }))
+        if (onMatchScan) matchedScanIds.current.add(pending.card.id)
+      } else if (pending.destinationState === "cancelled") {
+        lookups.current.set(
+          pending.card.id,
+          new Promise((resolve) => settleLookup.current.set(pending.card.id, resolve)),
+        )
+        queue(pending.card)
+      }
+      updatePendingUndo(undefined)
+      removedIds.current.delete(pending.card.id)
+      if (pending.cameraTally) cameraAdds.current.set(pending.card.id, pending.cameraTally)
+      setAdded((current) => {
+        if (current.some((entry) => entry.id === pending.card.id)) return current
+        const next = [...current]
+        next.splice(Math.min(pending.index, next.length), 0, pending.card)
+        return next
+      })
+    }
     if (pending.destinationState === "removed") {
       const restored = restoreCard?.(pending.card.id)
+      if (restored && typeof restored === "object" && "then" in restored) {
+        restoringUndoRef.current = true
+        const task = restored
+          .then((ok) => {
+            if (unmountedRef.current || ok === false) return
+            finalizeRestore()
+          })
+          .finally(() => {
+            restoringUndoRef.current = false
+            corrections.current.delete(task)
+          })
+        corrections.current.add(task)
+        return
+      }
       if (restored === false) return
-      lookups.current.set(pending.card.id, Promise.resolve({ imageUrl: pending.card.imageUrl }))
-    } else if (pending.destinationState === "cancelled") {
-      lookups.current.set(
-        pending.card.id,
-        new Promise((resolve) => settleLookup.current.set(pending.card.id, resolve)),
-      )
-      queue(pending.card)
     }
-    updatePendingUndo(undefined)
-    removedIds.current.delete(pending.card.id)
-    if (pending.cameraTally) cameraAdds.current.set(pending.card.id, pending.cameraTally)
-    setAdded((current) => {
-      if (current.some((entry) => entry.id === pending.card.id)) return current
-      const next = [...current]
-      next.splice(Math.min(pending.index, next.length), 0, pending.card)
-      return next
-    })
+    finalizeRestore()
   }
 
   function switchGame(next: CollectionGame) {

@@ -970,7 +970,7 @@ describe("pull lists", () => {
         itemId: lightningBolt.id,
         quantity: 1,
         copyIds: ["c1"],
-        copies: [{ id: "c1", printingId: "fdn-123", finish: "foil" }],
+        copies: [{ id: "c1", name: "Lightning Bolt", printingId: "fdn-123", finish: "foil" }],
       },
     ])
 
@@ -1091,7 +1091,7 @@ describe("pull lists", () => {
         itemId: lightningBolt.id,
         quantity: 1,
         copyIds: ["c2"],
-        copies: [{ id: "c2", printingId: "fdn-2", finish: "foil" }],
+        copies: [{ id: "c2", name: "Lightning Bolt", printingId: "fdn-2", finish: "foil" }],
       },
     ])
     expect(claim2.imported).toEqual([
@@ -1115,7 +1115,7 @@ describe("pull lists", () => {
         itemId: lightningBolt.id,
         quantity: 1,
         copyIds: ["c3"],
-        copies: [{ id: "c3", printingId: "fdn-3", finish: "etched" }],
+        copies: [{ id: "c3", name: "Lightning Bolt", printingId: "fdn-3", finish: "etched" }],
       },
     ])
     expect(claim3.imported).toEqual([
@@ -1382,5 +1382,20 @@ describe("pull lists", () => {
     expect(offeredRow?.smallImageUrl).toBeUndefined()
     expect(offeredRow?.pulledCopies?.[0]?.imageUrl).toBeUndefined()
     expect(offeredRow?.pulledCopies?.[0]?.smallImageUrl).toBeUndefined()
+
+    const claim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-claim-offered-name",
+      requests: [{ itemId: "offer-ring", upToPulled: 1 }],
+    })
+    expect(claim.granted).toEqual([
+      expect.objectContaining({
+        itemId: "offer-ring",
+        quantity: 1,
+        copies: [
+          expect.objectContaining({ id: "ring-1", name: "Sol Ring", printingId: "cmm-410" }),
+        ],
+      }),
+    ])
   })
 })
