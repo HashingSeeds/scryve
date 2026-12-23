@@ -1353,10 +1353,8 @@ export default {
     deckUpdateAddLine: "メインデッキに{{card}}を追加",
     deckUpdateAddLineCount: "メインデッキに{{card}}（{{copies}}）を追加",
     deckUpdated_other: "デッキリストのカードを{{count}}枚更新しました。",
-    deckUpdatedPartial:
-      "デッキリストの{{applied}}件を更新し、すでにデッキにない{{skipped}}件はスキップしました。",
-    deckUpdateAllSkipped_other:
-      "該当のカードがすでにデッキにないため、デッキリストの変更{{count}}件をスキップしました。",
+    deckUpdatedPartial: "デッキリストを{{applied}}件更新し、{{skipped}}件スキップしました。",
+    deckUpdateAllSkipped_other: "デッキリストの変更を{{count}}件スキップしました。",
     deckUpdateNotFound: "元のデッキが見つからなかったため、デッキリストは更新されませんでした。",
     deckUpdateFailed:
       "デッキリストを更新できませんでした。カードはコレクションに追加されています。",

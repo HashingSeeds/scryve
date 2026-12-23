@@ -1338,9 +1338,8 @@ export default {
     deckUpdateAddLineCount: "메인 덱에 {{copies}} {{card}} 추가",
     deckUpdated_other: "덱 리스트에서 카드 {{count}}장을 업데이트했습니다.",
     deckUpdatedPartial:
-      "덱 리스트에서 {{applied}}건을 업데이트했고, 덱에 더 이상 없는 {{skipped}}건은 건너뛰었습니다.",
-    deckUpdateAllSkipped_other:
-      "해당 카드가 덱에 더 이상 없어 덱 리스트 변경 {{count}}건을 건너뛰었습니다.",
+      "덱 리스트에서 {{applied}}건을 업데이트하고 {{skipped}}건은 건너뛰었습니다.",
+    deckUpdateAllSkipped_other: "덱 리스트 변경 사항 {{count}}건을 건너뛰었습니다.",
     deckUpdateNotFound: "원본 덱을 찾을 수 없어 덱 리스트가 업데이트되지 않았습니다.",
     deckUpdateFailed: "덱 리스트를 업데이트할 수 없습니다. 카드는 컬렉션에 추가되었습니다.",
     confirmTitle: "찾은 카드 추가",

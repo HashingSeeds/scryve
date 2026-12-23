@@ -1245,11 +1245,13 @@ function commitPullListOperation(args: {
 
 export class PullListToBuySyncError extends Error {
   importedCount: number
+  importedEntries: UnimportedPullListItem[]
 
-  constructor(importedCount: number, cause: unknown) {
+  constructor(importedCount: number, importedEntries: UnimportedPullListItem[], cause: unknown) {
     super(cause instanceof Error ? cause.message : "Failed to update To buy list")
     this.name = "PullListToBuySyncError"
     this.importedCount = importedCount
+    this.importedEntries = importedEntries
   }
 }
 
@@ -1382,7 +1384,7 @@ export async function importPullListFinds(args: {
     await flushPendingPullListAcks(args.token, args.ackImport)
   }
   if (toBuyFailed) {
-    throw new PullListToBuySyncError(importedCount, toBuyError)
+    throw new PullListToBuySyncError(importedCount, importedEntries, toBuyError)
   }
   return { importedCount, reconciledPending, importedEntries }
 }

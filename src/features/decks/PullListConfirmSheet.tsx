@@ -253,18 +253,33 @@ export function PullListConfirmSheet({
     setSubmitting(true)
     setError(undefined)
     try {
-      const { importedCount, importedEntries } = await importPullListFinds({
-        token,
-        title,
-        game,
-        sourceDeckKey,
-        place: selectedPlace,
-        items,
-        selections,
-        claimImport,
-        ackImport,
-        reconcileToBuy,
-      })
+      let importedCount = 0
+      let importedEntries: typeof selectedEntries = []
+      let toBuyFailed = false
+      try {
+        const imported = await importPullListFinds({
+          token,
+          title,
+          game,
+          sourceDeckKey,
+          place: selectedPlace,
+          items,
+          selections,
+          claimImport,
+          ackImport,
+          reconcileToBuy,
+        })
+        importedCount = imported.importedCount
+        importedEntries = imported.importedEntries
+      } catch (cause) {
+        if (cause instanceof PullListToBuySyncError) {
+          importedCount = cause.importedCount
+          importedEntries = cause.importedEntries
+          toBuyFailed = true
+        } else {
+          throw cause
+        }
+      }
       let deckUpdate: PullListDeckUpdateResult | undefined
       let deckUpdateFailed = false
       if (shouldUpdateDeck && sourceDeckKey && importedEntries.length > 0) {
@@ -289,13 +304,13 @@ export function PullListConfirmSheet({
           ...(deckUpdateFailed ? { deckUpdateFailed: true } : {}),
         })
       }
+      if (toBuyFailed) {
+        setError(translate("decks:pullList.toBuySyncFailed"))
+        return
+      }
       onClose()
     } catch (cause) {
-      if (cause instanceof PullListToBuySyncError) {
-        setError(translate("decks:pullList.toBuySyncFailed"))
-      } else {
-        setError(convexErrorMessage(cause, translate("decks:pullList.importFailed")))
-      }
+      setError(convexErrorMessage(cause, translate("decks:pullList.importFailed")))
     } finally {
       setSubmitting(false)
     }

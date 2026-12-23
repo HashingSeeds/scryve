@@ -1391,12 +1391,9 @@ export default {
     deckUpdateAddLineCount: "मेन डेक में {{copies}} {{card}} जोड़ें",
     deckUpdated_one: "डेक लिस्ट में {{count}} कार्ड अपडेट किया गया।",
     deckUpdated_other: "डेक लिस्ट में {{count}} कार्ड अपडेट किए गए।",
-    deckUpdatedPartial:
-      "डेक लिस्ट में {{applied}} अपडेट किए गए; अब डेक में न होने की वजह से {{skipped}} छोड़ दिए गए।",
-    deckUpdateAllSkipped_one:
-      "डेक लिस्ट का {{count}} बदलाव छोड़ दिया गया क्योंकि वह कार्ड अब डेक में नहीं है।",
-    deckUpdateAllSkipped_other:
-      "डेक लिस्ट के {{count}} बदलाव छोड़ दिए गए क्योंकि वे कार्ड अब डेक में नहीं हैं।",
+    deckUpdatedPartial: "डेक लिस्ट में {{applied}} अपडेट किए गए; {{skipped}} छोड़े गए।",
+    deckUpdateAllSkipped_one: "डेक लिस्ट का {{count}} बदलाव छोड़ा गया।",
+    deckUpdateAllSkipped_other: "डेक लिस्ट के {{count}} बदलाव छोड़े गए।",
     deckUpdateNotFound: "सोर्स डेक नहीं मिला, इसलिए उसकी डेक लिस्ट अपडेट नहीं हुई।",
     deckUpdateFailed:
       "डेक लिस्ट अपडेट नहीं हो सकी। आपके कार्ड फिर भी आपके कलेक्शन में जोड़ दिए गए।",

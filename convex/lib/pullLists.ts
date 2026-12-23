@@ -201,15 +201,18 @@ function buildDeckEntry(game: string, card: PullListDeckCard, section: string): 
   }
 }
 
+type WorkingDeckCard = { card: MutableDeckCard; remainingOriginal: number }
+
 function findReplaceMatchIndex(
-  cards: readonly MutableDeckCard[],
+  entries: readonly WorkingDeckCard[],
   target: PullListDeckReplaceTarget,
 ): number {
   const pick = (predicate: (card: MutableDeckCard) => boolean) => {
     let fallback = -1
-    for (let i = 0; i < cards.length; i += 1) {
-      if (cards[i].quantity <= 0 || !predicate(cards[i])) continue
-      if ((cards[i].section ?? cards[i].board ?? "main") === "main") return i
+    for (let i = 0; i < entries.length; i += 1) {
+      const { card, remainingOriginal } = entries[i]
+      if (remainingOriginal <= 0 || card.quantity <= 0 || !predicate(card)) continue
+      if ((card.section ?? card.board ?? "main") === "main") return i
       if (fallback === -1) fallback = i
     }
     return fallback
@@ -228,16 +231,19 @@ function findReplaceMatchIndex(
   return nameKey ? pick((c) => nameSearchKey(c.name) === nameKey) : -1
 }
 
-function insertOrMergeCard(cards: MutableDeckCard[], entry: MutableDeckCard): boolean {
-  const key = deckCardMatchKey(entry)
-  const dest = cards.findIndex((card) => deckCardMatchKey(card) === key)
+function insertOrMergeCard(entries: WorkingDeckCard[], card: MutableDeckCard): boolean {
+  const key = deckCardMatchKey(card)
+  const dest = entries.findIndex((entry) => deckCardMatchKey(entry.card) === key)
   if (dest !== -1) {
-    if (cards[dest].quantity >= MAX_PULL_LIST_QUANTITY) return false
-    cards[dest] = { ...cards[dest], quantity: cards[dest].quantity + 1 }
+    if (entries[dest].card.quantity >= MAX_PULL_LIST_QUANTITY) return false
+    entries[dest] = {
+      ...entries[dest],
+      card: { ...entries[dest].card, quantity: entries[dest].card.quantity + 1 },
+    }
     return true
   }
-  if (cards.length >= MAX_DECK_CARDS) return false
-  cards.push(entry)
+  if (entries.length >= MAX_DECK_CARDS) return false
+  entries.push({ card, remainingOriginal: 0 })
   return true
 }
 
@@ -246,7 +252,10 @@ export function applyDeckCardUpdates(
   game: string,
   updates: readonly PullListDeckUpdate[],
 ): { cards: MutableDeckCard[]; appliedCount: number; skippedCount: number } {
-  const cards = existingCards.map((card) => ({ ...card }))
+  const entries: WorkingDeckCard[] = existingCards.map((card) => ({
+    card: { ...card },
+    remainingOriginal: card.quantity,
+  }))
   let appliedCount = 0
   let skippedCount = 0
 
@@ -254,36 +263,44 @@ export function applyDeckCardUpdates(
     const copies = Math.max(0, Math.floor(update.quantity))
     for (let copy = 0; copy < copies; copy += 1) {
       if (update.kind === "add") {
-        if (insertOrMergeCard(cards, buildDeckEntry(game, update.card, "main"))) appliedCount += 1
+        if (insertOrMergeCard(entries, buildDeckEntry(game, update.card, "main"))) appliedCount += 1
         else skippedCount += 1
         continue
       }
-      const matchIndex = findReplaceMatchIndex(cards, update.replace)
+      const matchIndex = findReplaceMatchIndex(entries, update.replace)
       if (matchIndex === -1) {
         skippedCount += 1
         continue
       }
-      const matched = cards[matchIndex]
-      const nextEntry = buildDeckEntry(
+      const matched = entries[matchIndex]
+      const nextCard = buildDeckEntry(
         game,
         update.withCard,
-        matched.section ?? matched.board ?? "main",
+        matched.card.section ?? matched.card.board ?? "main",
       )
-      const nextKey = deckCardMatchKey(nextEntry)
-      const dest = cards.findIndex((card) => deckCardMatchKey(card) === nextKey)
+      const nextKey = deckCardMatchKey(nextCard)
+      const dest = entries.findIndex((entry) => deckCardMatchKey(entry.card) === nextKey)
       if (
-        (dest !== -1 && dest !== matchIndex && cards[dest].quantity >= MAX_PULL_LIST_QUANTITY) ||
-        (dest === -1 && matched.quantity > 1 && cards.length >= MAX_DECK_CARDS)
+        (dest !== -1 &&
+          dest !== matchIndex &&
+          entries[dest].card.quantity >= MAX_PULL_LIST_QUANTITY) ||
+        (dest === -1 && matched.card.quantity > 1 && entries.length >= MAX_DECK_CARDS)
       ) {
         skippedCount += 1
         continue
       }
-      if (matched.quantity > 1) cards[matchIndex] = { ...matched, quantity: matched.quantity - 1 }
-      else cards.splice(matchIndex, 1)
-      insertOrMergeCard(cards, nextEntry)
+      if (matched.card.quantity > 1) {
+        entries[matchIndex] = {
+          card: { ...matched.card, quantity: matched.card.quantity - 1 },
+          remainingOriginal: matched.remainingOriginal - 1,
+        }
+      } else {
+        entries.splice(matchIndex, 1)
+      }
+      insertOrMergeCard(entries, nextCard)
       appliedCount += 1
     }
   }
 
-  return { cards, appliedCount, skippedCount }
+  return { cards: entries.map((entry) => entry.card), appliedCount, skippedCount }
 }

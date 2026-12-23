@@ -231,4 +231,56 @@ describe("PullListConfirmSheet deck list update option", () => {
       deckUpdate: { status: "updated", appliedCount: 2, skippedCount: 0 },
     })
   })
+
+  it("still applies deck updates once when To buy reconciliation throws after commit", async () => {
+    let reconcileCalls = 0
+    const reconcileToBuy = jest.fn(() => {
+      reconcileCalls += 1
+      if (reconcileCalls === 1) throw new Error("to buy write failed")
+    })
+    const applyCloudDeckUpdates = jest.fn(async () => ({
+      status: "updated" as const,
+      appliedCount: 2,
+      skippedCount: 0,
+    }))
+    const onAdded = jest.fn<void, [PullListImportOutcome]>()
+    const onClose = jest.fn()
+
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <PullListConfirmSheet
+          visible
+          token="token-to-buy-fail"
+          title="Burn"
+          game="mtg"
+          sourceDeckKey="burn-key"
+          items={itemsWithDeckChanges}
+          reconcileToBuy={reconcileToBuy}
+          applyCloudDeckUpdates={applyCloudDeckUpdates}
+          onAdded={onAdded}
+          onClose={onClose}
+        />
+      </ThemeProvider>,
+    )
+
+    await act(async () => {
+      fireEvent.press(view.getByTestId("pull-list-confirm-submit"))
+    })
+    await waitFor(() => {
+      expect(view.getByTestId("pull-list-confirm-retry-to-buy")).toBeTruthy()
+    })
+    expect(applyCloudDeckUpdates).toHaveBeenCalledTimes(1)
+    expect(onAdded).toHaveBeenCalledWith({
+      importedCount: 2,
+      deckUpdate: { status: "updated", appliedCount: 2, skippedCount: 0 },
+    })
+    expect(onClose).not.toHaveBeenCalled()
+
+    await act(async () => {
+      fireEvent.press(view.getByTestId("pull-list-confirm-retry-to-buy"))
+    })
+    expect(reconcileToBuy).toHaveBeenCalledTimes(2)
+    expect(applyCloudDeckUpdates).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
 })

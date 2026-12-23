@@ -1466,13 +1466,10 @@ export default {
     deckUpdated_many: "Se actualizaron {{count}} cartas en la lista del mazo.",
     deckUpdated_other: "Se actualizaron {{count}} cartas en la lista del mazo.",
     deckUpdatedPartial:
-      "Actualizaciones en la lista del mazo: {{applied}}; omitidas por ya no estar en el mazo: {{skipped}}.",
-    deckUpdateAllSkipped_one:
-      "Se omitió {{count}} cambio en la lista del mazo porque la carta ya no está en el mazo.",
-    deckUpdateAllSkipped_many:
-      "Se omitieron {{count}} cambios en la lista del mazo porque esas cartas ya no están en el mazo.",
-    deckUpdateAllSkipped_other:
-      "Se omitieron {{count}} cambios en la lista del mazo porque esas cartas ya no están en el mazo.",
+      "Cambios aplicados en la lista del mazo: {{applied}}; omitidos: {{skipped}}.",
+    deckUpdateAllSkipped_one: "Se omitió {{count}} cambio en la lista del mazo.",
+    deckUpdateAllSkipped_many: "Se omitieron {{count}} cambios en la lista del mazo.",
+    deckUpdateAllSkipped_other: "Se omitieron {{count}} cambios en la lista del mazo.",
     deckUpdateNotFound: "No se encontró el mazo de origen, así que no se actualizó su lista.",
     deckUpdateFailed:
       "No se pudo actualizar la lista del mazo. Aun así, tus cartas se añadieron a tu colección.",

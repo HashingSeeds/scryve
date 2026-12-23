@@ -2,6 +2,7 @@ import { makeConvexTest, signedIn } from "../test/convexTest"
 import { api } from "./_generated/api"
 import { SHARE_TOKEN } from "./lib/deckShares"
 import {
+  applyDeckCardUpdates,
   MAX_ACTIVE_PULL_LISTS_PER_USER,
   MAX_PULL_LIST_BYTES,
   MAX_PULL_LIST_ITEMS,
@@ -1363,5 +1364,63 @@ describe("pull lists", () => {
         updates: [{ kind: "add", card: { name: "Unknown Promo Card" }, quantity: 1 }],
       }),
     ).toEqual({ status: "not_found", appliedCount: 0, skippedCount: 1 })
+  })
+
+  it("keeps overlapping swaps in their original deck sections without consuming newly inserted copies", () => {
+    const result = applyDeckCardUpdates(
+      [
+        {
+          name: "Lightning Bolt",
+          cardId: "oracle-bolt",
+          printingId: "print-bolt",
+          section: "main",
+          board: "main",
+          quantity: 1,
+        },
+        {
+          name: "Negate",
+          cardId: "oracle-negate",
+          printingId: "print-negate",
+          section: "sideboard",
+          board: "sideboard",
+          quantity: 1,
+        },
+      ],
+      "mtg",
+      [
+        {
+          kind: "swap",
+          replace: { name: "Lightning Bolt", cardId: "oracle-bolt" },
+          withCard: { name: "Negate", cardId: "oracle-negate", printingId: "print-negate" },
+          quantity: 1,
+        },
+        {
+          kind: "swap",
+          replace: { name: "Negate", cardId: "oracle-negate" },
+          withCard: {
+            name: "Spell Pierce",
+            cardId: "oracle-spell-pierce",
+            printingId: "print-spell-pierce",
+          },
+          quantity: 1,
+        },
+      ],
+    )
+
+    expect(result.appliedCount).toBe(2)
+    expect(result.skippedCount).toBe(0)
+    expect(
+      result.cards
+        .map((card) => ({
+          name: card.name,
+          section: card.section,
+          board: card.board,
+          quantity: card.quantity,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    ).toEqual([
+      { name: "Negate", section: "main", board: "main", quantity: 1 },
+      { name: "Spell Pierce", section: "sideboard", board: "sideboard", quantity: 1 },
+    ])
   })
 })

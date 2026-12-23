@@ -1906,14 +1906,11 @@ const decks = {
     // Notice after applying deck list updates during pull-list import.
     deckUpdated_one: "Updated {{count}} card in the deck list.",
     deckUpdated_other: "Updated {{count}} cards in the deck list.",
-    // Notice when some deck list changes applied and others were skipped because the replaced cards were removed from the deck.
-    deckUpdatedPartial:
-      "Updated {{applied}} in the deck list; skipped {{skipped}} no longer in the deck.",
-    // Notice when every deck list change was skipped because the replaced cards are no longer in the deck.
-    deckUpdateAllSkipped_one:
-      "Skipped {{count}} deck list change because the card is no longer in the deck.",
-    deckUpdateAllSkipped_other:
-      "Skipped {{count}} deck list changes because those cards are no longer in the deck.",
+    // Notice when some deck list changes applied and others could not be applied (e.g. missing card, unresolved card, or deck limit).
+    deckUpdatedPartial: "Updated {{applied}} in the deck list; skipped {{skipped}}.",
+    // Notice when every deck list change was skipped (e.g. missing card, unresolved card, or deck limit).
+    deckUpdateAllSkipped_one: "Skipped {{count}} deck list change.",
+    deckUpdateAllSkipped_other: "Skipped {{count}} deck list changes.",
     // Notice when the source deck no longer exists, so only the collection import ran.
     deckUpdateNotFound: "Source deck wasn't found, so its deck list wasn't updated.",
     // Error when cards were added to the collection, but updating the deck list failed.

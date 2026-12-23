@@ -1602,20 +1602,13 @@ export default {
     deckUpdated_few: "تم تحديث {{count}} بطاقات في قائمة المجموعة.",
     deckUpdated_many: "تم تحديث {{count}} بطاقةً في قائمة المجموعة.",
     deckUpdated_other: "تم تحديث {{count}} بطاقة في قائمة المجموعة.",
-    deckUpdatedPartial:
-      "تم تحديث قائمة المجموعة — المطبَّق: {{applied}}، والمتخطَّى (لم يعد في المجموعة): {{skipped}}.",
-    deckUpdateAllSkipped_zero:
-      "تم تخطي {{count}} تغيير في قائمة المجموعة لأن تلك البطاقات لم تعد في المجموعة.",
-    deckUpdateAllSkipped_one:
-      "تم تخطي تغيير واحد في قائمة المجموعة لأن البطاقة لم تعد في المجموعة.",
-    deckUpdateAllSkipped_two:
-      "تم تخطي تغييرين في قائمة المجموعة لأن تلك البطاقات لم تعد في المجموعة.",
-    deckUpdateAllSkipped_few:
-      "تم تخطي {{count}} تغييرات في قائمة المجموعة لأن تلك البطاقات لم تعد في المجموعة.",
-    deckUpdateAllSkipped_many:
-      "تم تخطي {{count}} تغييرًا في قائمة المجموعة لأن تلك البطاقات لم تعد في المجموعة.",
-    deckUpdateAllSkipped_other:
-      "تم تخطي {{count}} تغيير في قائمة المجموعة لأن تلك البطاقات لم تعد في المجموعة.",
+    deckUpdatedPartial: "تم تحديث {{applied}} في قائمة المجموعة؛ وتم تخطي {{skipped}}.",
+    deckUpdateAllSkipped_zero: "تم تخطي {{count}} تغيير في قائمة المجموعة.",
+    deckUpdateAllSkipped_one: "تم تخطي تغيير واحد في قائمة المجموعة.",
+    deckUpdateAllSkipped_two: "تم تخطي تغييرين في قائمة المجموعة.",
+    deckUpdateAllSkipped_few: "تم تخطي {{count}} تغييرات في قائمة المجموعة.",
+    deckUpdateAllSkipped_many: "تم تخطي {{count}} تغييرًا في قائمة المجموعة.",
+    deckUpdateAllSkipped_other: "تم تخطي {{count}} تغيير في قائمة المجموعة.",
     deckUpdateNotFound: "لم يتم العثور على المجموعة المصدر، لذا لم تُحدَّث قائمتها.",
     deckUpdateFailed: "تعذّر تحديث قائمة المجموعة. تمت إضافة بطاقاتك إلى مقتنياتك رغم ذلك.",
     confirmTitle: "إضافة البطاقات الموجودة",

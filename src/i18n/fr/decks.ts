@@ -1477,14 +1477,10 @@ export default {
     deckUpdated_one: "{{count}} carte mise à jour dans la liste du deck.",
     deckUpdated_many: "{{count}} de cartes mises à jour dans la liste du deck.",
     deckUpdated_other: "{{count}} cartes mises à jour dans la liste du deck.",
-    deckUpdatedPartial:
-      "Mises à jour dans la liste du deck : {{applied}} ; ignorées (cartes absentes du deck) : {{skipped}}.",
-    deckUpdateAllSkipped_one:
-      "{{count}} modification de la liste du deck ignorée, car la carte n’est plus dans le deck.",
-    deckUpdateAllSkipped_many:
-      "{{count}} de modifications de la liste du deck ignorées, car ces cartes ne sont plus dans le deck.",
-    deckUpdateAllSkipped_other:
-      "{{count}} modifications de la liste du deck ignorées, car ces cartes ne sont plus dans le deck.",
+    deckUpdatedPartial: "Mises à jour de la liste du deck : {{applied}} ; ignorées : {{skipped}}.",
+    deckUpdateAllSkipped_one: "{{count}} modification de la liste du deck ignorée.",
+    deckUpdateAllSkipped_many: "{{count}} de modifications de la liste du deck ignorées.",
+    deckUpdateAllSkipped_other: "{{count}} modifications de la liste du deck ignorées.",
     deckUpdateNotFound: "Le deck source est introuvable, sa liste n’a donc pas été mise à jour.",
     deckUpdateFailed:
       "Impossible de mettre à jour la liste du deck. Vos cartes ont tout de même été ajoutées à votre collection.",
