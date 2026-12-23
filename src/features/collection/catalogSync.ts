@@ -5,6 +5,7 @@ import { useDevNetworkOffline } from "@/devtools/devNetwork"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrice, CatalogPrinting, CatalogStoreCondition } from "@/storage/catalogDbTypes"
+import { analyticsConsentRevision, captureAnalytics } from "@/utils/analytics"
 
 import {
   CHECKOUT_PRICES_MAX_AGE_MS,
@@ -257,6 +258,31 @@ export function catalogVersion(game: string): number {
   return catalogSnapshot(game).version
 }
 
+type CatalogSyncMode = "manifest" | "legacy"
+type CatalogSyncOutcome = "ok" | "error"
+
+function emitCatalogSyncCompleted(
+  consentRevision: number | undefined,
+  metrics: {
+    game: string
+    mode: CatalogSyncMode
+    printingsUpdated: boolean
+    pricesUpdated: boolean
+    fetchMs: number
+    sqliteMs: number
+    totalMs: number
+    outcome: CatalogSyncOutcome
+  },
+) {
+  if (consentRevision === undefined || consentRevision !== analyticsConsentRevision()) return
+  captureAnalytics("catalog_sync_completed", {
+    ...metrics,
+    fetchMs: Math.max(0, Math.round(metrics.fetchMs)),
+    sqliteMs: Math.max(0, Math.round(metrics.sqliteMs)),
+    totalMs: Math.max(0, Math.round(metrics.totalMs)),
+  })
+}
+
 export async function syncCatalogPrintingsAndPrices(
   game: string,
   options: {
@@ -271,6 +297,7 @@ export async function syncCatalogPrintingsAndPrices(
   const fetcher = options.fetcher ?? fetch
   const now = options.now ?? Date.now()
   const pricesMaxAgeMs = options.pricesMaxAgeMs ?? PRICES_MAX_AGE_MS
+  const consentRevision = analyticsConsentRevision()
 
   const manifestFailedAt = metaKey(game, META_MANIFEST_FAILED_AT)
   if (
@@ -283,6 +310,7 @@ export async function syncCatalogPrintingsAndPrices(
       now,
       force: Boolean(options.force),
       pricesOnly: Boolean(options.pricesOnly),
+      consentRevision,
     })
     if (fromManifest) {
       updateCatalogSnapshot(game, { failed: false })
@@ -311,6 +339,7 @@ export async function syncCatalogPrintingsAndPrices(
       force: Boolean(options.force),
       fetcher,
       now,
+      consentRevision,
     })
   } catch (error) {
     updateCatalogSnapshot(game, { failed: true })
@@ -553,9 +582,15 @@ async function storePricesPack(game: string, data: unknown) {
 
 async function syncFromManifest(
   game: string,
-  options: { fetcher: typeof fetch; now: number; force: boolean; pricesOnly: boolean },
+  options: {
+    fetcher: typeof fetch
+    now: number
+    force: boolean
+    pricesOnly: boolean
+    consentRevision: number | undefined
+  },
 ): Promise<{ printingsUpdated: boolean; pricesUpdated: boolean } | undefined> {
-  const { fetcher, now } = options
+  const { fetcher, now, consentRevision } = options
   const needsPrintings = !options.pricesOnly && !catalogDb.hasPrintings(game)
   const needsPrices = !catalogDb.hasPrices(game)
   if (
@@ -566,46 +601,66 @@ async function syncFromManifest(
   ) {
     return { printingsUpdated: false, pricesUpdated: false }
   }
+  const totalStart = performance.now()
+  let fetchMs = 0
+  let sqliteMs = 0
+  let printingsUpdated = false
+  let pricesUpdated = false
+  const timedFetch = async (origins: readonly string[], path: string, forceBust?: number) => {
+    const started = performance.now()
+    try {
+      return await fetchJsonFromOrigins(origins, path, undefined, fetcher, forceBust)
+    } finally {
+      fetchMs += performance.now() - started
+    }
+  }
   try {
-    const response = await fetchJsonFromOrigins(
+    const response = await timedFetch(
       pricingDatasetOrigins(),
       catalogManifestPath(game),
-      undefined,
-      fetcher,
       options.force ? now : undefined,
     )
-    if (response.status !== "ok") return undefined
+    if (response.status !== "ok") throw new Error("Catalog manifest was not returned")
     const manifest = decodeCatalogManifest(response.data)
     const changed = (kind: CatalogPackKind) =>
       catalogDb.getMeta(metaKey(game, META_PACK_ID[kind])) !== manifest[kind]
     const loadPack = async (kind: CatalogPackKind) => {
-      const pack = await fetchJsonFromOrigins(
-        [response.origin],
-        catalogPackPath(game, kind, manifest[kind]),
-        undefined,
-        fetcher,
-      )
+      const pack = await timedFetch([response.origin], catalogPackPath(game, kind, manifest[kind]))
       if (pack.status !== "ok") throw new Error("Catalog pack was not returned")
       return pack.data
     }
 
-    const printingsUpdated = !options.pricesOnly && (needsPrintings || changed("printings"))
-    const pricesUpdated = needsPrices || changed("prices")
-    if (printingsUpdated || pricesUpdated) {
+    const shouldUpdatePrintings = !options.pricesOnly && (needsPrintings || changed("printings"))
+    const shouldUpdatePrices = needsPrices || changed("prices")
+    if (shouldUpdatePrintings || shouldUpdatePrices) {
       updateCatalogSnapshot(game, {
         syncing: true,
-        printingsSyncing: printingsUpdated,
+        printingsSyncing: shouldUpdatePrintings,
         failed: false,
       })
       try {
-        if (printingsUpdated) {
-          await storePrintingsPack(game, await loadPack("printings"))
-          catalogDb.setMeta(metaKey(game, META_PACK_ID.printings), manifest.printings)
+        if (shouldUpdatePrintings) {
+          const printingsData = await loadPack("printings")
+          const sqliteStart = performance.now()
+          try {
+            await storePrintingsPack(game, printingsData)
+            catalogDb.setMeta(metaKey(game, META_PACK_ID.printings), manifest.printings)
+          } finally {
+            sqliteMs += performance.now() - sqliteStart
+          }
+          printingsUpdated = true
           updateCatalogSnapshot(game, { printingsSyncing: false })
         }
-        if (pricesUpdated) {
-          await storePricesPack(game, await loadPack("prices"))
-          catalogDb.setMeta(metaKey(game, META_PACK_ID.prices), manifest.prices)
+        if (shouldUpdatePrices) {
+          const pricesData = await loadPack("prices")
+          const sqliteStart = performance.now()
+          try {
+            await storePricesPack(game, pricesData)
+            catalogDb.setMeta(metaKey(game, META_PACK_ID.prices), manifest.prices)
+          } finally {
+            sqliteMs += performance.now() - sqliteStart
+          }
+          pricesUpdated = true
         }
       } finally {
         updateCatalogSnapshot(game, { syncing: false, printingsSyncing: false })
@@ -615,8 +670,28 @@ async function syncFromManifest(
     if (!options.pricesOnly) {
       catalogDb.setMeta(metaKey(game, META_MANIFEST_CHECKED_AT), String(now))
     }
+    emitCatalogSyncCompleted(consentRevision, {
+      game,
+      mode: "manifest",
+      printingsUpdated,
+      pricesUpdated,
+      fetchMs,
+      sqliteMs,
+      totalMs: performance.now() - totalStart,
+      outcome: "ok",
+    })
     return { printingsUpdated, pricesUpdated }
   } catch {
+    emitCatalogSyncCompleted(consentRevision, {
+      game,
+      mode: "manifest",
+      printingsUpdated,
+      pricesUpdated,
+      fetchMs,
+      sqliteMs,
+      totalMs: performance.now() - totalStart,
+      outcome: "error",
+    })
     return undefined
   }
 }
@@ -629,66 +704,106 @@ async function fetchStaleCatalog(
     force: boolean
     fetcher: typeof fetch
     now: number
+    consentRevision: number | undefined
   },
 ): Promise<{ printingsUpdated: boolean; pricesUpdated: boolean }> {
-  const { fetcher, now } = options
+  const { fetcher, now, consentRevision } = options
   const origins = pricingDatasetOrigins()
+  const totalStart = performance.now()
+  let fetchMs = 0
+  let sqliteMs = 0
   let printingsUpdated = false
   let pricesUpdated = false
-
-  if (options.printingsStale) {
+  const timedFetch = async (path: string, etag: string | undefined) => {
+    const started = performance.now()
     try {
-      const prevEtag =
-        !options.force && catalogDb.hasPrintings(game)
-          ? catalogDb.getMeta(metaKey(game, printingsMetaSuffix(game, "etag")))
-          : undefined
-      const revision = systemCommerceCapabilities(game).printingsPackRevision
-      const packPath = revision
-        ? `${printingsPackPath(game)}?v=${revision}`
-        : printingsPackPath(game)
-      const response = await fetchJsonFromOrigins(
+      return await fetchJsonFromOrigins(
         origins,
-        packPath,
-        prevEtag,
+        path,
+        etag,
         fetcher,
         options.force ? now : undefined,
       )
-      if (response.status === "ok") {
-        await storePrintingsPack(game, response.data)
-        catalogDb.setMeta(metaKey(game, META_PACK_ID.printings), "")
-        if (response.etag) {
-          catalogDb.setMeta(metaKey(game, printingsMetaSuffix(game, "etag")), response.etag)
-        }
-        printingsUpdated = true
-      }
-      catalogDb.setMeta(metaKey(game, printingsMetaSuffix(game, "checked_at")), String(now))
     } finally {
-      updateCatalogSnapshot(game, { printingsSyncing: false })
+      fetchMs += performance.now() - started
     }
   }
 
-  if (options.pricesStale) {
-    const prevEtag =
-      !options.force && catalogDb.hasPrices(game)
-        ? catalogDb.getMeta(metaKey(game, META_PRICES_ETAG))
-        : undefined
-    const response = await fetchJsonFromOrigins(
-      origins,
-      pricesPackPath(game),
-      prevEtag,
-      fetcher,
-      options.force ? now : undefined,
-    )
-    if (response.status === "ok") {
-      await storePricesPack(game, response.data)
-      catalogDb.setMeta(metaKey(game, META_PACK_ID.prices), "")
-      if (response.etag) catalogDb.setMeta(metaKey(game, META_PRICES_ETAG), response.etag)
-      pricesUpdated = true
+  try {
+    if (options.printingsStale) {
+      try {
+        const prevEtag =
+          !options.force && catalogDb.hasPrintings(game)
+            ? catalogDb.getMeta(metaKey(game, printingsMetaSuffix(game, "etag")))
+            : undefined
+        const revision = systemCommerceCapabilities(game).printingsPackRevision
+        const packPath = revision
+          ? `${printingsPackPath(game)}?v=${revision}`
+          : printingsPackPath(game)
+        const response = await timedFetch(packPath, prevEtag)
+        if (response.status === "ok") {
+          const sqliteStart = performance.now()
+          try {
+            await storePrintingsPack(game, response.data)
+            catalogDb.setMeta(metaKey(game, META_PACK_ID.printings), "")
+            if (response.etag) {
+              catalogDb.setMeta(metaKey(game, printingsMetaSuffix(game, "etag")), response.etag)
+            }
+          } finally {
+            sqliteMs += performance.now() - sqliteStart
+          }
+          printingsUpdated = true
+        }
+        catalogDb.setMeta(metaKey(game, printingsMetaSuffix(game, "checked_at")), String(now))
+      } finally {
+        updateCatalogSnapshot(game, { printingsSyncing: false })
+      }
     }
-    catalogDb.setMeta(metaKey(game, META_PRICES_CHECKED_AT), String(now))
-  }
 
-  return { printingsUpdated, pricesUpdated }
+    if (options.pricesStale) {
+      const prevEtag =
+        !options.force && catalogDb.hasPrices(game)
+          ? catalogDb.getMeta(metaKey(game, META_PRICES_ETAG))
+          : undefined
+      const response = await timedFetch(pricesPackPath(game), prevEtag)
+      if (response.status === "ok") {
+        const sqliteStart = performance.now()
+        try {
+          await storePricesPack(game, response.data)
+          catalogDb.setMeta(metaKey(game, META_PACK_ID.prices), "")
+          if (response.etag) catalogDb.setMeta(metaKey(game, META_PRICES_ETAG), response.etag)
+        } finally {
+          sqliteMs += performance.now() - sqliteStart
+        }
+        pricesUpdated = true
+      }
+      catalogDb.setMeta(metaKey(game, META_PRICES_CHECKED_AT), String(now))
+    }
+
+    emitCatalogSyncCompleted(consentRevision, {
+      game,
+      mode: "legacy",
+      printingsUpdated,
+      pricesUpdated,
+      fetchMs,
+      sqliteMs,
+      totalMs: performance.now() - totalStart,
+      outcome: "ok",
+    })
+    return { printingsUpdated, pricesUpdated }
+  } catch (error) {
+    emitCatalogSyncCompleted(consentRevision, {
+      game,
+      mode: "legacy",
+      printingsUpdated,
+      pricesUpdated,
+      fetchMs,
+      sqliteMs,
+      totalMs: performance.now() - totalStart,
+      outcome: "error",
+    })
+    throw error
+  }
 }
 
 function supportsFinish(printing: CatalogPrinting, finish: CardFinish): boolean {
