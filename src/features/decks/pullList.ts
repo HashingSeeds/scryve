@@ -25,6 +25,7 @@ import {
   type ToBuyEntry,
 } from "@/features/collection/toBuyStore"
 import type { DeckCard } from "@/features/decks/deckCards"
+import { loadGuestDecks, saveGuestDeck } from "@/features/decks/guestDeck"
 import { shareUrl } from "@/features/decks/shareLinks"
 import { formatCopies, formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -39,12 +40,19 @@ import {
   type CardFinish,
 } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
+import { DEFAULT_DECK_GAME } from "../../../convex/lib/deckGames"
 import { nameSearchKey } from "../../../convex/lib/games/cards"
 import {
+  applyDeckCardUpdates,
+  DECK_UUID_PATTERN,
   MAX_PULL_LIST_BYTES,
   MAX_PULL_LIST_ITEMS,
   MAX_PULL_LIST_QUANTITY,
   pullListPayloadBytes,
+  safeHttpsCardUrl,
+  type PullListDeckCard,
+  type PullListDeckReplaceTarget,
+  type PullListDeckUpdate,
   type PullListItem,
   type PullListItemInput,
   type PullListPulledCopy,
@@ -122,6 +130,23 @@ export interface UnimportedPullListItem {
   quantity: number
   copies?: PullListPulledCopy[]
 }
+
+export interface PullListDeckUpdatePlan {
+  updates: PullListDeckUpdate[]
+  swapCount: number
+  addCount: number
+  totalCount: number
+}
+
+export interface PullListDeckUpdateResult {
+  status: "updated" | "not_found"
+  appliedCount: number
+  skippedCount: number
+}
+
+export type ApplyCloudDeckUpdatesFn = (args: {
+  updates: PullListDeckUpdate[]
+}) => Promise<PullListDeckUpdateResult>
 
 const IMPORT_LEDGER_PREFIX = "scryve.pullListImport.v1"
 const MAX_APPLIED_OP_IDS = 64
@@ -1069,9 +1094,10 @@ function commitPullListOperation(args: {
   claimRequests?: readonly PullListClaimRequest[]
   serverImported?: readonly ServerImportedCount[]
   queueAck?: boolean
-}): { importedCount: number; alreadyApplied: boolean } {
+}): { importedCount: number; alreadyApplied: boolean; importedEntries: UnimportedPullListItem[] } {
   let importedCount = 0
   let alreadyApplied = false
+  let importedEntries: UnimportedPullListItem[] = []
 
   localCardDb.transaction(() => {
     const ledger = readPullListImportLedger(args.token)
@@ -1207,13 +1233,14 @@ function commitPullListOperation(args: {
         )
       }
       importedCount = activeGranted.reduce((sum, entry) => sum + entry.quantity, 0)
+      importedEntries = resolvedGranted
     } else {
       writePullListImportLedger(args.token, nextLedger)
     }
   })
 
   notifyLedger()
-  return { importedCount, alreadyApplied }
+  return { importedCount, alreadyApplied, importedEntries }
 }
 
 export class PullListToBuySyncError extends Error {
@@ -1237,15 +1264,20 @@ export async function importPullListFinds(args: {
   claimImport?: ClaimImportFn
   ackImport?: AckImportFn
   reconcileToBuy?: ReconcileToBuyFn
-}): Promise<{ importedCount: number; reconciledPending: boolean }> {
+}): Promise<{
+  importedCount: number
+  reconciledPending: boolean
+  importedEntries: UnimportedPullListItem[]
+}> {
   const startingScope = currentCollectionScope()
   let importedCount = 0
+  let importedEntries: UnimportedPullListItem[] = []
 
   if (args.claimImport) {
     if (args.ackImport) {
       await flushPendingPullListAcks(args.token, args.ackImport)
       if (currentCollectionScope() !== startingScope) {
-        return { importedCount: 0, reconciledPending: false }
+        return { importedCount: 0, reconciledPending: false, importedEntries: [] }
       }
     }
 
@@ -1283,7 +1315,7 @@ export async function importPullListFinds(args: {
         requests: claim.requests,
       })
       if (currentCollectionScope() !== startingScope) {
-        return { importedCount: 0, reconciledPending: false }
+        return { importedCount: 0, reconciledPending: false, importedEntries: [] }
       }
       const itemById = new Map(args.items.map((item) => [item.id, item]))
       for (const offeredItem of claim.offeredItems ?? []) {
@@ -1310,6 +1342,7 @@ export async function importPullListFinds(args: {
         queueAck: Boolean(args.ackImport),
       })
       importedCount = committed.importedCount
+      importedEntries = committed.importedEntries
     }
   } else {
     const ledger = readPullListImportLedger(args.token)
@@ -1332,6 +1365,7 @@ export async function importPullListFinds(args: {
         granted: clamped,
       })
       importedCount = committed.importedCount
+      importedEntries = committed.importedEntries
     }
   }
 
@@ -1350,7 +1384,177 @@ export async function importPullListFinds(args: {
   if (toBuyFailed) {
     throw new PullListToBuySyncError(importedCount, toBuyError)
   }
-  return { importedCount, reconciledPending }
+  return { importedCount, reconciledPending, importedEntries }
+}
+
+function resolveDeckUpdateCard(
+  game: string,
+  fallbackName: string,
+  fallbackCardId: string | undefined,
+  copy: PullListPulledCopy | undefined,
+): PullListDeckCard {
+  const rawName = copy?.name?.trim() || fallbackName.trim()
+  const rawCardId = copy?.cardId ?? fallbackCardId
+  let printing = resolveCardPrintings(
+    game,
+    [
+      {
+        name: rawName,
+        cardId: rawCardId,
+        printingId: copy?.printingId,
+        setCode: copy?.setCode,
+        collectorNumber: copy?.collectorNumber,
+      },
+    ],
+    { match: "keepStated" },
+  )[0].printing
+  if (!printing && copy?.printingId && copy.language) {
+    const localizedGame = localizedCatalogGame(game, copy.language.trim().toLowerCase())
+    if (localizedGame !== game) printing = catalogDb.getPrinting(localizedGame, copy.printingId)
+  }
+  const cardId = printing?.cardId ?? rawCardId
+  const printingId = printing?.printingId ?? copy?.printingId
+  const isMagic = game === DEFAULT_DECK_GAME
+  const oracleId = isMagic && cardId && DECK_UUID_PATTERN.test(cardId) ? cardId : undefined
+  const scryfallId =
+    isMagic && printingId && DECK_UUID_PATTERN.test(printingId) ? printingId : undefined
+  const imageUrl = safeHttpsCardUrl(copy?.imageUrl ?? printing?.imageUrl)
+  const smallImageUrl = safeHttpsCardUrl(copy?.smallImageUrl ?? printing?.smallImageUrl)
+  return {
+    name: printing?.name ?? rawName,
+    ...(cardId ? { cardId } : {}),
+    ...(printingId ? { printingId } : {}),
+    ...(oracleId ? { oracleId } : {}),
+    ...(scryfallId ? { scryfallId } : {}),
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(smallImageUrl ? { smallImageUrl } : {}),
+  }
+}
+
+function isDifferentCardIdentity(
+  item: Pick<PullListItem, "name" | "cardId">,
+  candidate: Pick<PullListDeckCard, "name" | "cardId">,
+): boolean {
+  if (
+    item.cardId &&
+    candidate.cardId &&
+    item.cardId.toLowerCase() === candidate.cardId.toLowerCase()
+  ) {
+    return false
+  }
+  const itemName = nameSearchKey(item.name)
+  const candidateName = nameSearchKey(candidate.name)
+  if (itemName && candidateName && itemName === candidateName) return false
+  return true
+}
+
+function cardIdentityKey(card: Pick<PullListDeckCard, "name" | "cardId" | "printingId">): string {
+  return (card.printingId ?? card.cardId ?? nameSearchKey(card.name)).toLowerCase()
+}
+
+export function planPullListDeckUpdates(
+  game: string,
+  entries: readonly UnimportedPullListItem[],
+): PullListDeckUpdatePlan {
+  const swaps = new Map<string, Extract<PullListDeckUpdate, { kind: "swap" }>>()
+  const adds = new Map<string, Extract<PullListDeckUpdate, { kind: "add" }>>()
+  let swapCount = 0
+  let addCount = 0
+
+  const recordAdd = (card: PullListDeckCard, qty: number) => {
+    const key = cardIdentityKey(card)
+    const existing = adds.get(key)
+    if (existing) existing.quantity += qty
+    else adds.set(key, { kind: "add", card, quantity: qty })
+    addCount += qty
+  }
+
+  for (const entry of entries) {
+    if (entry.quantity <= 0) continue
+    const { item } = entry
+    const copies =
+      entry.copies !== undefined
+        ? entry.copies.slice(0, entry.quantity)
+        : entry.quantity >= item.pulled
+          ? (item.pulledCopies ?? []).slice(0, entry.quantity)
+          : []
+
+    if (item.offered) {
+      for (const copy of copies) {
+        recordAdd(resolveDeckUpdateCard(game, item.name, item.cardId, copy), 1)
+      }
+      if (entry.quantity > copies.length) {
+        recordAdd(
+          resolveDeckUpdateCard(game, item.name, item.cardId, undefined),
+          entry.quantity - copies.length,
+        )
+      }
+      continue
+    }
+
+    for (const copy of copies) {
+      if (!copy.replacement) continue
+      const withCard = resolveDeckUpdateCard(game, item.name, undefined, copy)
+      if (!isDifferentCardIdentity(item, withCard)) continue
+      const replace: PullListDeckReplaceTarget = {
+        name: item.name,
+        ...(item.cardId ? { cardId: item.cardId } : {}),
+        ...(item.printingId ? { printingId: item.printingId } : {}),
+      }
+      const key = `${cardIdentityKey(replace)}->${cardIdentityKey(withCard)}`
+      const existing = swaps.get(key)
+      if (existing) existing.quantity += 1
+      else swaps.set(key, { kind: "swap", replace, withCard, quantity: 1 })
+      swapCount += 1
+    }
+  }
+
+  return {
+    updates: [...swaps.values(), ...adds.values()],
+    swapCount,
+    addCount,
+    totalCount: swapCount + addCount,
+  }
+}
+
+export function applyLocalDeckListUpdates(
+  sourceDeckKey: string,
+  game: string,
+  updates: readonly PullListDeckUpdate[],
+): PullListDeckUpdateResult {
+  const totalRequested = updates.reduce((sum, update) => sum + update.quantity, 0)
+  const local = loadGuestDecks().find((deck) => (deck.deckKey ?? deck.localId) === sourceDeckKey)
+  if (!local || (local.deck.game ?? DEFAULT_DECK_GAME) !== game) {
+    return { status: "not_found", appliedCount: 0, skippedCount: totalRequested }
+  }
+  if (updates.length === 0) return { status: "updated", appliedCount: 0, skippedCount: 0 }
+  const applied = applyDeckCardUpdates(local.deck.cards, game, updates)
+  if (applied.appliedCount > 0) {
+    saveGuestDeck({ ...local.deck, cards: applied.cards }, { localId: local.localId })
+  }
+  return {
+    status: "updated",
+    appliedCount: applied.appliedCount,
+    skippedCount: applied.skippedCount,
+  }
+}
+
+export async function applyPullListDeckUpdates(args: {
+  sourceDeckKey?: string
+  game: string
+  updates: readonly PullListDeckUpdate[]
+  applyCloudDeckUpdates?: ApplyCloudDeckUpdatesFn
+}): Promise<PullListDeckUpdateResult> {
+  if (!args.sourceDeckKey) {
+    const skippedCount = args.updates.reduce((sum, update) => sum + update.quantity, 0)
+    return { status: "not_found", appliedCount: 0, skippedCount }
+  }
+  if (args.updates.length === 0) return { status: "updated", appliedCount: 0, skippedCount: 0 }
+  if (args.applyCloudDeckUpdates) {
+    const cloudResult = await args.applyCloudDeckUpdates({ updates: args.updates.slice() })
+    if (cloudResult.status === "updated") return cloudResult
+  }
+  return applyLocalDeckListUpdates(args.sourceDeckKey, args.game, args.updates)
 }
 
 export async function sharePullListLink(

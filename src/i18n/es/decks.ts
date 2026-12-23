@@ -1451,6 +1451,31 @@ export default {
     addedToCollection_one: "Se añadió {{count}} carta a tu colección.",
     addedToCollection_many: "Se añadieron {{count}} cartas a tu colección.",
     addedToCollection_other: "Se añadieron {{count}} cartas a tu colección.",
+    updateDeckList: "Actualizar también la lista del mazo",
+    deckUpdateSwaps_one: "{{count}} cambio",
+    deckUpdateSwaps_many: "{{count}} cambios",
+    deckUpdateSwaps_other: "{{count}} cambios",
+    deckUpdateAdds_one: "{{count}} adición al mazo principal",
+    deckUpdateAdds_many: "{{count}} adiciones al mazo principal",
+    deckUpdateAdds_other: "{{count}} adiciones al mazo principal",
+    deckUpdateSwapLine: "Reemplazar {{from}} por {{to}}",
+    deckUpdateSwapLineCount: "Reemplazar {{copies}} {{from}} por {{to}}",
+    deckUpdateAddLine: "Añadir {{card}} al mazo principal",
+    deckUpdateAddLineCount: "Añadir {{copies}} {{card}} al mazo principal",
+    deckUpdated_one: "Se actualizó {{count}} carta en la lista del mazo.",
+    deckUpdated_many: "Se actualizaron {{count}} cartas en la lista del mazo.",
+    deckUpdated_other: "Se actualizaron {{count}} cartas en la lista del mazo.",
+    deckUpdatedPartial:
+      "Actualizaciones en la lista del mazo: {{applied}}; omitidas por ya no estar en el mazo: {{skipped}}.",
+    deckUpdateAllSkipped_one:
+      "Se omitió {{count}} cambio en la lista del mazo porque la carta ya no está en el mazo.",
+    deckUpdateAllSkipped_many:
+      "Se omitieron {{count}} cambios en la lista del mazo porque esas cartas ya no están en el mazo.",
+    deckUpdateAllSkipped_other:
+      "Se omitieron {{count}} cambios en la lista del mazo porque esas cartas ya no están en el mazo.",
+    deckUpdateNotFound: "No se encontró el mazo de origen, así que no se actualizó su lista.",
+    deckUpdateFailed:
+      "No se pudo actualizar la lista del mazo. Aun así, tus cartas se añadieron a tu colección.",
     confirmTitle: "Añadir cartas encontradas",
     confirmSubtitle: "Desmarca las cartas que dejaste pasar antes de añadirlas a tu colección.",
     openList: "Abrir lista para tienda",

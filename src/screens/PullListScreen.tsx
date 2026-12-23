@@ -40,9 +40,14 @@ import {
   unimportedPullListItems,
   usePullListImportRevision,
   type AckImportFn,
+  type ApplyCloudDeckUpdatesFn,
   type ClaimImportFn,
+  type PullListDeckUpdateResult,
 } from "@/features/decks/pullList"
-import { PullListConfirmSheet } from "@/features/decks/PullListConfirmSheet"
+import {
+  PullListConfirmSheet,
+  type PullListImportOutcome,
+} from "@/features/decks/PullListConfirmSheet"
 import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { formatCopies, formatRatio, joinParts } from "@/i18n/format"
@@ -260,6 +265,25 @@ function formatCondition(condition: string | undefined): string {
   return translate(`decks:cardScan.condition.${condition as CardCondition}`)
 }
 
+function formatDeckUpdateFeedback(result: PullListDeckUpdateResult): string {
+  if (result.status === "not_found") {
+    return translate("decks:pullList.deckUpdateNotFound")
+  }
+  if (result.appliedCount > 0 && result.skippedCount > 0) {
+    return translate("decks:pullList.deckUpdatedPartial", {
+      applied: result.appliedCount,
+      skipped: result.skippedCount,
+    })
+  }
+  if (result.appliedCount > 0) {
+    return translate("decks:pullList.deckUpdated", { count: result.appliedCount })
+  }
+  if (result.skippedCount > 0) {
+    return translate("decks:pullList.deckUpdateAllSkipped", { count: result.skippedCount })
+  }
+  return ""
+}
+
 function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack: () => void }) {
   const { themed, theme } = useAppTheme()
   const setPulled = useMutation(api.pullLists.setPulled)
@@ -270,6 +294,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const removePulledCopy = useMutation(api.pullLists.removePulledCopy)
   const claimImport = useMutation(api.pullLists.claimImport)
   const ackImport = useMutation(api.pullLists.ackImport)
+  const applyDeckListUpdates = useMutation(api.pullLists.applyDeckListUpdates)
   const revokePullList = useMutation(api.pullLists.revoke)
   const serverImportState = useQuery(
     api.pullLists.myImportState,
@@ -418,6 +443,10 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const handleAckImport = useCallback<AckImportFn>(
     (args) => ackImport({ token: pullList.token, ...args }),
     [ackImport, pullList.token],
+  )
+  const handleApplyDeckListUpdates = useCallback<ApplyCloudDeckUpdatesFn>(
+    (args) => applyDeckListUpdates({ token: pullList.token, ...args }),
+    [applyDeckListUpdates, pullList.token],
   )
 
   useEffect(() => {
@@ -1048,8 +1077,20 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           hasPendingUpdates={hasPendingUpdates}
           claimImport={pullList.isOwner ? handleClaimImport : undefined}
           ackImport={pullList.isOwner ? handleAckImport : undefined}
-          onAdded={(count) => {
-            setNotice(translate("decks:pullList.addedToCollection", { count }))
+          applyCloudDeckUpdates={pullList.isOwner ? handleApplyDeckListUpdates : undefined}
+          onAdded={(outcome: PullListImportOutcome) => {
+            const addedMessage =
+              outcome.importedCount > 0
+                ? translate("decks:pullList.addedToCollection", { count: outcome.importedCount })
+                : ""
+            const deckMessage = outcome.deckUpdate
+              ? formatDeckUpdateFeedback(outcome.deckUpdate)
+              : ""
+            const combined = [addedMessage, deckMessage].filter(Boolean).join(" ")
+            if (combined) setNotice(combined)
+            if (outcome.deckUpdateFailed) {
+              setError(translate("decks:pullList.deckUpdateFailed"))
+            }
           }}
           onClose={() => setConfirmOpen(false)}
         />

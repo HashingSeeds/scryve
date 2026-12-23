@@ -3,13 +3,16 @@ import {
   LOCAL_COLLECTION_SCOPE,
   setCollectionScope,
 } from "@/features/collection/collectionStore"
+import { clearGuestDecks, loadGuestDeck, saveGuestDeck } from "@/features/decks/guestDeck"
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 
 import {
+  applyPullListDeckUpdates,
   formatPulledCopyLabel,
   importPullListFinds,
   matchPullListScan,
+  planPullListDeckUpdates,
   readPullListImportLedger,
   resolvePullListCollectionInputs,
   singleReplacementName,
@@ -21,7 +24,7 @@ import type { PullListItem } from "../../../convex/lib/pullLists"
 
 jest.mock("expo-crypto", () => {
   let seq = 0
-  return { randomUUID: () => `test-uuid-${++seq}` }
+  return { randomUUID: () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}` }
 })
 
 const cmmSolRing = {
@@ -93,6 +96,7 @@ describe("pullList exact pulled copies", () => {
   beforeEach(() => {
     setCollectionScope(LOCAL_COLLECTION_SCOPE)
     localCardDb.clearAll()
+    clearGuestDecks()
     catalogDb.clearAll()
     catalogDb.replacePrintings(
       "mtg",
@@ -963,5 +967,307 @@ describe("pullList exact pulled copies", () => {
       finish: "foil",
       quantity: 1,
     })
+  })
+
+  it("plans swaps for different-card replacements and additions for offered items while ignoring same-card printing swaps", () => {
+    const chainOracle = "33333333-3333-3333-3333-333333333331"
+    const chainScryfall = "33333333-3333-3333-3333-333333333332"
+    const brainstormOracle = "55555555-5555-5555-5555-555555555551"
+    const brainstormScryfall = "55555555-5555-5555-5555-555555555552"
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        cmmSolRing,
+        fdnSolRing,
+        {
+          ...dmrChainLightning,
+          cardId: chainOracle,
+          printingId: chainScryfall,
+        },
+        {
+          ...twoXmBrainstorm,
+          cardId: brainstormOracle,
+          printingId: brainstormScryfall,
+        },
+      ],
+      "v2",
+    )
+
+    const swappedBolt: PullListItem = {
+      id: "item-bolt",
+      name: "Lightning Bolt",
+      cardId: "11111111-1111-1111-1111-111111111111",
+      printingId: "11111111-1111-1111-1111-111111111112",
+      quantity: 3,
+      pulled: 3,
+      pulledCopies: [
+        {
+          copyId: "rep-1",
+          name: "Chain Lightning",
+          cardId: chainOracle,
+          printingId: chainScryfall,
+          replacement: true,
+        },
+        {
+          copyId: "rep-2",
+          name: "Chain Lightning",
+          cardId: chainOracle,
+          printingId: chainScryfall,
+          replacement: true,
+        },
+        {
+          copyId: "normal-3",
+          printingId: "11111111-1111-1111-1111-111111111112",
+        },
+      ],
+    }
+    const sameCardPrintingSwap: PullListItem = {
+      id: "item-sol",
+      name: "Sol Ring",
+      cardId: "oracle-sol-ring",
+      printingId: "fdn-259",
+      quantity: 1,
+      pulled: 1,
+      pulledCopies: [
+        {
+          copyId: "sol-alt",
+          name: "Sol Ring",
+          cardId: "oracle-sol-ring",
+          printingId: "cmm-410",
+          replacement: true,
+        },
+      ],
+    }
+    const offeredBrainstorm: PullListItem = {
+      id: "offered-1",
+      name: "Brainstorm",
+      cardId: brainstormOracle,
+      quantity: 1,
+      pulled: 1,
+      offered: true,
+      pulledCopies: [
+        {
+          copyId: "off-1",
+          printingId: brainstormScryfall,
+          finish: "foil",
+        },
+      ],
+    }
+
+    const plan = planPullListDeckUpdates("mtg", [
+      { item: swappedBolt, quantity: 3, copies: swappedBolt.pulledCopies },
+      { item: sameCardPrintingSwap, quantity: 1, copies: sameCardPrintingSwap.pulledCopies },
+      { item: offeredBrainstorm, quantity: 1, copies: offeredBrainstorm.pulledCopies },
+    ])
+
+    expect(plan.swapCount).toBe(2)
+    expect(plan.addCount).toBe(1)
+    expect(plan.totalCount).toBe(3)
+    expect(plan.updates).toEqual([
+      {
+        kind: "swap",
+        replace: {
+          name: "Lightning Bolt",
+          cardId: "11111111-1111-1111-1111-111111111111",
+          printingId: "11111111-1111-1111-1111-111111111112",
+        },
+        withCard: expect.objectContaining({
+          name: "Chain Lightning",
+          cardId: chainOracle,
+          printingId: chainScryfall,
+          oracleId: chainOracle,
+          scryfallId: chainScryfall,
+        }),
+        quantity: 2,
+      },
+      {
+        kind: "add",
+        card: expect.objectContaining({
+          name: "Brainstorm",
+          cardId: brainstormOracle,
+          printingId: brainstormScryfall,
+          oracleId: brainstormOracle,
+          scryfallId: brainstormScryfall,
+        }),
+        quantity: 1,
+      },
+    ])
+
+    const alreadyImportedBatch = planPullListDeckUpdates("mtg", [
+      { item: swappedBolt, quantity: 1 },
+    ])
+    expect(alreadyImportedBatch.totalCount).toBe(0)
+
+    const pokemonSameNamePrinting = planPullListDeckUpdates("pokemon", [
+      {
+        item: {
+          id: "req-ultra-ball",
+          name: "Ultra Ball",
+          cardId: "sv1-196",
+          quantity: 1,
+          pulled: 1,
+          pulledCopies: [
+            {
+              copyId: "copy-ultra-alt",
+              name: "Ultra Ball",
+              cardId: "sv2-186",
+              printingId: "sv2-186",
+              replacement: true,
+            },
+          ],
+        },
+        quantity: 1,
+      },
+    ])
+    expect(pokemonSameNamePrinting.totalCount).toBe(0)
+  })
+
+  it("applies deck updates to cloud decks first and falls back to local guest decks by sourceDeckKey", async () => {
+    const boltOracle = "11111111-1111-1111-1111-111111111111"
+    const boltScryfall = "11111111-1111-1111-1111-111111111112"
+    const negateOracle = "22222222-2222-2222-2222-222222222221"
+    const negateScryfall = "22222222-2222-2222-2222-222222222222"
+    const chainOracle = "33333333-3333-3333-3333-333333333331"
+    const chainScryfall = "33333333-3333-3333-3333-333333333332"
+    const brainstormOracle = "55555555-5555-5555-5555-555555555551"
+    const brainstormScryfall = "55555555-5555-5555-5555-555555555552"
+
+    const localDeck = saveGuestDeck(
+      {
+        name: "Local Burn",
+        format: "modern",
+        game: "mtg",
+        cards: [
+          {
+            name: "Lightning Bolt",
+            cardId: boltOracle,
+            printingId: boltScryfall,
+            oracleId: boltOracle,
+            scryfallId: boltScryfall,
+            section: "main",
+            board: "main",
+            quantity: 2,
+          },
+          {
+            name: "Negate",
+            cardId: negateOracle,
+            printingId: negateScryfall,
+            oracleId: negateOracle,
+            scryfallId: negateScryfall,
+            section: "sideboard",
+            board: "sideboard",
+            quantity: 1,
+          },
+        ],
+      },
+      { deckKey: "local-burn-key" },
+    )
+
+    const cloudHandled = await applyPullListDeckUpdates({
+      sourceDeckKey: "local-burn-key",
+      game: "mtg",
+      updates: [
+        {
+          kind: "add",
+          card: {
+            name: "Brainstorm",
+            cardId: brainstormOracle,
+            printingId: brainstormScryfall,
+            oracleId: brainstormOracle,
+            scryfallId: brainstormScryfall,
+          },
+          quantity: 1,
+        },
+      ],
+      applyCloudDeckUpdates: async () => ({
+        status: "updated",
+        appliedCount: 1,
+        skippedCount: 0,
+      }),
+    })
+    expect(cloudHandled).toEqual({ status: "updated", appliedCount: 1, skippedCount: 0 })
+    expect(loadGuestDeck(localDeck.localId)?.deck.cards).toHaveLength(2)
+
+    const localFallback = await applyPullListDeckUpdates({
+      sourceDeckKey: "local-burn-key",
+      game: "mtg",
+      updates: [
+        {
+          kind: "swap",
+          replace: { name: "Negate", cardId: negateOracle },
+          withCard: {
+            name: "Chain Lightning",
+            cardId: chainOracle,
+            printingId: chainScryfall,
+            oracleId: chainOracle,
+            scryfallId: chainScryfall,
+          },
+          quantity: 1,
+        },
+        {
+          kind: "swap",
+          replace: { name: "Missing Card" },
+          withCard: {
+            name: "Chain Lightning",
+            cardId: chainOracle,
+            printingId: chainScryfall,
+            oracleId: chainOracle,
+            scryfallId: chainScryfall,
+          },
+          quantity: 1,
+        },
+        {
+          kind: "add",
+          card: {
+            name: "Brainstorm",
+            cardId: brainstormOracle,
+            printingId: brainstormScryfall,
+            oracleId: brainstormOracle,
+            scryfallId: brainstormScryfall,
+          },
+          quantity: 1,
+        },
+      ],
+      applyCloudDeckUpdates: async () => ({
+        status: "not_found",
+        appliedCount: 0,
+        skippedCount: 3,
+      }),
+    })
+
+    expect(localFallback).toEqual({ status: "updated", appliedCount: 2, skippedCount: 1 })
+    const saved = loadGuestDeck(localDeck.localId)
+    expect(
+      saved?.deck.cards
+        .map((card) => ({
+          name: card.name,
+          section: card.section,
+          board: card.board,
+          quantity: card.quantity,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    ).toEqual([
+      { name: "Brainstorm", section: "main", board: "main", quantity: 1 },
+      { name: "Chain Lightning", section: "sideboard", board: "sideboard", quantity: 1 },
+      { name: "Lightning Bolt", section: "main", board: "main", quantity: 2 },
+    ])
+
+    const notFound = await applyPullListDeckUpdates({
+      sourceDeckKey: "deleted-deck-key",
+      game: "mtg",
+      updates: [
+        {
+          kind: "add",
+          card: { name: "Brainstorm", cardId: brainstormOracle, printingId: brainstormScryfall },
+          quantity: 1,
+        },
+      ],
+      applyCloudDeckUpdates: async () => ({
+        status: "not_found",
+        appliedCount: 0,
+        skippedCount: 1,
+      }),
+    })
+    expect(notFound).toEqual({ status: "not_found", appliedCount: 0, skippedCount: 1 })
   })
 })

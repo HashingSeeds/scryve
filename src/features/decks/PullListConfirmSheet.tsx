@@ -18,9 +18,11 @@ import {
   useCollectionRevision,
 } from "@/features/collection/collectionStore"
 import {
+  applyPullListDeckUpdates,
   flushPendingPullListAcks,
   importPullListFinds,
   pendingPullListToBuyCount,
+  planPullListDeckUpdates,
   PullListToBuySyncError,
   readPullListImportLedger,
   reconcilePendingPullListToBuy,
@@ -29,7 +31,9 @@ import {
   unimportedPullListItems,
   usePullListImportRevision,
   type AckImportFn,
+  type ApplyCloudDeckUpdatesFn,
   type ClaimImportFn,
+  type PullListDeckUpdateResult,
   type ReconcileToBuyFn,
   type ServerImportedCount,
 } from "@/features/decks/pullList"
@@ -40,11 +44,41 @@ import type { ThemedStyle } from "@/theme/types"
 import { accessibleForeground } from "@/utils/colorContrast"
 import { convexErrorMessage } from "@/utils/convexError"
 
-import type { PullListItem } from "../../../convex/lib/pullLists"
+import type { PullListDeckUpdate, PullListItem } from "../../../convex/lib/pullLists"
 
 type PlaceChoice = "deck" | "unsorted" | (string & {})
 
+export interface PullListImportOutcome {
+  importedCount: number
+  deckUpdate?: PullListDeckUpdateResult
+  deckUpdateFailed?: boolean
+}
+
 const NONE: ReadonlySet<string> = new Set()
+const MAX_DECK_UPDATE_PREVIEW_LINES = 3
+
+function formatDeckUpdateLine(update: PullListDeckUpdate): string {
+  if (update.kind === "swap") {
+    return update.quantity > 1
+      ? translate("decks:pullList.deckUpdateSwapLineCount", {
+          copies: formatCopies(update.quantity),
+          from: update.replace.name,
+          to: update.withCard.name,
+        })
+      : translate("decks:pullList.deckUpdateSwapLine", {
+          from: update.replace.name,
+          to: update.withCard.name,
+        })
+  }
+  return update.quantity > 1
+    ? translate("decks:pullList.deckUpdateAddLineCount", {
+        copies: formatCopies(update.quantity),
+        card: update.card.name,
+      })
+    : translate("decks:pullList.deckUpdateAddLine", {
+        card: update.card.name,
+      })
+}
 
 export function PullListConfirmSheet({
   visible,
@@ -59,6 +93,7 @@ export function PullListConfirmSheet({
   claimImport,
   ackImport,
   reconcileToBuy,
+  applyCloudDeckUpdates,
   onClose,
   onDismissed,
   onAdded,
@@ -75,20 +110,32 @@ export function PullListConfirmSheet({
   claimImport?: ClaimImportFn
   ackImport?: AckImportFn
   reconcileToBuy?: ReconcileToBuyFn
+  applyCloudDeckUpdates?: ApplyCloudDeckUpdatesFn
   onClose: () => void
   onDismissed?: () => void
-  onAdded?: (count: number) => void
+  onAdded?: (outcome: PullListImportOutcome) => void
 }) {
   const { themed, theme } = useAppTheme()
   const revision = useCollectionRevision(visible)
   const ledgerRevision = usePullListImportRevision()
   const [pickedPlace, setPickedPlace] = useState<PlaceChoice>()
+  const [deckUpdateOverride, setDeckUpdateOverride] = useState<boolean>()
+  const [retryUpdateDeck, setRetryUpdateDeck] = useState(false)
   const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(NONE)
   const [error, setError] = useState<string>()
   const [submitting, setSubmitting] = useState(false)
 
-  if (!visible && (pickedPlace !== undefined || unchecked.size > 0 || error !== undefined)) {
+  if (
+    !visible &&
+    (pickedPlace !== undefined ||
+      deckUpdateOverride !== undefined ||
+      retryUpdateDeck ||
+      unchecked.size > 0 ||
+      error !== undefined)
+  ) {
     setPickedPlace(undefined)
+    setDeckUpdateOverride(undefined)
+    setRetryUpdateDeck(false)
     setUnchecked(NONE)
     setError(undefined)
   }
@@ -169,19 +216,44 @@ export function PullListConfirmSheet({
       ? pickedPlace
       : defaultPlace
 
-  const selectedEntries = unimported.filter(({ item }) => !unchecked.has(item.id))
+  const selectedEntries = useMemo(
+    () => unimported.filter(({ item }) => !unchecked.has(item.id)),
+    [unchecked, unimported],
+  )
   const selectedCount = selectedEntries.reduce((sum, entry) => sum + entry.quantity, 0)
+  const deckUpdatePlan = useMemo(
+    () => (visible && sourceDeckKey ? planPullListDeckUpdates(game, selectedEntries) : undefined),
+    [game, selectedEntries, sourceDeckKey, visible],
+  )
+  const hasDeckUpdates = Boolean(deckUpdatePlan && deckUpdatePlan.totalCount > 0)
+  const updateDeckList = deckUpdateOverride ?? selectedPlace === "deck"
+  const deckUpdateSummary = deckUpdatePlan
+    ? joinParts([
+        deckUpdatePlan.swapCount > 0
+          ? translate("decks:pullList.deckUpdateSwaps", { count: deckUpdatePlan.swapCount })
+          : "",
+        deckUpdatePlan.addCount > 0
+          ? translate("decks:pullList.deckUpdateAdds", { count: deckUpdatePlan.addCount })
+          : "",
+      ])
+    : ""
+  const deckUpdatePreviewLines = deckUpdatePlan
+    ? deckUpdatePlan.updates.slice(0, MAX_DECK_UPDATE_PREVIEW_LINES).map(formatDeckUpdateLine)
+    : []
+  const hiddenDeckUpdateLines = deckUpdatePlan
+    ? Math.max(0, deckUpdatePlan.updates.length - deckUpdatePreviewLines.length)
+    : 0
   const allChecked = unimported.every(({ item }) => !unchecked.has(item.id))
   const hasPendingClaim = Boolean(pendingClaim)
   const onlyPendingToBuy = !hasPendingClaim && unimported.length === 0 && pendingToBuyCount > 0
   const nothingToImport = !hasPendingClaim && unimported.length === 0 && pendingToBuyCount === 0
 
-  async function runImport(selections: typeof selectedEntries) {
+  async function runImport(selections: typeof selectedEntries, shouldUpdateDeck: boolean) {
     if (submitting || hasPendingUpdates || !importStateReady) return
     setSubmitting(true)
     setError(undefined)
     try {
-      const { importedCount } = await importPullListFinds({
+      const { importedCount, importedEntries } = await importPullListFinds({
         token,
         title,
         game,
@@ -193,7 +265,30 @@ export function PullListConfirmSheet({
         ackImport,
         reconcileToBuy,
       })
-      if (importedCount > 0) onAdded?.(importedCount)
+      let deckUpdate: PullListDeckUpdateResult | undefined
+      let deckUpdateFailed = false
+      if (shouldUpdateDeck && sourceDeckKey && importedEntries.length > 0) {
+        const actualPlan = planPullListDeckUpdates(game, importedEntries)
+        if (actualPlan.updates.length > 0) {
+          try {
+            deckUpdate = await applyPullListDeckUpdates({
+              sourceDeckKey,
+              game,
+              updates: actualPlan.updates,
+              applyCloudDeckUpdates,
+            })
+          } catch {
+            deckUpdateFailed = true
+          }
+        }
+      }
+      if (importedCount > 0 || deckUpdate || deckUpdateFailed) {
+        onAdded?.({
+          importedCount,
+          ...(deckUpdate ? { deckUpdate } : {}),
+          ...(deckUpdateFailed ? { deckUpdateFailed: true } : {}),
+        })
+      }
       onClose()
     } catch (cause) {
       if (cause instanceof PullListToBuySyncError) {
@@ -339,11 +434,66 @@ export function PullListConfirmSheet({
                     detail={option.detail}
                     detailShrinks
                     selected={selectedPlace === option.id}
-                    onPress={() => setPickedPlace(option.id)}
+                    onPress={() => {
+                      setPickedPlace(option.id)
+                      setDeckUpdateOverride(undefined)
+                    }}
                   />
                 ))}
               </View>
             </View>
+            {hasDeckUpdates ? (
+              <View style={themed($section)}>
+                <TouchableOpacity
+                  testID="pull-list-confirm-update-deck"
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: updateDeckList }}
+                  style={themed($deckUpdateRow)}
+                  onPress={() => setDeckUpdateOverride(!updateDeckList)}
+                >
+                  <View style={[themed($check), updateDeckList && themed($checkOn)]}>
+                    {updateDeckList ? (
+                      <Icon
+                        icon="check"
+                        size={16}
+                        color={accessibleForeground(theme.colors.tint)}
+                      />
+                    ) : null}
+                  </View>
+                  <View style={$flex}>
+                    <Text size="sm" weight="medium" tx="decks:pullList.updateDeckList" />
+                    {deckUpdateSummary ? (
+                      <Text
+                        testID="pull-list-confirm-deck-update-summary"
+                        size="xs"
+                        tone="dim"
+                        text={deckUpdateSummary}
+                      />
+                    ) : null}
+                  </View>
+                </TouchableOpacity>
+                {deckUpdatePreviewLines.length > 0 ? (
+                  <View style={themed($deckUpdateList)}>
+                    {deckUpdatePreviewLines.map((line, index) => (
+                      <Text
+                        key={`${index}-${line}`}
+                        size="xs"
+                        tone="dim"
+                        numberOfLines={1}
+                        text={line}
+                      />
+                    ))}
+                    {hiddenDeckUpdateLines > 0 ? (
+                      <Text
+                        size="xs"
+                        tone="dim"
+                        text={translate("decks:issues.more", { count: hiddenDeckUpdateLines })}
+                      />
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
           </ScrollView>
         ) : null}
         {hasPendingClaim ? (
@@ -353,7 +503,7 @@ export function PullListConfirmSheet({
             disabled={submitting || hasPendingUpdates || !importStateReady}
             tx="decks:pullList.retryImport"
             onPress={() => {
-              void runImport([])
+              void runImport([], retryUpdateDeck)
             }}
           />
         ) : nothingToImport ? (
@@ -387,7 +537,9 @@ export function PullListConfirmSheet({
             text={translate("decks:addToCollection.confirm", { count: selectedCount })}
             onPress={() => {
               if (selectedEntries.length === 0 || selectedCount === 0) return
-              void runImport(selectedEntries)
+              const shouldUpdateDeck = hasDeckUpdates && updateDeckList
+              setRetryUpdateDeck(shouldUpdateDeck)
+              void runImport(selectedEntries, shouldUpdateDeck)
             }}
           />
         )}
@@ -424,6 +576,16 @@ const $cardRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   minHeight: 44,
   borderBottomWidth: 1,
   borderBottomColor: colors.separator,
+})
+const $deckUpdateRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.sm,
+  minHeight: 44,
+})
+const $deckUpdateList: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  paddingStart: 20 + spacing.sm,
+  gap: spacing.xxxs,
 })
 const $check: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
   width: 20,
