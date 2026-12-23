@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Platform, Pressable, TouchableOpacity, View } from "react-native"
+import { Pressable, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useConvex } from "convex/react"
 import { useMMKVString } from "react-native-mmkv"
@@ -126,6 +126,7 @@ import type { OwnedCards } from "./useOwnedCards"
 import { api } from "../../../convex/_generated/api"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
+import { canReadCardText } from "../../../modules/card-text-reader"
 
 export type CollectionSystem = CollectionGame | "all"
 export type CollectionSurface = "myCards" | "search"
@@ -140,8 +141,6 @@ const SORTS = [
 
 const DEFAULT_SCAN_GAME: CollectionGame =
   COLLECTION_GAMES.find((id) => supportsCardScanning(id)) ?? "mtg"
-// why: the camera reader is a native module.
-const CAN_SCAN = Platform.OS !== "web"
 const SCAN_INTO_KEY = "scryve.collection.scanInto.v1"
 
 const COLLECTION_SYNC_TEXT = {
@@ -210,7 +209,7 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
     game: CollectionGame
     openGamePicker: boolean
   }>(() => {
-    if (!scan || !CAN_SCAN) {
+    if (!scan || !canReadCardText) {
       return {
         open: false,
         game: game === "all" ? DEFAULT_SCAN_GAME : game,
@@ -789,7 +788,7 @@ function CollectionView({
           size="sm"
           tone="dim"
           tx={
-            CAN_SCAN && (isAll || capabilities.scanning)
+            canReadCardText && (isAll || capabilities.scanning)
               ? "decks:collection.emptyCollection"
               : "decks:collection.emptyCollectionNoScan"
           }
@@ -1155,7 +1154,7 @@ function CollectionView({
           size="sm"
           tone="dim"
           tx={
-            CAN_SCAN && capabilities.scanning
+            canReadCardText && capabilities.scanning
               ? "decks:collection.emptyCollection"
               : "decks:collection.emptyCollectionNoScan"
           }
@@ -1295,7 +1294,7 @@ function CollectionView({
       }}
       trailing={
         <View style={$tabActions}>
-          {CAN_SCAN ? (
+          {canReadCardText ? (
             <PressableIcon
               testID="collection-scan-button"
               icon="camera"

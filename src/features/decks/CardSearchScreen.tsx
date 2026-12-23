@@ -236,7 +236,6 @@ type PriceOrder = "asc" | "desc"
 type ResultItem = SearchCard | { kind: "owned"; owned: OwnedCard } | { kind: "catalog" }
 
 const SCRYFALL = "Scryfall"
-const CAN_READ_CARDS = Platform.OS !== "web" && canReadCardText
 /** why: color identity sits beside the mana a card costs, so its section shows just above that group. */
 const COLORS_BEFORE = "cost"
 /** why: Text's 24pt line puts the extra room above typed text on iOS, so the bar's parts keep Rubik's own 16pt line, as its placeholder does. */
@@ -2033,7 +2032,7 @@ export function CardSearch({
     !collection?.hideSearch &&
     ((offlineSyntax && searchRequested) || (lastingOffline && (!collection || searchRequested)))
   const scans =
-    CAN_READ_CARDS &&
+    canReadCardText &&
     supportsDeckScanning(game) &&
     (!scansByName || (!collection && catalogReleased && localCatalog.ready)) &&
     !choosingCommander &&

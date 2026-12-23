@@ -1158,12 +1158,7 @@ function DeckDetailContent({
   const canEditCards =
     !busy && !pendingTransfer && !cardsUnavailable && !editableCached && !knownDeleted
   const canSelect =
-    cards.length > 0 &&
-    !pendingTransfer &&
-    !cardsUnavailable &&
-    !editableCached &&
-    !knownDeleted &&
-    (canEditCards || canOpenCollection)
+    cards.length > 0 && !pendingTransfer && !cardsUnavailable && !editableCached && !knownDeleted
   useEffect(() => {
     if (
       !pendingTransfer ||

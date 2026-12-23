@@ -71,6 +71,7 @@ import {
 } from "./boardSearchRows"
 import { isLocalCardGame, type LocalCard } from "../../../convex/lib/localCards"
 import type { SystemId } from "../../../convex/lib/systems"
+import { canReadCardText } from "../../../modules/card-text-reader"
 
 export type BoardSearchGo = Partial<
   Record<Exclude<BoardScreen, "events" | "settings">, () => void> & { settings: OpenSettings }
@@ -468,7 +469,7 @@ function BoardSearchResults({
       label: screenLabels[screen],
     })),
     settings: listsSettings ? settings : [],
-    scan: Platform.OS !== "web" && (!system || supportsCardScanning(system)),
+    scan: canReadCardText && (!system || supportsCardScanning(system)),
   })
   // why: told only while the box holds a real query, so an idle menu opening adds no capture work.
   const reportRuleSearch = useRulesSearchAnalytics(

@@ -39,6 +39,7 @@ import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import { systemCommerceCapabilities } from "./systemCapabilities"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import { DEFAULT_DECK_GAME } from "../../../convex/lib/deckGames"
+import { canReadCardText } from "../../../modules/card-text-reader"
 
 type TradeSide = "give" | "receive"
 const DEFAULT_FINISH: CardFinish = "nonfoil"
@@ -458,7 +459,7 @@ export function TradeCalculatorModal({
                   containerStyle={$flex1}
                   autoCorrect={false}
                 />
-                {capabilities.scanning ? (
+                {canReadCardText && capabilities.scanning ? (
                   <Button
                     testID="trade-scan-button"
                     tx={

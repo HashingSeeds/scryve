@@ -53,6 +53,10 @@ jest.mock("convex/react", () => ({
   useAction: () => jest.fn(),
   useConvexConnectionState: () => ({ isWebSocketConnected: true }),
 }))
+jest.mock("../../../modules/card-text-reader", () => ({
+  ...jest.requireActual("../../../modules/card-text-reader"),
+  canReadCardText: true,
+}))
 jest.mock("./catalogSync", () => ({
   useCatalogSync: (game: string) => ({
     version: mockCatalogSyncVersions.get(game) ?? 1,
