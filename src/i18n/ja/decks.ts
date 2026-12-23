@@ -1345,6 +1345,19 @@ export default {
     toBuySyncFailed:
       "カードはコレクションに追加されましたが、購入リストを更新できませんでした。もう一度お試しください。",
     addedToCollection_other: "コレクションに{{count}}枚追加しました。",
+    updateDeckList: "デッキリストも更新する",
+    deckUpdateSwaps_other: "入れ替え{{count}}件",
+    deckUpdateAdds_other: "メインデッキへの追加{{count}}件",
+    deckUpdateSwapLine: "{{from}}を{{to}}に入れ替え",
+    deckUpdateSwapLineCount: "{{from}}（{{copies}}）を{{to}}に入れ替え",
+    deckUpdateAddLine: "メインデッキに{{card}}を追加",
+    deckUpdateAddLineCount: "メインデッキに{{card}}（{{copies}}）を追加",
+    deckUpdated_other: "デッキリストのカードを{{count}}枚更新しました。",
+    deckUpdatedPartial: "デッキリストを{{applied}}件更新し、{{skipped}}件スキップしました。",
+    deckUpdateAllSkipped_other: "デッキリストの変更を{{count}}件スキップしました。",
+    deckUpdateNotFound: "元のデッキが見つからなかったため、デッキリストは更新されませんでした。",
+    deckUpdateFailed:
+      "デッキリストを更新できませんでした。カードはコレクションに追加されています。",
     confirmTitle: "見つかったカードを追加",
     confirmSubtitle:
       "購入を見送ったカードがある場合は、チェックを外してからコレクションに追加してください。",

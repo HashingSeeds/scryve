@@ -1887,6 +1887,35 @@ const decks = {
     // Confirmation notice after adding found cards to the owner's collection.
     addedToCollection_one: "Added {{count}} card to your collection.",
     addedToCollection_other: "Added {{count}} cards to your collection.",
+    // Checkbox in the confirmation sheet to apply pulled swaps and extra cards to the source deck list.
+    updateDeckList: "Also update deck list",
+    // Count of card swaps in the deck list update preview, e.g. "2 swaps".
+    deckUpdateSwaps_one: "{{count}} swap",
+    deckUpdateSwaps_other: "{{count}} swaps",
+    // Count of extra cards to add to the main deck in the deck list update preview, e.g. "1 addition to main deck".
+    deckUpdateAdds_one: "{{count}} addition to main deck",
+    deckUpdateAdds_other: "{{count}} additions to main deck",
+    // One swap line in the deck list update preview, e.g. "Replace Lightning Bolt with Chain Lightning".
+    deckUpdateSwapLine: "Replace {{from}} with {{to}}",
+    // One swap line for multiple copies in the deck list update preview, e.g. "Replace 2× Lightning Bolt with Chain Lightning".
+    deckUpdateSwapLineCount: "Replace {{copies}} {{from}} with {{to}}",
+    // One addition line in the deck list update preview, e.g. "Add Brainstorm to main deck".
+    deckUpdateAddLine: "Add {{card}} to main deck",
+    // One addition line for multiple copies in the deck list update preview, e.g. "Add 2× Brainstorm to main deck".
+    deckUpdateAddLineCount: "Add {{copies}} {{card}} to main deck",
+    // Notice after applying deck list updates during pull-list import.
+    deckUpdated_one: "Updated {{count}} card in the deck list.",
+    deckUpdated_other: "Updated {{count}} cards in the deck list.",
+    // Notice when some deck list changes applied and others could not be applied (e.g. missing card, unresolved card, or deck limit).
+    deckUpdatedPartial: "Updated {{applied}} in the deck list; skipped {{skipped}}.",
+    // Notice when every deck list change was skipped (e.g. missing card, unresolved card, or deck limit).
+    deckUpdateAllSkipped_one: "Skipped {{count}} deck list change.",
+    deckUpdateAllSkipped_other: "Skipped {{count}} deck list changes.",
+    // Notice when the source deck no longer exists, so only the collection import ran.
+    deckUpdateNotFound: "Source deck wasn't found, so its deck list wasn't updated.",
+    // Error when cards were added to the collection, but updating the deck list failed.
+    deckUpdateFailed:
+      "Could not update the deck list. Your cards were still added to your collection.",
     // Title of the confirmation sheet where the owner reviews pulled cards before adding them to their collection.
     confirmTitle: "Add found cards",
     // Subtitle explaining the owner can uncheck cards they passed on at the register.

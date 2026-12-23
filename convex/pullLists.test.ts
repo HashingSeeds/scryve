@@ -2,6 +2,7 @@ import { makeConvexTest, signedIn } from "../test/convexTest"
 import { api } from "./_generated/api"
 import { SHARE_TOKEN } from "./lib/deckShares"
 import {
+  applyDeckCardUpdates,
   MAX_ACTIVE_PULL_LISTS_PER_USER,
   MAX_PULL_LIST_BYTES,
   MAX_PULL_LIST_ITEMS,
@@ -1166,5 +1167,260 @@ describe("pull lists", () => {
         },
       }),
     ).rejects.toThrow("printingId")
+  })
+
+  it("applies owner-only deck list swaps in original sections, adds offered cards to main, and skips missing cards", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "deck-sync-owner")
+    const stranger = await signedIn(t, "deck-sync-stranger")
+
+    const boltOracle = "11111111-1111-1111-1111-111111111111"
+    const boltScryfall = "11111111-1111-1111-1111-111111111112"
+    const negateOracle = "22222222-2222-2222-2222-222222222221"
+    const negateScryfall = "22222222-2222-2222-2222-222222222222"
+    const chainOracle = "33333333-3333-3333-3333-333333333331"
+    const chainScryfall = "33333333-3333-3333-3333-333333333332"
+    const pierceOracle = "44444444-4444-4444-4444-444444444441"
+    const pierceScryfall = "44444444-4444-4444-4444-444444444442"
+    const brainstormOracle = "55555555-5555-5555-5555-555555555551"
+    const brainstormScryfall = "55555555-5555-5555-5555-555555555552"
+
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      deckKey: "burn-deck-key",
+      name: "Burn",
+      format: "modern",
+      cards: [
+        {
+          oracleId: boltOracle,
+          scryfallId: boltScryfall,
+          name: "Lightning Bolt",
+          quantity: 2,
+          section: "main",
+          board: "main",
+        },
+        {
+          oracleId: negateOracle,
+          scryfallId: negateScryfall,
+          name: "Negate",
+          quantity: 1,
+          section: "sideboard",
+          board: "sideboard",
+        },
+      ],
+    })
+
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Burn",
+      game: "mtg",
+      sourceDeckKey: "burn-deck-key",
+      items: [lightningBolt],
+    })
+
+    await expect(
+      t.mutation(api.pullLists.applyDeckListUpdates, {
+        token,
+        updates: [],
+      }),
+    ).rejects.toThrow("Authentication required")
+
+    await expect(
+      stranger.mutation(api.pullLists.applyDeckListUpdates, {
+        token,
+        updates: [],
+      }),
+    ).rejects.toThrow("Only the pull list owner")
+
+    const beforeDetail = await owner.query(api.decks.detail, { deckId })
+    const beforeSyncRev = beforeDetail.version?.syncRevision ?? 0
+
+    const result = await owner.mutation(api.pullLists.applyDeckListUpdates, {
+      token,
+      updates: [
+        {
+          kind: "swap",
+          replace: { name: "Lightning Bolt", cardId: boltOracle, printingId: boltScryfall },
+          withCard: {
+            name: "Chain Lightning",
+            cardId: chainOracle,
+            printingId: chainScryfall,
+            oracleId: chainOracle,
+            scryfallId: chainScryfall,
+          },
+          quantity: 1,
+        },
+        {
+          kind: "swap",
+          replace: { name: "Negate", cardId: negateOracle },
+          withCard: {
+            name: "Spell Pierce",
+            cardId: pierceOracle,
+            printingId: pierceScryfall,
+            oracleId: pierceOracle,
+            scryfallId: pierceScryfall,
+          },
+          quantity: 1,
+        },
+        {
+          kind: "swap",
+          replace: { name: "Counterspell" },
+          withCard: {
+            name: "Brainstorm",
+            cardId: brainstormOracle,
+            printingId: brainstormScryfall,
+            oracleId: brainstormOracle,
+            scryfallId: brainstormScryfall,
+          },
+          quantity: 1,
+        },
+        {
+          kind: "add",
+          card: {
+            name: "Brainstorm",
+            cardId: brainstormOracle,
+            printingId: brainstormScryfall,
+            oracleId: brainstormOracle,
+            scryfallId: brainstormScryfall,
+          },
+          quantity: 2,
+        },
+      ],
+    })
+
+    expect(result).toEqual({
+      status: "updated",
+      appliedCount: 4,
+      skippedCount: 1,
+    })
+
+    const afterDetail = await owner.query(api.decks.detail, { deckId })
+    expect((afterDetail.version?.syncRevision ?? 0) > beforeSyncRev).toBe(true)
+    expect(
+      afterDetail.cards
+        .map((card) => ({
+          name: card.name,
+          section: card.section,
+          board: card.board,
+          quantity: card.quantity,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    ).toEqual([
+      { name: "Brainstorm", section: "main", board: "main", quantity: 2 },
+      { name: "Chain Lightning", section: "main", board: "main", quantity: 1 },
+      { name: "Lightning Bolt", section: "main", board: "main", quantity: 1 },
+      { name: "Spell Pierce", section: "sideboard", board: "sideboard", quantity: 1 },
+    ])
+  })
+
+  it("returns not_found when the source deck is missing or archived and skips unresolvable Magic cards", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "deck-sync-missing-owner")
+
+    const { token: noDeckToken } = await owner.mutation(api.pullLists.create, {
+      title: "To buy run",
+      game: "mtg",
+      items: [solRing],
+    })
+    expect(
+      await owner.mutation(api.pullLists.applyDeckListUpdates, {
+        token: noDeckToken,
+        updates: [{ kind: "add", card: { name: "Brainstorm" }, quantity: 2 }],
+      }),
+    ).toEqual({ status: "not_found", appliedCount: 0, skippedCount: 2 })
+
+    const boltOracle = "11111111-1111-1111-1111-111111111111"
+    const boltScryfall = "11111111-1111-1111-1111-111111111112"
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      deckKey: "archived-deck-key",
+      name: "Archived Deck",
+      format: "modern",
+      cards: [
+        {
+          oracleId: boltOracle,
+          scryfallId: boltScryfall,
+          name: "Lightning Bolt",
+          quantity: 1,
+          section: "main",
+          board: "main",
+        },
+      ],
+    })
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Archived Deck",
+      game: "mtg",
+      sourceDeckKey: "archived-deck-key",
+      items: [lightningBolt],
+    })
+
+    const skippedUnresolvable = await owner.mutation(api.pullLists.applyDeckListUpdates, {
+      token,
+      updates: [{ kind: "add", card: { name: "Unknown Promo Card" }, quantity: 1 }],
+    })
+    expect(skippedUnresolvable).toEqual({ status: "updated", appliedCount: 0, skippedCount: 1 })
+
+    await owner.mutation(api.decks.archive, { deckId })
+    expect(
+      await owner.mutation(api.pullLists.applyDeckListUpdates, {
+        token,
+        updates: [{ kind: "add", card: { name: "Unknown Promo Card" }, quantity: 1 }],
+      }),
+    ).toEqual({ status: "not_found", appliedCount: 0, skippedCount: 1 })
+  })
+
+  it("keeps overlapping swaps in their original deck sections without consuming newly inserted copies", () => {
+    const result = applyDeckCardUpdates(
+      [
+        {
+          name: "Lightning Bolt",
+          cardId: "oracle-bolt",
+          printingId: "print-bolt",
+          section: "main",
+          board: "main",
+          quantity: 1,
+        },
+        {
+          name: "Negate",
+          cardId: "oracle-negate",
+          printingId: "print-negate",
+          section: "sideboard",
+          board: "sideboard",
+          quantity: 1,
+        },
+      ],
+      "mtg",
+      [
+        {
+          kind: "swap",
+          replace: { name: "Lightning Bolt", cardId: "oracle-bolt" },
+          withCard: { name: "Negate", cardId: "oracle-negate", printingId: "print-negate" },
+          quantity: 1,
+        },
+        {
+          kind: "swap",
+          replace: { name: "Negate", cardId: "oracle-negate" },
+          withCard: {
+            name: "Spell Pierce",
+            cardId: "oracle-spell-pierce",
+            printingId: "print-spell-pierce",
+          },
+          quantity: 1,
+        },
+      ],
+    )
+
+    expect(result.appliedCount).toBe(2)
+    expect(result.skippedCount).toBe(0)
+    expect(
+      result.cards
+        .map((card) => ({
+          name: card.name,
+          section: card.section,
+          board: card.board,
+          quantity: card.quantity,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    ).toEqual([
+      { name: "Negate", section: "main", board: "main", quantity: 1 },
+      { name: "Spell Pierce", section: "sideboard", board: "sideboard", quantity: 1 },
+    ])
   })
 })

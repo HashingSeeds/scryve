@@ -4,20 +4,29 @@ import { ConvexError, v } from "convex/values"
 import { components } from "./_generated/api"
 import type { MutationCtx, QueryCtx } from "./_generated/server"
 import { mutation, query } from "./_generated/server"
-import { loadSharedDeckByToken } from "./decks"
+import { loadSharedDeckByToken, saveVersionCards } from "./decks"
 import { requireUser } from "./lib/auth"
+import { DEFAULT_DECK_GAME } from "./lib/deckGames"
+import { findDeckByKey } from "./lib/deckKeys"
 import { SHARE_TOKEN, shareToken } from "./lib/deckShares"
 import { nameSearchKey } from "./lib/games/cards"
+import { MAX_DECK_CARDS, MAX_DECK_VERSIONS } from "./lib/policy"
 import {
+  applyDeckCardUpdates,
+  DECK_UUID_PATTERN,
   MAX_ACTIVE_PULL_LISTS_PER_USER,
   MAX_PULL_LIST_BYTES,
   MAX_PULL_LIST_ITEMS,
   MAX_PULL_LIST_QUANTITY,
   MAX_PULL_LIST_TITLE_LENGTH,
+  pullListDeckUpdateValidator,
   pullListImportQuantityValidator,
   pullListItemInputValidator,
   pullListPayloadBytes,
   pullListPulledCopyValidator,
+  safeHttpsCardUrl,
+  type PullListDeckCard,
+  type PullListDeckUpdate,
   type PullListImportQuantity,
   type PullListItem,
   type PullListItemInput,
@@ -50,6 +59,63 @@ function optionalHttpsUrl(value: string | undefined): string | undefined {
   const trimmed = optionalTrimmed(value, MAX_IMAGE_URL_LENGTH)
   if (!trimmed || !trimmed.startsWith("https://")) return undefined
   return trimmed
+}
+
+const DECK_KEY_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
+
+async function resolveServerDeckCard(
+  ctx: MutationCtx,
+  game: string,
+  raw: PullListDeckCard,
+): Promise<PullListDeckCard | null> {
+  const name = raw.name.trim()
+  const cardId = optionalTrimmed(raw.cardId, MAX_FIELD_ID_LENGTH)
+  const printingId = optionalTrimmed(raw.printingId, MAX_FIELD_ID_LENGTH)
+  let imageUrl = safeHttpsCardUrl(raw.imageUrl, MAX_IMAGE_URL_LENGTH)
+  let smallImageUrl = safeHttpsCardUrl(raw.smallImageUrl, MAX_IMAGE_URL_LENGTH)
+  if (game !== DEFAULT_DECK_GAME) {
+    return {
+      name,
+      ...(cardId ? { cardId } : {}),
+      ...(printingId ? { printingId } : {}),
+      ...(imageUrl ? { imageUrl } : {}),
+      ...(smallImageUrl ? { smallImageUrl } : {}),
+    }
+  }
+  const pickUuid = (...values: (string | undefined)[]) =>
+    values
+      .map((v) => optionalTrimmed(v, MAX_FIELD_ID_LENGTH))
+      .find((v) => v && DECK_UUID_PATTERN.test(v))
+  let oracleId = pickUuid(raw.oracleId, cardId)
+  let scryfallId = pickUuid(raw.scryfallId, printingId)
+  if (!oracleId || !scryfallId) {
+    const reference = scryfallId
+      ? await ctx.db
+          .query("cardReferences")
+          .withIndex("by_scryfall_id", (q) => q.eq("scryfallId", scryfallId!))
+          .unique()
+      : await ctx.db
+          .query("cardReferences")
+          .withIndex("by_name", (q) => q.eq("name", name))
+          .first()
+    if (reference) {
+      if (!oracleId && DECK_UUID_PATTERN.test(reference.oracleId)) oracleId = reference.oracleId
+      if (!scryfallId && DECK_UUID_PATTERN.test(reference.scryfallId))
+        scryfallId = reference.scryfallId
+      imageUrl ??= safeHttpsCardUrl(reference.imageUrl, MAX_IMAGE_URL_LENGTH)
+      smallImageUrl ??= safeHttpsCardUrl(reference.smallImageUrl, MAX_IMAGE_URL_LENGTH)
+    }
+  }
+  if (!oracleId || !scryfallId) return null
+  return {
+    name,
+    cardId: oracleId,
+    printingId: scryfallId,
+    oracleId,
+    scryfallId,
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(smallImageUrl ? { smallImageUrl } : {}),
+  }
 }
 
 function normalizePulledCopy(raw: PullListPulledCopy): PullListPulledCopy {
@@ -818,5 +884,142 @@ export const ackImport = mutation({
       updatedAt: Date.now(),
     })
     return null
+  },
+})
+
+export const applyDeckListUpdates = mutation({
+  args: {
+    token: v.string(),
+    updates: v.array(pullListDeckUpdateValidator),
+  },
+  returns: v.object({
+    status: v.union(v.literal("updated"), v.literal("not_found")),
+    appliedCount: v.number(),
+    skippedCount: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx)
+    const pullList = SHARE_TOKEN.test(args.token)
+      ? await ctx.db
+          .query("pullLists")
+          .withIndex("by_token", (q) => q.eq("token", args.token))
+          .unique()
+      : null
+    if (!pullList) {
+      throw new ConvexError({
+        code: "pull_list_not_found",
+        message: "This pull list is no longer available",
+      })
+    }
+    if (pullList.ownerUserId !== user._id) {
+      throw new ConvexError({
+        code: "pull_list_not_owner",
+        message: "Only the pull list owner can update the source deck",
+      })
+    }
+    if (args.updates.length > MAX_PULL_LIST_ITEMS) {
+      throw new ConvexError({
+        code: "pull_list_too_large",
+        message: `Pull list cannot exceed ${MAX_PULL_LIST_ITEMS} items`,
+      })
+    }
+
+    let totalRequested = 0
+    for (const update of args.updates) {
+      if (
+        !Number.isInteger(update.quantity) ||
+        update.quantity < 1 ||
+        update.quantity > MAX_PULL_LIST_QUANTITY
+      ) {
+        throw new ConvexError({
+          code: "invalid_pull_list_quantity",
+          message: `Quantity must be between 1 and ${MAX_PULL_LIST_QUANTITY}`,
+        })
+      }
+      const names =
+        update.kind === "swap"
+          ? [update.replace.name.trim(), update.withCard.name.trim()]
+          : [update.card.name.trim()]
+      if (names.some((name) => !name || name.length > MAX_CARD_NAME_LENGTH)) {
+        throw new ConvexError({ code: "invalid_pull_list_item", message: "Invalid card name" })
+      }
+      totalRequested += update.quantity
+    }
+
+    const deck =
+      pullList.sourceDeckKey && DECK_KEY_PATTERN.test(pullList.sourceDeckKey)
+        ? await findDeckByKey(ctx, user._id, pullList.sourceDeckKey)
+        : null
+    const deckGame = deck?.game ?? DEFAULT_DECK_GAME
+    if (
+      !deck ||
+      deck.archivedAt !== undefined ||
+      deck.ownerUserId !== user._id ||
+      deckGame !== pullList.game
+    ) {
+      return { status: "not_found" as const, appliedCount: 0, skippedCount: totalRequested }
+    }
+    if (args.updates.length === 0) {
+      return { status: "updated" as const, appliedCount: 0, skippedCount: 0 }
+    }
+
+    const resolvedUpdates: PullListDeckUpdate[] = []
+    let preSkippedCount = 0
+    for (const update of args.updates) {
+      const card = await resolveServerDeckCard(
+        ctx,
+        deckGame,
+        update.kind === "swap" ? update.withCard : update.card,
+      )
+      if (!card) {
+        preSkippedCount += update.quantity
+        continue
+      }
+      if (update.kind === "swap") {
+        const replaceCardId = optionalTrimmed(update.replace.cardId, MAX_FIELD_ID_LENGTH)
+        const replacePrintingId = optionalTrimmed(update.replace.printingId, MAX_FIELD_ID_LENGTH)
+        resolvedUpdates.push({
+          kind: "swap",
+          replace: {
+            name: update.replace.name.trim(),
+            ...(replaceCardId ? { cardId: replaceCardId } : {}),
+            ...(replacePrintingId ? { printingId: replacePrintingId } : {}),
+          },
+          withCard: card,
+          quantity: update.quantity,
+        })
+      } else {
+        resolvedUpdates.push({ kind: "add", card, quantity: update.quantity })
+      }
+    }
+
+    const versions = (
+      await ctx.db
+        .query("deckVersions")
+        .withIndex("by_deck_and_archived_at", (q) =>
+          q.eq("deckId", deck._id).eq("archivedAt", undefined),
+        )
+        .take(MAX_DECK_VERSIONS * 4)
+    ).sort((left, right) => left.versionNumber - right.versionNumber)
+    const latestVersion = versions[versions.length - 1]
+    const existingRows = latestVersion
+      ? await ctx.db
+          .query("deckCards")
+          .withIndex("by_deck_version", (q) => q.eq("deckVersionId", latestVersion._id))
+          .take(MAX_DECK_CARDS + 1)
+      : []
+    const existingCards = existingRows.map(
+      ({ _id: _cardId, _creationTime: _created, deckVersionId: _versionId, ...card }) => card,
+    )
+
+    const result = applyDeckCardUpdates(existingCards, deckGame, resolvedUpdates)
+    if (result.appliedCount > 0) {
+      await saveVersionCards(ctx, deck, latestVersion?._id, result.cards)
+    }
+    return {
+      status: "updated" as const,
+      appliedCount: result.appliedCount,
+      skippedCount: preSkippedCount + result.skippedCount,
+    }
   },
 })
