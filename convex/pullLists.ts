@@ -56,6 +56,8 @@ function normalizePulledCopy(raw: PullListPulledCopy): PullListPulledCopy {
   if (!copyId || copyId.length > MAX_FIELD_ID_LENGTH) {
     throw new ConvexError({ code: "invalid_pulled_copy", message: "Invalid pulled copy id" })
   }
+  const name = optionalTrimmed(raw.name, MAX_CARD_NAME_LENGTH)
+  const cardId = optionalTrimmed(raw.cardId, MAX_FIELD_ID_LENGTH)
   const printingId = optionalTrimmed(raw.printingId, MAX_FIELD_ID_LENGTH)
   const setCode = optionalTrimmed(raw.setCode, MAX_SHORT_META_LENGTH)
   const collectorNumber = optionalTrimmed(raw.collectorNumber, MAX_SHORT_META_LENGTH)
@@ -66,6 +68,8 @@ function normalizePulledCopy(raw: PullListPulledCopy): PullListPulledCopy {
   const smallImageUrl = optionalHttpsUrl(raw.smallImageUrl)
   return {
     copyId,
+    ...(name ? { name } : {}),
+    ...(cardId ? { cardId } : {}),
     ...(printingId ? { printingId } : {}),
     ...(setCode ? { setCode } : {}),
     ...(collectorNumber ? { collectorNumber } : {}),
@@ -74,6 +78,7 @@ function normalizePulledCopy(raw: PullListPulledCopy): PullListPulledCopy {
     ...(language ? { language } : {}),
     ...(imageUrl ? { imageUrl } : {}),
     ...(smallImageUrl ? { smallImageUrl } : {}),
+    ...(raw.replacement ? { replacement: true } : {}),
   }
 }
 
@@ -217,7 +222,7 @@ async function loadPullListByToken(ctx: QueryCtx, token: string) {
   }
 }
 
-async function loadEditablePullListItem(ctx: MutationCtx, token: string, itemId: string) {
+async function loadEditablePullList(ctx: MutationCtx, token: string) {
   if (!SHARE_TOKEN.test(token)) {
     throw new ConvexError({
       code: "pull_list_not_found",
@@ -240,6 +245,11 @@ async function loadEditablePullListItem(ctx: MutationCtx, token: string, itemId:
       message: "Too many updates; try again in a moment",
     })
   }
+  return doc
+}
+
+async function loadEditablePullListItem(ctx: MutationCtx, token: string, itemId: string) {
+  const doc = await loadEditablePullList(ctx, token)
   const index = doc.items.findIndex((item) => item.id === itemId)
   if (index === -1) {
     throw new ConvexError({
@@ -355,7 +365,11 @@ export const setPulled = mutation({
       return { itemId: item.id, pulled: item.pulled }
     }
     const nextItems = doc.items.slice()
-    nextItems[index] = withPulledCount(item, args.pulled)
+    if (item.offered && args.pulled === 0) {
+      nextItems.splice(index, 1)
+    } else {
+      nextItems[index] = withPulledCount(item, args.pulled)
+    }
     await ctx.db.patch(doc._id, {
       items: nextItems,
       updatedAt: Date.now(),
@@ -384,12 +398,78 @@ export const adjustItemPulled = mutation({
       return { itemId: item.id, pulled: item.pulled }
     }
     const nextItems = doc.items.slice()
-    nextItems[index] = withPulledCount(item, nextPulled)
+    if (item.offered && nextPulled === 0) {
+      nextItems.splice(index, 1)
+    } else {
+      nextItems[index] = withPulledCount(item, nextPulled)
+    }
     await ctx.db.patch(doc._id, {
       items: nextItems,
       updatedAt: Date.now(),
     })
     return { itemId: item.id, pulled: nextPulled }
+  },
+})
+
+export const addOfferedItem = mutation({
+  args: {
+    token: v.string(),
+    itemId: v.string(),
+    name: v.string(),
+    cardId: v.optional(v.string()),
+    copy: pullListPulledCopyValidator,
+  },
+  returns: v.object({
+    itemId: v.string(),
+    copyId: v.string(),
+    added: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const doc = await loadEditablePullList(ctx, args.token)
+    const itemId = args.itemId.trim()
+    if (!itemId || itemId.length > MAX_ITEM_ID_LENGTH) {
+      throw new ConvexError({ code: "invalid_pull_list_item", message: "Invalid item id" })
+    }
+    const name = args.name.trim()
+    if (!name || name.length > MAX_CARD_NAME_LENGTH) {
+      throw new ConvexError({ code: "invalid_pull_list_item", message: "Invalid card name" })
+    }
+    const cardId = optionalTrimmed(args.cardId, MAX_FIELD_ID_LENGTH)
+    const { replacement: _dropReplacement, ...offeredCopy } = normalizePulledCopy(args.copy)
+
+    const existing = doc.items.find((entry) => entry.id === itemId)
+    if (existing) {
+      if (
+        existing.offered &&
+        existing.pulledCopies?.some((entry) => entry.copyId === offeredCopy.copyId)
+      ) {
+        return { itemId, copyId: offeredCopy.copyId, added: true }
+      }
+      throw new ConvexError({ code: "duplicate_pull_list_item", message: "Duplicate item id" })
+    }
+    if (doc.items.length >= MAX_PULL_LIST_ITEMS) {
+      throw new ConvexError({
+        code: "pull_list_too_large",
+        message: `Pull list cannot exceed ${MAX_PULL_LIST_ITEMS} items`,
+      })
+    }
+
+    const offeredItem: PullListItem = {
+      id: itemId,
+      name,
+      quantity: 1,
+      pulled: 1,
+      offered: true,
+      ...(cardId ? { cardId } : {}),
+      pulledCopies: [offeredCopy],
+    }
+    const nextItems = [...doc.items, offeredItem]
+    assertPullListWithinByteBudget(doc, nextItems)
+    await ctx.db.patch(doc._id, {
+      items: nextItems,
+      updatedAt: Date.now(),
+    })
+    return { itemId, copyId: offeredCopy.copyId, added: true }
   },
 })
 
@@ -487,9 +567,12 @@ export const removePulledCopy = mutation({
       return { itemId: item.id, pulled: item.pulled, copyId, removed: false }
     }
     const nextCopies = existingCopies.filter((_, currentIndex) => currentIndex !== copyIndex)
-    const nextPulled = Math.max(nextCopies.length, item.pulled - 1)
+    const nextPulled =
+      item.offered && nextCopies.length === 0 ? 0 : Math.max(nextCopies.length, item.pulled - 1)
     const nextItems = doc.items.slice()
-    if (nextCopies.length === 0) {
+    if (item.offered && nextCopies.length === 0) {
+      nextItems.splice(index, 1)
+    } else if (nextCopies.length === 0) {
       const { pulledCopies: _dropped, ...rest } = item
       nextItems[index] = { ...rest, pulled: nextPulled }
     } else {

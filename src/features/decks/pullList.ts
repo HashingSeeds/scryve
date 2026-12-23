@@ -52,8 +52,8 @@ import {
 
 export type PullListScanMatch =
   | { kind: "match"; item: PullListItem }
-  | { kind: "already"; item: PullListItem }
-  | { kind: "notFound" }
+  | { kind: "already"; item: PullListItem; sameCard?: PullListItem }
+  | { kind: "notFound"; sameCard?: PullListItem }
 
 export type PullListBuildError =
   | { ok: false; reason: "empty" }
@@ -405,24 +405,54 @@ function validFinish(finish: string | undefined): CardFinish | undefined {
   return VALID_FINISHES.has(finish) ? (finish as CardFinish) : undefined
 }
 
-export function formatPulledCopyLabel(copy: PullListPulledCopy): string {
+export function singleReplacementName(
+  copies: readonly PullListPulledCopy[] | undefined,
+  expectedCount: number,
+): string | undefined {
+  if (!copies || copies.length === 0 || copies.length !== expectedCount) return undefined
+  let agreed: string | undefined
+  for (const copy of copies) {
+    if (!copy.replacement) return undefined
+    const name = copy.name?.trim()
+    if (!name) return undefined
+    if (agreed === undefined) agreed = name
+    else if (agreed !== name) return undefined
+  }
+  return agreed
+}
+
+export function formatPulledCopyLabel(
+  copy: PullListPulledCopy,
+  options?: { includeReplacementName?: boolean; replacedCardName?: string },
+): string {
   const finish = validFinish(copy.finish)
   const condition = validCondition(copy.condition)
   const language = copy.language?.trim().toLowerCase()
+  const replacementName =
+    options?.includeReplacementName && copy.replacement ? (copy.name?.trim() ?? "") : ""
+  const replacesLabel =
+    options?.includeReplacementName && copy.replacement && options.replacedCardName
+      ? translate("decks:pullList.replacesCard", { card: options.replacedCardName })
+      : ""
   return joinParts([
+    replacementName,
     copy.setCode ? copy.setCode.toUpperCase() : "",
     copy.collectorNumber ? `#${copy.collectorNumber}` : "",
     finish ? translate(`decks:cardScan.finish.${finish}`) : "",
     condition && condition !== "NM" ? translate(`decks:cardScan.condition.${condition}`) : "",
     language && language !== "en" ? language.toUpperCase() : "",
+    replacesLabel,
   ])
 }
 
-export function summarizePulledCopies(copies: readonly PullListPulledCopy[]): string {
+export function summarizePulledCopies(
+  copies: readonly PullListPulledCopy[],
+  options?: { includeReplacementName?: boolean; replacedCardName?: string },
+): string {
   if (copies.length === 0) return ""
   const counts = new Map<string, number>()
   for (const copy of copies) {
-    const label = formatPulledCopyLabel(copy)
+    const label = formatPulledCopyLabel(copy, options)
     if (!label) continue
     counts.set(label, (counts.get(label) ?? 0) + 1)
   }
@@ -669,17 +699,18 @@ export function matchPullListScan(
     collectorNumber?: string
   },
 ): PullListScanMatch {
+  const requested = items.filter((item) => !item.offered)
   const scanSet = scan.setCode?.trim().toLowerCase()
   const scanCollector = scan.collectorNumber?.trim().toLowerCase()
   const key = nameSearchKey(scan.name)
 
   const tiers: PullListItem[][] = []
   if (scan.printingId) {
-    tiers.push(items.filter((item) => item.printingId === scan.printingId))
+    tiers.push(requested.filter((item) => item.printingId === scan.printingId))
   }
   if (scanSet && scanCollector) {
     tiers.push(
-      items.filter(
+      requested.filter(
         (item) =>
           !item.printingId &&
           item.setCode?.trim().toLowerCase() === scanSet &&
@@ -689,12 +720,12 @@ export function matchPullListScan(
   }
   if (scan.cardId) {
     tiers.push(
-      items.filter((item) => !rowRequiresSpecificPrinting(item) && item.cardId === scan.cardId),
+      requested.filter((item) => !rowRequiresSpecificPrinting(item) && item.cardId === scan.cardId),
     )
   }
   if (key) {
     tiers.push(
-      items.filter(
+      requested.filter(
         (item) => !rowRequiresSpecificPrinting(item) && nameSearchKey(item.name) === key,
       ),
     )
@@ -706,7 +737,14 @@ export function matchPullListScan(
     if (open) return { kind: "match", item: open }
     if (!firstAlready && matches.length > 0) firstAlready = matches[0]
   }
-  return firstAlready ? { kind: "already", item: firstAlready } : { kind: "notFound" }
+  const sameCard = requested.find(
+    (item) =>
+      item.pulled < item.quantity &&
+      ((scan.cardId && item.cardId === scan.cardId) || (key && nameSearchKey(item.name) === key)),
+  )
+  return firstAlready
+    ? { kind: "already", item: firstAlready, ...(sameCard ? { sameCard } : {}) }
+    : { kind: "notFound", ...(sameCard ? { sameCard } : {}) }
 }
 
 function findExactSetCollectorPrinting(
@@ -809,16 +847,24 @@ function resolvePulledCopyInput(
   copy: PullListPulledCopy,
   capabilities: SystemCommerceCapabilities,
 ): AddCollectionCardInput {
+  const isReplacement = Boolean(copy.replacement)
+  const cardName = copy.name?.trim() || item.name
+  const cardId = copy.cardId ?? (isReplacement ? undefined : item.cardId)
+  const fallbackSetCode = isReplacement ? "" : (item.setCode ?? "")
+  const fallbackCollectorNumber = isReplacement ? "" : (item.collectorNumber ?? "")
+  const fallbackImageUrl = isReplacement ? undefined : item.imageUrl
+  const fallbackSmallImageUrl = isReplacement ? undefined : item.smallImageUrl
   const language = copy.language?.trim().toLowerCase() || undefined
   const catalogGame = localizedCatalogGame(game, language)
   const finish = validFinish(copy.finish)
-  const condition = validCondition(copy.condition) ?? validCondition(item.condition)
+  const condition =
+    validCondition(copy.condition) ?? (isReplacement ? undefined : validCondition(item.condition))
   const copyResolved = resolveCardPrintings(
     catalogGame,
     [
       {
-        name: item.name,
-        cardId: item.cardId,
+        name: cardName,
+        cardId,
         printingId: copy.printingId,
         setCode: copy.setCode,
         collectorNumber: copy.collectorNumber,
@@ -826,7 +872,7 @@ function resolvePulledCopyInput(
     ],
     { match: "keepStated" },
   )[0]
-  const fallbackNameKey = copyResolved.nameKey || item.name.trim().toLowerCase()
+  const fallbackNameKey = copyResolved.nameKey || cardName.trim().toLowerCase()
 
   if (!copy.printingId && (copy.setCode || copy.collectorNumber)) {
     const candidates = copyResolved.nameKey
@@ -847,43 +893,42 @@ function resolvePulledCopyInput(
         ...(condition ? { condition } : {}),
         ...(language ? { language } : {}),
         quantity: 1,
-        imageUrl: copy.imageUrl ?? exact.imageUrl ?? item.imageUrl,
-        smallImageUrl: copy.smallImageUrl ?? exact.smallImageUrl ?? item.smallImageUrl,
+        imageUrl: copy.imageUrl ?? exact.imageUrl ?? fallbackImageUrl,
+        smallImageUrl: copy.smallImageUrl ?? exact.smallImageUrl ?? fallbackSmallImageUrl,
       }
     }
     const setPart = copy.setCode?.trim().toLowerCase() ?? ""
     const collectorPart = copy.collectorNumber?.trim().toLowerCase() ?? ""
     return {
       game,
-      cardId: item.cardId ?? `name:${fallbackNameKey}`,
+      cardId: cardId ?? `name:${fallbackNameKey}`,
       printingId: `stated:${fallbackNameKey}:${setPart}:${collectorPart}`,
-      name: item.name,
+      name: cardName,
       setCode: copy.setCode ?? "",
       collectorNumber: copy.collectorNumber ?? "",
       finish: finish ?? preferredFinish(undefined, capabilities),
       ...(condition ? { condition } : {}),
       ...(language ? { language } : {}),
       quantity: 1,
-      imageUrl: copy.imageUrl ?? item.imageUrl,
-      smallImageUrl: copy.smallImageUrl ?? item.smallImageUrl,
+      imageUrl: copy.imageUrl ?? fallbackImageUrl,
+      smallImageUrl: copy.smallImageUrl ?? fallbackSmallImageUrl,
     }
   }
 
   const printing = copyResolved.printing
   return {
     game,
-    cardId: printing?.cardId ?? item.cardId ?? `name:${fallbackNameKey}`,
+    cardId: printing?.cardId ?? cardId ?? `name:${fallbackNameKey}`,
     printingId: printing?.printingId ?? copyResolved.statedId ?? `name:${fallbackNameKey}`,
-    name: printing?.name ?? item.name,
-    setCode: printing?.setCode ?? copy.setCode ?? item.setCode ?? "",
-    collectorNumber:
-      printing?.collectorNumber ?? copy.collectorNumber ?? item.collectorNumber ?? "",
+    name: printing?.name ?? cardName,
+    setCode: printing?.setCode ?? copy.setCode ?? fallbackSetCode,
+    collectorNumber: printing?.collectorNumber ?? copy.collectorNumber ?? fallbackCollectorNumber,
     finish: finish ?? preferredFinish(printing, capabilities),
     ...(condition ? { condition } : {}),
     ...(language ? { language } : {}),
     quantity: 1,
-    imageUrl: copy.imageUrl ?? printing?.imageUrl ?? item.imageUrl,
-    smallImageUrl: copy.smallImageUrl ?? printing?.smallImageUrl ?? item.smallImageUrl,
+    imageUrl: copy.imageUrl ?? printing?.imageUrl ?? fallbackImageUrl,
+    smallImageUrl: copy.smallImageUrl ?? printing?.smallImageUrl ?? fallbackSmallImageUrl,
   }
 }
 
@@ -924,7 +969,14 @@ export function resolvePullListCollectionInputs(
     const match = resolved[index]
     const selectedCopies = (copies ?? item.pulledCopies ?? []).slice(0, quantity)
     for (const copy of selectedCopies) {
-      if (copy.printingId || copy.setCode || copy.collectorNumber) {
+      if (
+        copy.replacement ||
+        copy.name ||
+        copy.cardId ||
+        copy.printingId ||
+        copy.setCode ||
+        copy.collectorNumber
+      ) {
         inputs.push(resolvePulledCopyInput(game, item, copy, capabilities))
       } else {
         const language = copy.language?.trim().toLowerCase() || undefined

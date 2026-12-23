@@ -234,6 +234,8 @@ export type ScannedPrintingPayload = {
 export type ScanMatchFeedback = {
   kind: "matched" | "already" | "notFound"
   message: string
+  detail?: string
+  sameCardTarget?: ScanReplaceTarget
 }
 
 export type ScanReplaceTarget = {
@@ -257,6 +259,7 @@ type ScannedCard = CardNameMatch & {
   retailCents?: number
   buylistCents?: number
   slot?: DeckScanSlot
+  matchDetail?: string
   symbolOnly?: boolean
   confidence?: ScanConfidence
   state: "adding" | "retrying" | "added" | "failed"
@@ -411,6 +414,8 @@ type CardScannerProps = {
   onRead?: (scan: CardScan, match: string | undefined) => void
   onScanPrinting?: (scan: ScannedPrintingPayload) => void
   onMatchScan?: (scan: ScannedPrintingPayload) => ScanMatchFeedback
+  onAddOffList?: (scan: ScannedPrintingPayload) => ScanMatchFeedback | undefined
+  onReplaceMatch?: (scan: ScannedPrintingPayload, targetId: string) => ScanMatchFeedback | undefined
   onUpdatePrinting?: (id: number, update: ScannedPrintingUpdate) => boolean | void
   editsLanguage?: boolean
   instantLocalLookup?: boolean
@@ -581,6 +586,8 @@ function ScanSession({
   onRead,
   onScanPrinting,
   onMatchScan,
+  onAddOffList,
+  onReplaceMatch,
   onUpdatePrinting,
   editsLanguage = false,
   instantLocalLookup = false,
@@ -777,6 +784,17 @@ function ScanSession({
     pendingUndoRef.current = next
     setPendingUndo(next)
   }
+  type PendingOffListOffer = {
+    card: ScannedCard
+    feedback: ScanMatchFeedback
+  }
+  const [pendingOffer, setPendingOffer] = useState<PendingOffListOffer>()
+  const pendingOfferRef = useRef<PendingOffListOffer>(undefined)
+  function updatePendingOffer(next: PendingOffListOffer | undefined) {
+    pendingOfferRef.current = next
+    setPendingOffer(next)
+  }
+  const supportsOffListOffer = Boolean(onMatchScan && (onAddOffList || onReplaceMatch))
   const reportedErrors = useRef(new Set<string>())
   const reportedFinishSamples = useRef(new Set<string>())
   const reportedFinishCardIds = useRef(new Set<number>())
@@ -1122,6 +1140,43 @@ function ScanSession({
     })
   }
 
+  function payloadFromCard(card: ScannedCard, omitPrinting = false): ScannedPrintingPayload {
+    return {
+      id: card.id,
+      name: card.name,
+      cardId: card.cardId,
+      ...(omitPrinting
+        ? {}
+        : {
+            printingId: card.printingId,
+            setCode: card.setCode,
+            collectorNumber: card.collectorNumber,
+          }),
+      finish: card.finish,
+      condition: card.condition,
+      language: card.language,
+      imageUrl: card.imageUrl,
+      retailCents: card.retailCents,
+      buylistCents: card.buylistCents,
+    }
+  }
+
+  function commitMatchedScan(card: ScannedCard, outcome: ScanMatchFeedback) {
+    updatePendingOffer(undefined)
+    unmatchedSymbolScans.current.delete(card.id)
+    matchedScanIds.current.add(card.id)
+    scanHaptic("added")
+    updatePendingUndo(undefined)
+    const committed: ScannedCard = {
+      ...card,
+      ...(outcome.detail ? { matchDetail: outcome.detail } : {}),
+      state: "added",
+    }
+    setAdded((current) => [committed, ...current])
+    confirm(committed)
+    lookups.current.set(card.id, Promise.resolve({ imageUrl: card.imageUrl }))
+  }
+
   function add(
     card: Omit<ScannedCard, "id" | "state">,
     {
@@ -1134,24 +1189,13 @@ function ScanSession({
   ) {
     const id = nextId.current++
     if (onMatchScan) {
-      const outcome = onMatchScan({
+      const candidate: ScannedCard = {
+        ...card,
+        ...(symbolOnly ? { symbolOnly: true } : {}),
         id,
-        name: card.name,
-        cardId: card.cardId,
-        ...(symbolOnly
-          ? {}
-          : {
-              printingId: card.printingId,
-              setCode: card.setCode,
-              collectorNumber: card.collectorNumber,
-            }),
-        finish: card.finish,
-        condition: card.condition,
-        language: card.language,
-        imageUrl: card.imageUrl,
-        retailCents: card.retailCents,
-        buylistCents: card.buylistCents,
-      })
+        state: "added",
+      }
+      const outcome = onMatchScan(payloadFromCard(candidate, Boolean(symbolOnly)))
       const acceptedAt = Date.now()
       const namedForAccept = cardRead.current
       const acceptLatencyMs =
@@ -1180,22 +1224,11 @@ function ScanSession({
       )
       setStatus({ feedback: outcome.message, tone: outcome.kind })
       if (outcome.kind === "matched") {
-        matchedScanIds.current.add(id)
-        unmatchedSymbolScans.current.delete(id)
-        scanHaptic("added")
-        updatePendingUndo(undefined)
-        const matchedScanned: ScannedCard = {
-          ...card,
-          ...(symbolOnly ? { symbolOnly: true } : {}),
-          id,
-          state: "added",
-        }
-        setAdded((current) => [matchedScanned, ...current])
-        confirm(matchedScanned)
-        lookups.current.set(id, Promise.resolve({ imageUrl: card.imageUrl }))
+        commitMatchedScan(candidate, outcome)
         return id
       }
       if (symbolOnly) unmatchedSymbolScans.current.set(id, card)
+      if (supportsOffListOffer) updatePendingOffer({ card: candidate, feedback: outcome })
       scanHaptic("skipped")
       return undefined
     }
@@ -1438,39 +1471,30 @@ function ScanSession({
       if (!onMatchScan) return
       if (!confirmedPrinting) {
         unmatchedSymbolScans.current.set(id, upgradedCard)
+        if (pendingOfferRef.current?.card.id === id) {
+          updatePendingOffer({
+            ...pendingOfferRef.current,
+            card: { ...pendingOfferRef.current.card, ...upgradedCard },
+          })
+        }
         return
       }
       unmatchedSymbolScans.current.delete(id)
-      const outcome = onMatchScan({
+      const upgradedScanned: ScannedCard = {
+        ...upgradedCard,
+        symbolOnly: undefined,
         id,
-        name: upgradedCard.name,
-        cardId: upgradedCard.cardId,
-        printingId: upgradedCard.printingId,
-        setCode: upgradedCard.setCode,
-        collectorNumber: upgradedCard.collectorNumber,
-        finish: upgradedCard.finish,
-        condition: upgradedCard.condition,
-        language: upgradedCard.language,
-        imageUrl: upgradedCard.imageUrl,
-        retailCents: upgradedCard.retailCents,
-        buylistCents: upgradedCard.buylistCents,
-      })
+        state: "added",
+      }
+      const outcome = onMatchScan(payloadFromCard(upgradedScanned))
       setStatus({ feedback: outcome.message, tone: outcome.kind })
       if (outcome.kind === "matched") {
-        matchedScanIds.current.add(id)
-        scanHaptic("added")
-        updatePendingUndo(undefined)
-        const matchedScanned: ScannedCard = {
-          ...upgradedCard,
-          symbolOnly: undefined,
-          id,
-          state: "added",
-        }
-        setAdded((current) => [matchedScanned, ...current])
-        confirm(matchedScanned)
-        lookups.current.set(id, Promise.resolve({ imageUrl: upgradedCard.imageUrl }))
+        commitMatchedScan(upgradedScanned, outcome)
         holdCameraAdd(scan, scan.held ?? scan.lastFrameKey ?? last.name, id)
         return
+      }
+      if (supportsOffListOffer && pendingOfferRef.current?.card.id === id) {
+        updatePendingOffer({ card: upgradedScanned, feedback: outcome })
       }
       scanHaptic("skipped")
     }
@@ -1536,8 +1560,33 @@ function ScanSession({
         scan.lastAccepted = next
         noteRefined(finishUpgraded, nextFinish, committed)
         const pendingSymbolCard = unmatchedSymbolScans.current.get(last.id)
-        if (!pendingSymbolCard || (!committed && !pendingSymbolCard.printingId)) return
-        finishMatchUpgrade(last.id, { ...pendingSymbolCard, ...scannerUpdate })
+        if (pendingSymbolCard) {
+          if (!committed && !pendingSymbolCard.printingId) return
+          finishMatchUpgrade(last.id, { ...pendingSymbolCard, ...scannerUpdate })
+          return
+        }
+        const activeOffer = pendingOfferRef.current
+        if (activeOffer?.card.id === last.id) {
+          const nextCard: ScannedCard = {
+            ...activeOffer.card,
+            ...scannerUpdate,
+            ...(confirmedPrinting ? { symbolOnly: undefined } : {}),
+          }
+          const printingChanged =
+            Boolean(committed) && committed?.printingId !== activeOffer.card.printingId
+          if (printingChanged) {
+            const outcome = onMatchScan(payloadFromCard(nextCard))
+            setStatus({ feedback: outcome.message, tone: outcome.kind })
+            if (outcome.kind === "matched") {
+              commitMatchedScan(nextCard, outcome)
+              holdCameraAdd(scan, scan.held ?? scan.lastFrameKey ?? last.name, last.id)
+              return
+            }
+            updatePendingOffer({ card: nextCard, feedback: outcome })
+          } else {
+            updatePendingOffer({ ...activeOffer, card: nextCard })
+          }
+        }
         return
       }
       if (!onUpdatePrinting || !committed || (matchedSymbolOnly && !confirmedPrinting)) {
@@ -1836,7 +1885,10 @@ function ScanSession({
     })
     const rescanId = rescanTargetIdRef.current
     if (rescanId !== undefined) {
-      const existing = addedRef.current.find((item) => item.id === rescanId)
+      const existing =
+        pendingOfferRef.current?.card.id === rescanId
+          ? pendingOfferRef.current.card
+          : addedRef.current.find((item) => item.id === rescanId)
       if (!existing) {
         rescanTargetIdRef.current = undefined
         return
@@ -1951,7 +2003,10 @@ function ScanSession({
     const { card, likely } = pickingPrinting
     setPickingPrinting(undefined)
     // why: a refinement that settled after the picker opened changed the row, so the edit compares against what is shown now.
-    const target = addedRef.current.find((item) => item.id === card.id)
+    const target =
+      pendingOfferRef.current?.card.id === card.id
+        ? pendingOfferRef.current.card
+        : addedRef.current.find((item) => item.id === card.id)
     if (!target) return
     const picked = pick.printing.printingId
     if (likely) {
@@ -2160,6 +2215,7 @@ function ScanSession({
     const revision = (printingEditRevision.current.get(target.id) ?? 0) + 1
     printingEditRevision.current.set(target.id, revision)
     const change = {
+      cardId: printing.cardId ?? target.cardId,
       printingId: printing.printingId,
       setCode: printing.setCode,
       collectorNumber: printing.collectorNumber,
@@ -2171,6 +2227,22 @@ function ScanSession({
       buylistCents: edit.buylistCents,
       symbolOnly: undefined,
       confidence: nextConfidence,
+    }
+    if (pendingOfferRef.current?.card.id === target.id) {
+      const nextCard: ScannedCard = { ...pendingOfferRef.current.card, ...change }
+      unmatchedSymbolScans.current.delete(target.id)
+      if (onMatchScan && (printingChanged || (target.symbolOnly && edit.confirmed?.printing))) {
+        const outcome = onMatchScan(payloadFromCard(nextCard))
+        setStatus({ feedback: outcome.message, tone: outcome.kind })
+        if (outcome.kind === "matched") {
+          commitMatchedScan(nextCard, outcome)
+          return
+        }
+        updatePendingOffer({ card: nextCard, feedback: outcome })
+        return
+      }
+      updatePendingOffer({ ...pendingOfferRef.current, card: nextCard })
+      return
     }
     const queued = waiting.current.find((item) => item.id === target.id)
     if (queued) {
@@ -2426,6 +2498,7 @@ function ScanSession({
     closingRef.current = true
     scanAnalyticsRef.current?.beginClose()
     updatePendingUndo(undefined)
+    updatePendingOffer(undefined)
     pendingReplace.current = undefined
     setChoosingExtra(undefined)
     setReplacingCard(undefined)
@@ -2478,18 +2551,19 @@ function ScanSession({
 
   const canAsk = permission?.canAskAgain !== false
   const last = added[0]
-  const lastId = last?.id
-  const lastImageUrl = last?.imageUrl
+  const displayCard = pendingOffer?.card ?? last
+  const displayId = displayCard?.id
+  const displayImageUrl = displayCard?.imageUrl
   useEffect(() => {
     const prev = prevPreviewRef.current
     prevPreviewRef.current =
-      lastId !== undefined ? { id: lastId, imageUrl: lastImageUrl } : undefined
+      displayId !== undefined ? { id: displayId, imageUrl: displayImageUrl } : undefined
     if (
       reducedMotion !== false ||
       !prev?.imageUrl ||
-      prev.id !== lastId ||
-      !lastImageUrl ||
-      prev.imageUrl === lastImageUrl
+      prev.id !== displayId ||
+      !displayImageUrl ||
+      prev.imageUrl === displayImageUrl
     ) {
       setSlidingOutImage(undefined)
       slideProgress.value = 1
@@ -2500,7 +2574,7 @@ function ScanSession({
     slideProgress.value = withTiming(1, { duration: 280 })
     const timer = setTimeout(() => setSlidingOutImage(undefined), 300)
     return () => clearTimeout(timer)
-  }, [lastId, lastImageUrl, reducedMotion, slideProgress])
+  }, [displayId, displayImageUrl, reducedMotion, slideProgress])
   const failedCount = added.filter((card) => card.state === "failed").length
   const retryingCount = added.filter((card) => card.state === "retrying").length
   const confirmedCount = added.length - failedCount - retryingCount
@@ -2560,13 +2634,13 @@ function ScanSession({
   }
 
   const lastFinishInfo = useMemo(
-    () => finishChoicesFor(last),
+    () => finishChoicesFor(displayCard),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       showPrereleaseHud,
       game,
-      last?.printingId,
-      last?.language,
+      displayCard?.printingId,
+      displayCard?.language,
       printingLevelIdentity,
       gameFinishes,
     ],
@@ -2621,6 +2695,30 @@ function ScanSession({
     updateCard(card.id, { slot: replaced })
     const heldName = scanFrameName(scanState.current.held)
     setStatus(heldName ? heldCardStatus(heldName) : "looking")
+  }
+
+  function commitOfferAdd(card: ScannedCard) {
+    if (!onAddOffList) return
+    const outcome = onAddOffList(payloadFromCard(card))
+    if (!outcome) return
+    setStatus({ feedback: outcome.message, tone: outcome.kind })
+    if (outcome.kind !== "matched") {
+      scanHaptic("skipped")
+      return
+    }
+    commitMatchedScan({ ...card, symbolOnly: undefined }, outcome)
+  }
+
+  function commitOfferReplace(card: ScannedCard, targetId: string) {
+    if (!onReplaceMatch) return
+    const outcome = onReplaceMatch(payloadFromCard(card), targetId)
+    if (!outcome) return
+    setStatus({ feedback: outcome.message, tone: outcome.kind })
+    if (outcome.kind !== "matched") {
+      scanHaptic("skipped")
+      return
+    }
+    commitMatchedScan({ ...card, symbolOnly: undefined }, outcome)
   }
 
   function whereItem(card: ScannedCard, deck: ScanDeck): ScanBarItem {
@@ -2724,7 +2822,14 @@ function ScanSession({
                   : CONFIDENT_SCAN
                 const tally = cameraAdds.current.get(card.id)
                 if (tally) tally.confidence = nextConfidence
-                updateCard(card.id, { confidence: nextConfidence })
+                if (pendingOfferRef.current?.card.id === card.id) {
+                  updatePendingOffer({
+                    ...pendingOfferRef.current,
+                    card: { ...pendingOfferRef.current.card, confidence: nextConfidence },
+                  })
+                } else {
+                  updateCard(card.id, { confidence: nextConfidence })
+                }
               }
             : undefined,
         onPress: () => setPickingPrinting({ card }),
@@ -2760,23 +2865,48 @@ function ScanSession({
   }, [capabilities])
 
   const canSwitchGame = Boolean(onGameChange && scannableSystems.length > 1)
-  const lastSlot = last?.slot
-  const lastDetails = last
+  const displaySlot = displayCard?.slot
+  const lastDetails = displayCard
     ? joinParts([
-        last.setCode ? last.setCode.toUpperCase() : "",
-        last.collectorNumber ? `#${last.collectorNumber}` : "",
-        last.condition !== "NM" ? translate(`decks:cardScan.condition.${last.condition}`) : "",
+        displayCard.setCode ? displayCard.setCode.toUpperCase() : "",
+        displayCard.collectorNumber ? `#${displayCard.collectorNumber}` : "",
+        displayCard.condition !== "NM"
+          ? translate(`decks:cardScan.condition.${displayCard.condition}`)
+          : "",
       ])
     : ""
   const slotStatus =
-    lastSlot?.kind === "slot"
+    displaySlot?.kind === "slot"
       ? translate("decks:cardScan.slot", {
-          section: sectionLabel(lastSlot.section),
-          nth: lastSlot.nth,
-          of: lastSlot.of,
+          section: sectionLabel(displaySlot.section),
+          nth: displaySlot.nth,
+          of: displaySlot.of,
         })
       : undefined
-  const lastCanPickPrinting = Boolean(last && canEditPrinting(last))
+  const lastCanPickPrinting = Boolean(displayCard && canEditPrinting(displayCard))
+  const offerTargets = useMemo(
+    () =>
+      pendingOffer && replaceTargets
+        ? replaceTargets({
+            id: pendingOffer.card.id,
+            name: pendingOffer.card.name,
+            cardId: pendingOffer.card.cardId,
+          })
+        : [],
+    [pendingOffer, replaceTargets],
+  )
+  const offerSameCardTarget = pendingOffer?.feedback.sameCardTarget
+  const showOfferReplacePicker = Boolean(
+    pendingOffer &&
+    onReplaceMatch &&
+    replaceTargets &&
+    offerTargets.length > 0 &&
+    !(
+      offerSameCardTarget &&
+      offerTargets.length === 1 &&
+      offerTargets[0].id === offerSameCardTarget.id
+    ),
+  )
   const hasIntoOptions = Boolean(into && into.options.length > 0)
   const activeExtraCard = choosingExtra
     ? (added.find((item) => item.id === choosingExtra.id) ?? choosingExtra)
@@ -2966,133 +3096,210 @@ function ScanSession({
                         </Animated.View>
                       </TouchableOpacity>
                     </View>
-                    {last ? (
-                      <View
-                        style={$readoutMain}
-                        onLayout={(event) => setReadoutRowY(event.nativeEvent.layout.y)}
-                      >
-                        <TouchableOpacity
-                          testID="card-scan-preview"
-                          accessibilityRole="button"
-                          accessibilityLabel={cardConfidenceLabel(last)}
-                          onPress={() => {
-                            if (lastCanPickPrinting) setPickingPrinting({ card: last })
-                            else setPreviewing(last)
-                          }}
+                    {displayCard ? (
+                      <>
+                        <View
+                          style={$readoutMain}
+                          onLayout={(event) => setReadoutRowY(event.nativeEvent.layout.y)}
                         >
-                          <View
-                            testID="card-scan-preview-thumb-border"
-                            style={[
-                              $previewThumbFrame,
-                              confidenceBorderStyle(
-                                last.confidence ? last.confidence.card : "green",
-                                true,
-                              ),
-                            ]}
-                          >
-                            <View style={$previewThumbClip}>
-                              {slidingOutImage ? (
-                                <Animated.View style={[$previewThumbSlide, slideOutStyle]}>
-                                  <CardImage
-                                    game={game}
-                                    source={slidingOutImage}
-                                    compact
-                                    style={$previewReadoutImage}
-                                    accessibilityLabel={last.name}
-                                  />
-                                </Animated.View>
-                              ) : null}
-                              <Animated.View style={[$previewThumbSlide, slideInStyle]}>
-                                <CardImage
-                                  game={game}
-                                  source={last.imageUrl}
-                                  compact
-                                  style={$previewReadoutImage}
-                                  accessibilityLabel={last.name}
-                                />
-                                <CardFinishOverlay
-                                  finish={last.finish}
-                                  variant={
-                                    lastPrinting
-                                      ? copyVariant(lastPrinting, last.finish, game)
-                                      : undefined
-                                  }
-                                  width={PREVIEW_IMAGE.width}
-                                  height={PREVIEW_IMAGE.height}
-                                  badgeSize={22}
-                                />
-                              </Animated.View>
-                            </View>
-                          </View>
-                        </TouchableOpacity>
-                        <View style={$readoutRight}>
                           <TouchableOpacity
+                            testID="card-scan-preview"
                             accessibilityRole="button"
-                            accessibilityLabel={cardConfidenceLabel(last)}
-                            style={$readoutInfoRow}
+                            accessibilityLabel={cardConfidenceLabel(displayCard)}
                             onPress={() => {
-                              if (lastCanPickPrinting) setPickingPrinting({ card: last })
-                              else setPreviewing(last)
+                              if (lastCanPickPrinting) setPickingPrinting({ card: displayCard })
+                              else setPreviewing(displayCard)
                             }}
                           >
-                            <View style={$readoutText}>
-                              <Text
-                                size="sm"
-                                weight="semiBold"
-                                numberOfLines={2}
-                                style={$onCamera}
-                                text={cardLabel(last)}
-                              />
-                              {lastDetails || slotStatus || lastSlot?.kind === "extra" ? (
+                            <View
+                              testID="card-scan-preview-thumb-border"
+                              style={[
+                                $previewThumbFrame,
+                                confidenceBorderStyle(
+                                  displayCard.confidence ? displayCard.confidence.card : "green",
+                                  true,
+                                ),
+                              ]}
+                            >
+                              <View style={$previewThumbClip}>
+                                {slidingOutImage ? (
+                                  <Animated.View style={[$previewThumbSlide, slideOutStyle]}>
+                                    <CardImage
+                                      game={game}
+                                      source={slidingOutImage}
+                                      compact
+                                      style={$previewReadoutImage}
+                                      accessibilityLabel={displayCard.name}
+                                    />
+                                  </Animated.View>
+                                ) : null}
+                                <Animated.View style={[$previewThumbSlide, slideInStyle]}>
+                                  <CardImage
+                                    game={game}
+                                    source={displayCard.imageUrl}
+                                    compact
+                                    style={$previewReadoutImage}
+                                    accessibilityLabel={displayCard.name}
+                                  />
+                                  <CardFinishOverlay
+                                    finish={displayCard.finish}
+                                    variant={
+                                      lastPrinting
+                                        ? copyVariant(lastPrinting, displayCard.finish, game)
+                                        : undefined
+                                    }
+                                    width={PREVIEW_IMAGE.width}
+                                    height={PREVIEW_IMAGE.height}
+                                    badgeSize={22}
+                                  />
+                                </Animated.View>
+                              </View>
+                            </View>
+                          </TouchableOpacity>
+                          <View style={$readoutRight}>
+                            <TouchableOpacity
+                              accessibilityRole="button"
+                              accessibilityLabel={cardConfidenceLabel(displayCard)}
+                              style={$readoutInfoRow}
+                              onPress={() => {
+                                if (lastCanPickPrinting) setPickingPrinting({ card: displayCard })
+                                else setPreviewing(displayCard)
+                              }}
+                            >
+                              <View style={$readoutText}>
                                 <Text
-                                  size="xs"
-                                  numberOfLines={1}
-                                  style={{ color: theme.colors.tint }}
-                                >
-                                  {joinParts([
-                                    lastDetails,
-                                    slotStatus,
-                                    lastSlot?.kind === "extra" && lastSlot.replaced
-                                      ? translate("decks:cardScan.replacedCard", {
-                                          card: lastSlot.replaced.name,
-                                        })
-                                      : "",
-                                  ])}
-                                  {lastSlot?.kind === "extra" && !lastSlot.replaced ? (
-                                    <>
-                                      {lastDetails ? separator("common:separator") : null}
-                                      <Text
-                                        size="xs"
-                                        style={$onCameraWarn}
-                                        tx="decks:cardScan.extra"
-                                      />
-                                    </>
-                                  ) : null}
-                                </Text>
-                              ) : null}
-                              {last.state !== "added" ? (
+                                  size="sm"
+                                  weight="semiBold"
+                                  numberOfLines={2}
+                                  style={$onCamera}
+                                  text={cardLabel(displayCard)}
+                                />
+                                {lastDetails ||
+                                slotStatus ||
+                                displaySlot?.kind === "extra" ||
+                                (!pendingOffer && displayCard.matchDetail) ? (
+                                  <Text
+                                    size="xs"
+                                    numberOfLines={1}
+                                    style={{ color: theme.colors.tint }}
+                                  >
+                                    {joinParts([
+                                      lastDetails,
+                                      slotStatus,
+                                      !pendingOffer ? (displayCard.matchDetail ?? "") : "",
+                                      displaySlot?.kind === "extra" && displaySlot.replaced
+                                        ? translate("decks:cardScan.replacedCard", {
+                                            card: displaySlot.replaced.name,
+                                          })
+                                        : "",
+                                    ])}
+                                    {displaySlot?.kind === "extra" && !displaySlot.replaced ? (
+                                      <>
+                                        {lastDetails ? separator("common:separator") : null}
+                                        <Text
+                                          size="xs"
+                                          style={$onCameraWarn}
+                                          tx="decks:cardScan.extra"
+                                        />
+                                      </>
+                                    ) : null}
+                                  </Text>
+                                ) : null}
+                                {pendingOffer ? (
+                                  <Text
+                                    testID="card-scan-offer-status"
+                                    size="xs"
+                                    numberOfLines={1}
+                                    style={$onCameraWarn}
+                                    text={pendingOffer.feedback.message}
+                                  />
+                                ) : displayCard.state !== "added" ? (
+                                  <Text
+                                    size="xs"
+                                    style={$onCameraDim}
+                                    tx={`decks:cardScan.state.${displayCard.state}`}
+                                  />
+                                ) : null}
+                              </View>
+                              {displayCard.retailCents !== undefined && !displaySlot ? (
                                 <Text
-                                  size="xs"
-                                  style={$onCameraDim}
-                                  tx={`decks:cardScan.state.${last.state}`}
+                                  size="sm"
+                                  weight="semiBold"
+                                  style={[$onCamera, $tabular, $readoutPrice]}
+                                  text={formatCurrency(displayCard.retailCents, "USD")}
                                 />
                               ) : null}
-                            </View>
-                            {last.retailCents !== undefined && !lastSlot ? (
-                              <Text
-                                size="sm"
-                                weight="semiBold"
-                                style={[$onCamera, $tabular, $readoutPrice]}
-                                text={formatCurrency(last.retailCents, "USD")}
-                              />
-                            ) : null}
-                            {lastCanPickPrinting ? (
-                              <Icon icon="forward" size={16} color={ON_CAMERA_DIM} />
-                            ) : null}
-                          </TouchableOpacity>
-                          <LastCardBar items={barItems(last)} />
+                              {lastCanPickPrinting ? (
+                                <Icon icon="forward" size={16} color={ON_CAMERA_DIM} />
+                              ) : null}
+                            </TouchableOpacity>
+                            <LastCardBar items={barItems(displayCard)} />
+                          </View>
                         </View>
-                      </View>
+                        {pendingOffer &&
+                        (onAddOffList ||
+                          (onReplaceMatch && (offerSameCardTarget || showOfferReplacePicker))) ? (
+                          <View testID="card-scan-offer-actions" style={$offerActions}>
+                            {offerSameCardTarget && onReplaceMatch ? (
+                              <TouchableOpacity
+                                testID="card-scan-offer-replace-same"
+                                accessibilityRole="button"
+                                style={[$offerButton, { borderColor: theme.colors.tint }]}
+                                onPress={() =>
+                                  commitOfferReplace(pendingOffer.card, offerSameCardTarget.id)
+                                }
+                              >
+                                <Text
+                                  size="xs"
+                                  weight="semiBold"
+                                  numberOfLines={1}
+                                  style={{ color: theme.colors.tint }}
+                                  text={translate("decks:pullList.replaceCardAction", {
+                                    card: offerSameCardTarget.name,
+                                  })}
+                                />
+                              </TouchableOpacity>
+                            ) : null}
+                            {onAddOffList ? (
+                              <TouchableOpacity
+                                testID="card-scan-offer-add"
+                                accessibilityRole="button"
+                                style={[
+                                  $offerButton,
+                                  !offerSameCardTarget && { borderColor: theme.colors.tint },
+                                ]}
+                                onPress={() => commitOfferAdd(pendingOffer.card)}
+                              >
+                                <Text
+                                  size="xs"
+                                  weight="semiBold"
+                                  numberOfLines={1}
+                                  style={
+                                    offerSameCardTarget ? $onCamera : { color: theme.colors.tint }
+                                  }
+                                  tx="decks:pullList.addToListAction"
+                                />
+                              </TouchableOpacity>
+                            ) : null}
+                            {showOfferReplacePicker ? (
+                              <TouchableOpacity
+                                testID="card-scan-offer-replace"
+                                accessibilityRole="button"
+                                style={$offerButton}
+                                onPress={() => setReplacingCard(pendingOffer.card)}
+                              >
+                                <Text
+                                  size="xs"
+                                  weight="medium"
+                                  numberOfLines={1}
+                                  style={$onCamera}
+                                  tx="decks:cardScan.replaceAction"
+                                />
+                              </TouchableOpacity>
+                            ) : null}
+                          </View>
+                        ) : null}
+                      </>
                     ) : (
                       <View
                         style={$readoutEmptyRow}
@@ -3431,6 +3638,7 @@ function ScanSession({
                       ? translate(`decks:cardScan.condition.${item.condition}`)
                       : "",
                     editsLanguage ? item.language.toUpperCase() : "",
+                    item.matchDetail ?? "",
                     item.slot?.kind === "extra" && item.slot.replaced
                       ? translate("decks:cardScan.replacedCard", {
                           card: item.slot.replaced.name,
@@ -3730,6 +3938,7 @@ function ScanSession({
                   previewing.retailCents !== undefined
                     ? formatCurrency(previewing.retailCents, "USD")
                     : "",
+                  previewing.matchDetail ?? "",
                   previewing.slot?.kind === "extra" && previewing.slot.replaced
                     ? translate("decks:cardScan.replacedCard", {
                         card: previewing.slot.replaced.name,
@@ -4061,7 +4270,7 @@ function ScanSession({
           }}
         />
       ) : null}
-      {replaceTargets && onReplaceExtra ? (
+      {replaceTargets && (onReplaceExtra || onReplaceMatch) ? (
         <ScanReplacePickerSheet
           visible={Boolean(replacingCard)}
           game={game}
@@ -4070,7 +4279,12 @@ function ScanSession({
           onPick={(target) => {
             const card = replacingCard
             setReplacingCard(undefined)
-            if (card) applyExtraReplace(card, target.id)
+            if (!card) return
+            if (onReplaceMatch && pendingOfferRef.current?.card.id === card.id) {
+              commitOfferReplace(card, target.id)
+            } else {
+              applyExtraReplace(card, target.id)
+            }
           }}
           onClose={() => setReplacingCard(undefined)}
         />
@@ -4549,3 +4763,22 @@ const $replaceRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderBottomColor: colors.separator,
 })
 const $replaceImage: ImageStyle = REPLACE_IMAGE
+const $offerActions: ViewStyle = {
+  flexDirection: "row",
+  flexWrap: "wrap",
+  gap: spacing.xs,
+  paddingTop: spacing.xs,
+  borderTopWidth: StyleSheet.hairlineWidth,
+  borderTopColor: CAMERA_HAIRLINE,
+}
+const $offerButton: ViewStyle = {
+  flexGrow: 1,
+  minHeight: 40,
+  paddingHorizontal: spacing.sm,
+  borderRadius: radius.sm,
+  borderWidth: 1,
+  borderColor: CAMERA_HAIRLINE,
+  backgroundColor: "rgba(255,255,255,0.1)",
+  alignItems: "center",
+  justifyContent: "center",
+}

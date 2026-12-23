@@ -885,4 +885,240 @@ describe("pull lists", () => {
       }),
     ).rejects.toThrow("maximum size limit")
   })
+
+  it("records, updates, and removes replacement copies on open pull-list items", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "replacement-copy-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Replacement test",
+      game: "mtg",
+      items: [solRing, lightningBolt],
+    })
+
+    const recorded = await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copy: {
+        copyId: "rep-1",
+        name: "  Chain Lightning  ",
+        cardId: "oracle-chain-lightning",
+        printingId: "dmr-113",
+        setCode: "dmr",
+        collectorNumber: "113",
+        finish: "foil",
+        condition: "LP",
+        language: "en",
+        replacement: true,
+      },
+    })
+    expect(recorded).toEqual({
+      itemId: lightningBolt.id,
+      pulled: 1,
+      copyId: "rep-1",
+      recorded: true,
+    })
+
+    let loaded = await resolvePullList(t, token)
+    expect(loaded?.items[1].pulledCopies).toEqual([
+      {
+        copyId: "rep-1",
+        name: "Chain Lightning",
+        cardId: "oracle-chain-lightning",
+        printingId: "dmr-113",
+        setCode: "dmr",
+        collectorNumber: "113",
+        finish: "foil",
+        condition: "LP",
+        language: "en",
+        replacement: true,
+      },
+    ])
+
+    await t.mutation(api.pullLists.updatePulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copy: {
+        copyId: "rep-1",
+        name: "Chain Lightning",
+        cardId: "oracle-chain-lightning",
+        printingId: "leg-137",
+        setCode: "leg",
+        collectorNumber: "137",
+        finish: "nonfoil",
+        condition: "MP",
+        language: "it",
+        replacement: true,
+      },
+    })
+
+    loaded = await resolvePullList(t, token)
+    expect(loaded?.items[1].pulledCopies).toEqual([
+      {
+        copyId: "rep-1",
+        name: "Chain Lightning",
+        cardId: "oracle-chain-lightning",
+        printingId: "leg-137",
+        setCode: "leg",
+        collectorNumber: "137",
+        finish: "nonfoil",
+        condition: "MP",
+        language: "it",
+        replacement: true,
+      },
+    ])
+
+    const removed = await t.mutation(api.pullLists.removePulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copyId: "rep-1",
+    })
+    expect(removed).toEqual({
+      itemId: lightningBolt.id,
+      pulled: 0,
+      copyId: "rep-1",
+      removed: true,
+    })
+    loaded = await resolvePullList(t, token)
+    expect(loaded?.items[1].pulled).toBe(0)
+    expect(loaded?.items[1].pulledCopies).toBeUndefined()
+  })
+
+  it("adds, updates, removes, and restores offered off-list items while enforcing caps", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "offered-item-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Offered test",
+      game: "mtg",
+      items: [solRing],
+    })
+
+    const added = await t.mutation(api.pullLists.addOfferedItem, {
+      token,
+      itemId: "offered-1",
+      name: "  Brainstorm  ",
+      cardId: "oracle-brainstorm",
+      copy: {
+        copyId: "off-copy-1",
+        printingId: "2xm-44",
+        setCode: "2xm",
+        collectorNumber: "44",
+        finish: "foil",
+        condition: "NM",
+        language: "en",
+        replacement: true,
+      },
+    })
+    expect(added).toEqual({ itemId: "offered-1", copyId: "off-copy-1", added: true })
+
+    const retry = await t.mutation(api.pullLists.addOfferedItem, {
+      token,
+      itemId: "offered-1",
+      name: "Brainstorm",
+      cardId: "oracle-brainstorm",
+      copy: { copyId: "off-copy-1", printingId: "2xm-44", finish: "foil" },
+    })
+    expect(retry).toEqual(added)
+
+    await expect(
+      t.mutation(api.pullLists.addOfferedItem, {
+        token,
+        itemId: solRing.id,
+        name: "Ponder",
+        copy: { copyId: "other-copy" },
+      }),
+    ).rejects.toThrow("Duplicate item id")
+
+    let loaded = await resolvePullList(t, token)
+    expect(loaded?.items).toHaveLength(2)
+    expect(loaded?.items[1]).toEqual({
+      id: "offered-1",
+      name: "Brainstorm",
+      quantity: 1,
+      pulled: 1,
+      offered: true,
+      cardId: "oracle-brainstorm",
+      pulledCopies: [
+        {
+          copyId: "off-copy-1",
+          printingId: "2xm-44",
+          setCode: "2xm",
+          collectorNumber: "44",
+          finish: "foil",
+          condition: "NM",
+          language: "en",
+        },
+      ],
+    })
+
+    await t.mutation(api.pullLists.updatePulledCopy, {
+      token,
+      itemId: "offered-1",
+      copy: {
+        copyId: "off-copy-1",
+        printingId: "ice-61",
+        setCode: "ice",
+        collectorNumber: "61",
+        finish: "nonfoil",
+        condition: "LP",
+        language: "en",
+      },
+    })
+    loaded = await resolvePullList(t, token)
+    expect(loaded?.items[1].pulledCopies?.[0]).toMatchObject({
+      printingId: "ice-61",
+      setCode: "ice",
+      finish: "nonfoil",
+      condition: "LP",
+    })
+
+    const removed = await t.mutation(api.pullLists.removePulledCopy, {
+      token,
+      itemId: "offered-1",
+      copyId: "off-copy-1",
+    })
+    expect(removed).toEqual({
+      itemId: "offered-1",
+      pulled: 0,
+      copyId: "off-copy-1",
+      removed: true,
+    })
+    loaded = await resolvePullList(t, token)
+    expect(loaded?.items).toHaveLength(1)
+
+    await t.mutation(api.pullLists.addOfferedItem, {
+      token,
+      itemId: "offered-1",
+      name: "Brainstorm",
+      cardId: "oracle-brainstorm",
+      copy: { copyId: "off-copy-1", printingId: "ice-61", finish: "nonfoil" },
+    })
+    loaded = await resolvePullList(t, token)
+    expect(loaded?.items).toHaveLength(2)
+
+    await t.mutation(api.pullLists.setPulled, {
+      token,
+      itemId: "offered-1",
+      pulled: 0,
+    })
+    loaded = await resolvePullList(t, token)
+    expect(loaded?.items).toHaveLength(1)
+
+    const full = await owner.mutation(api.pullLists.create, {
+      title: "Full list",
+      game: "mtg",
+      items: Array.from({ length: MAX_PULL_LIST_ITEMS }, (_, index) => ({
+        id: `full-${index}`,
+        name: `Card ${index}`,
+        quantity: 1,
+      })),
+    })
+    await expect(
+      t.mutation(api.pullLists.addOfferedItem, {
+        token: full.token,
+        itemId: "offered-overflow",
+        name: "Brainstorm",
+        copy: { copyId: "overflow-copy" },
+      }),
+    ).rejects.toThrow("cannot exceed")
+  })
 })

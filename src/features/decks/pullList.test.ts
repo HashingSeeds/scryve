@@ -9,7 +9,9 @@ import { localCardDb } from "@/storage/localDb"
 import {
   formatPulledCopyLabel,
   importPullListFinds,
+  matchPullListScan,
   resolvePullListCollectionInputs,
+  singleReplacementName,
   summarizePulledCopies,
   unimportedPullListItems,
   type ClaimImportFn,
@@ -60,12 +62,42 @@ const jaPikachu = {
   smallImageUrl: "https://images.scryve.test/sv2a-025-ja-sm.jpg",
 }
 
+const dmrChainLightning = {
+  game: "mtg",
+  printingId: "dmr-113",
+  cardId: "oracle-chain-lightning",
+  name: "Chain Lightning",
+  nameNormalized: "chain lightning",
+  setCode: "dmr",
+  collectorNumber: "113",
+  finishes: ["nonfoil", "foil"],
+  imageUrl: "https://cards.scryfall.io/normal/dmr-113.jpg",
+  smallImageUrl: "https://cards.scryfall.io/small/dmr-113.jpg",
+}
+
+const twoXmBrainstorm = {
+  game: "mtg",
+  printingId: "2xm-44",
+  cardId: "oracle-brainstorm",
+  name: "Brainstorm",
+  nameNormalized: "brainstorm",
+  setCode: "2xm",
+  collectorNumber: "44",
+  finishes: ["nonfoil", "foil"],
+  imageUrl: "https://cards.scryfall.io/normal/2xm-44.jpg",
+  smallImageUrl: "https://cards.scryfall.io/small/2xm-44.jpg",
+}
+
 describe("pullList exact pulled copies", () => {
   beforeEach(() => {
     setCollectionScope(LOCAL_COLLECTION_SCOPE)
     localCardDb.clearAll()
     catalogDb.clearAll()
-    catalogDb.replacePrintings("mtg", [cmmSolRing, fdnSolRing], "v1")
+    catalogDb.replacePrintings(
+      "mtg",
+      [cmmSolRing, fdnSolRing, dmrChainLightning, twoXmBrainstorm],
+      "v1",
+    )
     catalogDb.replacePrintings("pokemon-ja", [jaPikachu], "v1")
   })
 
@@ -710,5 +742,160 @@ describe("pullList exact pulled copies", () => {
     expect(grouped).toContain("2×")
     expect(grouped).toContain("CMM")
     expect(grouped).toContain("FDN")
+  })
+
+  it("matches open same-card printing mismatches as sameCard and ignores offered items", () => {
+    const specificSolRing: PullListItem = {
+      id: "item-sol-cmm",
+      name: "Sol Ring",
+      cardId: "oracle-sol-ring",
+      printingId: "cmm-410",
+      setCode: "cmm",
+      collectorNumber: "410",
+      quantity: 1,
+      pulled: 0,
+    }
+    const offeredBrainstorm: PullListItem = {
+      id: "offered-1",
+      name: "Brainstorm",
+      cardId: "oracle-brainstorm",
+      quantity: 1,
+      pulled: 1,
+      offered: true,
+      pulledCopies: [
+        {
+          copyId: "off-1",
+          printingId: "2xm-44",
+          setCode: "2xm",
+          collectorNumber: "44",
+          finish: "foil",
+        },
+      ],
+    }
+
+    const mismatch = matchPullListScan([specificSolRing, offeredBrainstorm], {
+      name: "Sol Ring",
+      cardId: "oracle-sol-ring",
+      printingId: "fdn-259",
+      setCode: "fdn",
+      collectorNumber: "259",
+    })
+    expect(mismatch).toEqual({ kind: "notFound", sameCard: specificSolRing })
+
+    const rescanOffered = matchPullListScan([specificSolRing, offeredBrainstorm], {
+      name: "Brainstorm",
+      cardId: "oracle-brainstorm",
+      printingId: "2xm-44",
+      setCode: "2xm",
+      collectorNumber: "44",
+    })
+    expect(rescanOffered).toEqual({ kind: "notFound" })
+  })
+
+  it("resolves replacement copies with the substitute card identity and offered items cleanly", () => {
+    const replacedRow: PullListItem = {
+      id: "item-bolt",
+      name: "Lightning Bolt",
+      cardId: "oracle-bolt",
+      printingId: "fdn-123",
+      setCode: "fdn",
+      collectorNumber: "123",
+      condition: "HP",
+      imageUrl: "https://cards.scryfall.io/normal/bolt.jpg",
+      quantity: 2,
+      pulled: 2,
+      pulledCopies: [
+        {
+          copyId: "rep-1",
+          name: "Chain Lightning",
+          cardId: "oracle-chain-lightning",
+          printingId: "dmr-113",
+          setCode: "dmr",
+          collectorNumber: "113",
+          finish: "foil",
+          condition: "LP",
+          language: "de",
+          replacement: true,
+        },
+        {
+          copyId: "rep-name-only",
+          name: "Uncached Substitute",
+          finish: "nonfoil",
+          replacement: true,
+        },
+      ],
+    }
+    const offeredRow: PullListItem = {
+      id: "offered-brainstorm",
+      name: "Brainstorm",
+      cardId: "oracle-brainstorm",
+      quantity: 1,
+      pulled: 1,
+      offered: true,
+      pulledCopies: [
+        {
+          copyId: "off-1",
+          printingId: "2xm-44",
+          setCode: "2xm",
+          collectorNumber: "44",
+          finish: "foil",
+          condition: "NM",
+          language: "en",
+        },
+      ],
+    }
+
+    const inputs = resolvePullListCollectionInputs("mtg", [
+      { item: replacedRow, quantity: 2 },
+      { item: offeredRow, quantity: 1 },
+    ])
+    expect(inputs).toHaveLength(3)
+    expect(inputs[0]).toMatchObject({
+      game: "mtg",
+      name: "Chain Lightning",
+      cardId: "oracle-chain-lightning",
+      printingId: "dmr-113",
+      setCode: "dmr",
+      collectorNumber: "113",
+      finish: "foil",
+      condition: "LP",
+      language: "de",
+      imageUrl: dmrChainLightning.imageUrl,
+      quantity: 1,
+    })
+    expect(inputs[1]).toMatchObject({
+      game: "mtg",
+      name: "Uncached Substitute",
+      cardId: "name:uncached substitute",
+      printingId: "name:uncached substitute",
+      setCode: "",
+      collectorNumber: "",
+      finish: "nonfoil",
+      quantity: 1,
+    })
+    expect(inputs[1].condition).toBeUndefined()
+    expect(inputs[1].imageUrl).toBeUndefined()
+    expect(inputs[2]).toMatchObject({
+      game: "mtg",
+      name: "Brainstorm",
+      cardId: "oracle-brainstorm",
+      printingId: "2xm-44",
+      setCode: "2xm",
+      collectorNumber: "44",
+      finish: "foil",
+      condition: "NM",
+      language: "en",
+      imageUrl: twoXmBrainstorm.imageUrl,
+      quantity: 1,
+    })
+
+    expect(singleReplacementName([replacedRow.pulledCopies![0]], 1)).toBe("Chain Lightning")
+    expect(singleReplacementName(replacedRow.pulledCopies, 2)).toBeUndefined()
+    expect(
+      summarizePulledCopies(replacedRow.pulledCopies!, {
+        includeReplacementName: true,
+        replacedCardName: "Lightning Bolt",
+      }),
+    ).toContain("Chain Lightning")
   })
 })

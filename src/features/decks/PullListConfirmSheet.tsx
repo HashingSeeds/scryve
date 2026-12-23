@@ -24,6 +24,7 @@ import {
   PullListToBuySyncError,
   readPullListImportLedger,
   reconcilePendingPullListToBuy,
+  singleReplacementName,
   summarizePulledCopies,
   unimportedPullListItems,
   usePullListImportRevision,
@@ -32,7 +33,7 @@ import {
   type ReconcileToBuyFn,
   type ServerImportedCount,
 } from "@/features/decks/pullList"
-import { formatCopies } from "@/i18n/format"
+import { formatCopies, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -260,7 +261,21 @@ export function PullListConfirmSheet({
               />
               {unimported.map(({ item, quantity, copies }) => {
                 const checked = !unchecked.has(item.id)
-                const copySummary = copies && copies.length > 0 ? summarizePulledCopies(copies) : ""
+                const replacementName = singleReplacementName(copies, quantity)
+                const hasReplacements = Boolean(copies?.some((copy) => copy.replacement))
+                const copySummary = replacementName
+                  ? joinParts([
+                      translate("decks:pullList.replacesCard", { card: item.name }),
+                      copies ? summarizePulledCopies(copies) : "",
+                    ])
+                  : hasReplacements && copies
+                    ? summarizePulledCopies(copies, {
+                        includeReplacementName: true,
+                        replacedCardName: item.name,
+                      })
+                    : copies && copies.length > 0
+                      ? summarizePulledCopies(copies)
+                      : ""
                 return (
                   <TouchableOpacity
                     key={item.id}
@@ -284,9 +299,26 @@ export function PullListConfirmSheet({
                       ) : null}
                     </View>
                     <View style={$flex}>
-                      <Text size="sm" numberOfLines={1} text={item.name} />
+                      <View style={themed($nameRow)}>
+                        <Text
+                          size="sm"
+                          numberOfLines={1}
+                          style={$nameText}
+                          text={replacementName ?? item.name}
+                        />
+                        {item.offered ? (
+                          <View style={themed($addedBadge)}>
+                            <Text
+                              size="xxs"
+                              weight="semiBold"
+                              style={{ color: theme.colors.tint }}
+                              tx="decks:pullList.addedBadge"
+                            />
+                          </View>
+                        ) : null}
+                      </View>
                       {copySummary ? (
-                        <Text size="xs" tone="dim" numberOfLines={1} text={copySummary} />
+                        <Text size="xs" tone="dim" numberOfLines={2} text={copySummary} />
                       ) : null}
                     </View>
                     {quantity > 1 ? (
@@ -372,6 +404,19 @@ const $section: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 })
 const $choices: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
 const $flex: ViewStyle = { flex: 1, minWidth: 0 }
+const $nameRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xs,
+})
+const $nameText: ViewStyle = { flexShrink: 1 }
+const $addedBadge: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({
+  paddingHorizontal: spacing.xs,
+  paddingVertical: 1,
+  borderRadius: radius.full,
+  borderWidth: 1,
+  borderColor: colors.tint,
+})
 const $cardRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
