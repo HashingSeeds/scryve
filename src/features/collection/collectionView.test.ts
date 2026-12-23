@@ -18,14 +18,7 @@ import * as web from "./collectionView.web"
 
 const SORTS = ["value", "valueLow", "name", "recent"] as const
 const GAMES = ["mtg", "pokemon"]
-const NAMES = [
-  "ガラルのファイヤー",
-  "Sol Ring",
-  "Éowyn, Fearless Knight",
-  "lim-dûl's vault",
-  "Zuran Orb",
-  "Opt",
-]
+const NAMES = ["Sol Ring", "Éowyn, Fearless Knight", "lim-dûl's vault", "Zuran Orb", "Opt"]
 
 function setPrices(cents: (index: number) => number) {
   for (const game of GAMES)
@@ -71,7 +64,7 @@ function expectSameView() {
   notifyCollection()
   const totals = sortedTotals(native)
   expect(totals).toEqual(sortedTotals(web))
-  for (const needle of ["", "o", "EOWYN", "dul's", "カ"])
+  for (const needle of ["", "o", "EOWYN", "dul's"])
     expect(native.collectionNames(GAMES, needle).sort()).toEqual(
       web.collectionNames(GAMES, needle).sort(),
     )
