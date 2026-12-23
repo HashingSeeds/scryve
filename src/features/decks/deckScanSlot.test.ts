@@ -174,6 +174,26 @@ describe("deckReplaceCandidates", () => {
     expect(candidates[0].owned).toBe(2)
     expect(candidates[0].missing).toBe(0)
   })
+
+  it("allocates ID-backed copies before name-only copies when useCardId is enabled", () => {
+    const mixedDeck: DeckCard[] = [
+      { name: "Monkey.D.Luffy", section: "main", quantity: 1 },
+      { name: "Monkey.D.Luffy", cardId: "OP01-001", section: "main", quantity: 1 },
+    ]
+    const mixed = deckReplaceCandidates({
+      cards: mixedDeck,
+      sections: ["main"],
+      placeEntries: [{ name: "Monkey.D.Luffy", cardId: "OP01-001", quantity: 1 }],
+      scannedName: "Nami",
+      scannedCardId: "OP01-016",
+      useCardId: true,
+    })
+
+    expect(mixed.map((c) => `${c.card.cardId ?? "name-only"}:${c.owned}/${c.needed}`)).toEqual([
+      "name-only:0/1",
+      "OP01-001:1/1",
+    ])
+  })
 })
 
 describe("replaceExtraDeckScan and moveExtraDeckScan", () => {

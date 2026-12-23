@@ -102,11 +102,12 @@ export function deckReplaceCandidates<Card extends DeckCard>({
       return {
         card,
         section,
+        idRank: useCardId ? (card.cardId ? 0 : 1) : 0,
         sectionRank: sectionOrder.get(section) ?? sections.length,
         index,
       }
     })
-    .sort((a, b) => a.sectionRank - b.sectionRank || a.index - b.index)
+    .sort((a, b) => a.idRank - b.idRank || a.sectionRank - b.sectionRank || a.index - b.index)
 
   const candidates: DeckReplaceCandidate<Card>[] = []
   for (const { card, section } of ordered) {

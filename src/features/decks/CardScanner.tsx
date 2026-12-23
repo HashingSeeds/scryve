@@ -3364,6 +3364,14 @@ function ScanSession({
               <View style={$reviewHeader}>
                 <Text preset="subheading" tx="decks:cardScan.review" />
                 <Text size="sm" tone="dim" style={$tabular} text={addedSummary} />
+                {typeof status === "object" && "error" in status ? (
+                  <Text
+                    testID="card-scan-review-error"
+                    size="sm"
+                    style={{ color: theme.colors.error }}
+                    text={status.error}
+                  />
+                ) : null}
               </View>
               <List
                 testID="card-scan-review-list"
