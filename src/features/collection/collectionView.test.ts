@@ -18,7 +18,14 @@ import * as web from "./collectionView.web"
 
 const SORTS = ["value", "valueLow", "name", "recent"] as const
 const GAMES = ["mtg", "pokemon"]
-const NAMES = ["Sol Ring", "Éowyn, Fearless Knight", "lim-dûl's vault", "Zuran Orb", "Opt"]
+const NAMES = [
+  "ガラルのファイヤー",
+  "Sol Ring",
+  "Éowyn, Fearless Knight",
+  "lim-dûl's vault",
+  "Zuran Orb",
+  "Opt",
+]
 
 function setPrices(cents: (index: number) => number) {
   for (const game of GAMES)
@@ -64,7 +71,7 @@ function expectSameView() {
   notifyCollection()
   const totals = sortedTotals(native)
   expect(totals).toEqual(sortedTotals(web))
-  for (const needle of ["", "o", "EOWYN", "dul's"])
+  for (const needle of ["", "o", "EOWYN", "dul's", "カ"])
     expect(native.collectionNames(GAMES, needle).sort()).toEqual(
       web.collectionNames(GAMES, needle).sort(),
     )
@@ -141,12 +148,27 @@ describe("collection view", () => {
       DROP TRIGGER collection_entry_counted; DROP TRIGGER collection_entry_named;
       DROP TABLE collection_totals; DROP TABLE collection_names; DROP TABLE collection_pricing;
       ${SORTS.map((sort) => `DROP INDEX idx_collection_sort_${sort};`).join("")}
-      DROP INDEX idx_collection_unpriced;
+      DROP INDEX idx_collection_unpriced; DROP INDEX idx_collection_unkeyed;
       ALTER TABLE collection_entries DROP COLUMN name_key;
       ALTER TABLE collection_entries DROP COLUMN retail_cents;
       ALTER TABLE collection_entries DROP COLUMN buylist_cents;
       ALTER TABLE collection_entries DROP COLUMN priced;
       PRAGMA user_version = 5;
+    `)
+    resetLocalCardDbConnection()
+    expectSameView()
+  })
+
+  it("recovers after an older app version wrote to the upgraded database", () => {
+    localCardDb.upsertCollectionEntries(Array.from({ length: 100 }, (_, i) => entry(i)))
+    expectSameView()
+    openDatabaseSync("scryve-cards.db").execSync(`
+      INSERT OR REPLACE INTO collection_entries
+        (owner_scope, id, game, card_id, printing_id, name, set_code, collector_number, finish,
+         condition, language, quantity, created_at, updated_at)
+      SELECT owner_scope, id, game, card_id, printing_id, name, set_code, collector_number, finish,
+        condition, language, quantity + 5, created_at, updated_at
+      FROM collection_entries WHERE id < 'entry-00010';
     `)
     resetLocalCardDbConnection()
     expectSameView()

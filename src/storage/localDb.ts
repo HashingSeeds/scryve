@@ -389,17 +389,17 @@ function createCollectionReadModel(db: SQLiteDatabase) {
       ALTER TABLE collection_entries ADD COLUMN retail_cents INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE collection_entries ADD COLUMN buylist_cents INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE collection_entries ADD COLUMN priced INTEGER NOT NULL DEFAULT 0;
-      UPDATE collection_entries SET name_key = lower(name);
     `)
-    // why: SQLite's lower() only folds ASCII.
-    for (const row of db.getAllSync<{ rowid: number; name: string }>(
-      "SELECT rowid, name FROM collection_entries WHERE name GLOB '*[^ -~]*'",
-    ))
-      db.runSync("UPDATE collection_entries SET name_key = ? WHERE rowid = ?", [
-        collectionNameKey(row.name),
-        row.rowid,
-      ])
   }
+  // why: SQLite's lower() only folds ASCII.
+  for (const row of db.getAllSync<{ rowid: number; name: string }>(
+    "SELECT rowid, name FROM collection_entries WHERE name_key = '' AND name GLOB '*[^ -~]*'",
+  ))
+    db.runSync("UPDATE collection_entries SET name_key = ? WHERE rowid = ?", [
+      collectionNameKey(row.name),
+      row.rowid,
+    ])
+  db.execSync("UPDATE collection_entries SET name_key = lower(name) WHERE name_key = ''")
   const sortIndexes = Object.entries(SORT_ORDER)
     .map(
       ([sort, order]) => `
@@ -411,12 +411,15 @@ function createCollectionReadModel(db: SQLiteDatabase) {
     ${sortIndexes}
     CREATE INDEX IF NOT EXISTS idx_collection_unpriced
       ON collection_entries (owner_scope, game) WHERE priced = 0;
+    CREATE INDEX IF NOT EXISTS idx_collection_unkeyed
+      ON collection_entries (name) WHERE name_key = '';
     CREATE TABLE IF NOT EXISTS collection_pricing (
       owner_scope TEXT NOT NULL,
       game TEXT NOT NULL,
       revision TEXT NOT NULL,
       PRIMARY KEY (owner_scope, game)
     ) WITHOUT ROWID;
+    DELETE FROM collection_pricing;
     DROP TABLE IF EXISTS collection_totals;
     CREATE TABLE collection_totals (
       owner_scope TEXT NOT NULL,
@@ -567,6 +570,11 @@ function openNativeDb(): SQLiteDatabase {
       db.execSync(`PRAGMA user_version = ${SCHEMA_VERSION}`)
     })
   }
+  // why: an older bundle, after a rollback or leaving beta, writes rows without a name key and miscounts the totals.
+  const writtenByOlderApp = db.getFirstSync(
+    "SELECT 1 FROM collection_entries WHERE name_key = '' AND name > '' LIMIT 1",
+  )
+  if (writtenByOlderApp) db.withTransactionSync(() => createCollectionReadModel(db))
   cachedDb = db
   return db
 }

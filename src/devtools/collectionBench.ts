@@ -177,10 +177,11 @@ export async function benchCollection(games: readonly string[]) {
     collectionTotals(games)
     page("value")
   })
+  const importing = page("name").map(({ entry }) => entry)
   time("import1000", () =>
     addCollectionCards(
-      page("name")
-        .flatMap(({ entry }) => Array.from({ length: 5 }, () => entry))
+      importing
+        .flatMap((entry) => Array.from({ length: 5 }, () => entry))
         .map((entry) => ({ ...entry, notes: "bench import" })),
     ),
   )
@@ -188,7 +189,7 @@ export async function benchCollection(games: readonly string[]) {
     .findCollectionEntries(
       sample.entry.game,
       "cardId",
-      page("name").map(({ entry }) => entry.cardId),
+      importing.map((entry) => entry.cardId),
       currentCollectionScope(),
     )
     .filter((entry) => entry.notes === "bench import")

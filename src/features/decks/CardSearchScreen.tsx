@@ -1724,24 +1724,43 @@ export function CardSearch({
   const knowsPickedFormats =
     !picked.format?.length ||
     (magicCards !== undefined && picked.format.every((id) => magicCards.knownFormats.has(id)))
-  const rankedResults = (picked.price?.length ? [] : (nameResults ?? [])).filter(
-    (card) =>
-      "scryfallId" in card &&
-      (!picked.format?.length ||
-        (knowsPickedFormats && magicCards?.byName.get(card.name)?.legalFormats !== undefined)) &&
-      matchesFilters(card.name, card),
-  )
-  const rankedNames = new Set(rankedResults.map((card) => card.name))
-  const catalogResults = results
-    ? [...rankedResults, ...results.filter((card) => !rankedNames.has(card.name))].filter(
-        (card) =>
-          !choosingCommander ||
-          ("scryfallId" in card &&
-            eligible(card, card) &&
-            matchesPickedColors(card) &&
-            !inDeck(card)),
-      )
-    : undefined
+  const catalogResults = useMemo(() => {
+    if (!results) return undefined
+    const rankedResults = (picked.price?.length ? [] : (nameResults ?? [])).filter(
+      (card) =>
+        "scryfallId" in card &&
+        (!picked.format?.length ||
+          (knowsPickedFormats && magicCards?.byName.get(card.name)?.legalFormats !== undefined)) &&
+        matchesFilters(card.name, card),
+    )
+    const rankedNames = new Set(rankedResults.map((card) => card.name))
+    return [...rankedResults, ...results.filter((card) => !rankedNames.has(card.name))].filter(
+      (card) =>
+        !choosingCommander ||
+        ("scryfallId" in card &&
+          eligible(card, card) &&
+          matchesPickedColors(card) &&
+          !inDeck(card)),
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- why: the filter helpers are re-created each render, so their reactive inputs are listed instead.
+  }, [
+    backgroundPairing,
+    cachedRules,
+    cardFilters,
+    catalogSync.version,
+    choosingCommander,
+    colorFilters,
+    colorMatch,
+    commanderCards,
+    format,
+    game,
+    knowsPickedFormats,
+    magicCards,
+    nameResults,
+    pauperCommander,
+    picked,
+    results,
+  ])
   // why: only a locally answered set query rides on the printing catalog, so its age warns when newer printings may be missing.
   const catalogStaleDays = useMemo(() => {
     void catalogSync.version
