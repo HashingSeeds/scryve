@@ -38,6 +38,7 @@ import { Icon } from "@/components/Icon"
 import { List } from "@/components/List"
 import { Screen } from "@/components/Screen"
 import { Sheet } from "@/components/Sheet"
+import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { SwipeActionRow } from "@/components/SwipeActionRow"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
@@ -235,6 +236,13 @@ export type ScanMatchFeedback = {
   message: string
 }
 
+export type ScanReplaceTarget = {
+  id: string
+  name: string
+  detail?: string
+  imageUrl?: string
+}
+
 type ScannedCard = CardNameMatch & {
   id: number
   alternates: string[]
@@ -369,6 +377,8 @@ const READOUT_IMAGE = { width: 50, height: 70 }
 const PREVIEW_INSET = 3
 const PREVIEW_IMAGE = { width: 104, height: 145 }
 const REVIEW_ROW_HEIGHT = 86
+const REPLACE_ROW_HEIGHT = 64
+const REPLACE_IMAGE = { width: 38, height: 53 } as const
 
 // why: the slot is a direct child of the full-size overlay, so the frame's rect is already in camera-view coordinates.
 function frameIn(slot: LayoutRectangle): LayoutRectangle {
@@ -409,7 +419,131 @@ type CardScannerProps = {
   openGamePicker?: boolean
   into?: { title: string; options: readonly DeckAction[] }
   deck?: ScanDeck
+  replaceTargets?: (scan: {
+    id: number
+    name: string
+    cardId?: string
+  }) => readonly ScanReplaceTarget[]
+  onReplaceExtra?: (
+    scanId: number,
+    targetId: string,
+  ) => DeckScanSlot | { error: string } | undefined
   onClose: () => void
+}
+
+export function ScanReplacePickerSheet({
+  visible,
+  game,
+  scannedName,
+  targets,
+  onPick,
+  onClose,
+  onDismissed,
+}: {
+  visible: boolean
+  game: string
+  scannedName: string
+  targets: readonly ScanReplaceTarget[]
+  onPick: (target: ScanReplaceTarget) => void
+  onClose: () => void
+  onDismissed?: () => void
+}) {
+  const { themed } = useAppTheme()
+  const [filter, setFilter] = useState("")
+  const lastShown = useRef({ scannedName, targets })
+  if (visible) lastShown.current = { scannedName, targets }
+  const activeScannedName = visible ? scannedName : lastShown.current.scannedName
+  const activeTargets = visible ? targets : lastShown.current.targets
+  useEffect(() => {
+    if (visible) setFilter("")
+  }, [visible, scannedName])
+  const shownTargets = useMemo(() => {
+    const query = filter.trim().toLocaleLowerCase()
+    if (!query) return activeTargets
+    return activeTargets.filter(
+      (target) =>
+        target.name.toLocaleLowerCase().includes(query) ||
+        (target.detail?.toLocaleLowerCase().includes(query) ?? false),
+    )
+  }, [filter, activeTargets])
+  const showFilter = activeTargets.length > 5
+  const isFullSheet = activeTargets.length > 5
+  const showThumbnails = useMemo(
+    () => activeTargets.some((target) => Boolean(target.imageUrl)),
+    [activeTargets],
+  )
+  return (
+    <Sheet
+      visible={visible}
+      size={isFullSheet ? "full" : "fit"}
+      onClose={onClose}
+      onDismissed={onDismissed}
+      testID="card-scan-replace-sheet"
+    >
+      <View style={themed(isFullSheet ? $replaceSheetFull : $replaceSheet)}>
+        <Text
+          preset="subheading"
+          numberOfLines={2}
+          text={translate("decks:cardScan.replaceTitle", { card: activeScannedName })}
+        />
+        {showFilter ? (
+          <TextField
+            testID="card-scan-replace-filter"
+            placeholderTx="decks:cardScan.replaceFilter"
+            accessibilityLabel={translate("decks:cardScan.replaceFilter")}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            clearable
+            value={filter}
+            onChangeText={setFilter}
+          />
+        ) : null}
+        <List
+          testID="card-scan-replace-list"
+          style={isFullSheet ? $screen : themed($sheetScroll)}
+          contentContainerStyle={themed($sheetScrollContent)}
+          data={shownTargets}
+          keyExtractor={(item) => item.id}
+          estimatedItemSize={REPLACE_ROW_HEIGHT}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          ListEmptyComponent={
+            <Text
+              size="sm"
+              tone="dim"
+              tx={filter.trim() ? "decks:cardScan.replaceNoMatches" : "decks:cardScan.replaceEmpty"}
+            />
+          }
+          renderItem={({ item }) => (
+            <TouchableOpacity
+              testID={`card-scan-replace-option-${item.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={joinParts([item.name, item.detail ?? ""])}
+              style={themed($replaceRow)}
+              onPress={() => onPick(item)}
+            >
+              {showThumbnails ? (
+                <CardImage
+                  game={game}
+                  source={item.imageUrl}
+                  compact
+                  style={$replaceImage}
+                  accessibilityLabel={item.name}
+                />
+              ) : null}
+              <View style={$addedName}>
+                <Text size="sm" weight="medium" numberOfLines={1} text={item.name} />
+                {item.detail ? (
+                  <Text size="meta" tone="dim" numberOfLines={1} text={item.detail} />
+                ) : null}
+              </View>
+            </TouchableOpacity>
+          )}
+        />
+      </View>
+    </Sheet>
+  )
 }
 
 // why: a game switch remounts only the session inside, so the Modal stays presented instead of sliding away and back.
@@ -456,6 +590,8 @@ function ScanSession({
   onGamePickerClosed,
   into,
   deck,
+  replaceTargets,
+  onReplaceExtra,
   onClose,
   requestCloseRef,
 }: CardScannerProps & {
@@ -692,6 +828,9 @@ function ScanSession({
   const [setLock, setSetLock] = useState(initialSetLock?.toUpperCase() ?? "")
   const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock">()
   const [pickingLanguage, setPickingLanguage] = useState<ScannedCard>()
+  const [choosingExtra, setChoosingExtra] = useState<ScannedCard>()
+  const pendingReplace = useRef<ScannedCard>(undefined)
+  const [replacingCard, setReplacingCard] = useState<ScannedCard>()
   const [choosingInto, setChoosingInto] = useState(false)
   const scannableSystems = useMemo(
     () => COLLECTION_GAMES.filter((id) => supportsCardScanning(id)),
@@ -2266,6 +2405,9 @@ function ScanSession({
     closingRef.current = true
     scanAnalyticsRef.current?.beginClose()
     updatePendingUndo(undefined)
+    pendingReplace.current = undefined
+    setChoosingExtra(undefined)
+    setReplacingCard(undefined)
     setOpenSwipeId(undefined)
     setReviewMenu(undefined)
     setClosing(true)
@@ -2292,6 +2434,15 @@ function ScanSession({
     onClose()
   }
   requestCloseRef.current = () => {
+    if (replacingCard) {
+      setReplacingCard(undefined)
+      return
+    }
+    if (choosingExtra) {
+      pendingReplace.current = undefined
+      setChoosingExtra(undefined)
+      return
+    }
     if (reviewMenu) {
       setReviewMenu(undefined)
       return
@@ -2357,6 +2508,8 @@ function ScanSession({
     !pickingPrinting &&
     !pickingFinish &&
     !pickingLanguage &&
+    !choosingExtra &&
+    !replacingCard &&
     !settingsSheet &&
     !choosingInto &&
     !choosingGame &&
@@ -2429,31 +2582,61 @@ function ScanSession({
     return deck?.sections.find((section) => section.id === id)?.label ?? id
   }
 
+  function applyExtraMove(card: ScannedCard, next: string | undefined) {
+    if (!deck) return
+    const moved = deck.moveExtra(card.id, next)
+    if (!moved) return
+    if ("error" in moved) return setStatus(moved)
+    updateCard(card.id, { slot: moved })
+    const heldName = scanFrameName(scanState.current.held)
+    setStatus(heldName ? heldCardStatus(heldName) : "looking")
+  }
+
+  function applyExtraReplace(card: ScannedCard, targetId: string) {
+    if (!onReplaceExtra) return
+    const replaced = onReplaceExtra(card.id, targetId)
+    if (!replaced) return
+    if ("error" in replaced) return setStatus(replaced)
+    updateCard(card.id, { slot: replaced })
+    const heldName = scanFrameName(scanState.current.held)
+    setStatus(heldName ? heldCardStatus(heldName) : "looking")
+  }
+
   function whereItem(card: ScannedCard, deck: ScanDeck): ScanBarItem {
     const slot = card.slot
     const where = !slot
       ? "…"
       : slot.kind === "slot"
         ? sectionLabel(slot.section)
-        : slot.section
-          ? translate("decks:cardScan.addToSection", { section: sectionLabel(slot.section) })
-          : translate("decks:cardScan.boxOnly")
+        : slot.replaced
+          ? translate("decks:cardScan.replacedCard", { card: slot.replaced.name })
+          : slot.section
+            ? translate("decks:cardScan.addToSection", { section: sectionLabel(slot.section) })
+            : translate("decks:cardScan.boxOnly")
+    const hasReplace = Boolean(replaceTargets && onReplaceExtra)
     const choices = [undefined, ...deck.extras]
     return {
       key: "where",
       label: where,
       accessibilityLabel: `${translate("decks:cardScan.where")} ${where}`,
-      tone: slot?.kind === "extra" ? (slot.section ? "tint" : "warn") : slot ? undefined : "dim",
+      tone:
+        slot?.kind === "extra"
+          ? slot.section || slot.replaced
+            ? "tint"
+            : "warn"
+          : slot
+            ? undefined
+            : "dim",
+      dropdown: slot?.kind === "extra" && hasReplace,
       onPress:
         slot?.kind === "extra"
           ? () => {
+              if (hasReplace) {
+                setChoosingExtra(card)
+                return
+              }
               const next = choices[(choices.indexOf(slot.section) + 1) % choices.length]
-              const moved = deck.moveExtra(card.id, next)
-              if (!moved) return
-              if ("error" in moved) return setStatus(moved)
-              updateCard(card.id, { slot: moved })
-              const heldName = scanFrameName(scanState.current.held)
-              setStatus(heldName ? heldCardStatus(heldName) : "looking")
+              applyExtraMove(card, next)
             }
           : undefined,
     }
@@ -2554,6 +2737,29 @@ function ScanSession({
       : undefined
   const lastCanPickPrinting = Boolean(last && canEditPrinting(last))
   const hasIntoOptions = Boolean(into && into.options.length > 0)
+  const activeExtraCard = choosingExtra
+    ? (added.find((item) => item.id === choosingExtra.id) ?? choosingExtra)
+    : undefined
+  const activeExtraSlot = activeExtraCard?.slot?.kind === "extra" ? activeExtraCard.slot : undefined
+  const activeExtraTargets =
+    activeExtraCard && replaceTargets
+      ? replaceTargets({
+          id: activeExtraCard.id,
+          name: activeExtraCard.name,
+          cardId: activeExtraCard.cardId,
+        })
+      : undefined
+  const replacePickerTargets = useMemo(
+    () =>
+      replacingCard && replaceTargets
+        ? replaceTargets({
+            id: replacingCard.id,
+            name: replacingCard.name,
+            cardId: replacingCard.cardId,
+          })
+        : [],
+    [replacingCard, replaceTargets],
+  )
 
   return (
     <>
@@ -2802,8 +3008,16 @@ function ScanSession({
                                   numberOfLines={1}
                                   style={{ color: theme.colors.tint }}
                                 >
-                                  {joinParts([lastDetails, slotStatus])}
-                                  {lastSlot?.kind === "extra" ? (
+                                  {joinParts([
+                                    lastDetails,
+                                    slotStatus,
+                                    lastSlot?.kind === "extra" && lastSlot.replaced
+                                      ? translate("decks:cardScan.replacedCard", {
+                                          card: lastSlot.replaced.name,
+                                        })
+                                      : "",
+                                  ])}
+                                  {lastSlot?.kind === "extra" && !lastSlot.replaced ? (
                                     <>
                                       {lastDetails ? separator("common:separator") : null}
                                       <Text
@@ -3150,6 +3364,14 @@ function ScanSession({
               <View style={$reviewHeader}>
                 <Text preset="subheading" tx="decks:cardScan.review" />
                 <Text size="sm" tone="dim" style={$tabular} text={addedSummary} />
+                {typeof status === "object" && "error" in status ? (
+                  <Text
+                    testID="card-scan-review-error"
+                    size="sm"
+                    style={{ color: theme.colors.error }}
+                    text={status.error}
+                  />
+                ) : null}
               </View>
               <List
                 testID="card-scan-review-list"
@@ -3168,6 +3390,11 @@ function ScanSession({
                       ? translate(`decks:cardScan.condition.${item.condition}`)
                       : "",
                     editsLanguage ? item.language.toUpperCase() : "",
+                    item.slot?.kind === "extra" && item.slot.replaced
+                      ? translate("decks:cardScan.replacedCard", {
+                          card: item.slot.replaced.name,
+                        })
+                      : "",
                   ])
                   return (
                     <SwipeActionRow
@@ -3364,6 +3591,26 @@ function ScanSession({
                               <Text size="sm" weight="medium" tx="decks:cardScan.editPrinting" />
                             </TouchableOpacity>
                           ) : null}
+                          {deck &&
+                          target.slot?.kind === "extra" &&
+                          replaceTargets &&
+                          onReplaceExtra &&
+                          replaceTargets({
+                            id: target.id,
+                            name: target.name,
+                            cardId: target.cardId,
+                          }).length > 0 ? (
+                            <TouchableOpacity
+                              accessibilityRole="button"
+                              style={themed($reviewPopoverAction)}
+                              onPress={() => {
+                                setReviewMenu(undefined)
+                                setReplacingCard(target)
+                              }}
+                            >
+                              <Text size="sm" weight="medium" tx="decks:cardScan.replaceAction" />
+                            </TouchableOpacity>
+                          ) : null}
                           {removeCard ? (
                             <>
                               <TouchableOpacity
@@ -3441,6 +3688,11 @@ function ScanSession({
                   previewing.language.toUpperCase(),
                   previewing.retailCents !== undefined
                     ? formatCurrency(previewing.retailCents, "USD")
+                    : "",
+                  previewing.slot?.kind === "extra" && previewing.slot.replaced
+                    ? translate("decks:cardScan.replacedCard", {
+                        card: previewing.slot.replaced.name,
+                      })
                     : "",
                 ])}
               />
@@ -3710,6 +3962,76 @@ function ScanSession({
             },
           }))}
           onClose={() => setChoosingInto(false)}
+        />
+      ) : null}
+      {deck && replaceTargets && onReplaceExtra ? (
+        <DeckActionsSheet
+          testID="card-scan-extra-sheet"
+          visible={Boolean(activeExtraCard && activeExtraSlot)}
+          actions={
+            activeExtraCard && activeExtraSlot
+              ? [
+                  {
+                    id: "extra-box",
+                    label: translate("decks:cardScan.boxOnly"),
+                    selected: !activeExtraSlot.section && !activeExtraSlot.replaced,
+                    onPress: () => {
+                      setChoosingExtra(undefined)
+                      applyExtraMove(activeExtraCard, undefined)
+                    },
+                  },
+                  ...deck.extras.map((id) => ({
+                    id: `extra-section-${id}`,
+                    label: translate("decks:cardScan.addToSection", {
+                      section: sectionLabel(id),
+                    }),
+                    selected: activeExtraSlot.section === id && !activeExtraSlot.replaced,
+                    onPress: () => {
+                      setChoosingExtra(undefined)
+                      applyExtraMove(activeExtraCard, id)
+                    },
+                  })),
+                  ...(activeExtraTargets && activeExtraTargets.length > 0
+                    ? [
+                        {
+                          id: "extra-replace",
+                          label: translate("decks:cardScan.replaceAction"),
+                          selected: Boolean(activeExtraSlot.replaced),
+                          detail: activeExtraSlot.replaced
+                            ? translate("decks:cardScan.replacedCard", {
+                                card: activeExtraSlot.replaced.name,
+                              })
+                            : undefined,
+                          onPress: () => {
+                            pendingReplace.current = activeExtraCard
+                            setChoosingExtra(undefined)
+                          },
+                        },
+                      ]
+                    : []),
+                ]
+              : []
+          }
+          onClose={() => setChoosingExtra(undefined)}
+          onDismissed={() => {
+            const next = pendingReplace.current
+            pendingReplace.current = undefined
+            if (next) setReplacingCard(next)
+          }}
+        />
+      ) : null}
+      {replaceTargets && onReplaceExtra ? (
+        <ScanReplacePickerSheet
+          visible={Boolean(replacingCard)}
+          game={game}
+          scannedName={replacingCard?.name ?? ""}
+          targets={replacePickerTargets}
+          onPick={(target) => {
+            const card = replacingCard
+            setReplacingCard(undefined)
+            if (card) applyExtraReplace(card, target.id)
+          }}
+          onClose={() => setReplacingCard(undefined)}
         />
       ) : null}
       <Sheet
@@ -4168,3 +4490,21 @@ const $undoBar: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   backgroundColor: colors.palette.neutral200,
 })
 const $alternates: ViewStyle = { gap: 8 }
+const $replaceSheet: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexShrink: 1,
+  gap: spacing.sm,
+})
+const $replaceSheetFull: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flex: 1,
+  gap: spacing.sm,
+})
+const $replaceRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  minHeight: REPLACE_ROW_HEIGHT,
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.sm,
+  paddingVertical: spacing.xs,
+  borderBottomWidth: 1,
+  borderBottomColor: colors.separator,
+})
+const $replaceImage: ImageStyle = REPLACE_IMAGE

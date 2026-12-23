@@ -477,6 +477,12 @@ export default {
     slot: "{{section}} {{of}}枚中{{nth}}枚目",
     extra: "余り",
     extras: "余りの置き場所",
+    replaceAction: "入れ替える…",
+    replaceTitle: "{{card}}と入れ替え",
+    replaceFilter: "カードを絞り込む",
+    replaceEmpty: "入れ替えられるカードがありません。",
+    replaceNoMatches: "一致するカードがありません。",
+    replacedCard: "{{card}}と入れ替え済み",
     finish: {
       nonfoil: "非Foil",
       foil: "Foil",

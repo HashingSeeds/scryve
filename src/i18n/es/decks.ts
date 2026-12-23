@@ -501,6 +501,12 @@ export default {
     slot: "{{section}}: {{nth}} de {{of}}",
     extra: "Extra",
     extras: "Extras",
+    replaceAction: "Reemplazar…",
+    replaceTitle: "Reemplazar con {{card}}",
+    replaceFilter: "Filtrar cartas",
+    replaceEmpty: "No hay cartas disponibles para reemplazar.",
+    replaceNoMatches: "No hay cartas que coincidan.",
+    replacedCard: "Reemplazó a {{card}}",
     finish: {
       nonfoil: "Normal",
       foil: "Foil",

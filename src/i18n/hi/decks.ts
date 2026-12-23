@@ -477,6 +477,12 @@ export default {
     slot: "{{section}} {{of}} में से {{nth}}",
     extra: "एक्स्ट्रा",
     extras: "एक्स्ट्रा कॉपी",
+    replaceAction: "बदलें…",
+    replaceTitle: "{{card}} से बदलें",
+    replaceFilter: "कार्ड फ़िल्टर करें",
+    replaceEmpty: "बदलने के लिए कोई कार्ड नहीं है।",
+    replaceNoMatches: "मेल खाने वाला कोई कार्ड नहीं।",
+    replacedCard: "{{card}} को बदला गया",
     finish: {
       nonfoil: "नॉनफ़ॉइल",
       foil: "Foil",

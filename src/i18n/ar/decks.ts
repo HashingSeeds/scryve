@@ -512,6 +512,12 @@ export default {
     slot: "{{section}}: {{nth}} من {{of}}",
     extra: "زائدة",
     extras: "النسخ الزائدة",
+    replaceAction: "استبدل…",
+    replaceTitle: "استبدال بالبطاقة {{card}}",
+    replaceFilter: "تصفية البطاقات",
+    replaceEmpty: "لا توجد بطاقات متاحة للاستبدال.",
+    replaceNoMatches: "لا توجد بطاقات مطابقة.",
+    replacedCard: "تم استبدال البطاقة {{card}}",
     finish: {
       nonfoil: "عادية",
       foil: "لامعة",

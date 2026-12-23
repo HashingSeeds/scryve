@@ -470,6 +470,12 @@ export default {
     slot: "{{section}} {{of}}장 중 {{nth}}번째",
     extra: "추가분",
     extras: "추가분",
+    replaceAction: "교체…",
+    replaceTitle: "{{card}}(으)로 교체",
+    replaceFilter: "카드 필터",
+    replaceEmpty: "교체할 수 있는 카드가 없습니다.",
+    replaceNoMatches: "일치하는 카드가 없습니다.",
+    replacedCard: "{{card}} 교체됨",
     finish: {
       nonfoil: "논포일",
       foil: "포일",

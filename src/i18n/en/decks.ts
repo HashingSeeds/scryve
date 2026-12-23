@@ -619,6 +619,18 @@ const decks = {
     extra: "Extra",
     // Label before the choices for where copies past the deck list go: the box only, or a deck section.
     extras: "Extras",
+    // Action on an extra scanned card to swap it into the deck in place of an existing card.
+    replaceAction: "Replace…",
+    // Title of the sheet where the player picks which card in the deck or list {{card}} replaces.
+    replaceTitle: "Replace with {{card}}",
+    // Placeholder for the search field that filters replacement candidate cards.
+    replaceFilter: "Filter cards",
+    // Shown in the replacement picker when there are no eligible cards to replace.
+    replaceEmpty: "No cards available to replace.",
+    // Shown in the replacement picker when the filter matches no cards.
+    replaceNoMatches: "No matching cards.",
+    // Status on an extra scanned card after it replaced {{card}} in the deck.
+    replacedCard: "Replaced {{card}}",
     finish: {
       nonfoil: "Nonfoil",
       foil: "Foil",
