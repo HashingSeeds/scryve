@@ -92,10 +92,19 @@ import {
   flippedScanBands,
   scanFrameName,
   scanOcrBands,
+  type CollectorHint,
 } from "./cardScan"
 import { CardScanStats } from "./CardScanStats"
 import { outlinedCardInView, type ScanFraming } from "./cardTextLayout"
 import type { DeckScanSlot } from "./deckScanSlot"
+import {
+  newFoilFeatureAccumulator,
+  observeFoilFrame,
+  resolveAutoFinishLabel,
+  summarizeFoilFeatures,
+  type AutoFinishLabel,
+  type FoilFeatureAccumulator,
+} from "./foilFeatures"
 import {
   applyPokemonScanBandLanguages,
   dismissLanguageMismatchHint,
@@ -245,6 +254,7 @@ type ScannedCard = CardNameMatch & {
   state: "adding" | "retrying" | "added" | "failed"
 }
 type CameraAddTally = {
+  cardName: string
   card: CardCertainty
   printing: PrintingCertainty
   viablePrintings: readonly string[]
@@ -252,6 +262,9 @@ type CameraAddTally = {
   printingEdited: boolean
   confidence: ScanConfidence
   prompted?: ConfidenceDimension
+  predictedFinish: CardFinish
+  foilFeatures: FoilFeatureAccumulator
+  autoFinishLabel?: AutoFinishLabel
 }
 type ScanStatus =
   | "looking"
@@ -545,6 +558,7 @@ function ScanSession({
     scanState.current = newScanSession()
     resetCjkOcrProbe(cjkProbeState.current)
     setProbeCjkOcr(false)
+    foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
     dismissLanguageMismatchHint(languageHintState.current)
     setShowLanguageHint(false)
     dismissLanguageMismatchHint(chineseHintState.current)
@@ -628,6 +642,12 @@ function ScanSession({
     setPendingUndo(next)
   }
   const reportedErrors = useRef(new Set<string>())
+  const reportedFinishSamples = useRef(new Set<string>())
+  const reportedFinishCardIds = useRef(new Set<number>())
+  const pendingAutoFinishUpgrades = useRef(new Map<number, number>())
+  const foilAccumulatorRef = useRef<{ key?: string; acc: FoilFeatureAccumulator }>({
+    acc: newFoilFeatureAccumulator(),
+  })
   const [torchLevel, setTorchLevel] = useState(0)
   const [zoom, setZoom] = useState(1)
   const [cardUpsideDown, setCardUpsideDown] = useState(false)
@@ -1171,11 +1191,94 @@ function ScanSession({
     diagnostics.recordAcquisition(acquisition)
   }
 
-  function applyUpgrade({ last, next, refined, change, language }: ScanUpgrade) {
+  function flushAutoFinishSamples(onlyScanId?: number) {
+    const entries =
+      onlyScanId !== undefined
+        ? (() => {
+            const tally = cameraAdds.current.get(onlyScanId)
+            return tally ? ([[onlyScanId, tally]] as const) : ([] as const)
+          })()
+        : [...cameraAdds.current.entries()]
+    for (const [scanId, tally] of entries) {
+      const auto = tally.autoFinishLabel
+      if (
+        !auto ||
+        reportedFinishCardIds.current.has(scanId) ||
+        (pendingAutoFinishUpgrades.current.get(scanId) ?? 0) > 0
+      )
+        continue
+      const summary = summarizeFoilFeatures(tally.foilFeatures)
+      if (!summary) continue
+      reportedFinishCardIds.current.add(scanId)
+      const payload = {
+        system: game,
+        ...(auto.printingId ? { scanned_printing_id: auto.printingId } : {}),
+        predicted_finish: tally.predictedFinish,
+        final_finish: auto.finish,
+        label_source: auto.source,
+        has_variant: auto.hasVariant,
+        ...summary,
+      }
+      if (__DEV__) console.log(`SCANFINISH ${JSON.stringify(payload)}`)
+      captureAnalytics("card_scan_finish_sample", payload)
+    }
+  }
+
+  function takeFoilAccumulator(name: string): FoilFeatureAccumulator {
+    const current = foilAccumulatorRef.current
+    foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
+    return !current.key || current.key === name ? current.acc : newFoilFeatureAccumulator()
+  }
+
+  function applyUpgrade(
+    { last, next, refined, change, language }: ScanUpgrade,
+    bottomHint: CollectorHint,
+  ) {
     const scan = scanState.current
-    const noteRefined = (finishUpgraded = false) => {
+    const confirmedPrinting = refined?.printing === "confirmed" || next.evidence === "setAndNumber"
+    const noteRefined = (
+      finishUpgraded = false,
+      upgradedFinish?: CardFinish,
+      upgradedPrinting?: CatalogPrinting,
+    ) => {
       const tally = cameraAdds.current.get(last.id)
       if (!tally) return
+      if (upgradedFinish !== undefined) {
+        tally.predictedFinish = upgradedFinish
+        const existingAuto = tally.autoFinishLabel
+        const sameAutoTarget =
+          existingAuto !== undefined &&
+          existingAuto.finish === upgradedFinish &&
+          existingAuto.printingId === upgradedPrinting?.printingId
+        if (!sameAutoTarget) {
+          const upgradeCatalogGame = localizedCatalogGame(game, next.language)
+          const upgradeFinishChoices = upgradedPrinting
+            ? finishChoicesForPrinting(
+                upgradeCatalogGame,
+                upgradedPrinting,
+                listCardPrintings(
+                  upgradeCatalogGame,
+                  printingLevelIdentity
+                    ? { name: upgradedPrinting.name }
+                    : { name: upgradedPrinting.name, cardId: upgradedPrinting.cardId },
+                  { cardIdMayBePrinting: true },
+                ),
+                gameFinishes,
+              ).length
+            : gameFinishes.length
+          tally.autoFinishLabel = resolveAutoFinishLabel({
+            printing: upgradedPrinting,
+            finish: upgradedFinish,
+            hasVariant: Boolean(
+              upgradedPrinting && copyVariant(upgradedPrinting, upgradedFinish, upgradeCatalogGame),
+            ),
+            foilStarSeen: Boolean(next.foilStar || bottomHint.isFoilStar),
+            variantHint: bottomHint.variantHint,
+            finishChoiceCount: upgradeFinishChoices,
+            printingConfirmed: confirmedPrinting,
+          })
+        }
+      }
       if (refined) {
         if (refined.printing === "confirmed") tally.printing = "confirmed"
         else tally.viablePrintings = refined.viablePrintings
@@ -1191,7 +1294,6 @@ function ScanSession({
         updateCard(last.id, { confidence: nextConfidence })
       }
     }
-    const confirmedPrinting = refined?.printing === "confirmed" || next.evidence === "setAndNumber"
     const finishMatchUpgrade = (id: number, upgradedCard: Omit<ScannedCard, "id" | "state">) => {
       if (!onMatchScan) return
       if (!confirmedPrinting) {
@@ -1285,7 +1387,7 @@ function ScanSession({
     }
     if (onMatchScan) {
       scan.lastAccepted = next
-      noteRefined(finishUpgraded)
+      noteRefined(finishUpgraded, nextFinish, committed)
       if (matchedScanIds.current.has(last.id)) {
         updateCard(last.id, {
           ...scannerUpdate,
@@ -1305,7 +1407,7 @@ function ScanSession({
       Object.assign(queued, scannerUpdate)
       updateCard(last.id, scannerUpdate)
       scan.lastAccepted = next
-      noteRefined(finishUpgraded)
+      noteRefined(finishUpgraded, nextFinish, committed)
       return
     }
     if (!onUpdatePrinting || !committed) return
@@ -1329,7 +1431,7 @@ function ScanSession({
         buylistCents: price?.buylistCents,
       })
       if (accepted !== false) {
-        noteRefined(finishUpgraded)
+        noteRefined(finishUpgraded, nextFinish, committed)
         return updateCard(last.id, scannerUpdate)
       }
       if (scan.lastAccepted?.id !== last.id) return
@@ -1345,7 +1447,14 @@ function ScanSession({
         evidence: "none",
       }
     }
-    const task = apply().finally(() => corrections.current.delete(task))
+    const pendingCount = (pendingAutoFinishUpgrades.current.get(last.id) ?? 0) + 1
+    pendingAutoFinishUpgrades.current.set(last.id, pendingCount)
+    const task = apply().finally(() => {
+      corrections.current.delete(task)
+      const remaining = (pendingAutoFinishUpgrades.current.get(last.id) ?? 1) - 1
+      if (remaining <= 0) pendingAutoFinishUpgrades.current.delete(last.id)
+      else pendingAutoFinishUpgrades.current.set(last.id, remaining)
+    })
     corrections.current.add(task)
   }
 
@@ -1376,6 +1485,7 @@ function ScanSession({
     const lockedSet = setLock.trim().toUpperCase()
     const scan = scanState.current
     const heldBefore = scan.held
+    const heldScanBefore = scan.heldScanId
     const step = stepScanSession(
       scan,
       {
@@ -1389,13 +1499,47 @@ function ScanSession({
         canUpdateLanguage: Boolean(onUpdatePrinting),
       },
       { read: frameRead, photo, upsideDown, now, lookup },
-      applyUpgrade,
+      (upgrade) =>
+        applyUpgrade(
+          upgrade,
+          frameRead.recoveredHint
+            ? { ...frameRead.frameHint, ...frameRead.recoveredHint }
+            : frameRead.frameHint,
+        ),
     )
     if (heldBefore && !scan.held) {
+      if (heldScanBefore !== undefined) flushAutoFinishSamples(heldScanBefore)
       diagnostics.noteBlankReset()
       cardRead.current = undefined
+      foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
     }
     const { match } = step
+    const torchOn = torchLevel > 0.001
+    if (step.kind === "empty" && !scan.held) {
+      foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
+    } else if (photo.signature) {
+      if (scan.held && scan.heldScanId !== undefined && step.kind === "held") {
+        const heldTally = cameraAdds.current.get(scan.heldScanId)
+        if (heldTally && heldTally.cardName === step.name) {
+          observeFoilFrame(heldTally.foilFeatures, {
+            signature: photo.signature,
+            upsideDown,
+            cardCorners: photo.cardCorners,
+            usedTorch: torchOn,
+          })
+        }
+      } else if (!scan.held) {
+        if (match?.name && foilAccumulatorRef.current.key !== match.name) {
+          foilAccumulatorRef.current = { key: match.name, acc: newFoilFeatureAccumulator() }
+        }
+        observeFoilFrame(foilAccumulatorRef.current.acc, {
+          signature: photo.signature,
+          upsideDown,
+          cardCorners: photo.cardCorners,
+          usedTorch: torchOn,
+        })
+      }
+    }
     const { rowsFromCardTop } = frameRead
     if (rowsFromCardTop.length) onRead?.({ rowsFromCardTop, photo, framing }, match?.name)
     const hintLines = [
@@ -1471,6 +1615,7 @@ function ScanSession({
         if (!scan.held) setStatus("steady")
         return
       case "locked":
+        foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
         rejectedBySetLock.current.add(step.name)
         session.current.skipped += 1
         scanHaptic("skipped")
@@ -1509,6 +1654,19 @@ function ScanSession({
           gameFinishes,
         ).length
       : gameFinishes.length
+    const foilStarSeen = Boolean(scan.starredAccept || bottomHint.isFoilStar)
+    const acceptCatalogGame = localizedCatalogGame(game, acceptedLanguage)
+    const autoFinishLabel = resolveAutoFinishLabel({
+      printing: resolved.printing,
+      finish: resolved.finish,
+      hasVariant: Boolean(
+        resolved.printing && copyVariant(resolved.printing, resolved.finish, acceptCatalogGame),
+      ),
+      foilStarSeen,
+      variantHint: bottomHint.variantHint,
+      finishChoiceCount,
+      printingConfirmed: judgment.printing === "confirmed" || resolved.alternates.length <= 1,
+    })
     const confidence = assessScanConfidence({
       judgment,
       bottomHint,
@@ -1518,7 +1676,7 @@ function ScanSession({
       finish: resolved.finish,
       finishLocked,
       finishChoiceCount,
-      foilStarSeen: Boolean(scan.starredAccept || bottomHint.isFoilStar),
+      foilStarSeen,
       firstEditionSeen: Boolean(bottomHint.isFirstEdition),
       peekingCount: frameRead.peeking.length,
       sublineSuspect: frameRead.sublineSuspect,
@@ -1532,12 +1690,16 @@ function ScanSession({
       }
       if (existing.name !== step.match.name || !resolved.printing) return
       rescanTargetIdRef.current = undefined
+      const rescanFoilFeatures = takeFoilAccumulator(step.match.name)
       const tally = cameraAdds.current.get(existing.id)
       if (tally) {
         tally.card = judgment.card
         tally.printing = judgment.printing
         tally.viablePrintings = judgment.viablePrintings
         tally.confidence = confidence
+        tally.predictedFinish = resolved.finish
+        tally.foilFeatures = rescanFoilFeatures
+        tally.autoFinishLabel = autoFinishLabel
       }
       editCard(existing, {
         printing: resolved.printing,
@@ -1550,6 +1712,7 @@ function ScanSession({
           printing: confidence.printing === "green",
           finish: confidence.finish === "green",
         },
+        fromUser: false,
       })
       updateCard(existing.id, { confidence })
       scan.lastAccepted = {
@@ -1568,6 +1731,7 @@ function ScanSession({
       scanHaptic(overallConfidence(confidence) === "red" ? "skipped" : "added")
       return
     }
+    const acceptedFoilFeatures = takeFoilAccumulator(step.match.name)
     const scanId = accept(
       {
         ...step.match,
@@ -1594,13 +1758,20 @@ function ScanSession({
     holdCameraAdd(scan, frameKey, scanId)
     if (scanId === undefined) return
     if (judgment.typeOnly) session.current.energySymbolAdds += 1
+    if (heldScanBefore !== undefined && heldScanBefore !== scanId) {
+      flushAutoFinishSamples(heldScanBefore)
+    }
     cameraAdds.current.set(scanId, {
+      cardName: step.match.name,
       card: judgment.card,
       printing: judgment.printing,
       viablePrintings: judgment.viablePrintings,
       ambiguousAtAdd: judgment.printing === "ambiguous",
       printingEdited: false,
       confidence,
+      predictedFinish: resolved.finish,
+      foilFeatures: acceptedFoilFeatures,
+      ...(autoFinishLabel ? { autoFinishLabel } : {}),
     })
   }
 
@@ -1744,6 +1915,41 @@ function ScanSession({
     })
   }
 
+  function reportFinishSample({
+    card,
+    printing,
+    finalFinish,
+    labelSource,
+    tally = cameraAdds.current.get(card.id),
+  }: {
+    card: ScannedCard
+    printing: CatalogPrinting
+    finalFinish: CardFinish
+    labelSource: "confirmed" | "changed"
+    tally?: CameraAddTally
+  }) {
+    if (!tally) return
+    const summary = summarizeFoilFeatures(tally.foilFeatures)
+    if (!summary) return
+    const choices = finishChoicesFor({ ...card, printingId: printing.printingId }).choices
+    if (labelSource === "confirmed" && choices.length <= 1) return
+    const key = `${card.id}:${finalFinish}`
+    if (reportedFinishSamples.current.has(key)) return
+    reportedFinishSamples.current.add(key)
+    reportedFinishCardIds.current.add(card.id)
+    const payload = {
+      system: game,
+      ...(printing.printingId ? { scanned_printing_id: printing.printingId } : {}),
+      predicted_finish: tally.predictedFinish,
+      final_finish: finalFinish,
+      label_source: labelSource,
+      has_variant: Boolean(copyVariant(printing, finalFinish, catalogGame)),
+      ...summary,
+    }
+    if (__DEV__) console.log(`SCANFINISH ${JSON.stringify(payload)}`)
+    captureAnalytics("card_scan_finish_sample", payload)
+  }
+
   // why: the readout bar and the printing picker both fix a card already scanned, so both go through one update by scan ID.
   function editCard(
     target: ScannedCard,
@@ -1755,6 +1961,7 @@ function ScanSession({
       retailCents?: number
       buylistCents?: number
       confirmed?: { card?: boolean; printing?: boolean; finish?: boolean }
+      fromUser?: boolean
     },
   ) {
     const { printing } = edit
@@ -1773,10 +1980,21 @@ function ScanSession({
         kind: printingChanged ? "printing" : finishChanged ? "finish" : "language",
         ...(printingChanged && { correctedPrintingId: printing.printingId }),
       })
+    if (edit.fromUser !== false && (finishChanged || Boolean(edit.confirmed?.finish))) {
+      reportFinishSample({
+        card: target,
+        printing,
+        finalFinish: edit.finish,
+        labelSource: finishChanged ? "changed" : "confirmed",
+      })
+    }
     if (scanState.current.lastAccepted?.id === target.id) {
       scanState.current.lastAccepted = undefined
     }
     const tally = cameraAdds.current.get(target.id)
+    if (edit.fromUser !== false && printingChanged && tally) {
+      tally.autoFinishLabel = undefined
+    }
     const nextConfidence = resolveConfidenceAfterEdit(
       tally?.confidence ?? target.confidence ?? CONFIDENT_SCAN,
       {
@@ -2037,6 +2255,7 @@ function ScanSession({
   function switchGame(next: CollectionGame) {
     if (closingRef.current) return
     closingRef.current = true
+    flushAutoFinishSamples()
     scanAnalyticsRef.current?.interrupt("switch_game")
     updatePendingUndo(undefined)
     onGameChange?.(next)
@@ -2052,6 +2271,7 @@ function ScanSession({
     setClosing(true)
     await Promise.all(corrections.current)
     await addWaitingCards()
+    flushAutoFinishSamples()
     const results = (
       await Promise.all(
         [...lookups.current.entries()].map(async ([id, promise]) => ({
@@ -2406,7 +2626,9 @@ function ScanSession({
                 ocrBands={scanBands}
                 cardAspect={scanSpec.cardAspect}
                 artBand={scanSpec.artBand}
-                faceSignatures={Boolean(systemCaps.faceSignatures)}
+                faceSignatures={
+                  Boolean(systemCaps.faceSignatures) || systemCaps.finishes.includes("foil")
+                }
                 energySymbols={scanProfile === "pokemon_tcg"}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}
                 onText={(event) => {
