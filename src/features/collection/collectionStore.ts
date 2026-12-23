@@ -814,15 +814,14 @@ export function applySyncedRecords(scope: string, records: readonly PulledRecord
       if (record.type === "collectionEntry") {
         const { type: _type, revision: _revision, ...rawEntry } = record
         const printing = printingsByRecord.get(record)
-        const entry: StoredCollectionEntry = printing
-          ? {
-              ...rawEntry,
-              ...(!rawEntry.imageUrl && printing.imageUrl ? { imageUrl: printing.imageUrl } : {}),
-              ...(!rawEntry.smallImageUrl && printing.smallImageUrl
-                ? { smallImageUrl: printing.smallImageUrl }
-                : {}),
-            }
-          : rawEntry
+        const entry: StoredCollectionEntry =
+          !rawEntry.imageUrl && !rawEntry.smallImageUrl && printing
+            ? {
+                ...rawEntry,
+                ...(printing.imageUrl ? { imageUrl: printing.imageUrl } : {}),
+                ...(printing.smallImageUrl ? { smallImageUrl: printing.smallImageUrl } : {}),
+              }
+            : rawEntry
         localCardDb.upsertCollectionEntry(entry, scope)
       } else if (record.deletedAt !== undefined) {
         localCardDb.deleteBinder(record.id, scope)

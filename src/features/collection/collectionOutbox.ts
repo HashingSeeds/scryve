@@ -118,24 +118,17 @@ export function omitCatalogImageUrls(records: readonly SyncRecord[]): SyncRecord
     }
     const printing = lookupBatchedPrinting(printingsByGame, record)
     if (!printing) return record
-    const omitImage =
-      record.imageUrl !== undefined &&
-      printing.imageUrl !== undefined &&
-      record.imageUrl === printing.imageUrl
-    const omitSmall =
-      record.smallImageUrl !== undefined &&
+    const imageMatches =
+      record.imageUrl === undefined ||
+      (printing.imageUrl !== undefined && record.imageUrl === printing.imageUrl)
+    const smallMatches =
+      record.smallImageUrl === undefined ||
       (printing.smallImageUrl !== undefined
         ? record.smallImageUrl === printing.smallImageUrl
-        : (omitImage || record.imageUrl === undefined) &&
-          printing.imageUrl !== undefined &&
-          record.smallImageUrl === printing.imageUrl)
-    if (!omitImage && !omitSmall) return record
-    const { imageUrl, smallImageUrl, ...rest } = record
-    return {
-      ...rest,
-      ...(!omitImage && imageUrl !== undefined ? { imageUrl } : {}),
-      ...(!omitSmall && smallImageUrl !== undefined ? { smallImageUrl } : {}),
-    }
+        : printing.imageUrl !== undefined && record.smallImageUrl === printing.imageUrl)
+    if (!imageMatches || !smallMatches) return record
+    const { imageUrl: _imageUrl, smallImageUrl: _smallImageUrl, ...rest } = record
+    return rest
   })
 }
 
@@ -147,7 +140,8 @@ export function catalogPrintingsForPulledRecords(
     if (
       record.type === "collectionEntry" &&
       record.deletedAt === undefined &&
-      (!record.imageUrl || !record.smallImageUrl)
+      !record.imageUrl &&
+      !record.smallImageUrl
     ) {
       needsImages.push(record)
     }

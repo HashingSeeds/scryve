@@ -538,6 +538,11 @@ describe("collection sync", () => {
       imageUrl: "https://custom.example/sol-override.jpg",
       smallImageUrl: solPrinting.smallImageUrl,
     })
+    const customImageOnly = phone.store.addCollectionCard({
+      ...solRing,
+      condition: "MP",
+      imageUrl: "https://custom.example/sol-only.jpg",
+    })
 
     startSync(phone, server.connect(owner.actor, phone).client, owner.subject, "scope-a")
     await settle()
@@ -556,8 +561,12 @@ describe("collection sync", () => {
     })
     expect(byId.get(customOverride.id)).toMatchObject({
       imageUrl: "https://custom.example/sol-override.jpg",
+      smallImageUrl: solPrinting.smallImageUrl,
     })
-    expect(byId.get(customOverride.id)).not.toHaveProperty("smallImageUrl")
+    expect(byId.get(customImageOnly.id)).toMatchObject({
+      imageUrl: "https://custom.example/sol-only.jpg",
+    })
+    expect(byId.get(customImageOnly.id)).not.toHaveProperty("smallImageUrl")
 
     startSync(tablet, server.connect(owner.actor, tablet).client, owner.subject, "scope-a")
     await settle()
@@ -603,6 +612,12 @@ describe("collection sync", () => {
       imageUrl: "https://custom.example/sol-override.jpg",
       smallImageUrl: solPrinting.smallImageUrl,
     })
+    const pulledCustomOnly = desktop.store.getCollectionEntry(customImageOnly.id)!
+    expect(pulledCustomOnly.imageUrl).toBe("https://custom.example/sol-only.jpg")
+    expect(pulledCustomOnly.smallImageUrl).toBeUndefined()
+    expect(desktop.row.resolveCollectionEntryThumbnail(pulledCustomOnly)).toBe(
+      "https://custom.example/sol-only.jpg",
+    )
   })
 
   it("strips catalog-matching URLs on push even when queued before the catalog loaded and settles the outbox cleanly", async () => {

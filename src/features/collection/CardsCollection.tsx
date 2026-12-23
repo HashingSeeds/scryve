@@ -125,6 +125,7 @@ import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
 import { api } from "../../../convex/_generated/api"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
+import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 
 export type CollectionSystem = CollectionGame | "all"
 export type CollectionSurface = "myCards" | "search"
@@ -226,6 +227,12 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
   })
   const scanGame = scanner.open ? scanner.game : game === "all" ? DEFAULT_SCAN_GAME : game
   const sync = useCatalogSync(scanGame, true)
+  const jaCatalogGame = localizedCatalogGame(scanGame, "ja")
+  const jaSync = useCatalogSync(jaCatalogGame, false)
+  const priceVersionKey =
+    jaCatalogGame === scanGame
+      ? `${scanGame}:${sync.version}`
+      : `${scanGame}:${sync.version}:${jaSync.version}`
   const collectionScope = currentCollectionScope()
   const scanIntoKey =
     collectionScope === LOCAL_COLLECTION_SCOPE
@@ -238,7 +245,7 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
   const [scanBinderCounts, setScanBinderCounts] = useState<ReadonlyMap<string | undefined, number>>(
     () => new Map(),
   )
-  const lastPriceKey = useRef(`${scanGame}:${sync.version}`)
+  const lastPriceKey = useRef(priceVersionKey)
   const nameIndex = useCardNameIndex(scanGame, deviceId, scanner.open)
 
   // why: another device can delete the place being scanned into; scans then go to Unsorted.
@@ -270,13 +277,12 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
   }, [scanner.open, scanGame])
 
   useEffect(() => {
-    const key = `${scanGame}:${sync.version}`
-    if (lastPriceKey.current === key) return
-    lastPriceKey.current = key
+    if (lastPriceKey.current === priceVersionKey) return
+    lastPriceKey.current = priceVersionKey
     if (!scanner.open || scanSession.current.items.size === 0) return
     repriceScanSession(scanSession.current, scanGame, getCollectionEntry)
     setScanTotalCents(scanSession.current.totalCents)
-  }, [scanner.open, scanGame, sync.version])
+  }, [scanner.open, scanGame, priceVersionKey])
 
   const scannedTotalCents = scanner.open ? scanTotalCents : undefined
 

@@ -46,7 +46,7 @@ type CapturedScannerProps = {
 }
 
 let capturedScanner: CapturedScannerProps | undefined
-let mockCatalogSyncVersion = 1
+const mockCatalogSyncVersions = new Map<string, number>()
 
 jest.mock("convex/react", () => ({
   useConvex: () => undefined,
@@ -54,8 +54,11 @@ jest.mock("convex/react", () => ({
   useConvexConnectionState: () => ({ isWebSocketConnected: true }),
 }))
 jest.mock("./catalogSync", () => ({
-  useCatalogSync: () => ({ version: mockCatalogSyncVersion, syncing: false }),
-  catalogVersion: () => mockCatalogSyncVersion,
+  useCatalogSync: (game: string) => ({
+    version: mockCatalogSyncVersions.get(game) ?? 1,
+    syncing: false,
+  }),
+  catalogVersion: (game: string) => mockCatalogSyncVersions.get(game) ?? 1,
 }))
 jest.mock("@/features/decks/useCardNameIndex", () => ({
   useCardNameIndex: () => undefined,
@@ -144,7 +147,7 @@ describe("scanSession incremental tracking", () => {
     catalogDb.replacePrintings("mtg", printings, "v1")
     catalogDb.replacePrices("mtg", initialPrices)
     capturedScanner = undefined
-    mockCatalogSyncVersion = 1
+    mockCatalogSyncVersions.clear()
   })
 
   afterEach(() => {
@@ -374,7 +377,7 @@ describe("scanSession incremental tracking", () => {
       { ...initialPrices[1], retailCents: 1_000 },
       { ...initialPrices[2], retailCents: 250 },
     ])
-    mockCatalogSyncVersion = 2
+    mockCatalogSyncVersions.set("mtg", 2)
     view.rerender(
       <ThemeProvider>
         <CardsCollection game="mtg" scan active back={back} onGameChange={jest.fn()} />
@@ -410,6 +413,121 @@ describe("scanSession incremental tracking", () => {
     act(() => {
       capturedScanner?.onClose?.()
     })
+    view.unmount()
+  })
+
+  it("reprices Japanese Pokémon scans when the localized pokemon-ja catalog refreshes", () => {
+    catalogDb.replacePrintings(
+      "pokemon-ja",
+      [
+        {
+          game: "pokemon-ja",
+          printingId: "sv1s-001",
+          cardId: "pkm-pika",
+          name: "Pikachu",
+          nameNormalized: "pikachu",
+          setCode: "sv1s",
+          collectorNumber: "001",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "pokemon-ja",
+          printingId: "sv1s-002",
+          cardId: "pkm-eevee",
+          name: "Eevee",
+          nameNormalized: "eevee",
+          setCode: "sv1s",
+          collectorNumber: "002",
+          finishes: ["nonfoil"],
+        },
+      ],
+      "v1",
+    )
+    catalogDb.replacePrices("pokemon-ja", [
+      {
+        game: "pokemon-ja",
+        printingId: "sv1s-001",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 100,
+        updatedAt: "2026-12-01T00:00:00Z",
+      },
+      {
+        game: "pokemon-ja",
+        printingId: "sv1s-002",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 200,
+        updatedAt: "2026-12-01T00:00:00Z",
+      },
+    ])
+
+    const back = { label: "Back", onPress: jest.fn() }
+    const view = render(
+      <ThemeProvider>
+        <CardsCollection game="pokemon" scan active back={back} onGameChange={jest.fn()} />
+      </ThemeProvider>,
+    )
+
+    act(() => {
+      capturedScanner?.onScanPrinting?.({
+        id: 1,
+        name: "Pikachu",
+        cardId: "pkm-pika",
+        printingId: "sv1s-001",
+        setCode: "sv1s",
+        collectorNumber: "001",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "ja",
+      })
+    })
+    expect(capturedScanner?.sessionTotalCents).toBe(100)
+
+    catalogDb.replacePrices("pokemon-ja", [
+      {
+        game: "pokemon-ja",
+        printingId: "sv1s-001",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 300,
+        updatedAt: "2026-12-02T00:00:00Z",
+      },
+      {
+        game: "pokemon-ja",
+        printingId: "sv1s-002",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 200,
+        updatedAt: "2026-12-02T00:00:00Z",
+      },
+    ])
+    mockCatalogSyncVersions.set("pokemon-ja", 2)
+    view.rerender(
+      <ThemeProvider>
+        <CardsCollection game="pokemon" scan active back={back} onGameChange={jest.fn()} />
+      </ThemeProvider>,
+    )
+    expect(capturedScanner?.sessionTotalCents).toBe(300)
+
+    act(() => {
+      capturedScanner?.onScanPrinting?.({
+        id: 2,
+        name: "Eevee",
+        cardId: "pkm-eevee",
+        printingId: "sv1s-002",
+        setCode: "sv1s",
+        collectorNumber: "002",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "ja",
+      })
+    })
+    expect(capturedScanner?.sessionTotalCents).toBe(500)
     view.unmount()
   })
 })
