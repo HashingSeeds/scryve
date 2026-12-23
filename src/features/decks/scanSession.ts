@@ -377,17 +377,29 @@ export function planUpgrade(
     nextPrinting &&
     matchesVariantHint(nextPrinting.variant, effectiveVariantHint),
   )
+  const sameCollectorAsLast = Boolean(
+    lastPrinting?.setCode &&
+    nextPrinting?.setCode &&
+    lastPrinting.collectorNumber &&
+    nextPrinting.collectorNumber &&
+    lastPrinting.setCode.toLowerCase() === nextPrinting.setCode.toLowerCase() &&
+    collectorKey(lastPrinting.collectorNumber) === collectorKey(nextPrinting.collectorNumber),
+  )
+  const readDropsVariant = Boolean(
+    sameCollectorAsLast && !pick && !variantMatchedNext && lastPrinting?.variant,
+  )
   const printingChanged = Boolean(
+    !readDropsVariant &&
     nextPrinting?.printingId &&
     nextPrinting.printingId !== last.printingId &&
     (readImproved || pick || variantMatchedNext),
   )
   const artDropsVariant = Boolean(
     pick === "art" &&
-    !readImproved &&
     !variantMatchedNext &&
     lastPrinting?.variant &&
-    !nextPrinting?.variant,
+    (!nextPrinting?.variant || isVariantDowngrade(lastPrinting.variant, nextPrinting.variant)) &&
+    (sameCollectorAsLast || !readImproved),
   )
   if (
     artDropsVariant ||

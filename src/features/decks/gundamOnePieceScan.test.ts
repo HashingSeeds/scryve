@@ -289,7 +289,18 @@ describe("Gundam and One Piece scanner parsing and resolution", () => {
       finishes: ["foil"],
       artHash: "ffffffffffffffff",
     })
-    catalogDb.replacePrintings("gundam", [base, lrPlus, lrPlusPlus], "v1")
+    const spLrPlus = gundamPrinting({
+      printingId: "tcg:700004",
+      cardId: "GD05-001",
+      name: "Wing Zero",
+      nameNormalized: "wing zero",
+      setCode: "gd05",
+      collectorNumber: "GD05-001",
+      variant: "SP LR+",
+      finishes: ["foil"],
+      artHash: "f0f0f0f0f0f0f0f0",
+    })
+    catalogDb.replacePrintings("gundam", [base, lrPlus, lrPlusPlus, spLrPlus], "v1")
     const ctx: ScanSessionContext = {
       game: "gundam",
       profile: "gundam",
@@ -338,6 +349,7 @@ describe("Gundam and One Piece scanner parsing and resolution", () => {
     state.lastAccepted = {
       ...state.lastAccepted,
       printingId: lrPlusPlus.printingId,
+      evidence: "none",
       visualPick: "art",
     }
     const droppedPlus = planUpgrade(state, ctx, {
@@ -349,6 +361,37 @@ describe("Gundam and One Piece scanner parsing and resolution", () => {
       now: 1400,
     })
     expect(droppedPlus?.change).toBeUndefined()
+    expect(droppedPlus?.next.printingId).toBe(lrPlusPlus.printingId)
+    expect(droppedPlus?.next.evidence).toBe("setAndNumber")
+
+    const codeOnlyRefine = planUpgrade(state, ctx, {
+      name: "Wing Zero",
+      bottomHint: { setCode: "gd05", collectorNumber: "GD05-001" },
+      frameHasFoilStar: false,
+      lockedSet: "",
+      contradicted: false,
+      now: 1500,
+    })
+    expect(codeOnlyRefine?.change).toBeUndefined()
+    expect(codeOnlyRefine?.next.printingId).toBe(lrPlusPlus.printingId)
+    expect(codeOnlyRefine?.next.evidence).toBe("setAndNumber")
+
+    state.lastAccepted = {
+      ...state.lastAccepted,
+      printingId: spLrPlus.printingId,
+      evidence: "setAndNumber",
+      visualPick: undefined,
+    }
+    const artDowngradesSp = planUpgrade(state, ctx, {
+      name: "Wing Zero",
+      bottomHint: { setCode: "gd05", collectorNumber: "GD05-001" },
+      frameHasFoilStar: false,
+      lockedSet: "",
+      contradicted: false,
+      artHash: "000000000000000e",
+      now: 1600,
+    })
+    expect(artDowngradesSp?.change).toBeUndefined()
 
     expect(collectorHintFromCardBottom(["SP C+", "GD01-001"], "gundam").variantHint).toBe("SP C+")
     expect(collectorHintFromCardBottom(["LR+ GD01-001"], "gundam").variantHint).toBe("LR+")
