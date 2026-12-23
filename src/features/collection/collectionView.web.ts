@@ -66,11 +66,15 @@ export function collectionNames(games: readonly string[], needle: string): strin
 export function collectionPage(query: CollectionPageQuery): PricedCollectionEntry[] {
   const places = new Set(query.places.map(placeKey))
   const names = query.names && new Set(query.names.map(collectionNameKey))
+  const needle = collectionNameKey(query.nameContains ?? "")
   return [...new Set(query.places.map(({ game }) => game))]
     .flatMap((game) => valuedCollection(game))
     .filter(
       ({ entry }) =>
-        places.has(placeKey(entry)) && (!names || names.has(collectionNameKey(entry.name))),
+        places.has(placeKey(entry)) &&
+        (names
+          ? names.has(collectionNameKey(entry.name))
+          : collectionNameKey(entry.name).includes(needle)),
     )
     .sort(COMPARE[query.sort])
     .slice(query.offset, query.offset + query.limit)

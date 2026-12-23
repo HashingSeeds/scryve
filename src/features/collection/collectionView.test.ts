@@ -70,8 +70,8 @@ function expectSameView() {
     )
   for (const sort of SORTS)
     for (const places of [totals, totals.filter((place) => place.binderId === undefined)])
-      for (const names of [undefined, ["Opt", "Zuran Orb"]]) {
-        const query = { places, sort, names, offset: 30, limit: 50 }
+      for (const named of [{}, { names: ["Opt", "Zuran Orb"] }, { nameContains: "Dul" }]) {
+        const query = { places, sort, ...named, offset: 30, limit: 50 }
         expect(native.collectionPage(query)).toEqual(web.collectionPage(query))
       }
 }

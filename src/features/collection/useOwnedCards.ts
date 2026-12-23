@@ -30,21 +30,24 @@ interface OwnedPage {
   next: number | undefined
 }
 
+type NameQuery = Pick<CollectionPageQuery, "names" | "nameContains">
+
 function readOwnedPage(
   { places, sort }: OwnedCards,
-  { names, matchesCard }: Pick<OwnedFilter, "names" | "matchesCard">,
+  named: NameQuery,
+  matchesCard: OwnedFilter["matchesCard"],
   start: number,
   limit: number,
 ): OwnedPage {
   if (!matchesCard) {
-    const rows = collectionPage({ places, sort, names, offset: start, limit })
+    const rows = collectionPage({ places, sort, ...named, offset: start, limit })
     return { rows, next: rows.length < limit ? undefined : start + limit }
   }
   const rows: PricedCollectionEntry[] = []
   let offset = start
   const batchSize = Math.min(Math.max(limit, FILTER_BATCH), MAX_BATCH)
   while (rows.length < limit) {
-    const batch = collectionPage({ places, sort, names, offset, limit: batchSize })
+    const batch = collectionPage({ places, sort, ...named, offset, limit: batchSize })
     for (const card of batch) if (matchesCard(card)) rows.push(card)
     if (batch.length < batchSize) return { rows, next: undefined }
     offset += batchSize
@@ -52,11 +55,11 @@ function readOwnedPage(
   return { rows, next: offset }
 }
 
-function matchingNames(owned: OwnedCards, { needle, names, matchesName }: OwnedFilter) {
-  if (!needle && !names && !matchesName) return undefined
+function nameQuery(owned: OwnedCards, { needle, names, matchesName }: OwnedFilter): NameQuery {
+  if (!names && !matchesName) return { nameContains: needle }
   const games = [...new Set(owned.places.map(({ game }) => game))]
   const found = names ?? collectionNames(games, needle ?? "")
-  return matchesName ? found.filter(matchesName) : found
+  return { names: matchesName ? found.filter(matchesName) : found }
 }
 
 export function ownedCardsNamed(
@@ -66,19 +69,20 @@ export function ownedCardsNamed(
 ): PricedCollectionEntry[] {
   return readOwnedPage(
     owned,
-    { names: matchingNames(owned, { ...filter, names }), matchesCard: filter.matchesCard },
+    nameQuery(owned, { ...filter, names }),
+    filter.matchesCard,
     0,
     Number.MAX_SAFE_INTEGER,
   ).rows
 }
 
 function openOwned(owned: OwnedCards | undefined, filter: OwnedFilter | undefined, limit: number) {
-  const names = owned && filter && matchingNames(owned, filter)
+  const named = owned && filter ? nameQuery(owned, filter) : {}
   const page: OwnedPage =
     owned && filter
-      ? readOwnedPage(owned, { names, matchesCard: filter.matchesCard }, 0, limit)
+      ? readOwnedPage(owned, named, filter.matchesCard, 0, limit)
       : { rows: [], next: undefined }
-  return { owned, filter, names, ...page }
+  return { owned, filter, named, ...page }
 }
 
 export function useOwnedCards(owned: OwnedCards | undefined, filter: OwnedFilter | undefined) {
@@ -90,9 +94,9 @@ export function useOwnedCards(owned: OwnedCards | undefined, filter: OwnedFilter
     setSaved(current)
   }
   function loadMore() {
-    const { next, names } = current
+    const { next, named } = current
     if (!owned || !filter || next === undefined) return
-    const page = readOwnedPage(owned, { names, matchesCard: filter.matchesCard }, next, PAGE)
+    const page = readOwnedPage(owned, named, filter.matchesCard, next, PAGE)
     setSaved({ ...current, rows: [...current.rows, ...page.rows], next: page.next })
   }
   return { rows: current.rows, hasMore: current.next !== undefined, loadMore }

@@ -80,6 +80,7 @@ export interface CollectionPageQuery {
   places: readonly CollectionPlaceKey[]
   sort: "value" | "valueLow" | "name" | "recent"
   names?: readonly string[]
+  nameContains?: string
   offset: number
   limit: number
 }

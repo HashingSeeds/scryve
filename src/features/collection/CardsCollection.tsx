@@ -13,7 +13,7 @@ import { ChoiceButton } from "@/components/ChoiceButton"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
 import { DialogCard } from "@/components/DialogCard"
 import { Icon, PressableIcon } from "@/components/Icon"
-import { SectionHeader, TrailingNumber } from "@/components/NumberLane"
+import { NUMBER_LANE_WIDTH, SectionHeader, TrailingNumber } from "@/components/NumberLane"
 import { SelectField } from "@/components/SelectField"
 import { Tabs } from "@/components/Tabs"
 import { Text } from "@/components/Text"
@@ -1889,7 +1889,7 @@ function PlaceRow({
         <Text weight="medium" numberOfLines={1} text={name} />
         {detail ? <Text size="meta" tone="dim" numberOfLines={1} text={detail} /> : null}
       </View>
-      <TrailingNumber size="sm" value={cards} />
+      <TrailingNumber size="sm" value={cards} style={$placeCards} />
       {showValue ? (
         <TrailingNumber size="sm" value={formatCurrency(retailCents, "USD")} style={$placeValue} />
       ) : null}
@@ -1982,7 +1982,8 @@ const $placeRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderBottomWidth: 1,
   borderBottomColor: colors.separator,
 })
-const $placeValue: TextStyle = { width: 80 }
+const $placeCards: TextStyle = { width: "auto", minWidth: NUMBER_LANE_WIDTH }
+const $placeValue: TextStyle = { width: "auto", minWidth: 80 }
 const $whereRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   minHeight: 44,
   flexDirection: "row",

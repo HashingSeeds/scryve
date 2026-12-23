@@ -15,8 +15,8 @@ const MAX_ENTRIES = 1_000_000
 /** why: seeding adds to whatever the device already holds, so run it on a test device; clear the app's data to undo it. */
 export async function seedCollection(params: SeedParams): Promise<Href> {
   const count = Number(params.count ?? 500_000)
-  if (!Number.isInteger(count) || count < 1 || count > MAX_ENTRIES)
-    throw new SeedError(`count must be a whole number from 1 to ${MAX_ENTRIES}.`)
+  if (!Number.isInteger(count) || count < 0 || count > MAX_ENTRIES)
+    throw new SeedError(`count must be a whole number from 0 (only measure) to ${MAX_ENTRIES}.`)
   if (!catalogDb.hasPrintings(GAME)) {
     const catalog = benchCatalog(CATALOG_SIZE)
     await catalogDb.replacePrintingsAsync(GAME, catalog.printings, "bench")
@@ -27,7 +27,7 @@ export async function seedCollection(params: SeedParams): Promise<Href> {
     ...catalogDb.findPrintingsByNamesBatch(GAME, names.map(normalizePrintingName)).values(),
   ].flat()
   const started = performance.now()
-  await seedBenchCollection(printings, count)
+  if (count > 0) await seedBenchCollection(printings, count)
   const seedMs = Math.round(performance.now() - started)
   const result = await benchCollection(COLLECTION_GAMES)
   notifyCollection()

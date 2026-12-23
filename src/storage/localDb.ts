@@ -652,7 +652,6 @@ function kvPrefixUpperBound(prefix: string): string | undefined {
 }
 
 export function resetLocalCardDbConnection() {
-  wantedNames = undefined
   if (cachedDb) {
     try {
       cachedDb.closeSync()
@@ -1059,22 +1058,30 @@ const NAME_LOOKUP_LIMIT = 200
 // why: SQLite rejects more than 500 queries in one UNION.
 const MAX_MERGED_PLACES = 400
 
-let wantedNames: readonly string[] | undefined
-
 // why: a page joins one query per place, and SQLite would rebuild an inline name list for each of them.
-function wantNames(names: readonly string[]) {
-  if (wantedNames === names) return
+function fillWantedNames(
+  ownerScope: string,
+  { places, names, nameContains }: CollectionPageQuery,
+): number {
   const db = openNativeDb()
-  localCardDb.transaction(() => {
-    db.execSync(`
-      CREATE TEMP TABLE IF NOT EXISTS wanted_names (name_key TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
-      DELETE FROM temp.wanted_names;
-    `)
-    db.runSync("INSERT OR IGNORE INTO temp.wanted_names SELECT value FROM json_each(?)", [
+  db.execSync(`
+    CREATE TEMP TABLE IF NOT EXISTS wanted_names (name_key TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
+    DELETE FROM temp.wanted_names;
+  `)
+  if (names)
+    return db.runSync("INSERT OR IGNORE INTO temp.wanted_names SELECT value FROM json_each(?)", [
       JSON.stringify(names.map(collectionNameKey)),
-    ])
-  })
-  wantedNames = names
+    ]).changes
+  return db.runSync(
+    `INSERT OR IGNORE INTO temp.wanted_names SELECT name_key FROM collection_names
+     WHERE owner_scope = ? AND entries > 0
+       AND game IN (SELECT value FROM json_each(?)) AND instr(name_key, ?) > 0`,
+    [
+      ownerScope,
+      JSON.stringify(places.map(({ game }) => game)),
+      collectionNameKey(nameContains ?? ""),
+    ],
+  ).changes
 }
 
 export const collectionDb = {
@@ -1114,13 +1121,14 @@ export const collectionDb = {
   },
 
   page(ownerScope: string, query: CollectionPageQuery): PricedCollectionEntry[] {
-    const { places, names, sort, offset, limit } = query
+    const { places, names, nameContains, sort, offset, limit } = query
     if (places.length === 0 || names?.length === 0) return []
     const merged = places.length <= MAX_MERGED_PLACES
-    if (names) wantNames(names)
+    const wanted = names || nameContains ? fillWantedNames(ownerScope, query) : undefined
+    if (wanted === 0) return []
     // why: the unary plus keeps SQLite on the sort index.
-    const nameColumn = (names?.length ?? 0) > NAME_LOOKUP_LIMIT ? "+name_key" : "name_key"
-    const nameClause = names ? `AND ${nameColumn} IN (SELECT name_key FROM temp.wanted_names)` : ""
+    const nameColumn = (wanted ?? 0) > NAME_LOOKUP_LIMIT ? "+name_key" : "name_key"
+    const nameClause = wanted ? `AND ${nameColumn} IN (SELECT name_key FROM temp.wanted_names)` : ""
     const select = `SELECT *, (retail_cents = 0) AS unvalued, ${STACK_VALUE} AS stack_value FROM collection_entries`
     const order = SORT_ORDER[sort]
       .replace("(retail_cents = 0)", "unvalued")

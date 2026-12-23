@@ -135,8 +135,11 @@ export async function benchCollection(games: readonly string[]) {
   timings.priceAllLongestStep = Math.round(longestStep)
 
   const places = collectionTotals(games)
-  const page = (sort: "value" | "valueLow" | "name" | "recent", offset = 0, names?: string[]) =>
-    collectionPage({ places, sort, names, offset, limit: 200 })
+  const page = (
+    sort: "value" | "valueLow" | "name" | "recent",
+    offset = 0,
+    nameContains?: string,
+  ) => collectionPage({ places, sort, nameContains, offset, limit: 200 })
   p95("totals", () => collectionTotals(games))
   p95("pageByValue", () => page("value"))
   p95("pageByLowValue", () => page("valueLow"))
@@ -153,7 +156,7 @@ export async function benchCollection(games: readonly string[]) {
   p95("pageAfter10k", () => page("value", 10_000))
   const allNames = time("searchEveryName", () => collectionNames(games, ""))
   for (const needle of ["sol ring", "dragon", "a", "zzzz"])
-    p95(`search:${needle}`, () => page("value", 0, collectionNames(games, needle)))
+    p95(`search:${needle}`, () => page("value", 0, needle))
   time("expensiveOnly", () =>
     ownedCardsNamed(
       { view: "bench", places, sort: "value" },
