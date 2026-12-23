@@ -2442,7 +2442,8 @@ function ScanSession({
     const stillWaiting = waiting.current.findIndex((entry) => entry.id === currentCard.id)
     const retryTimer = retryTimers.current.get(currentCard.id)
     const finalizeRemoval = () => {
-      if (!addedRef.current.some((entry) => entry.id === currentCard.id)) return
+      const latestCard = addedRef.current.find((entry) => entry.id === currentCard.id)
+      if (!latestCard) return
       const index = Math.max(
         0,
         addedRef.current.findIndex((entry) => entry.id === currentCard.id),
@@ -2460,17 +2461,17 @@ function ScanSession({
         settleLookup.current.delete(currentCard.id)
         lookups.current.delete(currentCard.id)
         destinationState = "cancelled"
-      } else if (currentCard.state === "failed") {
+      } else if (latestCard.state === "failed") {
         lookups.current.delete(currentCard.id)
         destinationState = "failed"
-      } else if (currentCard.state === "added") {
+      } else if (latestCard.state === "added") {
         lookups.current.delete(currentCard.id)
         destinationState = "removed"
       } else {
         destinationState = "inFlight"
       }
       updatePendingUndo({
-        card: currentCard,
+        card: latestCard,
         index,
         cameraTally,
         destinationState,

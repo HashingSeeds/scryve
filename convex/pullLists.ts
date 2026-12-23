@@ -23,6 +23,7 @@ import {
   pullListItemInputValidator,
   pullListPayloadBytes,
   pullListPulledCopyValidator,
+  utf8ByteLength,
   type PullListImportQuantity,
   type PullListItem,
   type PullListItemInput,
@@ -44,6 +45,8 @@ const MAX_SOURCE_DECK_KEY_LENGTH = 128
 const MAX_IMPORT_OPERATION_ID_LENGTH = 128
 const MAX_RECENT_IMPORT_OPS = 32
 const IMPORT_CLEANUP_BATCH_SIZE = 200
+const MAX_RECEIPT_CHUNK_BYTES = 128 * 1024
+const MAX_RECEIPT_CHUNKS = 200
 
 async function deletePullListCopies(
   ctx: MutationCtx,
@@ -121,13 +124,24 @@ async function loadPullListItemsWithCopies(
   ctx: QueryCtx | MutationCtx,
   doc: Doc<"pullLists">,
 ): Promise<PullListItem[]> {
-  if (!doc.items.some((item) => item.pulled > 0)) return doc.items
+  const totalPulled = doc.items.reduce((sum, item) => sum + item.pulled, 0)
+  if (totalPulled === 0) return doc.items
   const rows = await ctx.db
     .query("pullListCopies")
     .withIndex("by_pull_list", (q) => q.eq("pullListId", doc._id))
     .order("asc")
     .take(MAX_PULL_LIST_COPIES)
   if (rows.length === 0) return doc.items
+  if (rows.length >= MAX_PULL_LIST_COPIES && totalPulled > MAX_PULL_LIST_COPIES) {
+    return Promise.all(
+      doc.items.map(async (item) => {
+        if (item.pulled === 0) return item
+        const itemRows = await loadItemCopyRows(ctx, doc._id, item.id)
+        if (itemRows.length === 0) return item
+        return { ...item, pulledCopies: mergeLegacyAndTableCopies(item, itemRows) }
+      }),
+    )
+  }
   const rowsByItem = new Map<string, Doc<"pullListCopies">[]>()
   for (const row of rows) {
     const list = rowsByItem.get(row.itemId)
@@ -142,6 +156,147 @@ async function loadPullListItemsWithCopies(
   })
 }
 
+async function loadSpecificPullListItemsWithCopies(
+  ctx: QueryCtx | MutationCtx,
+  doc: Doc<"pullLists">,
+  itemIds: ReadonlySet<string>,
+): Promise<Map<string, PullListItem>> {
+  const result = new Map<string, PullListItem>()
+  const targets = doc.items.filter((item) => itemIds.has(item.id))
+  const hydrated = await Promise.all(
+    targets.map(async (item) => {
+      if (item.pulled === 0) return item
+      const itemRows = await loadItemCopyRows(ctx, doc._id, item.id)
+      if (itemRows.length === 0) return item
+      return { ...item, pulledCopies: mergeLegacyAndTableCopies(item, itemRows) }
+    }),
+  )
+  for (const item of hydrated) result.set(item.id, item)
+  return result
+}
+
+function splitGrantedIntoReceiptChunks(
+  granted: readonly PullListImportQuantity[],
+): PullListImportQuantity[][] {
+  if (utf8ByteLength(JSON.stringify(granted)) <= MAX_RECEIPT_CHUNK_BYTES) {
+    return []
+  }
+  const chunks: PullListImportQuantity[][] = []
+  let current: PullListImportQuantity[] = []
+  let currentBytes = 2
+
+  const pushCurrent = () => {
+    if (current.length > 0) {
+      chunks.push(current)
+      current = []
+      currentBytes = 2
+    }
+  }
+
+  for (const entry of granted) {
+    const entryBytes = utf8ByteLength(JSON.stringify(entry))
+    if (entryBytes <= MAX_RECEIPT_CHUNK_BYTES) {
+      if (current.length > 0 && currentBytes + entryBytes + 1 > MAX_RECEIPT_CHUNK_BYTES) {
+        pushCurrent()
+      }
+      current.push(entry)
+      currentBytes += entryBytes + (current.length > 1 ? 1 : 0)
+      continue
+    }
+    pushCurrent()
+    const copies = entry.copies ?? []
+    const manualQuantity = Math.max(0, entry.quantity - copies.length)
+    let sliceCopies: PullListPulledCopy[] = []
+    let isFirstSlice = true
+
+    const flushSlice = () => {
+      const qty = sliceCopies.length + (isFirstSlice ? manualQuantity : 0)
+      if (qty <= 0) return
+      chunks.push([
+        {
+          itemId: entry.itemId,
+          quantity: qty,
+          ...(entry.copyTracked ? { copyTracked: true } : {}),
+          ...(sliceCopies.length > 0
+            ? {
+                copyIds: sliceCopies.map((copy) => copy.id),
+                copies: sliceCopies,
+              }
+            : {}),
+        },
+      ])
+      sliceCopies = []
+      isFirstSlice = false
+    }
+
+    for (const copy of copies) {
+      const candidateCopies = [...sliceCopies, copy]
+      const candidate: PullListImportQuantity = {
+        itemId: entry.itemId,
+        quantity: candidateCopies.length + (isFirstSlice ? manualQuantity : 0),
+        ...(entry.copyTracked ? { copyTracked: true } : {}),
+        copyIds: candidateCopies.map((c) => c.id),
+        copies: candidateCopies,
+      }
+      if (
+        sliceCopies.length > 0 &&
+        utf8ByteLength(JSON.stringify([candidate])) > MAX_RECEIPT_CHUNK_BYTES
+      ) {
+        flushSlice()
+      }
+      sliceCopies.push(copy)
+    }
+    flushSlice()
+  }
+  pushCurrent()
+  return chunks
+}
+
+async function loadReceiptGranted(
+  ctx: QueryCtx | MutationCtx,
+  receipt: Doc<"pullListImportReceipts">,
+): Promise<PullListImportQuantity[]> {
+  if (!receipt.chunked) return receipt.granted
+  const chunks = await ctx.db
+    .query("pullListImportReceiptChunks")
+    .withIndex("by_owner_token_op", (q) =>
+      q
+        .eq("ownerUserId", receipt.ownerUserId)
+        .eq("token", receipt.token)
+        .eq("operationId", receipt.operationId),
+    )
+    .order("asc")
+    .take(MAX_RECEIPT_CHUNKS)
+  const merged: PullListImportQuantity[] = []
+  const byItemId = new Map<string, PullListImportQuantity>()
+  for (const chunk of chunks) {
+    for (const slice of chunk.granted) {
+      const existing = byItemId.get(slice.itemId)
+      if (!existing) {
+        const cloned: PullListImportQuantity = {
+          itemId: slice.itemId,
+          quantity: slice.quantity,
+          ...(slice.copyTracked ? { copyTracked: true } : {}),
+          ...(slice.copyIds ? { copyIds: [...slice.copyIds] } : {}),
+          ...(slice.copies ? { copies: [...slice.copies] } : {}),
+        }
+        byItemId.set(slice.itemId, cloned)
+        merged.push(cloned)
+      } else {
+        existing.quantity += slice.quantity
+        if (slice.copyTracked) existing.copyTracked = true
+        if (slice.copyIds?.length) {
+          existing.copyIds = [...(existing.copyIds ?? []), ...slice.copyIds]
+        }
+        if (slice.copies?.length) {
+          existing.copies = [...(existing.copies ?? []), ...slice.copies]
+        }
+      }
+    }
+  }
+  return merged
+}
+
 async function deletePullListImportArtifacts(
   ctx: MutationCtx,
   ownerUserId: Id<"users">,
@@ -153,6 +308,13 @@ async function deletePullListImportArtifacts(
     .take(IMPORT_CLEANUP_BATCH_SIZE)
   for (const receipt of receipts) await ctx.db.delete(receipt._id)
   if (receipts.length >= IMPORT_CLEANUP_BATCH_SIZE) return true
+
+  const chunks = await ctx.db
+    .query("pullListImportReceiptChunks")
+    .withIndex("by_owner_token", (q) => q.eq("ownerUserId", ownerUserId).eq("token", token))
+    .take(IMPORT_CLEANUP_BATCH_SIZE)
+  for (const chunk of chunks) await ctx.db.delete(chunk._id)
+  if (chunks.length >= IMPORT_CLEANUP_BATCH_SIZE) return true
 
   const copies = await ctx.db
     .query("pullListImportedCopies")
@@ -986,24 +1148,34 @@ export const updatePulledCopy = mutation({
       args.patch.name &&
       nameSearchKey(args.patch.name) !== nameSearchKey(existingCopy.name ?? item.name),
     )
+    const printingIdChanged = Boolean(
+      args.patch.printingId && args.patch.printingId !== existingCopy.printingId,
+    )
+    const setCodeChanged = Boolean(
+      args.patch.setCode && args.patch.setCode !== existingCopy.setCode,
+    )
+    const collectorNumberChanged = Boolean(
+      args.patch.collectorNumber && args.patch.collectorNumber !== existingCopy.collectorNumber,
+    )
+    const setOrCollectorChanged = setCodeChanged || collectorNumberChanged
     const nextName = args.patch.name ?? existingCopy.name
     const nextCardId = args.patch.cardId ?? (nameChanged ? undefined : existingCopy.cardId)
     const nextPrintingId =
-      args.patch.printingId ?? (nameChanged ? undefined : existingCopy.printingId)
-    const nextSetCode = args.patch.setCode ?? (nameChanged ? undefined : existingCopy.setCode)
+      args.patch.printingId ??
+      (nameChanged || setOrCollectorChanged ? undefined : existingCopy.printingId)
+    const nextSetCode =
+      args.patch.setCode ?? (nameChanged || printingIdChanged ? undefined : existingCopy.setCode)
     const nextCollectorNumber =
-      args.patch.collectorNumber ?? (nameChanged ? undefined : existingCopy.collectorNumber)
+      args.patch.collectorNumber ??
+      (nameChanged || printingIdChanged || setCodeChanged
+        ? undefined
+        : existingCopy.collectorNumber)
     const sameParentPrinting =
       (!nextName || nameSearchKey(nextName) === nameSearchKey(item.name)) &&
       (!nextPrintingId || nextPrintingId === item.printingId) &&
       (!nextSetCode || nextSetCode === item.setCode) &&
       (!nextCollectorNumber || nextCollectorNumber === item.collectorNumber)
-    const printingChanged = Boolean(
-      nameChanged ||
-      (args.patch.printingId && args.patch.printingId !== existingCopy.printingId) ||
-      (args.patch.setCode && args.patch.setCode !== existingCopy.setCode) ||
-      (args.patch.collectorNumber && args.patch.collectorNumber !== existingCopy.collectorNumber),
-    )
+    const printingChanged = Boolean(nameChanged || printingIdChanged || setOrCollectorChanged)
     const mergedRaw: PullListPulledCopy = {
       id: existingCopy.id,
       name: nextName,
@@ -1270,8 +1442,10 @@ export const myImportState = query({
       .query("pullLists")
       .withIndex("by_token", (q) => q.eq("token", args.token))
       .unique()
-    const hydratedItems = pullList ? await loadPullListItemsWithCopies(ctx, pullList) : []
-    const serverItems = new Map(hydratedItems.map((item) => [item.id, item]))
+    const importedItemIds = new Set(doc.imported.map((entry) => entry.itemId))
+    const serverItems = pullList
+      ? await loadSpecificPullListItemsWithCopies(ctx, pullList, importedItemIds)
+      : new Map<string, PullListItem>()
     const imported = await hydrateImportedState(
       ctx,
       user._id,
@@ -1279,19 +1453,6 @@ export const myImportState = query({
       doc.imported,
       serverItems,
     )
-    const seenIds = new Set(imported.map((entry) => entry.itemId))
-    for (const item of hydratedItems) {
-      if (seenIds.has(item.id) || !item.pulledCopies?.length) continue
-      const liveCopyIds = [...(await knownLiveImportedCopyIds(ctx, user._id, args.token, item))]
-      if (liveCopyIds.length > 0) {
-        imported.push({
-          itemId: item.id,
-          quantity: liveCopyIds.length,
-          copyTracked: true,
-          copyIds: liveCopyIds,
-        })
-      }
-    }
     return { imported }
   },
 })
@@ -1348,21 +1509,27 @@ export const claimImport = mutation({
         .unique(),
     ])
 
-    const replay =
-      existingReceipt ?? existing?.recentOps.find((op) => op.operationId === operationId)
-    if (replay) {
+    const legacyReplay = existing?.recentOps.find((op) => op.operationId === operationId)
+    if (existingReceipt || legacyReplay) {
       const pullList = await ctx.db
         .query("pullLists")
         .withIndex("by_token", (q) => q.eq("token", args.token))
         .unique()
-      const hydratedItems = pullList ? await loadPullListItemsWithCopies(ctx, pullList) : []
-      const serverItems = new Map(hydratedItems.map((item) => [item.id, item]))
-      const imported = existing
-        ? await hydrateImportedState(ctx, user._id, args.token, existing.imported, serverItems)
-        : []
+      const importedItemIds = new Set((existing?.imported ?? []).map((entry) => entry.itemId))
+      const serverItems = pullList
+        ? await loadSpecificPullListItemsWithCopies(ctx, pullList, importedItemIds)
+        : new Map<string, PullListItem>()
+      const [granted, imported] = await Promise.all([
+        existingReceipt
+          ? loadReceiptGranted(ctx, existingReceipt)
+          : Promise.resolve(legacyReplay!.granted),
+        existing
+          ? hydrateImportedState(ctx, user._id, args.token, existing.imported, serverItems)
+          : Promise.resolve([] as PullListImportQuantity[]),
+      ])
       return {
         operationId,
-        granted: replay.granted,
+        granted,
         imported,
       }
     }
@@ -1396,18 +1563,6 @@ export const claimImport = mutation({
       })
     }
 
-    const hydratedItems = await loadPullListItemsWithCopies(ctx, pullList)
-    const serverItems = new Map(hydratedItems.map((item) => [item.id, item]))
-    const importedByItem = new Map(
-      (existing?.imported ?? []).map((entry) => [
-        entry.itemId,
-        {
-          quantity: entry.quantity,
-          copyTracked: Boolean(entry.copyTracked || entry.copyIds !== undefined),
-          legacyCopyIds: entry.copyIds,
-        },
-      ]),
-    )
     const requestedUpTo = new Map<string, number>()
     for (const request of args.requests) {
       if (!Number.isInteger(request.upToPulled) || request.upToPulled < 0) {
@@ -1419,6 +1574,22 @@ export const claimImport = mutation({
       const prev = requestedUpTo.get(request.itemId) ?? 0
       if (request.upToPulled > prev) requestedUpTo.set(request.itemId, request.upToPulled)
     }
+
+    const relevantItemIds = new Set<string>([
+      ...requestedUpTo.keys(),
+      ...(existing?.imported ?? []).map((entry) => entry.itemId),
+    ])
+    const serverItems = await loadSpecificPullListItemsWithCopies(ctx, pullList, relevantItemIds)
+    const importedByItem = new Map(
+      (existing?.imported ?? []).map((entry) => [
+        entry.itemId,
+        {
+          quantity: entry.quantity,
+          copyTracked: Boolean(entry.copyTracked || entry.copyIds !== undefined),
+          legacyCopyIds: entry.copyIds,
+        },
+      ]),
+    )
 
     const now = Date.now()
     const granted: PullListImportQuantity[] = []
@@ -1506,13 +1677,35 @@ export const claimImport = mutation({
         updatedAt: now,
       })
     }
-    await ctx.db.insert("pullListImportReceipts", {
-      ownerUserId: user._id,
-      token: args.token,
-      operationId,
-      granted,
-      createdAt: now,
-    })
+    const receiptChunks = splitGrantedIntoReceiptChunks(granted)
+    if (receiptChunks.length > 0) {
+      await ctx.db.insert("pullListImportReceipts", {
+        ownerUserId: user._id,
+        token: args.token,
+        operationId,
+        granted: [],
+        chunked: true,
+        createdAt: now,
+      })
+      for (let chunkIndex = 0; chunkIndex < receiptChunks.length; chunkIndex += 1) {
+        await ctx.db.insert("pullListImportReceiptChunks", {
+          ownerUserId: user._id,
+          token: args.token,
+          operationId,
+          chunkIndex,
+          granted: receiptChunks[chunkIndex],
+          createdAt: now,
+        })
+      }
+    } else {
+      await ctx.db.insert("pullListImportReceipts", {
+        ownerUserId: user._id,
+        token: args.token,
+        operationId,
+        granted,
+        createdAt: now,
+      })
+    }
 
     const imported = await hydrateImportedState(
       ctx,
@@ -1553,6 +1746,13 @@ export const ackImport = mutation({
       )
       .unique()
     if (receipt) await ctx.db.delete(receipt._id)
+    const receiptChunks = await ctx.db
+      .query("pullListImportReceiptChunks")
+      .withIndex("by_owner_token_op", (q) =>
+        q.eq("ownerUserId", user._id).eq("token", args.token).eq("operationId", operationId),
+      )
+      .take(MAX_RECEIPT_CHUNKS)
+    for (const chunk of receiptChunks) await ctx.db.delete(chunk._id)
 
     const existing = await ctx.db
       .query("pullListImports")
@@ -1766,18 +1966,25 @@ export const applyDeckListUpdates = mutation({
 
     const findMatchingCardIndex = (
       section: string,
-      entry: { name: string; printingId?: string },
+      entry: { name: string; cardId?: string; printingId?: string },
       cutByIdx?: ReadonlyMap<number, number>,
     ) => {
       const targetPrinting = entry.printingId
+      const targetCard = entry.cardId
       const targetKey = nameSearchKey(entry.name)
       return nextCards.findIndex((row, idx) => {
         if (cutByIdx && row.quantity - (cutByIdx.get(idx) ?? 0) <= 0) return false
         const rowSection = row.section ?? row.board ?? "main"
         if (rowSection !== section) return false
         const rowPrinting = row.printingId ?? row.scryfallId
-        if (targetPrinting && rowPrinting) return rowPrinting === targetPrinting
-        return nameSearchKey(row.name) === targetKey && !rowPrinting && !targetPrinting
+        if (targetPrinting || rowPrinting) {
+          return Boolean(targetPrinting && rowPrinting && rowPrinting === targetPrinting)
+        }
+        const rowCard = row.cardId ?? row.oracleId
+        if (targetCard || rowCard) {
+          return Boolean(targetCard && rowCard && rowCard === targetCard)
+        }
+        return nameSearchKey(row.name) === targetKey
       })
     }
 
@@ -1946,7 +2153,11 @@ export const applyDeckListUpdates = mutation({
             exceedsCapacity = true
             break
           }
-          const matchIndex = findMatchingCardIndex(insert.section, { name, printingId }, cutByIdx)
+          const matchIndex = findMatchingCardIndex(
+            insert.section,
+            { name, cardId, printingId },
+            cutByIdx,
+          )
           if (matchIndex !== -1) {
             const remainingExisting =
               nextCards[matchIndex].quantity - (cutByIdx.get(matchIndex) ?? 0)
@@ -1989,7 +2200,7 @@ export const applyDeckListUpdates = mutation({
         continue
       }
 
-      const existingAddIndex = findMatchingCardIndex("main", { name, printingId })
+      const existingAddIndex = findMatchingCardIndex("main", { name, cardId, printingId })
       if (existingAddIndex !== -1) {
         if (nextCards[existingAddIndex].quantity + quantity > 999) {
           skippedCount += 1

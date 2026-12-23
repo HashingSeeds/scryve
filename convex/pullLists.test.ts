@@ -1886,4 +1886,330 @@ describe("pull lists", () => {
     )
     expect(remainingCopies).toHaveLength(0)
   })
+
+  it("keeps distinct non-MTG cards with matching names separate when printingId is absent", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "non-mtg-cardid-owner")
+
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Pokemon Deck",
+      format: "standard",
+      game: "pokemon",
+      cards: [
+        {
+          name: "Pikachu",
+          quantity: 1,
+          section: "main",
+          board: "main",
+          cardId: "sv1-001",
+        },
+      ],
+    })
+    await t.run(async (ctx) => {
+      await ctx.db.patch(deckId, { deckKey: "pokemon-deck-key" })
+    })
+
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Pokemon Pulls",
+      game: "pokemon",
+      sourceDeckKey: "pokemon-deck-key",
+      items: [{ id: "pika-1", name: "Pikachu", quantity: 1, cardId: "sv1-001" }],
+    })
+
+    const result = await owner.mutation(api.pullLists.applyDeckListUpdates, {
+      token,
+      operationId: "op-pokemon-distinct",
+      changes: [
+        {
+          kind: "add",
+          name: "Pikachu",
+          quantity: 2,
+          cardId: "sv2-062",
+        },
+        {
+          kind: "add",
+          name: "Pikachu",
+          quantity: 1,
+          cardId: "sv1-001",
+        },
+      ],
+    })
+    expect(result).toEqual({ status: "updated", appliedCount: 2, skippedCount: 0 })
+
+    const detail = await owner.query(api.decks.detail, { deckId })
+    expect(
+      detail?.cards
+        .map((card) => ({ name: card.name, cardId: card.cardId, quantity: card.quantity }))
+        .sort((left, right) => (left.cardId ?? "").localeCompare(right.cardId ?? "")),
+    ).toEqual([
+      { name: "Pikachu", cardId: "sv1-001", quantity: 2 },
+      { name: "Pikachu", cardId: "sv2-062", quantity: 2 },
+    ])
+  })
+
+  it("updates printing identifiers as one consistent set in updatePulledCopy", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "printing-consistency-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Printing Consistency",
+      game: "mtg",
+      items: [lightningBolt],
+    })
+
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "match",
+      itemId: lightningBolt.id,
+      copy: {
+        id: "copy-1",
+        name: "Lightning Bolt",
+        printingId: "lea-161",
+        setCode: "lea",
+        collectorNumber: "161",
+        finish: "nonfoil",
+      },
+    })
+
+    await t.mutation(api.pullLists.updatePulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copyId: "copy-1",
+      patch: { finish: "foil" },
+    })
+    let resolved = await resolvePullList(owner, token)
+    expect(resolved?.items[0]?.pulledCopies?.[0]).toMatchObject({
+      printingId: "lea-161",
+      setCode: "lea",
+      collectorNumber: "161",
+      finish: "foil",
+    })
+
+    await t.mutation(api.pullLists.updatePulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copyId: "copy-1",
+      patch: { setCode: "2x2", collectorNumber: "117" },
+    })
+    resolved = await resolvePullList(owner, token)
+    const afterSetChange = resolved?.items[0]?.pulledCopies?.[0]
+    expect(afterSetChange?.setCode).toBe("2x2")
+    expect(afterSetChange?.collectorNumber).toBe("117")
+    expect(afterSetChange?.printingId).toBeUndefined()
+
+    await t.mutation(api.pullLists.updatePulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copyId: "copy-1",
+      patch: { printingId: "m11-149" },
+    })
+    resolved = await resolvePullList(owner, token)
+    const afterPrintingChange = resolved?.items[0]?.pulledCopies?.[0]
+    expect(afterPrintingChange?.printingId).toBe("m11-149")
+    expect(afterPrintingChange?.setCode).toBeUndefined()
+    expect(afterPrintingChange?.collectorNumber).toBeUndefined()
+  })
+
+  it("chunks oversized claimImport receipts, replays identically, and cleans chunks on ackImport", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "chunked-receipt-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Chunked Receipt Pulls",
+      game: "mtg",
+      items: [
+        { id: "big-item-1", name: "Lightning Bolt", quantity: 100 },
+        { id: "big-item-2", name: "Sol Ring", quantity: 60 },
+      ],
+    })
+
+    const pullListId = await t.run(async (ctx) => {
+      const doc = await ctx.db
+        .query("pullLists")
+        .withIndex("by_token", (q) => q.eq("token", token))
+        .unique()
+      if (!doc) throw new Error("missing pull list")
+      await ctx.db.patch(doc._id, {
+        items: doc.items.map((item) => ({ ...item, pulled: item.quantity })),
+      })
+      for (let index = 0; index < 100; index += 1) {
+        await ctx.db.insert("pullListCopies", {
+          pullListId: doc._id,
+          ownerUserId: doc.ownerUserId,
+          itemId: "big-item-1",
+          copyId: `bolt-${index}`,
+          name: `Lightning Bolt ${index}`,
+          cardId: `card-bolt-${index}-${"a".repeat(60)}`,
+          printingId: `print-bolt-${index}-${"b".repeat(60)}`,
+          setCode: "2x2",
+          collectorNumber: String(index + 1),
+          finish: "foil",
+          imageUrl: `https://cards.scryfall.io/normal/${"c".repeat(450)}/${index}.jpg`,
+          smallImageUrl: `https://cards.scryfall.io/small/${"d".repeat(450)}/${index}.jpg`,
+          createdAt: index + 1,
+        })
+      }
+      for (let index = 0; index < 60; index += 1) {
+        await ctx.db.insert("pullListCopies", {
+          pullListId: doc._id,
+          ownerUserId: doc.ownerUserId,
+          itemId: "big-item-2",
+          copyId: `ring-${index}`,
+          name: `Sol Ring ${index}`,
+          cardId: `card-ring-${index}-${"e".repeat(60)}`,
+          printingId: `print-ring-${index}-${"f".repeat(60)}`,
+          setCode: "cmm",
+          collectorNumber: String(index + 1),
+          finish: "nonfoil",
+          imageUrl: `https://cards.scryfall.io/normal/${"g".repeat(450)}/${index}.jpg`,
+          smallImageUrl: `https://cards.scryfall.io/small/${"h".repeat(450)}/${index}.jpg`,
+          createdAt: index + 101,
+        })
+      }
+      return doc._id
+    })
+    expect(pullListId).toBeDefined()
+
+    const firstClaim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-oversized-1",
+      requests: [
+        { itemId: "big-item-1", upToPulled: 100 },
+        { itemId: "big-item-2", upToPulled: 60 },
+      ],
+    })
+    expect(firstClaim.granted).toHaveLength(2)
+    expect(firstClaim.granted[0]?.copies).toHaveLength(100)
+    expect(firstClaim.granted[0]?.copies?.[0]?.id).toBe("bolt-0")
+    expect(firstClaim.granted[0]?.copies?.[99]?.id).toBe("bolt-99")
+    expect(firstClaim.granted[1]?.copies).toHaveLength(60)
+    expect(firstClaim.granted[1]?.copies?.[59]?.id).toBe("ring-59")
+
+    const stored = await t.run(async (ctx) => {
+      const receipts = await ctx.db.query("pullListImportReceipts").collect()
+      const chunks = await ctx.db.query("pullListImportReceiptChunks").collect()
+      return { receipts, chunks }
+    })
+    expect(stored.receipts).toHaveLength(1)
+    expect(stored.receipts[0]?.chunked).toBe(true)
+    expect(stored.receipts[0]?.granted).toEqual([])
+    expect(stored.chunks.length).toBeGreaterThan(1)
+
+    const replayed = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-oversized-1",
+      requests: [
+        { itemId: "big-item-1", upToPulled: 100 },
+        { itemId: "big-item-2", upToPulled: 60 },
+      ],
+    })
+    expect(replayed.granted).toEqual(firstClaim.granted)
+
+    await owner.mutation(api.pullLists.ackImport, {
+      token,
+      operationId: "op-oversized-1",
+    })
+    const afterAck = await t.run(async (ctx) => ({
+      receipts: await ctx.db.query("pullListImportReceipts").collect(),
+      chunks: await ctx.db.query("pullListImportReceiptChunks").collect(),
+    }))
+    expect(afterAck.receipts).toHaveLength(0)
+    expect(afterAck.chunks).toHaveLength(0)
+  })
+
+  it("hydrates legacy pull lists with more than 2000 copies without truncating later items", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "legacy-over-cap-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Legacy Over-Cap List",
+      game: "mtg",
+      items: [
+        { id: "bulk-1", name: "Plains", quantity: 1 },
+        { id: "bulk-2", name: "Island", quantity: 1 },
+        { id: "bulk-3", name: "Swamp", quantity: 1 },
+        { id: "tail-4", name: "Sol Ring", quantity: 5 },
+      ],
+    })
+
+    await t.run(async (ctx) => {
+      const doc = await ctx.db
+        .query("pullLists")
+        .withIndex("by_token", (q) => q.eq("token", token))
+        .unique()
+      if (!doc) throw new Error("missing pull list")
+      await ctx.db.patch(doc._id, {
+        items: [
+          { id: "bulk-1", name: "Plains", quantity: 700, pulled: 700 },
+          { id: "bulk-2", name: "Island", quantity: 700, pulled: 700 },
+          { id: "bulk-3", name: "Swamp", quantity: 600, pulled: 600 },
+          { id: "tail-4", name: "Sol Ring", quantity: 5, pulled: 5 },
+        ],
+      })
+      for (let index = 0; index < 700; index += 1) {
+        await ctx.db.insert("pullListCopies", {
+          pullListId: doc._id,
+          ownerUserId: doc.ownerUserId,
+          itemId: "bulk-1",
+          copyId: `p-${index}`,
+          name: "Plains",
+          createdAt: index + 1,
+        })
+      }
+      for (let index = 0; index < 700; index += 1) {
+        await ctx.db.insert("pullListCopies", {
+          pullListId: doc._id,
+          ownerUserId: doc.ownerUserId,
+          itemId: "bulk-2",
+          copyId: `u-${index}`,
+          name: "Island",
+          createdAt: index + 701,
+        })
+      }
+      for (let index = 0; index < 600; index += 1) {
+        await ctx.db.insert("pullListCopies", {
+          pullListId: doc._id,
+          ownerUserId: doc.ownerUserId,
+          itemId: "bulk-3",
+          copyId: `b-${index}`,
+          name: "Swamp",
+          createdAt: index + 1401,
+        })
+      }
+      for (let index = 0; index < 5; index += 1) {
+        await ctx.db.insert("pullListCopies", {
+          pullListId: doc._id,
+          ownerUserId: doc.ownerUserId,
+          itemId: "tail-4",
+          copyId: `tail-${index}`,
+          name: "Arcane Signet",
+          replacement: true,
+          createdAt: index + 2001,
+        })
+      }
+    })
+
+    const resolved = await resolvePullList(owner, token)
+    const tailItem = resolved?.items.find((item) => item.id === "tail-4")
+    expect(tailItem?.pulledCopies?.map((copy) => copy.id)).toEqual([
+      "tail-0",
+      "tail-1",
+      "tail-2",
+      "tail-3",
+      "tail-4",
+    ])
+    expect(tailItem?.pulledCopies?.every((copy) => copy.replacement === true)).toBe(true)
+
+    const claimed = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-over-cap-tail",
+      requests: [{ itemId: "tail-4", upToPulled: 5 }],
+    })
+    expect(claimed.granted).toHaveLength(1)
+    expect(claimed.granted[0]?.copies?.map((copy) => copy.id)).toEqual([
+      "tail-0",
+      "tail-1",
+      "tail-2",
+      "tail-3",
+      "tail-4",
+    ])
+    expect(claimed.granted[0]?.copies?.every((copy) => copy.replacement === true)).toBe(true)
+  })
 })

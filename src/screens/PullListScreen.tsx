@@ -809,107 +809,105 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     scanId: number,
     update: ScannedPrintingUpdate,
   ): Promise<boolean> | boolean {
-    const tracked = scanCopiesRef.current.get(scanId)
-    if (!tracked) return false
-    const currentItem = applyPendingOps(serverItemsRef.current, pendingOpsRef.current).find(
-      (item) => item.id === tracked.itemId,
-    )
-    const nameChanged =
-      nameSearchKey(update.name) !== nameSearchKey(tracked.copy.name ?? currentItem?.name ?? "")
-    const hasConfirmedPrinting = Boolean(update.printingId)
-    const printing = update.printingId
-      ? catalogDb.getPrinting(pullList.game, update.printingId)
-      : undefined
-    const cardId = hasConfirmedPrinting
-      ? (printing?.cardId ?? (nameChanged ? undefined : tracked.copy.cardId))
-      : nameChanged
-        ? undefined
-        : tracked.copy.cardId
-    const setCode = hasConfirmedPrinting
-      ? (printing?.setCode ?? update.setCode)
-      : nameChanged
-        ? undefined
-        : tracked.copy.setCode
-    const collectorNumber = hasConfirmedPrinting
-      ? (printing?.collectorNumber ?? update.collectorNumber)
-      : nameChanged
-        ? undefined
-        : tracked.copy.collectorNumber
-    const imageUrl = hasConfirmedPrinting
-      ? (printing?.imageUrl ?? update.imageUrl)
-      : nameChanged
-        ? undefined
-        : tracked.copy.imageUrl
-    const smallImageUrl = hasConfirmedPrinting
-      ? (printing?.smallImageUrl ?? update.smallImageUrl ?? update.imageUrl)
-      : nameChanged
-        ? undefined
-        : tracked.copy.smallImageUrl
-    const violatesRequestedPrinting = Boolean(
-      (hasConfirmedPrinting || nameChanged) &&
-      tracked.mode === "match" &&
-      currentItem &&
-      (nameSearchKey(update.name) !== nameSearchKey(currentItem.name) ||
-        (currentItem.printingId &&
-          update.printingId &&
-          currentItem.printingId !== update.printingId) ||
-        (currentItem.setCode &&
-          setCode &&
-          currentItem.setCode.toLowerCase() !== setCode.toLowerCase()) ||
-        (currentItem.collectorNumber &&
-          collectorNumber &&
-          currentItem.collectorNumber.toLowerCase() !== collectorNumber.toLowerCase())),
-    )
-    const isReplacement = tracked.mode === "replace" || violatesRequestedPrinting
-    const clearIdentity = nameChanged || hasConfirmedPrinting
-    const patch: Omit<PullListPulledCopy, "id"> = {
-      name: update.name,
-      ...(cardId ? { cardId } : {}),
-      ...(hasConfirmedPrinting && update.printingId ? { printingId: update.printingId } : {}),
-      ...(setCode ? { setCode } : {}),
-      ...(collectorNumber ? { collectorNumber } : {}),
-      ...(update.finish ? { finish: update.finish } : {}),
-      ...(update.condition ? { condition: update.condition } : {}),
-      ...(update.language ? { language: update.language } : {}),
-      ...(imageUrl ? { imageUrl } : {}),
-      ...(smallImageUrl ? { smallImageUrl } : {}),
-      ...(tracked.mode !== "add" ? { replacement: isReplacement } : {}),
-    }
-    const optimisticPatch: Omit<PullListPulledCopy, "id"> = clearIdentity
-      ? {
-          ...patch,
-          cardId,
-          printingId: hasConfirmedPrinting ? update.printingId : undefined,
-          setCode,
-          collectorNumber,
-          imageUrl,
-          smallImageUrl,
-        }
-      : patch
-    const nextCopy: PullListPulledCopy = {
-      ...(clearIdentity
+    const initialTracked = scanCopiesRef.current.get(scanId)
+    if (!initialTracked) return false
+
+    const buildCopyUpdate = (tracked: typeof initialTracked) => {
+      const currentItem = applyPendingOps(serverItemsRef.current, pendingOpsRef.current).find(
+        (item) => item.id === tracked.itemId,
+      )
+      const nameChanged =
+        nameSearchKey(update.name) !== nameSearchKey(tracked.copy.name ?? currentItem?.name ?? "")
+      const hasConfirmedPrinting = Boolean(update.printingId)
+      const printing = update.printingId
+        ? catalogDb.getPrinting(pullList.game, update.printingId)
+        : undefined
+      const clearIdentity = nameChanged || hasConfirmedPrinting
+      const cardId = hasConfirmedPrinting
+        ? (printing?.cardId ?? (nameChanged ? undefined : tracked.copy.cardId))
+        : undefined
+      const setCode = hasConfirmedPrinting ? (printing?.setCode ?? update.setCode) : undefined
+      const collectorNumber = hasConfirmedPrinting
+        ? (printing?.collectorNumber ?? update.collectorNumber)
+        : undefined
+      const imageUrl = hasConfirmedPrinting ? (printing?.imageUrl ?? update.imageUrl) : undefined
+      const smallImageUrl = hasConfirmedPrinting
+        ? (printing?.smallImageUrl ?? update.smallImageUrl ?? update.imageUrl)
+        : undefined
+      const violatesRequestedPrinting = Boolean(
+        (hasConfirmedPrinting || nameChanged) &&
+        tracked.mode === "match" &&
+        currentItem &&
+        (nameSearchKey(update.name) !== nameSearchKey(currentItem.name) ||
+          (currentItem.printingId &&
+            update.printingId &&
+            currentItem.printingId !== update.printingId) ||
+          (currentItem.setCode &&
+            setCode &&
+            currentItem.setCode.toLowerCase() !== setCode.toLowerCase()) ||
+          (currentItem.collectorNumber &&
+            collectorNumber &&
+            currentItem.collectorNumber.toLowerCase() !== collectorNumber.toLowerCase())),
+      )
+      const isReplacement =
+        tracked.mode === "replace" ||
+        violatesRequestedPrinting ||
+        (!clearIdentity && Boolean(tracked.copy.replacement))
+      const patch: Omit<PullListPulledCopy, "id"> = {
+        ...(clearIdentity ? { name: update.name } : {}),
+        ...(cardId ? { cardId } : {}),
+        ...(hasConfirmedPrinting && update.printingId ? { printingId: update.printingId } : {}),
+        ...(setCode ? { setCode } : {}),
+        ...(collectorNumber ? { collectorNumber } : {}),
+        ...(update.finish ? { finish: update.finish } : {}),
+        ...(update.condition ? { condition: update.condition } : {}),
+        ...(update.language ? { language: update.language } : {}),
+        ...(imageUrl ? { imageUrl } : {}),
+        ...(smallImageUrl ? { smallImageUrl } : {}),
+        ...(tracked.mode !== "add" && clearIdentity ? { replacement: isReplacement } : {}),
+      }
+      const optimisticPatch: Omit<PullListPulledCopy, "id"> = clearIdentity
         ? {
-            id: tracked.copyId,
-            finish: tracked.copy.finish,
-            condition: tracked.copy.condition,
-            language: tracked.copy.language,
+            ...patch,
+            cardId,
+            printingId: hasConfirmedPrinting ? update.printingId : undefined,
+            setCode,
+            collectorNumber,
+            imageUrl,
+            smallImageUrl,
           }
-        : tracked.copy),
-      ...patch,
-      id: tracked.copyId,
-      ...(isReplacement ? { replacement: true } : { replacement: undefined }),
+        : patch
+      const nextCopy: PullListPulledCopy = {
+        ...(clearIdentity
+          ? {
+              id: tracked.copyId,
+              finish: tracked.copy.finish,
+              condition: tracked.copy.condition,
+              language: tracked.copy.language,
+            }
+          : tracked.copy),
+        ...patch,
+        id: tracked.copyId,
+        ...(isReplacement ? { replacement: true } : { replacement: undefined }),
+      }
+      return { patch, optimisticPatch, nextCopy }
     }
+
+    const { optimisticPatch } = buildCopyUpdate(initialTracked)
     const opId = nextOpId.current++
     return enqueueCopyOp<boolean>(
-      tracked.copyId,
+      initialTracked.copyId,
       {
         id: opId,
-        itemId: tracked.itemId,
+        itemId: initialTracked.itemId,
         kind: "updateCopy",
-        copyId: tracked.copyId,
+        copyId: initialTracked.copyId,
         patch: optimisticPatch,
       },
       async () => {
+        const latest = scanCopiesRef.current.get(scanId)
+        const tracked = latest?.copyId === initialTracked.copyId ? latest : initialTracked
+        const { patch, nextCopy } = buildCopyUpdate(tracked)
         const result = await updatePulledCopy({
           token: pullList.token,
           itemId: tracked.itemId,

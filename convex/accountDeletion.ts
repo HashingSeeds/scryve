@@ -573,6 +573,15 @@ export const processUserLinkedData = internalMutation({
         await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
         return null
       }
+      const pullListImportReceiptChunks = await ctx.db
+        .query("pullListImportReceiptChunks")
+        .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))
+        .take(USER_DATA_BATCH_SIZE)
+      if (pullListImportReceiptChunks.length) {
+        for (const chunk of pullListImportReceiptChunks) await ctx.db.delete(chunk._id)
+        await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
+        return null
+      }
       const pullListImportedCopies = await ctx.db
         .query("pullListImportedCopies")
         .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))

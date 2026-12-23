@@ -1019,6 +1019,24 @@ describe("account deletion", () => {
       operationId: "op-other-1",
       requests: [{ itemId: "row-1", upToPulled: 1 }],
     })
+    await t.run(async (ctx) => {
+      await ctx.db.insert("pullListImportReceiptChunks", {
+        ownerUserId: ownerId,
+        token: ownerList.token,
+        operationId: "op-owner-1",
+        chunkIndex: 0,
+        granted: [{ itemId: "row-1", quantity: 1 }],
+        createdAt: 1,
+      })
+      await ctx.db.insert("pullListImportReceiptChunks", {
+        ownerUserId: otherId,
+        token: otherList.token,
+        operationId: "op-other-1",
+        chunkIndex: 0,
+        granted: [{ itemId: "row-1", quantity: 1 }],
+        createdAt: 2,
+      })
+    })
 
     const request = await owner.mutation(api.accountDeletion.requestCurrentAccountDeletion, {
       confirmation: "DELETE",
@@ -1059,6 +1077,26 @@ describe("account deletion", () => {
       await t.run((ctx) =>
         ctx.db
           .query("pullListImportReceipts")
+          .withIndex("by_owner", (q) => q.eq("ownerUserId", otherId))
+          .collect(),
+      ),
+    ).toHaveLength(1)
+
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
+    })
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query("pullListImportReceiptChunks")
+          .withIndex("by_owner", (q) => q.eq("ownerUserId", ownerId))
+          .collect(),
+      ),
+    ).toHaveLength(0)
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query("pullListImportReceiptChunks")
           .withIndex("by_owner", (q) => q.eq("ownerUserId", otherId))
           .collect(),
       ),

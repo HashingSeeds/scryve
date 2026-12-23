@@ -229,14 +229,14 @@ function saveUnresolvedLostCards(
   deckKey: string | undefined,
   deckVersionKey: string | undefined,
   cards: readonly ListEntry[],
-): void {
+): boolean {
   const key = lostCardsStorageKey(deckKey, deckVersionKey)
-  if (!key) return
+  if (!key) return true
   if (cards.length === 0) {
     remove(key)
-  } else {
-    saveString(key, JSON.stringify(cards))
+    return loadString(key) === undefined
   }
+  return saveString(key, JSON.stringify(cards))
 }
 
 export function clearUnresolvedLostCards(
@@ -500,6 +500,7 @@ export function CardSearch({
   )
   const choosingCommander = section === "commander" && picksCommander(game, format)
   const lookup = !onAdd
+  const directAdd = onRecoverCard ?? onAdd
   const side = deckCards ? sideboardSection({ game, format }) : undefined
   const picksSection =
     !deckCards ||
@@ -1410,14 +1411,13 @@ export function CardSearch({
   function restoreLostCards(cards: readonly ListEntry[] | undefined) {
     if (!cards?.length)
       return { remaining: [] as ListEntry[], error: undefined as string | undefined }
-    const addDirect = onRecoverCard ?? onAdd
-    if (!addDirect) {
+    if (!directAdd) {
       return { remaining: [...cards], error: translate("decks:cardScan.addFailed") }
     }
     const remaining: ListEntry[] = []
     let firstError: string | undefined
     for (const card of cards) {
-      const err = addDirect(card)
+      const err = directAdd(card)
       if (err) {
         remaining.push(card)
         if (!firstError) firstError = err
@@ -1434,11 +1434,11 @@ export function CardSearch({
       const error = onReplace(previous, next)
       return error ? { error } : undefined
     }
-    if (!onAdd || !onRemove) return { error: translate("decks:cardScan.addFailed") }
+    if (!directAdd || !onRemove) return { error: translate("decks:cardScan.addFailed") }
     onRemove(previous)
-    const error = onAdd(next)
+    const error = directAdd(next)
     if (error) {
-      const restoreError = onAdd(previous)
+      const restoreError = directAdd(previous)
       if (restoreError) {
         return {
           error: joinParts([error, `${previous.name}: ${restoreError}`]),
@@ -1452,7 +1452,7 @@ export function CardSearch({
 
   function moveExtra(scanId: number, next: string | undefined) {
     const scan = deckScans.current.get(scanId)
-    if (!scan || scan.slot.kind !== "extra" || !onAdd) return undefined
+    if (!scan || scan.slot.kind !== "extra" || !directAdd) return undefined
     const replacedSlot = scan.slot.replaced
     const withoutEntrySlot = (): DeckScanSlot => ({
       kind: "extra",
@@ -1474,7 +1474,7 @@ export function CardSearch({
           return { error: swap.error }
         }
       } else if (scan.replacedCard) {
-        const restoreError = onAdd(scan.replacedCard)
+        const restoreError = directAdd(scan.replacedCard)
         if (restoreError) return { error: restoreError }
       } else if (scan.entry) {
         onRemove?.(scan.entry)
@@ -1508,7 +1508,7 @@ export function CardSearch({
       scan.entry && scan.entry.section === next ? scan.entry : searchEntry(scan.card, next)
     if (entry === scan.entry) {
       if (scan.replacedCard) {
-        const restoreError = onAdd(scan.replacedCard)
+        const restoreError = directAdd(scan.replacedCard)
         if (restoreError) return { error: restoreError }
       }
     } else if (scan.entry) {
@@ -1525,7 +1525,7 @@ export function CardSearch({
         return { error: swap.error }
       }
       if (scan.replacedCard) {
-        const restoreError = onAdd(scan.replacedCard)
+        const restoreError = directAdd(scan.replacedCard)
         if (restoreError) {
           const rollback = swapDeckEntry(entry, scan.entry)
           if (rollback?.lostPrevious) {
@@ -1554,10 +1554,10 @@ export function CardSearch({
       }
     } else {
       if (scan.replacedCard) {
-        const restoreError = onAdd(scan.replacedCard)
+        const restoreError = directAdd(scan.replacedCard)
         if (restoreError) return { error: restoreError }
       }
-      const error = onAdd(entry)
+      const error = directAdd(entry)
       if (error) {
         if (scan.replacedCard) onRemove?.(scan.replacedCard)
         return { error }
@@ -1643,10 +1643,10 @@ export function CardSearch({
 
   function replaceExtra(scanId: number, targetId: string | undefined) {
     const scan = deckScans.current.get(scanId)
-    if (!scan || scan.slot.kind !== "extra" || !onAdd || !onRemove) return undefined
+    if (!scan || scan.slot.kind !== "extra" || !directAdd || !onRemove) return undefined
     if (targetId === undefined) {
       if (scan.replacedCard) {
-        const restoreError = onAdd(scan.replacedCard)
+        const restoreError = directAdd(scan.replacedCard)
         if (restoreError) return { error: restoreError }
       }
       if (scan.lostCards?.length) {
@@ -1758,7 +1758,7 @@ export function CardSearch({
           }
           return { error: swapTargetSection.error }
         }
-        const restoreOldError = onAdd(scan.replacedCard)
+        const restoreOldError = directAdd(scan.replacedCard)
         if (restoreOldError) {
           const rollback = swapDeckEntry(entry, nextReplaced)
           if (rollback?.lostPrevious) {
@@ -1979,14 +1979,14 @@ export function CardSearch({
       landingSection: (card, to) => landingSection(card, to),
     })
     if (!corrected) return previous
-    const error = onReplace ? onReplace(previous, corrected) : onAdd?.(corrected)
+    const error = onReplace ? onReplace(previous, corrected) : directAdd?.(corrected)
     if (error) return undefined
     if (!onReplace) onRemove?.(previous)
     return corrected
   }
 
   function updateScannedPrinting(id: number, update: ScannedPrintingUpdate): boolean {
-    if (!onAdd) return false
+    if (!directAdd) return false
     const scan = deckScans.current.get(id)
     if (scan) {
       const entry = scan.entry && reprintListed(scan.entry, update)
@@ -2028,8 +2028,8 @@ export function CardSearch({
           return { error: swap.error }
         }
       } else if (scan.replacedCard) {
-        if (!onAdd) return { error: translate("decks:cardScan.addFailed") }
-        const restoreError = onAdd(scan.replacedCard)
+        if (!directAdd) return { error: translate("decks:cardScan.addFailed") }
+        const restoreError = directAdd(scan.replacedCard)
         if (restoreError) return { error: restoreError }
       } else if (scan.entry) {
         onRemove?.(scan.entry)
@@ -2081,8 +2081,8 @@ export function CardSearch({
     if (removedDeck) {
       if (removedDeck.entry && removedDeck.replacedCard) {
         if (removedDeck.replacedCardRemoved) {
-          if (!onAdd) return false
-          const error = onAdd(removedDeck.entry)
+          if (!directAdd) return false
+          const error = directAdd(removedDeck.entry)
           if (error) return false
         } else {
           const swap = swapDeckEntry(removedDeck.replacedCard, removedDeck.entry)
@@ -2097,8 +2097,8 @@ export function CardSearch({
           }
         }
       } else if (removedDeck.entry) {
-        if (!onAdd) return false
-        const error = onAdd(removedDeck.entry)
+        if (!directAdd) return false
+        const error = directAdd(removedDeck.entry)
         if (error) return false
       }
       const keepReplacement = Boolean(removedDeck.entry && removedDeck.replacedCard)
@@ -2119,8 +2119,8 @@ export function CardSearch({
       return true
     }
     const removedEntry = removedScannedEntries.current.get(scanId)
-    if (!removedEntry || !onAdd) return false
-    const error = onAdd(removedEntry)
+    if (!removedEntry || !directAdd) return false
+    const error = directAdd(removedEntry)
     if (error) return false
     removedScannedEntries.current.delete(scanId)
     scannedEntriesById.current.set(scanId, removedEntry)
@@ -2128,19 +2128,30 @@ export function CardSearch({
     return true
   }
 
+  const lostCardsStorageFailedKey = useRef<string | undefined>(undefined)
+
   function readPendingLostCards(): ListEntry[] {
-    return deckKey && deckVersionKey
-      ? loadUnresolvedLostCards(deckKey, deckVersionKey)
-      : unresolvedLostCards.current
+    const key = lostCardsStorageKey(deckKey, deckVersionKey)
+    if (!key) return unresolvedLostCards.current
+    if (lostCardsStorageFailedKey.current === key) return unresolvedLostCards.current
+    return loadUnresolvedLostCards(deckKey, deckVersionKey)
   }
 
   function persistUnresolvedLostCards(cards: ListEntry[]) {
     unresolvedLostCards.current = cards
-    saveUnresolvedLostCards(deckKey, deckVersionKey, cards)
+    const key = lostCardsStorageKey(deckKey, deckVersionKey)
+    const persisted = saveUnresolvedLostCards(deckKey, deckVersionKey, cards)
+    lostCardsStorageFailedKey.current = persisted ? undefined : key
   }
 
   const restorePendingLostRef = useRef<() => void>(() => {})
   restorePendingLostRef.current = () => {
+    const key = lostCardsStorageKey(deckKey, deckVersionKey)
+    if (key && lostCardsStorageFailedKey.current === key) {
+      if (saveUnresolvedLostCards(deckKey, deckVersionKey, unresolvedLostCards.current)) {
+        lostCardsStorageFailedKey.current = undefined
+      }
+    }
     const pending = readPendingLostCards()
     if (pending.length === 0) return
     const result = restoreLostCards(pending)
@@ -3185,7 +3196,7 @@ export function CardSearch({
           addCards={addScannedCards}
           instantLocalLookup={Boolean(magicCards) || !filtersCards}
           removeCard={onRemove ? removeScannedCard : undefined}
-          restoreCard={onRemove && onAdd ? restoreScannedCard : undefined}
+          restoreCard={onRemove && directAdd ? restoreScannedCard : undefined}
           onUpdatePrinting={onRemove && !scansByName ? updateScannedPrinting : undefined}
           onRead={__DEV__ ? recordScanRead : undefined}
           editsLanguage={Boolean(scanDeck)}
@@ -3200,7 +3211,7 @@ export function CardSearch({
                   onExtra: (extra) => setScanDeck({ ...scanDeck, extra }),
                   moveExtra,
                   replaceTargets: deckReplaceTargets,
-                  replaceExtra: onAdd && onRemove ? replaceExtra : undefined,
+                  replaceExtra: directAdd && onRemove ? replaceExtra : undefined,
                 }
               : undefined
           }

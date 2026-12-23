@@ -555,9 +555,22 @@ export default defineSchema({
     token: v.string(),
     operationId: v.string(),
     granted: v.array(pullListImportQuantityValidator),
+    chunked: v.optional(v.boolean()),
     createdAt: v.number(),
   })
     .index("by_owner_token_op", ["ownerUserId", "token", "operationId"])
+    .index("by_owner_token", ["ownerUserId", "token"])
+    .index("by_owner", ["ownerUserId"]),
+
+  pullListImportReceiptChunks: defineTable({
+    ownerUserId: v.id("users"),
+    token: v.string(),
+    operationId: v.string(),
+    chunkIndex: v.number(),
+    granted: v.array(pullListImportQuantityValidator),
+    createdAt: v.number(),
+  })
+    .index("by_owner_token_op", ["ownerUserId", "token", "operationId", "chunkIndex"])
     .index("by_owner_token", ["ownerUserId", "token"])
     .index("by_owner", ["ownerUserId"]),
 
