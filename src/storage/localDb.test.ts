@@ -1002,4 +1002,35 @@ describe("local SQLite card database", () => {
     localCardDb.clearAll()
     expect(localCardDb.getTransferReceipt("op-clear")).toBeUndefined()
   })
+
+  it("lists kv keys by prefix in ascending order using an indexed range without LIKE wildcards", () => {
+    localCardDb.setKv("scryve.outbox.a/c", "1")
+    localCardDb.setKv("scryve.outbox.a/a", "2")
+    localCardDb.setKv("scryve.outbox.a/b", "3")
+    localCardDb.setKv("scryve.outbox.a0", "4")
+    localCardDb.setKv("scryve.outbox.b/a", "5")
+    localCardDb.setKv("wild%card_1\\x", "6")
+    localCardDb.setKv("wildXcardY1\\x", "7")
+
+    expect(localCardDb.listKvKeysByPrefix("scryve.outbox.a/")).toEqual([
+      "scryve.outbox.a/a",
+      "scryve.outbox.a/b",
+      "scryve.outbox.a/c",
+    ])
+    expect(localCardDb.listKvKeysByPrefix("scryve.outbox.a/", 2)).toEqual([
+      "scryve.outbox.a/a",
+      "scryve.outbox.a/b",
+    ])
+    expect(localCardDb.listKvKeysByPrefix("scryve.outbox.a/", 0)).toEqual([])
+    expect(localCardDb.listKvKeysByPrefix("wild%card_1\\")).toEqual(["wild%card_1\\x"])
+
+    const raw = openDatabaseSync("scryve-cards.db")
+    const plan = raw.getAllSync<{ detail: string }>(
+      "EXPLAIN QUERY PLAN SELECT key FROM kv_entries WHERE key >= ? AND key < ? ORDER BY key ASC LIMIT ?",
+      ["scryve.outbox.a/", "scryve.outbox.a0", 2],
+    )
+    expect(plan.map((row) => row.detail).join(" ")).toMatch(
+      /SEARCH kv_entries USING COVERING INDEX/i,
+    )
+  })
 })

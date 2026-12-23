@@ -59,6 +59,7 @@ export interface LocalCardDb {
   setKv(key: string, value: string): void
   deleteKv(key: string): void
   getAllKvKeys(): string[]
+  listKvKeysByPrefix(prefix: string, limit?: number): string[]
   listGuestDecks(): StoredGuestDeckRow[]
   upsertGuestDeck(
     localId: string,

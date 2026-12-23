@@ -15,6 +15,8 @@ interface Device {
   store: typeof import("./collectionStore")
   outbox: typeof import("./collectionOutbox")
   sync: typeof import("./collectionSync")
+  row: typeof import("./CollectionEntryRow")
+  catalogDb: typeof import("@/storage/catalogDb").catalogDb
   values: typeof import("convex/values")
 }
 
@@ -26,6 +28,8 @@ function newDevice(): Device {
       store: require("./collectionStore"),
       outbox: require("./collectionOutbox"),
       sync: require("./collectionSync"),
+      row: require("./CollectionEntryRow"),
+      catalogDb: require("@/storage/catalogDb").catalogDb,
       values: require("convex/values"),
     }
   })
@@ -449,6 +453,160 @@ describe("collection sync", () => {
         expect.objectContaining({ name: "Sol Ring", quantity: 1, binderId: "precon-1" }),
         expect.objectContaining({ name: "Lightning Bolt", quantity: 4, binderId: "precon-1" }),
       ]),
+    )
+  })
+
+  it("keeps image URLs on push for older runtimes while hydrating and resolving URL-less pulled entries from catalogDb", async () => {
+    const server = await backend()
+    const owner = await server.account("owner-a")
+    const phone = newDevice()
+    const tablet = newDevice()
+    const solPrinting = {
+      game: "mtg",
+      printingId: "fdn-259",
+      cardId: "oracle-sol",
+      name: "Sol Ring",
+      nameNormalized: "sol ring",
+      setCode: "fdn",
+      collectorNumber: "259",
+      finishes: ["nonfoil"],
+      imageUrl: "https://cards.scryfall.io/normal/fdn-259.jpg",
+      smallImageUrl: "https://cards.scryfall.io/small/fdn-259.jpg",
+    }
+    const ygoPrinting = {
+      game: "yugioh",
+      printingId: "ygo-89631139",
+      cardId: "ygo-89631139",
+      name: "Blue-Eyes White Dragon",
+      nameNormalized: "blue eyes white dragon",
+      setCode: "lob",
+      collectorNumber: "001",
+      finishes: ["nonfoil"],
+      imageUrl: "https://ygo-images.scryve.sow.care/images/yugioh/cards/89631139.jpg",
+    }
+    const jaPokemonPrinting = {
+      game: "pokemon-ja",
+      printingId: "sv1s-001",
+      cardId: "pk-sv1s-001",
+      name: "ピカチュウ",
+      nameNormalized: "ピカチュウ",
+      setCode: "sv1s",
+      collectorNumber: "001",
+      finishes: ["nonfoil"],
+      imageUrl: "https://images.scryve.sow.care/pokemon-ja/sv1s-001.jpg",
+      smallImageUrl: "https://images.scryve.sow.care/pokemon-ja/sv1s-001-sm.jpg",
+    }
+    phone.catalogDb.replacePrintings("mtg", [solPrinting], "v1")
+    phone.catalogDb.replacePrintings("yugioh", [ygoPrinting], "v1")
+    phone.catalogDb.replacePrintings("pokemon-ja", [jaPokemonPrinting], "v1")
+
+    const catalogMatched = phone.store.addCollectionCard({
+      ...solRing,
+      imageUrl: solPrinting.imageUrl,
+      smallImageUrl: solPrinting.smallImageUrl,
+    })
+    const urlLessMtg = phone.store.addCollectionCard({
+      ...solRing,
+      condition: "HP",
+    })
+    const urlLessYgo = phone.store.addCollectionCard({
+      game: "yugioh",
+      cardId: ygoPrinting.cardId,
+      printingId: ygoPrinting.printingId,
+      name: ygoPrinting.name,
+      setCode: ygoPrinting.setCode,
+      collectorNumber: ygoPrinting.collectorNumber,
+    })
+    const urlLessJa = phone.store.addCollectionCard({
+      game: "pokemon",
+      cardId: jaPokemonPrinting.cardId,
+      printingId: jaPokemonPrinting.printingId,
+      name: jaPokemonPrinting.name,
+      setCode: jaPokemonPrinting.setCode,
+      collectorNumber: jaPokemonPrinting.collectorNumber,
+      language: "ja",
+    })
+    const customFallback = phone.store.addCollectionCard({
+      ...bolt,
+      printingId: "unmatched-bolt",
+      imageUrl: "https://custom.example/bolt.jpg",
+      smallImageUrl: "https://custom.example/bolt-small.jpg",
+    })
+    const customImageOnly = phone.store.addCollectionCard({
+      ...solRing,
+      condition: "MP",
+      imageUrl: "https://custom.example/sol-only.jpg",
+    })
+
+    startSync(phone, server.connect(owner.actor, phone).client, owner.subject, "scope-a")
+    await settle()
+
+    const pushed = await owner.records()
+    const byId = new Map(pushed.map((record) => [record.id, record]))
+    expect(byId.get(catalogMatched.id)).toMatchObject({
+      imageUrl: solPrinting.imageUrl,
+      smallImageUrl: solPrinting.smallImageUrl,
+    })
+    expect(byId.get(urlLessMtg.id)).not.toHaveProperty("imageUrl")
+    expect(byId.get(urlLessMtg.id)).not.toHaveProperty("smallImageUrl")
+    expect(byId.get(customFallback.id)).toMatchObject({
+      imageUrl: "https://custom.example/bolt.jpg",
+      smallImageUrl: "https://custom.example/bolt-small.jpg",
+    })
+    expect(byId.get(customImageOnly.id)).toMatchObject({
+      imageUrl: "https://custom.example/sol-only.jpg",
+    })
+    expect(byId.get(customImageOnly.id)).not.toHaveProperty("smallImageUrl")
+
+    startSync(tablet, server.connect(owner.actor, tablet).client, owner.subject, "scope-a")
+    await settle()
+
+    const pulledBeforePack = tablet.store.getCollectionEntry(urlLessMtg.id)!
+    expect(pulledBeforePack.imageUrl).toBeUndefined()
+    expect(pulledBeforePack.smallImageUrl).toBeUndefined()
+    expect(tablet.row.resolveCollectionEntryThumbnail(pulledBeforePack)).toBeUndefined()
+    expect(
+      tablet.row.resolveCollectionEntryThumbnail(
+        tablet.store.getCollectionEntry(customFallback.id)!,
+      ),
+    ).toBe("https://custom.example/bolt-small.jpg")
+
+    tablet.catalogDb.replacePrintings("mtg", [solPrinting], "v1")
+    tablet.catalogDb.replacePrintings("yugioh", [ygoPrinting], "v1")
+    tablet.catalogDb.replacePrintings("pokemon-ja", [jaPokemonPrinting], "v1")
+    expect(tablet.row.resolveCollectionEntryThumbnail(pulledBeforePack)).toBe(
+      solPrinting.smallImageUrl,
+    )
+    expect(
+      tablet.row.resolveCollectionEntryThumbnail(tablet.store.getCollectionEntry(urlLessYgo.id)!),
+    ).toBe(ygoPrinting.imageUrl)
+    expect(
+      tablet.row.resolveCollectionEntryThumbnail(tablet.store.getCollectionEntry(urlLessJa.id)!),
+    ).toBe(jaPokemonPrinting.smallImageUrl)
+
+    const desktop = newDevice()
+    desktop.catalogDb.replacePrintings("mtg", [solPrinting], "v1")
+    desktop.catalogDb.replacePrintings("yugioh", [ygoPrinting], "v1")
+    desktop.catalogDb.replacePrintings("pokemon-ja", [jaPokemonPrinting], "v1")
+    startSync(desktop, server.connect(owner.actor, desktop).client, owner.subject, "scope-a")
+    await settle()
+
+    expect(desktop.store.getCollectionEntry(urlLessMtg.id)).toMatchObject({
+      imageUrl: solPrinting.imageUrl,
+      smallImageUrl: solPrinting.smallImageUrl,
+    })
+    expect(desktop.store.getCollectionEntry(urlLessYgo.id)).toMatchObject({
+      imageUrl: ygoPrinting.imageUrl,
+    })
+    expect(desktop.store.getCollectionEntry(urlLessJa.id)).toMatchObject({
+      imageUrl: jaPokemonPrinting.imageUrl,
+      smallImageUrl: jaPokemonPrinting.smallImageUrl,
+    })
+    const pulledCustomOnly = desktop.store.getCollectionEntry(customImageOnly.id)!
+    expect(pulledCustomOnly.imageUrl).toBe("https://custom.example/sol-only.jpg")
+    expect(pulledCustomOnly.smallImageUrl).toBeUndefined()
+    expect(desktop.row.resolveCollectionEntryThumbnail(pulledCustomOnly)).toBe(
+      "https://custom.example/sol-only.jpg",
     )
   })
 })

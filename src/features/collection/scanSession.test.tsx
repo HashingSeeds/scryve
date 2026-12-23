@@ -1,0 +1,533 @@
+import { act, render } from "@testing-library/react-native"
+
+import type { ScannedPrintingPayload, ScannedPrintingUpdate } from "@/features/decks/CardScanner"
+import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
+import { localCardDb } from "@/storage/localDb"
+import { ThemeProvider } from "@/theme/context"
+import { storage } from "@/utils/storage"
+
+import * as cardPricing from "./cardPricing"
+import { CardsCollection } from "./CardsCollection"
+import {
+  addCollectionCard,
+  createBinder,
+  getCollectionEntry,
+  LOCAL_COLLECTION_SCOPE,
+  setCollectionScope,
+} from "./collectionStore"
+import {
+  addScannedCopy,
+  changeScannedCopy,
+  removeScannedCopy,
+  restoreScannedCopy,
+} from "./scannedCopies"
+import * as scanSessionModule from "./scanSession"
+
+type CapturedScannerProps = {
+  game: string
+  sessionTotalCents?: number
+  onScanPrinting?: (scan: ScannedPrintingPayload) => void
+  onUpdatePrinting?: (id: number, update: ScannedPrintingUpdate) => boolean | void
+  removeCard?: (name: string, scanId?: number) => void
+  restoreCard?: (scanId: number) => boolean | void
+  onGameChange?: (next: "mtg" | "pokemon" | "yugioh" | "onepiece") => void
+  onClose?: () => void
+  into?: {
+    title: string
+    options: {
+      id: string
+      label: string
+      detail?: string
+      selected?: boolean
+      onPress: () => void
+    }[]
+  }
+}
+
+let capturedScanner: CapturedScannerProps | undefined
+const mockCatalogSyncVersions = new Map<string, number>()
+
+jest.mock("convex/react", () => ({
+  useConvex: () => undefined,
+  useAction: () => jest.fn(),
+  useConvexConnectionState: () => ({ isWebSocketConnected: true }),
+}))
+jest.mock("./catalogSync", () => ({
+  useCatalogSync: (game: string) => ({
+    version: mockCatalogSyncVersions.get(game) ?? 1,
+    syncing: false,
+  }),
+  catalogVersion: (game: string) => mockCatalogSyncVersions.get(game) ?? 1,
+}))
+jest.mock("@/features/decks/useCardNameIndex", () => ({
+  useCardNameIndex: () => undefined,
+}))
+jest.mock("@/features/decks/CardSearchScreen", () => ({
+  CardSearch: () => null,
+}))
+jest.mock("./CollectionClaimPrompt", () => ({
+  CollectionClaimPrompt: () => null,
+}))
+jest.mock("./TradeCalculatorModal", () => ({
+  TradeCalculatorModal: () => null,
+}))
+jest.mock("./StoreCheckoutSheet", () => ({
+  StoreCheckoutSheet: () => null,
+}))
+jest.mock("./PrintingPickerSheet", () => ({
+  PrintingPickerSheet: () => null,
+}))
+jest.mock("@/features/decks/CardScanner", () => ({
+  CardScanner: (props: CapturedScannerProps) => {
+    capturedScanner = props
+    return null
+  },
+}))
+
+const printings: CatalogPrinting[] = [
+  {
+    game: "mtg",
+    printingId: "fdn-259",
+    cardId: "oracle-sol",
+    name: "Sol Ring",
+    nameNormalized: "sol ring",
+    setCode: "fdn",
+    collectorNumber: "259",
+    finishes: ["nonfoil", "foil"],
+  },
+  {
+    game: "mtg",
+    printingId: "2xm-141",
+    cardId: "oracle-bolt",
+    name: "Lightning Bolt",
+    nameNormalized: "lightning bolt",
+    setCode: "2xm",
+    collectorNumber: "141",
+    finishes: ["nonfoil", "foil"],
+  },
+]
+
+const initialPrices: CatalogPrice[] = [
+  {
+    game: "mtg",
+    printingId: "fdn-259",
+    finish: "nonfoil",
+    source: "tcgplayer",
+    currency: "USD",
+    retailCents: 200,
+    updatedAt: "2026-12-01T00:00:00Z",
+  },
+  {
+    game: "mtg",
+    printingId: "fdn-259",
+    finish: "foil",
+    source: "tcgplayer",
+    currency: "USD",
+    retailCents: 600,
+    updatedAt: "2026-12-01T00:00:00Z",
+  },
+  {
+    game: "mtg",
+    printingId: "2xm-141",
+    finish: "nonfoil",
+    source: "tcgplayer",
+    currency: "USD",
+    retailCents: 150,
+    updatedAt: "2026-12-01T00:00:00Z",
+  },
+]
+
+describe("scanSession incremental tracking", () => {
+  beforeEach(() => {
+    storage.clearAll()
+    localCardDb.clearAll()
+    catalogDb.clearAll()
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
+    catalogDb.replacePrintings("mtg", printings, "v1")
+    catalogDb.replacePrices("mtg", initialPrices)
+    capturedScanner = undefined
+    mockCatalogSyncVersions.clear()
+  })
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  it("maintains exact running totals and per-binder counts across add, edit, remove, restore, reprice, and reset", () => {
+    const binderA = createBinder({ kind: "binder", name: "Binder A", game: "mtg" })
+    const binderB = createBinder({ kind: "binder", name: "Binder B", game: "mtg" })
+    const session = scanSessionModule.createScanSession()
+
+    const id1 = addScannedCopy(
+      "mtg",
+      {
+        name: "Sol Ring",
+        cardId: "oracle-sol",
+        printingId: "fdn-259",
+        setCode: "fdn",
+        collectorNumber: "259",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "en",
+      },
+      binderA.id,
+    )
+    scanSessionModule.recordScannedItem(session, 1, {
+      entryId: id1,
+      binderId: binderA.id,
+      cents: cardPricing.unitRetailCents("mtg", getCollectionEntry(id1)!),
+    })
+
+    const id2 = addScannedCopy(
+      "mtg",
+      {
+        name: "Sol Ring",
+        cardId: "oracle-sol",
+        printingId: "fdn-259",
+        setCode: "fdn",
+        collectorNumber: "259",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "en",
+      },
+      binderA.id,
+    )
+    expect(id2).toBe(id1)
+    scanSessionModule.recordScannedItem(session, 2, {
+      entryId: id2,
+      binderId: binderA.id,
+      cents: cardPricing.unitRetailCents("mtg", getCollectionEntry(id2)!),
+    })
+
+    const id3 = addScannedCopy(
+      "mtg",
+      {
+        name: "Lightning Bolt",
+        cardId: "oracle-bolt",
+        printingId: "2xm-141",
+        setCode: "2xm",
+        collectorNumber: "141",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "en",
+      },
+      binderB.id,
+    )
+    scanSessionModule.recordScannedItem(session, 3, {
+      entryId: id3,
+      binderId: binderB.id,
+      cents: cardPricing.unitRetailCents("mtg", getCollectionEntry(id3)!),
+    })
+
+    expect(session.totalCents).toBe(550)
+    expect(session.countsByBinder.get(binderA.id)).toBe(2)
+    expect(session.countsByBinder.get(binderB.id)).toBe(1)
+
+    const splitId = changeScannedCopy("mtg", id2, {
+      name: "Sol Ring",
+      printingId: "fdn-259",
+      setCode: "fdn",
+      collectorNumber: "259",
+      finish: "foil",
+      condition: "NM",
+    })!
+    expect(splitId).not.toBe(id1)
+    scanSessionModule.recordScannedItem(session, 2, {
+      entryId: splitId,
+      binderId: binderA.id,
+      cents: cardPricing.unitRetailCents("mtg", getCollectionEntry(splitId)!),
+    })
+    expect(session.totalCents).toBe(950)
+    expect(session.countsByBinder.get(binderA.id)).toBe(2)
+
+    const removed = scanSessionModule.removeScannedItem(session, 3)!
+    const snapshot = removeScannedCopy(removed.entryId)!
+    expect(session.totalCents).toBe(800)
+    expect(session.countsByBinder.has(binderB.id)).toBe(false)
+
+    catalogDb.replacePrices("mtg", [
+      { ...initialPrices[0], retailCents: 300 },
+      { ...initialPrices[1], retailCents: 900 },
+      { ...initialPrices[2], retailCents: 250 },
+    ])
+
+    const batchSpy = jest.spyOn(catalogDb, "getPricesBatch")
+    expect(scanSessionModule.repriceScanSession(session, "mtg", getCollectionEntry)).toBe(1200)
+    expect(batchSpy).toHaveBeenCalledTimes(1)
+
+    const restoredId = restoreScannedCopy(snapshot)
+    scanSessionModule.recordScannedItem(session, 3, {
+      entryId: restoredId,
+      binderId: binderB.id,
+      cents: cardPricing.unitRetailCents("mtg", getCollectionEntry(restoredId)!),
+    })
+    expect(session.totalCents).toBe(1450)
+    expect(session.countsByBinder.get(binderB.id)).toBe(1)
+
+    scanSessionModule.resetScanSession(session)
+    expect(session.items.size).toBe(0)
+    expect(session.totalCents).toBe(0)
+    expect(session.countsByBinder.size).toBe(0)
+  })
+
+  it("wires incremental totals, live binder counts, and one-shot price-pack recompute in CardsCollection", () => {
+    const tradeBinder = createBinder({ kind: "binder", name: "Trade", game: "mtg" })
+    addCollectionCard({
+      game: "mtg",
+      cardId: "oracle-sol",
+      printingId: "fdn-259",
+      name: "Sol Ring",
+      setCode: "fdn",
+      collectorNumber: "259",
+      binderId: tradeBinder.id,
+      quantity: 3,
+    })
+
+    const fullValuations = jest.spyOn(cardPricing, "valueCollectionEntries")
+    const repriceSpy = jest.spyOn(scanSessionModule, "repriceScanSession")
+    const back = { label: "Back", onPress: jest.fn() }
+    const view = render(
+      <ThemeProvider>
+        <CardsCollection game="mtg" scan active back={back} onGameChange={jest.fn()} />
+      </ThemeProvider>,
+    )
+    expect(capturedScanner).toBeDefined()
+    expect(capturedScanner?.sessionTotalCents).toBe(0)
+
+    fullValuations.mockClear()
+
+    act(() => {
+      capturedScanner?.onScanPrinting?.({
+        id: 1,
+        name: "Sol Ring",
+        cardId: "oracle-sol",
+        printingId: "fdn-259",
+        setCode: "fdn",
+        collectorNumber: "259",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "en",
+      })
+    })
+    expect(capturedScanner?.sessionTotalCents).toBe(200)
+    expect(fullValuations).not.toHaveBeenCalled()
+
+    act(() => {
+      capturedScanner?.into?.options
+        .find((option) => option.id === `into-${tradeBinder.id}`)
+        ?.onPress()
+    })
+    act(() => {
+      capturedScanner?.onScanPrinting?.({
+        id: 2,
+        name: "Lightning Bolt",
+        cardId: "oracle-bolt",
+        printingId: "2xm-141",
+        setCode: "2xm",
+        collectorNumber: "141",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "en",
+      })
+    })
+    expect(capturedScanner?.sessionTotalCents).toBe(350)
+    expect(
+      capturedScanner?.into?.options.find((option) => option.id === `into-${tradeBinder.id}`)
+        ?.detail,
+    ).toContain("4")
+    expect(fullValuations).not.toHaveBeenCalled()
+
+    act(() => {
+      expect(
+        capturedScanner?.onUpdatePrinting?.(1, {
+          name: "Sol Ring",
+          printingId: "fdn-259",
+          setCode: "fdn",
+          collectorNumber: "259",
+          finish: "foil",
+          condition: "NM",
+        }),
+      ).toBe(true)
+    })
+    expect(capturedScanner?.sessionTotalCents).toBe(750)
+    expect(fullValuations).not.toHaveBeenCalled()
+
+    act(() => {
+      capturedScanner?.removeCard?.("Lightning Bolt", 2)
+    })
+    expect(capturedScanner?.sessionTotalCents).toBe(600)
+    expect(
+      capturedScanner?.into?.options.find((option) => option.id === `into-${tradeBinder.id}`)
+        ?.detail,
+    ).toContain("3")
+
+    act(() => {
+      expect(capturedScanner?.restoreCard?.(2)).toBe(true)
+    })
+    expect(capturedScanner?.sessionTotalCents).toBe(750)
+    expect(
+      capturedScanner?.into?.options.find((option) => option.id === `into-${tradeBinder.id}`)
+        ?.detail,
+    ).toContain("4")
+    expect(fullValuations).not.toHaveBeenCalled()
+
+    catalogDb.replacePrices("mtg", [
+      { ...initialPrices[0], retailCents: 200 },
+      { ...initialPrices[1], retailCents: 1_000 },
+      { ...initialPrices[2], retailCents: 250 },
+    ])
+    mockCatalogSyncVersions.set("mtg", 2)
+    view.rerender(
+      <ThemeProvider>
+        <CardsCollection game="mtg" scan active back={back} onGameChange={jest.fn()} />
+      </ThemeProvider>,
+    )
+    expect(capturedScanner?.sessionTotalCents).toBe(1_250)
+    expect(repriceSpy).toHaveBeenCalledTimes(1)
+
+    fullValuations.mockClear()
+    repriceSpy.mockClear()
+    act(() => {
+      capturedScanner?.onScanPrinting?.({
+        id: 3,
+        name: "Sol Ring",
+        cardId: "oracle-sol",
+        printingId: "fdn-259",
+        setCode: "fdn",
+        collectorNumber: "259",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "en",
+      })
+    })
+    expect(capturedScanner?.sessionTotalCents).toBe(1_450)
+    expect(fullValuations).not.toHaveBeenCalled()
+    expect(repriceSpy).not.toHaveBeenCalled()
+
+    act(() => {
+      capturedScanner?.onGameChange?.("pokemon")
+    })
+    expect(capturedScanner?.sessionTotalCents).toBe(0)
+
+    act(() => {
+      capturedScanner?.onClose?.()
+    })
+    view.unmount()
+  })
+
+  it("reprices Japanese Pokémon scans when the localized pokemon-ja catalog refreshes", () => {
+    catalogDb.replacePrintings(
+      "pokemon-ja",
+      [
+        {
+          game: "pokemon-ja",
+          printingId: "sv1s-001",
+          cardId: "pkm-pika",
+          name: "Pikachu",
+          nameNormalized: "pikachu",
+          setCode: "sv1s",
+          collectorNumber: "001",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "pokemon-ja",
+          printingId: "sv1s-002",
+          cardId: "pkm-eevee",
+          name: "Eevee",
+          nameNormalized: "eevee",
+          setCode: "sv1s",
+          collectorNumber: "002",
+          finishes: ["nonfoil"],
+        },
+      ],
+      "v1",
+    )
+    catalogDb.replacePrices("pokemon-ja", [
+      {
+        game: "pokemon-ja",
+        printingId: "sv1s-001",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 100,
+        updatedAt: "2026-12-01T00:00:00Z",
+      },
+      {
+        game: "pokemon-ja",
+        printingId: "sv1s-002",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 200,
+        updatedAt: "2026-12-01T00:00:00Z",
+      },
+    ])
+
+    const back = { label: "Back", onPress: jest.fn() }
+    const view = render(
+      <ThemeProvider>
+        <CardsCollection game="pokemon" scan active back={back} onGameChange={jest.fn()} />
+      </ThemeProvider>,
+    )
+
+    act(() => {
+      capturedScanner?.onScanPrinting?.({
+        id: 1,
+        name: "Pikachu",
+        cardId: "pkm-pika",
+        printingId: "sv1s-001",
+        setCode: "sv1s",
+        collectorNumber: "001",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "ja",
+      })
+    })
+    expect(capturedScanner?.sessionTotalCents).toBe(100)
+
+    catalogDb.replacePrices("pokemon-ja", [
+      {
+        game: "pokemon-ja",
+        printingId: "sv1s-001",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 300,
+        updatedAt: "2026-12-02T00:00:00Z",
+      },
+      {
+        game: "pokemon-ja",
+        printingId: "sv1s-002",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 200,
+        updatedAt: "2026-12-02T00:00:00Z",
+      },
+    ])
+    mockCatalogSyncVersions.set("pokemon-ja", 2)
+    view.rerender(
+      <ThemeProvider>
+        <CardsCollection game="pokemon" scan active back={back} onGameChange={jest.fn()} />
+      </ThemeProvider>,
+    )
+    expect(capturedScanner?.sessionTotalCents).toBe(300)
+
+    act(() => {
+      capturedScanner?.onScanPrinting?.({
+        id: 2,
+        name: "Eevee",
+        cardId: "pkm-eevee",
+        printingId: "sv1s-002",
+        setCode: "sv1s",
+        collectorNumber: "002",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "ja",
+      })
+    })
+    expect(capturedScanner?.sessionTotalCents).toBe(500)
+    view.unmount()
+  })
+})

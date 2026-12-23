@@ -144,6 +144,33 @@ export function lookupPrintingPrice(
   return summarizePrintingPrices(rows, finish, condition)
 }
 
+function summarizeLocalizedPrintingPrice(
+  game: string,
+  entry: { printingId: string; finish: string; condition: string; language?: string },
+  getRows: (catalogGame: string, printingId: string) => readonly CatalogPrice[] | undefined,
+): PrintingPriceSummary {
+  const catalogGame = localizedCatalogGame(game, entry.language)
+  const localizedRows = getRows(catalogGame, entry.printingId)
+  const rows =
+    localizedRows && localizedRows.length > 0
+      ? localizedRows
+      : catalogGame !== game
+        ? getRows(game, entry.printingId)
+        : undefined
+  return rows && rows.length > 0 ? summarizePrintingPrices(rows, entry.finish, entry.condition) : {}
+}
+
+export function unitRetailCents(
+  game: string,
+  entry: { printingId: string; finish: string; condition: string; language?: string },
+): number {
+  return (
+    summarizeLocalizedPrintingPrice(game, entry, (catalogGame, printingId) =>
+      catalogDb.getPricesForPrinting(catalogGame, printingId),
+    ).retailCents ?? 0
+  )
+}
+
 export function pricePrintingSummaries(
   game: string,
   printingIds: readonly string[],
@@ -244,14 +271,9 @@ export function valueCollectionEntries<
     const cacheKey = `${catalogGame}\u0000${entry.printingId}\u0000${entry.finish}\u0000${entry.condition}`
     let summary = summaryCache.get(cacheKey)
     if (!summary) {
-      const localizedRows = pricesByCatalogGame.get(catalogGame)?.get(entry.printingId)
-      const rows =
-        localizedRows && localizedRows.length > 0
-          ? localizedRows
-          : catalogGame !== game
-            ? pricesByCatalogGame.get(game)?.get(entry.printingId)
-            : undefined
-      summary = rows ? summarizePrintingPrices(rows, entry.finish, entry.condition) : {}
+      summary = summarizeLocalizedPrintingPrice(game, entry, (catalogGame, printingId) =>
+        pricesByCatalogGame.get(catalogGame)?.get(printingId),
+      )
       summaryCache.set(cacheKey, summary)
     }
     const unitRetail = summary.retailCents ?? 0

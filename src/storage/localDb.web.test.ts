@@ -622,4 +622,25 @@ describe("web local card database", () => {
     expect(localCardDb.getTransferReceipt("op-cap-12")).toBe('[{"i":12}]')
     expect(localCardDb.getTransferReceipt("op-cap-139")).toBe('[{"i":139}]')
   })
+
+  it("lists kv keys by prefix in ascending order with limit parity on web", () => {
+    localCardDb.setKv("scryve.outbox.a/c", "1")
+    localCardDb.setKv("scryve.outbox.a/a", "2")
+    localCardDb.setKv("scryve.outbox.a/b", "3")
+    localCardDb.setKv("scryve.outbox.a0", "4")
+    localCardDb.setKv("wild%card_1\\x", "5")
+    localCardDb.setKv("wildXcardY1\\x", "6")
+
+    expect(localCardDb.listKvKeysByPrefix("scryve.outbox.a/")).toEqual([
+      "scryve.outbox.a/a",
+      "scryve.outbox.a/b",
+      "scryve.outbox.a/c",
+    ])
+    expect(localCardDb.listKvKeysByPrefix("scryve.outbox.a/", 2)).toEqual([
+      "scryve.outbox.a/a",
+      "scryve.outbox.a/b",
+    ])
+    expect(localCardDb.listKvKeysByPrefix("scryve.outbox.a/", 0)).toEqual([])
+    expect(localCardDb.listKvKeysByPrefix("wild%card_1\\")).toEqual(["wild%card_1\\x"])
+  })
 })

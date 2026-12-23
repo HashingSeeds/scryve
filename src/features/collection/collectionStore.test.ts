@@ -344,7 +344,8 @@ describe("collectionStore", () => {
     writeSyncState(scope, { cursor: 1, uploaded: true })
     setCollectionScope(scope)
 
-    const kvKeyScans = jest.spyOn(localCardDb, "getAllKvKeys")
+    const fullKvKeyScans = jest.spyOn(localCardDb, "getAllKvKeys")
+    const prefixKvKeyScans = jest.spyOn(localCardDb, "listKvKeysByPrefix")
     const entryScans = jest.spyOn(localCardDb, "listCollectionEntries")
     const queuedScopes: string[] = []
     const unsub = onSyncRecordsQueued((queuedScope) => queuedScopes.push(queuedScope))
@@ -359,7 +360,8 @@ describe("collectionStore", () => {
       { ...solRing, cardId: "oracle-batch-0", printingId: "fdn-batch-0", name: "Batch Card 0" },
     ]
     addCollectionCards(batch)
-    expect(kvKeyScans).not.toHaveBeenCalled()
+    expect(fullKvKeyScans).not.toHaveBeenCalled()
+    expect(prefixKvKeyScans).not.toHaveBeenCalled()
     expect(entryScans).toHaveBeenCalledTimes(1)
     expect(queuedScopes).toEqual([scope])
     expect(
@@ -371,7 +373,8 @@ describe("collectionStore", () => {
     queuedScopes.length = 0
     entryScans.mockClear()
     addCardsToDeck({ deckKey: "deck-perf", name: "Perf Deck", game: "mtg" }, batch)
-    expect(kvKeyScans).not.toHaveBeenCalled()
+    expect(fullKvKeyScans).not.toHaveBeenCalled()
+    expect(prefixKvKeyScans).not.toHaveBeenCalled()
     expect(entryScans).toHaveBeenCalledTimes(1)
     expect(queuedScopes).toEqual([scope])
     entryScans.mockRestore()
@@ -380,22 +383,28 @@ describe("collectionStore", () => {
     const entryIds = listCollectionEntries({ binderId: null }).map((entry) => entry.id)
     queuedScopes.length = 0
     moveCollectionEntries(entryIds, binder.id)
-    expect(kvKeyScans).not.toHaveBeenCalled()
+    expect(fullKvKeyScans).not.toHaveBeenCalled()
+    expect(prefixKvKeyScans).not.toHaveBeenCalled()
     expect(queuedScopes).toEqual([scope])
     unsub()
 
     setCollectionScope(LOCAL_COLLECTION_SCOPE)
     addDeclinedSyncKeys(scope, ["collectionEntry:other"])
-    kvKeyScans.mockClear()
+    fullKvKeyScans.mockClear()
+    prefixKvKeyScans.mockClear()
     addCollectionCards(batch)
-    expect(kvKeyScans).toHaveBeenCalledTimes(1)
+    expect(fullKvKeyScans).not.toHaveBeenCalled()
+    expect(prefixKvKeyScans).toHaveBeenCalledTimes(1)
 
     const localIds = listCollectionEntries({ binderId: null }).map((entry) => entry.id)
     const localBinder = createBinder({ kind: "binder", name: "Local Target", game: "mtg" })
-    kvKeyScans.mockClear()
+    fullKvKeyScans.mockClear()
+    prefixKvKeyScans.mockClear()
     moveCollectionEntries(localIds, localBinder.id)
-    expect(kvKeyScans).toHaveBeenCalledTimes(1)
-    kvKeyScans.mockRestore()
+    expect(fullKvKeyScans).not.toHaveBeenCalled()
+    expect(prefixKvKeyScans).toHaveBeenCalledTimes(1)
+    fullKvKeyScans.mockRestore()
+    prefixKvKeyScans.mockRestore()
   })
 
   it("checks adopted local binders via point lookups instead of rescanning listBinders per binder", () => {

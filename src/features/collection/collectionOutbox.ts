@@ -1,6 +1,8 @@
 import { Platform } from "react-native"
 import type { FunctionArgs, FunctionReturnType } from "convex/server"
 
+import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
 import {
   LOCAL_COLLECTION_SCOPE,
@@ -9,6 +11,7 @@ import {
 } from "@/storage/localDbTypes"
 
 import type { api } from "../../../convex/_generated/api"
+import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 import { syncRecordFits } from "../../../convex/lib/syncLimits"
 
 export type SyncRecord = FunctionArgs<typeof api.sync.push>["records"][number]
@@ -64,6 +67,64 @@ export function localSyncRecords(scope: string): SyncRecord[] {
   ]
 }
 
+function batchCatalogPrintings(
+  entries: readonly { game: string; printingId: string; language?: string }[],
+): Map<string, Map<string, CatalogPrinting>> {
+  const idsByCatalogGame = new Map<string, string[]>()
+  for (const entry of entries) {
+    const catalogGame = localizedCatalogGame(entry.game, entry.language)
+    const ids = idsByCatalogGame.get(catalogGame)
+    if (ids) ids.push(entry.printingId)
+    else idsByCatalogGame.set(catalogGame, [entry.printingId])
+    if (catalogGame !== entry.game) {
+      const baseIds = idsByCatalogGame.get(entry.game)
+      if (baseIds) baseIds.push(entry.printingId)
+      else idsByCatalogGame.set(entry.game, [entry.printingId])
+    }
+  }
+  const result = new Map<string, Map<string, CatalogPrinting>>()
+  for (const [catalogGame, printingIds] of idsByCatalogGame) {
+    result.set(catalogGame, catalogDb.getPrintingsBatch(catalogGame, printingIds))
+  }
+  return result
+}
+
+function lookupBatchedPrinting(
+  byCatalogGame: Map<string, Map<string, CatalogPrinting>>,
+  entry: { game: string; printingId: string; language?: string },
+): CatalogPrinting | undefined {
+  const catalogGame = localizedCatalogGame(entry.game, entry.language)
+  const localized = byCatalogGame.get(catalogGame)?.get(entry.printingId)
+  if (localized) return localized
+  return catalogGame !== entry.game
+    ? byCatalogGame.get(entry.game)?.get(entry.printingId)
+    : undefined
+}
+
+export function catalogPrintingsForPulledRecords(
+  records: readonly PulledRecord[],
+): Map<PulledRecord, CatalogPrinting> {
+  const needsImages: Extract<PulledRecord, { type: "collectionEntry" }>[] = []
+  for (const record of records) {
+    if (
+      record.type === "collectionEntry" &&
+      record.deletedAt === undefined &&
+      !record.imageUrl &&
+      !record.smallImageUrl
+    ) {
+      needsImages.push(record)
+    }
+  }
+  const resolved = new Map<PulledRecord, CatalogPrinting>()
+  if (needsImages.length === 0) return resolved
+  const printingsByGame = batchCatalogPrintings(needsImages)
+  for (const record of needsImages) {
+    const printing = lookupBatchedPrinting(printingsByGame, record)
+    if (printing) resolved.set(record, printing)
+  }
+  return resolved
+}
+
 const outboxKey = (scope: string, key: string) => `${OUTBOX_PREFIX}${scope}/${key}`
 
 /** why: queues only for accounts that sync here, so free and signed-out edits write nothing extra. One row per record keeps only its newest change. Oversized records stay on this device. */
@@ -97,8 +158,7 @@ export function clearLeakedSyncOutbox(scope: string, options?: { force?: boolean
   if (!options?.force && (!state || state.uploaded || state.cursor !== 0)) return
   const prefix = outboxKey(scope, "")
   localCardDb.transaction(() => {
-    for (const key of localCardDb.getAllKvKeys()) {
-      if (!key.startsWith(prefix)) continue
+    for (const key of localCardDb.listKvKeysByPrefix(prefix)) {
       if (!options?.force) {
         const raw = localCardDb.getKv(key)
         if (raw) {
@@ -168,8 +228,7 @@ export function unclaimedLocalRecords(
 
 const declinedScopes = (): string[] =>
   localCardDb
-    .getAllKvKeys()
-    .filter((key) => key.startsWith(CLAIM_DECLINED_PREFIX))
+    .listKvKeysByPrefix(CLAIM_DECLINED_PREFIX)
     .map((key) => key.slice(CLAIM_DECLINED_PREFIX.length))
 
 export interface ClaimRestrictions {
@@ -246,14 +305,10 @@ export function pendingSyncRecord(scope: string, key: string): SyncRecord | unde
 
 export function pendingSyncRecords(scope: string, limit: number): SyncRecord[] {
   const prefix = outboxKey(scope, "")
-  return localCardDb
-    .getAllKvKeys()
-    .filter((key) => key.startsWith(prefix))
-    .slice(0, limit)
-    .flatMap((key) => {
-      const raw = localCardDb.getKv(key)
-      return raw ? [JSON.parse(raw) as SyncRecord] : []
-    })
+  return localCardDb.listKvKeysByPrefix(prefix, limit).flatMap((key) => {
+    const raw = localCardDb.getKv(key)
+    return raw ? [JSON.parse(raw) as SyncRecord] : []
+  })
 }
 
 export function dropPendingSyncRecord(scope: string, key: string): void {
