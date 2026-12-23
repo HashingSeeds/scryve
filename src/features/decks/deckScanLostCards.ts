@@ -168,7 +168,7 @@ function tryMigrateSourceToTarget(
     clearPersistedAlias(fromVersionKey, scope)
     return []
   }
-  const toCards = parseLostCards(loadString(toStorageKey))
+  const toCards = readRawLostCards(toStorageKey)
   const merged = [...toCards, ...fromCards]
   if (saveString(toStorageKey, JSON.stringify(merged))) {
     failedLostCardsByKey.delete(toStorageKey)
@@ -187,20 +187,16 @@ export function loadUnresolvedLostCards(
   const resolvedKey = resolveVersionKey(deckVersionKey, scope)
   const key = lostCardsStorageKey(resolvedKey, scope)
   if (!key) return []
-  const failed = failedLostCardsByKey.get(key)
-  if (failed) {
-    if (writeRawLostCards(key, failed)) {
-      for (const sourceKey of sourceKeysForTarget(resolvedKey, scope)) {
-        const sourceStorageKey = lostCardsStorageKey(sourceKey, scope)
-        if (sourceStorageKey) clearRawLostCards(sourceStorageKey)
-        clearPersistedAlias(sourceKey, scope)
-      }
-    }
-    return [...failed]
-  }
   const pendingFromSources: DeckScanLostCard[] = []
   for (const sourceKey of sourceKeysForTarget(resolvedKey, scope)) {
     pendingFromSources.push(...tryMigrateSourceToTarget(sourceKey, resolvedKey, scope))
+  }
+  const failed = failedLostCardsByKey.get(key)
+  if (failed) {
+    if (pendingFromSources.length === 0) {
+      writeRawLostCards(key, failed)
+    }
+    return pendingFromSources.length > 0 ? [...failed, ...pendingFromSources] : [...failed]
   }
   const targetCards = parseLostCards(loadString(key))
   return pendingFromSources.length > 0 ? [...targetCards, ...pendingFromSources] : targetCards

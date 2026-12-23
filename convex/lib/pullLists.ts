@@ -1,5 +1,7 @@
 import { type Infer, v } from "convex/values"
 
+import { systemDefinition } from "./systems"
+
 export const MAX_PULL_LIST_ITEMS = 300
 export const MAX_PULL_LIST_TITLE_LENGTH = 120
 export const MAX_PULL_LIST_QUANTITY = 999
@@ -188,4 +190,21 @@ export function planPullListItemImport(args: {
     copies,
     inferredLegacyCopyIds: allCopies.slice(0, skip).map((copy) => copy.id),
   }
+}
+
+const SCRYFALL_UUID_PATTERN = /^[0-9a-f-]{36}$/i
+
+export function hasValidPullListDeckChangeIds(
+  game: string,
+  ids: { cardId?: string; printingId?: string },
+): boolean {
+  if (systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall") {
+    return Boolean(
+      ids.cardId &&
+      ids.printingId &&
+      SCRYFALL_UUID_PATTERN.test(ids.cardId) &&
+      SCRYFALL_UUID_PATTERN.test(ids.printingId),
+    )
+  }
+  return Boolean(ids.cardId || ids.printingId)
 }

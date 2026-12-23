@@ -41,9 +41,9 @@ import {
 import { nameSearchKey } from "../../../convex/lib/games/cards"
 import {
   MAX_PULL_LIST_BYTES,
-  MAX_PULL_LIST_COPIES,
   MAX_PULL_LIST_ITEMS,
   MAX_PULL_LIST_QUANTITY,
+  hasValidPullListDeckChangeIds,
   planPullListItemImport,
   pullListPayloadBytes,
   type PullListItem,
@@ -729,9 +729,8 @@ function validateBuiltPullList(payload: {
   items: PullListItemInput[]
 }): PullListBuildResult {
   if (payload.items.length === 0) return { ok: false, reason: "empty" }
-  const totalCopies = payload.items.reduce((sum, item) => sum + item.quantity, 0)
   const bytes = pullListPayloadBytes(payload)
-  if (bytes > MAX_PULL_LIST_BYTES || totalCopies > MAX_PULL_LIST_COPIES) {
+  if (bytes > MAX_PULL_LIST_BYTES) {
     return { ok: false, reason: "tooLarge", bytes, maxBytes: MAX_PULL_LIST_BYTES }
   }
   return { ok: true, items: payload.items }
@@ -1220,12 +1219,25 @@ export function resolvePullListCollectionInputs(
   return results
 }
 
+function resolveDeckChangePrinting(
+  game: string,
+  copyName: string,
+  copy: Pick<PullListPulledCopy, "cardId" | "printingId" | "setCode" | "collectorNumber">,
+): CatalogPrinting | undefined {
+  const exact = resolveCopyCatalogPrinting(game, copyName, copy)
+  if (exact) return exact
+  if (copy.printingId || copy.setCode || copy.collectorNumber) return undefined
+  const candidates = catalogDb.findPrintingsByName(game, normalizePrintingName(copyName))
+  return candidates.find((candidate) => !candidate.variant) ?? candidates[0]
+}
+
 export function buildPullListDeckChanges(
   game: string,
   entries: readonly UnimportedPullListItem[],
 ): PullListDeckChange[] {
   const byKey = new Map<string, PullListDeckChange>()
   const push = (change: PullListDeckChange) => {
+    if (!hasValidPullListDeckChangeIds(game, change)) return
     const key = [
       change.kind,
       change.name,
@@ -1255,7 +1267,7 @@ export function buildPullListDeckChanges(
           copy.name && nameSearchKey(copy.name) !== nameSearchKey(item.name),
         )
         const copyHasOwnSetOrCollector = Boolean(copy.setCode || copy.collectorNumber)
-        const printing = resolveCopyCatalogPrinting(game, copyName, copy)
+        const printing = resolveDeckChangePrinting(game, copyName, copy)
         const canFallbackItem =
           !isDifferentCard &&
           !copy.printingId &&
@@ -1283,7 +1295,7 @@ export function buildPullListDeckChanges(
       }
       const remaining = entry.quantity - selectedCopies.length
       if (remaining > 0) {
-        const printing = item.printingId ? catalogDb.getPrinting(game, item.printingId) : undefined
+        const printing = resolveDeckChangePrinting(game, item.name, item)
         push({
           kind: "add",
           name: printing?.name ?? item.name,
@@ -1300,7 +1312,7 @@ export function buildPullListDeckChanges(
     for (const copy of selectedCopies) {
       if (!copy.replacement) continue
       const copyName = copy.name ?? item.name
-      const printing = resolveCopyCatalogPrinting(game, copyName, copy)
+      const printing = resolveDeckChangePrinting(game, copyName, copy)
       push({
         kind: "replace",
         name: printing?.name ?? copyName,
@@ -1803,6 +1815,7 @@ export function formatPullListCopiesSummary(
   const sourceCopies = hasExplicitCopies ? copies : item.pulledCopies
   const itemKey = nameSearchKey(item.name)
   const grouped = new Map<string, { label: string; count: number }>()
+  let overflowCount = 0
   const appendGroup = (
     entry: {
       name?: string
@@ -1813,6 +1826,7 @@ export function formatPullListCopiesSummary(
       replacement?: boolean
     },
     count: number,
+    allowOverflow = false,
   ) => {
     const hasDifferentName = Boolean(entry.name && nameSearchKey(entry.name) !== itemKey)
     const nameLabel =
@@ -1830,7 +1844,10 @@ export function formatPullListCopiesSummary(
       formatFinishLabel(entry.finish),
       formatConditionLabel(entry.condition),
     ])
-    if (!label) return
+    if (!label) {
+      if (allowOverflow && count > 0) overflowCount += count
+      return
+    }
     const existing = grouped.get(label)
     if (existing) existing.count += count
     else grouped.set(label, { label, count })
@@ -1838,16 +1855,18 @@ export function formatPullListCopiesSummary(
   if (sourceCopies && sourceCopies.length > 0) {
     for (const copy of sourceCopies) appendGroup(copy, 1)
   } else if (!hasExplicitCopies && item.copySummary && item.copySummary.length > 0) {
-    for (const summary of item.copySummary) appendGroup(summary, summary.count)
+    for (const summary of item.copySummary) appendGroup(summary, summary.count, true)
   } else {
     return ""
   }
-  if (grouped.size === 0) return ""
-  return joinParts(
-    [...grouped.values()].map(({ label, count }) =>
-      count > 1 ? `${formatCopies(count)} ${label}` : label,
-    ),
+  if (grouped.size === 0 && overflowCount === 0) return ""
+  const parts = [...grouped.values()].map(({ label, count }) =>
+    count > 1 ? `${formatCopies(count)} ${label}` : label,
   )
+  if (overflowCount > 0) {
+    parts.push(translate("decks:issues.more", { count: overflowCount }))
+  }
+  return joinParts(parts)
 }
 
 export async function sharePullListLink(

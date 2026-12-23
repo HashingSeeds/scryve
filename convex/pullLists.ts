@@ -18,6 +18,7 @@ import {
   MAX_PULL_LIST_ITEMS,
   MAX_PULL_LIST_QUANTITY,
   MAX_PULL_LIST_TITLE_LENGTH,
+  hasValidPullListDeckChangeIds,
   planPullListItemImport,
   pullListImportQuantityValidator,
   pullListItemInputValidator,
@@ -2156,8 +2157,6 @@ export const ackImport = mutation({
   },
 })
 
-const UUID_PATTERN = /^[0-9a-f-]{36}$/i
-
 const pullListDeckChangeValidator = v.object({
   kind: v.union(v.literal("add"), v.literal("replace")),
   name: v.string(),
@@ -2433,18 +2432,7 @@ export const applyDeckListUpdates = mutation({
         skippedIndexes.push(changeIndex)
         continue
       }
-      if (game === DEFAULT_DECK_GAME) {
-        if (
-          !cardId ||
-          !printingId ||
-          !UUID_PATTERN.test(cardId) ||
-          !UUID_PATTERN.test(printingId)
-        ) {
-          skippedCount += 1
-          skippedIndexes.push(changeIndex)
-          continue
-        }
-      } else if (!cardId && !printingId) {
+      if (!hasValidPullListDeckChangeIds(game, { cardId, printingId })) {
         skippedCount += 1
         skippedIndexes.push(changeIndex)
         continue

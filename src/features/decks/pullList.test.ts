@@ -1,5 +1,6 @@
 import {
   buildPullListDeckChanges,
+  buildToBuyPullListItems,
   clearPendingPullListDeckUpdates,
   flushPendingPullListAcks,
   flushPendingPullListDeckUpdates,
@@ -12,7 +13,7 @@ import {
   selectUnimportedCopies,
   unimportedPullListItems,
 } from "./pullList"
-import type { PullListItem } from "../../../convex/lib/pullLists"
+import { summarizePulledCopies, type PullListItem } from "../../../convex/lib/pullLists"
 
 describe("pullList helpers", () => {
   it("ignores offered items when matching scans and suggests same-name printing mismatches for replacement", () => {
@@ -142,25 +143,34 @@ describe("pullList helpers", () => {
   })
 
   it("builds deck list update changes for replacements and offered additions only", () => {
+    const boltCardId = "11111111-1111-4111-8111-111111111111"
+    const boltPrintId = "22222222-2222-4222-8222-222222222222"
+    const chainCardId = "33333333-3333-4333-8333-333333333333"
+    const chainPrintId = "44444444-4444-4444-8444-444444444444"
+    const signetCardId = "55555555-5555-4555-8555-555555555555"
+    const signetPrintId = "66666666-6666-4666-8666-666666666666"
+    const solCardId = "77777777-7777-4777-8777-777777777777"
+    const solOldPrintId = "88888888-8888-4888-8888-888888888888"
+    const solNewPrintId = "99999999-9999-4999-8999-999999999999"
     const requested: PullListItem = {
       id: "req-1",
       name: "Lightning Bolt",
       quantity: 2,
       pulled: 2,
-      cardId: "oracle-bolt",
-      printingId: "fdn-123",
+      cardId: boltCardId,
+      printingId: boltPrintId,
       pulledCopies: [
         {
           id: "c-match",
           name: "Lightning Bolt",
-          cardId: "oracle-bolt",
-          printingId: "fdn-123",
+          cardId: boltCardId,
+          printingId: boltPrintId,
         },
         {
           id: "c-replace",
           name: "Chain Lightning",
-          cardId: "oracle-chain",
-          printingId: "dmr-113",
+          cardId: chainCardId,
+          printingId: chainPrintId,
           replacement: true,
         },
       ],
@@ -171,14 +181,14 @@ describe("pullList helpers", () => {
       quantity: 1,
       pulled: 1,
       offered: true,
-      cardId: "oracle-signet",
-      printingId: "cmm-367",
+      cardId: signetCardId,
+      printingId: signetPrintId,
       pulledCopies: [
         {
           id: "c-add",
           name: "Arcane Signet",
-          cardId: "oracle-signet",
-          printingId: "cmm-367",
+          cardId: signetCardId,
+          printingId: signetPrintId,
         },
       ],
     }
@@ -187,14 +197,14 @@ describe("pullList helpers", () => {
       name: "Sol Ring",
       quantity: 1,
       pulled: 1,
-      cardId: "oracle-sol",
-      printingId: "slc-100",
+      cardId: solCardId,
+      printingId: solOldPrintId,
       pulledCopies: [
         {
           id: "c-sol-swap",
           name: "Sol Ring",
-          cardId: "oracle-sol",
-          printingId: "cmm-410",
+          cardId: solCardId,
+          printingId: solNewPrintId,
           replacement: true,
         },
       ],
@@ -210,28 +220,28 @@ describe("pullList helpers", () => {
         kind: "replace",
         name: "Chain Lightning",
         quantity: 1,
-        cardId: "oracle-chain",
-        printingId: "dmr-113",
+        cardId: chainCardId,
+        printingId: chainPrintId,
         replacedName: "Lightning Bolt",
-        replacedCardId: "oracle-bolt",
-        replacedPrintingId: "fdn-123",
+        replacedCardId: boltCardId,
+        replacedPrintingId: boltPrintId,
       },
       {
         kind: "add",
         name: "Arcane Signet",
         quantity: 1,
-        cardId: "oracle-signet",
-        printingId: "cmm-367",
+        cardId: signetCardId,
+        printingId: signetPrintId,
       },
       {
         kind: "replace",
         name: "Sol Ring",
         quantity: 1,
-        cardId: "oracle-sol",
-        printingId: "cmm-410",
+        cardId: solCardId,
+        printingId: solNewPrintId,
         replacedName: "Sol Ring",
-        replacedCardId: "oracle-sol",
-        replacedPrintingId: "slc-100",
+        replacedCardId: solCardId,
+        replacedPrintingId: solOldPrintId,
       },
     ])
   })
@@ -608,6 +618,8 @@ describe("pullList helpers", () => {
   })
 
   it("keeps distinct same-name replacement targets separate by replacedCardId", () => {
+    const repCardId = "11111111-1111-4111-8111-111111111111"
+    const repPrintId = "22222222-2222-4222-8222-222222222222"
     const changes = buildPullListDeckChanges("mtg", [
       {
         item: {
@@ -622,8 +634,8 @@ describe("pullList helpers", () => {
           {
             id: "rep-1",
             name: "Replacement",
-            cardId: "rep-card",
-            printingId: "rep-print",
+            cardId: repCardId,
+            printingId: repPrintId,
             replacement: true,
           },
         ],
@@ -641,8 +653,8 @@ describe("pullList helpers", () => {
           {
             id: "rep-2",
             name: "Replacement",
-            cardId: "rep-card",
-            printingId: "rep-print",
+            cardId: repCardId,
+            printingId: repPrintId,
             replacement: true,
           },
         ],
@@ -1017,10 +1029,20 @@ describe("pullList helpers", () => {
     const offeredItem: PullListItem = {
       id: "offer-ring",
       name: "Sol Ring",
+      cardId: "11111111-1111-4111-8111-111111111111",
+      printingId: "22222222-2222-4222-8222-222222222222",
       quantity: 1,
       pulled: 1,
       offered: true,
-      pulledCopies: [{ id: "ring-1", name: "Sol Ring", printingId: "cmm-410", finish: "nonfoil" }],
+      pulledCopies: [
+        {
+          id: "ring-1",
+          name: "Sol Ring",
+          cardId: "11111111-1111-4111-8111-111111111111",
+          printingId: "22222222-2222-4222-8222-222222222222",
+          finish: "nonfoil",
+        },
+      ],
     }
     let resolveDeckUpdate!: (value: {
       status: "updated" | "not_found"
@@ -1212,19 +1234,23 @@ describe("pullList helpers", () => {
 
   it("retains skipped deck changes under a new operationId without replaying already-applied changes", async () => {
     const token = "pull-list-partial-skip-retry"
+    const ringCardId = "11111111-1111-4111-8111-111111111111"
+    const ringPrintId = "22222222-2222-4222-8222-222222222222"
+    const signetCardId = "33333333-3333-4333-8333-333333333333"
+    const signetPrintId = "44444444-4444-4444-8444-444444444444"
     const addChange = {
       kind: "add" as const,
       name: "Sol Ring",
       quantity: 1,
-      cardId: "ring-card",
-      printingId: "ring-print",
+      cardId: ringCardId,
+      printingId: ringPrintId,
     }
     const replaceChange = {
       kind: "replace" as const,
       name: "Arcane Signet",
       quantity: 1,
-      cardId: "signet-card",
-      printingId: "signet-print",
+      cardId: signetCardId,
+      printingId: signetPrintId,
       replacedName: "Missing Card",
     }
     const offeredItem: PullListItem = {
@@ -1233,14 +1259,14 @@ describe("pullList helpers", () => {
       quantity: 1,
       pulled: 1,
       offered: true,
-      cardId: "ring-card",
-      printingId: "ring-print",
+      cardId: ringCardId,
+      printingId: ringPrintId,
       pulledCopies: [
         {
           id: "c-add",
           name: "Sol Ring",
-          cardId: "ring-card",
-          printingId: "ring-print",
+          cardId: ringCardId,
+          printingId: ringPrintId,
           finish: "nonfoil",
         },
       ],
@@ -1254,8 +1280,8 @@ describe("pullList helpers", () => {
         {
           id: "c-rep",
           name: "Arcane Signet",
-          cardId: "signet-card",
-          printingId: "signet-print",
+          cardId: signetCardId,
+          printingId: signetPrintId,
           finish: "nonfoil",
           replacement: true,
         },
@@ -1393,5 +1419,68 @@ describe("pullList helpers", () => {
     expect(entry.collectorNumber).toBe("")
     expect(entry.imageUrl).toBeUndefined()
     expect(entry.smallImageUrl).toBeUndefined()
+  })
+
+  it("omits ID-less untrusted MTG add and replace changes when catalog IDs are unavailable", () => {
+    const untrustedOffered: PullListItem = {
+      id: "offer-untrusted",
+      name: "Unknown Symbol Card",
+      quantity: 1,
+      pulled: 1,
+      offered: true,
+      pulledCopies: [{ id: "c-add-untrusted", name: "Unknown Symbol Card", finish: "nonfoil" }],
+    }
+    const untrustedReplaced: PullListItem = {
+      id: "req-untrusted-replace",
+      name: "Lightning Bolt",
+      quantity: 1,
+      pulled: 1,
+      pulledCopies: [
+        {
+          id: "c-rep-untrusted",
+          name: "Unknown Replacement Card",
+          finish: "nonfoil",
+          replacement: true,
+        },
+      ],
+    }
+    expect(
+      buildPullListDeckChanges("mtg", [
+        { item: untrustedOffered, quantity: 1, copies: untrustedOffered.pulledCopies },
+        { item: untrustedReplaced, quantity: 1, copies: untrustedReplaced.pulledCopies },
+      ]),
+    ).toEqual([])
+  })
+
+  it("renders the overflow indicator from copySummary when an item has five distinct copy groups", () => {
+    const copies = [
+      { id: "c1", setCode: "fdn", collectorNumber: "1", finish: "nonfoil" },
+      { id: "c2", setCode: "dmr", collectorNumber: "2", finish: "foil" },
+      { id: "c3", setCode: "cmm", collectorNumber: "3", finish: "nonfoil" },
+      { id: "c4", setCode: "sld", collectorNumber: "4", finish: "etched" },
+      { id: "c5", setCode: "lea", collectorNumber: "5", finish: "nonfoil" },
+    ]
+    const item: PullListItem = {
+      id: "five-groups",
+      name: "Lightning Bolt",
+      quantity: 5,
+      pulled: 5,
+      copySummary: summarizePulledCopies(copies),
+    }
+
+    const formatted = formatPullListCopiesSummary(item)
+    expect(formatted).toContain("FDN")
+    expect(formatted).toContain("DMR")
+    expect(formatted).toContain("CMM")
+    expect(formatted).toContain("+2")
+  })
+
+  it("does not reject To-buy pull lists above 2000 total quantity when payload bytes fit", () => {
+    const built = buildToBuyPullListItems("mtg", [
+      { id: "tb-1", name: "Plains", quantity: 700, done: false, addedAt: 1 },
+      { id: "tb-2", name: "Island", quantity: 700, done: false, addedAt: 2 },
+      { id: "tb-3", name: "Swamp", quantity: 700, done: false, addedAt: 3 },
+    ])
+    expect(built.ok).toBe(true)
   })
 })

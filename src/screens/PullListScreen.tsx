@@ -1324,7 +1324,10 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           showQuantity={false}
           card={(() => {
             const resolvedCopies = focusedCopies ?? focusedItem.pulledCopies
-            const singleCopy = resolvedCopies?.length === 1 ? resolvedCopies[0] : undefined
+            const canUsePulledCopy =
+              focusedItem.offered || focusedItem.pulled >= focusedItem.quantity
+            const singleCopy =
+              canUsePulledCopy && resolvedCopies?.length === 1 ? resolvedCopies[0] : undefined
             const isDifferentCardReplacement = Boolean(
               singleCopy?.replacement &&
               singleCopy.name &&
@@ -1441,7 +1444,6 @@ function PullListItemRow({
   const checked = item.pulled >= item.quantity
   const pulledSummary = formatPullListCopiesSummary(item)
   const requestedDetail = joinParts([
-    item.offered ? translate("decks:pullList.addedBadge") : "",
     item.setCode ? item.setCode.toUpperCase() : "",
     item.collectorNumber ? `#${item.collectorNumber}` : "",
     formatCondition(item.condition),
@@ -1449,9 +1451,14 @@ function PullListItemRow({
   const detail = item.offered
     ? joinParts([translate("decks:pullList.addedBadge"), pulledSummary || requestedDetail])
     : pulledSummary || requestedDetail
-  const singleCopy = item.pulledCopies?.length === 1 ? item.pulledCopies[0] : undefined
+  const canUsePulledThumb = item.offered || checked
+  const singleCopy =
+    canUsePulledThumb && item.pulledCopies?.length === 1 ? item.pulledCopies[0] : undefined
   const singleSummary =
-    !singleCopy && item.copySummary?.length === 1 && item.copySummary[0].count === 1
+    canUsePulledThumb &&
+    !singleCopy &&
+    item.copySummary?.length === 1 &&
+    item.copySummary[0].count === 1
       ? item.copySummary[0]
       : undefined
   const summaryPrinting = singleSummary

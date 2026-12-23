@@ -768,4 +768,36 @@ describe("deck version card writes", () => {
     expect(storage.loadString(`deckScan.lostCards.${scope}.${fromKey}`)).toBeNull()
     saveUnresolvedLostCards(toKey, [], scope)
   })
+
+  it("preserves both pre-existing failed target fallback cards and pending source cards across recovery", () => {
+    const scope = scopedOwnerId("owner-target-fallback")
+    const fromKey = `synced:${deckId}:local:provisional-merge`
+    const toKey = `synced:${deckId}:server-merge-dest`
+    saveUnresolvedLostCards(fromKey, [{ name: "Swords to Plowshares", quantity: 1 }], scope)
+
+    const realSave = storage.saveString
+    const spy = jest.spyOn(storage, "saveString").mockImplementation((key, value) => {
+      if (key.includes(toKey)) return false
+      return realSave(key, value)
+    })
+    try {
+      expect(saveUnresolvedLostCards(toKey, [{ name: "Brainstorm", quantity: 1 }], scope)).toBe(
+        false,
+      )
+      migrateUnresolvedLostCards(fromKey, toKey, scope)
+      expect(loadUnresolvedLostCards(toKey, scope)).toEqual([
+        { name: "Brainstorm", quantity: 1 },
+        { name: "Swords to Plowshares", quantity: 1 },
+      ])
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(loadUnresolvedLostCards(toKey, scope)).toEqual([
+      { name: "Brainstorm", quantity: 1 },
+      { name: "Swords to Plowshares", quantity: 1 },
+    ])
+    expect(storage.loadString(`deckScan.lostCards.${scope}.${fromKey}`)).toBeNull()
+    saveUnresolvedLostCards(toKey, [], scope)
+  })
 })
