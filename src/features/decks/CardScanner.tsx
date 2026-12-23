@@ -98,7 +98,6 @@ import { outlinedCardInView, type ScanFraming } from "./cardTextLayout"
 import type { DeckScanSlot } from "./deckScanSlot"
 import {
   applyPokemonScanBandLanguages,
-  CJK_PROBE_EMPTY_CLEAR_STREAK,
   dismissLanguageMismatchHint,
   newCjkOcrProbeState,
   newLanguageMismatchHintState,
@@ -1441,18 +1440,9 @@ function ScanSession({
       setShowLanguageHint(false)
       setShowChineseHint(true)
     }
-    if (
-      probeFrame === "matched" ||
-      (probeFrame === "empty" && scan.emptyFrames >= CJK_PROBE_EMPTY_CLEAR_STREAK)
-    ) {
-      if (languageHintState.current.active) {
-        dismissLanguageMismatchHint(languageHintState.current)
-        setShowLanguageHint(false)
-      }
-      if (chineseHintState.current.active) {
-        dismissLanguageMismatchHint(chineseHintState.current)
-        setShowChineseHint(false)
-      }
+    if (step.kind === "locked") {
+      dismissLanguageMismatchHint(chineseHintState.current)
+      setShowChineseHint(false)
     }
     if (match) {
       const named = cardRead.current

@@ -1,3 +1,6 @@
+import { catalogDb } from "@/storage/catalogDb"
+
+import { cardNameIndex } from "./cardNameMatch"
 import { cardScanSpec, scanOcrBands } from "./cardScan"
 import {
   applyPokemonScanBandLanguages,
@@ -16,6 +19,7 @@ import {
   stepCjkOcrProbe,
   stepLanguageMismatchHint,
 } from "./languageMismatchHint"
+import { readScanFrame } from "./scanFrame"
 
 describe("languageMismatchHint", () => {
   it("recognizes Japanese and Chinese Pokémon evidence without conflating them", () => {
@@ -118,9 +122,10 @@ describe("languageMismatchHint", () => {
       pokemonScanLanguage: "en",
       probeCjk: false,
     })
-    expect(iosEnNormal).toBe(pokemonIosBands)
     expect(iosEnNormal[0].level).toBe("fast")
-    expect(iosEnNormal[0].languages).toBeUndefined()
+    expect(iosEnNormal[0].fallback).toBe(true)
+    expect(iosEnNormal[0].languages).toEqual(POKEMON_JA_OCR_LANGUAGES)
+    expect(iosEnNormal[1].languages).toBeUndefined()
 
     const iosEnProbe = applyPokemonScanBandLanguages(pokemonIosBands, {
       platform: "ios",
@@ -189,5 +194,72 @@ describe("languageMismatchHint", () => {
       probeCjk: true,
     })
     expect(gundamProbe).toBe(gundamIosBands)
+  })
+
+  it("keeps a Chinese Pokémon card with a colliding collector number unmatched when CJK fallback reads Han", () => {
+    catalogDb.replacePrintings(
+      "pokemon",
+      [
+        {
+          game: "pokemon",
+          printingId: "tcg:raikou-121",
+          cardId: "raikou-ex",
+          name: "Raikou ex",
+          nameNormalized: "raikou ex",
+          setCode: "sv1",
+          collectorNumber: "121/103",
+          finishes: ["foil"],
+        },
+      ],
+      "v1",
+    )
+    try {
+      const nameIndex = cardNameIndex(["Raikou ex"])
+      const frame = readScanFrame({
+        game: "pokemon",
+        profile: "pokemon_tcg",
+        nameIndex,
+        upsideDown: false,
+        framing: {
+          view: { width: 400, height: 800 },
+          frame: { x: 40, y: 120, width: 320, height: 448 },
+        },
+        photo: {
+          width: 400,
+          height: 800,
+          cardCorners: [
+            { x: 40, y: 120 },
+            { x: 360, y: 120 },
+            { x: 360, y: 568 },
+            { x: 40, y: 568 },
+          ],
+          lines: [
+            {
+              text: "基础 喷火龙ex HP 330",
+              x: 60,
+              y: 140,
+              width: 260,
+              height: 24,
+              angle: 0,
+              confidence: 0.9,
+            },
+          ],
+          bottomLines: [
+            {
+              text: "csv1C 121/103",
+              x: 60,
+              y: 530,
+              width: 140,
+              height: 18,
+              angle: 0,
+              confidence: 0.9,
+            },
+          ],
+        },
+      })
+      expect(frame.read).toBeUndefined()
+    } finally {
+      catalogDb.replacePrintings("pokemon", [], "v0")
+    }
   })
 })

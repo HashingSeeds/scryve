@@ -86,16 +86,18 @@ export function applyPokemonScanBandLanguages(
       languages: POKEMON_CJK_PROBE_LANGUAGES,
     }))
   }
-  if (
-    options.supportsJaCatalog &&
-    options.pokemonJaAvailable &&
-    options.pokemonScanLanguage === "ja"
-  ) {
+  const includeJaLanguages =
+    (options.platform === "ios" && options.pokemonLanguageMode) ||
+    (options.supportsJaCatalog &&
+      options.pokemonJaAvailable &&
+      options.pokemonScanLanguage === "ja")
+  if (includeJaLanguages) {
     return [
       {
         ...bands[0],
-        level: "accurate" as const,
-        fallback: false,
+        ...(options.pokemonScanLanguage === "ja"
+          ? { level: "accurate" as const, fallback: false }
+          : {}),
         languages: POKEMON_JA_OCR_LANGUAGES,
       },
       ...bands.slice(1),
