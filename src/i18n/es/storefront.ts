@@ -39,6 +39,8 @@ export default {
       play: "Compartan un teléfono, conecten teléfonos en la misma red Wi-Fi para compartir las vidas, o inicia sesión para jugar desde cualquier lugar.",
       games: "Compatible con {{games}}.",
       decks: "Guarda tus mazos y consulta tu % de victorias y el historial de tus encuentros.",
+      collection:
+        "Escanea cartas de Magic, Pokémon y Yu-Gi-Oh! con tu cámara, consulta precios, organiza tu colección en álbumes e impórtala o expórtala.",
       events:
         "Organiza eventos de suizo o de mesas multijugador desde tu teléfono, incluso con la red Wi-Fi de la tienda sin internet. Los jugadores reportan resultados desde sus teléfonos, y una pantalla de la tienda puede mostrar emparejamientos, el reloj y la clasificación.",
       noAccount:
@@ -58,6 +60,6 @@ export default {
       privacy: "Política de privacidad: {{url}}",
     },
     whatsNew:
-      "• Crea partidas en la nube y únete a ellas sin iniciar sesión.\n• Daño de comandante más rápido y Camaradas sincronizados.\n• Cambia los ajustes de la partida desde el tablero o ponle nombre a un mazo ahora y añade cartas después.\n• Formato Pauper Commander y estadísticas de enfrentamientos del mazo.\n• Mantén presionado el icono de la app para acceder a acciones rápidas.\n\nAdemás, inicio más rápido, muchas correcciones y las bases para lo que viene.",
+      "La mayor actualización de Scryve hasta la fecha.\n\n• Escanea cartas de Magic, Pokémon y Yu-Gi-Oh! con tu cámara, con precios al instante.\n• Lleva tu colección: ordena cartas en carpetas, mira qué le falta a cada mazo e importa o exporta listas.\n• Calcula intercambios y comparte listas de cartas por sacar para tus mazos.\n• Una nueva bienvenida configura Scryve para jugar, vender cartas o gestionar una tienda.\n• Inicia sesión en un dispositivo nuevo para recuperar tus mazos y partidas.",
   },
 } satisfies LocaleNamespace

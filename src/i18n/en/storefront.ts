@@ -69,6 +69,9 @@ const storefront = {
       // ko: Use exactly: {{games}} 지원.
       games: "Works with {{games}}.",
       decks: "Save your decks and track win rates and match records.",
+      // Scanning uses the phone's camera to add trading cards to a list of the cards you own.
+      collection:
+        "Scan Magic, Pokémon and Yu-Gi-Oh! cards with your camera, check prices, sort your collection into binders, and import or export it.",
       // A store TV is a TV in a game store showing the event to everyone.
       events:
         "Run Swiss or pod events from your phone, even over store Wi-Fi without internet. Players report results from their phones, and a store TV can show pairings, the clock and standings.",
@@ -94,8 +97,10 @@ const storefront = {
       privacy: "Privacy Policy: {{url}}",
     },
     // The App Store and Google Play release notes for this version. Keep the • bullets and the line breaks. No emoji (App Store Connect rejects them). At most 500 characters.
+    // ja: Pull lists: ピッキングリスト. Never プルリスト.
+    // ar: Binders: ألبومات. Never مجلدات.
     whatsNew:
-      "• Host and join cloud games without signing in.\n• Faster commander damage and synced Partners.\n• Change game settings from the board, or name a deck now and add cards later.\n• Pauper Commander format and deck matchup stats.\n• Hold the app icon for quick actions.\n\nPlus faster startup, many fixes, and groundwork for what's next.",
+      "The biggest Scryve update yet.\n\n• Scan Magic, Pokémon and Yu-Gi-Oh! cards with your camera, with prices as you go.\n• Keep a collection: sort cards into binders, see what each deck is missing, and import or export lists.\n• Work out trades and share pull lists for your decks.\n• A new welcome sets Scryve up for playing, selling cards or running a store.\n• Sign in on a new device to bring back your decks and games.",
   },
 }
 
