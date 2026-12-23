@@ -1200,6 +1200,7 @@ describe("pullList helpers", () => {
     const summaryOnlyItem: PullListItem = { ...offeredItem, pulledCopies: undefined }
     const fromSummary = formatPullListCopiesSummary(summaryOnlyItem)
     expect(fromSummary).toBe(fromCopies)
+    expect(formatPullListCopiesSummary(summaryOnlyItem, [])).toBe("")
 
     const deckChanges = buildPullListDeckChanges("pokemon", [
       { item: offeredItem, quantity: 2, copies: offeredItem.pulledCopies },

@@ -2347,7 +2347,7 @@ function ScanSession({
   }
 
   function commitPendingOffer(offer: PendingScanOffer, action: ScanOfferAction) {
-    if (!onOfferScan) return
+    if (!onOfferScan || pendingOfferRef.current?.id !== offer.id) return
     const trustedPrinting = !offer.symbolOnly
     const printing =
       trustedPrinting && offer.printingId

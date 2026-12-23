@@ -1,7 +1,13 @@
 import type { ConvexReactClient } from "convex/react"
 import { ConvexError } from "convex/values"
 
-import { loadUnresolvedLostCards, saveUnresolvedLostCards } from "./deckScanLostCards"
+import * as storage from "@/utils/storage"
+
+import {
+  loadUnresolvedLostCards,
+  migrateUnresolvedLostCards,
+  saveUnresolvedLostCards,
+} from "./deckScanLostCards"
 import { scopedOwnerId } from "./decksSync"
 import {
   DECK_VERSION_CONFLICT_REASON,
@@ -714,10 +720,52 @@ describe("deck version card writes", () => {
     await flush()
     stop()
 
-    expect(loadUnresolvedLostCards(provisionalKey, scope)).toEqual([])
+    expect(loadUnresolvedLostCards(provisionalKey, scope)).toEqual([
+      { name: "Lightning Bolt", quantity: 1 },
+    ])
     expect(loadUnresolvedLostCards(serverKey, scope)).toEqual([
       { name: "Lightning Bolt", quantity: 1 },
     ])
+    saveUnresolvedLostCards(
+      provisionalKey,
+      [
+        { name: "Lightning Bolt", quantity: 1 },
+        { name: "Counterspell", quantity: 1 },
+      ],
+      scope,
+    )
+    expect(loadUnresolvedLostCards(serverKey, scope)).toEqual([
+      { name: "Lightning Bolt", quantity: 1 },
+      { name: "Counterspell", quantity: 1 },
+    ])
     saveUnresolvedLostCards(serverKey, [], scope)
+  })
+
+  it("keeps durable source lost cards when migration write fails and retries idempotently", () => {
+    const scope = scopedOwnerId("owner-retry")
+    const fromKey = `synced:${deckId}:local:provisional-fail`
+    const toKey = `synced:${deckId}:server-retry-dest`
+    saveUnresolvedLostCards(fromKey, [{ name: "Path to Exile", quantity: 1 }], scope)
+
+    const realSave = storage.saveString
+    const spy = jest.spyOn(storage, "saveString").mockImplementation((key, value) => {
+      if (key.includes(toKey)) return false
+      return realSave(key, value)
+    })
+    try {
+      migrateUnresolvedLostCards(fromKey, toKey, scope)
+      expect(loadUnresolvedLostCards(toKey, scope)).toEqual([
+        { name: "Path to Exile", quantity: 1 },
+      ])
+      expect(loadUnresolvedLostCards(toKey, scope)).toEqual([
+        { name: "Path to Exile", quantity: 1 },
+      ])
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(loadUnresolvedLostCards(toKey, scope)).toEqual([{ name: "Path to Exile", quantity: 1 }])
+    expect(storage.loadString(`deckScan.lostCards.${scope}.${fromKey}`)).toBeNull()
+    saveUnresolvedLostCards(toKey, [], scope)
   })
 })

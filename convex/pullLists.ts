@@ -511,10 +511,45 @@ function optionalTrimmed(value: string | undefined, maxLength: number): string |
   return trimmed.slice(0, maxLength)
 }
 
+const ALLOWED_COPY_IMAGE_HOSTS = new Set([
+  "cards.scryfall.io",
+  "ygo-images.scryve.sow.care",
+  "images.ygoprodeck.com",
+  "assets.tcgdex.net",
+  "assets.pokemon.com",
+  "images.pokemontcg.io",
+  "d2wlb52bya4y8z.cloudfront.net",
+  "legendstory-production-s3-public.s3.amazonaws.com",
+  "api.lorcana.ravensburger.com",
+  "en.onepiece-cardgame.com",
+  "map.rgpub.io",
+  "www.konami.com",
+  "tcgplayer-cdn.tcgplayer.com",
+])
+
 function optionalHttpsUrl(value: string | undefined): string | undefined {
   const trimmed = optionalTrimmed(value, MAX_IMAGE_URL_LENGTH)
   if (!trimmed || !trimmed.startsWith("https://")) return undefined
   return trimmed
+}
+
+function optionalCopyImageUrl(value: string | undefined): string | undefined {
+  const trimmed = optionalHttpsUrl(value)
+  if (!trimmed) return undefined
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) {
+      return undefined
+    }
+    const host = parsed.hostname.toLowerCase()
+    if (host === "storage.googleapis.com") {
+      return parsed.pathname.startsWith("/fabmaster/") ? trimmed : undefined
+    }
+    if (!ALLOWED_COPY_IMAGE_HOSTS.has(host)) return undefined
+    return trimmed
+  } catch {
+    return undefined
+  }
 }
 
 function normalizeItems(inputs: readonly PullListItemInput[]): PullListItem[] {
@@ -687,8 +722,8 @@ function normalizePulledCopy(
   const finish = optionalTrimmed(raw.finish, MAX_SHORT_META_LENGTH)
   const condition = optionalTrimmed(raw.condition, MAX_SHORT_META_LENGTH)
   const language = optionalTrimmed(raw.language, MAX_SHORT_META_LENGTH)
-  const rawImageUrl = optionalHttpsUrl(raw.imageUrl)
-  const rawSmallImageUrl = optionalHttpsUrl(raw.smallImageUrl)
+  const rawImageUrl = optionalCopyImageUrl(raw.imageUrl)
+  const rawSmallImageUrl = optionalCopyImageUrl(raw.smallImageUrl)
   const imageUrl = rawImageUrl && rawImageUrl !== parent?.imageUrl ? rawImageUrl : undefined
   const smallImageUrl =
     rawSmallImageUrl && rawSmallImageUrl !== parent?.smallImageUrl ? rawSmallImageUrl : undefined
@@ -811,21 +846,27 @@ async function trimItemPulledCopies(
 
 function assertPullListWithinBytes(
   doc: { title: string; game: string; sourceDeckKey?: string; sourceDeckVersionId?: string },
-  items: readonly PullListItem[],
+  items: PullListItem[],
 ) {
-  const bytes = pullListPayloadBytes({
-    title: doc.title,
-    game: doc.game,
-    ...(doc.sourceDeckKey ? { sourceDeckKey: doc.sourceDeckKey } : {}),
-    ...(doc.sourceDeckVersionId ? { sourceDeckVersionId: doc.sourceDeckVersionId } : {}),
-    items,
-  })
-  if (bytes > MAX_PULL_LIST_BYTES) {
-    throw new ConvexError({
-      code: "pull_list_too_large",
-      message: "Pull list exceeds the maximum size limit",
+  const measure = () =>
+    pullListPayloadBytes({
+      title: doc.title,
+      game: doc.game,
+      ...(doc.sourceDeckKey ? { sourceDeckKey: doc.sourceDeckKey } : {}),
+      ...(doc.sourceDeckVersionId ? { sourceDeckVersionId: doc.sourceDeckVersionId } : {}),
+      items,
     })
+  if (measure() <= MAX_PULL_LIST_BYTES) return
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    if (!items[index].copySummary) continue
+    const { copySummary: _removed, ...rest } = items[index]
+    items[index] = rest
+    if (measure() <= MAX_PULL_LIST_BYTES) return
   }
+  throw new ConvexError({
+    code: "pull_list_too_large",
+    message: "Pull list exceeds the maximum size limit",
+  })
 }
 
 async function loadEditablePullList(ctx: MutationCtx, token: string) {
@@ -1720,7 +1761,11 @@ export const myImportState = query({
         const serverItem = serverItems.get(baseItem.id) ?? baseItem
         const entry = importedByItem.get(baseItem.id)
         const importedCount = entry?.quantity ?? 0
-        const knownCopyIds = entry?.copyTracked ? new Set(entry.copyIds ?? []) : undefined
+        const knownCopyIds = entry
+          ? entry.copyTracked
+            ? new Set(entry.copyIds ?? [])
+            : undefined
+          : await knownLiveImportedCopyIds(ctx, user._id, args.token, serverItem, importedIndex)
         const plan = planPullListItemImport({
           item: serverItem,
           upToPulled: serverItem.pulled,

@@ -1799,7 +1799,8 @@ export function formatPullListCopiesSummary(
   copies?: readonly PullListPulledCopy[],
   options?: { omitReplacementName?: boolean },
 ): string {
-  const sourceCopies = copies ?? item.pulledCopies
+  const hasExplicitCopies = copies !== undefined
+  const sourceCopies = hasExplicitCopies ? copies : item.pulledCopies
   const itemKey = nameSearchKey(item.name)
   const grouped = new Map<string, { label: string; count: number }>()
   const appendGroup = (
@@ -1836,7 +1837,7 @@ export function formatPullListCopiesSummary(
   }
   if (sourceCopies && sourceCopies.length > 0) {
     for (const copy of sourceCopies) appendGroup(copy, 1)
-  } else if (item.copySummary && item.copySummary.length > 0) {
+  } else if (!hasExplicitCopies && item.copySummary && item.copySummary.length > 0) {
     for (const summary of item.copySummary) appendGroup(summary, summary.count)
   } else {
     return ""

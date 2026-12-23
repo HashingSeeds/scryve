@@ -1383,8 +1383,8 @@ describe("pull lists", () => {
         printingId: "eld-1",
         setCode: "eld",
         collectorNumber: "1",
-        imageUrl: "https://img.example/eld-1.jpg",
-        smallImageUrl: "https://img.example/eld-1-sm.jpg",
+        imageUrl: "https://cards.scryfall.io/normal/eld-1.jpg",
+        smallImageUrl: "https://cards.scryfall.io/small/eld-1-sm.jpg",
         finish: "nonfoil",
       },
     })
@@ -2514,5 +2514,170 @@ describe("pull lists", () => {
       changes,
     })
     expect(replayed).toEqual(first)
+  })
+
+  it("drops untrusted holder-supplied copy image hosts and keeps allowed card hosts", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "copy-host-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Host Allowlist Pulls",
+      game: "mtg",
+      items: [lightningBolt],
+    })
+
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "add",
+      itemId: "offer-untrusted",
+      name: "Arcane Signet",
+      copy: {
+        id: "c-bad-host",
+        name: "Arcane Signet",
+        imageUrl: "https://tracker.example/pixel.png",
+        smallImageUrl: "https://storage.googleapis.com/attacker-bucket/pixel.png",
+        finish: "nonfoil",
+      },
+    })
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "add",
+      itemId: "offer-trusted",
+      name: "Sol Ring",
+      copy: {
+        id: "c-good-host",
+        name: "Sol Ring",
+        imageUrl: "https://cards.scryfall.io/normal/front/sol-ring.jpg",
+        smallImageUrl: "https://storage.googleapis.com/fabmaster/media/images/1HP371.png",
+        finish: "nonfoil",
+      },
+    })
+
+    const badCopies = await owner.query(api.pullLists.itemCopies, {
+      token,
+      itemId: "offer-untrusted",
+    })
+    expect(badCopies[0]?.imageUrl).toBeUndefined()
+    expect(badCopies[0]?.smallImageUrl).toBeUndefined()
+
+    const goodCopies = await owner.query(api.pullLists.itemCopies, {
+      token,
+      itemId: "offer-trusted",
+    })
+    const loaded = await owner.query(api.pullLists.resolveSharedLink, { token })
+    const trustedItem =
+      loaded?.kind === "pullList"
+        ? loaded.pullList.items.find((item) => item.id === "offer-trusted")
+        : undefined
+    expect(trustedItem?.imageUrl).toBe("https://cards.scryfall.io/normal/front/sol-ring.jpg")
+    expect(trustedItem?.smallImageUrl).toBe(
+      "https://storage.googleapis.com/fabmaster/media/images/1HP371.png",
+    )
+    expect(goodCopies[0]?.id).toBe("c-good-host")
+  })
+
+  it("uses imported-copy history in myImportState when a restored offered item has no import entry", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "restored-offered-history-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Restored Offered Pulls",
+      game: "mtg",
+      items: [lightningBolt],
+    })
+
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "add",
+      itemId: "offer-ring",
+      name: "Sol Ring",
+      copy: { id: "offer-c1", name: "Sol Ring", finish: "nonfoil" },
+    })
+    await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-claim-offer-1",
+      supportsCopyGrants: true,
+      requests: [{ itemId: "offer-ring", upToPulled: 1 }],
+    })
+    await t.mutation(api.pullLists.removePulledCopy, {
+      token,
+      itemId: "offer-ring",
+      copyId: "offer-c1",
+    })
+    await t.mutation(api.pullLists.setPulled, {
+      token,
+      itemId: lightningBolt.id,
+      pulled: 1,
+    })
+    await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-claim-bolt-1",
+      supportsCopyGrants: true,
+      requests: [{ itemId: lightningBolt.id, upToPulled: 1 }],
+    })
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "add",
+      itemId: "offer-ring",
+      name: "Sol Ring",
+      copy: { id: "offer-c1", name: "Sol Ring", finish: "nonfoil" },
+    })
+
+    const state = await owner.query(api.pullLists.myImportState, { token })
+    expect(state?.unimportedCount).toBeUndefined()
+  })
+
+  it("strips derived copySummary before rejecting a new offered item at the byte limit", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "summary-budget-owner")
+    const paddedItems = Array.from({ length: 120 }, (_, index) => ({
+      id: `item-${index}`,
+      name: `Card ${index} ${"A".repeat(40)}`,
+      quantity: 4,
+      imageUrl: `https://cards.scryfall.io/normal/${"x".repeat(400)}/${index}.jpg`,
+      smallImageUrl: `https://cards.scryfall.io/small/${"y".repeat(400)}/${index}.jpg`,
+    }))
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Summary Budget Pulls",
+      game: "mtg",
+      items: paddedItems,
+    })
+
+    await t.run(async (ctx) => {
+      const doc = await ctx.db
+        .query("pullLists")
+        .withIndex("by_token", (q) => q.eq("token", token))
+        .unique()
+      if (!doc) throw new Error("missing pull list")
+      const withSummaries = doc.items.map((item) => ({
+        ...item,
+        copySummary: [
+          {
+            count: 1,
+            name: `Summary ${"S".repeat(60)}`,
+            setCode: "cmm",
+            collectorNumber: "410",
+            finish: "foil",
+            condition: "near_mint",
+          },
+          {
+            count: 1,
+            name: `SummaryB ${"T".repeat(60)}`,
+            setCode: "sld",
+            collectorNumber: "999",
+            finish: "etched",
+            condition: "lightly_played",
+          },
+        ],
+      }))
+      await ctx.db.patch(doc._id, { items: withSummaries })
+    })
+
+    const added = await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "add",
+      itemId: "offer-fits-without-summaries",
+      name: "Sol Ring",
+      copy: { id: "offer-fit-1", name: "Sol Ring", finish: "nonfoil" },
+    })
+    expect(added.status).toBe("recorded")
   })
 })
