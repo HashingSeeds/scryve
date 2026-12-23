@@ -32,7 +32,7 @@ import {
 import {
   addCollectionCard,
   listBinders,
-  listCollectionEntries,
+  findCollectionEntries,
   updateCollectionEntry,
 } from "./collectionStore"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
@@ -252,9 +252,11 @@ export function TradeCalculatorModal({
     const inDeck = (binderId: string | undefined) =>
       binderId !== undefined && builtDecks.has(binderId)
     // why: a copy in a built deck is in use, so a trade gives loose copies first.
-    const gameEntries = listCollectionEntries({ game }).sort(
-      (a, b) => Number(inDeck(a.binderId)) - Number(inDeck(b.binderId)),
-    )
+    const gameEntries = findCollectionEntries(
+      game,
+      "printingId",
+      giveItems.map((item) => item.printingId),
+    ).sort((a, b) => Number(inDeck(a.binderId)) - Number(inDeck(b.binderId)))
     const remainingByEntryId = new Map<string, number>()
 
     for (const item of giveItems) {

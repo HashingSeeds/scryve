@@ -8,9 +8,9 @@ import { TextField } from "@/components/TextField"
 import {
   deckPlace,
   listBinders,
-  listCollectionEntries,
   useCollectionRevision,
 } from "@/features/collection/collectionStore"
+import { collectionTotals } from "@/features/collection/collectionView"
 import { planDeckPlaceMoves } from "@/features/collection/deckOwnership"
 import { formatName } from "@/features/game/playSystems"
 import { translate } from "@/i18n/translate"
@@ -132,10 +132,7 @@ export function DeckMoveSelectedSheet({
       built && deckKey ? planDeckPlaceMoves(game, deckKey, selectedCards) : undefined
     if (built && placePlan && placePlan.totalCopies > 0) {
       const placeTitle = translate("decks:multiSelect.moveOtherPlaces")
-      const counts = new Map<string | undefined, number>()
-      for (const entry of listCollectionEntries({ game })) {
-        counts.set(entry.binderId, (counts.get(entry.binderId) ?? 0) + entry.quantity)
-      }
+      const counts = new Map(collectionTotals([game]).map((place) => [place.binderId, place.cards]))
       const unsortedLabel = translate("decks:collection.unsorted")
       list.push({
         id: "place-unsorted",

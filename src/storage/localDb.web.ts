@@ -303,6 +303,11 @@ export const localCardDb: LocalCardDb = {
     return entries.sort((left, right) => right.updatedAt - left.updatedAt)
   },
 
+  findCollectionEntries(game, by, ids, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    const wanted = new Set(ids)
+    return this.listCollectionEntries({ game, ownerScope }).filter((entry) => wanted.has(entry[by]))
+  },
+
   getCollectionEntry(id, options = {}) {
     const ownerScope = options.ownerScope ?? LOCAL_COLLECTION_SCOPE
     const raw = storage.getString(collectionKey(ownerScope, id))

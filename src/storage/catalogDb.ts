@@ -458,6 +458,21 @@ export function resetCatalogDbConnection() {
   }
 }
 
+export function catalogPricesRevision(game: string): string | undefined {
+  return (
+    catalogDb.getMeta(`prices:${game}:revision`) ?? (catalogDb.hasPrices(game) ? "0" : undefined)
+  )
+}
+
+let lastPricesRevision = 0
+function stampPrices(db: SQLiteDatabase, game: string) {
+  lastPricesRevision = Math.max(lastPricesRevision + 1, Date.now())
+  db.runSync("INSERT OR REPLACE INTO catalog_meta (key, value) VALUES (?, ?)", [
+    `prices:${game}:revision`,
+    String(lastPricesRevision),
+  ])
+}
+
 const nativeCatalogDb: CatalogDb = {
   getMeta(key) {
     const row = openCatalogNativeDb().getFirstSync<{ value: string }>(
@@ -516,6 +531,7 @@ const nativeCatalogDb: CatalogDb = {
     const db = openCatalogNativeDb()
     db.withTransactionSync(() => {
       db.runSync("DELETE FROM prices WHERE game = ?", [game])
+      stampPrices(db, game)
       for (const row of rows) {
         db.runSync(
           `INSERT OR REPLACE INTO prices (
@@ -656,6 +672,7 @@ const nativeCatalogDb: CatalogDb = {
     }
     db.withTransactionSync(() => {
       db.runSync("DELETE FROM prices WHERE game = ?", [game])
+      stampPrices(db, game)
       db.runSync(
         `INSERT OR REPLACE INTO prices (
           game, printing_id, finish, source, currency, retail_cents, buylist_cents, updated_at, stock_qty

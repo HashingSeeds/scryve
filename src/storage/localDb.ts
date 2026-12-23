@@ -2,11 +2,16 @@ import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite"
 
 import { onStorageClear } from "@/utils/storage"
 
+import { collectionNameKey } from "./collectionNameKey"
 import {
   LOCAL_COLLECTION_SCOPE,
   type BinderKind,
   type CardDetailUpsert,
+  type CollectionPageQuery,
+  type CollectionPlaceTotal,
   type LocalCardDb,
+  type PriceGroup,
+  type PricedCollectionEntry,
   type StoredBinder,
   type StoredCardDetailRow,
   type StoredCollectionEntry,
@@ -14,7 +19,7 @@ import {
 } from "./localDbTypes"
 
 const DATABASE_NAME = "scryve-cards.db"
-const SCHEMA_VERSION = 5
+const SCHEMA_VERSION = 6
 const MAX_TRANSFER_RECEIPTS = 128
 const SYNC_STATE_PREFIX = "scryve.collectionSync.v1.state."
 const SYNC_OUTBOX_PREFIX = "scryve.collectionSync.v1.outbox."
@@ -43,41 +48,70 @@ function insertBinderRow(db: SQLiteDatabase, ownerScope: string, binder: StoredB
   )
 }
 
+const ENTRY_COLUMNS = [
+  "owner_scope",
+  "id",
+  "game",
+  "card_id",
+  "printing_id",
+  "name",
+  "set_code",
+  "collector_number",
+  "finish",
+  "condition",
+  "language",
+  "edition",
+  "quantity",
+  "binder_id",
+  "acquired_cents",
+  "notes",
+  "image_url",
+  "small_image_url",
+  "created_at",
+  "updated_at",
+  "deleted_at",
+  "name_key",
+]
+const PRICED_BY = ["game", "printing_id", "finish", "condition", "language"]
+
+// why: INSERT OR REPLACE skips the delete triggers that keep the totals right. A row keeps its price until what it is priced by changes.
+const UPSERT_ENTRY_SQL = `INSERT INTO collection_entries (${ENTRY_COLUMNS.join(",")})
+  VALUES (${ENTRY_COLUMNS.map(() => "?").join(",")})
+  ON CONFLICT (owner_scope, id) DO UPDATE SET
+    priced = priced AND ${PRICED_BY.map((column) => `${column} = excluded.${column}`).join(" AND ")},
+    ${ENTRY_COLUMNS.slice(2)
+      .map((column) => `${column} = excluded.${column}`)
+      .join(",")}`
+
 function insertCollectionEntryRow(
   db: SQLiteDatabase,
   ownerScope: string,
   entry: StoredCollectionEntry,
 ) {
-  db.runSync(
-    `INSERT OR REPLACE INTO collection_entries (
-      owner_scope, id, game, card_id, printing_id, name, set_code, collector_number,
-      finish, condition, language, edition, quantity, binder_id,
-      acquired_cents, notes, image_url, small_image_url, created_at, updated_at, deleted_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      ownerScope,
-      entry.id,
-      entry.game,
-      entry.cardId,
-      entry.printingId,
-      entry.name,
-      entry.setCode,
-      entry.collectorNumber,
-      entry.finish,
-      entry.condition,
-      entry.language,
-      entry.edition ?? null,
-      entry.quantity,
-      entry.binderId ?? null,
-      entry.acquiredCents ?? null,
-      entry.notes ?? null,
-      entry.imageUrl ?? null,
-      entry.smallImageUrl ?? null,
-      entry.createdAt,
-      entry.updatedAt,
-      entry.deletedAt ?? null,
-    ],
-  )
+  db.runSync(UPSERT_ENTRY_SQL, [
+    ownerScope,
+    entry.id,
+    entry.game,
+    entry.cardId,
+    entry.printingId,
+    entry.name,
+    entry.setCode,
+    entry.collectorNumber,
+    entry.finish,
+    entry.condition,
+    entry.language,
+    entry.edition ?? null,
+    entry.quantity,
+    entry.binderId ?? null,
+    entry.acquiredCents ?? null,
+    entry.notes ?? null,
+    entry.imageUrl ?? null,
+    entry.smallImageUrl ?? null,
+    entry.createdAt,
+    entry.updatedAt,
+    entry.deletedAt ?? null,
+    collectionNameKey(entry.name),
+  ])
 }
 
 interface LegacySyncInfo {
@@ -302,6 +336,10 @@ function createScopedCollectionEntriesTable(db: SQLiteDatabase) {
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
       deleted_at INTEGER,
+      name_key TEXT NOT NULL DEFAULT '',
+      retail_cents INTEGER NOT NULL DEFAULT 0,
+      buylist_cents INTEGER NOT NULL DEFAULT 0,
+      priced INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (owner_scope, id)
     );
     CREATE INDEX IF NOT EXISTS idx_collection_scope_game_card
@@ -310,6 +348,120 @@ function createScopedCollectionEntriesTable(db: SQLiteDatabase) {
       ON collection_entries (owner_scope, binder_id, updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_collection_scope_printing
       ON collection_entries (owner_scope, game, printing_id, finish, condition, language, binder_id);
+  `)
+}
+
+const STACK_VALUE = "(retail_cents * quantity)"
+const SORT_ORDER = {
+  value: `${STACK_VALUE} DESC, name_key, id`,
+  valueLow: `(retail_cents = 0), ${STACK_VALUE}, name_key, id`,
+  name: "name_key, id",
+  recent: "updated_at DESC, id",
+} as const satisfies Record<CollectionPageQuery["sort"], string>
+
+function totalsDelta(row: "NEW" | "OLD", sign: "" | "-") {
+  return `
+    INSERT INTO collection_totals (owner_scope, game, binder_id, entries, cards, retail_cents, buylist_cents)
+    SELECT ${row}.owner_scope, ${row}.game, ifnull(${row}.binder_id, ''), ${sign}1, ${sign}${row}.quantity,
+      ${sign}${row}.quantity * ${row}.retail_cents, ${sign}${row}.quantity * ${row}.buylist_cents
+    WHERE ${row}.deleted_at IS NULL
+    ON CONFLICT DO UPDATE SET
+      entries = entries + excluded.entries,
+      cards = cards + excluded.cards,
+      retail_cents = retail_cents + excluded.retail_cents,
+      buylist_cents = buylist_cents + excluded.buylist_cents;`
+}
+
+function namesDelta(row: "NEW" | "OLD", sign: "" | "-") {
+  return `
+    INSERT INTO collection_names (owner_scope, game, name_key, name, entries)
+    SELECT ${row}.owner_scope, ${row}.game, ${row}.name_key, ${row}.name, ${sign}1
+    WHERE ${row}.deleted_at IS NULL
+    ON CONFLICT DO UPDATE SET entries = entries + excluded.entries;`
+}
+
+function createCollectionReadModel(db: SQLiteDatabase) {
+  const columns = db.getAllSync<{ name: string }>("PRAGMA table_info(collection_entries)")
+  if (!columns.some((column) => column.name === "name_key")) {
+    db.execSync(`
+      ALTER TABLE collection_entries ADD COLUMN name_key TEXT NOT NULL DEFAULT '';
+      ALTER TABLE collection_entries ADD COLUMN retail_cents INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE collection_entries ADD COLUMN buylist_cents INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE collection_entries ADD COLUMN priced INTEGER NOT NULL DEFAULT 0;
+      UPDATE collection_entries SET name_key = lower(name);
+    `)
+    // why: SQLite's lower() only folds ASCII.
+    for (const row of db.getAllSync<{ rowid: number; name: string }>(
+      "SELECT rowid, name FROM collection_entries WHERE name GLOB '*[^ -~]*'",
+    ))
+      db.runSync("UPDATE collection_entries SET name_key = ? WHERE rowid = ?", [
+        collectionNameKey(row.name),
+        row.rowid,
+      ])
+  }
+  const sortIndexes = Object.entries(SORT_ORDER)
+    .map(
+      ([sort, order]) => `
+    CREATE INDEX IF NOT EXISTS idx_collection_sort_${sort}
+      ON collection_entries (owner_scope, game, binder_id, ${order}) WHERE deleted_at IS NULL;`,
+    )
+    .join("")
+  db.execSync(`
+    ${sortIndexes}
+    CREATE INDEX IF NOT EXISTS idx_collection_unpriced
+      ON collection_entries (owner_scope, game) WHERE priced = 0;
+    CREATE TABLE IF NOT EXISTS collection_pricing (
+      owner_scope TEXT NOT NULL,
+      game TEXT NOT NULL,
+      revision TEXT NOT NULL,
+      PRIMARY KEY (owner_scope, game)
+    ) WITHOUT ROWID;
+    DROP TABLE IF EXISTS collection_totals;
+    CREATE TABLE collection_totals (
+      owner_scope TEXT NOT NULL,
+      game TEXT NOT NULL,
+      binder_id TEXT NOT NULL,
+      entries INTEGER NOT NULL,
+      cards INTEGER NOT NULL,
+      retail_cents INTEGER NOT NULL,
+      buylist_cents INTEGER NOT NULL,
+      PRIMARY KEY (owner_scope, game, binder_id)
+    ) WITHOUT ROWID;
+    INSERT INTO collection_totals
+      SELECT owner_scope, game, ifnull(binder_id, ''), count(*), sum(quantity),
+        sum(quantity * retail_cents), sum(quantity * buylist_cents)
+      FROM collection_entries WHERE deleted_at IS NULL GROUP BY 1, 2, 3;
+    DROP TABLE IF EXISTS collection_names;
+    CREATE TABLE collection_names (
+      owner_scope TEXT NOT NULL,
+      game TEXT NOT NULL,
+      name_key TEXT NOT NULL,
+      name TEXT NOT NULL,
+      entries INTEGER NOT NULL,
+      PRIMARY KEY (owner_scope, game, name_key, name)
+    ) WITHOUT ROWID;
+    INSERT INTO collection_names
+      SELECT owner_scope, game, name_key, name, count(*)
+      FROM collection_entries WHERE deleted_at IS NULL GROUP BY 1, 2, 3, 4;
+    CREATE TRIGGER IF NOT EXISTS collection_entry_added AFTER INSERT ON collection_entries BEGIN
+      ${totalsDelta("NEW", "")}
+      ${namesDelta("NEW", "")}
+    END;
+    CREATE TRIGGER IF NOT EXISTS collection_entry_removed AFTER DELETE ON collection_entries BEGIN
+      ${totalsDelta("OLD", "-")}
+      ${namesDelta("OLD", "-")}
+    END;
+    CREATE TRIGGER IF NOT EXISTS collection_entry_counted
+      AFTER UPDATE OF game, binder_id, quantity, retail_cents, buylist_cents, deleted_at ON collection_entries BEGIN
+      ${totalsDelta("OLD", "-")}
+      ${totalsDelta("NEW", "")}
+    END;
+    CREATE TRIGGER IF NOT EXISTS collection_entry_named
+      AFTER UPDATE OF game, name_key, name, deleted_at ON collection_entries
+      WHEN OLD.name IS NOT NEW.name OR OLD.game IS NOT NEW.game OR OLD.deleted_at IS NOT NEW.deleted_at BEGIN
+      ${namesDelta("OLD", "-")}
+      ${namesDelta("NEW", "")}
+    END;
   `)
 }
 
@@ -410,6 +562,7 @@ function openNativeDb(): SQLiteDatabase {
         ])
       }
 
+      createCollectionReadModel(db)
       db.execSync(`PRAGMA user_version = ${SCHEMA_VERSION}`)
     })
   }
@@ -499,6 +652,7 @@ function kvPrefixUpperBound(prefix: string): string | undefined {
 }
 
 export function resetLocalCardDbConnection() {
+  wantedNames = undefined
   if (cachedDb) {
     try {
       cachedDb.closeSync()
@@ -690,10 +844,13 @@ export const localCardDb: LocalCardDb = {
       clauses.push("game = ?")
       params.push(filter.game)
     }
+    // why: with a card given, the unary pluses keep SQLite on the card index instead of walking a whole place.
+    const binderColumn = filter.cardId ? "+binder_id" : "binder_id"
+    const updatedColumn = filter.cardId ? "+updated_at" : "updated_at"
     if (filter.binderId === null) {
-      clauses.push("binder_id IS NULL")
+      clauses.push(`${binderColumn} IS NULL`)
     } else if (filter.binderId !== undefined) {
-      clauses.push("binder_id = ?")
+      clauses.push(`${binderColumn} = ?`)
       params.push(filter.binderId)
     }
     if (filter.cardId) {
@@ -703,8 +860,20 @@ export const localCardDb: LocalCardDb = {
     const where = `WHERE ${clauses.join(" AND ")}`
     return openNativeDb()
       .getAllSync<RawCollectionEntryRow>(
-        `SELECT * FROM collection_entries ${where} ORDER BY updated_at DESC`,
+        `SELECT * FROM collection_entries ${where} ORDER BY ${updatedColumn} DESC`,
         params,
+      )
+      .map(hydrateCollectionEntry)
+  },
+
+  findCollectionEntries(game, by, ids, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    return openNativeDb()
+      .getAllSync<RawCollectionEntryRow>(
+        `SELECT * FROM collection_entries
+         WHERE owner_scope = ? AND game = ? AND deleted_at IS NULL
+           AND ${by === "cardId" ? "card_id" : "printing_id"} IN (SELECT value FROM json_each(?))
+         ORDER BY +updated_at DESC`,
+        [ownerScope, game, JSON.stringify(ids)],
       )
       .map(hydrateCollectionEntry)
   },
@@ -873,10 +1042,190 @@ export const localCardDb: LocalCardDb = {
       db.runSync("DELETE FROM guest_deck_meta")
       db.runSync("DELETE FROM card_details")
       db.runSync("DELETE FROM collection_entries")
+      db.runSync("DELETE FROM collection_totals")
+      db.runSync("DELETE FROM collection_names")
+      db.runSync("DELETE FROM collection_pricing")
       db.runSync("DELETE FROM binders")
       db.runSync("DELETE FROM transfer_receipts")
     })
     detailsRevision += 1
+  },
+}
+
+type PricedRow = RawCollectionEntryRow & { retail_cents: number; buylist_cents: number }
+
+// why: past this many names, walking the sort order until a page fills beats looking up every name.
+const NAME_LOOKUP_LIMIT = 200
+// why: SQLite rejects more than 500 queries in one UNION.
+const MAX_MERGED_PLACES = 400
+
+let wantedNames: readonly string[] | undefined
+
+// why: a page joins one query per place, and SQLite would rebuild an inline name list for each of them.
+function wantNames(names: readonly string[]) {
+  if (wantedNames === names) return
+  const db = openNativeDb()
+  localCardDb.transaction(() => {
+    db.execSync(`
+      CREATE TEMP TABLE IF NOT EXISTS wanted_names (name_key TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
+      DELETE FROM temp.wanted_names;
+    `)
+    db.runSync("INSERT OR IGNORE INTO temp.wanted_names SELECT value FROM json_each(?)", [
+      JSON.stringify(names.map(collectionNameKey)),
+    ])
+  })
+  wantedNames = names
+}
+
+export const collectionDb = {
+  totals(ownerScope: string, games: readonly string[]): CollectionPlaceTotal[] {
+    return openNativeDb()
+      .getAllSync<{
+        game: string
+        binder_id: string
+        entries: number
+        cards: number
+        retail_cents: number
+        buylist_cents: number
+      }>(
+        `SELECT * FROM collection_totals
+         WHERE owner_scope = ? AND entries > 0 AND game IN (SELECT value FROM json_each(?))`,
+        [ownerScope, JSON.stringify(games)],
+      )
+      .map((row) => ({
+        game: row.game,
+        binderId: row.binder_id || undefined,
+        entries: row.entries,
+        cards: row.cards,
+        retailCents: row.retail_cents,
+        buylistCents: row.buylist_cents,
+      }))
+  },
+
+  names(ownerScope: string, games: readonly string[], needle: string): string[] {
+    return openNativeDb()
+      .getAllSync<{ name: string }>(
+        `SELECT DISTINCT name FROM collection_names
+         WHERE owner_scope = ? AND entries > 0
+           AND game IN (SELECT value FROM json_each(?)) AND instr(name_key, ?) > 0`,
+        [ownerScope, JSON.stringify(games), collectionNameKey(needle)],
+      )
+      .map((row) => row.name)
+  },
+
+  page(ownerScope: string, query: CollectionPageQuery): PricedCollectionEntry[] {
+    const { places, names, sort, offset, limit } = query
+    if (places.length === 0 || names?.length === 0) return []
+    const merged = places.length <= MAX_MERGED_PLACES
+    if (names) wantNames(names)
+    // why: the unary plus keeps SQLite on the sort index.
+    const nameColumn = (names?.length ?? 0) > NAME_LOOKUP_LIMIT ? "+name_key" : "name_key"
+    const nameClause = names ? `AND ${nameColumn} IN (SELECT name_key FROM temp.wanted_names)` : ""
+    const select = `SELECT *, (retail_cents = 0) AS unvalued, ${STACK_VALUE} AS stack_value FROM collection_entries`
+    const order = SORT_ORDER[sort]
+      .replace("(retail_cents = 0)", "unvalued")
+      .replace(STACK_VALUE, "stack_value")
+    const params: (string | number | null)[] = []
+    let sql: string
+    if (merged) {
+      sql = places
+        .map(({ game, binderId }) => {
+          params.push(ownerScope, game, binderId ?? null)
+          return `${select} WHERE owner_scope = ? AND game = ? AND binder_id IS ? AND deleted_at IS NULL ${nameClause}`
+        })
+        .join(" UNION ALL ")
+    } else {
+      params.push(
+        ownerScope,
+        JSON.stringify(places.map(({ game, binderId }) => `${game}/${binderId ?? ""}`)),
+      )
+      sql = `${select} WHERE owner_scope = ? AND deleted_at IS NULL
+        AND game || '/' || ifnull(binder_id, '') IN (SELECT value FROM json_each(?)) ${nameClause}`
+    }
+    return openNativeDb()
+      .getAllSync<PricedRow>(`${sql} ORDER BY ${order} LIMIT ? OFFSET ?`, [
+        ...params,
+        limit,
+        offset,
+      ])
+      .map((row) => ({
+        entry: hydrateCollectionEntry(row),
+        retailCents: row.retail_cents,
+        buylistCents: row.buylist_cents,
+      }))
+  },
+
+  pricedRevision(ownerScope: string, game: string): string | undefined {
+    return openNativeDb().getFirstSync<{ revision: string }>(
+      "SELECT revision FROM collection_pricing WHERE owner_scope = ? AND game = ?",
+      [ownerScope, game],
+    )?.revision
+  },
+
+  setPricedRevision(ownerScope: string, game: string, revision: string) {
+    openNativeDb().runSync(
+      "INSERT OR REPLACE INTO collection_pricing (owner_scope, game, revision) VALUES (?, ?, ?)",
+      [ownerScope, game, revision],
+    )
+  },
+
+  unpricedGroups(ownerScope: string, game: string, limit: number): PriceGroup[] {
+    return openNativeDb().getAllSync<PriceGroup>(
+      `SELECT DISTINCT printing_id AS printingId, finish, condition, language
+       FROM collection_entries INDEXED BY idx_collection_unpriced
+       WHERE owner_scope = ? AND game = ? AND priced = 0 LIMIT ?`,
+      [ownerScope, game, limit],
+    )
+  },
+
+  priceGroupsAfter(
+    ownerScope: string,
+    game: string,
+    after: PriceGroup | undefined,
+    limit: number,
+  ): PriceGroup[] {
+    return openNativeDb().getAllSync<PriceGroup>(
+      `SELECT DISTINCT printing_id AS printingId, finish, condition, language
+       FROM collection_entries INDEXED BY idx_collection_scope_printing
+       WHERE owner_scope = ? AND game = ?
+         ${after ? "AND (printing_id, finish, condition, language) > (?, ?, ?, ?)" : ""}
+       ORDER BY printing_id, finish, condition, language LIMIT ?`,
+      [
+        ownerScope,
+        game,
+        ...(after ? [after.printingId, after.finish, after.condition, after.language] : []),
+        limit,
+      ],
+    )
+  },
+
+  setPrices(
+    ownerScope: string,
+    game: string,
+    prices: readonly { group: PriceGroup; retailCents: number; buylistCents: number }[],
+  ) {
+    localCardDb.transaction(() => {
+      const db = openNativeDb()
+      for (const { group, retailCents, buylistCents } of prices)
+        db.runSync(
+          `UPDATE collection_entries SET retail_cents = ?, buylist_cents = ?, priced = 1
+           WHERE owner_scope = ? AND game = ?
+             AND printing_id = ? AND finish = ? AND condition = ? AND language = ?
+             AND (priced = 0 OR retail_cents <> ? OR buylist_cents <> ?)`,
+          [
+            retailCents,
+            buylistCents,
+            ownerScope,
+            game,
+            group.printingId,
+            group.finish,
+            group.condition,
+            group.language,
+            retailCents,
+            buylistCents,
+          ],
+        )
+    })
   },
 }
 

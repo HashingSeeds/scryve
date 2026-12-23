@@ -7,6 +7,7 @@ import { normalizePrintingName, resolveCardIdentities } from "./cardPricing"
 import {
   deckPlace,
   listBinders,
+  findCollectionEntries,
   listCollectionEntries,
   loadCollectionTransferReceipt,
   moveCollectionCopies,
@@ -201,7 +202,10 @@ export function planDeckPull(game: string, cards: readonly DeckCard[]): DeckPull
   const inUse = (binderId: string | undefined) =>
     binderId !== undefined && places.get(binderId)?.kind === "deck"
   const entriesByCardId = new Map<string, StoredCollectionEntry[]>()
-  for (const entry of listCollectionEntries({ game })) {
+  for (const entry of findCollectionEntries(game, "cardId", [
+    ...needs.keys(),
+    ...[...needs.values()].map((need) => need.nameKey),
+  ])) {
     const list = entriesByCardId.get(entry.cardId) ?? []
     list.push(entry)
     entriesByCardId.set(entry.cardId, list)
@@ -332,7 +336,8 @@ export function planDeckCollectionAdd(
 
   const entriesByCardId = new Map<string, StoredCollectionEntry[]>()
   if (groups.size > 0) {
-    for (const entry of listCollectionEntries({ game })) {
+    const cardIds = [...groups].flatMap(([cardId, group]) => [cardId, ...group.nameKeys])
+    for (const entry of findCollectionEntries(game, "cardId", cardIds)) {
       const list = entriesByCardId.get(entry.cardId) ?? []
       list.push(entry)
       entriesByCardId.set(entry.cardId, list)

@@ -39,7 +39,7 @@ const listeners = new Set<() => void>()
 let revision = 0
 let activeScope = LOCAL_COLLECTION_SCOPE
 
-function notify() {
+export function notifyCollection() {
   revision += 1
   for (const listener of listeners) listener()
 }
@@ -51,7 +51,7 @@ export function currentCollectionScope(): string {
 export function setCollectionScope(scope: string): void {
   const changed = activeScope !== scope
   activeScope = scope
-  if (changed) notify()
+  if (changed) notifyCollection()
 }
 
 /** why: legacy rows are unattributed, so every confirmed auth state gathers them into the signed-out collection; the claim prompt handles any move into an account. */
@@ -61,7 +61,7 @@ export function claimLegacyIntoLocal(): void {
       includeDeleted: true,
     })
   ) {
-    notify()
+    notifyCollection()
   }
 }
 
@@ -114,7 +114,7 @@ export function adoptLocalCollection(
     }
     afterMove?.(written)
   })
-  if (written.length > 0 && scope === activeScope) notify()
+  if (written.length > 0 && scope === activeScope) notifyCollection()
   return written.length > 0
 }
 
@@ -141,10 +141,10 @@ function liveLocalRowMatches(record: SyncRecord): boolean {
   return entry !== undefined && JSON.stringify(entryRecord(entry)) === JSON.stringify(record)
 }
 // why: clearing storage empties the collection tables without a write here, so shelves and valuedCollection kept showing the old cards.
-onStorageClear(notify)
+onStorageClear(notifyCollection)
 // why: on web another tab writes the collection to localStorage without a write here, so a cached list would let a stepper tap overwrite that tab's newer quantity.
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-  window.addEventListener("storage", notify)
+  window.addEventListener("storage", notifyCollection)
 }
 
 export function subscribeCollection(listener: () => void) {
@@ -227,7 +227,7 @@ export function createBinder(input: {
     updatedAt: now,
   }
   putBinder(binder)
-  notify()
+  notifyCollection()
   return binder
 }
 
@@ -236,7 +236,7 @@ export function renameBinder(id: string, name: string, now = Date.now()): Stored
   if (!existing) return undefined
   const updated: StoredBinder = { ...existing, name: name.trim(), updatedAt: now }
   putBinder(updated)
-  notify()
+  notifyCollection()
   return updated
 }
 
@@ -255,7 +255,7 @@ export function deleteBinderKeepingCards(
     dropBinder(id, now, queued)
     enqueueSyncRecords(scope, [...queued.values()])
   })
-  notify()
+  notifyCollection()
 }
 
 /** why: keyed by deckKey, since moving a deck between this device and the account changes its id and would strand its cards. */
@@ -286,7 +286,7 @@ export function buildDeck(
     moveEntries(moves, deck.deckKey, now, queued)
     enqueueSyncRecords(scope, [...queued.values()])
   })
-  notify()
+  notifyCollection()
 }
 
 export function addCardsToDeck(
@@ -328,7 +328,7 @@ export function addCardsToDeck(
     enqueueSyncRecords(scope, [...queued.values()])
     withinTransaction?.()
   })
-  notify()
+  notifyCollection()
 }
 
 export interface AddCollectionCardInput {
@@ -353,7 +353,7 @@ export interface AddCollectionCardInput {
 
 export function addCollectionCard(input: AddCollectionCardInput): StoredCollectionEntry {
   const entry = putCollectionCard(input)
-  notify()
+  notifyCollection()
   return entry
 }
 
@@ -366,16 +366,21 @@ export function addCollectionCards(
   const scope = activeScope
   const restrictions = scope === LOCAL_COLLECTION_SCOPE ? readClaimRestrictions() : undefined
   const queued = new Map<string, SyncRecord>()
+  const cardIdsByGame = new Map<string, Set<string>>()
+  for (const { game, cardId } of inputs)
+    cardIdsByGame.set(game, (cardIdsByGame.get(game) ?? new Set()).add(cardId))
   localCardDb.transaction(() => {
     const existingByKey = indexBatchCopies(
-      localCardDb.listCollectionEntries({ ownerScope: scope }),
+      [...cardIdsByGame].flatMap(([game, cardIds]) =>
+        localCardDb.findCollectionEntries(game, "cardId", [...cardIds], scope),
+      ),
       restrictions,
     )
     for (const input of inputs) putCollectionCard(input, restrictions, queued, existingByKey)
     enqueueSyncRecords(scope, [...queued.values()])
     withinTransaction?.()
   })
-  notify()
+  notifyCollection()
 }
 
 function putCollectionCard(
@@ -460,7 +465,7 @@ export function updateCollectionEntry(
   if (!current) return undefined
   if (patch.quantity !== undefined && patch.quantity <= 0) {
     dropEntry(current, now)
-    notify()
+    notifyCollection()
     return undefined
   }
   const updated: StoredCollectionEntry = {
@@ -473,7 +478,7 @@ export function updateCollectionEntry(
     updatedAt: now,
   }
   putEntry(updated)
-  notify()
+  notifyCollection()
   return updated
 }
 
@@ -481,7 +486,7 @@ export function removeCollectionEntry(id: string, now = Date.now()): void {
   const entry = localCardDb.getCollectionEntry(id, { ownerScope: activeScope })
   if (!entry) return
   dropEntry(entry, now)
-  notify()
+  notifyCollection()
 }
 
 type CopyKey = Pick<
@@ -566,7 +571,7 @@ export function moveCollectionEntries(
     binderId,
     now,
   )
-  notify()
+  notifyCollection()
 }
 
 function isMovedCollectionCopy(value: unknown): value is MovedCollectionCopy {
@@ -606,7 +611,7 @@ export function moveCollectionCopies(
   if (!operationId) {
     if (moves.length === 0) return []
     const moved = moveEntries(moves, binderId, now)
-    if (moved.length > 0) notify()
+    if (moved.length > 0) notifyCollection()
     return moved
   }
   let moved: MovedCollectionCopy[] = []
@@ -621,7 +626,7 @@ export function moveCollectionCopies(
     moved = moves.length > 0 ? moveEntries(moves, binderId, now) : []
     localCardDb.setTransferReceipt(operationId, JSON.stringify(moved), now)
   })
-  if (!replayed && moved.length > 0) notify()
+  if (!replayed && moved.length > 0) notifyCollection()
   return moved
 }
 
@@ -694,7 +699,7 @@ export function revertMovedCollectionCopies(
   } catch {
     return false
   }
-  if (reverted && !replayed) notify()
+  if (reverted && !replayed) notifyCollection()
   return reverted
 }
 
@@ -832,7 +837,7 @@ export function applySyncedRecords(scope: string, records: readonly PulledRecord
       }
     }
   })
-  if (matched.size > 0 && scope === activeScope) notify()
+  if (matched.size > 0 && scope === activeScope) notifyCollection()
   return matched
 }
 
@@ -846,6 +851,14 @@ export function listCollectionEntries(filter?: {
   cardId?: string
 }): StoredCollectionEntry[] {
   return localCardDb.listCollectionEntries({ ...filter, ownerScope: activeScope })
+}
+
+export function findCollectionEntries(
+  game: string,
+  by: "cardId" | "printingId",
+  ids: readonly string[],
+) {
+  return localCardDb.findCollectionEntries(game, by, ids, activeScope)
 }
 
 let valuedCache:

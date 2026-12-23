@@ -53,6 +53,37 @@ export interface StoredCollectionEntry {
   deletedAt?: number
 }
 
+export interface PricedCollectionEntry {
+  entry: StoredCollectionEntry
+  retailCents: number
+  buylistCents: number
+}
+
+export type PriceGroup = Pick<
+  StoredCollectionEntry,
+  "printingId" | "finish" | "condition" | "language"
+>
+
+export interface CollectionPlaceKey {
+  game: string
+  binderId?: string
+}
+
+export interface CollectionPlaceTotal extends CollectionPlaceKey {
+  entries: number
+  cards: number
+  retailCents: number
+  buylistCents: number
+}
+
+export interface CollectionPageQuery {
+  places: readonly CollectionPlaceKey[]
+  sort: "value" | "valueLow" | "name" | "recent"
+  names?: readonly string[]
+  offset: number
+  limit: number
+}
+
 export interface LocalCardDb {
   readonly sharesLegacyStorage: boolean
   getKv(key: string): string | undefined
@@ -88,6 +119,12 @@ export interface LocalCardDb {
     includeDeleted?: boolean
     ownerScope?: string
   }): StoredCollectionEntry[]
+  findCollectionEntries(
+    game: string,
+    by: "cardId" | "printingId",
+    ids: readonly string[],
+    ownerScope?: string,
+  ): StoredCollectionEntry[]
   getCollectionEntry(
     id: string,
     options?: { includeDeleted?: boolean; ownerScope?: string },
