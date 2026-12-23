@@ -2697,7 +2697,7 @@ function ScanSession({
         })
       : "",
   ])
-  const headerLogLabel =
+  const railLogLabel =
     added.length === 0
       ? translate("decks:cardScan.log")
       : showPrices && sessionTotalCents !== undefined
@@ -3106,35 +3106,6 @@ function ScanSession({
               ) : undefined
             }
             onTitlePress={canSwitchGame ? () => setChoosingGame(true) : undefined}
-            LeftActionComponent={
-              <TouchableOpacity
-                testID="card-scan-review"
-                accessibilityRole="button"
-                accessibilityLabel={joinParts([translate("decks:cardScan.review"), addedSummary])}
-                style={themed($headerLogButton)}
-                onPress={() => setReviewing(true)}
-              >
-                <Animated.View style={[themed($headerLogPill), pulsingSession]}>
-                  <Icon
-                    icon="list"
-                    size={14}
-                    color={failedCount > 0 ? CAMERA_WARN : theme.colors.tint}
-                  />
-                  <Text
-                    size="xs"
-                    weight="semiBold"
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.85}
-                    style={[
-                      $tabular,
-                      { color: added.length > 0 ? theme.colors.text : theme.colors.textDim },
-                    ]}
-                    text={headerLogLabel}
-                  />
-                </Animated.View>
-              </TouchableOpacity>
-            }
             rightTx="common:done"
             onRightPress={() => void close()}
             backgroundColor={theme.colors.background}
@@ -3699,6 +3670,17 @@ function ScanSession({
               {frame && !reviewing ? (
                 <ScanRail
                   bottom={railBottom}
+                  log={{
+                    label: railLogLabel,
+                    accessibilityLabel: joinParts([
+                      translate("decks:cardScan.review"),
+                      addedSummary,
+                    ]),
+                    active: added.length > 0,
+                    warn: failedCount > 0,
+                    pulseStyle: pulsingSession,
+                    onPress: () => setReviewing(true),
+                  }}
                   torchLevel={torchLevel}
                   torchLevels={capabilities?.torchLevels ?? 1}
                   hasTorch={showPrereleaseHud && (capabilities?.hasTorch ?? true)}
@@ -4633,24 +4615,6 @@ const $onCameraWarn: TextStyle = { color: CAMERA_WARN }
 const $tabular: TextStyle = { fontVariant: ["tabular-nums"] }
 const $overlay: ViewStyle = { ...StyleSheet.absoluteFill, paddingTop: spacing.xs, gap: spacing.xs }
 const $spacer: ViewStyle = { flex: 1 }
-const $headerLogButton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  height: "100%",
-  justifyContent: "center",
-  marginStart: spacing.xs,
-  paddingHorizontal: spacing.xxs,
-})
-const $headerLogPill: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  flexDirection: "row",
-  alignItems: "center",
-  gap: 6,
-  height: 34,
-  maxWidth: 148,
-  paddingHorizontal: spacing.xs + 2,
-  borderRadius: radius.full,
-  borderWidth: 1,
-  borderColor: colors.border,
-  backgroundColor: colors.surface,
-})
 const $readout: ViewStyle = {
   marginHorizontal: spacing.sm,
   borderRadius: radius.lg,

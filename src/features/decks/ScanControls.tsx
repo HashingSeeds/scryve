@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { StyleSheet, TouchableOpacity, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 import { Gesture, GestureDetector } from "react-native-gesture-handler"
+import Animated, { type AnimatedStyle } from "react-native-reanimated"
 
 import { ChoiceButton } from "@/components/ChoiceButton"
 import { Icon } from "@/components/Icon"
@@ -174,6 +175,7 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
 
 export function ScanRail({
   bottom,
+  log,
   torchLevel,
   torchLevels,
   hasTorch = true,
@@ -186,6 +188,14 @@ export function ScanRail({
   onSettings,
 }: {
   bottom: number
+  log?: {
+    label: string
+    accessibilityLabel: string
+    active: boolean
+    warn?: boolean
+    pulseStyle?: AnimatedStyle<ViewStyle>
+    onPress: () => void
+  }
   torchLevel: number
   torchLevels: number
   hasTorch?: boolean
@@ -216,6 +226,31 @@ export function ScanRail({
   return (
     <View pointerEvents="box-none" style={[$railWrap, { bottom }]}>
       <View style={$rail}>
+        {log ? (
+          <>
+            <TouchableOpacity
+              testID="card-scan-review"
+              accessibilityRole="button"
+              accessibilityLabel={log.accessibilityLabel}
+              style={$railLogButton}
+              onPress={log.onPress}
+            >
+              <Animated.View style={[$railLogInner, log.pulseStyle]}>
+                <Icon icon="list" size={16} color={log.warn ? CAMERA_WARN : theme.colors.tint} />
+                <Text
+                  size="xs"
+                  weight="semiBold"
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                  style={[$railLogLabel, { color: log.active ? ON_CAMERA : ON_CAMERA_DIM }]}
+                  text={log.label}
+                />
+              </Animated.View>
+            </TouchableOpacity>
+            <View style={$railDivider} />
+          </>
+        ) : null}
         {hasTorch ? (
           <TouchableOpacity
             testID="card-scan-torch"
@@ -626,19 +661,43 @@ const $railWrap: ViewStyle = {
   position: "absolute",
   start: 0,
   end: 0,
+  paddingHorizontal: 12,
   alignItems: "center",
 }
 const $rail: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
+  maxWidth: "100%",
   paddingHorizontal: 6,
   borderRadius: radius.full,
   backgroundColor: CAMERA_BACKING,
 }
-const $railButton: ViewStyle = {
-  minWidth: 48,
+const $railLogButton: ViewStyle = {
   height: 44,
-  paddingHorizontal: 10,
+  paddingHorizontal: 12,
+  flexShrink: 1,
+  alignItems: "center",
+  justifyContent: "center",
+}
+const $railLogInner: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 6,
+}
+const $railLogLabel: TextStyle = {
+  fontVariant: ["tabular-nums"],
+  flexShrink: 1,
+}
+const $railDivider: ViewStyle = {
+  width: 1,
+  height: 22,
+  marginHorizontal: 3,
+  backgroundColor: CAMERA_HAIRLINE,
+}
+const $railButton: ViewStyle = {
+  minWidth: 44,
+  height: 44,
+  paddingHorizontal: 8,
   alignItems: "center",
   justifyContent: "center",
   gap: 3,
