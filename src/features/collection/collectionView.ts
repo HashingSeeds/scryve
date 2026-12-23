@@ -12,7 +12,7 @@ import { valueCollectionEntries } from "./cardPricing"
 import { currentCollectionScope, notifyCollection } from "./collectionStore"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 
-const PRICE_STEP = 50
+const PRICE_STEP = 10
 const READ_BUDGET_MS = 30
 const FRAME_BUDGET_MS = 6
 const PROGRESS_MS = 1_000

@@ -1885,15 +1885,13 @@ function PlaceRow({
       style={themed($placeRow)}
       onPress={onPress}
     >
-      <View style={$flex1}>
-        <Text weight="medium" numberOfLines={1} text={name} />
-        {detail ? <Text size="meta" tone="dim" numberOfLines={1} text={detail} /> : null}
-      </View>
+      <Text weight="medium" numberOfLines={2} style={$flex1} text={name} />
       <TrailingNumber size="sm" value={cards} style={$placeCards} />
       {showValue ? (
         <TrailingNumber size="sm" value={formatCurrency(retailCents, "USD")} style={$placeValue} />
       ) : null}
       <Icon icon="caretRight" size={14} color={theme.colors.textDim} />
+      {detail ? <Text size="meta" tone="dim" style={$placeDetail} text={detail} /> : null}
     </TouchableOpacity>
   )
 }
@@ -1976,12 +1974,16 @@ const $conditionGrid: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 })
 const $placeRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   minHeight: 52,
+  paddingVertical: spacing.xs,
   flexDirection: "row",
+  flexWrap: "wrap",
   alignItems: "center",
-  gap: spacing.xs,
+  alignContent: "center",
+  columnGap: spacing.xs,
   borderBottomWidth: 1,
   borderBottomColor: colors.separator,
 })
+const $placeDetail: TextStyle = { width: "100%" }
 const $placeCards: TextStyle = { width: "auto", minWidth: NUMBER_LANE_WIDTH }
 const $placeValue: TextStyle = { width: "auto", minWidth: 80 }
 const $whereRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
