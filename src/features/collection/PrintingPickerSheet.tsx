@@ -150,9 +150,9 @@ export function PrintingPickerSheet({
   )
 
   const initialTreatmentVariant = useMemo(() => {
-    const variant = scannedPrinting && copyVariant(scannedPrinting, initialFinish)
-    return isFoilTreatmentVariant(variant) ? variant : undefined
-  }, [scannedPrinting, initialFinish])
+    const variant = scannedPrinting && copyVariant(scannedPrinting, initialFinish, game)
+    return isFoilTreatmentVariant(variant, game) ? variant : undefined
+  }, [scannedPrinting, initialFinish, game])
 
   const activeVariant = variantTouched ? selectedVariant : initialTreatmentVariant
 
@@ -182,7 +182,7 @@ export function PrintingPickerSheet({
   const finishGroups = useMemo(() => {
     if (!choosesCopy) return undefined
     const group = (rows: CatalogPrinting[]) =>
-      groupPrintingsByFinish(rows, finish, activeVariant, finishes)
+      groupPrintingsByFinish(rows, finish, activeVariant, finishes, game)
     if (!likelyPrintingIds) return group(shownPrintings)
     const likely = new Set(likelyPrintingIds)
     return [
@@ -192,12 +192,12 @@ export function PrintingPickerSheet({
       })),
       ...group(shownPrintings.filter((item) => !likely.has(item.printingId))),
     ]
-  }, [choosesCopy, shownPrintings, likelyPrintingIds, finish, activeVariant, finishes])
+  }, [choosesCopy, shownPrintings, likelyPrintingIds, finish, activeVariant, finishes, game])
 
   const resolveFinishForPrinting = useCallback(
     (item: CatalogPrinting): CardFinish =>
-      resolvePrintingFinish(item, finish, activeVariant, finishes),
-    [finish, activeVariant, finishes],
+      resolvePrintingFinish(item, finish, activeVariant, finishes, game),
+    [finish, activeVariant, finishes, game],
   )
 
   const effectiveSelectedId = choosesCopy ? draftPrintingId : selectedPrintingId
@@ -209,8 +209,10 @@ export function PrintingPickerSheet({
     [printings, effectiveSelectedId, shownPrintings],
   )
   const previewFinish = previewPrinting ? resolveFinishForPrinting(previewPrinting) : finish
-  const previewVariant = previewPrinting ? copyVariant(previewPrinting, previewFinish) : undefined
-  const previewFinishLabel = isFoilTreatmentVariant(previewVariant)
+  const previewVariant = previewPrinting
+    ? copyVariant(previewPrinting, previewFinish, game)
+    : undefined
+  const previewFinishLabel = isFoilTreatmentVariant(previewVariant, game)
     ? previewVariant
     : translate(`decks:cardScan.finish.${previewFinish}`)
 
@@ -406,6 +408,7 @@ export function PrintingPickerSheet({
                         option.finish,
                         nextVariant,
                         finishes,
+                        game,
                       )
                       const activeGroup = nextGroups.find((group) => group.isActive)
                       if (
@@ -522,7 +525,7 @@ export function PrintingPickerSheet({
             setDraftPrintingId(item.printingId)
             if (pickedFinish) {
               setFinish(pickedFinish)
-              setSelectedVariant(copyVariant(item, pickedFinish))
+              setSelectedVariant(copyVariant(item, pickedFinish, game))
               setVariantTouched(true)
             }
           }}
