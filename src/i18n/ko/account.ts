@@ -373,20 +373,21 @@ export default {
     title: "Vendor & Store",
     headline: "부스 판매자와 카드 매장을 위한 설계",
     description:
-      "Scryve Vendor에서 POS 연동 없는 단일 계정 기본 구성으로 시작하거나, 파운딩 스토어에 참여해 다중 직원 및 POS 도구를 함께 만들어 가세요.",
-    vendorBadge: "POS 연동 없는 단일 계정 기본형",
+      "대부분의 부스 판매자와 소규모 카드 매장에는 Scryve Vendor만 있으면 됩니다. 추후 제공될 다중 직원 로그인이나 Square 및 Shopify POS 연동이 필요한 경우에만 Scryve Store로 업그레이드하세요.",
+    vendorBadge: "대부분의 부스 및 소규모 매장에 최적",
     vendorTitle: "Scryve Vendor",
-    vendorDescription: "POS를 연동하지 않는 부스 판매자와 단일 카운터 매장을 위한 플랜입니다.",
+    vendorDescription:
+      "부스 판매자나 소규모 카드 매장에 필요한 모든 기능을 POS 없이 하나의 계정으로 이용할 수 있습니다.",
     vendorBulletPro: "모바일과 웹에서 Scryve Pro의 모든 기능",
     vendorBulletSync: "최대 {{limit}}건의 컬렉션 기록을 위한 대용량 클라우드 동기화",
     vendorBulletWorkflow: "대량 스캔, 출고 목록 및 이벤트",
     vendorBulletExports: "간편한 CSV 내보내기 및 지원 예정인 계산대 요약 전달",
     vendorUnavailable:
       "Scryve Vendor 결제는 아직 열리지 않았습니다. 곧 다시 확인하거나 지원팀에 문의하세요.",
-    storeBadge: "파운딩 스토어 · 출시 기능 함께 만들기",
+    storeBadge: "파운딩 스토어 · 다중 직원 및 POS",
     storeTitle: "Scryve Store",
     storeDescription:
-      "곧 출시될 다중 직원 및 POS 도구 개발에 직접 의견을 반영하고 싶은 카드 매장을 위한 플랜입니다.",
+      "추후 제공될 다중 직원 계정과 POS 연동을 원하는 매장이거나, Scryve가 하는 일이 정말 마음에 드는 경우에 적합합니다.",
     storeBulletVendor: "동기화된 기록 {{limit}}건을 포함한 Scryve Vendor의 모든 기능",
     storeBulletShape: "우선 출시 기능을 함께 정하는 파운딩 스토어 우선권",
     storeBulletMultiStaff: "출시 예정인 다중 직원 매장 계정 및 매장 역할",

@@ -110,6 +110,7 @@ export default function VendorRoute() {
               canPurchase={canPurchase}
               hasError={Boolean(billing.error)}
               purchasing={purchasing}
+              highlighted
               onPurchase={purchase}
             />
             <TierCard
@@ -128,7 +129,6 @@ export default function VendorRoute() {
               canPurchase={canPurchase}
               hasError={Boolean(billing.error)}
               purchasing={purchasing}
-              highlighted
               onPurchase={purchase}
             />
           </View>

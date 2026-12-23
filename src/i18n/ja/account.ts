@@ -379,20 +379,21 @@ export default {
     title: "Vendor & Store",
     headline: "ブース出店者やカードショップ向けに設計",
     description:
-      "POS連携不要・単一アカウントのScryve Vendorから始めるか、ファウンディングストアに参加して複数スタッフ機能やPOSツールの形づくりにご協力ください。",
-    vendorBadge: "単一アカウント・POS連携不要の基本構成",
+      "ほとんどのブース出店者や小規模なカードショップにはScryve Vendorだけで十分です。今後追加予定の複数スタッフでのログインやSquare・ShopifyとのPOS連携が必要な場合のみ、Scryve Storeにアップグレードしてください。",
+    vendorBadge: "多くのブース・小規模ショップに最適",
     vendorTitle: "Scryve Vendor",
-    vendorDescription: "POSを連携しないブース出店者や単一カウンターのショップ向けです。",
+    vendorDescription:
+      "ブース販売者や小規模カードショップに必要な機能が1つのアカウントにすべて揃い、POSも不要です。",
     vendorBulletPro: "モバイルとWebのScryve Proの全機能",
     vendorBulletSync: "最大{{limit}}件のコレクションデータに対応する大容量クラウド同期",
     vendorBulletWorkflow: "大量スキャン、ピッキングリスト、イベント対応",
     vendorBulletExports: "シンプルなCSVエクスポートと今後対応予定のレジ集計の引き継ぎ",
     vendorUnavailable:
       "Scryve Vendorの購入手続きはまだ利用できません。時間をおいて再度ご確認いただくか、サポートにお問い合わせください。",
-    storeBadge: "ファウンディングストア · 今後の機能開発に参加",
+    storeBadge: "ファウンディングストア · 複数スタッフ・POS",
     storeTitle: "Scryve Store",
     storeDescription:
-      "今後登場する複数スタッフ機能やPOSツールに直接意見を取り入れたいカードショップ向けです。",
+      "今後追加予定の複数スタッフ用アカウントやPOS連携が必要なショップや、Scryveの取り組みを気に入ってくださった方向けです。",
     storeBulletVendor: "Scryve Vendorの全機能（{{limit}}件の同期データを含む）",
     storeBulletShape: "ファウンディングストアの優先権で先行リリース機能の決定に参加",
     storeBulletMultiStaff: "今後追加予定の複数スタッフ対応ショップアカウントおよび店舗権限",

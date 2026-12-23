@@ -384,11 +384,11 @@ export default {
     title: "Vendor y Store",
     headline: "Diseñado para vendedores con puesto y tiendas de cartas",
     description:
-      "Empieza con el plan base de una sola cuenta sin POS en Scryve Vendor, o únete a Tienda Fundadora para ayudar a dar forma a las herramientas de POS y para varios empleados.",
-    vendorBadge: "Base de una sola cuenta sin POS",
+      "La mayoría de los vendedores en puestos y tiendas pequeñas de cartas solo necesitan Scryve Vendor. Pasa a Scryve Store solo si quieres los próximos inicios de sesión para varios empleados o transferencias al POS de Square y Shopify.",
+    vendorBadge: "Ideal para la mayoría de puestos y tiendas pequeñas",
     vendorTitle: "Scryve Vendor",
     vendorDescription:
-      "Para vendedores con puesto y tiendas de un solo mostrador que no conectan un POS.",
+      "Todo lo que necesita un puesto o una tienda pequeña de cartas en una sola cuenta, sin necesidad de POS.",
     vendorBulletPro: "Todo lo de Scryve Pro en teléfono y web",
     vendorBulletSync:
       "Sincronización en la nube de alta capacidad para hasta {{limit}} registros de colección",
@@ -396,10 +396,10 @@ export default {
     vendorBulletExports: "Exportación simple a CSV y próximos envíos de resumen de caja",
     vendorUnavailable:
       "El pago de Scryve Vendor aún no está disponible. Vuelve pronto o contacta con el soporte.",
-    storeBadge: "Tienda Fundadora · Da forma a lo que lanzamos",
+    storeBadge: "Tienda fundadora · Varios empleados y POS",
     storeTitle: "Scryve Store",
     storeDescription:
-      "Para tiendas de cartas que quieren opinar directamente sobre las próximas herramientas de POS y para varios empleados.",
+      "Para tiendas que quieran las próximas cuentas para varios empleados y transferencias al POS, o si simplemente te gusta mucho lo que estamos haciendo en Scryve.",
     storeBulletVendor: "Todo lo de Scryve Vendor, incluidos {{limit}} registros sincronizados",
     storeBulletShape: "Prioridad de Tienda Fundadora para ayudar a definir qué se lanza primero",
     storeBulletMultiStaff: "Próximas cuentas de tienda para varios empleados y roles de tienda",
