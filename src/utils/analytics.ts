@@ -53,6 +53,7 @@ const values = {
   card_certainty: ["confirmed", "ambiguous"],
   printing_certainty: ["confirmed", "ambiguous", "default", "none"],
   finish: ["nonfoil", "foil", "etched", "reverse_holo", "first_ed"],
+  label_source: ["confirmed", "changed", "foil_star", "variant_tag", "single_finish"],
   exit_reason: ["switch_game", "unmount", "close_aborted"],
   checkpoint_reason: ["periodic", "background"],
 } as const
@@ -113,6 +114,29 @@ const SCAN_COUNT_KEYS = [
   "same_card_readd_over_6s_count",
 ] as const
 const SCAN_BOOLEAN_KEYS = ["used_zoom", "used_torch"] as const
+const FOIL_FEATURE_NUMBER_KEYS = [
+  "sample_frames",
+  "card_tilt_x10",
+  "art_luma_mean",
+  "body_luma_mean",
+  "border_luma_mean",
+  "art_luma_std",
+  "body_luma_std",
+  "art_glare_permille",
+  "body_glare_permille",
+  "border_glare_permille",
+  "art_p95_p50",
+  "body_p95_p50",
+  "art_grad_mean",
+  "body_grad_mean",
+  "art_flicker_x10",
+  "body_flicker_x10",
+  "border_flicker_x10",
+  "art_flicker_p90_x10",
+  "body_flicker_p90_x10",
+  "badge_luma",
+  "badge_ref_luma",
+] as const
 const GAME_SHAPE_NUMBER_KEYS = ["idle_ms", "change_count", "undo_count", "lowest_life_pct"] as const
 const GAME_SHAPE_KEYS = [
   "duration_ms",
@@ -132,6 +156,7 @@ const BOOLEAN_KEYS = new Set<string>([
   "clock_used",
   "mid_game",
   "ambiguous_at_add",
+  "has_variant",
   ...SCAN_BOOLEAN_KEYS,
 ])
 const NUMBER_KEYS = new Set<string>([
@@ -153,6 +178,7 @@ const NUMBER_KEYS = new Set<string>([
   "pass_count",
   ...LATENCY_KEYS,
   ...SCAN_COUNT_KEYS,
+  ...FOIL_FEATURE_NUMBER_KEYS,
   "card_count",
   "problem_count",
   "estimate_cents",
@@ -265,6 +291,15 @@ type Events = {
     finish: (typeof values.finish)[number]
     language: string
   }
+  card_scan_finish_sample: {
+    system: string
+    scanned_printing_id?: string
+    predicted_finish: (typeof values.finish)[number]
+    final_finish: (typeof values.finish)[number]
+    label_source: (typeof values.label_source)[number]
+    used_torch: boolean
+    has_variant: boolean
+  } & Record<(typeof FOIL_FEATURE_NUMBER_KEYS)[number], number>
   rules_search: {
     system: string
     result_count: number
@@ -404,6 +439,16 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
     "finish",
     "language",
   ],
+  card_scan_finish_sample: [
+    "system",
+    "scanned_printing_id",
+    "predicted_finish",
+    "final_finish",
+    "label_source",
+    "used_torch",
+    "has_variant",
+    ...FOIL_FEATURE_NUMBER_KEYS,
+  ],
   rules_search: ["system", "result_count", "top_results", "query", "mid_game", "search_surface"],
   rules_opened: ["system", "rank", "open_count", "rule", "query", "mid_game", "search_surface"],
   rules_closed: [
@@ -515,6 +560,9 @@ export function analyticsProperties(event: string, properties: Record<string, un
       if (typeof value === "boolean") result[key] = value
     } else if (event === "deck_sync" && key === "action") {
       if (typeof value === "string" && values.deck_sync_action.some((action) => action === value))
+        result[key] = value
+    } else if (key === "predicted_finish" || key === "final_finish") {
+      if (typeof value === "string" && (values.finish as readonly string[]).includes(value))
         result[key] = value
     } else if (
       Object.hasOwn(values, key) &&
