@@ -250,6 +250,7 @@ export function EventScreen({
   const rows: EventRows<EventRow> | undefined = view && {
     data: tabRows(view, tab, source.standings),
     key: rowKey,
+    type: (row) => row.kind,
     render: (row) => {
       switch (row.kind) {
         case "table":

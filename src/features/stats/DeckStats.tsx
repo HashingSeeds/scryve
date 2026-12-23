@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type ReactNode } from "react"
-import { FlatList, TouchableOpacity, View } from "react-native"
+import { TouchableOpacity, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 import { router, useFocusEffect } from "expo-router"
 import { usePaginatedQuery, useQuery } from "convex/react"
@@ -7,6 +7,7 @@ import { usePaginatedQuery, useQuery } from "convex/react"
 import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
 import { EmptyState } from "@/components/EmptyState"
+import { List, type ListRef } from "@/components/List"
 import { SectionHeader } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
@@ -95,6 +96,7 @@ export function DeckStats({ access, header, ...params }: DeckStatsProps) {
 }
 
 const INITIAL_MATCHUPS = 8
+const GAME_ROW_HEIGHT = 64
 
 type ContentProps = DeckStatsParams & { access: CloudAccess; header?: ReactNode }
 
@@ -134,7 +136,7 @@ function DeckStatsContent({ access, deckKey, deckName, game, format, header }: C
   )
   const listRows = summary ? listStats(summary) : []
   const listContext = useListCards(deckKey, access.ownerId, fingerprintsToRead(listRows))
-  const listRef = useRef<FlatList<(typeof games.results)[number]>>(null)
+  const listRef = useRef<ListRef>(null)
   function showGames(next: NonNullable<typeof filter>) {
     setFilter(next)
     listRef.current?.scrollToOffset({ offset: 0, animated: false })
@@ -221,12 +223,13 @@ function DeckStatsContent({ access, deckKey, deckName, game, format, header }: C
   const connectedMatches = summary.all?.connectedMatches
   return (
     <>
-      <FlatList
+      <List
         ref={listRef}
         style={$flex}
         contentContainerStyle={themed($content)}
         data={games.results}
         keyExtractor={(result) => result.resultId}
+        estimatedItemSize={GAME_ROW_HEIGHT}
         ListHeaderComponent={
           <>
             {header}

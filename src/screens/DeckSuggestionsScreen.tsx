@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react"
-import { SectionList, View } from "react-native"
+import { View } from "react-native"
 import type { ImageStyle, ViewStyle } from "react-native"
 import { useMutation, useQuery } from "convex/react"
 
@@ -7,6 +7,7 @@ import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
 import { CardImage } from "@/components/CardImage"
 import { Header, HeaderBack } from "@/components/Header"
+import { List } from "@/components/List"
 import { LoadingProgress } from "@/components/LoadingProgress"
 import { SectionHeader } from "@/components/NumberLane"
 import { Screen } from "@/components/Screen"
@@ -32,23 +33,32 @@ type DeckSuggestionsScreenProps = {
   onBack: () => void
 }
 
-type SuggestionSection = {
-  key: string
-  suggestion: {
-    _id: string
-    cards: DeckCard[]
-    createdAt: number
-    from?: string
-  }
-  diff: ReturnType<typeof diffVersionCards>
-  data: readonly {
-    key: string
-    name: string
-    section: string
-    quantity: number
-    card: DeckCard
-  }[]
+type SuggestionItem = {
+  _id: string
+  cards: DeckCard[]
+  createdAt: number
+  from?: string
 }
+
+type SuggestionDiffRow = {
+  key: string
+  name: string
+  section: string
+  quantity: number
+  card: DeckCard
+}
+
+type SuggestionListRow =
+  | {
+      kind: "header"
+      key: string
+      suggestion: SuggestionItem
+      diff: ReturnType<typeof diffVersionCards>
+    }
+  | { kind: "item"; key: string; item: SuggestionDiffRow }
+  | { kind: "footer"; key: string; suggestion: SuggestionItem; hasDiff: boolean }
+
+const SUGGESTION_ROW_HEIGHT = 56
 
 export function DeckSuggestionsScreen(props: DeckSuggestionsScreenProps) {
   return (
@@ -103,22 +113,32 @@ function DeckSuggestions({ deckId, access, onBack }: DeckSuggestionsScreenProps)
     section === "main"
       ? undefined
       : (deckSections.find((option) => option.id === section)?.label ?? section)
-  const sections: SuggestionSection[] = suggestions.map((suggestion) => {
+  const rows: SuggestionListRow[] = suggestions.flatMap((suggestion) => {
     const diff = diffVersionCards(suggestion.base, suggestion.cards)
-    return {
-      key: suggestion._id,
-      suggestion: {
-        _id: suggestion._id,
-        cards: suggestion.cards,
-        createdAt: suggestion.createdAt,
-        ...(suggestion.from ? { from: suggestion.from } : {}),
-      },
-      diff,
-      data: [...diff.added, ...diff.cut],
+    const entry: SuggestionItem = {
+      _id: suggestion._id,
+      cards: suggestion.cards,
+      createdAt: suggestion.createdAt,
+      ...(suggestion.from ? { from: suggestion.from } : {}),
     }
+    const items: SuggestionDiffRow[] = [...diff.added, ...diff.cut]
+    return [
+      { kind: "header", key: `header:${suggestion._id}`, suggestion: entry, diff },
+      ...items.map((item): SuggestionListRow => ({
+        kind: "item",
+        key: `item:${suggestion._id}:${item.key}`,
+        item,
+      })),
+      {
+        kind: "footer",
+        key: `footer:${suggestion._id}`,
+        suggestion: entry,
+        hasDiff: items.length > 0,
+      },
+    ]
   })
 
-  async function settle(suggestion: SuggestionSection["suggestion"], action: "apply" | "dismiss") {
+  async function settle(suggestion: SuggestionItem, action: "apply" | "dismiss") {
     setBusyId(suggestion._id)
     setError(undefined)
     try {
@@ -159,85 +179,94 @@ function DeckSuggestions({ deckId, access, onBack }: DeckSuggestionsScreenProps)
         edge="bottom"
         accessibilityText={translate("decks:detail.loading")}
       />
-      <SectionList
+      <List
         testID="deck-suggestions"
         style={$flex}
         contentContainerStyle={themed($content)}
-        sections={sections}
+        data={rows}
+        extraData={busyId}
         keyExtractor={(row) => row.key}
-        stickySectionHeadersEnabled={false}
+        getItemType={(row) => row.kind}
+        estimatedItemSize={SUGGESTION_ROW_HEIGHT}
         ListHeaderComponent={error ? <AlertNote text={error} /> : null}
         ListEmptyComponent={<Text tone="dim" tx="decks:suggestions.empty" />}
-        renderSectionHeader={({ section }) => (
-          <View style={themed($suggestionHead)}>
-            <SectionHeader
-              label={joinParts([
-                section.suggestion.from
-                  ? translate("decks:suggestions.from", { name: section.suggestion.from })
-                  : translate("decks:suggestions.someone"),
-                formatDate(section.suggestion.createdAt),
-              ])}
-              count={section.diff.addedCount + section.diff.cutCount}
-            />
-            <Text
-              size="xs"
-              tone="dim"
-              text={joinParts([
-                translate("decks:versionCompare.summaryAdded", { count: section.diff.addedCount }),
-                translate("decks:versionCompare.summaryCut", { count: -section.diff.cutCount }),
-              ])}
-            />
-          </View>
-        )}
-        renderItem={({ item }) => (
-          <View style={themed($diffRow)}>
-            <CardImage
-              game={game}
-              cardId={
-                item.card.scryfallId ??
-                item.card.cardId ??
-                item.card.printingId ??
-                item.card.providerCardId
-              }
-              source={item.card.smallImageUrl ?? item.card.imageUrl}
-              accessibilityLabel={item.name}
-              compact
-              style={$thumb}
-            />
-            <Text
-              size="sm"
-              tone={item.quantity > 0 ? undefined : "dim"}
-              numberOfLines={1}
-              style={$flex}
-              text={joinParts([
-                translate("decks:stats.cardChange", {
-                  change: formatSigned(item.quantity),
-                  card: item.name,
-                }),
-                boardLabel(item.section),
-              ])}
-            />
-          </View>
-        )}
-        renderSectionFooter={({ section }) => (
-          <View style={themed($actions)}>
-            {section.data.length > 0 ? (
-              <Button
-                testID={`suggestion-apply-${section.suggestion._id}`}
-                preset="primary"
-                tx="decks:suggestions.apply"
-                disabled={busyId !== undefined}
-                onPress={() => void settle(section.suggestion, "apply")}
+        renderItem={({ item: row }) => {
+          if (row.kind === "header") {
+            return (
+              <View style={themed($suggestionHead)}>
+                <SectionHeader
+                  label={joinParts([
+                    row.suggestion.from
+                      ? translate("decks:suggestions.from", { name: row.suggestion.from })
+                      : translate("decks:suggestions.someone"),
+                    formatDate(row.suggestion.createdAt),
+                  ])}
+                  count={row.diff.addedCount + row.diff.cutCount}
+                />
+                <Text
+                  size="xs"
+                  tone="dim"
+                  text={joinParts([
+                    translate("decks:versionCompare.summaryAdded", { count: row.diff.addedCount }),
+                    translate("decks:versionCompare.summaryCut", { count: -row.diff.cutCount }),
+                  ])}
+                />
+              </View>
+            )
+          }
+          if (row.kind === "footer") {
+            return (
+              <View style={themed($actions)}>
+                {row.hasDiff ? (
+                  <Button
+                    testID={`suggestion-apply-${row.suggestion._id}`}
+                    preset="primary"
+                    tx="decks:suggestions.apply"
+                    disabled={busyId !== undefined}
+                    onPress={() => void settle(row.suggestion, "apply")}
+                  />
+                ) : null}
+                <TextAction
+                  testID={`suggestion-dismiss-${row.suggestion._id}`}
+                  tx="decks:suggestions.dismiss"
+                  disabled={busyId !== undefined}
+                  onPress={() => void settle(row.suggestion, "dismiss")}
+                />
+              </View>
+            )
+          }
+          const { item } = row
+          return (
+            <View style={themed($diffRow)}>
+              <CardImage
+                game={game}
+                cardId={
+                  item.card.scryfallId ??
+                  item.card.cardId ??
+                  item.card.printingId ??
+                  item.card.providerCardId
+                }
+                source={item.card.smallImageUrl ?? item.card.imageUrl}
+                accessibilityLabel={item.name}
+                compact
+                style={$thumb}
               />
-            ) : null}
-            <TextAction
-              testID={`suggestion-dismiss-${section.suggestion._id}`}
-              tx="decks:suggestions.dismiss"
-              disabled={busyId !== undefined}
-              onPress={() => void settle(section.suggestion, "dismiss")}
-            />
-          </View>
-        )}
+              <Text
+                size="sm"
+                tone={item.quantity > 0 ? undefined : "dim"}
+                numberOfLines={1}
+                style={$flex}
+                text={joinParts([
+                  translate("decks:stats.cardChange", {
+                    change: formatSigned(item.quantity),
+                    card: item.name,
+                  }),
+                  boardLabel(item.section),
+                ])}
+              />
+            </View>
+          )
+        }}
       />
     </Screen>
   )
@@ -279,12 +308,15 @@ function SuggestionsFrame({
 
 const $flex: ViewStyle = { flex: 1 }
 const $screen: ViewStyle = { flex: 1, width: "100%" }
+// why: LegendList's web build styles a plain div, where paddingHorizontal and alignSelf do nothing.
 const $content: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  paddingHorizontal: spacing.md,
+  paddingLeft: spacing.md,
+  paddingRight: spacing.md,
   paddingBottom: spacing.lg,
   width: "100%",
   maxWidth: 720,
-  alignSelf: "center",
+  marginLeft: "auto",
+  marginRight: "auto",
 })
 const $suggestionHead: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xxs,

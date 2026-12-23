@@ -106,20 +106,6 @@ const listImportPatterns = [
   { group: ["@legendapp/list", "@legendapp/list/*"], message: LIST_MESSAGE },
 ]
 
-const LEGACY_LIST_FILES = [
-  "src/features/collection/TradeCalculatorModal.tsx",
-  "src/features/decks/CardSearchScreen.tsx",
-  "src/features/decks/DeckCardList.tsx",
-  "src/features/decks/ImportBuild.tsx",
-  "src/features/events/EventFrame.tsx",
-  "src/features/game/GameLogDialog.tsx",
-  "src/features/stats/DeckStats.tsx",
-  "src/screens/DeckSuggestionsScreen.tsx",
-  "src/screens/DecksScreen.tsx",
-  "src/screens/HistoryScreen.tsx",
-  "src/screens/RulesScreen.tsx",
-]
-
 module.exports = {
   root: true,
   extends: [
@@ -215,7 +201,7 @@ module.exports = {
   },
   overrides: [
     {
-      files: ["src/components/List.tsx", ...LEGACY_LIST_FILES, "**/*.test.{ts,tsx}", "test/**"],
+      files: ["src/components/List.tsx", "**/*.test.{ts,tsx}", "test/**"],
       rules: { "no-restricted-imports": ["error", { paths: importPaths }] },
     },
     {

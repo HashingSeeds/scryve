@@ -308,12 +308,15 @@ export function DeckComparePrompt({
 export const $flex: ViewStyle = { flex: 1 }
 export const $numbers: TextStyle = { fontVariant: ["tabular-nums"] }
 export const $dim: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.textDim })
+// why: LegendList's web build styles a plain div, where paddingHorizontal and alignSelf do nothing.
 export const $content: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  paddingHorizontal: spacing.md,
+  paddingLeft: spacing.md,
+  paddingRight: spacing.md,
   paddingBottom: spacing.xl,
   width: "100%",
   maxWidth: 720,
-  alignSelf: "center",
+  marginLeft: "auto",
+  marginRight: "auto",
 })
 export const $statsRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   minHeight: 64,

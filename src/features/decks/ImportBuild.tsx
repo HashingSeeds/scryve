@@ -1,11 +1,12 @@
 import { useMemo, useState, type ReactNode } from "react"
-import { SectionList, View } from "react-native"
+import { View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 
 import { AlertNote } from "@/components/AlertNote"
 import { BottomActionBar } from "@/components/BottomActionBar"
 import { Button } from "@/components/Button"
 import { Header, HeaderBack } from "@/components/Header"
+import { List } from "@/components/List"
 import { SectionHeader } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
@@ -35,6 +36,19 @@ import { SaveDestination, type SaveDestinationState } from "./SaveDestination"
 import { useCardNameIndex } from "./useCardNameIndex"
 
 type Card = GuestDeckPayload["cards"][number]
+
+type ImportRow =
+  | { kind: "header"; key: string; board: string; label: string; quantity: number }
+  | {
+      kind: "card"
+      key: string
+      board: string
+      label: string
+      index: number
+      card: DeckCard
+    }
+
+const IMPORT_ROW_HEIGHT = 73
 
 export function ImportBuild({
   name,
@@ -145,14 +159,29 @@ export function ImportBuild({
       quantity: 0,
     })
   }
-  const rowIndexes = new Map<string, number>()
   const boardCounts = new Map<string, number>()
-  for (const section of sections)
-    for (const card of section.data) {
+  const rows: ImportRow[] = sections.flatMap((section, sectionIndex) => [
+    {
+      kind: "header",
+      key: `header:${sectionIndex}:${section.board}:${section.label}`,
+      board: section.board,
+      label: section.label,
+      quantity: section.quantity,
+    },
+    ...section.data.map((card, itemIndex): ImportRow => {
       const index = boardCounts.get(section.board) ?? 0
-      rowIndexes.set(printingKey(card), index)
       boardCounts.set(section.board, index + 1)
-    }
+      return {
+        kind: "card",
+        key: `card:${sectionIndex}:${printingKey(card)}:${itemIndex}`,
+        board: section.board,
+        label: section.label,
+        index,
+        card,
+      }
+    }),
+  ])
+  const extraData = useMemo(() => ({ editable, saving, analysis }), [analysis, editable, saving])
 
   async function applyGuess(problem: ImportProblem, card: string) {
     setUsing(problem.line)
@@ -174,14 +203,15 @@ export function ImportBuild({
         />
         {listFinal ? null : progress}
       </View>
-      <SectionList
+      <List
         testID="import-build"
         style={$flex}
         contentContainerStyle={themed($content)}
-        sections={sections}
-        keyExtractor={(card, index) => `${printingKey(card)}:${index}`}
-        stickySectionHeadersEnabled={false}
-        keyboardShouldPersistTaps="handled"
+        data={rows}
+        extraData={extraData}
+        keyExtractor={(row) => row.key}
+        getItemType={(row) => row.kind}
+        estimatedItemSize={IMPORT_ROW_HEIGHT}
         ListHeaderComponent={
           <>
             <View style={themed($title)}>
@@ -318,33 +348,31 @@ export function ImportBuild({
             )}
           </>
         }
-        renderSectionHeader={({ section }) => (
-          <DeckCardSectionHeader
-            label={section.label}
-            quantity={section.quantity}
-            onChooseCommander={section.board === "commander" ? chooseCommander : undefined}
-            disabled={saving}
-          />
-        )}
-        renderItem={({ item, section }) => {
-          const index = rowIndexes.get(printingKey(item))
-          return (
+        renderItem={({ item: row }) =>
+          row.kind === "header" ? (
+            <DeckCardSectionHeader
+              label={row.label}
+              quantity={row.quantity}
+              onChooseCommander={row.board === "commander" ? chooseCommander : undefined}
+              disabled={saving}
+            />
+          ) : (
             <DeckCardRow
-              card={item}
+              card={row.card}
               game={game}
               format={format}
               editing={editable}
-              subtitle={analysis?.detailsFor(item)?.typeLine}
+              subtitle={analysis?.detailsFor(row.card)?.typeLine}
               disabled={saving}
-              testID={`import-card-${section.board}-${index}`}
-              imageTestID={`import-card-thumbnail-${section.board}-${index}`}
-              imageSource={imageFor?.(item)}
-              onFocus={(card) => onFocus(card, section.label)}
+              testID={`import-card-${row.board}-${row.index}`}
+              imageTestID={`import-card-thumbnail-${row.board}-${row.index}`}
+              imageSource={imageFor?.(row.card)}
+              onFocus={(card) => onFocus(card, row.label)}
               onIncrement={onAdd}
               onDecrement={onRemove}
             />
           )
-        }}
+        }
       />
       <BottomActionBar style={themed($bar)}>
         {commanderWarnings.map((warning) => (
@@ -413,12 +441,15 @@ export function ImportBuild({
 const $flex: ViewStyle = { flex: 1 }
 const $row: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $touch: ViewStyle = { minHeight: 44, justifyContent: "center" }
+// why: LegendList's web build styles a plain div, where paddingHorizontal and alignSelf do nothing.
 const $content: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  paddingHorizontal: spacing.md,
+  paddingLeft: spacing.md,
+  paddingRight: spacing.md,
   paddingBottom: spacing.lg,
   width: "100%",
   maxWidth: 720,
-  alignSelf: "center",
+  marginLeft: "auto",
+  marginRight: "auto",
 })
 const $nameWrapper: ViewStyle = {
   borderWidth: 0,
