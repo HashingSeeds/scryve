@@ -1,3 +1,5 @@
+import type { CardScanOcrBand } from "./cardScan"
+
 const CYRILLIC_OR_HANGUL = /[\u0400-\u04ff\uac00-\ud7af]/g
 const KANA_CHARS = /[\u3041-\u3096\u30a1-\u30fa]/g
 const HAS_KANA = /[\u3041-\u3096\u30a1-\u30fa]/
@@ -9,12 +11,100 @@ const POKEMON_HP = /\bHP\s*\d{2,3}\b/i
 const POKEMON_JA_TERMS =
   /たね|進化|トレーナーズ|グッズ|サポート|スタジアム|エネルギー|ワザ|弱点|抵抗力|にげる|基本/
 const POKEMON_ZH_TERMS =
-  /基础|基礎|宝可梦|寶可夢|训练家|訓練家|支援者|竞技场|競技場|能量|撤退|招式|阶段|階段|基本能量/
+  /基础|基礎|进化|宝可梦|寶可夢|训练家|訓練家|物品|支援者|竞技场|競技場|能量|撤退|招式|阶段|階段|基本能量/
 
 const MAX_CYRILLIC_OR_HANGUL = 2
 const MIN_KANA_CHARS = 2
 const MIN_HAN_CHARS = 2
 export const LANGUAGE_MISMATCH_STREAK_THRESHOLD = 3
+export const CJK_PROBE_UNMATCHED_STREAK = 2
+export const CJK_PROBE_EMPTY_CLEAR_STREAK = 2
+export const POKEMON_JA_OCR_LANGUAGES = ["ja-JP", "en-US"] as const
+export const POKEMON_CJK_PROBE_LANGUAGES = ["ja-JP", "zh-Hans", "zh-Hant", "en-US"] as const
+
+export interface CjkOcrProbeState {
+  unmatchedStreak: number
+  emptyStreak: number
+  active: boolean
+}
+
+export function newCjkOcrProbeState(): CjkOcrProbeState {
+  return { unmatchedStreak: 0, emptyStreak: 0, active: false }
+}
+
+export function resetCjkOcrProbe(state: CjkOcrProbeState) {
+  state.unmatchedStreak = 0
+  state.emptyStreak = 0
+  state.active = false
+}
+
+export function stepCjkOcrProbe(
+  state: CjkOcrProbeState,
+  input: {
+    enabled: boolean
+    frame: "unmatched" | "empty" | "matched"
+  },
+): boolean {
+  if (!input.enabled || input.frame === "matched") {
+    resetCjkOcrProbe(state)
+    return false
+  }
+  if (input.frame === "unmatched") {
+    state.emptyStreak = 0
+    if (state.active) return true
+    state.unmatchedStreak += 1
+    if (state.unmatchedStreak >= CJK_PROBE_UNMATCHED_STREAK) {
+      state.active = true
+    }
+    return state.active
+  }
+  state.unmatchedStreak = 0
+  if (!state.active) return false
+  state.emptyStreak += 1
+  if (state.emptyStreak >= CJK_PROBE_EMPTY_CLEAR_STREAK) {
+    resetCjkOcrProbe(state)
+  }
+  return state.active
+}
+
+export function applyPokemonScanBandLanguages(
+  bands: readonly CardScanOcrBand[],
+  options: {
+    platform: string
+    pokemonLanguageMode: boolean
+    supportsJaCatalog: boolean
+    pokemonJaAvailable: boolean
+    pokemonScanLanguage: "en" | "ja"
+    probeCjk: boolean
+  },
+): readonly CardScanOcrBand[] {
+  if (bands.length === 0) return bands
+  if (options.platform === "ios" && options.pokemonLanguageMode && options.probeCjk) {
+    return bands.map((band, index) => ({
+      ...band,
+      ...(index === 0 ? { level: "accurate" as const, fallback: false } : {}),
+      languages: POKEMON_CJK_PROBE_LANGUAGES,
+    }))
+  }
+  const includeJaLanguages =
+    (options.platform === "ios" && options.pokemonLanguageMode) ||
+    (options.supportsJaCatalog &&
+      options.pokemonJaAvailable &&
+      options.pokemonScanLanguage === "ja")
+  if (includeJaLanguages) {
+    return [
+      {
+        ...bands[0],
+        ...(options.pokemonScanLanguage === "ja"
+          ? { level: "accurate" as const, fallback: false }
+          : {}),
+        languages: POKEMON_JA_OCR_LANGUAGES,
+      },
+      ...bands.slice(1),
+    ]
+  }
+  return bands
+}
 
 export interface LanguageMismatchHintState {
   streak: number

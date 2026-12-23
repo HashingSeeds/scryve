@@ -97,9 +97,13 @@ import { CardScanStats } from "./CardScanStats"
 import { outlinedCardInView, type ScanFraming } from "./cardTextLayout"
 import type { DeckScanSlot } from "./deckScanSlot"
 import {
+  applyPokemonScanBandLanguages,
   dismissLanguageMismatchHint,
+  newCjkOcrProbeState,
   newLanguageMismatchHintState,
+  resetCjkOcrProbe,
   stepChineseComingSoonHint,
+  stepCjkOcrProbe,
   stepLanguageMismatchHint,
 } from "./languageMismatchHint"
 import { createScanAnalyticsController, type ScanAnalyticsSnapshot } from "./scanAnalytics"
@@ -529,6 +533,8 @@ function ScanSession({
     (catalogSync.offline || (!catalogSync.syncing && catalogSync.failed))
   const catalogLoading =
     !effectiveNameIndex && catalogSync.supported && !catalogSync.offline && catalogSync.syncing
+  const cjkProbeState = useRef(newCjkOcrProbeState())
+  const [probeCjkOcr, setProbeCjkOcr] = useState(false)
   const languageHintState = useRef(newLanguageMismatchHintState())
   const [showLanguageHint, setShowLanguageHint] = useState(false)
   const chineseHintState = useRef(newLanguageMismatchHintState())
@@ -537,6 +543,8 @@ function ScanSession({
     nextPokemonLanguageIntent()
     setSavedPokemonLanguage(next)
     scanState.current = newScanSession()
+    resetCjkOcrProbe(cjkProbeState.current)
+    setProbeCjkOcr(false)
     dismissLanguageMismatchHint(languageHintState.current)
     setShowLanguageHint(false)
     dismissLanguageMismatchHint(chineseHintState.current)
@@ -636,25 +644,24 @@ function ScanSession({
   }))
   const scanBands = useMemo(() => {
     const base = scanOcrBands(scanSpec, Platform.OS)
-    const includeJaLanguages =
-      supportsJaCatalog &&
-      pokemonJaAvailable &&
-      base.length > 0 &&
-      (Platform.OS === "ios" || pokemonScanLanguage === "ja")
-    const bands = includeJaLanguages
-      ? [
-          {
-            ...base[0],
-            ...(pokemonScanLanguage === "ja"
-              ? { level: "accurate" as const, fallback: false }
-              : {}),
-            languages: ["ja-JP", "en-US"] as const,
-          },
-          ...base.slice(1),
-        ]
-      : base
+    const bands = applyPokemonScanBandLanguages(base, {
+      platform: Platform.OS,
+      pokemonLanguageMode: hasPokemonLanguagePicker,
+      supportsJaCatalog,
+      pokemonJaAvailable,
+      pokemonScanLanguage,
+      probeCjk: probeCjkOcr,
+    })
     return cardUpsideDown ? flippedScanBands(bands) : bands
-  }, [scanSpec, cardUpsideDown, supportsJaCatalog, pokemonJaAvailable, pokemonScanLanguage])
+  }, [
+    scanSpec,
+    cardUpsideDown,
+    hasPokemonLanguagePicker,
+    supportsJaCatalog,
+    pokemonJaAvailable,
+    pokemonScanLanguage,
+    probeCjkOcr,
+  ])
   const [capabilities, setCapabilities] = useState<CardCameraCapabilities>()
   const zoomRef = useRef(zoom)
   zoomRef.current = zoom
@@ -1395,18 +1402,44 @@ function ScanSession({
       ...rowsFromCardTop.flat(),
       ...(photo.bottomLines?.map((line) => line.text) ?? []),
     ]
+    const wantsJapaneseHint = supportsJaCatalog && pokemonJaAvailable && catalogGame === game
+    const probeFrame =
+      !scan.held &&
+      (step.kind === "unread" || (step.kind === "empty" && Boolean(photo.cardCorners)))
+        ? "unmatched"
+        : !scan.held && step.kind === "empty"
+          ? "empty"
+          : "matched"
+    const canProbeCjk =
+      Platform.OS === "ios" &&
+      hasPokemonLanguagePicker &&
+      Boolean(effectiveNameIndex) &&
+      ((wantsJapaneseHint && !languageHintState.current.shown) || !chineseHintState.current.shown)
+    const nextProbeCjk = stepCjkOcrProbe(cjkProbeState.current, {
+      enabled: canProbeCjk,
+      frame: probeFrame,
+    })
+    setProbeCjkOcr((current) => (current === nextProbeCjk ? current : nextProbeCjk))
     const triggeredLanguageHint = stepLanguageMismatchHint(languageHintState.current, {
-      enabled: supportsJaCatalog && pokemonJaAvailable && catalogGame === game,
+      enabled: wantsJapaneseHint,
       unmatchedSteady: step.kind === "unread" && !scan.held,
       lines: hintLines,
     })
-    if (triggeredLanguageHint) setShowLanguageHint(true)
+    if (triggeredLanguageHint) {
+      dismissLanguageMismatchHint(chineseHintState.current)
+      setShowChineseHint(false)
+      setShowLanguageHint(true)
+    }
     const triggeredChineseHint = stepChineseComingSoonHint(chineseHintState.current, {
       enabled: hasPokemonLanguagePicker,
       unmatchedSteady: step.kind === "unread" && !scan.held,
       lines: hintLines,
     })
-    if (triggeredChineseHint) setShowChineseHint(true)
+    if (triggeredChineseHint) {
+      dismissLanguageMismatchHint(languageHintState.current)
+      setShowLanguageHint(false)
+      setShowChineseHint(true)
+    }
     if (step.kind === "locked") {
       dismissLanguageMismatchHint(chineseHintState.current)
       setShowChineseHint(false)
