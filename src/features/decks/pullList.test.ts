@@ -961,7 +961,7 @@ describe("pullList helpers", () => {
     const unimported = unimportedPullListItems(
       token,
       [rescannedItem],
-      [{ itemId: "bolt-1", quantity: 2, manualQuantity: 1, copyIds: ["c-old"] }],
+      [{ itemId: "bolt-1", quantity: 2, copyTracked: true, copyIds: ["c-old"] }],
     )
     expect(unimported).toHaveLength(1)
     expect(unimported[0]?.quantity).toBe(1)
@@ -1071,5 +1071,60 @@ describe("pullList helpers", () => {
 
     expect(acked).toContain(pendingBatchOpId)
     expect(readPullListImportLedger(token).pendingAckOpIds).not.toContain(pendingBatchOpId)
+  })
+
+  it("migrates legacy local ledger copy history so inferred copies are not offered again", async () => {
+    const token = "token-legacy-local-migration"
+    const { localCardDb } = require("@/storage/localDb") as typeof import("@/storage/localDb")
+    const { currentCollectionScope } =
+      require("@/features/collection/collectionStore") as typeof import("@/features/collection/collectionStore")
+    localCardDb.setKv(
+      `scryve.pullListImport.v1.${currentCollectionScope()}.${token}`,
+      JSON.stringify({
+        importedByItem: { "bolt-legacy": 1 },
+        importedCopyIds: [],
+        appliedOpIds: ["legacy-op-1"],
+        pendingAckOpIds: [],
+        pendingToBuyBatches: [],
+        pendingDeckUpdateBatches: [],
+      }),
+    )
+
+    const item: PullListItem = {
+      id: "bolt-legacy",
+      name: "Lightning Bolt",
+      quantity: 2,
+      pulled: 2,
+      pulledCopies: [
+        { id: "c1", name: "Lightning Bolt", printingId: "lea-161", finish: "nonfoil" },
+        { id: "c2", name: "Lightning Bolt", printingId: "2x2-117", finish: "foil" },
+      ],
+    }
+
+    const firstUnimported = unimportedPullListItems(token, [item])
+    expect(firstUnimported).toHaveLength(1)
+    expect(firstUnimported[0]?.quantity).toBe(1)
+    expect(firstUnimported[0]?.copies?.map((c) => c.id)).toEqual(["c2"])
+
+    const imported = await importPullListFinds({
+      token,
+      title: "Legacy Pulls",
+      game: "mtg",
+      place: "unsorted",
+      items: [item],
+      selections: firstUnimported,
+    })
+    expect(imported.importedCount).toBe(1)
+
+    const ledgerAfter = readPullListImportLedger(token)
+    expect(ledgerAfter.importedCopyIdsByItem?.["bolt-legacy"]?.sort()).toEqual(["c1", "c2"])
+    expect(unimportedPullListItems(token, [item])).toEqual([])
+
+    const recheckedManual: PullListItem = {
+      ...item,
+      pulled: 2,
+      pulledCopies: [],
+    }
+    expect(unimportedPullListItems(token, [recheckedManual])).toEqual([])
   })
 })

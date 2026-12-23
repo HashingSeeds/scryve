@@ -57,6 +57,7 @@ function DeckCardsRoute({
       commanderCards={cards}
       deckCards={cards}
       deckKey={host.deckKey}
+      deckVersionKey={host.deckVersionKey}
       initialQuery={query}
       initialSection={replacing ? cardSection(replacing) : undefined}
       onAdd={

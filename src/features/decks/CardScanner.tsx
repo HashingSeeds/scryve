@@ -923,6 +923,11 @@ function ScanSession({
     else batchTimer.current = setTimeout(() => void addWaitingCards(), ADD_BATCH_WAIT_MS)
   }
 
+  function effectiveScannedCard<T extends ScannedCard>(target: T): T {
+    const pending = pendingEdits.current.get(target.id)
+    return pending ? { ...target, ...pending } : target
+  }
+
   function applyMatchPrintingUpdate(
     id: number,
     update: ScannedPrintingUpdate,
@@ -934,15 +939,20 @@ function ScanSession({
     }
     const revision = (printingEditRevision.current.get(id) ?? 0) + 1
     printingEditRevision.current.set(id, revision)
+    const mergedPending = { ...pendingEdits.current.get(id), ...nextState }
     const accepted = onUpdatePrinting(id, update)
     if (accepted && typeof accepted === "object" && "then" in accepted) {
+      pendingEdits.current.set(id, mergedPending)
       const task = accepted
         .then((ok) => {
           if (unmountedRef.current || ok === false) return
           if (printingEditRevision.current.get(id) !== revision) return
-          updateCard(id, nextState)
+          updateCard(id, mergedPending)
         })
-        .finally(() => corrections.current.delete(task))
+        .finally(() => {
+          corrections.current.delete(task)
+          if (printingEditRevision.current.get(id) === revision) pendingEdits.current.delete(id)
+        })
       corrections.current.add(task)
       return
     }
@@ -1481,9 +1491,16 @@ function ScanSession({
       scan.lastAccepted = next
       noteRefined(finishUpgraded)
       if (matchedScanIds.current.has(last.id)) {
+        const pendingEdit = pendingEdits.current.get(last.id)
+        const effectiveFinish = pendingEdit?.finish ?? nextFinish
+        const effectiveCondition = pendingEdit?.condition ?? last.condition
+        const effectiveLanguage = pendingEdit?.language ?? next.language
         const trustedPrinting = !last.symbolOnly || confirmedPrinting
         const nextRowState: Partial<ScannedCard> = {
           ...scannerUpdate,
+          finish: effectiveFinish,
+          condition: effectiveCondition,
+          language: effectiveLanguage,
           ...(confirmedPrinting ? { symbolOnly: undefined } : {}),
         }
         if (onUpdatePrinting) {
@@ -1495,9 +1512,9 @@ function ScanSession({
                 printingId: committed.printingId,
                 setCode: committed.setCode,
                 collectorNumber: committed.collectorNumber,
-                finish: nextFinish,
-                condition: last.condition,
-                language: next.language,
+                finish: effectiveFinish,
+                condition: effectiveCondition,
+                language: effectiveLanguage,
                 imageUrl: committed.imageUrl,
                 smallImageUrl: committed.smallImageUrl,
                 retailCents: price?.retailCents,
@@ -1510,9 +1527,9 @@ function ScanSession({
               last.id,
               {
                 name: last.name,
-                finish: nextFinish,
-                condition: last.condition,
-                language: next.language,
+                finish: effectiveFinish,
+                condition: effectiveCondition,
+                language: effectiveLanguage,
               },
               nextRowState,
             )
@@ -1802,10 +1819,11 @@ function ScanSession({
         tally.viablePrintings = judgment.viablePrintings
         tally.confidence = confidence
       }
-      editCard(existing, {
+      const current = effectiveScannedCard(existing)
+      editCard(current, {
         printing: resolved.printing,
         finish: resolved.finish,
-        condition: existing.condition,
+        condition: current.condition,
         language: acceptedLanguage,
         retailCents: resolved.price.retailCents,
         buylistCents: resolved.price.buylistCents,
@@ -1890,10 +1908,11 @@ function ScanSession({
     const { card, likely } = pickingPrinting
     setPickingPrinting(undefined)
     // why: a refinement that settled after the picker opened changed the row, so the edit compares against what is shown now.
-    const target =
+    const rawTarget =
       addedRef.current.find((item) => item.id === card.id) ??
       (pendingOfferRef.current?.id === card.id ? pendingOfferRef.current : undefined)
-    if (!target) return
+    if (!rawTarget) return
+    const target = effectiveScannedCard(rawTarget)
     const picked = pick.printing.printingId
     if (likely) {
       const rank = likely.indexOf(picked) + 1
@@ -2166,17 +2185,18 @@ function ScanSession({
   }
 
   function editCopy(target: ScannedCard, copy: { finish?: CardFinish; language?: string }) {
-    const printing = target.printingId
-      ? catalogDb.getPrinting(catalogGame, target.printingId)
+    const current = effectiveScannedCard(target)
+    const printing = current.printingId
+      ? catalogDb.getPrinting(catalogGame, current.printingId)
       : undefined
     if (!printing) return
-    const finish = copy.finish ?? target.finish
-    const price = lookupPrintingPrice(catalogGame, printing.printingId, finish, target.condition)
-    editCard(target, {
+    const finish = copy.finish ?? current.finish
+    const price = lookupPrintingPrice(catalogGame, printing.printingId, finish, current.condition)
+    editCard(current, {
       printing,
       finish,
-      condition: target.condition,
-      language: copy.language ?? target.language,
+      condition: current.condition,
+      language: copy.language ?? current.language,
       retailCents: price.retailCents,
       buylistCents: price.buylistCents,
       confirmed: { finish: copy.finish !== undefined },
@@ -2762,25 +2782,26 @@ function ScanSession({
         fullRow: hasSecondaryRow,
         onConfirm: printingUncertain
           ? () => {
-              const targetCatalog = localizedCatalogGame(game, card.language)
-              const confirmedCatalog = card.printingId
-                ? catalogDb.getPrinting(targetCatalog, card.printingId)
+              const current = effectiveScannedCard(card)
+              const targetCatalog = localizedCatalogGame(game, current.language)
+              const confirmedCatalog = current.printingId
+                ? catalogDb.getPrinting(targetCatalog, current.printingId)
                 : undefined
               if (
                 confirmedCatalog &&
-                (pendingOfferRef.current?.id === card.id || card.symbolOnly)
+                (pendingOfferRef.current?.id === current.id || current.symbolOnly)
               ) {
                 const price = lookupPrintingPrice(
                   targetCatalog,
                   confirmedCatalog.printingId,
-                  card.finish,
-                  card.condition,
+                  current.finish,
+                  current.condition,
                 )
-                editCard(card, {
+                editCard(current, {
                   printing: confirmedCatalog,
-                  finish: card.finish,
-                  condition: card.condition,
-                  language: card.language,
+                  finish: current.finish,
+                  condition: current.condition,
+                  language: current.language,
                   retailCents: price.retailCents,
                   buylistCents: price.buylistCents,
                   confirmed: { printing: true },
@@ -3965,7 +3986,7 @@ function ScanSession({
                     accessibilityState={{ selected }}
                     style={[themed($reviewPopoverAction), $barPopoverRow]}
                     onPress={() => {
-                      const target = pickingFinish
+                      const target = effectiveScannedCard(pickingFinish)
                       setPickingFinish(undefined)
                       finishActivePrompt(
                         target.id,
@@ -3976,13 +3997,19 @@ function ScanSession({
                           : "changed",
                         index + 1,
                       )
+                      const nextPrice = lookupPrintingPrice(
+                        localizedCatalogGame(game, target.language),
+                        choice.printing.printingId,
+                        choice.finish,
+                        target.condition,
+                      )
                       editCard(target, {
                         printing: choice.printing,
                         finish: choice.finish,
                         condition: target.condition,
                         language: target.language,
-                        retailCents: price.retailCents,
-                        buylistCents: price.buylistCents,
+                        retailCents: nextPrice.retailCents,
+                        buylistCents: nextPrice.buylistCents,
                         confirmed: { finish: true },
                       })
                     }}

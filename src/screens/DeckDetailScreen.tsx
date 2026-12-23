@@ -2363,6 +2363,7 @@ function DeckDetailContent({
         onMarkOwned={canOpenCollection ? openAddToCollection : undefined}
         cardSearch={{
           deckId,
+          deckVersionKey: activeVersionId ? `synced:${deckId}:${activeVersionId}` : undefined,
           offlineCandidates,
           onAdd: (card) => keepSearchEdit(addCard(card)),
           onRemove: (card) => keepSearchEdit(removeCard(card)),

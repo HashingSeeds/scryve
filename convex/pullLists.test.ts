@@ -482,7 +482,7 @@ describe("pull lists", () => {
     expect(firstClaim).toEqual({
       operationId: "op-device-1",
       granted: [{ itemId: lightningBolt.id, quantity: 2 }],
-      imported: [{ itemId: lightningBolt.id, quantity: 2, manualQuantity: 2 }],
+      imported: [{ itemId: lightningBolt.id, quantity: 2, copyTracked: true }],
     })
 
     const replayClaim = await owner.mutation(api.pullLists.claimImport, {
@@ -500,11 +500,11 @@ describe("pull lists", () => {
     expect(secondDeviceClaim).toEqual({
       operationId: "op-device-2",
       granted: [],
-      imported: [{ itemId: lightningBolt.id, quantity: 2, manualQuantity: 2 }],
+      imported: [{ itemId: lightningBolt.id, quantity: 2, copyTracked: true }],
     })
 
     expect(await owner.query(api.pullLists.myImportState, { token })).toEqual({
-      imported: [{ itemId: lightningBolt.id, quantity: 2, manualQuantity: 2 }],
+      imported: [{ itemId: lightningBolt.id, quantity: 2, copyTracked: true }],
     })
 
     await t.mutation(api.pullLists.setPulled, { token, itemId: lightningBolt.id, pulled: 3 })
@@ -516,7 +516,7 @@ describe("pull lists", () => {
     expect(deltaClaim).toEqual({
       operationId: "op-device-2-delta",
       granted: [{ itemId: lightningBolt.id, quantity: 1 }],
-      imported: [{ itemId: lightningBolt.id, quantity: 3, manualQuantity: 3 }],
+      imported: [{ itemId: lightningBolt.id, quantity: 3, copyTracked: true }],
     })
 
     await owner.mutation(api.pullLists.revoke, { token })
@@ -599,7 +599,7 @@ describe("pull lists", () => {
     expect(afterAck).toEqual({
       operationId: "op-after-ack",
       granted: [{ itemId: lightningBolt.id, quantity: 1 }],
-      imported: [{ itemId: lightningBolt.id, quantity: 2, manualQuantity: 2 }],
+      imported: [{ itemId: lightningBolt.id, quantity: 2, copyTracked: true }],
     })
   })
 
@@ -987,7 +987,7 @@ describe("pull lists", () => {
     })
     expect(claim2.granted).toEqual([{ itemId: lightningBolt.id, quantity: 1 }])
     expect(claim2.imported).toEqual([
-      { itemId: lightningBolt.id, quantity: 2, manualQuantity: 1, copyIds: ["c1"] },
+      { itemId: lightningBolt.id, quantity: 2, copyTracked: true, copyIds: ["c1"] },
     ])
 
     const updateResult = await owner.mutation(api.pullLists.applyDeckListUpdates, {
@@ -1097,7 +1097,7 @@ describe("pull lists", () => {
       },
     ])
     expect(claim2.imported).toEqual([
-      { itemId: lightningBolt.id, quantity: 2, manualQuantity: 0, copyIds: ["c1", "c2"] },
+      { itemId: lightningBolt.id, quantity: 2, copyTracked: true, copyIds: ["c1", "c2"] },
     ])
 
     await t.mutation(api.pullLists.recordPulledCopy, {
@@ -1121,7 +1121,7 @@ describe("pull lists", () => {
       },
     ])
     expect(claim3.imported).toEqual([
-      { itemId: lightningBolt.id, quantity: 3, manualQuantity: 0, copyIds: ["c1", "c2", "c3"] },
+      { itemId: lightningBolt.id, quantity: 3, copyTracked: true, copyIds: ["c1", "c2", "c3"] },
     ])
   })
 
@@ -1525,13 +1525,13 @@ describe("pull lists", () => {
     ])
   })
 
-  it("claims new scanned copies after historical manual imports, prunes removed copyIds, and clears stale printing on name change", async () => {
+  it("retains imported copy history in child records, blocks duplicate restored/unchecked imports, and isolates claim receipts", async () => {
     const t = makeConvexTest()
-    const owner = await signedIn(t, "manual-rescan-prune-owner")
+    const owner = await signedIn(t, "manual-rescan-history-owner")
     const { token } = await owner.mutation(api.pullLists.create, {
       title: "Manual + Rescan Pulls",
       game: "mtg",
-      items: [lightningBolt],
+      items: [lightningBolt, solRing],
     })
 
     await t.mutation(api.pullLists.recordPulledCopy, {
@@ -1554,7 +1554,7 @@ describe("pull lists", () => {
     expect(firstClaim.granted).toHaveLength(1)
     expect(firstClaim.granted[0]?.quantity).toBe(2)
     expect(firstClaim.imported).toEqual([
-      { itemId: lightningBolt.id, quantity: 2, manualQuantity: 1, copyIds: ["c1"] },
+      { itemId: lightningBolt.id, quantity: 2, copyTracked: true, copyIds: ["c1"] },
     ])
 
     await t.mutation(api.pullLists.setPulled, {
@@ -1582,21 +1582,119 @@ describe("pull lists", () => {
       }),
     ])
     expect(secondClaim.imported).toEqual([
-      { itemId: lightningBolt.id, quantity: 3, manualQuantity: 1, copyIds: ["c2"] },
+      { itemId: lightningBolt.id, quantity: 3, copyTracked: true, copyIds: ["c2"] },
     ])
 
-    await t.mutation(api.pullLists.updatePulledCopy, {
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "match",
+      itemId: lightningBolt.id,
+      copy: { id: "c1", name: "Lightning Bolt", printingId: "lea-161", finish: "nonfoil" },
+    })
+    const restoreClaim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-restore-c1",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 2 }],
+    })
+    expect(restoreClaim.granted).toEqual([])
+    expect(restoreClaim.imported).toEqual([
+      { itemId: lightningBolt.id, quantity: 3, copyTracked: true, copyIds: ["c2", "c1"] },
+    ])
+
+    await t.mutation(api.pullLists.setPulled, {
       token,
       itemId: lightningBolt.id,
-      copyId: "c2",
-      patch: { name: "Chain Lightning", finish: "foil" },
+      pulled: 0,
+    })
+    await t.mutation(api.pullLists.setPulled, {
+      token,
+      itemId: lightningBolt.id,
+      pulled: 2,
+    })
+    const recheckClaim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-recheck",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 2 }],
+    })
+    expect(recheckClaim.granted).toEqual([])
+
+    const dbState = await t.run(async (ctx) => {
+      const pullList = await ctx.db
+        .query("pullLists")
+        .withIndex("by_token", (q) => q.eq("token", token))
+        .unique()
+      if (!pullList) throw new Error("missing pull list")
+      const importDoc = await ctx.db
+        .query("pullListImports")
+        .withIndex("by_owner_token", (q) =>
+          q.eq("ownerUserId", pullList.ownerUserId).eq("token", token),
+        )
+        .unique()
+      const receipts = await ctx.db
+        .query("pullListImportReceipts")
+        .withIndex("by_owner_token", (q) =>
+          q.eq("ownerUserId", pullList.ownerUserId).eq("token", token),
+        )
+        .collect()
+      const importedCopies = await ctx.db
+        .query("pullListImportedCopies")
+        .withIndex("by_owner_token", (q) =>
+          q.eq("ownerUserId", pullList.ownerUserId).eq("token", token),
+        )
+        .collect()
+      return { importDoc, receipts, importedCopies }
+    })
+    expect(dbState.importDoc?.recentOps).toEqual([])
+    expect(dbState.importDoc?.imported[0]?.copyIds).toBeUndefined()
+    expect(dbState.receipts.map((r) => r.operationId).sort()).toEqual([
+      "op-manual-rescan-1",
+      "op-manual-rescan-2",
+      "op-recheck",
+      "op-restore-c1",
+    ])
+    expect(dbState.importedCopies.map((c) => c.copyId).sort()).toEqual(["c1", "c2"])
+
+    const replaySecond = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-manual-rescan-2",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 1 }],
+    })
+    expect(replaySecond.granted).toEqual(secondClaim.granted)
+
+    await owner.mutation(api.pullLists.ackImport, { token, operationId: "op-manual-rescan-2" })
+    const remainingReceipts = await t.run(async (ctx) => {
+      const pullList = await ctx.db
+        .query("pullLists")
+        .withIndex("by_token", (q) => q.eq("token", token))
+        .unique()
+      if (!pullList) return []
+      return ctx.db
+        .query("pullListImportReceipts")
+        .withIndex("by_owner_token", (q) =>
+          q.eq("ownerUserId", pullList.ownerUserId).eq("token", token),
+        )
+        .collect()
+    })
+    expect(remainingReceipts.map((r) => r.operationId)).not.toContain("op-manual-rescan-2")
+
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "match",
+      itemId: solRing.id,
+      copy: { id: "ring-c1", name: "Sol Ring", printingId: "cmm-410", finish: "foil" },
+    })
+    await t.mutation(api.pullLists.updatePulledCopy, {
+      token,
+      itemId: solRing.id,
+      copyId: "ring-c1",
+      patch: { name: "Arcane Signet", finish: "foil" },
     })
     const refreshed = await owner.query(api.pullLists.resolveSharedLink, { token })
     const updatedCopy =
       refreshed?.kind === "pullList"
-        ? refreshed.pullList.items.find((item) => item.id === lightningBolt.id)?.pulledCopies?.[0]
+        ? refreshed.pullList.items.find((item) => item.id === solRing.id)?.pulledCopies?.[0]
         : undefined
-    expect(updatedCopy?.name).toBe("Chain Lightning")
+    expect(updatedCopy?.name).toBe("Arcane Signet")
     expect(updatedCopy?.printingId).toBeUndefined()
     expect(updatedCopy?.setCode).toBeUndefined()
     expect(updatedCopy?.collectorNumber).toBeUndefined()

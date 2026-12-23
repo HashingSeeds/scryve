@@ -526,6 +526,28 @@ export default defineSchema({
     .index("by_owner_token", ["ownerUserId", "token"])
     .index("by_owner", ["ownerUserId"]),
 
+  pullListImportReceipts: defineTable({
+    ownerUserId: v.id("users"),
+    token: v.string(),
+    operationId: v.string(),
+    granted: v.array(pullListImportQuantityValidator),
+    createdAt: v.number(),
+  })
+    .index("by_owner_token_op", ["ownerUserId", "token", "operationId"])
+    .index("by_owner_token", ["ownerUserId", "token"])
+    .index("by_owner", ["ownerUserId"]),
+
+  pullListImportedCopies: defineTable({
+    ownerUserId: v.id("users"),
+    token: v.string(),
+    itemId: v.string(),
+    copyId: v.string(),
+    importedAt: v.number(),
+  })
+    .index("by_owner_token_item_copy", ["ownerUserId", "token", "itemId", "copyId"])
+    .index("by_owner_token", ["ownerUserId", "token"])
+    .index("by_owner", ["ownerUserId"]),
+
   deckSuggestions: defineTable({
     deckId: v.id("decks"),
     versionId: v.id("deckVersions"),

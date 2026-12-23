@@ -194,13 +194,19 @@ type DeckScan = {
   lostCards?: ListEntry[]
 }
 
-function lostCardsStorageKey(deckKey: string | undefined): string | undefined {
-  if (!deckKey) return undefined
-  return `deckScan.lostCards.${currentCollectionScope()}.${deckKey}`
+function lostCardsStorageKey(
+  deckKey: string | undefined,
+  deckVersionKey: string | undefined,
+): string | undefined {
+  if (!deckKey || !deckVersionKey) return undefined
+  return `deckScan.lostCards.${currentCollectionScope()}.${deckKey}.${deckVersionKey}`
 }
 
-function loadUnresolvedLostCards(deckKey: string | undefined): ListEntry[] {
-  const key = lostCardsStorageKey(deckKey)
+function loadUnresolvedLostCards(
+  deckKey: string | undefined,
+  deckVersionKey: string | undefined,
+): ListEntry[] {
+  const key = lostCardsStorageKey(deckKey, deckVersionKey)
   if (!key) return []
   const raw = loadString(key)
   if (!raw) return []
@@ -219,8 +225,12 @@ function loadUnresolvedLostCards(deckKey: string | undefined): ListEntry[] {
   }
 }
 
-function saveUnresolvedLostCards(deckKey: string | undefined, cards: readonly ListEntry[]): void {
-  const key = lostCardsStorageKey(deckKey)
+function saveUnresolvedLostCards(
+  deckKey: string | undefined,
+  deckVersionKey: string | undefined,
+  cards: readonly ListEntry[],
+): void {
+  const key = lostCardsStorageKey(deckKey, deckVersionKey)
   if (!key) return
   if (cards.length === 0) {
     remove(key)
@@ -429,6 +439,7 @@ type CardSearchProps = {
   headerUtility?: ReactNode
   collection?: CardSearchCollection
   deckKey?: string
+  deckVersionKey?: string
 }
 
 const GAME_OPTIONS = VISIBLE_SYSTEM_IDS.map((id) => ({ id, label: playSystemShortLabel(id) }))
@@ -467,6 +478,7 @@ export function CardSearch({
   headerUtility,
   collection,
   deckKey,
+  deckVersionKey,
 }: CardSearchProps) {
   const convex = useConvex()
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
@@ -2104,12 +2116,14 @@ export function CardSearch({
   }
 
   function readPendingLostCards(): ListEntry[] {
-    return deckKey ? loadUnresolvedLostCards(deckKey) : unresolvedLostCards.current
+    return deckKey && deckVersionKey
+      ? loadUnresolvedLostCards(deckKey, deckVersionKey)
+      : unresolvedLostCards.current
   }
 
   function persistUnresolvedLostCards(cards: ListEntry[]) {
     unresolvedLostCards.current = cards
-    saveUnresolvedLostCards(deckKey, cards)
+    saveUnresolvedLostCards(deckKey, deckVersionKey, cards)
   }
 
   const restorePendingLostRef = useRef<() => void>(() => {})
@@ -2123,7 +2137,7 @@ export function CardSearch({
   useEffect(() => {
     if (scanning) return
     restorePendingLostRef.current()
-  }, [deckKey, deckCards, scanning])
+  }, [deckKey, deckVersionKey, deckCards, scanning])
 
   function startScanning() {
     restorePendingLostRef.current()

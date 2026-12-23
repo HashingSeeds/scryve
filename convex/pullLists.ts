@@ -1,9 +1,10 @@
 import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter"
 import { ConvexError, v } from "convex/values"
 
-import { components } from "./_generated/api"
+import { components, internal } from "./_generated/api"
+import type { Id } from "./_generated/dataModel"
 import type { MutationCtx, QueryCtx } from "./_generated/server"
-import { mutation, query } from "./_generated/server"
+import { internalMutation, mutation, query } from "./_generated/server"
 import { loadSharedDeckByToken, saveVersionCards } from "./decks"
 import { requireUser } from "./lib/auth"
 import { DEFAULT_DECK_GAME } from "./lib/deckGames"
@@ -41,6 +42,117 @@ const MAX_IMAGE_URL_LENGTH = 512
 const MAX_SOURCE_DECK_KEY_LENGTH = 128
 const MAX_IMPORT_OPERATION_ID_LENGTH = 128
 const MAX_RECENT_IMPORT_OPS = 32
+const IMPORT_CLEANUP_BATCH_SIZE = 200
+
+async function deletePullListImportArtifacts(
+  ctx: MutationCtx,
+  ownerUserId: Id<"users">,
+  token: string,
+): Promise<boolean> {
+  const receipts = await ctx.db
+    .query("pullListImportReceipts")
+    .withIndex("by_owner_token", (q) => q.eq("ownerUserId", ownerUserId).eq("token", token))
+    .take(IMPORT_CLEANUP_BATCH_SIZE)
+  for (const receipt of receipts) await ctx.db.delete(receipt._id)
+  if (receipts.length >= IMPORT_CLEANUP_BATCH_SIZE) return true
+
+  const copies = await ctx.db
+    .query("pullListImportedCopies")
+    .withIndex("by_owner_token", (q) => q.eq("ownerUserId", ownerUserId).eq("token", token))
+    .take(IMPORT_CLEANUP_BATCH_SIZE)
+  for (const copy of copies) await ctx.db.delete(copy._id)
+  return copies.length >= IMPORT_CLEANUP_BATCH_SIZE
+}
+
+async function knownLiveImportedCopyIds(
+  ctx: QueryCtx | MutationCtx,
+  ownerUserId: Id<"users">,
+  token: string,
+  item: PullListItem,
+  legacyCopyIds?: readonly string[],
+): Promise<Set<string>> {
+  const result = new Set<string>()
+  const copies = item.pulledCopies ?? []
+  if (copies.length === 0) return result
+  const legacySet = legacyCopyIds ? new Set(legacyCopyIds) : undefined
+  const checks = await Promise.all(
+    copies.map(async (copy) => {
+      if (legacySet?.has(copy.id)) return copy.id
+      const row = await ctx.db
+        .query("pullListImportedCopies")
+        .withIndex("by_owner_token_item_copy", (q) =>
+          q
+            .eq("ownerUserId", ownerUserId)
+            .eq("token", token)
+            .eq("itemId", item.id)
+            .eq("copyId", copy.id),
+        )
+        .unique()
+      return row ? copy.id : undefined
+    }),
+  )
+  for (const copyId of checks) {
+    if (copyId) result.add(copyId)
+  }
+  return result
+}
+
+async function recordImportedCopyIds(
+  ctx: MutationCtx,
+  ownerUserId: Id<"users">,
+  token: string,
+  itemId: string,
+  copyIds: readonly string[],
+  now: number,
+): Promise<void> {
+  for (const copyId of new Set(copyIds)) {
+    const existing = await ctx.db
+      .query("pullListImportedCopies")
+      .withIndex("by_owner_token_item_copy", (q) =>
+        q
+          .eq("ownerUserId", ownerUserId)
+          .eq("token", token)
+          .eq("itemId", itemId)
+          .eq("copyId", copyId),
+      )
+      .unique()
+    if (!existing) {
+      await ctx.db.insert("pullListImportedCopies", {
+        ownerUserId,
+        token,
+        itemId,
+        copyId,
+        importedAt: now,
+      })
+    }
+  }
+}
+
+async function hydrateImportedState(
+  ctx: QueryCtx | MutationCtx,
+  ownerUserId: Id<"users">,
+  token: string,
+  entries: readonly PullListImportQuantity[],
+  serverItems: ReadonlyMap<string, PullListItem>,
+): Promise<PullListImportQuantity[]> {
+  return Promise.all(
+    entries.map(async (entry) => {
+      const serverItem = serverItems.get(entry.itemId)
+      const liveCopyIds = serverItem
+        ? [...(await knownLiveImportedCopyIds(ctx, ownerUserId, token, serverItem, entry.copyIds))]
+        : []
+      const copyTracked = Boolean(
+        entry.copyTracked || entry.copyIds !== undefined || liveCopyIds.length > 0,
+      )
+      return {
+        itemId: entry.itemId,
+        quantity: entry.quantity,
+        ...(copyTracked ? { copyTracked: true } : {}),
+        ...(liveCopyIds.length > 0 ? { copyIds: liveCopyIds } : {}),
+      }
+    }),
+  )
+}
 
 function optionalTrimmed(value: string | undefined, maxLength: number): string | undefined {
   if (value === undefined) return undefined
@@ -372,6 +484,12 @@ export const create = mutation({
           )
           .unique()
         if (oldestImport) await ctx.db.delete(oldestImport._id)
+        if (await deletePullListImportArtifacts(ctx, user._id, oldest.token)) {
+          await ctx.scheduler.runAfter(0, internal.pullLists.cleanupPullListImportHistory, {
+            ownerUserId: user._id,
+            token: oldest.token,
+          })
+        }
         await ctx.db.delete(oldest._id)
       }
     }
@@ -753,7 +871,27 @@ export const revoke = mutation({
       .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))
       .unique()
     if (importRecord) await ctx.db.delete(importRecord._id)
+    if (await deletePullListImportArtifacts(ctx, user._id, args.token)) {
+      await ctx.scheduler.runAfter(0, internal.pullLists.cleanupPullListImportHistory, {
+        ownerUserId: user._id,
+        token: args.token,
+      })
+    }
     await ctx.db.delete(doc._id)
+    return null
+  },
+})
+
+export const cleanupPullListImportHistory = internalMutation({
+  args: {
+    ownerUserId: v.id("users"),
+    token: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    if (await deletePullListImportArtifacts(ctx, args.ownerUserId, args.token)) {
+      await ctx.scheduler.runAfter(0, internal.pullLists.cleanupPullListImportHistory, args)
+    }
     return null
   },
 })
@@ -776,11 +914,38 @@ export const myImportState = query({
     if (!user) {
       return { imported: [] as PullListImportQuantity[] }
     }
-    const doc = await ctx.db
-      .query("pullListImports")
-      .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))
-      .unique()
-    return { imported: doc?.imported ?? [] }
+    const [doc, pullList] = await Promise.all([
+      ctx.db
+        .query("pullListImports")
+        .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))
+        .unique(),
+      ctx.db
+        .query("pullLists")
+        .withIndex("by_token", (q) => q.eq("token", args.token))
+        .unique(),
+    ])
+    const serverItems = new Map((pullList?.items ?? []).map((item) => [item.id, item]))
+    const imported = await hydrateImportedState(
+      ctx,
+      user._id,
+      args.token,
+      doc?.imported ?? [],
+      serverItems,
+    )
+    const seenIds = new Set(imported.map((entry) => entry.itemId))
+    for (const item of pullList?.items ?? []) {
+      if (seenIds.has(item.id) || !item.pulledCopies?.length) continue
+      const liveCopyIds = [...(await knownLiveImportedCopyIds(ctx, user._id, args.token, item))]
+      if (liveCopyIds.length > 0) {
+        imported.push({
+          itemId: item.id,
+          quantity: liveCopyIds.length,
+          copyTracked: true,
+          copyIds: liveCopyIds,
+        })
+      }
+    }
+    return { imported }
   },
 })
 
@@ -823,17 +988,34 @@ export const claimImport = mutation({
       })
     }
 
-    const existing = await ctx.db
-      .query("pullListImports")
-      .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))
-      .unique()
+    const [existing, existingReceipt] = await Promise.all([
+      ctx.db
+        .query("pullListImports")
+        .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))
+        .unique(),
+      ctx.db
+        .query("pullListImportReceipts")
+        .withIndex("by_owner_token_op", (q) =>
+          q.eq("ownerUserId", user._id).eq("token", args.token).eq("operationId", operationId),
+        )
+        .unique(),
+    ])
 
-    const replay = existing?.recentOps.find((op) => op.operationId === operationId)
+    const replay =
+      existingReceipt ?? existing?.recentOps.find((op) => op.operationId === operationId)
     if (replay) {
+      const pullList = await ctx.db
+        .query("pullLists")
+        .withIndex("by_token", (q) => q.eq("token", args.token))
+        .unique()
+      const serverItems = new Map((pullList?.items ?? []).map((item) => [item.id, item]))
+      const imported = existing
+        ? await hydrateImportedState(ctx, user._id, args.token, existing.imported, serverItems)
+        : []
       return {
         operationId,
         granted: replay.granted,
-        imported: existing!.imported,
+        imported,
       }
     }
 
@@ -854,8 +1036,12 @@ export const claimImport = mutation({
       })
     }
 
-    const currentRecentOps = existing?.recentOps ?? []
-    if (currentRecentOps.length >= MAX_RECENT_IMPORT_OPS) {
+    const currentLegacyOps = existing?.recentOps ?? []
+    const pendingReceipts = await ctx.db
+      .query("pullListImportReceipts")
+      .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))
+      .take(MAX_RECENT_IMPORT_OPS)
+    if (pendingReceipts.length + currentLegacyOps.length >= MAX_RECENT_IMPORT_OPS) {
       throw new ConvexError({
         code: "pull_list_too_many_pending_imports",
         message: "Too many pending imports; finish syncing before importing again",
@@ -868,11 +1054,8 @@ export const claimImport = mutation({
         entry.itemId,
         {
           quantity: entry.quantity,
-          manualQuantity: entry.manualQuantity,
-          copyIds:
-            entry.copyIds !== undefined || entry.manualQuantity !== undefined
-              ? new Set(entry.copyIds ?? [])
-              : undefined,
+          copyTracked: Boolean(entry.copyTracked || entry.copyIds !== undefined),
+          legacyCopyIds: entry.copyIds,
         },
       ]),
     )
@@ -888,19 +1071,27 @@ export const claimImport = mutation({
       if (request.upToPulled > prev) requestedUpTo.set(request.itemId, request.upToPulled)
     }
 
+    const now = Date.now()
     const granted: PullListImportQuantity[] = []
     for (const [itemId, upToPulled] of requestedUpTo) {
       const serverItem = serverItems.get(itemId)
       if (!serverItem) continue
       const currentEntry = importedByItem.get(itemId)
       const currentImported = currentEntry?.quantity ?? 0
-      const knownCopyIds = currentEntry?.copyIds
+      const liveImportedCopyIds = await knownLiveImportedCopyIds(
+        ctx,
+        user._id,
+        args.token,
+        serverItem,
+        currentEntry?.legacyCopyIds,
+      )
+      const isCopyTracked =
+        Boolean(currentEntry?.copyTracked) || liveImportedCopyIds.size > 0 || currentImported === 0
       const plan = planPullListItemImport({
         item: serverItem,
         upToPulled,
         importedCount: currentImported,
-        importedManualCount: currentEntry?.manualQuantity,
-        knownCopyIds,
+        knownCopyIds: isCopyTracked ? liveImportedCopyIds : undefined,
       })
       if (plan.delta > 0) {
         const grantedCopies = plan.copies.map((copy) => ({
@@ -908,19 +1099,18 @@ export const claimImport = mutation({
           name: copy.name ?? serverItem.name,
         }))
         const grantedCopyIds = grantedCopies.map((copy) => copy.id)
-        const priorManual =
-          currentEntry?.manualQuantity !== undefined
-            ? currentEntry.manualQuantity
-            : knownCopyIds !== undefined
-              ? Math.max(0, currentImported - knownCopyIds.size)
-              : Math.max(0, currentImported - plan.inferredLegacyCopyIds.length)
-        const nextManualQuantity = priorManual + plan.manualDelta
-        const nextCopyIds = new Set(knownCopyIds ?? plan.inferredLegacyCopyIds)
-        for (const copyId of grantedCopyIds) nextCopyIds.add(copyId)
+        const copyIdsToRecord = [
+          ...(currentEntry?.legacyCopyIds ?? []),
+          ...plan.inferredLegacyCopyIds,
+          ...grantedCopyIds,
+        ]
+        if (copyIdsToRecord.length > 0) {
+          await recordImportedCopyIds(ctx, user._id, args.token, itemId, copyIdsToRecord, now)
+        }
         importedByItem.set(itemId, {
           quantity: currentImported + plan.delta,
-          manualQuantity: nextManualQuantity,
-          copyIds: nextCopyIds,
+          copyTracked: true,
+          legacyCopyIds: undefined,
         })
         granted.push({
           itemId,
@@ -930,51 +1120,54 @@ export const claimImport = mutation({
       }
     }
 
-    const nextImported: PullListImportQuantity[] = []
+    const storedImported: PullListImportQuantity[] = []
     for (const [itemId, entry] of importedByItem.entries()) {
       if (entry.quantity <= 0) continue
-      const serverItem = serverItems.get(itemId)
-      if (!serverItem) continue
-      const liveCopyIds = new Set((serverItem.pulledCopies ?? []).map((copy) => copy.id))
-      const prunedCopyIds = entry.copyIds
-        ? [...entry.copyIds].filter((copyId) => liveCopyIds.has(copyId))
-        : undefined
-      const manualQuantity =
-        entry.manualQuantity !== undefined
-          ? entry.manualQuantity
-          : entry.copyIds !== undefined
-            ? Math.max(0, entry.quantity - entry.copyIds.size)
-            : undefined
-      nextImported.push({
+      if (entry.legacyCopyIds && entry.legacyCopyIds.length > 0) {
+        await recordImportedCopyIds(ctx, user._id, args.token, itemId, entry.legacyCopyIds, now)
+      }
+      if (!serverItems.has(itemId)) continue
+      storedImported.push({
         itemId,
         quantity: entry.quantity,
-        ...(manualQuantity !== undefined ? { manualQuantity } : {}),
-        ...(prunedCopyIds && prunedCopyIds.length > 0 ? { copyIds: prunedCopyIds } : {}),
+        ...(entry.copyTracked ? { copyTracked: true } : {}),
       })
     }
-    const nextRecentOps = [...currentRecentOps, { operationId, granted }]
-    const now = Date.now()
 
     if (existing) {
       await ctx.db.patch(existing._id, {
-        imported: nextImported,
-        recentOps: nextRecentOps,
+        imported: storedImported,
+        recentOps: currentLegacyOps,
         updatedAt: now,
       })
     } else {
       await ctx.db.insert("pullListImports", {
         ownerUserId: user._id,
         token: args.token,
-        imported: nextImported,
-        recentOps: nextRecentOps,
+        imported: storedImported,
+        recentOps: [],
         updatedAt: now,
       })
     }
+    await ctx.db.insert("pullListImportReceipts", {
+      ownerUserId: user._id,
+      token: args.token,
+      operationId,
+      granted,
+      createdAt: now,
+    })
 
+    const imported = await hydrateImportedState(
+      ctx,
+      user._id,
+      args.token,
+      storedImported,
+      serverItems,
+    )
     return {
       operationId,
       granted,
-      imported: nextImported,
+      imported,
     }
   },
 })
@@ -995,6 +1188,14 @@ export const ackImport = mutation({
         message: "Invalid import operation id",
       })
     }
+    const receipt = await ctx.db
+      .query("pullListImportReceipts")
+      .withIndex("by_owner_token_op", (q) =>
+        q.eq("ownerUserId", user._id).eq("token", args.token).eq("operationId", operationId),
+      )
+      .unique()
+    if (receipt) await ctx.db.delete(receipt._id)
+
     const existing = await ctx.db
       .query("pullListImports")
       .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))

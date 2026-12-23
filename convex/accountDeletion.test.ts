@@ -1015,6 +1015,26 @@ describe("account deletion", () => {
           .collect(),
       ),
     ).toHaveLength(1)
+
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
+    })
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query("pullListImportReceipts")
+          .withIndex("by_owner", (q) => q.eq("ownerUserId", ownerId))
+          .collect(),
+      ),
+    ).toHaveLength(0)
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query("pullListImportReceipts")
+          .withIndex("by_owner", (q) => q.eq("ownerUserId", otherId))
+          .collect(),
+      ),
+    ).toHaveLength(1)
   })
 
   it("deletes owner pull-list import receipts in bounded batches", async () => {

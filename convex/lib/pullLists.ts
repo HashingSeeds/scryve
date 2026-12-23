@@ -28,7 +28,7 @@ export type PullListPulledCopy = Infer<typeof pullListPulledCopyValidator>
 export const pullListImportQuantityValidator = v.object({
   itemId: v.string(),
   quantity: v.number(),
-  manualQuantity: v.optional(v.number()),
+  copyTracked: v.optional(v.boolean()),
   copyIds: v.optional(v.array(v.string())),
   copies: v.optional(v.array(pullListPulledCopyValidator)),
 })
@@ -96,45 +96,38 @@ export function planPullListItemImport(args: {
   item: PullListItem
   upToPulled: number
   importedCount: number
-  importedManualCount?: number
   knownCopyIds?: ReadonlySet<string>
 }): {
   delta: number
-  manualDelta: number
   copies: PullListPulledCopy[]
   inferredLegacyCopyIds: string[]
 } {
-  const { item, upToPulled, importedCount, importedManualCount, knownCopyIds } = args
+  const { item, upToPulled, importedCount, knownCopyIds } = args
   const target = Math.min(item.pulled, Math.max(0, Math.floor(upToPulled)))
   const allCopies = item.pulledCopies ?? []
   if (knownCopyIds !== undefined) {
     const availableCopies = allCopies.filter((copy) => !knownCopyIds.has(copy.id))
     const presentImportedCopies = allCopies.length - availableCopies.length
-    const importedManual =
-      importedManualCount !== undefined
-        ? Math.max(0, Math.floor(importedManualCount))
-        : Math.max(0, importedCount - knownCopyIds.size)
     const unscannedNow = Math.max(0, target - allCopies.length)
-    const presentImportedManual = Math.min(unscannedNow, importedManual)
+    const coveredManual = Math.max(0, importedCount - presentImportedCopies)
+    const presentImportedManual = Math.min(unscannedNow, coveredManual)
     const unimportedManual = unscannedNow - presentImportedManual
     const maxForTarget = Math.max(0, target - presentImportedCopies - presentImportedManual)
     const delta = Math.min(maxForTarget, availableCopies.length + unimportedManual)
     const copies = availableCopies.slice(0, delta)
     return {
       delta,
-      manualDelta: Math.max(0, delta - copies.length),
       copies,
       inferredLegacyCopyIds: [],
     }
   }
   const delta = Math.max(0, target - importedCount)
-  if (delta <= 0) return { delta: 0, manualDelta: 0, copies: [], inferredLegacyCopyIds: [] }
+  if (delta <= 0) return { delta: 0, copies: [], inferredLegacyCopyIds: [] }
   const unscanned = Math.max(0, item.pulled - allCopies.length)
   const skip = Math.min(allCopies.length, Math.max(0, importedCount - unscanned))
   const copies = allCopies.slice(skip, skip + delta)
   return {
     delta,
-    manualDelta: Math.max(0, delta - copies.length),
     copies,
     inferredLegacyCopyIds: allCopies.slice(0, skip).map((copy) => copy.id),
   }

@@ -1454,6 +1454,7 @@ export function GuestDeckDetailScreen({
         onMarkOwned={canOpenCollection ? openAddToCollection : undefined}
         cardSearch={{
           deckId: guestDeckRouteId(localId),
+          deckVersionKey: `guest:${localId}:v${activeNumber}`,
           onAdd: (card) => keepSearchEdit(addCard(card)),
           onRemove: (card) => keepSearchEdit(removeCard(card)),
           onReplace: (previous, next) => keepSearchEdit(replaceCard(previous, next)),
