@@ -17,6 +17,7 @@ import { translate } from "@/i18n/translate"
 import { cardKvStorage } from "@/storage/cardStorage"
 import { convexErrorCode, convexErrorMessage, isArgumentValidationError } from "@/utils/convexError"
 
+import { migrateUnresolvedLostCards } from "./deckScanLostCards"
 import { scopedOwnerId } from "./decksSync"
 import {
   DECK_VERSION_CONFLICT_REASON,
@@ -323,6 +324,7 @@ export class DeckVersionWriteController {
   private readonly outbox: VersionWriteOutbox
   private readonly cache: DeckVersionCacheRepository
   private readonly now: () => number
+  private readonly scope: string
 
   constructor(
     private readonly client: Pick<ConvexReactClient, "mutation">,
@@ -330,6 +332,7 @@ export class DeckVersionWriteController {
     { storage: local = cardKvStorage, deploymentUrl, now = Date.now }: VersionWriteOptions = {},
   ) {
     this.now = now
+    this.scope = scopedOwnerId(ownerId, deploymentUrl)
     this.cache = new DeckVersionCacheRepository(ownerId, local, deploymentUrl)
     this.outbox = versionWriteOutbox(ownerId, local, deploymentUrl, {
       send: (action) => this.sendQueued(action),
@@ -596,6 +599,11 @@ export class DeckVersionWriteController {
     }
     if (action.op === "create") {
       this.cache.recordMapping(action.versionId, result.versionId)
+      migrateUnresolvedLostCards(
+        `synced:${action.deckId}:${action.versionId}`,
+        `synced:${action.deckId}:${result.versionId}`,
+        this.scope,
+      )
       this.cache.saveCards(result.versionId, result.revision, action.cards)
       this.cache.confirmDraft(action.deckId, action.versionId, result)
       this.rebasePending(action.versionId, result.revision)

@@ -152,7 +152,12 @@ export interface PullListDeckChange {
 export type ApplyDeckUpdatesFn = (args: {
   operationId?: string
   changes: PullListDeckChange[]
-}) => Promise<{ status: "updated" | "not_found"; appliedCount: number; skippedCount: number }>
+}) => Promise<{
+  status: "updated" | "not_found"
+  appliedCount: number
+  skippedCount: number
+  skippedIndexes?: readonly number[]
+}>
 
 const IMPORT_LEDGER_PREFIX = "scryve.pullListImport.v1"
 const MAX_APPLIED_OP_IDS = 64
@@ -554,14 +559,35 @@ export async function flushPendingPullListDeckUpdates(
             return { updatedCount: 0, failed: true }
           }
           const latest = readPullListImportLedger(token, startingScope)
-          const nextPending = latest.pendingDeckUpdateBatches.filter(
-            (candidate) => candidate.operationId !== batch.operationId,
+          const batchIndex = latest.pendingDeckUpdateBatches.findIndex(
+            (candidate) => candidate.operationId === batch.operationId,
           )
+          let retainedChanges: PullListDeckChange[] = []
+          if (updated.skippedCount > 0) {
+            if (Array.isArray(updated.skippedIndexes)) {
+              const skippedSet = new Set(updated.skippedIndexes)
+              retainedChanges = batch.changes.filter((_, index) => skippedSet.has(index))
+            } else if (updated.appliedCount === 0) {
+              retainedChanges = batch.changes
+            }
+          }
+          const nextPending =
+            batchIndex === -1
+              ? latest.pendingDeckUpdateBatches
+              : retainedChanges.length > 0
+                ? latest.pendingDeckUpdateBatches.map((candidate, index) =>
+                    index === batchIndex
+                      ? { operationId: randomUUID(), changes: retainedChanges }
+                      : candidate,
+                  )
+                : latest.pendingDeckUpdateBatches.filter(
+                    (candidate) => candidate.operationId !== batch.operationId,
+                  )
           const nextPendingAckOpIds = latest.pendingAckOpIds.includes(batch.operationId)
             ? latest.pendingAckOpIds
             : [...latest.pendingAckOpIds, batch.operationId]
           if (
-            nextPending.length !== latest.pendingDeckUpdateBatches.length ||
+            nextPending !== latest.pendingDeckUpdateBatches ||
             nextPendingAckOpIds.length !== latest.pendingAckOpIds.length
           ) {
             writePullListImportLedger(
@@ -1005,8 +1031,13 @@ function resolveSinglePullListCopyInput(
     copy.name && nameSearchKey(copy.name) !== nameSearchKey(item.name),
   )
   const copyHasOwnSetOrCollector = Boolean(copy.setCode || copy.collectorNumber)
+  const copyHasDifferentCardId = Boolean(copy.cardId && copy.cardId !== item.cardId)
   const canInheritItemPrinting =
-    !isDifferentCard && !item.offered && !copy.printingId && !copyHasOwnSetOrCollector
+    !isDifferentCard &&
+    !copyHasDifferentCardId &&
+    !item.offered &&
+    !copy.printingId &&
+    !copyHasOwnSetOrCollector
   const catalogPrinting = resolveCopyCatalogPrinting(game, copyName, copy)
   const fallbackNameKey = normalizePrintingName(copyName) || copyName.trim().toLowerCase()
   const fallbackSet = (copy.setCode ?? "").trim().toLowerCase()
@@ -1037,6 +1068,7 @@ function resolveSinglePullListCopyInput(
   const finish = copy.finish || preferredFinish(catalogPrinting, capabilities)
   const samePrintingAsItem =
     !isDifferentCard &&
+    !copyHasDifferentCardId &&
     (!copy.printingId || !item.printingId || copy.printingId === item.printingId) &&
     (!copy.setCode ||
       !item.setCode ||

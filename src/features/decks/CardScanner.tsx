@@ -754,7 +754,15 @@ function ScanSession({
   const scanningRef = useRef(false)
   const printingEditRevision = useRef(new Map<number, number>())
   const printingAcceptedRevision = useRef(new Map<number, number>())
-  const pendingEdits = useRef(new Map<number, Partial<ScannedCard>>())
+  const pendingEdits = useRef(
+    new Map<
+      number,
+      {
+        patch: Partial<ScannedCard>
+        manual?: { finish?: CardFinish; condition?: CardCondition; language?: string }
+      }
+    >(),
+  )
   const corrections = useRef(new Set<Promise<void>>())
   const [closing, setClosing] = useState(false)
   const closingRef = useRef(false)
@@ -927,7 +935,7 @@ function ScanSession({
 
   function effectiveScannedCard<T extends ScannedCard>(target: T): T {
     const pending = pendingEdits.current.get(target.id)
-    return pending ? { ...target, ...pending } : target
+    return pending ? { ...target, ...pending.patch } : target
   }
 
   function applyMatchPrintingUpdate(
@@ -943,7 +951,11 @@ function ScanSession({
     }
     const revision = (printingEditRevision.current.get(id) ?? 0) + 1
     printingEditRevision.current.set(id, revision)
-    const mergedPending = { ...pendingEdits.current.get(id), ...nextState }
+    const existingPending = pendingEdits.current.get(id)
+    const mergedPending = {
+      patch: { ...existingPending?.patch, ...nextState },
+      ...(existingPending?.manual ? { manual: existingPending.manual } : {}),
+    }
     const accepted = onUpdatePrinting(id, update)
     if (accepted && typeof accepted === "object" && "then" in accepted) {
       pendingEdits.current.set(id, mergedPending)
@@ -951,7 +963,10 @@ function ScanSession({
         .then((ok) => {
           if (unmountedRef.current) return
           if (ok === false) {
-            if (printingEditRevision.current.get(id) === revision) callbacks?.onRejected?.()
+            if (printingEditRevision.current.get(id) === revision) {
+              pendingEdits.current.delete(id)
+              callbacks?.onRejected?.()
+            }
             return
           }
           if ((printingAcceptedRevision.current.get(id) ?? 0) < revision) {
@@ -1444,11 +1459,15 @@ function ScanSession({
         if (confirmedPrinting && last.symbolOnly && onUpdatePrinting && last.printingId) {
           const confirmedCatalog = catalogDb.getPrinting(catalogGame, last.printingId)
           if (confirmedCatalog) {
+            const manualPending = pendingEdits.current.get(last.id)?.manual
+            const confirmedFinish = manualPending?.finish ?? next.finish
+            const confirmedCondition = manualPending?.condition ?? last.condition
+            const confirmedLanguage = manualPending?.language ?? next.language
             const confirmedPrice = lookupPrintingPrice(
               catalogGame,
               confirmedCatalog.printingId,
-              next.finish,
-              last.condition,
+              confirmedFinish,
+              confirmedCondition,
             )
             applyMatchPrintingUpdate(
               last.id,
@@ -1457,15 +1476,22 @@ function ScanSession({
                 printingId: confirmedCatalog.printingId,
                 setCode: confirmedCatalog.setCode,
                 collectorNumber: confirmedCatalog.collectorNumber,
-                finish: next.finish,
-                condition: last.condition,
-                language: next.language,
+                finish: confirmedFinish,
+                condition: confirmedCondition,
+                language: confirmedLanguage,
                 imageUrl: confirmedCatalog.imageUrl,
                 smallImageUrl: confirmedCatalog.smallImageUrl,
                 retailCents: confirmedPrice.retailCents,
                 buylistCents: confirmedPrice.buylistCents,
               },
-              { symbolOnly: undefined },
+              {
+                symbolOnly: undefined,
+                finish: confirmedFinish,
+                condition: confirmedCondition,
+                language: confirmedLanguage,
+                retailCents: confirmedPrice.retailCents,
+                buylistCents: confirmedPrice.buylistCents,
+              },
               {
                 onAccepted: () => {
                   if (!scan.lastAccepted || scan.lastAccepted.id === last.id) {
@@ -1549,16 +1575,27 @@ function ScanSession({
     }
     if (onMatchScan) {
       if (matchedScanIds.current.has(last.id)) {
-        const pendingEdit = pendingEdits.current.get(last.id)
-        const effectiveFinish = pendingEdit?.finish ?? nextFinish
-        const effectiveCondition = pendingEdit?.condition ?? last.condition
-        const effectiveLanguage = pendingEdit?.language ?? next.language
+        const manualPending = pendingEdits.current.get(last.id)?.manual
+        const effectiveFinish = manualPending?.finish ?? nextFinish
+        const effectiveCondition = manualPending?.condition ?? last.condition
+        const effectiveLanguage = manualPending?.language ?? next.language
+        const effectivePrice =
+          committed && (effectiveFinish !== nextFinish || effectiveCondition !== last.condition)
+            ? lookupPrintingPrice(
+                catalogGame,
+                committed.printingId,
+                effectiveFinish,
+                effectiveCondition,
+              )
+            : price
         const trustedPrinting = !last.symbolOnly || confirmedPrinting
         const nextRowState: Partial<ScannedCard> = {
           ...scannerUpdate,
           finish: effectiveFinish,
           condition: effectiveCondition,
           language: effectiveLanguage,
+          retailCents: effectivePrice?.retailCents,
+          buylistCents: effectivePrice?.buylistCents,
           ...(confirmedPrinting ? { symbolOnly: undefined } : {}),
         }
         const acceptUpgrade = () => {
@@ -1581,8 +1618,8 @@ function ScanSession({
                 language: effectiveLanguage,
                 imageUrl: committed.imageUrl,
                 smallImageUrl: committed.smallImageUrl,
-                retailCents: price?.retailCents,
-                buylistCents: price?.buylistCents,
+                retailCents: effectivePrice?.retailCents,
+                buylistCents: effectivePrice?.buylistCents,
               },
               nextRowState,
               {
@@ -2018,6 +2055,10 @@ function ScanSession({
       ...pick,
       language: target.language,
       confirmed: { printing: true, finish: finishConfirmed },
+      manual: {
+        finish: finishConfirmed,
+        condition: pick.condition !== target.condition,
+      },
     })
   }
 
@@ -2123,6 +2164,7 @@ function ScanSession({
       retailCents?: number
       buylistCents?: number
       confirmed?: { printing?: boolean; finish?: boolean }
+      manual?: { finish?: boolean; condition?: boolean; language?: boolean }
     },
   ) {
     const { printing } = edit
@@ -2228,7 +2270,17 @@ function ScanSession({
       updateCard(target.id, change)
       return
     }
-    pendingEdits.current.set(target.id, change)
+    const existingManual = pendingEdits.current.get(target.id)?.manual
+    const nextManual = {
+      ...(existingManual ?? {}),
+      ...(edit.manual?.finish ? { finish: edit.finish } : {}),
+      ...(edit.manual?.condition ? { condition: edit.condition } : {}),
+      ...(edit.manual?.language ? { language: edit.language } : {}),
+    }
+    pendingEdits.current.set(target.id, {
+      patch: change,
+      ...(Object.keys(nextManual).length > 0 ? { manual: nextManual } : {}),
+    })
     const apply = async () => {
       await lookups.current.get(target.id)
       if (printingEditRevision.current.get(target.id) !== revision) return
@@ -2287,6 +2339,10 @@ function ScanSession({
       retailCents: price.retailCents,
       buylistCents: price.buylistCents,
       confirmed: { finish: copy.finish !== undefined },
+      manual: {
+        finish: copy.finish !== undefined,
+        language: copy.language !== undefined,
+      },
     })
   }
 
@@ -4119,6 +4175,7 @@ function ScanSession({
                         retailCents: nextPrice.retailCents,
                         buylistCents: nextPrice.buylistCents,
                         confirmed: { finish: true },
+                        manual: { finish: true },
                       })
                     }}
                   >

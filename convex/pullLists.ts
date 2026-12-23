@@ -417,6 +417,7 @@ async function recordImportedCopyIds(
   copyIds: readonly string[],
   now: number,
   importedIndex: TokenImportedCopyIndex,
+  alreadyCheckedMissing?: ReadonlySet<string>,
 ): Promise<number> {
   let itemSet = importedIndex.byItem.get(itemId)
   if (!itemSet) {
@@ -426,7 +427,7 @@ async function recordImportedCopyIds(
   let inserted = 0
   for (const copyId of new Set(copyIds)) {
     if (itemSet.has(copyId)) continue
-    if (importedIndex.truncated) {
+    if (importedIndex.truncated && !alreadyCheckedMissing?.has(copyId)) {
       const existing = await ctx.db
         .query("pullListImportedCopies")
         .withIndex("by_owner_token_item_copy", (q) =>
@@ -453,33 +454,6 @@ async function recordImportedCopyIds(
     inserted += 1
   }
   return inserted
-}
-
-async function pruneExcessImportedCopyRows(
-  ctx: MutationCtx,
-  importedIndex: TokenImportedCopyIndex,
-  insertedCount: number,
-  serverItems: ReadonlyMap<string, PullListItem>,
-): Promise<void> {
-  const excess = importedIndex.rows.length + insertedCount - MAX_IMPORTED_COPY_ROWS_PER_PULL_LIST
-  if (excess <= 0 && !importedIndex.truncated) return
-  const liveByItem = new Map<string, Set<string>>()
-  for (const [itemId, item] of serverItems) {
-    if (!item.pulledCopies?.length) continue
-    liveByItem.set(itemId, new Set(item.pulledCopies.map((copy) => copy.id)))
-  }
-  const targetDeletes = Math.min(Math.max(excess, 1), MAX_PULL_LIST_COPIES)
-  let deleted = 0
-  for (
-    let index = importedIndex.rows.length - 1;
-    index >= 0 && deleted < targetDeletes;
-    index -= 1
-  ) {
-    const row = importedIndex.rows[index]
-    if (liveByItem.get(row.itemId)?.has(row.copyId)) continue
-    await ctx.db.delete(row._id)
-    deleted += 1
-  }
 }
 
 async function hydrateImportedState(
@@ -1905,7 +1879,6 @@ export const claimImport = mutation({
     const now = Date.now()
     const granted: PullListImportQuantity[] = []
     const liveImportedByItem = new Map<string, Set<string>>()
-    let insertedImportedCopies = 0
     for (const [itemId, upToPulled] of requestedUpTo) {
       const serverItem = serverItems.get(itemId)
       if (!serverItem) continue
@@ -1969,7 +1942,7 @@ export const claimImport = mutation({
           ...grantedCopyIds,
         ]
         if (copyIdsToRecord.length > 0) {
-          insertedImportedCopies += await recordImportedCopyIds(
+          await recordImportedCopyIds(
             ctx,
             user._id,
             args.token,
@@ -1977,6 +1950,7 @@ export const claimImport = mutation({
             copyIdsToRecord,
             now,
             importedIndex,
+            new Set(grantedCopyIds),
           )
         }
         const nextLiveCopyIds = new Set(liveImportedCopyIds)
@@ -2003,7 +1977,7 @@ export const claimImport = mutation({
     for (const [itemId, entry] of importedByItem.entries()) {
       if (entry.quantity <= 0) continue
       if (entry.legacyCopyIds && entry.legacyCopyIds.length > 0) {
-        insertedImportedCopies += await recordImportedCopyIds(
+        await recordImportedCopyIds(
           ctx,
           user._id,
           args.token,
@@ -2020,8 +1994,6 @@ export const claimImport = mutation({
         ...(entry.copyTracked ? { copyTracked: true } : {}),
       })
     }
-
-    await pruneExcessImportedCopyRows(ctx, importedIndex, insertedImportedCopies, serverItems)
 
     if (existing) {
       await ctx.db.patch(existing._id, {
@@ -2164,6 +2136,7 @@ export const applyDeckListUpdates = mutation({
     status: v.union(v.literal("updated"), v.literal("not_found")),
     appliedCount: v.number(),
     skippedCount: v.number(),
+    skippedIndexes: v.optional(v.array(v.number())),
   }),
   handler: async (ctx, args) => {
     const user = await requireUser(ctx)
@@ -2204,6 +2177,7 @@ export const applyDeckListUpdates = mutation({
         status: replay.status,
         appliedCount: replay.appliedCount,
         skippedCount: replay.skippedCount,
+        ...(replay.skippedIndexes?.length ? { skippedIndexes: replay.skippedIndexes } : {}),
       }
     }
 
@@ -2236,12 +2210,19 @@ export const applyDeckListUpdates = mutation({
       status: "updated" | "not_found"
       appliedCount: number
       skippedCount: number
+      skippedIndexes?: number[]
     }) => {
-      if (!operationId || result.status !== "updated") return result
+      const normalizedResult = {
+        status: result.status,
+        appliedCount: result.appliedCount,
+        skippedCount: result.skippedCount,
+        ...(result.skippedIndexes?.length ? { skippedIndexes: result.skippedIndexes } : {}),
+      }
+      if (!operationId || normalizedResult.status !== "updated") return normalizedResult
       const now = Date.now()
       const nextDeckOps = [
         ...currentDeckOps.filter((op) => op.operationId !== operationId),
-        { operationId, ...result },
+        { operationId, ...normalizedResult },
       ]
       if (existingImport) {
         await ctx.db.patch(existingImport._id, {
@@ -2258,7 +2239,7 @@ export const applyDeckListUpdates = mutation({
           updatedAt: now,
         })
       }
-      return result
+      return normalizedResult
     }
 
     if (args.changes.length === 0) {
@@ -2325,6 +2306,7 @@ export const applyDeckListUpdates = mutation({
 
     let appliedCount = 0
     let skippedCount = 0
+    const skippedIndexes: number[] = []
 
     const findMatchingCardIndex = (
       section: string,
@@ -2393,7 +2375,8 @@ export const applyDeckListUpdates = mutation({
       })
     }
 
-    for (const raw of args.changes) {
+    for (let changeIndex = 0; changeIndex < args.changes.length; changeIndex += 1) {
+      const raw = args.changes[changeIndex]
       const name = optionalTrimmed(raw.name, MAX_CARD_NAME_LENGTH)
       const quantity = Math.floor(raw.quantity)
       const cardId = optionalTrimmed(raw.cardId, MAX_FIELD_ID_LENGTH)
@@ -2402,6 +2385,7 @@ export const applyDeckListUpdates = mutation({
       const smallImageUrl = optionalHttpsUrl(raw.smallImageUrl)
       if (!name || !Number.isInteger(quantity) || quantity < 1) {
         skippedCount += 1
+        skippedIndexes.push(changeIndex)
         continue
       }
       if (game === DEFAULT_DECK_GAME) {
@@ -2412,10 +2396,12 @@ export const applyDeckListUpdates = mutation({
           !UUID_PATTERN.test(printingId)
         ) {
           skippedCount += 1
+          skippedIndexes.push(changeIndex)
           continue
         }
       } else if (!cardId && !printingId) {
         skippedCount += 1
+        skippedIndexes.push(changeIndex)
         continue
       }
 
@@ -2482,6 +2468,7 @@ export const applyDeckListUpdates = mutation({
 
         if (remainingToCut > 0) {
           skippedCount += 1
+          skippedIndexes.push(changeIndex)
           continue
         }
 
@@ -2536,6 +2523,7 @@ export const applyDeckListUpdates = mutation({
         }
         if (exceedsCapacity) {
           skippedCount += 1
+          skippedIndexes.push(changeIndex)
           continue
         }
 
@@ -2566,10 +2554,12 @@ export const applyDeckListUpdates = mutation({
       if (existingAddIndex !== -1) {
         if (nextCards[existingAddIndex].quantity + quantity > 999) {
           skippedCount += 1
+          skippedIndexes.push(changeIndex)
           continue
         }
       } else if (quantity > 999 || nextCards.length >= MAX_DECK_CARDS) {
         skippedCount += 1
+        skippedIndexes.push(changeIndex)
         continue
       }
 
@@ -2592,6 +2582,7 @@ export const applyDeckListUpdates = mutation({
       status: "updated",
       appliedCount,
       skippedCount,
+      skippedIndexes,
     })
   },
 })

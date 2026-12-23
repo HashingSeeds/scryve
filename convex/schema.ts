@@ -542,6 +542,7 @@ export default defineSchema({
           status: v.union(v.literal("updated"), v.literal("not_found")),
           appliedCount: v.number(),
           skippedCount: v.number(),
+          skippedIndexes: v.optional(v.array(v.number())),
         }),
       ),
     ),

@@ -89,7 +89,7 @@ import type { StoredCollectionEntry } from "@/storage/localDbTypes"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { convexErrorMessage, convexRetryAfterMs } from "@/utils/convexError"
-import { loadString, remove, saveString, storage } from "@/utils/storage"
+import { storage } from "@/utils/storage"
 import { useStableCallbacks } from "@/utils/useStableCallbacks"
 
 import {
@@ -148,6 +148,11 @@ import {
   type DeckCard,
 } from "./deckCards"
 import { isCommanderPick, sideboardSection } from "./deckDraft"
+import {
+  loadUnresolvedLostCards,
+  lostCardsStorageKey,
+  saveUnresolvedLostCards,
+} from "./deckScanLostCards"
 import { deckScanSlot, matchesScan, type DeckScanSlot } from "./deckScanSlot"
 import type { KnownCardEntry } from "./deckVersionsCache"
 import type { GuestDeckPayload } from "./guestDeck"
@@ -192,79 +197,14 @@ type DeckScan = {
   replacedCard?: ListEntry
   replacedCardLost?: true
   lostCards?: ListEntry[]
-}
-
-function lostCardsStorageKey(
-  deckKey: string | undefined,
-  deckVersionKey: string | undefined,
-): string | undefined {
-  if (!deckKey || !deckVersionKey) return undefined
-  return `deckScan.lostCards.${currentCollectionScope()}.${deckKey}.${deckVersionKey}`
-}
-
-const failedLostCardsByKey = new Map<string, ListEntry[]>()
-
-function loadUnresolvedLostCards(
-  deckKey: string | undefined,
-  deckVersionKey: string | undefined,
-): ListEntry[] {
-  const key = lostCardsStorageKey(deckKey, deckVersionKey)
-  if (!key) return []
-  const failed = failedLostCardsByKey.get(key)
-  if (failed) {
-    saveUnresolvedLostCards(deckKey, deckVersionKey, failed)
-    return [...failed]
-  }
-  const raw = loadString(key)
-  if (!raw) return []
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (entry): entry is ListEntry =>
-        Boolean(entry) &&
-        typeof entry === "object" &&
-        typeof (entry as { name?: unknown }).name === "string" &&
-        typeof (entry as { quantity?: unknown }).quantity === "number",
-    )
-  } catch {
-    return []
-  }
-}
-
-function saveUnresolvedLostCards(
-  deckKey: string | undefined,
-  deckVersionKey: string | undefined,
-  cards: readonly ListEntry[],
-): boolean {
-  const key = lostCardsStorageKey(deckKey, deckVersionKey)
-  if (!key) return true
-  if (cards.length === 0) {
-    remove(key)
-    if (loadString(key) === undefined) {
-      failedLostCardsByKey.delete(key)
-      return true
-    }
-    if (saveString(key, "[]") && loadString(key) === "[]") {
-      failedLostCardsByKey.delete(key)
-      return true
-    }
-    failedLostCardsByKey.set(key, [])
-    return false
-  }
-  if (saveString(key, JSON.stringify(cards))) {
-    failedLostCardsByKey.delete(key)
-    return true
-  }
-  failedLostCardsByKey.set(key, [...cards])
-  return false
+  persistedLostCards?: ListEntry[]
 }
 
 export function clearUnresolvedLostCards(
-  deckKey: string | undefined,
+  _deckKey: string | undefined,
   deckVersionKey: string | undefined,
 ): void {
-  saveUnresolvedLostCards(deckKey, deckVersionKey, [])
+  saveUnresolvedLostCards(deckVersionKey, [])
 }
 
 export type CardSearchCollection = {
@@ -1431,10 +1371,19 @@ export function CardSearch({
 
   function restoreLostCards(cards: readonly ListEntry[] | undefined) {
     if (!cards?.length)
-      return { remaining: [] as ListEntry[], error: undefined as string | undefined }
+      return {
+        restored: [] as ListEntry[],
+        remaining: [] as ListEntry[],
+        error: undefined as string | undefined,
+      }
     if (!directAdd) {
-      return { remaining: [...cards], error: translate("decks:cardScan.addFailed") }
+      return {
+        restored: [] as ListEntry[],
+        remaining: [...cards],
+        error: translate("decks:cardScan.addFailed"),
+      }
     }
+    const restored: ListEntry[] = []
     const remaining: ListEntry[] = []
     let firstError: string | undefined
     for (const card of cards) {
@@ -1442,9 +1391,45 @@ export function CardSearch({
       if (err) {
         remaining.push(card)
         if (!firstError) firstError = err
+      } else {
+        restored.push(card)
       }
     }
-    return { remaining, error: firstError }
+    return { restored, remaining, error: firstError }
+  }
+
+  function removeRestoredFromPendingLostCards(restored: readonly ListEntry[]) {
+    if (restored.length === 0) return
+    const pending = readPendingLostCards()
+    if (pending.length === 0) return
+    const nextPending = [...pending]
+    let removedAny = false
+    for (const entry of restored) {
+      const target = JSON.stringify(entry)
+      const index = nextPending.findIndex((candidate) => JSON.stringify(candidate) === target)
+      if (index !== -1) {
+        nextPending.splice(index, 1)
+        removedAny = true
+      }
+    }
+    if (removedAny) persistUnresolvedLostCards(nextPending)
+  }
+
+  function restoreScanLostCards(scan: DeckScan) {
+    const memory = restoreLostCards(scan.lostCards)
+    const persisted = restoreLostCards(scan.persistedLostCards)
+    if (persisted.restored.length > 0) {
+      removeRestoredFromPendingLostCards(persisted.restored)
+    }
+    const error =
+      memory.error && persisted.error
+        ? joinParts([memory.error, persisted.error])
+        : (memory.error ?? persisted.error)
+    return {
+      remainingLost: memory.remaining.length ? memory.remaining : undefined,
+      remainingPersisted: persisted.remaining.length ? persisted.remaining : undefined,
+      error,
+    }
   }
 
   function swapDeckEntry(
@@ -1500,8 +1485,8 @@ export function CardSearch({
       } else if (scan.entry) {
         onRemove?.(scan.entry)
       }
-      if (scan.lostCards?.length) {
-        const lost = restoreLostCards(scan.lostCards)
+      if (scan.lostCards?.length || scan.persistedLostCards?.length) {
+        const lost = restoreScanLostCards(scan)
         if (lost.error) {
           deckScans.current.set(scanId, {
             ...scan,
@@ -1509,7 +1494,8 @@ export function CardSearch({
             entry: undefined,
             replacedCard: undefined,
             replacedCardLost: undefined,
-            lostCards: lost.remaining,
+            lostCards: lost.remainingLost,
+            persistedLostCards: lost.remainingPersisted,
           })
           return { error: lost.error }
         }
@@ -1522,6 +1508,7 @@ export function CardSearch({
         replacedCard: undefined,
         replacedCardLost: undefined,
         lostCards: undefined,
+        persistedLostCards: undefined,
       })
       return slot
     }
@@ -1670,15 +1657,16 @@ export function CardSearch({
         const restoreError = directAdd(scan.replacedCard)
         if (restoreError) return { error: restoreError }
       }
-      if (scan.lostCards?.length) {
-        const lost = restoreLostCards(scan.lostCards)
+      if (scan.lostCards?.length || scan.persistedLostCards?.length) {
+        const lost = restoreScanLostCards(scan)
         if (lost.error) {
           deckScans.current.set(scanId, {
             ...scan,
             slot: { kind: "extra", section: scan.slot.section },
             replacedCard: undefined,
             replacedCardLost: undefined,
-            lostCards: lost.remaining,
+            lostCards: lost.remainingLost,
+            persistedLostCards: lost.remainingPersisted,
           })
           return { error: lost.error }
         }
@@ -1690,6 +1678,7 @@ export function CardSearch({
         replacedCard: undefined,
         replacedCardLost: undefined,
         lostCards: undefined,
+        persistedLostCards: undefined,
       })
       return slot
     }
@@ -1788,6 +1777,7 @@ export function CardSearch({
               lostCards: [...(scan.lostCards ?? []), nextReplaced],
             })
           } else if (rollback) {
+            persistUnresolvedLostCards([...readPendingLostCards(), scan.replacedCard])
             deckScans.current.set(scanId, {
               ...scan,
               slot: {
@@ -1798,7 +1788,7 @@ export function CardSearch({
               entry,
               replacedCard: nextReplaced,
               replacedCardLost: undefined,
-              lostCards: [...(scan.lostCards ?? []), scan.replacedCard],
+              persistedLostCards: [...(scan.persistedLostCards ?? []), scan.replacedCard],
             })
           }
           return {
@@ -2055,8 +2045,8 @@ export function CardSearch({
       } else if (scan.entry) {
         onRemove?.(scan.entry)
       }
-      if (scan.lostCards?.length) {
-        const lost = restoreLostCards(scan.lostCards)
+      if (scan.lostCards?.length || scan.persistedLostCards?.length) {
+        const lost = restoreScanLostCards(scan)
         if (lost.error) {
           deckScans.current.set(scanId, {
             ...scan,
@@ -2064,7 +2054,8 @@ export function CardSearch({
             entry: undefined,
             replacedCard: undefined,
             replacedCardLost: undefined,
-            lostCards: lost.remaining,
+            lostCards: lost.remainingLost,
+            persistedLostCards: lost.remainingPersisted,
           })
           return { error: lost.error }
         }
@@ -2150,14 +2141,15 @@ export function CardSearch({
   }
 
   function readPendingLostCards(): ListEntry[] {
-    const key = lostCardsStorageKey(deckKey, deckVersionKey)
+    const key = deckKey ? lostCardsStorageKey(deckVersionKey) : undefined
     if (!key) return unresolvedLostCards.current
-    return loadUnresolvedLostCards(deckKey, deckVersionKey)
+    return loadUnresolvedLostCards(deckVersionKey)
   }
 
   function persistUnresolvedLostCards(cards: ListEntry[]) {
     unresolvedLostCards.current = cards
-    saveUnresolvedLostCards(deckKey, deckVersionKey, cards)
+    if (!deckKey) return
+    saveUnresolvedLostCards(deckVersionKey, cards)
   }
 
   const restorePendingLostRef = useRef<() => void>(() => {})

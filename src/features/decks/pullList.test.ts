@@ -1205,6 +1205,192 @@ describe("pullList helpers", () => {
       { item: offeredItem, quantity: 2, copies: offeredItem.pulledCopies },
     ])
     const pikaChange = deckChanges.find((change) => change.printingId === "sv2-print-062")
+    expect(pikaChange).toBeDefined()
     expect(pikaChange?.cardId).toBeUndefined()
+  })
+
+  it("retains skipped deck changes under a new operationId without replaying already-applied changes", async () => {
+    const token = "pull-list-partial-skip-retry"
+    const addChange = {
+      kind: "add" as const,
+      name: "Sol Ring",
+      quantity: 1,
+      cardId: "ring-card",
+      printingId: "ring-print",
+    }
+    const replaceChange = {
+      kind: "replace" as const,
+      name: "Arcane Signet",
+      quantity: 1,
+      cardId: "signet-card",
+      printingId: "signet-print",
+      replacedName: "Missing Card",
+    }
+    const offeredItem: PullListItem = {
+      id: "offer-add",
+      name: "Sol Ring",
+      quantity: 1,
+      pulled: 1,
+      offered: true,
+      cardId: "ring-card",
+      printingId: "ring-print",
+      pulledCopies: [
+        {
+          id: "c-add",
+          name: "Sol Ring",
+          cardId: "ring-card",
+          printingId: "ring-print",
+          finish: "nonfoil",
+        },
+      ],
+    }
+    const replacedItem: PullListItem = {
+      id: "req-replace",
+      name: "Missing Card",
+      quantity: 1,
+      pulled: 1,
+      pulledCopies: [
+        {
+          id: "c-rep",
+          name: "Arcane Signet",
+          cardId: "signet-card",
+          printingId: "signet-print",
+          finish: "nonfoil",
+          replacement: true,
+        },
+      ],
+    }
+
+    const appliedCalls: Array<{
+      operationId?: string
+      changes: Array<{ kind: string; name: string }>
+    }> = []
+    const ackedOps: string[] = []
+
+    const firstImport = await importPullListFinds({
+      token,
+      title: "Partial Retry Pulls",
+      game: "mtg",
+      place: "unsorted",
+      items: [offeredItem, replacedItem],
+      selections: [
+        { item: offeredItem, quantity: 1, copies: offeredItem.pulledCopies },
+        { item: replacedItem, quantity: 1, copies: replacedItem.pulledCopies },
+      ],
+      claimImport: async ({ operationId }) => ({
+        operationId,
+        granted: [
+          {
+            itemId: offeredItem.id,
+            quantity: 1,
+            copyIds: ["c-add"],
+            copies: offeredItem.pulledCopies,
+          },
+          {
+            itemId: replacedItem.id,
+            quantity: 1,
+            copyIds: ["c-rep"],
+            copies: replacedItem.pulledCopies,
+          },
+        ],
+        imported: [
+          { itemId: offeredItem.id, quantity: 1, copyIds: ["c-add"] },
+          { itemId: replacedItem.id, quantity: 1, copyIds: ["c-rep"] },
+        ],
+      }),
+      ackImport: async ({ operationId }) => {
+        ackedOps.push(operationId)
+      },
+      updateDeckList: true,
+      applyDeckUpdates: async ({ operationId, changes }) => {
+        appliedCalls.push({
+          operationId,
+          changes: changes.map((c) => ({ kind: c.kind, name: c.name })),
+        })
+        return {
+          status: "updated",
+          appliedCount: 1,
+          skippedCount: 1,
+          skippedIndexes: [1],
+        }
+      },
+    })
+
+    expect(firstImport.deckUpdatedCount).toBe(1)
+    expect(firstImport.deckUpdateFailed).toBe(true)
+    expect(pendingPullListDeckUpdateCount(token)).toBe(1)
+
+    const afterPartial = readPullListImportLedger(token)
+    expect(afterPartial.pendingDeckUpdateBatches).toHaveLength(1)
+    const retryBatch = afterPartial.pendingDeckUpdateBatches[0]
+    expect(retryBatch.operationId).not.toBe(appliedCalls[0]?.operationId)
+    expect(retryBatch.changes).toEqual([
+      expect.objectContaining({
+        kind: replaceChange.kind,
+        name: replaceChange.name,
+        replacedName: replaceChange.replacedName,
+      }),
+    ])
+    expect(ackedOps).toContain(appliedCalls[0]?.operationId)
+
+    const retryResult = await flushPendingPullListDeckUpdates(
+      token,
+      async ({ operationId, changes }) => {
+        appliedCalls.push({
+          operationId,
+          changes: changes.map((c) => ({ kind: c.kind, name: c.name })),
+        })
+        return { status: "updated", appliedCount: changes.length, skippedCount: 0 }
+      },
+      async ({ operationId }) => {
+        ackedOps.push(operationId)
+      },
+    )
+
+    expect(retryResult).toEqual({ updatedCount: 1, failed: false })
+    expect(pendingPullListDeckUpdateCount(token)).toBe(0)
+    expect(appliedCalls).toHaveLength(2)
+    expect(appliedCalls[0]?.changes).toEqual([
+      { kind: addChange.kind, name: addChange.name },
+      { kind: replaceChange.kind, name: replaceChange.name },
+    ])
+    expect(appliedCalls[1]?.changes).toEqual([
+      { kind: replaceChange.kind, name: replaceChange.name },
+    ])
+    expect(appliedCalls[1]?.operationId).toBe(retryBatch.operationId)
+    expect(ackedOps).toContain(retryBatch.operationId)
+  })
+
+  it("does not inherit item printing metadata when copy.cardId differs from item.cardId", () => {
+    const item: PullListItem = {
+      id: "same-name-diff-card",
+      name: "Pikachu",
+      quantity: 1,
+      pulled: 1,
+      cardId: "sv1-card-001",
+      printingId: "sv1-print-001",
+      setCode: "sv1",
+      collectorNumber: "001",
+      imageUrl: "https://example.com/sv1.png",
+      smallImageUrl: "https://example.com/sv1-sm.png",
+      pulledCopies: [
+        {
+          id: "c-diff-card",
+          name: "Pikachu",
+          cardId: "sv2-card-062",
+          finish: "nonfoil",
+        },
+      ],
+    }
+
+    const [entry] = resolvePullListCollectionInputs("pokemon", [
+      { item, quantity: 1, copies: item.pulledCopies },
+    ])
+    expect(entry.cardId).toBe("sv2-card-062")
+    expect(entry.printingId).toBe("name:pikachu")
+    expect(entry.setCode).toBe("")
+    expect(entry.collectorNumber).toBe("")
+    expect(entry.imageUrl).toBeUndefined()
+    expect(entry.smallImageUrl).toBeUndefined()
   })
 })

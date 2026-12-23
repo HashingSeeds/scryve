@@ -874,7 +874,12 @@ describe("pull lists", () => {
         },
       ],
     })
-    expect(result).toEqual({ status: "updated", appliedCount: 3, skippedCount: 1 })
+    expect(result).toEqual({
+      status: "updated",
+      appliedCount: 3,
+      skippedCount: 1,
+      skippedIndexes: [3],
+    })
 
     const latestCards = await t.run(async (ctx) => {
       const versions = await ctx.db
@@ -1026,7 +1031,12 @@ describe("pull lists", () => {
         },
       ],
     })
-    expect(updateResult).toEqual({ status: "updated", appliedCount: 1, skippedCount: 1 })
+    expect(updateResult).toEqual({
+      status: "updated",
+      appliedCount: 1,
+      skippedCount: 1,
+      skippedIndexes: [1],
+    })
 
     const latestCards = await t.run(async (ctx) => {
       const versions = (
@@ -1201,7 +1211,12 @@ describe("pull lists", () => {
       operationId: "deck-op-1",
       changes,
     })
-    expect(first).toEqual({ status: "updated", appliedCount: 1, skippedCount: 1 })
+    expect(first).toEqual({
+      status: "updated",
+      appliedCount: 1,
+      skippedCount: 1,
+      skippedIndexes: [0],
+    })
 
     const replay = await owner.mutation(api.pullLists.applyDeckListUpdates, {
       token,
@@ -1519,7 +1534,12 @@ describe("pull lists", () => {
         },
       ],
     })
-    expect(conflictResult).toEqual({ status: "updated", appliedCount: 0, skippedCount: 1 })
+    expect(conflictResult).toEqual({
+      status: "updated",
+      appliedCount: 0,
+      skippedCount: 1,
+      skippedIndexes: [0],
+    })
     const latestCards = await t.run(async (ctx) => {
       const versions = (
         await ctx.db
@@ -2422,5 +2442,77 @@ describe("pull lists", () => {
     })
     expect(replayed.granted).toEqual(claimed.granted)
     expect(replayed.imported).toHaveLength(200)
+  })
+
+  it("returns skippedIndexes for partially applied deck updates and replays them on duplicate operationId", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "partial-deck-update-owner")
+    const boltOracle = "11111111-1111-4111-8111-111111111111"
+    const boltPrinting = "22222222-2222-4222-8222-222222222222"
+    const ringOracle = "33333333-3333-4333-8333-333333333333"
+    const ringPrinting = "44444444-4444-4444-8444-444444444444"
+    const missingOracle = "55555555-5555-4555-8555-555555555555"
+    const missingPrinting = "66666666-6666-4666-8666-666666666666"
+
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Partial Update Deck",
+      format: "modern",
+      cards: [
+        {
+          name: "Lightning Bolt",
+          quantity: 1,
+          section: "main",
+          board: "main",
+          oracleId: boltOracle,
+          scryfallId: boltPrinting,
+        },
+      ],
+    })
+    await t.run(async (ctx) => {
+      await ctx.db.patch(deckId, { deckKey: "partial-update-deck-key" })
+    })
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Partial Pulls",
+      game: "mtg",
+      sourceDeckKey: "partial-update-deck-key",
+      items: [{ id: "item-1", name: "Lightning Bolt", quantity: 1 }],
+    })
+
+    const changes = [
+      {
+        kind: "add" as const,
+        name: "Sol Ring",
+        quantity: 1,
+        cardId: ringOracle,
+        printingId: ringPrinting,
+      },
+      {
+        kind: "replace" as const,
+        name: "Arcane Signet",
+        quantity: 1,
+        cardId: missingOracle,
+        printingId: missingPrinting,
+        replacedName: "Absent Card",
+      },
+    ]
+
+    const first = await owner.mutation(api.pullLists.applyDeckListUpdates, {
+      token,
+      operationId: "op-partial-1",
+      changes,
+    })
+    expect(first).toEqual({
+      status: "updated",
+      appliedCount: 1,
+      skippedCount: 1,
+      skippedIndexes: [1],
+    })
+
+    const replayed = await owner.mutation(api.pullLists.applyDeckListUpdates, {
+      token,
+      operationId: "op-partial-1",
+      changes,
+    })
+    expect(replayed).toEqual(first)
   })
 })

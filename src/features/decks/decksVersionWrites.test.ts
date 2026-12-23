@@ -1,6 +1,8 @@
 import type { ConvexReactClient } from "convex/react"
 import { ConvexError } from "convex/values"
 
+import { loadUnresolvedLostCards, saveUnresolvedLostCards } from "./deckScanLostCards"
+import { scopedOwnerId } from "./decksSync"
 import {
   DECK_VERSION_CONFLICT_REASON,
   DECK_VERSION_QUEUE_CONFLICT_REASON,
@@ -681,5 +683,41 @@ describe("deck version card writes", () => {
     })
     const stored = await t.run(async (ctx) => ctx.db.get(later.versionId))
     expect(stored).toMatchObject({ syncRevision: later.revision + 1 })
+  })
+
+  it("migrates pending scan lost cards when a provisional version receives its server id", async () => {
+    const local = new MemoryStorage()
+    const serverVersionId = "version-server-migrated" as Id<"deckVersions">
+    const scope = scopedOwnerId("owner")
+    const client = {
+      mutation: jest.fn(async () => ({
+        deckId,
+        versionId: serverVersionId,
+        versionNumber: 2,
+        name: "Offline Draft",
+        note: "",
+        revision: 1,
+        cardCount: 1,
+        cardQuantity: 1,
+        updatedAt: 100,
+      })),
+    } as unknown as ConvexReactClient
+    const controller = new DeckVersionWriteController(client, "owner", { storage: local })
+    const provisionalId = controller.createVersion(deckId, "Offline Draft", "", [
+      { name: "Sol Ring", quantity: 1 },
+    ])
+    const provisionalKey = `synced:${deckId}:${provisionalId}`
+    const serverKey = `synced:${deckId}:${serverVersionId}`
+    saveUnresolvedLostCards(provisionalKey, [{ name: "Lightning Bolt", quantity: 1 }], scope)
+
+    const stop = controller.start()
+    await flush()
+    stop()
+
+    expect(loadUnresolvedLostCards(provisionalKey, scope)).toEqual([])
+    expect(loadUnresolvedLostCards(serverKey, scope)).toEqual([
+      { name: "Lightning Bolt", quantity: 1 },
+    ])
+    saveUnresolvedLostCards(serverKey, [], scope)
   })
 })
