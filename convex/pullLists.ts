@@ -1155,8 +1155,10 @@ export const setPulled = mutation({
       const nextQuantity = item.offered ? args.pulled : item.quantity
       const trimmed = await trimItemPulledCopies(ctx, doc._id, item, args.pulled, nextQuantity)
       nextItems[index] = trimmed.item
+      assertPullListWithinBytes(doc, nextItems)
       applyItemCopySummary(doc, nextItems, index, trimmed.copies)
     }
+    assertPullListWithinBytes(doc, nextItems)
     await ctx.db.patch(doc._id, {
       items: nextItems,
       updatedAt: Date.now(),
@@ -1193,8 +1195,10 @@ export const adjustItemPulled = mutation({
       const nextQuantity = item.offered && nextPulled < item.quantity ? nextPulled : item.quantity
       const trimmed = await trimItemPulledCopies(ctx, doc._id, item, nextPulled, nextQuantity)
       nextItems[index] = trimmed.item
+      assertPullListWithinBytes(doc, nextItems)
       applyItemCopySummary(doc, nextItems, index, trimmed.copies)
     }
+    assertPullListWithinBytes(doc, nextItems)
     await ctx.db.patch(doc._id, {
       items: nextItems,
       updatedAt: Date.now(),
@@ -1427,6 +1431,8 @@ export const updatePulledCopy = mutation({
       args.patch.name &&
       nameSearchKey(args.patch.name) !== nameSearchKey(existingCopy.name ?? item.name),
     )
+    const cardIdChanged = Boolean(args.patch.cardId && args.patch.cardId !== existingCopy.cardId)
+    const identityChanged = nameChanged || cardIdChanged
     const printingIdChanged = Boolean(
       args.patch.printingId && args.patch.printingId !== existingCopy.printingId,
     )
@@ -1441,20 +1447,23 @@ export const updatePulledCopy = mutation({
     const nextCardId = args.patch.cardId ?? (nameChanged ? undefined : existingCopy.cardId)
     const nextPrintingId =
       args.patch.printingId ??
-      (nameChanged || setOrCollectorChanged ? undefined : existingCopy.printingId)
+      (identityChanged || setOrCollectorChanged ? undefined : existingCopy.printingId)
     const nextSetCode =
-      args.patch.setCode ?? (nameChanged || printingIdChanged ? undefined : existingCopy.setCode)
+      args.patch.setCode ??
+      (identityChanged || printingIdChanged ? undefined : existingCopy.setCode)
     const nextCollectorNumber =
       args.patch.collectorNumber ??
-      (nameChanged || printingIdChanged || setCodeChanged
+      (identityChanged || printingIdChanged || setCodeChanged
         ? undefined
         : existingCopy.collectorNumber)
     const sameParentPrinting =
       (!nextName || nameSearchKey(nextName) === nameSearchKey(item.name)) &&
+      (!cardIdChanged || (item.cardId !== undefined && nextCardId === item.cardId)) &&
+      (!nextCardId || !item.cardId || nextCardId === item.cardId) &&
       (!nextPrintingId || nextPrintingId === item.printingId) &&
       (!nextSetCode || nextSetCode === item.setCode) &&
       (!nextCollectorNumber || nextCollectorNumber === item.collectorNumber)
-    const printingChanged = Boolean(nameChanged || printingIdChanged || setOrCollectorChanged)
+    const printingChanged = Boolean(identityChanged || printingIdChanged || setOrCollectorChanged)
     const mergedRaw: PullListPulledCopy = {
       id: existingCopy.id,
       name: nextName,
@@ -1606,6 +1615,7 @@ export const removePulledCopy = mutation({
               ...toCopyRowFields(rebuilt.normalizedCopy),
             })
             nextItems[index] = rebuilt.item
+            assertPullListWithinBytes(doc, nextItems)
             applyItemCopySummary(doc, nextItems, index, [rebuilt.normalizedCopy])
           } else {
             const rebuilt = rebuildSingletonOfferedItem(
@@ -1615,6 +1625,7 @@ export const removePulledCopy = mutation({
               Math.min(nextPulled, nextQuantity),
             )
             nextItems[index] = rebuilt
+            assertPullListWithinBytes(doc, nextItems)
             applyItemCopySummary(doc, nextItems, index, rebuilt.pulledCopies ?? [])
           }
         } else {
@@ -1625,6 +1636,7 @@ export const removePulledCopy = mutation({
             pulled: Math.min(nextPulled, nextQuantity),
             ...(nextLegacyCopies.length > 0 ? { pulledCopies: nextLegacyCopies } : {}),
           }
+          assertPullListWithinBytes(doc, nextItems)
           applyItemCopySummary(doc, nextItems, index, remainingCopies)
         }
       }
@@ -1638,6 +1650,7 @@ export const removePulledCopy = mutation({
         pulled: nextPulled,
         ...(nextLegacyCopies.length > 0 ? { pulledCopies: nextLegacyCopies } : {}),
       }
+      assertPullListWithinBytes(doc, nextItems)
       applyItemCopySummary(
         doc,
         nextItems,
@@ -1645,6 +1658,7 @@ export const removePulledCopy = mutation({
         mergeLegacyAndTableCopies(nextItems[index], remainingTableRows),
       )
     }
+    assertPullListWithinBytes(doc, nextItems)
     await ctx.db.patch(doc._id, { items: nextItems, updatedAt: Date.now() })
     return { removed: true, pulled: nextPulled }
   },

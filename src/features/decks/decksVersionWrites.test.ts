@@ -937,7 +937,9 @@ describe("deck version card writes", () => {
     const guestKey = `guest:local-guest-1:v1`
     const syncedKey = `synced:${deckId}:server-from-guest`
     saveUnresolvedLostCards(guestKey, [{ name: "Fatal Push", quantity: 1 }], LOCAL_COLLECTION_SCOPE)
-    migrateUnresolvedLostCards(guestKey, syncedKey, scope, LOCAL_COLLECTION_SCOPE)
+    expect(migrateUnresolvedLostCards(guestKey, syncedKey, scope, LOCAL_COLLECTION_SCOPE)).toBe(
+      true,
+    )
     expect(loadUnresolvedLostCards(syncedKey, scope)).toEqual({
       ok: true,
       cards: [{ name: "Fatal Push", quantity: 1 }],
@@ -947,5 +949,63 @@ describe("deck version card writes", () => {
       cards: [],
     })
     saveUnresolvedLostCards(syncedKey, [], scope)
+
+    const sourceQueued = `synced:${deckId}:local:provisional-src-queue`
+    const targetQueued = `synced:${deckId}:server-src-queue-dest`
+    saveUnresolvedLostCards(sourceQueued, [{ name: "Lightning Bolt", quantity: 1 }], scope)
+    const getSpySrc = jest.spyOn(storage.storage, "getString").mockImplementation((key) => {
+      if (key.includes(sourceQueued)) throw new Error("source read failure")
+      return realGet(key)
+    })
+    try {
+      expect(appendUnresolvedLostCards(sourceQueued, [{ name: "Opt", quantity: 1 }], scope)).toBe(
+        false,
+      )
+    } finally {
+      getSpySrc.mockRestore()
+    }
+    expect(migrateUnresolvedLostCards(sourceQueued, targetQueued, scope)).toBe(true)
+    expect(loadUnresolvedLostCards(targetQueued, scope)).toEqual({
+      ok: true,
+      cards: [
+        { name: "Lightning Bolt", quantity: 1 },
+        { name: "Opt", quantity: 1 },
+      ],
+    })
+    saveUnresolvedLostCards(targetQueued, [], scope)
+
+    const crossGuest = `guest:local-guest-retry:v1`
+    const crossSynced = `synced:${deckId}:server-cross-retry`
+    saveUnresolvedLostCards(
+      crossGuest,
+      [{ name: "Thoughtseize", quantity: 1 }],
+      LOCAL_COLLECTION_SCOPE,
+    )
+    const crossSaveSpy = jest.spyOn(storage, "saveString").mockImplementation((key, value) => {
+      if (key.includes(crossSynced)) return false
+      return realSave(key, value)
+    })
+    try {
+      expect(
+        migrateUnresolvedLostCards(crossGuest, crossSynced, scope, LOCAL_COLLECTION_SCOPE),
+      ).toBe(false)
+      expect(
+        migrateUnresolvedLostCards(crossGuest, crossSynced, scope, LOCAL_COLLECTION_SCOPE),
+      ).toBe(false)
+    } finally {
+      crossSaveSpy.mockRestore()
+    }
+    expect(migrateUnresolvedLostCards(crossGuest, crossSynced, scope, LOCAL_COLLECTION_SCOPE)).toBe(
+      true,
+    )
+    expect(loadUnresolvedLostCards(crossSynced, scope)).toEqual({
+      ok: true,
+      cards: [{ name: "Thoughtseize", quantity: 1 }],
+    })
+    expect(loadUnresolvedLostCards(crossGuest, LOCAL_COLLECTION_SCOPE)).toEqual({
+      ok: true,
+      cards: [],
+    })
+    saveUnresolvedLostCards(crossSynced, [], scope)
   })
 })

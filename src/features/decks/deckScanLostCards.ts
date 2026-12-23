@@ -7,8 +7,10 @@ export type DeckScanLostCard = GuestDeckPayload["cards"][number]
 
 export type LostCardsLoadResult = { ok: true; cards: DeckScanLostCard[] } | { ok: false }
 
+type TrackedSource = { scope: string; versionKey: string }
+
 const failedLostCardsByKey = new Map<string, DeckScanLostCard[]>()
-const failedIncludedSourcesByKey = new Map<string, Set<string>>()
+const failedIncludedSourcesByKey = new Map<string, Map<string, TrackedSource>>()
 const pendingAppendsByKey = new Map<string, DeckScanLostCard[]>()
 const sessionAliasesByScope = new Map<string, Map<string, string>>()
 
@@ -164,16 +166,19 @@ function clearRawLostCards(key: string): boolean {
   const afterRemove = tryReadStorageString(key)
   if (afterRemove.ok && afterRemove.value === null) {
     failedLostCardsByKey.delete(key)
+    pendingAppendsByKey.delete(key)
     return true
   }
   if (saveString(key, "[]")) {
     const afterClear = tryReadStorageString(key)
     if (afterClear.ok && afterClear.value === "[]") {
       failedLostCardsByKey.delete(key)
+      pendingAppendsByKey.delete(key)
       return true
     }
   }
   failedLostCardsByKey.set(key, [])
+  pendingAppendsByKey.delete(key)
   return false
 }
 
@@ -187,12 +192,25 @@ function writeRawLostCards(key: string, cards: readonly DeckScanLostCard[]): boo
   return false
 }
 
-function clearPersistedSources(sourceKeys: Iterable<string>, scope: string): void {
-  for (const sourceKey of sourceKeys) {
-    const sourceStorageKey = lostCardsStorageKey(sourceKey, scope)
+function clearPersistedSources(sources: Iterable<TrackedSource>, targetScope: string): void {
+  for (const source of sources) {
+    const sourceStorageKey = lostCardsStorageKey(source.versionKey, source.scope)
     if (sourceStorageKey) clearRawLostCards(sourceStorageKey)
-    clearPersistedAlias(sourceKey, scope)
+    if (source.scope === targetScope) clearPersistedAlias(source.versionKey, targetScope)
   }
+}
+
+function recordIncludedSource(
+  toStorageKey: string,
+  fromStorageKey: string,
+  source: TrackedSource,
+): void {
+  let included = failedIncludedSourcesByKey.get(toStorageKey)
+  if (!included) {
+    included = new Map()
+    failedIncludedSourcesByKey.set(toStorageKey, included)
+  }
+  included.set(fromStorageKey, source)
 }
 
 function tryMigrateSourceToTarget(
@@ -200,28 +218,40 @@ function tryMigrateSourceToTarget(
   toVersionKey: string,
   scope: string,
   fromScope = scope,
-): { ok: true; pending: DeckScanLostCard[] } | { ok: false } {
+): { ok: true; durable: boolean; pending: DeckScanLostCard[] } | { ok: false } {
   const fromStorageKey = lostCardsStorageKey(fromVersionKey, fromScope)
   const toStorageKey = lostCardsStorageKey(toVersionKey, scope)
   if (!fromStorageKey || !toStorageKey || fromStorageKey === toStorageKey) {
-    return { ok: true, pending: [] }
+    return { ok: true, durable: true, pending: [] }
   }
-  const alreadyIncluded =
-    fromScope === scope ? failedIncludedSourcesByKey.get(toStorageKey) : undefined
-  if (alreadyIncluded?.has(fromVersionKey)) {
+  const alreadyIncluded = failedIncludedSourcesByKey.get(toStorageKey)
+  if (alreadyIncluded?.has(fromStorageKey)) {
     const failed = failedLostCardsByKey.get(toStorageKey)
-    if (failed && writeRawLostCards(toStorageKey, failed)) {
+    if (!failed) return { ok: true, durable: false, pending: [] }
+    const extraFromPending = pendingAppendsByKey.get(fromStorageKey) ?? []
+    const extraToPending = pendingAppendsByKey.get(toStorageKey) ?? []
+    const nextFailed =
+      extraFromPending.length > 0 || extraToPending.length > 0
+        ? [...failed, ...extraToPending, ...extraFromPending]
+        : failed
+    if (extraFromPending.length > 0) pendingAppendsByKey.delete(fromStorageKey)
+    if (extraToPending.length > 0) pendingAppendsByKey.delete(toStorageKey)
+    if (nextFailed !== failed) failedLostCardsByKey.set(toStorageKey, nextFailed)
+    if (writeRawLostCards(toStorageKey, nextFailed)) {
       failedIncludedSourcesByKey.delete(toStorageKey)
-      clearPersistedSources(alreadyIncluded, scope)
+      clearPersistedSources(alreadyIncluded.values(), scope)
+      return { ok: true, durable: true, pending: [] }
     }
-    return { ok: true, pending: [] }
+    return { ok: true, durable: false, pending: [] }
   }
   const fromRead = tryReadRawLostCards(fromStorageKey)
   if (!fromRead.ok) return { ok: false }
-  const fromCards = fromRead.cards
+  const fromPendingAppends = pendingAppendsByKey.get(fromStorageKey) ?? []
+  const fromCards =
+    fromPendingAppends.length > 0 ? [...fromRead.cards, ...fromPendingAppends] : fromRead.cards
   if (fromCards.length === 0) {
     if (fromScope === scope) clearPersistedAlias(fromVersionKey, scope)
-    return { ok: true, pending: [] }
+    return { ok: true, durable: true, pending: [] }
   }
   const toRead = tryReadRawLostCards(toStorageKey)
   if (!toRead.ok) return { ok: false }
@@ -230,18 +260,24 @@ function tryMigrateSourceToTarget(
   if (saveString(toStorageKey, JSON.stringify(merged))) {
     failedLostCardsByKey.delete(toStorageKey)
     pendingAppendsByKey.delete(toStorageKey)
+    pendingAppendsByKey.delete(fromStorageKey)
     const includedSources = failedIncludedSourcesByKey.get(toStorageKey)
     failedIncludedSourcesByKey.delete(toStorageKey)
-    if (includedSources) clearPersistedSources(includedSources, scope)
+    if (includedSources) clearPersistedSources(includedSources.values(), scope)
     clearRawLostCards(fromStorageKey)
     if (fromScope === scope) clearPersistedAlias(fromVersionKey, scope)
-    return { ok: true, pending: [] }
+    return { ok: true, durable: true, pending: [] }
   }
   if (fromScope !== scope) {
     pendingAppendsByKey.delete(toStorageKey)
+    pendingAppendsByKey.delete(fromStorageKey)
     failedLostCardsByKey.set(toStorageKey, merged)
+    recordIncludedSource(toStorageKey, fromStorageKey, {
+      scope: fromScope,
+      versionKey: fromVersionKey,
+    })
   }
-  return { ok: true, pending: fromCards }
+  return { ok: true, durable: false, pending: fromCards }
 }
 
 export function loadUnresolvedLostCards(
@@ -257,7 +293,8 @@ export function loadUnresolvedLostCards(
   const alreadyIncluded = failedIncludedSourcesByKey.get(key)
   const pendingFromSources: DeckScanLostCard[] = []
   for (const sourceKey of sourceKeysForTarget(resolvedKey, scope)) {
-    if (alreadyIncluded?.has(sourceKey)) continue
+    const sourceStorageKey = lostCardsStorageKey(sourceKey, scope)
+    if (sourceStorageKey && alreadyIncluded?.has(sourceStorageKey)) continue
     const migrated = tryMigrateSourceToTarget(sourceKey, resolvedKey, scope)
     if (!migrated.ok) return { ok: false }
     pendingFromSources.push(...migrated.pending)
@@ -274,7 +311,7 @@ export function loadUnresolvedLostCards(
       if (writeRawLostCards(key, combinedFailed)) {
         const includedSources = failedIncludedSourcesByKey.get(key)
         failedIncludedSourcesByKey.delete(key)
-        if (includedSources) clearPersistedSources(includedSources, scope)
+        if (includedSources) clearPersistedSources(includedSources.values(), scope)
       }
     }
     return {
@@ -317,10 +354,20 @@ export function saveUnresolvedLostCards(
   if (saved) {
     const includedSources = failedIncludedSourcesByKey.get(key)
     failedIncludedSourcesByKey.delete(key)
-    clearPersistedSources(new Set([...sources, ...(includedSources ?? [])]), scope)
+    const allSources = new Map<string, TrackedSource>(includedSources ?? [])
+    for (const sourceKey of sources) {
+      const sourceStorageKey = lostCardsStorageKey(sourceKey, scope)
+      if (sourceStorageKey) allSources.set(sourceStorageKey, { scope, versionKey: sourceKey })
+    }
+    clearPersistedSources(allSources.values(), scope)
   } else if (sources.length > 0) {
-    const existing = failedIncludedSourcesByKey.get(key)
-    failedIncludedSourcesByKey.set(key, new Set([...(existing ?? []), ...sources]))
+    for (const sourceKey of sources) {
+      const sourceStorageKey = lostCardsStorageKey(sourceKey, scope)
+      if (sourceStorageKey) {
+        pendingAppendsByKey.delete(sourceStorageKey)
+        recordIncludedSource(key, sourceStorageKey, { scope, versionKey: sourceKey })
+      }
+    }
   }
   return saved
 }
@@ -348,11 +395,12 @@ export function migrateUnresolvedLostCards(
   toVersionKey: string | undefined,
   scope = currentCollectionScope(),
   fromScope = scope,
-): void {
-  if (!fromVersionKey || !toVersionKey) return
-  if (fromScope === scope && fromVersionKey === toVersionKey) return
+): boolean {
+  if (!fromVersionKey || !toVersionKey) return true
+  if (fromScope === scope && fromVersionKey === toVersionKey) return true
   sessionAliasesByScope.get(scope)?.delete(toVersionKey)
   clearPersistedAlias(toVersionKey, scope)
   if (fromScope === scope) recordVersionAlias(fromVersionKey, toVersionKey, scope)
-  tryMigrateSourceToTarget(fromVersionKey, toVersionKey, scope, fromScope)
+  const result = tryMigrateSourceToTarget(fromVersionKey, toVersionKey, scope, fromScope)
+  return result.ok && result.durable
 }

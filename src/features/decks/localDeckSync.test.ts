@@ -779,4 +779,50 @@ describe("versions", () => {
     ).toBeNull()
     saveUnresolvedLostCards(`guest:${movedLocalId}:v1`, [])
   })
+
+  test("keeps guest deck when lost-card migration fails and completes idempotently on retry", async () => {
+    const local = saveGuestDeck({ ...deck, cards: bolt }, { deckKey: "stable-key" })
+    const guestKey = `guest:${local.localId}:v1`
+    saveUnresolvedLostCards(guestKey, [{ name: "Dark Ritual", quantity: 1 }])
+
+    const serverVersion = { _id: "version-retry", versionNumber: 1, name: "Current", updatedAt: 10 }
+    mockImportGuest.mockResolvedValue({
+      status: "imported",
+      deckId,
+      localUpdatedAt: local.updatedAt,
+    })
+    mockQuery.mockResolvedValue({
+      deck: { ...deck, _id: deckId, deckKey: "stable-key", syncRevision: 2 },
+      version: { ...serverVersion, createdAt: 10 },
+      versions: [serverVersion],
+      cards: [{ _id: "card-1", _creationTime: 1, deckVersionId: serverVersion._id, ...bolt[0] }],
+    })
+
+    const realSave = storage.saveString
+    const saveSpy = jest.spyOn(storage, "saveString").mockImplementation((key, value) => {
+      if (key.includes(`synced:${deckId}:${serverVersion._id}`)) return false
+      return realSave(key, value)
+    })
+    try {
+      await expect(renderSync().sync(local.localId)).rejects.toThrow(
+        "Unable to migrate unresolved lost cards",
+      )
+      expect(loadGuestDecks()).toHaveLength(1)
+    } finally {
+      saveSpy.mockRestore()
+    }
+
+    mockImportGuest.mockResolvedValueOnce({
+      status: "already_imported",
+      deckId,
+      localUpdatedAt: local.updatedAt,
+    })
+    await expect(renderSync().sync(local.localId)).resolves.toEqual({ status: "synced", deckId })
+    expect(loadGuestDecks()).toEqual([])
+    expect(loadUnresolvedLostCards(`synced:${deckId}:${serverVersion._id}`)).toEqual({
+      ok: true,
+      cards: [{ name: "Dark Ritual", quantity: 1 }],
+    })
+    saveUnresolvedLostCards(`synced:${deckId}:${serverVersion._id}`, [])
+  })
 })

@@ -248,16 +248,25 @@ export function useLocalDeckSync(ownerId: string | undefined) {
         if (versionId) await setBringing({ deckId, versionId })
       }
       if (hasGuestLostCards) {
+        let migrationFailed = false
         guestVersions.forEach((version, index) => {
           const versionId =
             versions[index]?._id ?? (guestVersions.length === 1 ? selectedVersion?._id : undefined)
-          if (!versionId) return
+          if (!versionId) {
+            migrationFailed = true
+            return
+          }
           const guestKey = `guest:${local.localId}:v${version.number}`
           const syncedKey = `synced:${deckId}:${versionId}`
           for (const fromScope of scopesToCheck) {
-            migrateUnresolvedLostCards(guestKey, syncedKey, activeScope, fromScope)
+            if (!migrateUnresolvedLostCards(guestKey, syncedKey, activeScope, fromScope)) {
+              migrationFailed = true
+            }
           }
         })
+        if (migrationFailed) {
+          throw new Error("Unable to migrate unresolved lost cards")
+        }
       }
     },
     [convex, setBringing],

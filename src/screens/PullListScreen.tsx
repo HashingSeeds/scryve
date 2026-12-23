@@ -1353,8 +1353,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
             const singleCopy =
               canUsePulledCopy && resolvedCopies?.length === 1 ? resolvedCopies[0] : undefined
             const isDifferentCardReplacement = Boolean(
-              singleCopy?.replacement &&
-              singleCopy.name &&
+              singleCopy?.name &&
               nameSearchKey(singleCopy.name) !== nameSearchKey(focusedItem.name),
             )
             if (isDifferentCardReplacement && singleCopy) {
@@ -1373,7 +1372,10 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
             }
             const singleCopyHasDifferentPrinting = Boolean(
               singleCopy &&
-              ((singleCopy.printingId && singleCopy.printingId !== focusedItem.printingId) ||
+              ((singleCopy.cardId &&
+                focusedItem.cardId &&
+                singleCopy.cardId !== focusedItem.cardId) ||
+                (singleCopy.printingId && singleCopy.printingId !== focusedItem.printingId) ||
                 (singleCopy.setCode &&
                   singleCopy.setCode.toLowerCase() !== focusedItem.setCode?.toLowerCase()) ||
                 (singleCopy.collectorNumber &&
@@ -1486,19 +1488,31 @@ function PullListItemRow({
     item.copySummary[0].count === 1
       ? item.copySummary[0]
       : undefined
-  const summaryPrinting = singleSummary
-    ? resolveCopyCatalogPrinting(game, singleSummary.name ?? item.name, {
-        setCode: singleSummary.setCode,
-        collectorNumber: singleSummary.collectorNumber,
-      })
-    : undefined
+  const activeSingle = singleCopy ?? singleSummary
+  const singleHasDifferentIdentity = Boolean(
+    activeSingle &&
+    ((activeSingle.name && nameSearchKey(activeSingle.name) !== nameSearchKey(item.name)) ||
+      (singleCopy?.cardId && item.cardId && singleCopy.cardId !== item.cardId) ||
+      (singleCopy?.printingId && singleCopy.printingId !== item.printingId) ||
+      (activeSingle.setCode &&
+        activeSingle.setCode.toLowerCase() !== item.setCode?.toLowerCase()) ||
+      (activeSingle.collectorNumber &&
+        activeSingle.collectorNumber.toLowerCase() !== item.collectorNumber?.toLowerCase())),
+  )
+  const singlePrinting = singleCopy
+    ? resolveCopyCatalogPrinting(game, singleCopy.name ?? item.name, singleCopy)
+    : singleSummary
+      ? resolveCopyCatalogPrinting(game, singleSummary.name ?? item.name, {
+          setCode: singleSummary.setCode,
+          collectorNumber: singleSummary.collectorNumber,
+        })
+      : undefined
   const thumbSource =
     singleCopy?.smallImageUrl ??
     singleCopy?.imageUrl ??
-    summaryPrinting?.smallImageUrl ??
-    summaryPrinting?.imageUrl ??
-    item.smallImageUrl ??
-    item.imageUrl
+    singlePrinting?.smallImageUrl ??
+    singlePrinting?.imageUrl ??
+    (singleHasDifferentIdentity ? undefined : (item.smallImageUrl ?? item.imageUrl))
 
   return (
     <View testID={`pull-list-row-${item.id}`} style={[themed($row), done && $rowDone]}>

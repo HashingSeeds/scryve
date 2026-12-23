@@ -2682,4 +2682,53 @@ describe("pull lists", () => {
     })
     expect(added.status).toBe("recorded")
   })
+
+  it("clears inherited printing metadata on a cardId-only updatePulledCopy patch", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "cardid-patch-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Pokemon Pulls",
+      game: "pokemon",
+      items: [
+        {
+          id: "item-pika",
+          name: "Pikachu",
+          cardId: "sv1-001",
+          printingId: "sv1-print-001",
+          setCode: "sv1",
+          collectorNumber: "001",
+          imageUrl: "https://images.pokemontcg.io/sv1/1_hires.png",
+          smallImageUrl: "https://images.pokemontcg.io/sv1/1.png",
+          quantity: 1,
+        },
+      ],
+    })
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "match",
+      itemId: "item-pika",
+      copy: {
+        id: "pika-c1",
+        name: "Pikachu",
+        cardId: "sv1-001",
+        printingId: "sv1-print-001",
+        setCode: "sv1",
+        collectorNumber: "001",
+        imageUrl: "https://images.pokemontcg.io/sv1/1_hires.png",
+        smallImageUrl: "https://images.pokemontcg.io/sv1/1.png",
+        finish: "nonfoil",
+      },
+    })
+
+    const updated = await t.mutation(api.pullLists.updatePulledCopy, {
+      token,
+      itemId: "item-pika",
+      copyId: "pika-c1",
+      patch: { cardId: "sv2-062" },
+    })
+    expect(updated.updated).toBe(true)
+
+    const copies = await t.query(api.pullLists.itemCopies, { token, itemId: "item-pika" })
+    expect(copies).toEqual([{ id: "pika-c1", cardId: "sv2-062", finish: "nonfoil" }])
+  })
 })
