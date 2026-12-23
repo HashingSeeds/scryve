@@ -195,6 +195,6 @@ See [RELEASING.md](RELEASING.md#convex-deploys).
 Scryve's source code is licensed under the [MIT License](LICENSE).
 
 Brand assets, logos, app icons, and store artwork (including `assets/images/`, `public/app-icon.png`,
-`app-store-assets/`, and `play-store-assets/`) are Copyright (c) 2026 HashingSeeds LLC, All Rights
+`app-store-assets/`, and `play-store-assets/`) are Copyright (c) 2026 Hashing Seeds LLC, All Rights
 Reserved, and are not covered by the MIT License. Third-party fonts and icon sets remain under their
 own licenses (see `assets/fonts/` and `src/components/`).
