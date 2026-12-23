@@ -3,8 +3,8 @@ import type { LegalDocumentContent } from "./legal"
 export const termsContent = {
   id: "terms",
   title: "TERMS OF USE",
-  version: "2026-08-20",
-  effectiveDate: "August 20, 2026",
+  version: "2026-12-23",
+  effectiveDate: "December 23, 2026",
   sections: [
     {
       heading: "AGREEMENT TO OUR LEGAL TERMS",
@@ -182,7 +182,7 @@ export const termsContent = {
         },
         {
           type: "paragraph",
-          text: 'The Content and Marks are provided in or through the Services "AS IS" for your personal, non-commercial use only.',
+          text: 'The Content and Marks are provided in or through the Services "AS IS" for your personal or commercial use in accordance with these Legal Terms. Scryve\'s source code is made available under the MIT License in our public repository; our brand assets, app icons, artwork, and Marks are not covered by the MIT License and remain protected by copyright and trademark law (all rights reserved).',
         },
       ],
     },
@@ -191,7 +191,7 @@ export const termsContent = {
       blocks: [
         {
           type: "paragraph",
-          text: 'Subject to your compliance with these Legal Terms, including the "PROHIBITED ACTIVITIES " section below, we grant you a non-exclusive, non-transferable, revocable license to:',
+          text: 'Subject to your compliance with these Legal Terms, including the "PROHIBITED ACTIVITIES" section below, we grant you a non-exclusive, non-transferable, revocable license to:',
         },
         {
           type: "list",
@@ -202,11 +202,15 @@ export const termsContent = {
         },
         {
           type: "paragraph",
-          text: "solely for your personal, non-commercial use.",
+          text: "for your personal or commercial use, including running card shops, booth sales, events, and inventory workflows.",
         },
         {
           type: "paragraph",
-          text: "Except as set out in this section or elsewhere in our Legal Terms, no part of the Services and no Content or Marks may be copied, reproduced, aggregated, republished, uploaded, posted, publicly displayed, encoded, translated, transmitted, distributed, sold, licensed, or otherwise exploited for any commercial purpose whatsoever, without our express prior written permission.",
+          text: "Except as set out in this section, elsewhere in our Legal Terms, or in the MIT License for Scryve's open-source code, you may not resell access to the hosted Services or use our Marks to imply affiliation or endorsement without our express prior written permission.",
+        },
+        {
+          type: "paragraph",
+          text: "Card names, card images, prices, and other third-party materials belong to their respective owners. These Legal Terms do not grant you rights to them. You may not republish or resell the Content, except for records of your own collection, inventory, and sales.",
         },
         {
           type: "paragraph",
@@ -280,6 +284,10 @@ export const termsContent = {
         },
         {
           type: "paragraph",
+          text: "If you use the Services for a business, you represent that you have authority to accept these Legal Terms for that business.",
+        },
+        {
+          type: "paragraph",
           text: "If you provide any information that is untrue, inaccurate, not current, or incomplete, we have the right to suspend or terminate your account and refuse any and all current or future use of the Services (or any portion thereof).",
         },
       ],
@@ -298,11 +306,11 @@ export const termsContent = {
       blocks: [
         {
           type: "paragraph",
-          text: "Paid features may be offered through auto-renewable subscriptions or other in-app purchases. Purchases made through the iOS application are processed by Apple through the App Store. Purchases made through the Android application are processed by Google through Google Play. Your purchase is also subject to the applicable platform's payment terms.",
+          text: "Paid features may be offered through auto-renewable subscriptions or other purchases. Purchases made through the iOS application are processed by Apple through the App Store. Purchases made through the Android application are processed by Google through Google Play. Purchases made through our website are processed through RevenueCat Billing and its payment processor (such as Stripe). Your purchase is also subject to the applicable platform or payment processor's terms.",
         },
         {
           type: "paragraph",
-          text: "Prices and available subscription plans are displayed before you complete a purchase and may vary by country, currency, platform, or applicable taxes. Apple or Google, as applicable, processes your payment and may collect and remit applicable taxes. We do not receive or store your complete payment card details.",
+          text: "Prices and available subscription plans are displayed before you complete a purchase and may vary by country, currency, platform, or applicable taxes. Apple, Google, or our web payment processor, as applicable, processes your payment and may collect and remit applicable taxes. We do not receive or store your complete payment card details.",
         },
         {
           type: "paragraph",
@@ -319,7 +327,7 @@ export const termsContent = {
       blocks: [
         {
           type: "paragraph",
-          text: "Subscriptions automatically renew unless canceled at least 24 hours before the end of the current subscription period, subject to the rules of the platform through which you purchased the subscription. Your platform account may be charged for renewal within 24 hours before the end of the current period. The subscription period and price are displayed before purchase.",
+          text: "Subscriptions automatically renew unless canceled before the end of the current subscription period (at least 24 hours before renewal for Apple App Store and Google Play subscriptions), subject to the rules of the platform or billing provider through which you purchased the subscription. Your payment method or platform account may be charged for renewal before the end of the current period. The subscription period and price are displayed before purchase.",
         },
       ],
     },
@@ -328,7 +336,7 @@ export const termsContent = {
       blocks: [
         {
           type: "paragraph",
-          text: "You may cancel a subscription through the platform where you purchased it. On iOS, subscriptions can be managed through your Apple Account subscription settings. On Android, subscriptions can be managed through Google Play. Deleting your Scryve account or uninstalling the application does not automatically cancel an active subscription. Cancellation ordinarily takes effect at the end of the current paid subscription period. Except where required by law or the applicable platform's rules, previously paid subscription fees are non-refundable. If you have questions, contact us at contact@sowinghope.how.",
+          text: "You may cancel a subscription through the platform where you purchased it. On iOS, subscriptions can be managed through your Apple Account subscription settings. On Android, subscriptions can be managed through Google Play. On the web, subscriptions can be managed or canceled through the customer portal linked from your Scryve account and billing emails. Deleting your Scryve account or uninstalling the application does not automatically cancel an active subscription. Cancellation ordinarily takes effect at the end of the current paid subscription period. Except where required by law or the applicable platform's rules, previously paid subscription fees are non-refundable. If you have questions, contact us at contact@sowinghope.how.",
         },
       ],
     },
@@ -354,7 +362,7 @@ export const termsContent = {
         },
         {
           type: "paragraph",
-          text: 'Any software and any related documentation is provided "AS IS" without warranty of any kind, either express or implied, including, without limitation, the implied warranties of merchantability, fitness for a particular purpose, or non-infringement. You accept any and all risk arising out of use or performance of any software. You may not reproduce or redistribute any software except in accordance with the applicable end user license agreement or these Legal Terms.',
+          text: 'Any software and any related documentation is provided "AS IS" without warranty of any kind, either express or implied, including, without limitation, the implied warranties of merchantability, fitness for a particular purpose, or non-infringement. You accept any and all risk arising out of use or performance of any software. Source code published under the MIT License in our public repository may be reproduced, modified, and redistributed under that license. Our brand assets, app icons, artwork, and Marks are protected by copyright and trademark law (all rights reserved) and are not covered by the MIT License; they may not be reproduced or redistributed except in accordance with the applicable end user license agreement or these Legal Terms.',
         },
       ],
     },
@@ -363,7 +371,7 @@ export const termsContent = {
       blocks: [
         {
           type: "paragraph",
-          text: "You may not access or use the Services for any purpose other than that for which we make the Services available. The Services may not be used in connection with any commercial endeavors except those that are specifically endorsed or approved by us.",
+          text: "You may use the Services for personal or commercial purposes in accordance with these Legal Terms, including running card shops, booth sales, events, and collection or inventory workflows. You may not access or use the Services in any way that violates these Legal Terms or interferes with other users.",
         },
         {
           type: "paragraph",
@@ -386,7 +394,7 @@ export const termsContent = {
             "Interfere with, disrupt, or create an undue burden on the Services or the networks or services connected to the Services.",
             "Harass, annoy, intimidate, or threaten any of our employees or agents engaged in providing any portion of the Services to you.",
             "Attempt to bypass any measures of the Services designed to prevent or restrict access to the Services, or any portion of the Services.",
-            "Copy or adapt the Services' software, including but not limited to Flash, PHP, HTML, JavaScript, or other code.",
+            "Copy or adapt our brand assets, app icons, artwork, or Marks without permission.",
             "Except as may be the result of standard search engine or Internet browser usage, use, launch, develop, or distribute any automated system, including without limitation, any spider, robot, cheat utility, scraper, or offline reader that accesses the Services, or use or launch any unauthorized script or other software.",
             "Use a buying agent or purchasing agent to make purchases on the Services.",
             "Make any unauthorized use of the Services, including collecting usernames and/or email addresses of users by electronic or other means for the purpose of sending unsolicited email, or creating user accounts by automated means or under false pretenses.",
@@ -455,7 +463,7 @@ export const termsContent = {
       blocks: [
         {
           type: "paragraph",
-          text: "If you access the Services via the App, then we grant you a revocable, non-exclusive, non-transferable, limited right to install and use the App on wireless electronic devices owned or controlled by you, and to access and use the App on such devices strictly in accordance with the terms and conditions of this mobile application license contained in these Legal Terms. You shall not: (1) except as permitted by applicable law, decompile, reverse engineer, disassemble, attempt to derive the source code of, or decrypt the App; (2) make any modification, adaptation, improvement, enhancement, translation, or derivative work from the App; (3) violate any applicable laws, rules, or regulations in connection with your access or use of the App; (4) remove, alter, or obscure any proprietary notice (including any notice of copyright or trademark) posted by us or the licensors of the App; (5) use the App for any revenue-generating endeavor, commercial enterprise, or other purpose for which it is not designed or intended; (6) make the App available over a network or other environment permitting access or use by multiple devices or users at the same time; (7) use the App for creating a product, service, or software that is, directly or indirectly, competitive with or in any way a substitute for the App; (8) use the App to send automated queries to any website or to send any unsolicited commercial email; or (9) use any proprietary information or any of our interfaces or our other intellectual property in the design, development, manufacture, licensing, or distribution of any applications, accessories, or devices for use with the App.",
+          text: "If you access the Services via the App, then we grant you a revocable, non-exclusive, non-transferable, limited right to install and use the App for personal or commercial use on wireless electronic devices owned or controlled by you, and to access and use the App on such devices in accordance with these Legal Terms. Nothing in this section limits your rights under the MIT License for Scryve's open-source code. When using the App distributed by us and connected to our hosted Services, you shall not: (1) violate any applicable laws, rules, or regulations in connection with your access or use of the App; (2) remove, alter, or obscure any copyright, trademark, or open-source license notice posted by us or the licensors of the App; (3) use the App for any purpose that violates these Legal Terms or abuses our hosted Services; or (4) use the App to send automated queries to any website or to send any unsolicited commercial email.",
         },
       ],
     },

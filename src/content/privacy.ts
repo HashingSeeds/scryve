@@ -3,8 +3,8 @@ import type { LegalDocumentContent } from "./legal"
 export const privacyContent = {
   id: "privacy",
   title: "PRIVACY POLICY",
-  version: "2026-11-04",
-  effectiveDate: "November 20, 2026",
+  version: "2026-12-23",
+  effectiveDate: "December 23, 2026",
   sections: [
     {
       blocks: [
@@ -43,7 +43,7 @@ export const privacyContent = {
         },
         {
           type: "paragraph",
-          text: "Do we receive information from third parties? Yes. We receive account information from Clerk, our authentication provider, and purchase and subscription information from Apple or Google through RevenueCat. We do not receive your complete payment card number or card security code.",
+          text: "Do we receive information from third parties? Yes. We receive account information from Clerk, our authentication provider, and purchase and subscription information from Apple, Google, or our web billing providers (RevenueCat Billing and its payment processor, such as Stripe) through RevenueCat. We do not receive your complete payment card number or card security code.",
         },
         {
           type: "paragraph",
@@ -183,7 +183,7 @@ export const privacyContent = {
         },
         {
           type: "paragraph",
-          text: "Purchase and Subscription Information. Purchases made through the mobile application are processed by Apple through the App Store or Google through Google Play. We do not receive or store your complete payment card number or card security code. We use RevenueCat to verify purchases and manage subscription access. RevenueCat may process an application user identifier, transaction and receipt information, the product purchased, subscription status, purchase and expiration dates, and renewal or cancellation information. For more information, review the privacy notices of Apple (https://www.apple.com/legal/privacy/), Google (https://policies.google.com/privacy), and RevenueCat (https://www.revenuecat.com/privacy/).",
+          text: "Purchase and Subscription Information. Purchases made through the mobile application are processed by Apple through the App Store or Google through Google Play. Purchases made through our website are processed through RevenueCat Billing and its payment processor (such as Stripe). We do not receive or store your complete payment card number or card security code. We use RevenueCat to verify purchases and manage subscription access. RevenueCat may process an application user identifier, transaction and receipt information, the product purchased, subscription status, purchase and expiration dates, and renewal or cancellation information. For more information, review the privacy notices of Apple (https://www.apple.com/legal/privacy/), Google (https://policies.google.com/privacy), RevenueCat (https://www.revenuecat.com/privacy/), and Stripe (https://stripe.com/privacy).",
         },
         {
           type: "paragraph",
@@ -264,7 +264,7 @@ export const privacyContent = {
           type: "list",
           items: [
             "Authentication. Clerk provides us with account information such as your account identifier, email address, username, display name, and profile image.",
-            "Purchases. Apple or Google processes your transaction. Through RevenueCat, we receive information needed to verify and manage your subscription entitlement, such as an application user identifier, product purchased, transaction or receipt information, subscription status, purchase and expiration dates, and renewal or cancellation status.",
+            "Purchases. Apple, Google, or RevenueCat Billing and its payment processor (such as Stripe) processes your transaction. Through RevenueCat, we receive information needed to verify and manage your subscription entitlement, such as an application user identifier, product purchased, transaction or receipt information, subscription status, purchase and expiration dates, and renewal or cancellation status.",
             "Diagnostics. Sentry processes and provides us with technical, device, usage, crash, feedback, and session replay information so we can identify errors and improve reliability.",
           ],
         },
@@ -406,9 +406,9 @@ export const privacyContent = {
             "Clerk, for account registration, authentication, and account management.",
             "Convex, for application hosting, database storage, synchronization, and backend services.",
             "Cloudflare, for website hosting, security, abuse prevention, wait-list form verification, and the inbox where we read and answer feedback.",
-            "RevenueCat, for verifying purchases and managing subscription entitlements.",
+            "RevenueCat (including RevenueCat Billing) and its payment processor (such as Stripe), for processing web purchases, verifying purchases, and managing subscription entitlements.",
             "Expo, to deliver notifications you turn on.",
-            "Apple and Google, when you purchase a subscription or use their platform services.",
+            "Apple and Google, when you purchase a subscription through their app stores or use their platform services.",
             "Sentry, for crash reporting, diagnostic logging, user feedback, and privacy-protected session replay.",
             "PostHog, for optional product analytics only when you enable usage sharing.",
             "AI services, to translate, sort, and investigate feedback and bug reports. They do not train on your content.",
@@ -692,7 +692,7 @@ export const privacyContent = {
       blocks: [
         {
           type: "paragraph",
-          text: "We collect personal information directly from you, automatically from your device and use of the Services, from Clerk for authentication, from Apple or Google through RevenueCat for purchases and subscription status, from Sentry for diagnostics and error-related session replay, and from PostHog for optional product analytics when you enable usage sharing.",
+          text: "We collect personal information directly from you, automatically from your device and use of the Services, from Clerk for authentication, from Apple, Google, or RevenueCat Billing and its payment processor (such as Stripe) through RevenueCat for purchases and subscription status, from Sentry for diagnostics and error-related session replay, and from PostHog for optional product analytics when you enable usage sharing.",
         },
       ],
     },
