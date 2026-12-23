@@ -44,7 +44,7 @@ import { useSheetPresence } from "@/components/useSheetPresence"
 import {
   catalogSetIndex,
   normalizePrintingName,
-  type ValuedCollectionEntry,
+  statedPrintingId,
 } from "@/features/collection/cardPricing"
 import { resolveCardRowMeta, type CardMetaTarget } from "@/features/collection/cardRowMeta"
 import { catalogPrintingsAsOf, useCatalogSync } from "@/features/collection/catalogSync"
@@ -67,6 +67,12 @@ import {
   supportsDeckScanning,
   systemCommerceCapabilities,
 } from "@/features/collection/systemCapabilities"
+import {
+  ownedAmong,
+  useOwnedCards,
+  type OwnedCards,
+  type OwnedFilter,
+} from "@/features/collection/useOwnedCards"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
 import { useLastingOffline } from "@/features/connected/useLastingOffline"
 import { LocalGameRepository } from "@/features/game/localPersistence"
@@ -85,7 +91,7 @@ import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
-import type { StoredCollectionEntry } from "@/storage/localDbTypes"
+import type { PricedCollectionEntry, StoredCollectionEntry } from "@/storage/localDbTypes"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { convexErrorMessage, convexRetryAfterMs } from "@/utils/convexError"
@@ -191,7 +197,7 @@ import {
 import { canReadCardText } from "../../../modules/card-text-reader"
 
 type PreviewCard = DeckCard & Pick<BuyPrinting, "setCode" | "collectorNumber">
-type OwnedCard = ValuedCollectionEntry<StoredCollectionEntry>
+type OwnedCard = PricedCollectionEntry
 type ListEntry = GuestDeckPayload["cards"][number]
 /** why: Wrong card must undo both the owned copy and any list add, which no longer match one to one. */
 type DeckScan = DeckScanEntry<SearchCard, ListEntry>
@@ -214,7 +220,7 @@ export type CardSearchCollection = {
   /** why: the To buy tab is a plain list, so it shows no query bar and no catalog results. */
   hideSearch?: boolean
   summary: ReactNode
-  entries: readonly OwnedCard[]
+  owned: OwnedCards | undefined
   entriesOnSearch?: boolean
   /** why: the list keeps drawn rows until its data or this changes, so select mode left the steppers up. */
   rowState?: unknown
@@ -1714,24 +1720,42 @@ export function CardSearch({
   const knowsPickedFormats =
     !picked.format?.length ||
     (magicCards !== undefined && picked.format.every((id) => magicCards.knownFormats.has(id)))
-  const rankedResults = (picked.price?.length ? [] : (nameResults ?? [])).filter(
-    (card) =>
-      "scryfallId" in card &&
-      (!picked.format?.length ||
-        (knowsPickedFormats && magicCards?.byName.get(card.name)?.legalFormats !== undefined)) &&
-      matchesFilters(card.name, card),
-  )
-  const rankedNames = new Set(rankedResults.map((card) => card.name))
-  const catalogResults = results
-    ? [...rankedResults, ...results.filter((card) => !rankedNames.has(card.name))].filter(
-        (card) =>
-          !choosingCommander ||
-          ("scryfallId" in card &&
-            eligible(card, card) &&
-            matchesPickedColors(card) &&
-            !inDeck(card)),
-      )
-    : undefined
+  const catalogResults = useMemo(() => {
+    if (!results) return undefined
+    const rankedResults = (picked.price?.length ? [] : (nameResults ?? [])).filter(
+      (card) =>
+        "scryfallId" in card &&
+        (!picked.format?.length ||
+          (knowsPickedFormats && magicCards?.byName.get(card.name)?.legalFormats !== undefined)) &&
+        matchesFilters(card.name, card),
+    )
+    const rankedNames = new Set(rankedResults.map((card) => card.name))
+    return [...rankedResults, ...results.filter((card) => !rankedNames.has(card.name))].filter(
+      (card) =>
+        !choosingCommander ||
+        ("scryfallId" in card &&
+          eligible(card, card) &&
+          matchesPickedColors(card) &&
+          !inDeck(card)),
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- why: the filter helpers are re-created each render, so their reactive inputs are listed instead.
+  }, [
+    backgroundPairing,
+    cardFilters,
+    catalogSync.version,
+    choosingCommander,
+    colorFilters,
+    colorMatch,
+    commanderCards,
+    format,
+    game,
+    knowsPickedFormats,
+    magicCards,
+    nameResults,
+    pauperCommander,
+    picked,
+    results,
+  ])
   // why: only a locally answered set query rides on the printing catalog, so its age warns when newer printings may be missing.
   const catalogStaleDays = useMemo(() => {
     void catalogSync.version
@@ -1740,7 +1764,8 @@ export function CardSearch({
     return asOf === undefined ? undefined : Math.floor((Date.now() - asOf) / 86_400_000)
   }, [answeredBySets, game, catalogSync.version])
   const needle = text.toLocaleLowerCase()
-  const collectionEntries = collection?.entries
+  const owned = collection?.owned
+  const searchesOwned = Boolean(collection?.entriesOnSearch)
   const filtersOwned = pickedFilters > 0 || colorFilters.length > 0
   // why: parseCardQuery moves `r:` into `picked.rarity`, while the card file only holds one printing's rarity; online, rarity searches follow the resolved printings instead.
   const syntaxSearch = Boolean(
@@ -1751,55 +1776,54 @@ export function CardSearch({
   const printingScoped =
     syntaxSearch && (isPrintingScopedSyntax(query) || Boolean(picked.rarity?.length))
   const freshCatalogResults = resultsRemoteQuery === remoteQuery ? catalogResults : undefined
-  const ownedItems = useMemo(() => {
-    if (syntaxSearch) {
-      // why: syntax never matches an owned name, and results lag behind an in-flight edit, so owned rows follow only resolved results for the current query.
-      if (!freshCatalogResults) return []
-      const names = new Set(freshCatalogResults.map((card) => card.name.toLowerCase()))
-      const ownedPicked =
-        printingScoped && picked.rarity?.length ? { ...picked, rarity: [] } : picked
-      const matches = collectionEntries?.filter(({ entry, retailCents }) => {
-        if (printingScoped) {
-          if (!freshCatalogResults.some((card) => printingMatchesCatalogCard(card, entry)))
-            return false
-        } else if (!names.has(entry.name.toLowerCase())) return false
-        if (!filtersOwned) return true
-        const known = magicCards?.byName.get(entry.name)
-        return (
-          matchesCardFilters(
-            SCRYFALL_SOURCE,
-            // why: an owned card is priced by its own printing and finish; one without a price matches no price filter.
-            { ...known, usd: retailCents ? retailCents / 100 : undefined },
-            cardFilters,
-            ownedPicked,
-          ) && matchesColors(known?.colorIdentity, colorFilters, colorMatch)
-        )
-      })
-      return matches?.map((owned) => ({ kind: "owned" as const, owned }))
+  // why: catalog results arriving for a plain search must not send the owned list back to its first page.
+  const syntaxResults = syntaxSearch ? freshCatalogResults : undefined
+  const ownedFilter = useMemo<OwnedFilter | undefined>(() => {
+    const using = {
+      ...picked,
+      price: [],
+      ...(printingScoped && picked.rarity?.length ? { rarity: [] } : {}),
     }
-    const matches =
-      needle || filtersOwned
-        ? collectionEntries?.filter(({ entry, retailCents }) => {
-            if (!entry.name.toLocaleLowerCase().includes(needle)) return false
-            if (!filtersOwned) return true
-            const known = magicCards?.byName.get(entry.name)
+    const matchesName =
+      pickedCount(cardFilters, using) > 0 || colorFilters.length > 0
+        ? (name: string) => {
+            const known = magicCards?.byName.get(name)
             return (
-              matchesCardFilters(
-                SCRYFALL_SOURCE,
-                // why: an owned card is priced by its own printing and finish; one without a price matches no price filter.
-                { ...known, usd: retailCents ? retailCents / 100 : undefined },
-                cardFilters,
-                picked,
-              ) && matchesColors(known?.colorIdentity, colorFilters, colorMatch)
+              matchesCardFilters(SCRYFALL_SOURCE, { ...known }, cardFilters, using) &&
+              matchesColors(known?.colorIdentity, colorFilters, colorMatch)
             )
-          })
-        : collection?.entriesOnSearch
-          ? undefined
-          : collectionEntries
-    return matches?.map((owned) => ({ kind: "owned" as const, owned }))
+          }
+        : undefined
+    // why: a price filter reads the owned printing's own price, not the card's.
+    const cents = (mode: ">=" | "<=") =>
+      (picked.price ?? [])
+        .filter((bound) => bound.startsWith(mode))
+        .map((bound) => Math.round(Number(bound.slice(2)) * 100))
+    const retailCents = picked.price?.length
+      ? { min: Math.max(1, ...cents(">=")), max: Math.min(Number.MAX_SAFE_INTEGER, ...cents("<=")) }
+      : undefined
+    if (!syntaxSearch) {
+      if (!needle && !filtersOwned && searchesOwned) return undefined
+      return { needle, matchesName, retailCents }
+    }
+    // why: syntax never matches an owned name, and results lag behind an in-flight edit, so owned rows follow only resolved results for the current query.
+    if (!syntaxResults) return undefined
+    const names = syntaxResults.map((card) => card.name)
+    if (!printingScoped) return { names, matchesName, retailCents }
+    const packNames = catalogDb.getPrintingsBatch(
+      game,
+      syntaxResults.flatMap((card) => statedPrintingId(card) ?? []),
+    )
+    return {
+      names: [...names, ...[...packNames.values()].map((printing) => printing.name)],
+      matchesName,
+      retailCents,
+      matchesCard: ({ entry }) =>
+        syntaxResults.some((card) => printingMatchesCatalogCard(card, entry)),
+    }
   }, [
-    collectionEntries,
-    collection?.entriesOnSearch,
+    game,
+    searchesOwned,
     needle,
     filtersOwned,
     magicCards,
@@ -1809,28 +1833,49 @@ export function CardSearch({
     colorMatch,
     syntaxSearch,
     printingScoped,
-    freshCatalogResults,
+    syntaxResults,
   ])
+  const ownedCards = useOwnedCards(collection?.owned, ownedFilter)
+  const ownedItems = useMemo(
+    () => ownedCards.rows.map((owned) => ({ kind: "owned" as const, owned })),
+    [ownedCards.rows],
+  )
+  // why: most of the owned rows may not be loaded yet, so the catalog asks about its own cards.
+  const ownedInCatalog = useMemo(
+    () =>
+      owned && ownedFilter && catalogResults?.length && !collection?.ownedOnlySearch
+        ? ownedAmong(
+            owned,
+            ownedFilter,
+            printingScoped && ownedFilter.names
+              ? ownedFilter.names
+              : catalogResults.map((card) => card.name),
+          )
+        : [],
+    [owned, ownedFilter, catalogResults, collection?.ownedOnlySearch, printingScoped],
+  )
   // why: an owned row stands in for the card's catalog row only while it matches; an owned $20 printing doesn't hide a $3 one under `usd<=5`.
   const catalogKey = (card: { name: string; cardId?: string }) =>
     game === "gundam" ? card.cardId : card.name
-  const ownedKeys = new Set(ownedItems?.map(({ owned }) => catalogKey(owned.entry)))
+  const ownedKeys = new Set(ownedInCatalog.map(({ entry }) => catalogKey(entry)))
   const shownCards = collection
     ? collection.hideSearch || collection.ownedOnlySearch
       ? undefined
       : catalogResults?.filter((card) =>
           printingScoped
-            ? !ownedItems?.some(({ owned }) => printingMatchesCatalogCard(card, owned.entry))
+            ? !ownedInCatalog.some(({ entry }) => printingMatchesCatalogCard(card, entry))
             : !ownedKeys.has(catalogKey(card)),
         )
     : catalogResults
   const listData: readonly ResultItem[] = collection
     ? [
-        ...(ownedItems ?? []),
-        ...(shownCards?.length ? [{ kind: "catalog" as const }, ...shownCards] : []),
+        ...ownedItems,
+        ...(shownCards?.length && !ownedCards.hasMore
+          ? [{ kind: "catalog" as const }, ...shownCards]
+          : []),
       ]
     : (shownCards ?? NO_RESULTS)
-  const cardsStart = listData.length - (shownCards?.length ?? 0)
+  const cardsStart = collection ? ownedItems.length + 1 : 0
   const searchPicked = useCardSearchAnalytics(
     game,
     resultsQuery !== undefined && !busy && shownCards
@@ -2231,6 +2276,8 @@ export function CardSearch({
           data={listData}
           // why: the list places its rows in effects, which a hidden tab doesn't run, so the first tap on Cards draws them; each row past the screen made that tap slower.
           drawDistance={collection ? 0 : undefined}
+          onEndReached={collection ? ownedCards.loadMore : undefined}
+          onEndReachedThreshold={2}
           keyExtractor={(item, index) =>
             "kind" in item
               ? item.kind === "owned"
@@ -2557,7 +2604,7 @@ export function CardSearch({
             <ResultSlot edge="below">
               {!busy &&
               catalogResults?.length === 0 &&
-              !ownedItems?.length &&
+              !ownedItems.length &&
               !cachedCandidates?.length ? (
                 <Text tx="decks:cardSearch.noResults" />
               ) : null}

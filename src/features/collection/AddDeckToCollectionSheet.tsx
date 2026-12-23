@@ -24,9 +24,9 @@ import {
   addCollectionCards,
   deckPlace,
   listBinders,
-  listCollectionEntries,
   useCollectionRevision,
 } from "./collectionStore"
+import { collectionTotals } from "./collectionView"
 import { planDeckCollectionAdd, type AddDeckMode } from "./deckOwnership"
 
 type PlaceChoice = "deck" | "unsorted" | (string & {})
@@ -81,10 +81,9 @@ export function AddDeckToCollectionSheet({
     void catalogSync.version
     if (!visible) return undefined
     const plan = planDeckCollectionAdd(deck.game, cards)
-    const counts = new Map<string | undefined, number>()
-    for (const entry of listCollectionEntries({ game: deck.game })) {
-      counts.set(entry.binderId, (counts.get(entry.binderId) ?? 0) + entry.quantity)
-    }
+    const counts = new Map(
+      collectionTotals([deck.game]).map((place) => [place.binderId, place.cards]),
+    )
     const binders = listBinders("binder")
       .filter((binder) => !binder.game || binder.game === deck.game)
       .sort((a, b) => a.createdAt - b.createdAt)

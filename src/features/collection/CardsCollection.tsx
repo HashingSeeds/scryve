@@ -13,7 +13,7 @@ import { ChoiceButton } from "@/components/ChoiceButton"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
 import { DialogCard } from "@/components/DialogCard"
 import { Icon, PressableIcon } from "@/components/Icon"
-import { SectionHeader, TrailingNumber } from "@/components/NumberLane"
+import { NUMBER_LANE_WIDTH, SectionHeader, TrailingNumber } from "@/components/NumberLane"
 import { SelectField } from "@/components/SelectField"
 import { Tabs } from "@/components/Tabs"
 import { Text } from "@/components/Text"
@@ -75,7 +75,6 @@ import {
   resolveCardPrintings,
   unitRetailCents,
   type CardPrintingRef,
-  type ValuedCollectionEntry,
 } from "./cardPricing"
 import { useCatalogSync } from "./catalogSync"
 import { CollectionClaimPrompt } from "./CollectionClaimPrompt"
@@ -99,11 +98,11 @@ import {
   renameBinder,
   updateCollectionEntry,
   useCollectionRevision,
-  valuedCollection,
   type StoredBinder,
   type StoredCollectionEntry,
 } from "./collectionStore"
 import { type CollectionSyncStatus, useCollectionSyncStatus } from "./collectionSync"
+import { collectionPage, collectionPricesSettling, collectionTotals } from "./collectionView"
 import type { DeckOwnershipItem } from "./deckOwnership"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import {
@@ -123,6 +122,7 @@ import {
 import { NO_STORE_PICKS, type StorePicks } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
+import type { OwnedCards } from "./useOwnedCards"
 import { api } from "../../../convex/_generated/api"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
@@ -130,7 +130,7 @@ import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 export type CollectionSystem = CollectionGame | "all"
 export type CollectionSurface = "myCards" | "search"
 
-type SortMode = "value" | "valueLow" | "name" | "recent"
+type SortMode = OwnedCards["sort"]
 const SORTS = [
   { id: "value", tx: "decks:collection.sortValue" },
   { id: "valueLow", tx: "decks:collection.sortValueLow" },
@@ -141,7 +141,6 @@ const SORTS = [
 const DEFAULT_SCAN_GAME: CollectionGame =
   COLLECTION_GAMES.find((id) => supportsCardScanning(id)) ?? "mtg"
 const SCAN_INTO_KEY = "scryve.collection.scanInto.v1"
-const EMPTY_ENTRIES: readonly ValuedCollectionEntry<StoredCollectionEntry>[] = []
 
 const COLLECTION_SYNC_TEXT = {
   syncing: "decks:collection.syncingCollection",
@@ -268,10 +267,10 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
     const counts = new Map<string | undefined, number>()
     if (!scanner.open) return counts
     const placeIds = new Set(listPlaces(scanGame).map((binder) => binder.id))
-    for (const { entry } of valuedCollection(scanGame)) {
+    for (const { binderId, cards } of collectionTotals([scanGame])) {
       // why: a card in a place another device deleted counts as Unsorted, as the collection shows it.
-      const place = entry.binderId && placeIds.has(entry.binderId) ? entry.binderId : undefined
-      counts.set(place, (counts.get(place) ?? 0) + entry.quantity)
+      const place = binderId && placeIds.has(binderId) ? binderId : undefined
+      counts.set(place, (counts.get(place) ?? 0) + cards)
     }
     return counts
   }, [scanner.open, scanGame])
@@ -542,56 +541,47 @@ function CollectionView({
     [view, placeOf],
   )
   const openBinder = places.find((binder) => binder.id === openPlace?.binderId)
-  const allValued = useMemo(() => {
+  const { placeTotals, totals, owned, settling } = useMemo(() => {
     void revision
     void sync.version
-    return activeGames.flatMap((id) => valuedCollection(id))
-  }, [revision, sync.version, activeGames])
-
-  const placeTotals = useMemo(() => {
-    const totals = new Map<string | undefined, { cards: number; retailCents: number }>()
-    for (const { entry, retailCents } of allValued) {
-      const place = placeOf(entry)
-      const total = totals.get(place) ?? { cards: 0, retailCents: 0 }
-      total.cards += entry.quantity
-      total.retailCents += retailCents * entry.quantity
-      totals.set(place, total)
+    const rows = collectionTotals(activeGames)
+    const byPlace = new Map<string | undefined, { cards: number; retailCents: number }>()
+    for (const row of rows) {
+      const place = placeOf(row)
+      const total = byPlace.get(place) ?? { cards: 0, retailCents: 0 }
+      total.cards += row.cards
+      total.retailCents += row.retailCents
+      byPlace.set(place, total)
     }
-    return totals
-  }, [allValued, placeOf])
-
-  const entries = useMemo(() => {
-    const items = openPlace
-      ? allValued.filter(({ entry }) => placeOf(entry) === openPlace.binderId)
-      : [...allValued]
-    if (sort === "name") return items.sort((a, b) => a.entry.name.localeCompare(b.entry.name))
-    if (sort === "recent") return items.sort((a, b) => b.entry.updatedAt - a.entry.updatedAt)
-    // why: a card without a price isn't the cheapest, so it goes last.
-    if (sort === "valueLow")
-      return items.sort(
-        (a, b) =>
-          Number(!a.retailCents) - Number(!b.retailCents) ||
-          a.retailCents * a.entry.quantity - b.retailCents * b.entry.quantity ||
-          a.entry.name.localeCompare(b.entry.name),
-      )
-    return items.sort(
-      (a, b) =>
-        b.retailCents * b.entry.quantity - a.retailCents * a.entry.quantity ||
-        a.entry.name.localeCompare(b.entry.name),
-    )
-  }, [allValued, openPlace, placeOf, sort])
-
-  const totals = useMemo(() => {
-    let cards = 0
-    let retailCents = 0
-    let buylistCents = 0
-    for (const item of entries) {
-      cards += item.entry.quantity
-      retailCents += item.retailCents * item.entry.quantity
-      buylistCents += item.buylistCents * item.entry.quantity
+    const shown = openPlace ? rows.filter((row) => placeOf(row) === openPlace.binderId) : rows
+    const sum = { entries: 0, cards: 0, retailCents: 0, buylistCents: 0 }
+    for (const row of shown) {
+      sum.entries += row.entries
+      sum.cards += row.cards
+      sum.retailCents += row.retailCents
+      sum.buylistCents += row.buylistCents
     }
-    return { cards, retailCents, buylistCents }
-  }, [entries])
+    return {
+      placeTotals: byPlace,
+      totals: sum,
+      owned: {
+        view: `${sort}/${openPlace ? `place:${openPlace.binderId ?? ""}` : "all"}`,
+        places: shown,
+        sort,
+      },
+      settling: collectionPricesSettling(activeGames),
+    }
+  }, [revision, sync.version, activeGames, placeOf, openPlace, sort])
+  const syncingPrices = sync.syncing || settling
+
+  function exportEntries(exportGame: CollectionGame) {
+    return collectionPage({
+      places: owned.places.filter((place) => place.game === exportGame),
+      sort,
+      offset: 0,
+      limit: totals.entries,
+    }).map(({ entry }) => entry)
+  }
 
   function openView(next: Opened | undefined) {
     setSelection(undefined)
@@ -717,11 +707,8 @@ function CollectionView({
     }))
 
   const moveActions = (ids: readonly string[]): DeckAction[] => {
-    const idSet = new Set(ids)
-    const selectedGames = new Set<string>()
-    for (const { entry } of allValued) {
-      if (idSet.has(entry.id)) selectedGames.add(entry.game)
-    }
+    const selectedGames = new Set(ids.map((id) => getCollectionEntry(id)?.game))
+    selectedGames.delete(undefined)
     const compatiblePlaces = places.filter(
       (binder) =>
         !binder.game || [...selectedGames].every((selectedGame) => binder.game === selectedGame),
@@ -783,11 +770,11 @@ function CollectionView({
               !showValue
                 ? translate("decks:collection.pricingUnavailable", { game: systemLabel })
                 : "",
-              sync.syncing ? translate("decks:collection.syncingPrices") : "",
+              syncingPrices ? translate("decks:collection.syncingPrices") : "",
             ])}
           />
         </View>
-        {entries.length > 0 ? (
+        {totals.entries > 0 ? (
           <TextAction
             testID="collection-select"
             tx={selection ? "common:cancel" : "decks:collection.select"}
@@ -795,7 +782,7 @@ function CollectionView({
           />
         ) : null}
       </View>
-      {entries.length === 0 ? (
+      {totals.entries === 0 ? (
         <Text
           size="sm"
           tone="dim"
@@ -1161,7 +1148,7 @@ function CollectionView({
   const searchSummary = (
     <View style={themed($catalogLanding)}>
       <Icon icon="search" size={40} color={theme.colors.textDim} />
-      {entries.length === 0 ? (
+      {totals.entries === 0 ? (
         <Text
           size="sm"
           tone="dim"
@@ -1183,7 +1170,7 @@ function CollectionView({
         testID="collection-place-all"
         name={allCardsHeading}
         detail={
-          !showValue || totals.buylistCents > 0 || sync.syncing || collectionSync
+          !showValue || totals.buylistCents > 0 || syncingPrices || collectionSync
             ? joinParts([
                 !showValue
                   ? translate("decks:collection.pricingUnavailable", { game: systemLabel })
@@ -1193,7 +1180,7 @@ function CollectionView({
                       total: formatCurrency(totals.buylistCents, "USD"),
                     })
                   : "",
-                sync.syncing ? translate("decks:collection.syncingPrices") : "",
+                syncingPrices ? translate("decks:collection.syncingPrices") : "",
                 collectionSync ? translate(COLLECTION_SYNC_TEXT[collectionSync]) : "",
               ])
             : undefined
@@ -1364,7 +1351,7 @@ function CollectionView({
     tabs,
     summary,
     hideSearch,
-    entries: hideSearch ? EMPTY_ENTRIES : entries,
+    owned: hideSearch ? undefined : owned,
     // why: Search hides owned rows until a search or filter matches them; drill-ins show every owned row right away.
     entriesOnSearch: isSearch,
     onBuy: (card, printing) => addPrintingToBuy(concreteGame, card, printing),
@@ -1566,9 +1553,7 @@ function CollectionView({
               testID="collection-export-copy"
               tx="decks:collection.exportCopy"
               onPress={() => {
-                const scopedEntries = entries
-                  .filter(({ entry }) => entry.game === importExportGame)
-                  .map(({ entry }) => entry)
+                const scopedEntries = exportEntries(importExportGame)
                 void Clipboard.setStringAsync(exportCollectionCsv(scopedEntries)).then(() =>
                   setImportMessage(translate("decks:collection.exportCopied")),
                 )
@@ -1578,9 +1563,7 @@ function CollectionView({
               testID="collection-export-list-copy"
               tx="decks:collection.copyList"
               onPress={() => {
-                const scopedEntries = entries
-                  .filter(({ entry }) => entry.game === importExportGame)
-                  .map(({ entry }) => entry)
+                const scopedEntries = exportEntries(importExportGame)
                 void Clipboard.setStringAsync(exportCollectionText(scopedEntries)).then(
                   (copied) => {
                     if (copied) setImportMessage(translate("account:settings.copied"))
@@ -1902,15 +1885,13 @@ function PlaceRow({
       style={themed($placeRow)}
       onPress={onPress}
     >
-      <View style={$flex1}>
-        <Text weight="medium" numberOfLines={1} text={name} />
-        {detail ? <Text size="meta" tone="dim" numberOfLines={1} text={detail} /> : null}
-      </View>
-      <TrailingNumber size="sm" value={cards} />
+      <Text weight="medium" numberOfLines={2} style={$flex1} text={name} />
+      <TrailingNumber size="sm" value={cards} style={$placeCards} />
       {showValue ? (
         <TrailingNumber size="sm" value={formatCurrency(retailCents, "USD")} style={$placeValue} />
       ) : null}
       <Icon icon="caretRight" size={14} color={theme.colors.textDim} />
+      {detail ? <Text size="meta" tone="dim" style={$placeDetail} text={detail} /> : null}
     </TouchableOpacity>
   )
 }
@@ -1993,13 +1974,18 @@ const $conditionGrid: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 })
 const $placeRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   minHeight: 52,
+  paddingVertical: spacing.xs,
   flexDirection: "row",
+  flexWrap: "wrap",
   alignItems: "center",
-  gap: spacing.xs,
+  alignContent: "center",
+  columnGap: spacing.xs,
   borderBottomWidth: 1,
   borderBottomColor: colors.separator,
 })
-const $placeValue: TextStyle = { width: 80 }
+const $placeDetail: TextStyle = { width: "100%" }
+const $placeCards: TextStyle = { width: "auto", minWidth: NUMBER_LANE_WIDTH }
+const $placeValue: TextStyle = { width: "auto", minWidth: 80 }
 const $whereRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   minHeight: 44,
   flexDirection: "row",

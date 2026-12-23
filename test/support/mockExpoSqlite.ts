@@ -19,6 +19,7 @@ const { DatabaseSync } = require("node:sqlite") as {
 const databases = new Map<string, NodeSqliteDatabase>()
 
 export const __executedRunAsyncSql: string[] = []
+export const __queriedSql: string[] = []
 
 function normalizeParams(args: unknown[]): SqliteValue[] {
   const raw = args.length === 1 && Array.isArray(args[0]) ? args[0] : args
@@ -48,6 +49,7 @@ function wrapDatabase(db: NodeSqliteDatabase) {
       return plainRow<T>(row)
     },
     getAllSync<T>(source: string, ...args: unknown[]) {
+      __queriedSql.push(source)
       const rows = db.prepare(source).all(...normalizeParams(args))
       return rows.map((row: unknown) => plainRow<T>(row) as T)
     },
@@ -85,6 +87,15 @@ function wrapDatabase(db: NodeSqliteDatabase) {
       return {
         changes: Number(result.changes),
         lastInsertRowId: Number(result.lastInsertRowid),
+      }
+    },
+    prepareSync(source: string) {
+      const stmt = db.prepare(source)
+      return {
+        executeSync(...args: unknown[]) {
+          stmt.run(...normalizeParams(args))
+        },
+        finalizeSync() {},
       }
     },
     async prepareAsync(source: string) {
@@ -136,4 +147,5 @@ export function __resetMockDatabases() {
   }
   databases.clear()
   __executedRunAsyncSql.length = 0
+  __queriedSql.length = 0
 }

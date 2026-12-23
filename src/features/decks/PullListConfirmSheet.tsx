@@ -14,9 +14,9 @@ import { TextAction } from "@/components/TextAction"
 import {
   deckPlace,
   listBinders,
-  listCollectionEntries,
   useCollectionRevision,
 } from "@/features/collection/collectionStore"
+import { collectionTotals } from "@/features/collection/collectionView"
 import {
   applyPullListDeckUpdates,
   flushPendingPullListAcks,
@@ -163,10 +163,7 @@ export function PullListConfirmSheet({
   const places = useMemo(() => {
     void revision
     if (!visible) return undefined
-    const counts = new Map<string | undefined, number>()
-    for (const entry of listCollectionEntries({ game })) {
-      counts.set(entry.binderId, (counts.get(entry.binderId) ?? 0) + entry.quantity)
-    }
+    const counts = new Map(collectionTotals([game]).map((place) => [place.binderId, place.cards]))
     const binders = listBinders("binder")
       .filter((binder) => !binder.game || binder.game === game)
       .sort((a, b) => a.createdAt - b.createdAt)

@@ -362,7 +362,7 @@ describe("collectionStore", () => {
     addCollectionCards(batch)
     expect(fullKvKeyScans).not.toHaveBeenCalled()
     expect(prefixKvKeyScans).not.toHaveBeenCalled()
-    expect(entryScans).toHaveBeenCalledTimes(1)
+    expect(entryScans).not.toHaveBeenCalled()
     expect(queuedScopes).toEqual([scope])
     expect(
       localCardDb
