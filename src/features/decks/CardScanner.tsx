@@ -254,6 +254,7 @@ type ScannedCard = CardNameMatch & {
   state: "adding" | "retrying" | "added" | "failed"
 }
 type CameraAddTally = {
+  cardName: string
   card: CardCertainty
   printing: PrintingCertainty
   viablePrintings: readonly string[]
@@ -643,6 +644,7 @@ function ScanSession({
   const reportedErrors = useRef(new Set<string>())
   const reportedFinishSamples = useRef(new Set<string>())
   const reportedFinishCardIds = useRef(new Set<number>())
+  const pendingAutoFinishUpgrades = useRef(new Map<number, number>())
   const foilAccumulatorRef = useRef<{ key?: string; acc: FoilFeatureAccumulator }>({
     acc: newFoilFeatureAccumulator(),
   })
@@ -1199,7 +1201,12 @@ function ScanSession({
         : [...cameraAdds.current.entries()]
     for (const [scanId, tally] of entries) {
       const auto = tally.autoFinishLabel
-      if (!auto || reportedFinishCardIds.current.has(scanId)) continue
+      if (
+        !auto ||
+        reportedFinishCardIds.current.has(scanId) ||
+        (pendingAutoFinishUpgrades.current.get(scanId) ?? 0) > 0
+      )
+        continue
       const summary = summarizeFoilFeatures(tally.foilFeatures)
       if (!summary) continue
       reportedFinishCardIds.current.add(scanId)
@@ -1236,7 +1243,7 @@ function ScanSession({
     ) => {
       const tally = cameraAdds.current.get(last.id)
       if (!tally) return
-      if (upgradedFinish !== undefined) {
+      if (change && upgradedFinish !== undefined) {
         tally.predictedFinish = upgradedFinish
         const upgradeCatalogGame = localizedCatalogGame(game, next.language)
         const upgradeFinishChoices = upgradedPrinting
@@ -1433,7 +1440,14 @@ function ScanSession({
         evidence: "none",
       }
     }
-    const task = apply().finally(() => corrections.current.delete(task))
+    const pendingCount = (pendingAutoFinishUpgrades.current.get(last.id) ?? 0) + 1
+    pendingAutoFinishUpgrades.current.set(last.id, pendingCount)
+    const task = apply().finally(() => {
+      corrections.current.delete(task)
+      const remaining = (pendingAutoFinishUpgrades.current.get(last.id) ?? 1) - 1
+      if (remaining <= 0) pendingAutoFinishUpgrades.current.delete(last.id)
+      else pendingAutoFinishUpgrades.current.set(last.id, remaining)
+    })
     corrections.current.add(task)
   }
 
@@ -1478,7 +1492,13 @@ function ScanSession({
         canUpdateLanguage: Boolean(onUpdatePrinting),
       },
       { read: frameRead, photo, upsideDown, now, lookup },
-      (upgrade) => applyUpgrade(upgrade, frameRead.recoveredHint ?? frameRead.frameHint),
+      (upgrade) =>
+        applyUpgrade(
+          upgrade,
+          frameRead.recoveredHint
+            ? { ...frameRead.frameHint, ...frameRead.recoveredHint }
+            : frameRead.frameHint,
+        ),
     )
     if (heldBefore && !scan.held) {
       if (heldScanBefore !== undefined) flushAutoFinishSamples(heldScanBefore)
@@ -1493,7 +1513,7 @@ function ScanSession({
     } else if (photo.signature) {
       if (scan.held && scan.heldScanId !== undefined && step.kind === "held") {
         const heldTally = cameraAdds.current.get(scan.heldScanId)
-        if (heldTally) {
+        if (heldTally && heldTally.cardName === step.name) {
           observeFoilFrame(heldTally.foilFeatures, {
             signature: photo.signature,
             upsideDown,
@@ -1735,6 +1755,7 @@ function ScanSession({
       flushAutoFinishSamples(heldScanBefore)
     }
     cameraAdds.current.set(scanId, {
+      cardName: step.match.name,
       card: judgment.card,
       printing: judgment.printing,
       viablePrintings: judgment.viablePrintings,
@@ -2236,7 +2257,6 @@ function ScanSession({
   async function close() {
     if (closingRef.current) return
     closingRef.current = true
-    flushAutoFinishSamples()
     scanAnalyticsRef.current?.beginClose()
     updatePendingUndo(undefined)
     setOpenSwipeId(undefined)
@@ -2244,6 +2264,7 @@ function ScanSession({
     setClosing(true)
     await Promise.all(corrections.current)
     await addWaitingCards()
+    flushAutoFinishSamples()
     const results = (
       await Promise.all(
         [...lookups.current.entries()].map(async ([id, promise]) => ({
