@@ -2201,7 +2201,7 @@ function ScanSession({
       showPrereleaseHud && card.printingId
         ? catalogDb.getPrinting(localizedCatalogGame(game, card.language), card.printingId)
         : undefined
-    const activeVariant = printing && copyVariant(printing, card.finish)
+    const activeVariant = printing && copyVariant(printing, card.finish, game)
     return activeVariant ?? translate(`decks:cardScan.finish.${card.finish}`)
   }
 
@@ -2241,7 +2241,7 @@ function ScanSession({
 
   function barItems(card: ScannedCard): ScanBarItem[] {
     const editsCopy = Boolean((onScanPrinting || deck) && onUpdatePrinting && lastPrinting)
-    const activeVariant = lastPrinting && copyVariant(lastPrinting, card.finish)
+    const activeVariant = lastPrinting && copyVariant(lastPrinting, card.finish, game)
     const items: ScanBarItem[] = []
     if (editsCopy && lastPrinting) {
       const hasMultipleFinishes = lastFinishChoices.length > 1
@@ -2545,7 +2545,7 @@ function ScanSession({
                                   finish={last.finish}
                                   variant={
                                     lastPrinting
-                                      ? copyVariant(lastPrinting, last.finish)
+                                      ? copyVariant(lastPrinting, last.finish, game)
                                       : undefined
                                   }
                                   width={PREVIEW_IMAGE.width}
@@ -3297,7 +3297,7 @@ function ScanSession({
                 const finishCatalogGame = localizedCatalogGame(game, pickingFinish.language)
                 const activeVariant =
                   pickingFinishInfo.printing &&
-                  copyVariant(pickingFinishInfo.printing, pickingFinish.finish)
+                  copyVariant(pickingFinishInfo.printing, pickingFinish.finish, game)
                 const selected = activeVariant
                   ? choice.variant?.toLowerCase() === activeVariant.toLowerCase()
                   : choice.printing.printingId === pickingFinish.printingId &&

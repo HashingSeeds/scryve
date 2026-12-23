@@ -1,67 +1,22 @@
+import { artHashDistance } from "@/features/decks/artHash"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import { preferredFinish } from "./cardPricing"
-import { systemCommerceCapabilities } from "./systemCapabilities"
+import { isSystemFinishVariant, systemCommerceCapabilities } from "./systemCapabilities"
 import type { CardFinish } from "../../../convex/lib/cardPricing"
 
-const POKEMON_FOIL_TREATMENTS = new Set([
-  "cosmos holo",
-  "galaxy foil",
-  "cracked ice holo",
-  "water web holo",
-  "confetti holo",
-  "mirror holo",
-  "tinsel holo",
-  "crosshatch holo",
-  "sequin holo",
-  "line holo",
-  "sheen holo",
-  "mirage holo",
-  "sparkle holo",
-  "pixel holo",
-  "energy symbol pattern",
-  "energy symbol holo",
-  "energy symbol foil",
-  "poké ball foil",
-  "poke ball foil",
-  "poké ball pattern",
-  "poke ball pattern",
-  "master ball foil",
-  "master ball pattern",
-  "great ball foil",
-  "great ball pattern",
-  "ultra ball foil",
-  "ultra ball pattern",
-  "dusk ball",
-  "dusk ball foil",
-  "dusk ball pattern",
-  "love ball",
-  "love ball foil",
-  "love ball pattern",
-  "friend ball",
-  "friend ball foil",
-  "friend ball pattern",
-  "quick ball",
-  "quick ball foil",
-  "quick ball pattern",
-])
-
-export function isFoilTreatmentVariant(variant: string | undefined): boolean {
-  if (!variant) return false
-  const trimmed = variant.trim()
-  if (!trimmed || trimmed.includes("·") || trimmed.includes("(")) return false
-  const lower = trimmed.toLowerCase()
-  return POKEMON_FOIL_TREATMENTS.has(lower) || lower.endsWith(" foil")
+export function isFoilTreatmentVariant(variant: string | undefined, game: string): boolean {
+  return isSystemFinishVariant(game, variant)
 }
 
 export function copyVariant(
   printing: Pick<CatalogPrinting, "variant" | "finishes">,
   finish: CardFinish,
+  game: string,
 ): string | undefined {
+  if (!isFoilTreatmentVariant(printing.variant, game)) return undefined
   const treatedFinishOnly =
-    finish === "nonfoil" &&
-    printing.finishes.some((option) => option !== "nonfoil") &&
-    isFoilTreatmentVariant(printing.variant)
+    finish === "nonfoil" && printing.finishes.some((option) => option !== "nonfoil")
   return treatedFinishOnly ? undefined : printing.variant
 }
 
@@ -95,6 +50,58 @@ export interface FinishChoice {
   printing: CatalogPrinting
 }
 
+export function closestArtworkSibling(
+  current: CatalogPrinting,
+  candidates: readonly CatalogPrinting[],
+): CatalogPrinting | undefined {
+  if (candidates.length === 0) return undefined
+  if (candidates.some((candidate) => candidate.printingId === current.printingId)) return current
+  if (!current.artHash || candidates.length === 1) return candidates[0]
+  let best = candidates[0]
+  let bestDistance = Number.POSITIVE_INFINITY
+  for (const candidate of candidates) {
+    if (!candidate.artHash) continue
+    const distance = artHashDistance(current.artHash, candidate.artHash)
+    if (distance !== undefined && distance < bestDistance) {
+      bestDistance = distance
+      best = candidate
+    }
+  }
+  return best
+}
+
+function selectStandardBasePrinting(
+  game: string,
+  current: CatalogPrinting,
+  candidates: readonly CatalogPrinting[],
+): CatalogPrinting | undefined {
+  if (candidates.length === 0) return undefined
+  if (candidates.some((candidate) => candidate.printingId === current.printingId)) return current
+  if (isFoilTreatmentVariant(current.variant, game)) {
+    const plainCandidates = candidates.filter((candidate) => !candidate.variant)
+    if (plainCandidates.length > 0) return closestArtworkSibling(current, plainCandidates)
+  }
+  return closestArtworkSibling(current, candidates)
+}
+
+export function pickPrintingForFinish(
+  game: string,
+  anchorPrinting: CatalogPrinting | undefined,
+  candidates: readonly CatalogPrinting[],
+  targetVariant?: string,
+): CatalogPrinting | undefined {
+  if (candidates.length === 0) return undefined
+  if (!anchorPrinting) return candidates[0]
+  const siblingCandidates = candidates.filter((item) =>
+    samePrintingSibling(game, anchorPrinting, item),
+  )
+  if (siblingCandidates.length === 0) return candidates[0]
+  if (!targetVariant) {
+    return selectStandardBasePrinting(game, anchorPrinting, siblingCandidates) ?? candidates[0]
+  }
+  return closestArtworkSibling(anchorPrinting, siblingCandidates) ?? candidates[0]
+}
+
 export function finishChoicesForPrinting(
   game: string,
   current: CatalogPrinting,
@@ -108,35 +115,42 @@ export function finishChoicesForPrinting(
   if (!siblings.some((candidate) => candidate.printingId === current.printingId)) {
     siblings.unshift(current)
   }
-  const basePrinting =
-    !current.variant || (current.finishes.includes("nonfoil") && !copyVariant(current, "nonfoil"))
-      ? current
-      : siblings.find((candidate) => !candidate.variant)
+  const baseCandidates = siblings.filter(
+    (candidate) =>
+      !isFoilTreatmentVariant(candidate.variant, game) ||
+      (candidate.finishes.includes("nonfoil") && !copyVariant(candidate, "nonfoil", game)),
+  )
+  const basePrinting = selectStandardBasePrinting(game, current, baseCandidates)
 
   const choices: FinishChoice[] = []
   if (basePrinting) {
     for (const finish of gameFinishes) {
-      if (basePrinting.finishes.includes(finish) && !copyVariant(basePrinting, finish)) {
+      if (basePrinting.finishes.includes(finish) && !copyVariant(basePrinting, finish, game)) {
         choices.push({ key: finish, finish, printing: basePrinting })
       }
     }
   }
 
-  const seenVariants = new Set<string>()
   const orderedSiblings = [
     ...siblings.filter((candidate) => candidate.printingId === current.printingId),
     ...siblings.filter((candidate) => candidate.printingId !== current.printingId),
   ]
+  const byVariant = new Map<string, CatalogPrinting[]>()
   for (const candidate of orderedSiblings) {
-    if (!candidate.variant) continue
+    if (!candidate.variant || !isFoilTreatmentVariant(candidate.variant, game)) continue
     const key = candidate.variant.toLowerCase()
-    if (seenVariants.has(key)) continue
-    seenVariants.add(key)
+    const list = byVariant.get(key)
+    if (list) list.push(candidate)
+    else byVariant.set(key, [candidate])
+  }
+  for (const [key, candidates] of byVariant) {
+    const chosen = closestArtworkSibling(current, candidates)
+    if (!chosen?.variant) continue
     choices.push({
       key: `variant:${key}`,
-      finish: preferredFinish(candidate, "foil"),
-      variant: candidate.variant,
-      printing: candidate,
+      finish: preferredFinish(chosen, "foil"),
+      variant: chosen.variant,
+      printing: chosen,
     })
   }
   return choices
@@ -151,32 +165,38 @@ export interface PickerFinishOption {
 export function pickerFinishOptions(
   printings: readonly CatalogPrinting[],
   gameFinishes: readonly CardFinish[],
-  prioritize?: { game: string; printing?: CatalogPrinting },
+  prioritize: { game: string; printing?: CatalogPrinting },
 ): PickerFinishOption[] {
+  const { game } = prioritize
   const standardFinishes =
     printings.length > 0
       ? gameFinishes.filter((option) =>
           printings.some(
-            (printing) => printing.finishes.length === 0 || printing.finishes.includes(option),
+            (printing) =>
+              (printing.finishes.length === 0 || printing.finishes.includes(option)) &&
+              !(option !== "nonfoil" && isFoilTreatmentVariant(printing.variant, game)),
           ),
         )
       : [...gameFinishes]
-  const options: PickerFinishOption[] = (
-    standardFinishes.length > 0 ? standardFinishes : [...gameFinishes]
-  ).map((finish) => ({ key: finish, finish }))
-
+  const variantOptions: PickerFinishOption[] = []
   const seenVariants = new Set<string>()
   for (const printing of printings) {
-    if (!isFoilTreatmentVariant(printing.variant) || !printing.variant) continue
+    if (!isFoilTreatmentVariant(printing.variant, game) || !printing.variant) continue
     const lower = printing.variant.toLowerCase()
     if (seenVariants.has(lower)) continue
     seenVariants.add(lower)
-    options.push({
+    variantOptions.push({
       key: `variant:${lower}`,
       finish: preferredFinish(printing, "foil"),
       variant: printing.variant,
     })
   }
+  const baseFinishes =
+    standardFinishes.length > 0 || variantOptions.length > 0 ? standardFinishes : [...gameFinishes]
+  const options: PickerFinishOption[] = [
+    ...baseFinishes.map((finish) => ({ key: finish, finish })),
+    ...variantOptions,
+  ]
   const anchor = prioritize?.printing
   if (!anchor || options.length <= 1) return options
   const siblings = printings.filter(
@@ -193,7 +213,7 @@ export function pickerFinishOptions(
     return siblings.some(
       (item) =>
         (item.finishes.length === 0 || item.finishes.includes(option.finish)) &&
-        !(option.finish === "foil" && isFoilTreatmentVariant(item.variant)),
+        !(option.finish !== "nonfoil" && isFoilTreatmentVariant(item.variant, game)),
     )
   }
   const preferred: PickerFinishOption[] = []
@@ -222,7 +242,7 @@ export function sortPrintingsForPicker(
   for (const item of printings) {
     if (item.printingId === current.printingId) continue
     if (samePrintingSibling(game, current, item)) {
-      if (isFoilTreatmentVariant(item.variant) || !item.variant) foilSiblings.push(item)
+      if (isFoilTreatmentVariant(item.variant, game) || !item.variant) foilSiblings.push(item)
       else otherSiblings.push(item)
     } else {
       rest.push(item)
@@ -264,12 +284,17 @@ function matchesActiveFinish(
   printing: Pick<CatalogPrinting, "finishes" | "variant">,
   activeFinish: CardFinish,
   activeVariant: string | undefined,
+  game: string,
 ): boolean {
   const activeVariantKey = activeVariant?.toLowerCase()
   return activeVariantKey
     ? printing.variant?.toLowerCase() === activeVariantKey
     : (printing.finishes.length === 0 || printing.finishes.includes(activeFinish)) &&
-        !(activeFinish === "foil" && printing.variant && isFoilTreatmentVariant(printing.variant))
+        !(
+          activeFinish !== "nonfoil" &&
+          printing.variant &&
+          isFoilTreatmentVariant(printing.variant, game)
+        )
 }
 
 export function resolvePrintingFinish(
@@ -277,11 +302,12 @@ export function resolvePrintingFinish(
   activeFinish: CardFinish,
   activeVariant: string | undefined,
   gameFinishes: readonly CardFinish[],
+  game: string,
 ): CardFinish {
-  if (matchesActiveFinish(printing, activeFinish, activeVariant)) {
+  if (matchesActiveFinish(printing, activeFinish, activeVariant, game)) {
     return activeVariant ? preferredFinish(printing, "foil") : activeFinish
   }
-  if (printing.variant && isFoilTreatmentVariant(printing.variant)) {
+  if (printing.variant && isFoilTreatmentVariant(printing.variant, game)) {
     return preferredFinish(printing, "foil")
   }
   return fallbackFinishForPrinting(printing, gameFinishes, Boolean(activeVariant))
@@ -292,6 +318,7 @@ export function groupPrintingsByFinish(
   activeFinish: CardFinish,
   activeVariant: string | undefined,
   gameFinishes: readonly CardFinish[],
+  game: string,
 ): PrintingFinishGroup[] {
   if (printings.length === 0) return []
   const activeVariantKey = activeVariant?.toLowerCase()
@@ -307,7 +334,7 @@ export function groupPrintingsByFinish(
   const variantGroups = new Map<string, PrintingFinishGroup>()
 
   for (const printing of printings) {
-    if (matchesActiveFinish(printing, activeFinish, activeVariant)) {
+    if (matchesActiveFinish(printing, activeFinish, activeVariant, game)) {
       activeGroup.printings.push(printing)
       continue
     }
@@ -316,8 +343,9 @@ export function groupPrintingsByFinish(
       activeFinish,
       activeVariant,
       gameFinishes,
+      game,
     )
-    if (printing.variant && isFoilTreatmentVariant(printing.variant)) {
+    if (printing.variant && isFoilTreatmentVariant(printing.variant, game)) {
       const key = printing.variant.toLowerCase()
       let group = variantGroups.get(key)
       if (!group) {

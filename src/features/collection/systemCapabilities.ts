@@ -18,6 +18,52 @@ export interface TcgplayerProductLine {
   readonly massEntry: boolean
 }
 
+const POKEMON_FINISH_VARIANTS = new Set([
+  "cosmos holo",
+  "galaxy foil",
+  "cracked ice holo",
+  "water web holo",
+  "confetti holo",
+  "mirror holo",
+  "tinsel holo",
+  "crosshatch holo",
+  "sequin holo",
+  "line holo",
+  "sheen holo",
+  "mirage holo",
+  "sparkle holo",
+  "pixel holo",
+  "energy symbol pattern",
+  "energy symbol holo",
+  "energy symbol foil",
+  "poké ball",
+  "poke ball",
+  "poké ball foil",
+  "poke ball foil",
+  "poké ball pattern",
+  "poke ball pattern",
+  "master ball foil",
+  "master ball pattern",
+  "great ball foil",
+  "great ball pattern",
+  "ultra ball foil",
+  "ultra ball pattern",
+  "dusk ball",
+  "dusk ball foil",
+  "dusk ball pattern",
+  "love ball",
+  "love ball foil",
+  "love ball pattern",
+  "friend ball",
+  "friend ball foil",
+  "friend ball pattern",
+  "quick ball",
+  "quick ball foil",
+  "quick ball pattern",
+])
+
+const GUNDAM_FINISH_VARIANT = /^(?:(?:sp\s+)?(?:lr|c|u|r)\+{1,2}(?:\s+(?:sp|link rare))?)$/i
+
 export interface SystemCommerceCapabilities {
   readonly printingsAndPrices: boolean
   readonly printingsPackRevision?: string
@@ -28,6 +74,8 @@ export interface SystemCommerceCapabilities {
   readonly printingLevelIdentity?: boolean
   readonly faceSignatures?: boolean
   readonly finishes: readonly CardFinish[]
+  readonly finishVariants?: ReadonlySet<string>
+  readonly finishVariantPattern?: RegExp
   readonly stores: readonly Store[]
   readonly tcgplayer?: TcgplayerProductLine
 }
@@ -65,6 +113,7 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<
     printingLevelIdentity: true,
     faceSignatures: true,
     finishes: ["nonfoil", "foil", "reverse_holo"],
+    finishVariants: POKEMON_FINISH_VARIANTS,
     stores: ["tcgplayer"],
     tcgplayer: {
       productLine: "Pokemon",
@@ -127,6 +176,7 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<
     scanProfile: "gundam",
     printingLevelIdentity: true,
     finishes: ["nonfoil", "foil"],
+    finishVariantPattern: GUNDAM_FINISH_VARIANT,
     stores: ["tcgplayer"],
     tcgplayer: {
       productLine: "Gundam Card Game",
@@ -169,4 +219,16 @@ export function supportsCardPricing(game: string | undefined): boolean {
 
 export function supportsStoreCheckout(game: string | undefined): boolean {
   return systemCommerceCapabilities(game).stores.length > 0
+}
+
+export function isSystemFinishVariant(game: string, variant: string | undefined): boolean {
+  if (!variant) return false
+  const trimmed = variant.trim()
+  if (!trimmed || trimmed.includes("·") || trimmed.includes("(")) return false
+  const lower = trimmed.toLowerCase()
+  if (lower.endsWith(" foil")) return true
+  const capabilities = systemCommerceCapabilities(game)
+  if (capabilities.finishVariants?.has(lower)) return true
+  if (capabilities.finishVariantPattern?.test(trimmed)) return true
+  return false
 }
