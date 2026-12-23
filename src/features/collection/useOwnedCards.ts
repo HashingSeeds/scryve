@@ -1,5 +1,6 @@
 import { useState } from "react"
 
+import { collectionNameKey } from "@/storage/collectionNameKey"
 import type {
   CollectionPageQuery,
   CollectionPlaceKey,
@@ -65,12 +66,15 @@ function nameQuery(owned: OwnedCards, { needle, names, matchesName }: OwnedFilte
 
 export function ownedAmong(
   owned: OwnedCards,
-  { matchesName, matchesCard }: OwnedFilter,
+  { needle, matchesName, matchesCard }: OwnedFilter,
   names: readonly string[],
 ): OwnedPrinting[] {
+  const key = collectionNameKey(needle ?? "")
   const printings = ownedPrintings({
     places: owned.places,
-    names: matchesName ? names.filter(matchesName) : names,
+    names: names.filter(
+      (name) => collectionNameKey(name).includes(key) && (!matchesName || matchesName(name)),
+    ),
   })
   return matchesCard ? printings.filter(matchesCard) : printings
 }

@@ -1762,6 +1762,8 @@ export function CardSearch({
   const printingScoped =
     syntaxSearch && (isPrintingScopedSyntax(query) || Boolean(picked.rarity?.length))
   const freshCatalogResults = resultsRemoteQuery === remoteQuery ? catalogResults : undefined
+  // why: catalog results arriving for a plain search must not send the owned list back to its first page.
+  const syntaxResults = syntaxSearch ? freshCatalogResults : undefined
   const ownedFilter = useMemo<OwnedFilter | undefined>(() => {
     // why: a price filter needs the owned printing's own price; every other filter reads the card's rules by name.
     const matches = (name: string, using: CardFilterState, retailCents?: number) => {
@@ -1787,18 +1789,18 @@ export function CardSearch({
       return { needle, matchesName: byName, matchesCard: byPrice }
     }
     // why: syntax never matches an owned name, and results lag behind an in-flight edit, so owned rows follow only resolved results for the current query.
-    if (!freshCatalogResults) return undefined
-    const names = freshCatalogResults.map((card) => card.name)
+    if (!syntaxResults) return undefined
+    const names = syntaxResults.map((card) => card.name)
     if (!printingScoped) return { names, matchesName: byName, matchesCard: byPrice }
     const packNames = catalogDb.getPrintingsBatch(
       game,
-      freshCatalogResults.flatMap((card) => statedPrintingId(card) ?? []),
+      syntaxResults.flatMap((card) => statedPrintingId(card) ?? []),
     )
     return {
       names: [...names, ...[...packNames.values()].map((printing) => printing.name)],
       matchesName: byName,
       matchesCard: (owned) =>
-        freshCatalogResults.some((card) => printingMatchesCatalogCard(card, owned.entry)) &&
+        syntaxResults.some((card) => printingMatchesCatalogCard(card, owned.entry)) &&
         (!byPrice || byPrice(owned)),
     }
   }, [
@@ -1813,7 +1815,7 @@ export function CardSearch({
     colorMatch,
     syntaxSearch,
     printingScoped,
-    freshCatalogResults,
+    syntaxResults,
   ])
   const ownedCards = useOwnedCards(collection?.owned, ownedFilter)
   const ownedItems = useMemo(
