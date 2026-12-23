@@ -1127,4 +1127,37 @@ describe("pullList helpers", () => {
     }
     expect(unimportedPullListItems(token, [recheckedManual])).toEqual([])
   })
+
+  it("does not inherit item.cardId when a same-name copy specifies a different printingId without cardId", () => {
+    const item: PullListItem = {
+      id: "pika-row",
+      name: "Pikachu",
+      quantity: 2,
+      pulled: 2,
+      cardId: "sv1-card-001",
+      printingId: "sv1-print-001",
+      pulledCopies: [
+        {
+          id: "c-other-print",
+          name: "Pikachu",
+          printingId: "sv2-print-062",
+          finish: "nonfoil",
+        },
+        {
+          id: "c-same-print",
+          name: "Pikachu",
+          printingId: "sv1-print-001",
+          finish: "nonfoil",
+        },
+      ],
+    }
+
+    const inputs = resolvePullListCollectionInputs("pokemon", [
+      { item, quantity: 2, copies: item.pulledCopies },
+    ])
+    const otherPrint = inputs.find((entry) => entry.printingId === "sv2-print-062")
+    const samePrint = inputs.find((entry) => entry.printingId === "sv1-print-001")
+    expect(otherPrint?.cardId).toBe("name:pikachu")
+    expect(samePrint?.cardId).toBe("sv1-card-001")
+  })
 })

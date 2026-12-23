@@ -202,12 +202,19 @@ function lostCardsStorageKey(
   return `deckScan.lostCards.${currentCollectionScope()}.${deckKey}.${deckVersionKey}`
 }
 
+const failedLostCardsByKey = new Map<string, ListEntry[]>()
+
 function loadUnresolvedLostCards(
   deckKey: string | undefined,
   deckVersionKey: string | undefined,
 ): ListEntry[] {
   const key = lostCardsStorageKey(deckKey, deckVersionKey)
   if (!key) return []
+  const failed = failedLostCardsByKey.get(key)
+  if (failed) {
+    saveUnresolvedLostCards(deckKey, deckVersionKey, failed)
+    return [...failed]
+  }
   const raw = loadString(key)
   if (!raw) return []
   try {
@@ -234,9 +241,23 @@ function saveUnresolvedLostCards(
   if (!key) return true
   if (cards.length === 0) {
     remove(key)
-    return loadString(key) === undefined
+    if (loadString(key) === undefined) {
+      failedLostCardsByKey.delete(key)
+      return true
+    }
+    if (saveString(key, "[]") && loadString(key) === "[]") {
+      failedLostCardsByKey.delete(key)
+      return true
+    }
+    failedLostCardsByKey.set(key, [])
+    return false
   }
-  return saveString(key, JSON.stringify(cards))
+  if (saveString(key, JSON.stringify(cards))) {
+    failedLostCardsByKey.delete(key)
+    return true
+  }
+  failedLostCardsByKey.set(key, [...cards])
+  return false
 }
 
 export function clearUnresolvedLostCards(
@@ -2128,30 +2149,19 @@ export function CardSearch({
     return true
   }
 
-  const lostCardsStorageFailedKey = useRef<string | undefined>(undefined)
-
   function readPendingLostCards(): ListEntry[] {
     const key = lostCardsStorageKey(deckKey, deckVersionKey)
     if (!key) return unresolvedLostCards.current
-    if (lostCardsStorageFailedKey.current === key) return unresolvedLostCards.current
     return loadUnresolvedLostCards(deckKey, deckVersionKey)
   }
 
   function persistUnresolvedLostCards(cards: ListEntry[]) {
     unresolvedLostCards.current = cards
-    const key = lostCardsStorageKey(deckKey, deckVersionKey)
-    const persisted = saveUnresolvedLostCards(deckKey, deckVersionKey, cards)
-    lostCardsStorageFailedKey.current = persisted ? undefined : key
+    saveUnresolvedLostCards(deckKey, deckVersionKey, cards)
   }
 
   const restorePendingLostRef = useRef<() => void>(() => {})
   restorePendingLostRef.current = () => {
-    const key = lostCardsStorageKey(deckKey, deckVersionKey)
-    if (key && lostCardsStorageFailedKey.current === key) {
-      if (saveUnresolvedLostCards(deckKey, deckVersionKey, unresolvedLostCards.current)) {
-        lostCardsStorageFailedKey.current = undefined
-      }
-    }
     const pending = readPendingLostCards()
     if (pending.length === 0) return
     const result = restoreLostCards(pending)

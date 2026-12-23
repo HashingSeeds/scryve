@@ -2212,4 +2212,66 @@ describe("pull lists", () => {
     ])
     expect(claimed.granted[0]?.copies?.every((copy) => copy.replacement === true)).toBe(true)
   })
+
+  it("claims and hydrates a 200-item 2000-copy pull list in one claim and replays cleanly", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "full-cap-claim-owner")
+    const items = Array.from({ length: 200 }, (_, index) => ({
+      id: `item-${index}`,
+      name: `Card ${index}`,
+      quantity: 10,
+    }))
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "2000 Copy Pull List",
+      game: "mtg",
+      items,
+    })
+
+    await t.run(async (ctx) => {
+      const doc = await ctx.db
+        .query("pullLists")
+        .withIndex("by_token", (q) => q.eq("token", token))
+        .unique()
+      if (!doc) throw new Error("missing pull list")
+      await ctx.db.patch(doc._id, {
+        items: doc.items.map((item) => ({ ...item, pulled: 10 })),
+      })
+      for (let itemIndex = 0; itemIndex < 200; itemIndex += 1) {
+        for (let copyIndex = 0; copyIndex < 10; copyIndex += 1) {
+          await ctx.db.insert("pullListCopies", {
+            pullListId: doc._id,
+            ownerUserId: doc.ownerUserId,
+            itemId: `item-${itemIndex}`,
+            copyId: `copy-${itemIndex}-${copyIndex}`,
+            name: `Card ${itemIndex}`,
+            finish: "nonfoil",
+            createdAt: itemIndex * 10 + copyIndex + 1,
+          })
+        }
+      }
+    })
+
+    const requests = items.map((item) => ({ itemId: item.id, upToPulled: 10 }))
+    const claimed = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-full-2000",
+      requests,
+    })
+    expect(claimed.granted).toHaveLength(200)
+    expect(claimed.granted.reduce((sum, entry) => sum + entry.quantity, 0)).toBe(2000)
+    expect(claimed.imported).toHaveLength(200)
+    expect(claimed.imported[199]?.copyIds).toHaveLength(10)
+
+    const state = await owner.query(api.pullLists.myImportState, { token })
+    expect(state?.imported).toHaveLength(200)
+    expect(state?.imported.reduce((sum, entry) => sum + (entry.copyIds?.length ?? 0), 0)).toBe(2000)
+
+    const replayed = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-full-2000",
+      requests,
+    })
+    expect(replayed.granted).toEqual(claimed.granted)
+    expect(replayed.imported).toHaveLength(200)
+  })
 })

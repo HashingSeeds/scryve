@@ -1015,10 +1015,12 @@ function resolveSinglePullListCopyInput(
     fallbackSet || fallbackCollector
       ? `name:${fallbackNameKey}:${fallbackSet}:${fallbackCollector}`
       : `name:${fallbackNameKey}`
+  const canInheritItemCardId =
+    !isDifferentCard && (!copy.printingId || copy.printingId === item.printingId)
   const cardId =
     catalogPrinting?.cardId ??
     copy.cardId ??
-    (isDifferentCard ? undefined : item.cardId) ??
+    (canInheritItemCardId ? item.cardId : undefined) ??
     `name:${fallbackNameKey}`
   const printingId =
     catalogPrinting?.printingId ??

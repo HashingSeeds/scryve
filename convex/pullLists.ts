@@ -45,8 +45,24 @@ const MAX_SOURCE_DECK_KEY_LENGTH = 128
 const MAX_IMPORT_OPERATION_ID_LENGTH = 128
 const MAX_RECENT_IMPORT_OPS = 32
 const IMPORT_CLEANUP_BATCH_SIZE = 200
+const IMPORT_CHUNK_CLEANUP_BATCH_SIZE = 50
 const MAX_RECEIPT_CHUNK_BYTES = 128 * 1024
 const MAX_RECEIPT_CHUNKS = 200
+const MAX_IMPORTED_COPY_ROWS_PER_PULL_LIST = 10_000
+const COPY_IO_CONCURRENCY = 50
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = []
+  for (let index = 0; index < items.length; index += limit) {
+    const batch = items.slice(index, index + limit)
+    results.push(...(await Promise.all(batch.map(fn))))
+  }
+  return results
+}
 
 async function deletePullListCopies(
   ctx: MutationCtx,
@@ -130,17 +146,15 @@ async function loadPullListItemsWithCopies(
     .query("pullListCopies")
     .withIndex("by_pull_list", (q) => q.eq("pullListId", doc._id))
     .order("asc")
-    .take(MAX_PULL_LIST_COPIES)
+    .take(MAX_PULL_LIST_COPIES + 1)
   if (rows.length === 0) return doc.items
-  if (rows.length >= MAX_PULL_LIST_COPIES && totalPulled > MAX_PULL_LIST_COPIES) {
-    return Promise.all(
-      doc.items.map(async (item) => {
-        if (item.pulled === 0) return item
-        const itemRows = await loadItemCopyRows(ctx, doc._id, item.id)
-        if (itemRows.length === 0) return item
-        return { ...item, pulledCopies: mergeLegacyAndTableCopies(item, itemRows) }
-      }),
-    )
+  if (rows.length > MAX_PULL_LIST_COPIES) {
+    return mapWithConcurrency(doc.items, COPY_IO_CONCURRENCY, async (item) => {
+      if (item.pulled === 0) return item
+      const itemRows = await loadItemCopyRows(ctx, doc._id, item.id)
+      if (itemRows.length === 0) return item
+      return { ...item, pulledCopies: mergeLegacyAndTableCopies(item, itemRows) }
+    })
   }
   const rowsByItem = new Map<string, Doc<"pullListCopies">[]>()
   for (const row of rows) {
@@ -163,14 +177,42 @@ async function loadSpecificPullListItemsWithCopies(
 ): Promise<Map<string, PullListItem>> {
   const result = new Map<string, PullListItem>()
   const targets = doc.items.filter((item) => itemIds.has(item.id))
-  const hydrated = await Promise.all(
-    targets.map(async (item) => {
-      if (item.pulled === 0) return item
-      const itemRows = await loadItemCopyRows(ctx, doc._id, item.id)
-      if (itemRows.length === 0) return item
-      return { ...item, pulledCopies: mergeLegacyAndTableCopies(item, itemRows) }
-    }),
-  )
+  if (!targets.some((item) => item.pulled > 0)) {
+    for (const item of targets) result.set(item.id, item)
+    return result
+  }
+  if (targets.length > 20) {
+    const rows = await ctx.db
+      .query("pullListCopies")
+      .withIndex("by_pull_list", (q) => q.eq("pullListId", doc._id))
+      .order("asc")
+      .take(MAX_PULL_LIST_COPIES + 1)
+    if (rows.length <= MAX_PULL_LIST_COPIES) {
+      const rowsByItem = new Map<string, Doc<"pullListCopies">[]>()
+      for (const row of rows) {
+        if (!itemIds.has(row.itemId)) continue
+        const list = rowsByItem.get(row.itemId)
+        if (list) list.push(row)
+        else rowsByItem.set(row.itemId, [row])
+      }
+      for (const item of targets) {
+        const itemRows = rowsByItem.get(item.id)
+        result.set(
+          item.id,
+          itemRows?.length
+            ? { ...item, pulledCopies: mergeLegacyAndTableCopies(item, itemRows) }
+            : item,
+        )
+      }
+      return result
+    }
+  }
+  const hydrated = await mapWithConcurrency(targets, COPY_IO_CONCURRENCY, async (item) => {
+    if (item.pulled === 0) return item
+    const itemRows = await loadItemCopyRows(ctx, doc._id, item.id)
+    if (itemRows.length === 0) return item
+    return { ...item, pulledCopies: mergeLegacyAndTableCopies(item, itemRows) }
+  })
   for (const item of hydrated) result.set(item.id, item)
   return result
 }
@@ -312,9 +354,9 @@ async function deletePullListImportArtifacts(
   const chunks = await ctx.db
     .query("pullListImportReceiptChunks")
     .withIndex("by_owner_token", (q) => q.eq("ownerUserId", ownerUserId).eq("token", token))
-    .take(IMPORT_CLEANUP_BATCH_SIZE)
+    .take(IMPORT_CHUNK_CLEANUP_BATCH_SIZE)
   for (const chunk of chunks) await ctx.db.delete(chunk._id)
-  if (chunks.length >= IMPORT_CLEANUP_BATCH_SIZE) return true
+  if (chunks.length >= IMPORT_CHUNK_CLEANUP_BATCH_SIZE) return true
 
   const copies = await ctx.db
     .query("pullListImportedCopies")
@@ -324,20 +366,56 @@ async function deletePullListImportArtifacts(
   return copies.length >= IMPORT_CLEANUP_BATCH_SIZE
 }
 
+type TokenImportedCopyIndex = {
+  byItem: Map<string, Set<string>>
+  rows: Doc<"pullListImportedCopies">[]
+  truncated: boolean
+}
+
+async function loadTokenImportedCopyMap(
+  ctx: QueryCtx | MutationCtx,
+  ownerUserId: Id<"users">,
+  token: string,
+): Promise<TokenImportedCopyIndex> {
+  const rows = await ctx.db
+    .query("pullListImportedCopies")
+    .withIndex("by_owner_token", (q) => q.eq("ownerUserId", ownerUserId).eq("token", token))
+    .order("desc")
+    .take(MAX_IMPORTED_COPY_ROWS_PER_PULL_LIST + 1)
+  const truncated = rows.length > MAX_IMPORTED_COPY_ROWS_PER_PULL_LIST
+  const boundedRows = truncated ? rows.slice(0, MAX_IMPORTED_COPY_ROWS_PER_PULL_LIST) : rows
+  const byItem = new Map<string, Set<string>>()
+  for (const row of boundedRows) {
+    const set = byItem.get(row.itemId)
+    if (set) set.add(row.copyId)
+    else byItem.set(row.itemId, new Set([row.copyId]))
+  }
+  return { byItem, rows: boundedRows, truncated }
+}
+
 async function knownLiveImportedCopyIds(
   ctx: QueryCtx | MutationCtx,
   ownerUserId: Id<"users">,
   token: string,
   item: PullListItem,
+  importedIndex: TokenImportedCopyIndex,
   legacyCopyIds?: readonly string[],
 ): Promise<Set<string>> {
   const result = new Set<string>()
   const copies = item.pulledCopies ?? []
   if (copies.length === 0) return result
   const legacySet = legacyCopyIds ? new Set(legacyCopyIds) : undefined
-  const checks = await Promise.all(
-    copies.map(async (copy) => {
-      if (legacySet?.has(copy.id)) return copy.id
+  const itemSet = importedIndex.byItem.get(item.id)
+  const missing: string[] = []
+  for (const copy of copies) {
+    if (legacySet?.has(copy.id) || itemSet?.has(copy.id)) {
+      result.add(copy.id)
+    } else if (importedIndex.truncated) {
+      missing.push(copy.id)
+    }
+  }
+  if (missing.length > 0) {
+    const checks = await mapWithConcurrency(missing, COPY_IO_CONCURRENCY, async (copyId) => {
       const row = await ctx.db
         .query("pullListImportedCopies")
         .withIndex("by_owner_token_item_copy", (q) =>
@@ -345,14 +423,21 @@ async function knownLiveImportedCopyIds(
             .eq("ownerUserId", ownerUserId)
             .eq("token", token)
             .eq("itemId", item.id)
-            .eq("copyId", copy.id),
+            .eq("copyId", copyId),
         )
         .unique()
-      return row ? copy.id : undefined
-    }),
-  )
-  for (const copyId of checks) {
-    if (copyId) result.add(copyId)
+      return row ? copyId : undefined
+    })
+    for (const copyId of checks) {
+      if (!copyId) continue
+      result.add(copyId)
+      let known = importedIndex.byItem.get(item.id)
+      if (!known) {
+        known = new Set()
+        importedIndex.byItem.set(item.id, known)
+      }
+      known.add(copyId)
+    }
   }
   return result
 }
@@ -364,27 +449,69 @@ async function recordImportedCopyIds(
   itemId: string,
   copyIds: readonly string[],
   now: number,
-): Promise<void> {
+  importedIndex: TokenImportedCopyIndex,
+): Promise<number> {
+  let itemSet = importedIndex.byItem.get(itemId)
+  if (!itemSet) {
+    itemSet = new Set()
+    importedIndex.byItem.set(itemId, itemSet)
+  }
+  let inserted = 0
   for (const copyId of new Set(copyIds)) {
-    const existing = await ctx.db
-      .query("pullListImportedCopies")
-      .withIndex("by_owner_token_item_copy", (q) =>
-        q
-          .eq("ownerUserId", ownerUserId)
-          .eq("token", token)
-          .eq("itemId", itemId)
-          .eq("copyId", copyId),
-      )
-      .unique()
-    if (!existing) {
-      await ctx.db.insert("pullListImportedCopies", {
-        ownerUserId,
-        token,
-        itemId,
-        copyId,
-        importedAt: now,
-      })
+    if (itemSet.has(copyId)) continue
+    if (importedIndex.truncated) {
+      const existing = await ctx.db
+        .query("pullListImportedCopies")
+        .withIndex("by_owner_token_item_copy", (q) =>
+          q
+            .eq("ownerUserId", ownerUserId)
+            .eq("token", token)
+            .eq("itemId", itemId)
+            .eq("copyId", copyId),
+        )
+        .unique()
+      if (existing) {
+        itemSet.add(copyId)
+        continue
+      }
     }
+    await ctx.db.insert("pullListImportedCopies", {
+      ownerUserId,
+      token,
+      itemId,
+      copyId,
+      importedAt: now,
+    })
+    itemSet.add(copyId)
+    inserted += 1
+  }
+  return inserted
+}
+
+async function pruneExcessImportedCopyRows(
+  ctx: MutationCtx,
+  importedIndex: TokenImportedCopyIndex,
+  insertedCount: number,
+  serverItems: ReadonlyMap<string, PullListItem>,
+): Promise<void> {
+  const excess = importedIndex.rows.length + insertedCount - MAX_IMPORTED_COPY_ROWS_PER_PULL_LIST
+  if (excess <= 0 && !importedIndex.truncated) return
+  const liveByItem = new Map<string, Set<string>>()
+  for (const [itemId, item] of serverItems) {
+    if (!item.pulledCopies?.length) continue
+    liveByItem.set(itemId, new Set(item.pulledCopies.map((copy) => copy.id)))
+  }
+  const targetDeletes = Math.min(Math.max(excess, 1), MAX_PULL_LIST_COPIES)
+  let deleted = 0
+  for (
+    let index = importedIndex.rows.length - 1;
+    index >= 0 && deleted < targetDeletes;
+    index -= 1
+  ) {
+    const row = importedIndex.rows[index]
+    if (liveByItem.get(row.itemId)?.has(row.copyId)) continue
+    await ctx.db.delete(row._id)
+    deleted += 1
   }
 }
 
@@ -395,35 +522,45 @@ async function hydrateImportedState(
   entries: readonly PullListImportQuantity[],
   serverItems: ReadonlyMap<string, PullListItem>,
   precomputedLiveCopyIds?: ReadonlyMap<string, ReadonlySet<string>>,
+  existingImportedIndex?: TokenImportedCopyIndex,
 ): Promise<PullListImportQuantity[]> {
-  return Promise.all(
-    entries.map(async (entry) => {
-      const serverItem = serverItems.get(entry.itemId)
-      const cached = precomputedLiveCopyIds?.get(entry.itemId)
-      const liveCopyIds = cached
-        ? [...cached]
-        : serverItem
-          ? [
-              ...(await knownLiveImportedCopyIds(
-                ctx,
-                ownerUserId,
-                token,
-                serverItem,
-                entry.copyIds,
-              )),
-            ]
-          : []
-      const copyTracked = Boolean(
-        entry.copyTracked || entry.copyIds !== undefined || liveCopyIds.length > 0,
-      )
-      return {
-        itemId: entry.itemId,
-        quantity: entry.quantity,
-        ...(copyTracked ? { copyTracked: true } : {}),
-        ...(liveCopyIds.length > 0 ? { copyIds: liveCopyIds } : {}),
-      }
-    }),
-  )
+  const needsLookup = entries.some((entry) => {
+    if (precomputedLiveCopyIds?.has(entry.itemId)) return false
+    const serverItem = serverItems.get(entry.itemId)
+    return Boolean(serverItem?.pulledCopies?.length)
+  })
+  const importedIndex = needsLookup
+    ? (existingImportedIndex ?? (await loadTokenImportedCopyMap(ctx, ownerUserId, token)))
+    : undefined
+  const hydrated: PullListImportQuantity[] = []
+  for (const entry of entries) {
+    const serverItem = serverItems.get(entry.itemId)
+    const cached = precomputedLiveCopyIds?.get(entry.itemId)
+    const liveCopyIds = cached
+      ? [...cached]
+      : serverItem && importedIndex
+        ? [
+            ...(await knownLiveImportedCopyIds(
+              ctx,
+              ownerUserId,
+              token,
+              serverItem,
+              importedIndex,
+              entry.copyIds,
+            )),
+          ]
+        : []
+    const copyTracked = Boolean(
+      entry.copyTracked || entry.copyIds !== undefined || liveCopyIds.length > 0,
+    )
+    hydrated.push({
+      itemId: entry.itemId,
+      quantity: entry.quantity,
+      ...(copyTracked ? { copyTracked: true } : {}),
+      ...(liveCopyIds.length > 0 ? { copyIds: liveCopyIds } : {}),
+    })
+  }
+  return hydrated
 }
 
 function optionalTrimmed(value: string | undefined, maxLength: number): string | undefined {
@@ -1579,7 +1716,10 @@ export const claimImport = mutation({
       ...requestedUpTo.keys(),
       ...(existing?.imported ?? []).map((entry) => entry.itemId),
     ])
-    const serverItems = await loadSpecificPullListItemsWithCopies(ctx, pullList, relevantItemIds)
+    const [serverItems, importedIndex] = await Promise.all([
+      loadSpecificPullListItemsWithCopies(ctx, pullList, relevantItemIds),
+      loadTokenImportedCopyMap(ctx, user._id, args.token),
+    ])
     const importedByItem = new Map(
       (existing?.imported ?? []).map((entry) => [
         entry.itemId,
@@ -1594,6 +1734,7 @@ export const claimImport = mutation({
     const now = Date.now()
     const granted: PullListImportQuantity[] = []
     const liveImportedByItem = new Map<string, Set<string>>()
+    let insertedImportedCopies = 0
     for (const [itemId, upToPulled] of requestedUpTo) {
       const serverItem = serverItems.get(itemId)
       if (!serverItem) continue
@@ -1604,6 +1745,7 @@ export const claimImport = mutation({
         user._id,
         args.token,
         serverItem,
+        importedIndex,
         currentEntry?.legacyCopyIds,
       )
       const isCopyTracked =
@@ -1626,7 +1768,15 @@ export const claimImport = mutation({
           ...grantedCopyIds,
         ]
         if (copyIdsToRecord.length > 0) {
-          await recordImportedCopyIds(ctx, user._id, args.token, itemId, copyIdsToRecord, now)
+          insertedImportedCopies += await recordImportedCopyIds(
+            ctx,
+            user._id,
+            args.token,
+            itemId,
+            copyIdsToRecord,
+            now,
+            importedIndex,
+          )
         }
         const nextLiveCopyIds = new Set(liveImportedCopyIds)
         for (const copyId of [...plan.inferredLegacyCopyIds, ...grantedCopyIds]) {
@@ -1652,7 +1802,15 @@ export const claimImport = mutation({
     for (const [itemId, entry] of importedByItem.entries()) {
       if (entry.quantity <= 0) continue
       if (entry.legacyCopyIds && entry.legacyCopyIds.length > 0) {
-        await recordImportedCopyIds(ctx, user._id, args.token, itemId, entry.legacyCopyIds, now)
+        insertedImportedCopies += await recordImportedCopyIds(
+          ctx,
+          user._id,
+          args.token,
+          itemId,
+          entry.legacyCopyIds,
+          now,
+          importedIndex,
+        )
       }
       if (!serverItems.has(itemId)) continue
       storedImported.push({
@@ -1661,6 +1819,8 @@ export const claimImport = mutation({
         ...(entry.copyTracked ? { copyTracked: true } : {}),
       })
     }
+
+    await pruneExcessImportedCopyRows(ctx, importedIndex, insertedImportedCopies, serverItems)
 
     if (existing) {
       await ctx.db.patch(existing._id, {
@@ -1714,6 +1874,7 @@ export const claimImport = mutation({
       storedImported,
       serverItems,
       liveImportedByItem,
+      importedIndex,
     )
     return {
       operationId,
