@@ -1616,7 +1616,7 @@ function ScanSession({
     editCard(target, {
       ...pick,
       language: target.language,
-      confirmed: { printing: true, finish: finishConfirmed },
+      confirmed: { card: true, printing: true, finish: finishConfirmed },
     })
   }
 
@@ -1721,7 +1721,7 @@ function ScanSession({
       language: string
       retailCents?: number
       buylistCents?: number
-      confirmed?: { printing?: boolean; finish?: boolean }
+      confirmed?: { card?: boolean; printing?: boolean; finish?: boolean }
     },
   ) {
     const { printing } = edit
@@ -1747,6 +1747,7 @@ function ScanSession({
     const nextConfidence = resolveConfidenceAfterEdit(
       tally?.confidence ?? target.confidence ?? CONFIDENT_SCAN,
       {
+        card: Boolean(edit.confirmed?.card),
         printing: printingChanged || Boolean(edit.confirmed?.printing),
         finish: finishChanged || Boolean(edit.confirmed?.finish),
         finishLocked,
@@ -2226,6 +2227,7 @@ function ScanSession({
       const printingUncertain = Boolean(
         card.confidence?.printing && card.confidence.printing !== "green",
       )
+      const cardUncertain = Boolean(card.confidence?.card && card.confidence.card !== "green")
       items.push({
         key: "set",
         label: card.setCode
@@ -2237,16 +2239,17 @@ function ScanSession({
         tone: printingUncertain ? "warn" : "dim",
         confidence: card.confidence?.printing,
         dropdown: true,
-        onConfirm: printingUncertain
-          ? () => {
-              const nextConfidence = card.confidence
-                ? resolveConfidenceAfterEdit(card.confidence, { printing: true })
-                : CONFIDENT_SCAN
-              const tally = cameraAdds.current.get(card.id)
-              if (tally) tally.confidence = nextConfidence
-              updateCard(card.id, { confidence: nextConfidence })
-            }
-          : undefined,
+        onConfirm:
+          printingUncertain || cardUncertain
+            ? () => {
+                const nextConfidence = card.confidence
+                  ? resolveConfidenceAfterEdit(card.confidence, { card: true, printing: true })
+                  : CONFIDENT_SCAN
+                const tally = cameraAdds.current.get(card.id)
+                if (tally) tally.confidence = nextConfidence
+                updateCard(card.id, { confidence: nextConfidence })
+              }
+            : undefined,
         onPress: () => setPickingPrinting({ card }),
       })
     } else if (editsCopy && editsLanguage)
