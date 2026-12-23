@@ -32,10 +32,12 @@ appId: ${MAESTRO_APP_ID}
 # documents. "No system" keeps the 2 players at 20 life that flows assert against.
 - runFlow:
     when:
-      visible: "What do you play?"
+      visible: "How do you use Scryve\\?"
     commands:
       - tapOn:
-          id: "game-type-none"
+          id: "welcome-continue"
       - tapOn:
-          id: "what-you-play-start"
+          id: "welcome-game-none"
+      - tapOn:
+          id: "welcome-start"
       - waitForAnimationToEnd

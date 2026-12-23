@@ -27,10 +27,11 @@ appId: ${MAESTRO_APP_ID}
             - tapOn: "Don.t [Aa]llow"
       - runFlow:
           when:
-            visible: "What do you play?"
+            visible:
+              id: "welcome-game-none"
           commands:
             - tapOn:
-                id: "game-type-none"
+                id: "welcome-game-none"
             - tapOn:
-                id: "what-you-play-start"
+                id: "welcome-start"
       - waitForAnimationToEnd

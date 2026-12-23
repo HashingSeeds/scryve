@@ -120,10 +120,12 @@ export interface GameTab {
 // why: ranking only by what was played, never by the current pick, keeps tabs from moving under a player's taps.
 export function newGameTabs({
   chosen,
+  played = [],
   recent,
   connected,
 }: {
   chosen?: Played
+  played?: readonly PlaySystemId[]
   recent: readonly Played[]
   connected: boolean
 }): GameTab[] {
@@ -134,7 +136,12 @@ export function newGameTabs({
     gameTypeId(played.system, played.format, played.variant),
   )
   const systems = [
-    ...new Set([chosen?.system, ...recent.map((played) => played.system), ...VISIBLE_SYSTEM_IDS]),
+    ...new Set([
+      chosen?.system,
+      ...recent.map(({ system }) => system),
+      ...played,
+      ...VISIBLE_SYSTEM_IDS,
+    ]),
   ].filter((system): system is PlaySystemId => system !== undefined && isSystemVisible(system))
   return [
     ...systems.map((system) => {

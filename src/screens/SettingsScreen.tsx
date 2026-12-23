@@ -14,7 +14,11 @@ import { affiliateLinksEnabled, setAffiliateLinksEnabled } from "@/features/coll
 import { MAX_PLAYERS, MIN_PLAYERS } from "@/features/game/domain"
 import { GameTypeList } from "@/features/game/GameTypeList"
 import { gameTypeDetail, gameTypeId, newGameTypes, type GameType } from "@/features/game/gameTypes"
-import type { LocalSettings, ThemePreference } from "@/features/game/localPersistence"
+import {
+  LAUNCH_DESTINATIONS,
+  type LocalSettings,
+  type ThemePreference,
+} from "@/features/game/localPersistence"
 import { counterLabel, defaultStartingLife, playSystemRules } from "@/features/game/playSystems"
 import { RENEWAL_REMINDER_DAYS, type PushKind } from "@/features/notifications/prefs"
 import {
@@ -33,7 +37,6 @@ import { analyticsEnabled, analyticsConfigured, setAnalyticsEnabled } from "@/ut
 import { SettingsPage, SettingsRow } from "./SettingsPage"
 import { startingValueRange } from "../../convex/lib/systems"
 
-const LAUNCH_DESTINATIONS = ["play", "decks"] as const
 const THEMES: ThemePreference[] = ["system", "light", "dark"]
 
 type CopyStatus = "idle" | "copied" | "failed"

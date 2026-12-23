@@ -70,18 +70,32 @@ const play = {
     first: "First",
     all: "All",
   },
-  whatYouPlay: {
-    heading: "What do you play?",
-    changeLater: "You can change this in Settings.",
-    play: "Play",
-    shareUsageHelper:
-      "Off by default. Sharing helps us build what you want. Details in Privacy Policy.",
-    sharingSaveFailed:
-      "Could not save your sharing choice. Try again or turn sharing off to continue.",
+  // The first screens of a new install.
+  welcome: {
+    heading: "How do you use Scryve?",
+    // The three answers below; a player can pick several. This one is for people who play card games.
+    play: "I play",
+    playDetail: "Life totals, decks and records",
+    // For vendors: people who sell trading cards at events or online.
+    sell: "I sell cards",
+    sellDetail: "Scan, sort and export inventory",
+    // For owners of a game store that hosts tournaments.
+    store: "I run a store",
+    // A store TV is a screen in the store that shows the event to everyone.
+    storeDetail: "Events, pairings and a store TV",
+    pickAll: "Pick all that fit.",
+    continue: "Continue",
+    // Button for returning players: opens sign in.
+    haveAccount: "I have an account",
+    skip: "Skip",
+    whichGames: "Which games?",
+    start: "Start",
     acceptance:
-      "By playing, you agree to the <terms>Terms of Use</terms> and <privacy>Privacy Policy</privacy>.",
-    // Link on the first-run screen for returning players who already have an account.
-    haveAccount: "Already have an account? Sign in",
+      "By starting, you agree to the <terms>Terms of Use</terms> and <privacy>Privacy Policy</privacy>.",
+    // Heading after a returning player signs in on a new device, above counts of their decks, games, cards and events.
+    back: "Welcome back",
+    // Label beside how many games are in the player's history.
+    games: "Games",
   },
   newGame: {
     // Setup for Planechase, an add-on to any Magic game that uses a deck of plane cards. Use your language's official names for Planechase and the planar deck.
