@@ -1243,34 +1243,41 @@ function ScanSession({
     ) => {
       const tally = cameraAdds.current.get(last.id)
       if (!tally) return
-      if (change && upgradedFinish !== undefined) {
+      if (upgradedFinish !== undefined) {
         tally.predictedFinish = upgradedFinish
-        const upgradeCatalogGame = localizedCatalogGame(game, next.language)
-        const upgradeFinishChoices = upgradedPrinting
-          ? finishChoicesForPrinting(
-              upgradeCatalogGame,
-              upgradedPrinting,
-              listCardPrintings(
+        const existingAuto = tally.autoFinishLabel
+        const sameAutoTarget =
+          existingAuto !== undefined &&
+          existingAuto.finish === upgradedFinish &&
+          existingAuto.printingId === upgradedPrinting?.printingId
+        if (!sameAutoTarget) {
+          const upgradeCatalogGame = localizedCatalogGame(game, next.language)
+          const upgradeFinishChoices = upgradedPrinting
+            ? finishChoicesForPrinting(
                 upgradeCatalogGame,
-                printingLevelIdentity
-                  ? { name: upgradedPrinting.name }
-                  : { name: upgradedPrinting.name, cardId: upgradedPrinting.cardId },
-                { cardIdMayBePrinting: true },
-              ),
-              gameFinishes,
-            ).length
-          : gameFinishes.length
-        tally.autoFinishLabel = resolveAutoFinishLabel({
-          printing: upgradedPrinting,
-          finish: upgradedFinish,
-          hasVariant: Boolean(
-            upgradedPrinting && copyVariant(upgradedPrinting, upgradedFinish, upgradeCatalogGame),
-          ),
-          foilStarSeen: Boolean(next.foilStar || bottomHint.isFoilStar),
-          variantHint: bottomHint.variantHint,
-          finishChoiceCount: upgradeFinishChoices,
-          printingConfirmed: confirmedPrinting,
-        })
+                upgradedPrinting,
+                listCardPrintings(
+                  upgradeCatalogGame,
+                  printingLevelIdentity
+                    ? { name: upgradedPrinting.name }
+                    : { name: upgradedPrinting.name, cardId: upgradedPrinting.cardId },
+                  { cardIdMayBePrinting: true },
+                ),
+                gameFinishes,
+              ).length
+            : gameFinishes.length
+          tally.autoFinishLabel = resolveAutoFinishLabel({
+            printing: upgradedPrinting,
+            finish: upgradedFinish,
+            hasVariant: Boolean(
+              upgradedPrinting && copyVariant(upgradedPrinting, upgradedFinish, upgradeCatalogGame),
+            ),
+            foilStarSeen: Boolean(next.foilStar || bottomHint.isFoilStar),
+            variantHint: bottomHint.variantHint,
+            finishChoiceCount: upgradeFinishChoices,
+            printingConfirmed: confirmedPrinting,
+          })
+        }
       }
       if (refined) {
         if (refined.printing === "confirmed") tally.printing = "confirmed"
