@@ -16,9 +16,11 @@ import {
   pullListImportQuantityValidator,
   pullListItemInputValidator,
   pullListPayloadBytes,
+  pullListPulledCopyValidator,
   type PullListImportQuantity,
   type PullListItem,
   type PullListItemInput,
+  type PullListPulledCopy,
 } from "./lib/pullLists"
 import { isSystemId } from "./lib/systems"
 
@@ -47,6 +49,60 @@ function optionalHttpsUrl(value: string | undefined): string | undefined {
   const trimmed = optionalTrimmed(value, MAX_IMAGE_URL_LENGTH)
   if (!trimmed || !trimmed.startsWith("https://")) return undefined
   return trimmed
+}
+
+function normalizePulledCopy(raw: PullListPulledCopy): PullListPulledCopy {
+  const copyId = raw.copyId.trim()
+  if (!copyId || copyId.length > MAX_FIELD_ID_LENGTH) {
+    throw new ConvexError({ code: "invalid_pulled_copy", message: "Invalid pulled copy id" })
+  }
+  const printingId = optionalTrimmed(raw.printingId, MAX_FIELD_ID_LENGTH)
+  const setCode = optionalTrimmed(raw.setCode, MAX_SHORT_META_LENGTH)
+  const collectorNumber = optionalTrimmed(raw.collectorNumber, MAX_SHORT_META_LENGTH)
+  const finish = optionalTrimmed(raw.finish, MAX_SHORT_META_LENGTH)
+  const condition = optionalTrimmed(raw.condition, MAX_SHORT_META_LENGTH)
+  const language = optionalTrimmed(raw.language, MAX_SHORT_META_LENGTH)
+  const imageUrl = optionalHttpsUrl(raw.imageUrl)
+  const smallImageUrl = optionalHttpsUrl(raw.smallImageUrl)
+  return {
+    copyId,
+    ...(printingId ? { printingId } : {}),
+    ...(setCode ? { setCode } : {}),
+    ...(collectorNumber ? { collectorNumber } : {}),
+    ...(finish ? { finish } : {}),
+    ...(condition ? { condition } : {}),
+    ...(language ? { language } : {}),
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(smallImageUrl ? { smallImageUrl } : {}),
+  }
+}
+
+function withPulledCount(item: PullListItem, nextPulled: number): PullListItem {
+  if (!item.pulledCopies) return { ...item, pulled: nextPulled }
+  const trimmed = item.pulledCopies.slice(0, nextPulled)
+  if (trimmed.length === 0) {
+    const { pulledCopies: _dropped, ...rest } = item
+    return { ...rest, pulled: nextPulled }
+  }
+  return { ...item, pulled: nextPulled, pulledCopies: trimmed }
+}
+
+function assertPullListWithinByteBudget(
+  doc: { title: string; game: string; sourceDeckKey?: string },
+  items: readonly PullListItem[],
+): void {
+  const bytes = pullListPayloadBytes({
+    title: doc.title,
+    game: doc.game,
+    ...(doc.sourceDeckKey ? { sourceDeckKey: doc.sourceDeckKey } : {}),
+    items,
+  })
+  if (bytes > MAX_PULL_LIST_BYTES) {
+    throw new ConvexError({
+      code: "pull_list_too_large",
+      message: "Pull list exceeds the maximum size limit",
+    })
+  }
 }
 
 function normalizeItems(inputs: readonly PullListItemInput[]): PullListItem[] {
@@ -221,18 +277,14 @@ export const create = mutation({
     }
     const sourceDeckKey = optionalTrimmed(args.sourceDeckKey, MAX_SOURCE_DECK_KEY_LENGTH)
     const items = normalizeItems(args.items)
-    const bytes = pullListPayloadBytes({
-      title,
-      game: args.game,
-      ...(sourceDeckKey ? { sourceDeckKey } : {}),
+    assertPullListWithinByteBudget(
+      {
+        title,
+        game: args.game,
+        ...(sourceDeckKey ? { sourceDeckKey } : {}),
+      },
       items,
-    })
-    if (bytes > MAX_PULL_LIST_BYTES) {
-      throw new ConvexError({
-        code: "pull_list_too_large",
-        message: "Pull list exceeds the maximum size limit",
-      })
-    }
+    )
 
     const existing = await ctx.db
       .query("pullLists")
@@ -296,11 +348,14 @@ export const setPulled = mutation({
         message: "Pulled count is out of range",
       })
     }
-    if (item.pulled === args.pulled) {
+    if (
+      item.pulled === args.pulled &&
+      (!item.pulledCopies || item.pulledCopies.length <= args.pulled)
+    ) {
       return { itemId: item.id, pulled: item.pulled }
     }
     const nextItems = doc.items.slice()
-    nextItems[index] = { ...item, pulled: args.pulled }
+    nextItems[index] = withPulledCount(item, args.pulled)
     await ctx.db.patch(doc._id, {
       items: nextItems,
       updatedAt: Date.now(),
@@ -329,12 +384,122 @@ export const adjustItemPulled = mutation({
       return { itemId: item.id, pulled: item.pulled }
     }
     const nextItems = doc.items.slice()
-    nextItems[index] = { ...item, pulled: nextPulled }
+    nextItems[index] = withPulledCount(item, nextPulled)
     await ctx.db.patch(doc._id, {
       items: nextItems,
       updatedAt: Date.now(),
     })
     return { itemId: item.id, pulled: nextPulled }
+  },
+})
+
+export const recordPulledCopy = mutation({
+  args: {
+    token: v.string(),
+    itemId: v.string(),
+    copy: pullListPulledCopyValidator,
+  },
+  returns: v.object({
+    itemId: v.string(),
+    pulled: v.number(),
+    copyId: v.string(),
+    recorded: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const { doc, index, item } = await loadEditablePullListItem(ctx, args.token, args.itemId)
+    const copy = normalizePulledCopy(args.copy)
+    const existingCopies = item.pulledCopies ?? []
+    if (existingCopies.some((entry) => entry.copyId === copy.copyId)) {
+      return { itemId: item.id, pulled: item.pulled, copyId: copy.copyId, recorded: true }
+    }
+    if (item.pulled >= item.quantity) {
+      return { itemId: item.id, pulled: item.pulled, copyId: copy.copyId, recorded: false }
+    }
+    const nextPulled = item.pulled + 1
+    const nextItems = doc.items.slice()
+    nextItems[index] = {
+      ...item,
+      pulled: nextPulled,
+      pulledCopies: [...existingCopies, copy],
+    }
+    assertPullListWithinByteBudget(doc, nextItems)
+    await ctx.db.patch(doc._id, {
+      items: nextItems,
+      updatedAt: Date.now(),
+    })
+    return { itemId: item.id, pulled: nextPulled, copyId: copy.copyId, recorded: true }
+  },
+})
+
+export const updatePulledCopy = mutation({
+  args: {
+    token: v.string(),
+    itemId: v.string(),
+    copy: pullListPulledCopyValidator,
+  },
+  returns: v.object({
+    itemId: v.string(),
+    copyId: v.string(),
+    updated: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const { doc, index, item } = await loadEditablePullListItem(ctx, args.token, args.itemId)
+    const copy = normalizePulledCopy(args.copy)
+    const existingCopies = item.pulledCopies ?? []
+    const copyIndex = existingCopies.findIndex((entry) => entry.copyId === copy.copyId)
+    if (copyIndex === -1) {
+      return { itemId: item.id, copyId: copy.copyId, updated: false }
+    }
+    const nextCopies = existingCopies.slice()
+    nextCopies[copyIndex] = copy
+    const nextItems = doc.items.slice()
+    nextItems[index] = { ...item, pulledCopies: nextCopies }
+    assertPullListWithinByteBudget(doc, nextItems)
+    await ctx.db.patch(doc._id, {
+      items: nextItems,
+      updatedAt: Date.now(),
+    })
+    return { itemId: item.id, copyId: copy.copyId, updated: true }
+  },
+})
+
+export const removePulledCopy = mutation({
+  args: {
+    token: v.string(),
+    itemId: v.string(),
+    copyId: v.string(),
+  },
+  returns: v.object({
+    itemId: v.string(),
+    pulled: v.number(),
+    copyId: v.string(),
+    removed: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const { doc, index, item } = await loadEditablePullListItem(ctx, args.token, args.itemId)
+    const copyId = args.copyId.trim()
+    if (!copyId || copyId.length > MAX_FIELD_ID_LENGTH) {
+      throw new ConvexError({ code: "invalid_pulled_copy", message: "Invalid pulled copy id" })
+    }
+    const existingCopies = item.pulledCopies ?? []
+    const copyIndex = existingCopies.findIndex((entry) => entry.copyId === copyId)
+    if (copyIndex === -1) {
+      return { itemId: item.id, pulled: item.pulled, copyId, removed: false }
+    }
+    const nextCopies = existingCopies.filter((_, currentIndex) => currentIndex !== copyIndex)
+    const nextPulled = Math.max(nextCopies.length, item.pulled - 1)
+    const nextItems = doc.items.slice()
+    if (nextCopies.length === 0) {
+      const { pulledCopies: _dropped, ...rest } = item
+      nextItems[index] = { ...rest, pulled: nextPulled }
+    } else {
+      nextItems[index] = { ...item, pulled: nextPulled, pulledCopies: nextCopies }
+    }
+    await ctx.db.patch(doc._id, {
+      items: nextItems,
+      updatedAt: Date.now(),
+    })
+    return { itemId: item.id, pulled: nextPulled, copyId, removed: true }
   },
 })
 

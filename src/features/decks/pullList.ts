@@ -26,13 +26,19 @@ import {
 } from "@/features/collection/toBuyStore"
 import type { DeckCard } from "@/features/decks/deckCards"
 import { shareUrl } from "@/features/decks/shareLinks"
+import { formatCopies, formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
 import { onStorageClear } from "@/utils/storage"
 
-import { CONDITION_MULTIPLIERS, type CardCondition } from "../../../convex/lib/cardPricing"
+import {
+  CONDITION_MULTIPLIERS,
+  type CardCondition,
+  type CardFinish,
+} from "../../../convex/lib/cardPricing"
+import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 import { nameSearchKey } from "../../../convex/lib/games/cards"
 import {
   MAX_PULL_LIST_BYTES,
@@ -41,6 +47,7 @@ import {
   pullListPayloadBytes,
   type PullListItem,
   type PullListItemInput,
+  type PullListPulledCopy,
 } from "../../../convex/lib/pullLists"
 
 export type PullListScanMatch =
@@ -102,6 +109,7 @@ export type ReconcileToBuyFn = (
 
 export interface PullListImportLedger {
   importedByItem: Record<string, number>
+  importedCopyIds: string[]
   appliedOpIds: string[]
   pendingClaim?: PendingPullListClaim
   pendingAckOpIds: string[]
@@ -111,6 +119,7 @@ export interface PullListImportLedger {
 export interface UnimportedPullListItem {
   item: PullListItem
   quantity: number
+  copies?: PullListPulledCopy[]
 }
 
 const IMPORT_LEDGER_PREFIX = "scryve.pullListImport.v1"
@@ -163,7 +172,13 @@ export function readPullListImportLedger(
 ): PullListImportLedger {
   const raw = localCardDb.getKv(ledgerKey(token, scope))
   if (!raw) {
-    return { importedByItem: {}, appliedOpIds: [], pendingAckOpIds: [], pendingToBuyBatches: [] }
+    return {
+      importedByItem: {},
+      importedCopyIds: [],
+      appliedOpIds: [],
+      pendingAckOpIds: [],
+      pendingToBuyBatches: [],
+    }
   }
   try {
     const parsed = JSON.parse(raw) as Partial<
@@ -177,6 +192,15 @@ export function readPullListImportLedger(
         }
       }
     }
+    const importedCopyIds = Array.isArray(parsed.importedCopyIds)
+      ? [
+          ...new Set(
+            parsed.importedCopyIds.filter(
+              (id): id is string => typeof id === "string" && id.length > 0,
+            ),
+          ),
+        ]
+      : []
     const appliedOpIds = Array.isArray(parsed.appliedOpIds)
       ? parsed.appliedOpIds.filter((id): id is string => typeof id === "string" && id.length > 0)
       : []
@@ -226,13 +250,20 @@ export function readPullListImportLedger(
     }
     return {
       importedByItem,
+      importedCopyIds,
       appliedOpIds,
       ...(pendingClaim ? { pendingClaim } : {}),
       pendingAckOpIds,
       pendingToBuyBatches,
     }
   } catch {
-    return { importedByItem: {}, appliedOpIds: [], pendingAckOpIds: [], pendingToBuyBatches: [] }
+    return {
+      importedByItem: {},
+      importedCopyIds: [],
+      appliedOpIds: [],
+      pendingAckOpIds: [],
+      pendingToBuyBatches: [],
+    }
   }
 }
 
@@ -243,6 +274,7 @@ function writePullListImportLedger(
 ): void {
   if (
     Object.keys(ledger.importedByItem).length === 0 &&
+    ledger.importedCopyIds.length === 0 &&
     ledger.appliedOpIds.length === 0 &&
     !ledger.pendingClaim &&
     ledger.pendingAckOpIds.length === 0 &&
@@ -315,19 +347,91 @@ export function pendingPullListToBuyCount(token: string): number {
   )
 }
 
+function partitionUnimportedPulledCopies(
+  item: PullListItem,
+  quantity: number,
+  importedCopyIds: ReadonlySet<string>,
+  untrackedImportedCount: number,
+): { copies: PullListPulledCopy[]; skipped: PullListPulledCopy[] } {
+  if (!item.pulledCopies || item.pulledCopies.length === 0) {
+    return { copies: [], skipped: [] }
+  }
+  const remaining = item.pulledCopies.filter((copy) => !importedCopyIds.has(copy.copyId))
+  const skip = Math.max(0, Math.floor(untrackedImportedCount))
+  const take = Math.max(0, Math.floor(quantity))
+  return {
+    skipped: remaining.slice(0, skip),
+    copies: take > 0 ? remaining.slice(skip, skip + take) : [],
+  }
+}
+
 export function unimportedPullListItems(
   token: string,
   items: readonly PullListItem[],
   serverImported?: readonly ServerImportedCount[],
 ): UnimportedPullListItem[] {
+  const ledger = readPullListImportLedger(token)
   const imported = mergedImportedByItem(token, serverImported)
+  const importedCopyIds = new Set(ledger.importedCopyIds)
   const result: UnimportedPullListItem[] = []
   for (const item of items) {
     const importedCount = imported[item.id] ?? 0
     const delta = Math.max(0, item.pulled - importedCount)
-    if (delta > 0) result.push({ item, quantity: delta })
+    if (delta > 0) {
+      const localCount = ledger.importedByItem[item.id] ?? 0
+      const untrackedImported = Math.max(0, importedCount - localCount)
+      const { copies } = partitionUnimportedPulledCopies(
+        item,
+        delta,
+        importedCopyIds,
+        untrackedImported,
+      )
+      result.push({ item, quantity: delta, ...(copies.length > 0 ? { copies } : {}) })
+    }
   }
   return result
+}
+
+const VALID_FINISHES: ReadonlySet<string> = new Set<CardFinish>([
+  "nonfoil",
+  "foil",
+  "etched",
+  "reverse_holo",
+  "first_ed",
+])
+
+function validFinish(finish: string | undefined): CardFinish | undefined {
+  if (!finish) return undefined
+  return VALID_FINISHES.has(finish) ? (finish as CardFinish) : undefined
+}
+
+export function formatPulledCopyLabel(copy: PullListPulledCopy): string {
+  const finish = validFinish(copy.finish)
+  const condition = validCondition(copy.condition)
+  const language = copy.language?.trim().toLowerCase()
+  return joinParts([
+    copy.setCode ? copy.setCode.toUpperCase() : "",
+    copy.collectorNumber ? `#${copy.collectorNumber}` : "",
+    finish ? translate(`decks:cardScan.finish.${finish}`) : "",
+    condition && condition !== "NM" ? translate(`decks:cardScan.condition.${condition}`) : "",
+    language && language !== "en" ? language.toUpperCase() : "",
+  ])
+}
+
+export function summarizePulledCopies(copies: readonly PullListPulledCopy[]): string {
+  if (copies.length === 0) return ""
+  const counts = new Map<string, number>()
+  for (const copy of copies) {
+    const label = formatPulledCopyLabel(copy)
+    if (!label) continue
+    counts.set(label, (counts.get(label) ?? 0) + 1)
+  }
+  if (counts.size === 0) return ""
+  return formatList(
+    [...counts.entries()].map(([label, count]) =>
+      count > 1 ? `${formatCopies(count)} ${label}` : label,
+    ),
+  )
 }
 
 function isCollectionGame(game: string): game is CollectionGame {
@@ -623,6 +727,166 @@ function findExactSetCollectorPrinting(
   return matches.find((candidate) => !candidate.variant) ?? matches[0]
 }
 
+function resolveFallbackItemInput(
+  game: string,
+  item: PullListItem,
+  quantity: number,
+  capabilities: SystemCommerceCapabilities,
+  match: { printing?: CatalogPrinting; statedId?: string; nameKey: string },
+  byNameForStated: ReadonlyMap<string, CatalogPrinting[]>,
+  overrides?: {
+    finish?: CardFinish
+    condition?: CardCondition
+    language?: string
+    imageUrl?: string
+    smallImageUrl?: string
+  },
+): AddCollectionCardInput {
+  const condition = overrides?.condition ?? validCondition(item.condition)
+  const hasStatedSetOrCollector = Boolean(
+    !item.printingId && (item.setCode || item.collectorNumber),
+  )
+
+  if (hasStatedSetOrCollector) {
+    const candidates = byNameForStated.get(match.nameKey) ?? []
+    const exact = findExactSetCollectorPrinting(candidates, item.setCode, item.collectorNumber)
+    if (exact) {
+      return {
+        game,
+        cardId: exact.cardId,
+        printingId: exact.printingId,
+        name: exact.name,
+        setCode: exact.setCode,
+        collectorNumber: exact.collectorNumber,
+        finish: overrides?.finish ?? preferredFinish(exact, capabilities),
+        ...(condition ? { condition } : {}),
+        ...(overrides?.language ? { language: overrides.language } : {}),
+        quantity,
+        imageUrl: overrides?.imageUrl ?? exact.imageUrl ?? item.imageUrl,
+        smallImageUrl: overrides?.smallImageUrl ?? exact.smallImageUrl ?? item.smallImageUrl,
+      }
+    }
+    const setPart = item.setCode?.trim().toLowerCase() ?? ""
+    const collectorPart = item.collectorNumber?.trim().toLowerCase() ?? ""
+    const fallbackNameKey = match.nameKey || item.name.trim().toLowerCase()
+    return {
+      game,
+      cardId: item.cardId ?? `name:${fallbackNameKey}`,
+      printingId: `stated:${fallbackNameKey}:${setPart}:${collectorPart}`,
+      name: item.name,
+      setCode: item.setCode ?? "",
+      collectorNumber: item.collectorNumber ?? "",
+      finish: overrides?.finish ?? preferredFinish(undefined, capabilities),
+      ...(condition ? { condition } : {}),
+      ...(overrides?.language ? { language: overrides.language } : {}),
+      quantity,
+      imageUrl: overrides?.imageUrl ?? item.imageUrl,
+      smallImageUrl: overrides?.smallImageUrl ?? item.smallImageUrl,
+    }
+  }
+
+  const printing = match.printing
+  const fallbackNameKey = match.nameKey || item.name.trim().toLowerCase()
+  return {
+    game,
+    cardId: printing?.cardId ?? item.cardId ?? `name:${fallbackNameKey}`,
+    printingId: printing?.printingId ?? match.statedId ?? `name:${fallbackNameKey}`,
+    name: printing?.name ?? item.name,
+    setCode: printing?.setCode ?? item.setCode ?? "",
+    collectorNumber: printing?.collectorNumber ?? item.collectorNumber ?? "",
+    finish: overrides?.finish ?? preferredFinish(printing, capabilities),
+    ...(condition ? { condition } : {}),
+    ...(overrides?.language ? { language: overrides.language } : {}),
+    quantity,
+    imageUrl: overrides?.imageUrl ?? printing?.imageUrl ?? item.imageUrl,
+    smallImageUrl: overrides?.smallImageUrl ?? printing?.smallImageUrl ?? item.smallImageUrl,
+  }
+}
+
+function resolvePulledCopyInput(
+  game: string,
+  item: PullListItem,
+  copy: PullListPulledCopy,
+  capabilities: SystemCommerceCapabilities,
+): AddCollectionCardInput {
+  const language = copy.language?.trim().toLowerCase() || undefined
+  const catalogGame = localizedCatalogGame(game, language)
+  const finish = validFinish(copy.finish)
+  const condition = validCondition(copy.condition) ?? validCondition(item.condition)
+  const copyResolved = resolveCardPrintings(
+    catalogGame,
+    [
+      {
+        name: item.name,
+        cardId: item.cardId,
+        printingId: copy.printingId,
+        setCode: copy.setCode,
+        collectorNumber: copy.collectorNumber,
+      },
+    ],
+    { match: "keepStated" },
+  )[0]
+  const fallbackNameKey = copyResolved.nameKey || item.name.trim().toLowerCase()
+
+  if (!copy.printingId && (copy.setCode || copy.collectorNumber)) {
+    const candidates = copyResolved.nameKey
+      ? (catalogDb
+          .findPrintingsByNamesBatch(catalogGame, [copyResolved.nameKey])
+          .get(copyResolved.nameKey) ?? [])
+      : []
+    const exact = findExactSetCollectorPrinting(candidates, copy.setCode, copy.collectorNumber)
+    if (exact) {
+      return {
+        game,
+        cardId: exact.cardId,
+        printingId: exact.printingId,
+        name: exact.name,
+        setCode: exact.setCode,
+        collectorNumber: exact.collectorNumber,
+        finish: finish ?? preferredFinish(exact, capabilities),
+        ...(condition ? { condition } : {}),
+        ...(language ? { language } : {}),
+        quantity: 1,
+        imageUrl: copy.imageUrl ?? exact.imageUrl ?? item.imageUrl,
+        smallImageUrl: copy.smallImageUrl ?? exact.smallImageUrl ?? item.smallImageUrl,
+      }
+    }
+    const setPart = copy.setCode?.trim().toLowerCase() ?? ""
+    const collectorPart = copy.collectorNumber?.trim().toLowerCase() ?? ""
+    return {
+      game,
+      cardId: item.cardId ?? `name:${fallbackNameKey}`,
+      printingId: `stated:${fallbackNameKey}:${setPart}:${collectorPart}`,
+      name: item.name,
+      setCode: copy.setCode ?? "",
+      collectorNumber: copy.collectorNumber ?? "",
+      finish: finish ?? preferredFinish(undefined, capabilities),
+      ...(condition ? { condition } : {}),
+      ...(language ? { language } : {}),
+      quantity: 1,
+      imageUrl: copy.imageUrl ?? item.imageUrl,
+      smallImageUrl: copy.smallImageUrl ?? item.smallImageUrl,
+    }
+  }
+
+  const printing = copyResolved.printing
+  return {
+    game,
+    cardId: printing?.cardId ?? item.cardId ?? `name:${fallbackNameKey}`,
+    printingId: printing?.printingId ?? copyResolved.statedId ?? `name:${fallbackNameKey}`,
+    name: printing?.name ?? item.name,
+    setCode: printing?.setCode ?? copy.setCode ?? item.setCode ?? "",
+    collectorNumber:
+      printing?.collectorNumber ?? copy.collectorNumber ?? item.collectorNumber ?? "",
+    finish: finish ?? preferredFinish(printing, capabilities),
+    ...(condition ? { condition } : {}),
+    ...(language ? { language } : {}),
+    quantity: 1,
+    imageUrl: copy.imageUrl ?? printing?.imageUrl ?? item.imageUrl,
+    smallImageUrl: copy.smallImageUrl ?? printing?.smallImageUrl ?? item.smallImageUrl,
+  }
+}
+
 export function resolvePullListCollectionInputs(
   game: string,
   entries: readonly UnimportedPullListItem[],
@@ -654,65 +918,42 @@ export function resolvePullListCollectionInputs(
       ? catalogDb.findPrintingsByNamesBatch(game, statedMetadataNameKeys)
       : new Map<string, CatalogPrinting[]>()
 
-  return active.map(({ item, quantity }, index) => {
+  const inputs: AddCollectionCardInput[] = []
+  for (let index = 0; index < active.length; index += 1) {
+    const { item, quantity, copies } = active[index]
     const match = resolved[index]
-    const condition = validCondition(item.condition)
-    const hasStatedSetOrCollector = Boolean(
-      !item.printingId && (item.setCode || item.collectorNumber),
-    )
-
-    if (hasStatedSetOrCollector) {
-      const candidates = byNameForStated.get(match.nameKey) ?? []
-      const exact = findExactSetCollectorPrinting(candidates, item.setCode, item.collectorNumber)
-      if (exact) {
-        return {
+    const selectedCopies = (copies ?? item.pulledCopies ?? []).slice(0, quantity)
+    for (const copy of selectedCopies) {
+      if (copy.printingId || copy.setCode || copy.collectorNumber) {
+        inputs.push(resolvePulledCopyInput(game, item, copy, capabilities))
+      } else {
+        const language = copy.language?.trim().toLowerCase() || undefined
+        inputs.push(
+          resolveFallbackItemInput(game, item, 1, capabilities, match, byNameForStated, {
+            finish: validFinish(copy.finish),
+            condition: validCondition(copy.condition),
+            language,
+            imageUrl: copy.imageUrl,
+            smallImageUrl: copy.smallImageUrl,
+          }),
+        )
+      }
+    }
+    const fallbackQuantity = quantity - selectedCopies.length
+    if (fallbackQuantity > 0) {
+      inputs.push(
+        resolveFallbackItemInput(
           game,
-          cardId: exact.cardId,
-          printingId: exact.printingId,
-          name: exact.name,
-          setCode: exact.setCode,
-          collectorNumber: exact.collectorNumber,
-          finish: preferredFinish(exact, capabilities),
-          ...(condition ? { condition } : {}),
-          quantity,
-          imageUrl: exact.imageUrl ?? item.imageUrl,
-          smallImageUrl: exact.smallImageUrl ?? item.smallImageUrl,
-        }
-      }
-      const setPart = item.setCode?.trim().toLowerCase() ?? ""
-      const collectorPart = item.collectorNumber?.trim().toLowerCase() ?? ""
-      const fallbackNameKey = match.nameKey || item.name.trim().toLowerCase()
-      return {
-        game,
-        cardId: item.cardId ?? `name:${fallbackNameKey}`,
-        printingId: `stated:${fallbackNameKey}:${setPart}:${collectorPart}`,
-        name: item.name,
-        setCode: item.setCode ?? "",
-        collectorNumber: item.collectorNumber ?? "",
-        finish: preferredFinish(undefined, capabilities),
-        ...(condition ? { condition } : {}),
-        quantity,
-        imageUrl: item.imageUrl,
-        smallImageUrl: item.smallImageUrl,
-      }
+          item,
+          fallbackQuantity,
+          capabilities,
+          match,
+          byNameForStated,
+        ),
+      )
     }
-
-    const printing = match.printing
-    const fallbackNameKey = match.nameKey || item.name.trim().toLowerCase()
-    return {
-      game,
-      cardId: printing?.cardId ?? item.cardId ?? `name:${fallbackNameKey}`,
-      printingId: printing?.printingId ?? match.statedId ?? `name:${fallbackNameKey}`,
-      name: printing?.name ?? item.name,
-      setCode: printing?.setCode ?? item.setCode ?? "",
-      collectorNumber: printing?.collectorNumber ?? item.collectorNumber ?? "",
-      finish: preferredFinish(printing, capabilities),
-      ...(condition ? { condition } : {}),
-      quantity,
-      imageUrl: printing?.imageUrl ?? item.imageUrl,
-      smallImageUrl: printing?.smallImageUrl ?? item.smallImageUrl,
-    }
-  })
+  }
+  return inputs
 }
 
 export function reconcilePendingPullListToBuy(
@@ -748,7 +989,9 @@ function commitPullListOperation(args: {
   sourceDeckKey?: string
   place: "deck" | "unsorted" | (string & {})
   operationId: string
+  items: readonly PullListItem[]
   granted: readonly UnimportedPullListItem[]
+  claimRequests?: readonly PullListClaimRequest[]
   serverImported?: readonly ServerImportedCount[]
   queueAck?: boolean
 }): { importedCount: number; alreadyApplied: boolean } {
@@ -758,6 +1001,8 @@ function commitPullListOperation(args: {
   localCardDb.transaction(() => {
     const ledger = readPullListImportLedger(args.token)
     const nextImported = { ...ledger.importedByItem }
+    const importedCopyIdSet = new Set(ledger.importedCopyIds)
+    const itemsById = new Map(args.items.map((item) => [item.id, item]))
     const nextPendingAckOpIds =
       args.queueAck && !ledger.pendingAckOpIds.includes(args.operationId)
         ? [...ledger.pendingAckOpIds, args.operationId]
@@ -765,11 +1010,21 @@ function commitPullListOperation(args: {
     const mergeServerImported = () => {
       if (!args.serverImported) return
       for (const entry of args.serverImported) {
-        if (entry.quantity > 0) {
-          nextImported[entry.itemId] = Math.max(
-            nextImported[entry.itemId] ?? 0,
-            Math.floor(entry.quantity),
-          )
+        const serverQty = Math.floor(entry.quantity)
+        if (serverQty <= 0) continue
+        const prevLocal = nextImported[entry.itemId] ?? 0
+        if (serverQty > prevLocal) {
+          const item = itemsById.get(entry.itemId)
+          if (item) {
+            const { skipped } = partitionUnimportedPulledCopies(
+              item,
+              0,
+              importedCopyIdSet,
+              serverQty - prevLocal,
+            )
+            for (const copy of skipped) importedCopyIdSet.add(copy.copyId)
+          }
+          nextImported[entry.itemId] = serverQty
         }
       }
     }
@@ -779,6 +1034,7 @@ function commitPullListOperation(args: {
       mergeServerImported()
       const nextLedger: PullListImportLedger = {
         importedByItem: nextImported,
+        importedCopyIds: [...importedCopyIdSet],
         appliedOpIds: ledger.appliedOpIds,
         ...(ledger.pendingClaim && ledger.pendingClaim.operationId !== args.operationId
           ? { pendingClaim: ledger.pendingClaim }
@@ -791,12 +1047,37 @@ function commitPullListOperation(args: {
     }
 
     const activeGranted = args.granted.filter((entry) => entry.quantity > 0)
-    const inputs =
-      activeGranted.length > 0 ? resolvePullListCollectionInputs(args.game, activeGranted) : []
+    const serverImportedMap = new Map(
+      (args.serverImported ?? []).map((entry) => [entry.itemId, Math.floor(entry.quantity)]),
+    )
+    const requestUpToByItem = new Map(
+      (args.claimRequests ?? []).map((request) => [request.itemId, Math.floor(request.upToPulled)]),
+    )
+    const resolvedGranted: UnimportedPullListItem[] = []
     const batchDeductions: PendingToBuyDeduction[] = []
 
     for (const { item, quantity } of activeGranted) {
-      nextImported[item.id] = (nextImported[item.id] ?? 0) + quantity
+      const rawServerAfter = serverImportedMap.get(item.id)
+      const requestedUpTo = requestUpToByItem.get(item.id)
+      const serverAfter =
+        rawServerAfter !== undefined
+          ? requestedUpTo !== undefined
+            ? Math.min(rawServerAfter, requestedUpTo)
+            : rawServerAfter
+          : undefined
+      const serverBefore = serverAfter !== undefined ? Math.max(0, serverAfter - quantity) : 0
+      const localBefore = ledger.importedByItem[item.id] ?? 0
+      const untrackedImported = Math.max(0, serverBefore - localBefore)
+      const { copies, skipped } = partitionUnimportedPulledCopies(
+        item,
+        quantity,
+        importedCopyIdSet,
+        untrackedImported,
+      )
+      for (const skippedCopy of skipped) importedCopyIdSet.add(skippedCopy.copyId)
+      for (const copy of copies) importedCopyIdSet.add(copy.copyId)
+      resolvedGranted.push({ item, quantity, copies })
+      nextImported[item.id] = localBefore + untrackedImported + quantity
       batchDeductions.push({
         itemId: item.id,
         id: item.id,
@@ -808,6 +1089,8 @@ function commitPullListOperation(args: {
         quantity,
       })
     }
+    const inputs =
+      resolvedGranted.length > 0 ? resolvePullListCollectionInputs(args.game, resolvedGranted) : []
     mergeServerImported()
 
     const nextPendingBatches =
@@ -820,6 +1103,7 @@ function commitPullListOperation(args: {
 
     const nextLedger: PullListImportLedger = {
       importedByItem: nextImported,
+      importedCopyIds: [...importedCopyIdSet],
       appliedOpIds: [...ledger.appliedOpIds, args.operationId],
       ...(ledger.pendingClaim && ledger.pendingClaim.operationId !== args.operationId
         ? { pendingClaim: ledger.pendingClaim }
@@ -936,7 +1220,9 @@ export async function importPullListFinds(args: {
         sourceDeckKey: args.sourceDeckKey,
         place: claim.place,
         operationId: claimed.operationId,
+        items: args.items,
         granted: grantedItems,
+        claimRequests: claim.requests,
         serverImported: claimed.imported,
         queueAck: Boolean(args.ackImport),
       })
@@ -959,6 +1245,7 @@ export async function importPullListFinds(args: {
         sourceDeckKey: args.sourceDeckKey,
         place: args.place,
         operationId: randomUUID(),
+        items: args.items,
         granted: clamped,
       })
       importedCount = committed.importedCount

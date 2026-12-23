@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Platform, Pressable, TouchableOpacity, View } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
+import { randomUUID } from "expo-crypto"
 import { useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 
@@ -25,6 +26,7 @@ import {
   CardScanner,
   type ScanMatchFeedback,
   type ScannedPrintingPayload,
+  type ScannedPrintingUpdate,
 } from "@/features/decks/CardScanner"
 import {
   flushPendingPullListAcks,
@@ -32,6 +34,7 @@ import {
   pendingPullListToBuyCount,
   readPullListImportLedger,
   sharePullListLink,
+  summarizePulledCopies,
   unimportedPullListItems,
   usePullListImportRevision,
   type AckImportFn,
@@ -42,15 +45,17 @@ import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { formatCopies, formatRatio, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
+import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { accessibleForeground } from "@/utils/colorContrast"
-import { convexErrorMessage } from "@/utils/convexError"
+import { convexErrorCode, convexErrorMessage } from "@/utils/convexError"
 
 import { api } from "../../convex/_generated/api"
 import { CONDITION_MULTIPLIERS, type CardCondition } from "../../convex/lib/cardPricing"
+import { localizedCatalogGame } from "../../convex/lib/catalogManifest"
 import { nameSearchKey } from "../../convex/lib/games/cards"
-import type { PullListItem } from "../../convex/lib/pullLists"
+import type { PullListItem, PullListPulledCopy } from "../../convex/lib/pullLists"
 
 export type PullListView = Extract<
   FunctionReturnType<typeof api.pullLists.resolveSharedLink>,
@@ -60,6 +65,21 @@ export type PullListView = Extract<
 type PendingPullOp =
   | { id: number; itemId: string; kind: "delta"; delta: number }
   | { id: number; itemId: string; kind: "set"; value: number }
+  | { id: number; itemId: string; kind: "recordCopy"; copy: PullListPulledCopy }
+  | { id: number; itemId: string; kind: "updateCopy"; copy: PullListPulledCopy }
+  | { id: number; itemId: string; kind: "removeCopy"; copyId: string }
+
+type TrackedPulledScan =
+  { kind: "copy"; itemId: string; copy: PullListPulledCopy } | { kind: "count"; itemId: string }
+
+function trimCopies(
+  copies: readonly PullListPulledCopy[] | undefined,
+  maxCount: number,
+): PullListPulledCopy[] | undefined {
+  if (!copies || copies.length === 0) return undefined
+  const trimmed = copies.slice(0, maxCount)
+  return trimmed.length > 0 ? trimmed : undefined
+}
 
 function applyPendingOps(
   items: readonly PullListItem[],
@@ -76,14 +96,106 @@ function applyPendingOps(
     const itemOps = opsByItem.get(item.id)
     if (!itemOps) return item
     let pulled = item.pulled
+    let pulledCopies = item.pulledCopies ? item.pulledCopies.slice() : undefined
+    let changed = false
     for (const op of itemOps) {
-      pulled =
-        op.kind === "set"
-          ? Math.max(0, Math.min(item.quantity, op.value))
-          : Math.max(0, Math.min(item.quantity, pulled + op.delta))
+      if (op.kind === "set") {
+        const nextPulled = Math.max(0, Math.min(item.quantity, op.value))
+        const nextCopies = trimCopies(pulledCopies, nextPulled)
+        if (nextPulled !== pulled || nextCopies?.length !== pulledCopies?.length) {
+          pulled = nextPulled
+          pulledCopies = nextCopies
+          changed = true
+        }
+      } else if (op.kind === "delta") {
+        const nextPulled = Math.max(0, Math.min(item.quantity, pulled + op.delta))
+        const nextCopies = trimCopies(pulledCopies, nextPulled)
+        if (nextPulled !== pulled || nextCopies?.length !== pulledCopies?.length) {
+          pulled = nextPulled
+          pulledCopies = nextCopies
+          changed = true
+        }
+      } else if (op.kind === "recordCopy") {
+        if (pulledCopies?.some((entry) => entry.copyId === op.copy.copyId)) continue
+        if (pulled < item.quantity) {
+          pulled += 1
+          pulledCopies = [...(pulledCopies ?? []), op.copy]
+          changed = true
+        }
+      } else if (op.kind === "updateCopy") {
+        if (!pulledCopies) continue
+        const copyIndex = pulledCopies.findIndex((entry) => entry.copyId === op.copy.copyId)
+        if (copyIndex !== -1) {
+          pulledCopies = pulledCopies.slice()
+          pulledCopies[copyIndex] = op.copy
+          changed = true
+        }
+      } else if (op.kind === "removeCopy") {
+        if (!pulledCopies) continue
+        const copyIndex = pulledCopies.findIndex((entry) => entry.copyId === op.copyId)
+        if (copyIndex !== -1) {
+          const nextCopies = pulledCopies.filter((_, idx) => idx !== copyIndex)
+          pulled = Math.max(nextCopies.length, pulled - 1)
+          pulledCopies = nextCopies.length > 0 ? nextCopies : undefined
+          changed = true
+        }
+      }
     }
-    return pulled === item.pulled ? item : { ...item, pulled }
+    if (!changed) return item
+    if (!pulledCopies) {
+      const { pulledCopies: _dropped, ...rest } = item
+      return { ...rest, pulled }
+    }
+    return { ...item, pulled, pulledCopies }
   })
+}
+
+function pulledCopyFromScan(copyId: string, scan: ScannedPrintingPayload): PullListPulledCopy {
+  const imageUrl = scan.printingId ? undefined : scan.imageUrl
+  return {
+    copyId,
+    ...(scan.printingId ? { printingId: scan.printingId } : {}),
+    ...(scan.setCode ? { setCode: scan.setCode } : {}),
+    ...(scan.collectorNumber ? { collectorNumber: scan.collectorNumber } : {}),
+    ...(scan.finish ? { finish: scan.finish } : {}),
+    ...(scan.condition ? { condition: scan.condition } : {}),
+    ...(scan.language ? { language: scan.language } : {}),
+    ...(imageUrl ? { imageUrl, smallImageUrl: imageUrl } : {}),
+  }
+}
+
+function pulledCopyFromUpdate(
+  copyId: string,
+  update: ScannedPrintingUpdate,
+  prev: PullListPulledCopy,
+): PullListPulledCopy {
+  const language = update.language ?? prev.language
+  const imageUrl = update.printingId ? undefined : (update.imageUrl ?? prev.imageUrl)
+  const smallImageUrl = update.printingId ? undefined : (update.smallImageUrl ?? prev.smallImageUrl)
+  return {
+    copyId,
+    ...(update.printingId ? { printingId: update.printingId } : {}),
+    ...(update.setCode ? { setCode: update.setCode } : {}),
+    ...(update.collectorNumber ? { collectorNumber: update.collectorNumber } : {}),
+    ...(update.finish ? { finish: update.finish } : {}),
+    ...(update.condition ? { condition: update.condition } : {}),
+    ...(language ? { language } : {}),
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(smallImageUrl ? { smallImageUrl } : {}),
+  }
+}
+
+function pulledCopyImages(
+  game: string,
+  copy: PullListPulledCopy | undefined,
+): { imageUrl?: string; smallImageUrl?: string } {
+  if (!copy) return {}
+  if (copy.imageUrl || copy.smallImageUrl) {
+    return { imageUrl: copy.imageUrl, smallImageUrl: copy.smallImageUrl }
+  }
+  if (!copy.printingId) return {}
+  const printing = catalogDb.getPrinting(localizedCatalogGame(game, copy.language), copy.printingId)
+  return { imageUrl: printing?.imageUrl, smallImageUrl: printing?.smallImageUrl }
 }
 
 type PullListRowData =
@@ -108,6 +220,9 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const { themed, theme } = useAppTheme()
   const setPulled = useMutation(api.pullLists.setPulled)
   const adjustItemPulled = useMutation(api.pullLists.adjustItemPulled)
+  const recordPulledCopy = useMutation(api.pullLists.recordPulledCopy)
+  const updatePulledCopy = useMutation(api.pullLists.updatePulledCopy)
+  const removePulledCopy = useMutation(api.pullLists.removePulledCopy)
   const claimImport = useMutation(api.pullLists.claimImport)
   const ackImport = useMutation(api.pullLists.ackImport)
   const revokePullList = useMutation(api.pullLists.revoke)
@@ -131,6 +246,8 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const [scanning, setScanning] = useState(false)
   const [focusedId, setFocusedId] = useState<string>()
   const revokeAfterMenu = useRef(false)
+  const scannedCopiesByScanId = useRef(new Map<number, TrackedPulledScan>())
+  const removedScansByScanId = useRef(new Map<number, TrackedPulledScan>())
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
   const canScan = Platform.OS !== "web" && supportsCardScanning(pullList.game)
   const nameIndex = useCardNameIndex(pullList.game, deviceId, scanning && canScan)
@@ -184,6 +301,15 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       if (item.setCode && nameSearchKey(item.setCode).includes(filterKey)) return true
       if (item.collectorNumber && nameSearchKey(item.collectorNumber).includes(filterKey))
         return true
+      if (
+        item.pulledCopies?.some(
+          (copy) =>
+            (copy.setCode && nameSearchKey(copy.setCode).includes(filterKey)) ||
+            (copy.collectorNumber && nameSearchKey(copy.collectorNumber).includes(filterKey)),
+        )
+      ) {
+        return true
+      }
       return false
     })
   }, [effectiveItems, filterKey])
@@ -215,6 +341,8 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
 
   const focus = useSheetPresence(focusedId)
   const focusedItem = effectiveItems.find((item) => item.id === focus.shown)
+  const focusedLatestCopy = focusedItem?.pulledCopies?.at(-1)
+  const focusedCopyImages = pulledCopyImages(pullList.game, focusedLatestCopy)
   useEffect(() => {
     if (focus.shown && !focusedItem) {
       setFocusedId(undefined)
@@ -277,6 +405,64 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       })
   }
 
+  function enqueuePendingOp(op: PendingPullOp) {
+    pendingOpsRef.current = [...pendingOpsRef.current, op]
+    setPendingOps(pendingOpsRef.current)
+  }
+
+  function adjustScannedCountMutation(itemId: string, delta: 1 | -1, scanId?: number) {
+    setError(undefined)
+    const opId = nextOpId.current++
+    enqueuePendingOp({ id: opId, itemId, kind: "delta", delta })
+    void adjustItemPulled({ token: pullList.token, itemId, delta })
+      .catch((cause: unknown) => {
+        if (delta === 1 && scanId !== undefined) {
+          const tracked = scannedCopiesByScanId.current.get(scanId)
+          if (tracked?.kind === "count" && tracked.itemId === itemId) {
+            scannedCopiesByScanId.current.delete(scanId)
+          }
+        }
+        setError(convexErrorMessage(cause, translate("decks:pullList.updateFailed")))
+      })
+      .finally(() => {
+        settlePendingOp(opId)
+      })
+  }
+
+  function recordCopyMutation(itemId: string, copy: PullListPulledCopy, scanId: number) {
+    setError(undefined)
+    const opId = nextOpId.current++
+    enqueuePendingOp({ id: opId, itemId, kind: "recordCopy", copy })
+    void recordPulledCopy({ token: pullList.token, itemId, copy })
+      .then((result) => {
+        if (!result.recorded) {
+          const tracked = scannedCopiesByScanId.current.get(scanId)
+          if (tracked?.kind === "copy" && tracked.copy.copyId === copy.copyId) {
+            scannedCopiesByScanId.current.delete(scanId)
+          }
+        }
+      })
+      .catch((cause: unknown) => {
+        const tracked = scannedCopiesByScanId.current.get(scanId)
+        if (
+          convexErrorCode(cause) === "pull_list_too_large" &&
+          tracked?.kind === "copy" &&
+          tracked.copy.copyId === copy.copyId
+        ) {
+          scannedCopiesByScanId.current.set(scanId, { kind: "count", itemId })
+          adjustScannedCountMutation(itemId, 1, scanId)
+          return
+        }
+        if (tracked?.kind === "copy" && tracked.copy.copyId === copy.copyId) {
+          scannedCopiesByScanId.current.delete(scanId)
+        }
+        setError(convexErrorMessage(cause, translate("decks:pullList.updateFailed")))
+      })
+      .finally(() => {
+        settlePendingOp(opId)
+      })
+  }
+
   function handleScanMatch(scan: ScannedPrintingPayload): ScanMatchFeedback {
     const currentItems = applyPendingOps(serverItemsRef.current, pendingOpsRef.current)
     const match = matchPullListScan(currentItems, {
@@ -298,8 +484,11 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         message: translate("decks:pullList.scanAlreadyPulled", { card: match.item.name }),
       }
     }
+    const copyId = randomUUID()
+    const copy = pulledCopyFromScan(copyId, scan)
     const nextPulled = Math.min(match.item.quantity, match.item.pulled + 1)
-    adjustPulled(match.item, 1)
+    scannedCopiesByScanId.current.set(scan.id, { kind: "copy", itemId: match.item.id, copy })
+    recordCopyMutation(match.item.id, copy, scan.id)
     return {
       kind: "matched",
       message: translate("decks:pullList.scanMatched", {
@@ -307,6 +496,79 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         ratio: formatRatio(nextPulled, match.item.quantity),
       }),
     }
+  }
+
+  function handleUpdateScannedPrinting(scanId: number, update: ScannedPrintingUpdate): boolean {
+    const tracked = scannedCopiesByScanId.current.get(scanId)
+    if (!tracked || tracked.kind !== "copy") return false
+    const nextCopy = pulledCopyFromUpdate(tracked.copy.copyId, update, tracked.copy)
+    scannedCopiesByScanId.current.set(scanId, {
+      kind: "copy",
+      itemId: tracked.itemId,
+      copy: nextCopy,
+    })
+    setError(undefined)
+    const opId = nextOpId.current++
+    enqueuePendingOp({ id: opId, itemId: tracked.itemId, kind: "updateCopy", copy: nextCopy })
+    void updatePulledCopy({
+      token: pullList.token,
+      itemId: tracked.itemId,
+      copy: nextCopy,
+    })
+      .catch((cause: unknown) => {
+        setError(convexErrorMessage(cause, translate("decks:pullList.updateFailed")))
+      })
+      .finally(() => {
+        settlePendingOp(opId)
+      })
+    return true
+  }
+
+  function handleRemoveScannedCard(_name: string, scanId?: number) {
+    if (scanId === undefined) return
+    const tracked = scannedCopiesByScanId.current.get(scanId)
+    if (!tracked) return
+    scannedCopiesByScanId.current.delete(scanId)
+    removedScansByScanId.current.set(scanId, tracked)
+    if (tracked.kind === "count") {
+      adjustScannedCountMutation(tracked.itemId, -1)
+      return
+    }
+    setError(undefined)
+    const opId = nextOpId.current++
+    enqueuePendingOp({
+      id: opId,
+      itemId: tracked.itemId,
+      kind: "removeCopy",
+      copyId: tracked.copy.copyId,
+    })
+    void removePulledCopy({
+      token: pullList.token,
+      itemId: tracked.itemId,
+      copyId: tracked.copy.copyId,
+    })
+      .catch((cause: unknown) => {
+        setError(convexErrorMessage(cause, translate("decks:pullList.updateFailed")))
+      })
+      .finally(() => {
+        settlePendingOp(opId)
+      })
+  }
+
+  function handleRestoreScannedCard(scanId: number): boolean {
+    const snapshot = removedScansByScanId.current.get(scanId)
+    if (!snapshot) return false
+    const currentItems = applyPendingOps(serverItemsRef.current, pendingOpsRef.current)
+    const item = currentItems.find((candidate) => candidate.id === snapshot.itemId)
+    if (!item || item.pulled >= item.quantity) return false
+    removedScansByScanId.current.delete(scanId)
+    scannedCopiesByScanId.current.set(scanId, snapshot)
+    if (snapshot.kind === "count") {
+      adjustScannedCountMutation(snapshot.itemId, 1, scanId)
+      return true
+    }
+    recordCopyMutation(snapshot.itemId, snapshot.copy, scanId)
+    return true
   }
 
   async function handleShareLink() {
@@ -547,12 +809,12 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
             quantity: focusedItem.quantity,
             boardLabel: translate("decks:pullList.title"),
             game: pullList.game,
-            cardId: focusedItem.cardId ?? focusedItem.printingId,
-            printingId: focusedItem.printingId,
-            setCode: focusedItem.setCode,
-            collectorNumber: focusedItem.collectorNumber,
-            imageUrl: focusedItem.imageUrl,
-            smallImageUrl: focusedItem.smallImageUrl,
+            cardId: focusedItem.cardId ?? focusedLatestCopy?.printingId ?? focusedItem.printingId,
+            printingId: focusedLatestCopy?.printingId ?? focusedItem.printingId,
+            setCode: focusedLatestCopy?.setCode ?? focusedItem.setCode,
+            collectorNumber: focusedLatestCopy?.collectorNumber ?? focusedItem.collectorNumber,
+            imageUrl: focusedCopyImages.imageUrl ?? focusedItem.imageUrl,
+            smallImageUrl: focusedCopyImages.smallImageUrl ?? focusedItem.smallImageUrl,
           }}
         />
       ) : null}
@@ -565,7 +827,15 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           copiesInDeck={() => 0}
           addCards={async (names) => names.map(() => ({}))}
           onMatchScan={handleScanMatch}
-          onClose={() => setScanning(false)}
+          onUpdatePrinting={handleUpdateScannedPrinting}
+          removeCard={handleRemoveScannedCard}
+          restoreCard={handleRestoreScannedCard}
+          editsLanguage
+          onClose={() => {
+            scannedCopiesByScanId.current.clear()
+            removedScansByScanId.current.clear()
+            setScanning(false)
+          }}
         />
       ) : null}
     </Screen>
@@ -588,11 +858,20 @@ function PullListItemRow({
   onShow: () => void
 }) {
   const { themed, theme } = useAppTheme()
-  const detail = joinParts([
+  const requestedDetail = joinParts([
     item.setCode ? item.setCode.toUpperCase() : "",
     item.collectorNumber ? `#${item.collectorNumber}` : "",
     formatCondition(item.condition),
   ])
+  const pulledDetail = item.pulledCopies?.length ? summarizePulledCopies(item.pulledCopies) : ""
+  const detail = pulledDetail || requestedDetail
+  const latestPulledCopy = item.pulledCopies?.at(-1)
+  const latestCopyImages = pulledCopyImages(game, latestPulledCopy)
+  const thumbSource =
+    latestCopyImages.smallImageUrl ??
+    latestCopyImages.imageUrl ??
+    item.smallImageUrl ??
+    item.imageUrl
 
   return (
     <View testID={`pull-list-row-${item.id}`} style={[themed($row), done && $rowDone]}>
@@ -621,7 +900,7 @@ function PullListItemRow({
       >
         <CardImage
           game={game}
-          source={item.smallImageUrl ?? item.imageUrl}
+          source={thumbSource}
           compact
           style={$thumb}
           accessibilityLabel={item.name}
