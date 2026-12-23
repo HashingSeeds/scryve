@@ -68,7 +68,14 @@ import {
 } from "@/features/collection/systemCapabilities"
 import { LOCAL_KEYS, syncStatsEnabled } from "@/features/game/localPersistence"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
-import { formatConjunction, formatCurrency, formatList, joinParts, separator } from "@/i18n/format"
+import {
+  formatConjunction,
+  formatCurrency,
+  formatList,
+  formatNumber,
+  joinParts,
+  separator,
+} from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
@@ -131,7 +138,6 @@ import {
 } from "./scanConfidence"
 import {
   CAMERA_BACKING,
-  CAMERA_HAIRLINE,
   CAMERA_WARN,
   ON_CAMERA,
   ON_CAMERA_DIM,
@@ -147,10 +153,20 @@ import {
 import { createScanDiagnostics, type ScanDiagnostics } from "./scanDiagnostics"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
 import { readScanFrame, type CardCertainty, type PrintingCertainty } from "./scanFrame"
+import {
+  frameCueEqual,
+  newFrameCueState,
+  observeFrameCue,
+  resetFrameCueTiming,
+  resolveFrameCue,
+  type FrameCue,
+  type RawFrameStatus,
+} from "./scanFrameCue"
 import type { PrintingEvidence } from "./scanReconcile"
 import {
   holdCameraAdd,
   holdCorrection,
+  IN_FRAME_UPGRADE_WINDOW_MS,
   isSymbolOnlyPrinting,
   newScanSession,
   nextUpsideDown,
@@ -277,15 +293,7 @@ type CameraAddTally = {
   foilFeatures: FoilFeatureAccumulator
   autoFinishLabel?: AutoFinishLabel
 }
-type ScanStatus =
-  | "looking"
-  | "loading"
-  | "steady"
-  | "unsure"
-  | "same"
-  | { error: string }
-  | { alreadyInDeck: string }
-  | { feedback: string; tone: ScanMatchFeedback["kind"] }
+type ScanStatus = RawFrameStatus
 
 type AcceptOptions = {
   evidence?: PrintingEvidence
@@ -362,15 +370,6 @@ function confidenceBorderStyle(level: ConfidenceLevel, darkSurface: boolean): Vi
   }
 }
 
-function statusText(status: ScanStatus) {
-  if (typeof status === "object") {
-    if ("error" in status) return status.error
-    if ("feedback" in status) return status.feedback
-    return translate("decks:cardScan.alreadyInDeck", { card: status.alreadyInDeck })
-  }
-  return translate(`decks:cardScan.${status}`)
-}
-
 const FRAME_WIDTH = 0.88
 const FRAME_FLASH_MS = 400
 const SESSION_PULSE_DELAY_MS = Math.round(SCAN_FLIGHT_MS * 0.65)
@@ -378,7 +377,7 @@ const READOUT_PADDING = 10
 const PILL_HIT_SLOP = { top: spacing.xs, bottom: spacing.xs }
 const READOUT_IMAGE = { width: 50, height: 70 }
 const PREVIEW_INSET = 3
-const PREVIEW_IMAGE = { width: 104, height: 145 }
+const PREVIEW_IMAGE = { width: 120, height: 168 }
 const REVIEW_ROW_HEIGHT = 86
 const REPLACE_ROW_HEIGHT = 64
 const REPLACE_IMAGE = { width: 38, height: 53 } as const
@@ -419,10 +418,11 @@ type CardScannerProps = {
   onUpdatePrinting?: (id: number, update: ScannedPrintingUpdate) => boolean | void
   editsLanguage?: boolean
   instantLocalLookup?: boolean
+  defaultShowPrices?: boolean
   sessionTotalCents?: number
   initialSetLock?: string
   openGamePicker?: boolean
-  into?: { title: string; options: readonly DeckAction[] }
+  into?: { title: string; label?: string; options: readonly DeckAction[] }
   deck?: ScanDeck
   replaceTargets?: (scan: {
     id: number
@@ -592,6 +592,7 @@ function ScanSession({
   onUpdatePrinting,
   editsLanguage = false,
   instantLocalLookup = false,
+  defaultShowPrices = true,
   sessionTotalCents,
   initialSetLock,
   openGamePicker = false,
@@ -619,6 +620,11 @@ function ScanSession({
   const heatAvailable = Platform.OS !== "android" || Number(Platform.Version) >= 29
   const usesMtgFoilStar = Boolean(systemCaps.foilStarDetection)
   const printingLevelIdentity = Boolean(systemCaps.printingLevelIdentity)
+  const [savedShowPrices, setSavedShowPrices] = useMMKVString(
+    defaultShowPrices ? "decks.scannerShowPrices.collection.v1" : "decks.scannerShowPrices.deck.v1",
+    storage,
+  )
+  const showPrices = savedShowPrices === undefined ? defaultShowPrices : savedShowPrices === "1"
   const [savedPokemonLanguage, setSavedPokemonLanguage] = useMMKVString(
     "decks.pokemonScannerLanguage.v1",
     storage,
@@ -700,6 +706,8 @@ function ScanSession({
     nextPokemonLanguageIntent()
     setSavedPokemonLanguage(next)
     scanState.current = newScanSession()
+    resetFrameCueTiming(frameCueState.current)
+    setUpgradeWindowEndsAt(undefined)
     resetCjkOcrProbe(cjkProbeState.current)
     setProbeCjkOcr(false)
     foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
@@ -708,6 +716,7 @@ function ScanSession({
     dismissLanguageMismatchHint(chineseHintState.current)
     setShowChineseHint(false)
     setStatus("looking")
+    setCueNow(Date.now())
   }
   async function startJapaneseDownload() {
     if (jaIsDownloading) return
@@ -755,7 +764,13 @@ function ScanSession({
   const [frame, setFrame] = useState<LayoutRectangle>()
   const [added, setAdded] = useState<ScannedCard[]>([])
   const addedRef = useRef(added)
-  const [status, setStatus] = useState<ScanStatus>("looking")
+  const [status, setStatusState] = useState<ScanStatus>("looking")
+  const statusRef = useRef<ScanStatus>(status)
+  function setStatus(next: ScanStatus | ((current: ScanStatus) => ScanStatus)) {
+    const resolved = typeof next === "function" ? next(statusRef.current) : next
+    statusRef.current = resolved
+    setStatusState(resolved)
+  }
   useEffect(() => {
     if (effectiveNameIndex && status === "loading") setStatus("looking")
   }, [effectiveNameIndex, status])
@@ -806,7 +821,10 @@ function ScanSession({
   const [torchLevel, setTorchLevel] = useState(0)
   const [zoom, setZoom] = useState(1)
   const [cardUpsideDown, setCardUpsideDown] = useState(false)
-  const [cardTooFar, setCardTooFar] = useState(false)
+  const frameCueState = useRef(newFrameCueState())
+  const lastFrameCueRef = useRef<FrameCue>({ kind: "looking" })
+  const [cueNow, setCueNow] = useState(() => Date.now())
+  const [upgradeWindowEndsAt, setUpgradeWindowEndsAt] = useState<number>()
   const rescanTargetIdRef = useRef<number>(undefined)
   const prevPreviewRef = useRef<{ id: number; imageUrl?: string }>(undefined)
   const [slidingOutImage, setSlidingOutImage] = useState<string>()
@@ -934,26 +952,25 @@ function ScanSession({
   const [flight, setFlight] = useState<{
     id: number
     name: string
-    imageUrl?: string
+    initialImageUrl?: string
+    previousImageUrl?: string
     from?: ReturnType<typeof outlinedCardInView>
   }>()
+  const flightTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const outlinedCard = useRef<ReturnType<typeof outlinedCardInView>>(undefined)
   const pausedOnSame = status === "same"
   const flash = useSharedValue(0)
   const sessionPulse = useSharedValue(0)
   const sessionPulseTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const tint = theme.colors.tint
+  const headerBorderColor = theme.colors.border
   const baseFrameBorder = pausedOnSame ? "rgba(255,255,255,0.42)" : ON_CAMERA
   const flashingFrame = useAnimatedStyle(() => ({
     borderColor: interpolateColor(flash.value, [0, 1], [baseFrameBorder, tint]),
   }))
   const pulsingSession = useAnimatedStyle(() => ({
     transform: [{ scale: 1 + sessionPulse.value * 0.06 }],
-    backgroundColor: interpolateColor(
-      sessionPulse.value,
-      [0, 1],
-      ["rgba(255,255,255,0)", "rgba(255,255,255,0.18)"],
-    ),
+    borderColor: interpolateColor(sessionPulse.value, [0, 1], [headerBorderColor, tint]),
   }))
 
   useEffect(() => {
@@ -1042,6 +1059,7 @@ function ScanSession({
     return () => {
       clearTimeout(batchTimer.current)
       clearTimeout(sessionPulseTimer.current)
+      clearTimeout(flightTimer.current)
       for (const timer of timers.values()) clearTimeout(timer)
     }
   }, [])
@@ -1343,13 +1361,17 @@ function ScanSession({
       return
     }
     sessionPulseTimer.current = setTimeout(pulse, SESSION_PULSE_DELAY_MS)
+    clearTimeout(flightTimer.current)
+    const previousCard = addedRef.current[0]
     setFlight({
       id: card.id,
       name: card.name,
-      imageUrl: card.imageUrl,
+      initialImageUrl: card.imageUrl,
+      previousImageUrl:
+        previousCard && previousCard.id !== card.id ? previousCard.imageUrl : undefined,
       from: outlinedCard.current,
     })
-    setTimeout(
+    flightTimer.current = setTimeout(
       () => setFlight((current) => (current?.id === card.id ? undefined : current)),
       SCAN_FLIGHT_MS,
     )
@@ -1682,7 +1704,6 @@ function ScanSession({
       photo.detection?.rectangles.some((rect) => rect.rejected === "size") ||
       (outlinedCard.current && outlinedCard.current.width < frame.width * 0.72),
     )
-    setCardTooFar((current) => (current === nextTooFar ? current : nextTooFar))
     if (frameRead.frameHint.isToken) session.current.tokenSkipped += 1
     const now = Date.now()
     const lockedSet = setLock.trim().toUpperCase()
@@ -1798,24 +1819,74 @@ function ScanSession({
           ? { ...named, reads: named.reads + 1 }
           : { name: match.name, firstAt: now, reads: 1 }
     }
+    const syncFrameCue = (acceptedOrHeld: boolean) => {
+      observeFrameCue(frameCueState.current, {
+        now,
+        hasCardOutline: Boolean(photo.cardCorners),
+        cardTooFar: nextTooFar,
+        acceptedOrHeld,
+        unreadableStep: step.kind === "unread" || step.kind === "steady",
+      })
+      const currentStatus = statusRef.current
+      const currentLast = addedRef.current[0]
+      const printingUncertain = Boolean(
+        currentLast &&
+        (currentLast.confidence?.printing === "amber" ||
+          currentLast.confidence?.printing === "red"),
+      )
+      const lastMatchesHeld = Boolean(
+        currentLast &&
+        (currentStatus === "same" ||
+          (typeof currentStatus === "object" &&
+            "alreadyInDeck" in currentStatus &&
+            currentStatus.alreadyInDeck === currentLast.name)),
+      )
+      const nextCue = resolveFrameCue(frameCueState.current, {
+        now,
+        status: currentStatus,
+        catalogUnavailable,
+        catalogOffline: catalogSync.offline,
+        catalogLoading,
+        showLanguageHint: Boolean(
+          (showLanguageHint || triggeredLanguageHint) && showJaOption && catalogGame === game,
+        ),
+        showChineseHint: Boolean(
+          (showChineseHint || triggeredChineseHint) && hasPokemonLanguagePicker,
+        ),
+        hasScannedAny: addedRef.current.length > 0,
+        lastMatchesHeld,
+        printingUncertain,
+        lastAcceptedAt: scan.lastAccepted?.acceptedAt,
+      })
+      if (!frameCueEqual(lastFrameCueRef.current, nextCue)) {
+        lastFrameCueRef.current = nextCue
+        setCueNow(now)
+      }
+    }
     switch (step.kind) {
       case "empty":
         if (!scan.held) setStatus("looking")
+        syncFrameCue(Boolean(scan.held))
         return
       case "unread":
         // why: glare can hide the name of a card that was already read, and that card is still the one in view.
         if (!scan.held) setStatus(effectiveNameIndex ? "unsure" : "loading")
+        syncFrameCue(Boolean(scan.held))
         return
       case "held":
-        return showSameCard(step.name)
+        showSameCard(step.name)
+        syncFrameCue(true)
+        return
       case "cooldown":
         if (step.show === "moved") setStatus(heldCardStatus(step.name))
         else if (step.show === "same") showSameCard(step.name)
+        syncFrameCue(true)
         return
       case "steady":
         if (step.voting) prepareScanHaptics()
         // why: glare can let one frame read a card behind the held one, and the held card's prompt still applies.
         if (!scan.held) setStatus("steady")
+        syncFrameCue(Boolean(scan.held))
         return
       case "locked":
         foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
@@ -1825,8 +1896,16 @@ function ScanSession({
         setStatus({
           error: translate("decks:cardScan.notInLockedSet", { card: step.name, set: lockedSet }),
         })
+        syncFrameCue(true)
         return
     }
+    observeFrameCue(frameCueState.current, {
+      now,
+      hasCardOutline: Boolean(photo.cardCorners),
+      cardTooFar: nextTooFar,
+      acceptedOrHeld: true,
+      unreadableStep: false,
+    })
     const { frameKey, resolved, bottomHint, judgment } = step
     // why: the card counts as in the deck from here, before add() puts it in addedRef.
     if (!onMatchScan) {
@@ -1934,6 +2013,12 @@ function ScanSession({
         acceptedAt: now,
       }
       holdCameraAdd(scan, frameKey, existing.id)
+      setUpgradeWindowEndsAt(
+        confidence.printing === "amber" || confidence.printing === "red"
+          ? now + IN_FRAME_UPGRADE_WINDOW_MS
+          : undefined,
+      )
+      setCueNow(now)
       scanHaptic(overallConfidence(confidence) === "red" ? "skipped" : "added")
       return
     }
@@ -1962,6 +2047,12 @@ function ScanSession({
       },
     )
     holdCameraAdd(scan, frameKey, scanId)
+    setUpgradeWindowEndsAt(
+      confidence.printing === "amber" || confidence.printing === "red"
+        ? now + IN_FRAME_UPGRADE_WINDOW_MS
+        : undefined,
+    )
+    setCueNow(now)
     if (scanId === undefined) return
     if (judgment.typeOnly) session.current.energySymbolAdds += 1
     if (heldScanBefore !== undefined && heldScanBefore !== scanId) {
@@ -2082,14 +2173,20 @@ function ScanSession({
       return
     rescanTargetIdRef.current = undefined
     releaseHeld(scanState.current)
+    resetFrameCueTiming(frameCueState.current)
+    setUpgradeWindowEndsAt(undefined)
     diagnostics.noteRepeatTap()
     setStatus("looking")
+    setCueNow(Date.now())
   }
 
   function rescanLast(target: ScannedCard) {
     rescanTargetIdRef.current = target.id
     releaseHeld(scanState.current)
+    resetFrameCueTiming(frameCueState.current)
+    setUpgradeWindowEndsAt(undefined)
     setStatus("looking")
+    setCueNow(Date.now())
   }
 
   function reportScanError({
@@ -2199,6 +2296,7 @@ function ScanSession({
     }
     if (scanState.current.lastAccepted?.id === target.id) {
       scanState.current.lastAccepted = undefined
+      setUpgradeWindowEndsAt(undefined)
     }
     const tally = cameraAdds.current.get(target.id)
     if (edit.fromUser !== false && printingChanged && tally) {
@@ -2310,6 +2408,7 @@ function ScanSession({
     rejectedBySetLock.current.clear()
     // why: refining under the new lock could move the card just added to another printing.
     scanState.current.lastAccepted = undefined
+    setUpgradeWindowEndsAt(undefined)
     setSettingsSheet(undefined)
   }
 
@@ -2378,7 +2477,10 @@ function ScanSession({
       setStatus(heldCardStatus(correction.name))
     }
     matchedScanIds.current.delete(wrong.id)
-    if (scan.lastAccepted?.id === wrong.id) scan.lastAccepted = undefined
+    if (scan.lastAccepted?.id === wrong.id) {
+      scan.lastAccepted = undefined
+      setUpgradeWindowEndsAt(undefined)
+    }
     setAdded((current) => current.filter((card) => card.id !== wrong.id))
     const stillWaiting = waiting.current.findIndex((card) => card.id === wrong.id)
     const retryTimer = retryTimers.current.get(wrong.id)
@@ -2428,6 +2530,7 @@ function ScanSession({
     matchedScanIds.current.delete(currentCard.id)
     if (scanState.current.lastAccepted?.id === currentCard.id) {
       scanState.current.lastAccepted = undefined
+      setUpgradeWindowEndsAt(undefined)
     }
     setAdded((current) => current.filter((entry) => entry.id !== currentCard.id))
     const stillWaiting = waiting.current.findIndex((entry) => entry.id === currentCard.id)
@@ -2555,11 +2658,16 @@ function ScanSession({
   const displayCard = pendingOffer?.card ?? last
   const displayId = displayCard?.id
   const displayImageUrl = displayCard?.imageUrl
+  const flyingCard = flight ? added.find((card) => card.id === flight.id) : undefined
+  const flightImageUrl = flyingCard?.imageUrl ?? flight?.initialImageUrl
+  const displayInFlight = Boolean(flight && displayCard && flight.id === displayCard.id)
+  const displayedThumbImage = displayInFlight ? flight?.previousImageUrl : displayCard?.imageUrl
   useEffect(() => {
     const prev = prevPreviewRef.current
     prevPreviewRef.current =
       displayId !== undefined ? { id: displayId, imageUrl: displayImageUrl } : undefined
     if (
+      displayInFlight ||
       reducedMotion !== false ||
       !prev?.imageUrl ||
       prev.id !== displayId ||
@@ -2575,7 +2683,7 @@ function ScanSession({
     slideProgress.value = withTiming(1, { duration: 280 })
     const timer = setTimeout(() => setSlidingOutImage(undefined), 300)
     return () => clearTimeout(timer)
-  }, [displayId, displayImageUrl, reducedMotion, slideProgress])
+  }, [displayId, displayImageUrl, displayInFlight, reducedMotion, slideProgress])
   const failedCount = added.filter((card) => card.state === "failed").length
   const retryingCount = added.filter((card) => card.state === "retrying").length
   const confirmedCount = added.length - failedCount - retryingCount
@@ -2583,20 +2691,18 @@ function ScanSession({
     translate("decks:cardScan.addedCount", { count: confirmedCount }),
     retryingCount ? translate("decks:cardScan.retryingCount", { count: retryingCount }) : "",
     failedCount ? translate("decks:cardScan.failedCount", { count: failedCount }) : "",
-    sessionTotalCents !== undefined
+    showPrices && sessionTotalCents !== undefined
       ? translate("decks:cardScan.sessionTotal", {
           total: formatCurrency(sessionTotalCents, "USD"),
         })
       : "",
   ])
-  const sessionStripSummary = joinParts([
-    translate("decks:cardScan.addedCount", { count: confirmedCount }),
-    retryingCount ? translate("decks:cardScan.retryingCount", { count: retryingCount }) : "",
-    failedCount ? translate("decks:cardScan.failedCount", { count: failedCount }) : "",
-    sessionTotalCents !== undefined && added.length > 0
-      ? formatCurrency(sessionTotalCents, "USD")
-      : "",
-  ])
+  const headerLogLabel =
+    added.length === 0
+      ? translate("decks:cardScan.log")
+      : showPrices && sessionTotalCents !== undefined
+        ? joinParts([formatNumber(confirmedCount), formatCurrency(sessionTotalCents, "USD")])
+        : joinParts([translate("decks:cardScan.log"), formatNumber(confirmedCount)])
   const scanning =
     Boolean(permission?.granted) &&
     !fixing &&
@@ -2614,6 +2720,7 @@ function ScanSession({
     !reviewing
   useEffect(() => {
     scanningRef.current = scanning
+    if (!scanning) resetFrameCueTiming(frameCueState.current)
   }, [scanning])
 
   function finishChoicesFor(card: ScannedCard | undefined) {
@@ -2867,9 +2974,10 @@ function ScanSession({
 
   const canSwitchGame = Boolean(onGameChange && scannableSystems.length > 1)
   const displaySlot = displayCard?.slot
+  const lastCanPickPrinting = Boolean(displayCard && canEditPrinting(displayCard))
   const lastDetails = displayCard
     ? joinParts([
-        displayCard.setCode ? displayCard.setCode.toUpperCase() : "",
+        !lastCanPickPrinting && displayCard.setCode ? displayCard.setCode.toUpperCase() : "",
         displayCard.collectorNumber ? `#${displayCard.collectorNumber}` : "",
         displayCard.condition !== "NM"
           ? translate(`decks:cardScan.condition.${displayCard.condition}`)
@@ -2884,7 +2992,6 @@ function ScanSession({
           of: displaySlot.of,
         })
       : undefined
-  const lastCanPickPrinting = Boolean(displayCard && canEditPrinting(displayCard))
   const offerTargets = useMemo(
     () =>
       pendingOffer && replaceTargets
@@ -2936,6 +3043,47 @@ function ScanSession({
         })
       : []
   }, [pendingOffer, replaceTargets, replacingCard])
+  const railBottom = Math.max(insets.bottom + spacing.xxs, spacing.md)
+  const overlayBottomPadding = railBottom + 44 + spacing.xs
+  const lastPrintingUncertain = Boolean(
+    last && (last.confidence?.printing === "amber" || last.confidence?.printing === "red"),
+  )
+  useEffect(() => {
+    if (!lastPrintingUncertain || upgradeWindowEndsAt === undefined) return
+    const remaining = upgradeWindowEndsAt + 50 - Date.now()
+    if (remaining <= 0) return
+    const timer = setTimeout(() => setCueNow(Date.now()), remaining)
+    return () => clearTimeout(timer)
+  }, [lastPrintingUncertain, upgradeWindowEndsAt])
+  const lastMatchesHeld = Boolean(
+    last &&
+    (pausedOnSame ||
+      (typeof status === "object" &&
+        "alreadyInDeck" in status &&
+        status.alreadyInDeck === last.name)),
+  )
+  const frameCue = resolveFrameCue(frameCueState.current, {
+    now: cueNow,
+    status,
+    catalogUnavailable,
+    catalogOffline: catalogSync.offline,
+    catalogLoading,
+    showLanguageHint: Boolean(showLanguageHint && showJaOption && catalogGame === game),
+    showChineseHint: Boolean(showChineseHint && hasPokemonLanguagePicker),
+    hasScannedAny: added.length > 0,
+    lastMatchesHeld,
+    printingUncertain: lastPrintingUncertain,
+    lastAcceptedAt:
+      upgradeWindowEndsAt !== undefined
+        ? upgradeWindowEndsAt - IN_FRAME_UPGRADE_WINDOW_MS
+        : undefined,
+  })
+  lastFrameCueRef.current = frameCue
+  const emptyPromptTx = onMatchScan
+    ? "decks:pullList.scanPrompt"
+    : onScanPrinting
+      ? "decks:collection.emptySession"
+      : "decks:cardScan.empty"
 
   return (
     <>
@@ -2959,37 +3107,33 @@ function ScanSession({
             }
             onTitlePress={canSwitchGame ? () => setChoosingGame(true) : undefined}
             LeftActionComponent={
-              hasPokemonLanguagePicker ? (
-                <TouchableOpacity
-                  testID="card-scan-catalog-language"
-                  accessibilityRole="button"
-                  accessibilityLabel={joinParts([
-                    translate("decks:cardScan.catalogLanguage"),
-                    translate(
-                      pokemonScanLanguage === "ja"
-                        ? "decks:cardScan.catalogLanguageJa"
-                        : "decks:cardScan.catalogLanguageEn",
-                    ),
-                  ])}
-                  style={themed($headerLanguageButton)}
-                  onPress={() => setChoosingCatalogLanguage(true)}
-                >
-                  <Text
-                    size="sm"
-                    weight="medium"
-                    style={{
-                      color:
-                        pokemonScanLanguage === "ja" ? theme.colors.tint : theme.colors.textDim,
-                    }}
-                    tx={
-                      pokemonScanLanguage === "ja"
-                        ? "decks:cardScan.catalogLanguageJa"
-                        : "decks:cardScan.catalogLanguageEn"
-                    }
+              <TouchableOpacity
+                testID="card-scan-review"
+                accessibilityRole="button"
+                accessibilityLabel={joinParts([translate("decks:cardScan.review"), addedSummary])}
+                style={themed($headerLogButton)}
+                onPress={() => setReviewing(true)}
+              >
+                <Animated.View style={[themed($headerLogPill), pulsingSession]}>
+                  <Icon
+                    icon="list"
+                    size={14}
+                    color={failedCount > 0 ? CAMERA_WARN : theme.colors.tint}
                   />
-                  <Icon icon="chevronDown" size={14} color={theme.colors.tint} />
-                </TouchableOpacity>
-              ) : undefined
+                  <Text
+                    size="xs"
+                    weight="semiBold"
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
+                    style={[
+                      $tabular,
+                      { color: added.length > 0 ? theme.colors.text : theme.colors.textDim },
+                    ]}
+                    text={headerLogLabel}
+                  />
+                </Animated.View>
+              </TouchableOpacity>
             }
             rightTx="common:done"
             onRightPress={() => void close()}
@@ -3032,81 +3176,21 @@ function ScanSession({
               <GestureDetector gesture={pinchZoom}>
                 <Pressable
                   testID="card-scan-add-another"
-                  style={[$overlay, { paddingBottom: Math.max(insets.bottom, spacing.xs) + 56 }]}
+                  style={[$overlay, { paddingBottom: overlayBottomPadding }]}
                   accessible={false}
                   onPress={addAnother}
                   accessibilityElementsHidden={reviewing}
                   importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
                 >
-                  <View style={$topSpacer} />
                   {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
                   <View
                     style={$readout}
                     onStartShouldSetResponder={() => true}
                     onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
                   >
-                    <View style={$sessionStrip}>
-                      {into ? (
-                        hasIntoOptions ? (
-                          <TouchableOpacity
-                            testID="card-scan-into"
-                            accessibilityRole="button"
-                            accessibilityLabel={into.title}
-                            style={$sessionInto}
-                            onPress={() => setChoosingInto(true)}
-                          >
-                            <Text
-                              size="xs"
-                              weight="medium"
-                              numberOfLines={1}
-                              style={[$onCamera, $sessionIntoText]}
-                              text={into.title}
-                            />
-                            <Icon icon="chevronDown" size={14} color={theme.colors.tint} />
-                          </TouchableOpacity>
-                        ) : (
-                          <View testID="card-scan-into" style={$sessionInto}>
-                            <Text
-                              size="xs"
-                              weight="medium"
-                              numberOfLines={1}
-                              style={[$onCameraDim, $sessionIntoText]}
-                              text={into.title}
-                            />
-                          </View>
-                        )
-                      ) : null}
-                      <TouchableOpacity
-                        testID="card-scan-review"
-                        accessibilityRole="button"
-                        accessibilityLabel={translate("decks:cardScan.review")}
-                        accessibilityState={{ disabled: added.length === 0 }}
-                        disabled={added.length === 0}
-                        style={$sessionLogButton}
-                        onPress={() => setReviewing(true)}
-                      >
-                        <Animated.View style={[$sessionLogPill, pulsingSession]}>
-                          <Text
-                            size="xs"
-                            weight="medium"
-                            numberOfLines={1}
-                            style={[added.length > 0 ? $onCamera : $onCameraDim, $tabular]}
-                            text={sessionStripSummary}
-                          />
-                          <Icon
-                            icon="list"
-                            size={14}
-                            color={added.length > 0 ? theme.colors.tint : ON_CAMERA_DIM}
-                          />
-                        </Animated.View>
-                      </TouchableOpacity>
-                    </View>
                     {displayCard ? (
                       <>
-                        <View
-                          style={$readoutMain}
-                          onLayout={(event) => setReadoutRowY(event.nativeEvent.layout.y)}
-                        >
+                        <View style={$readoutMain}>
                           <TouchableOpacity
                             testID="card-scan-preview"
                             accessibilityRole="button"
@@ -3139,24 +3223,30 @@ function ScanSession({
                                   </Animated.View>
                                 ) : null}
                                 <Animated.View style={[$previewThumbSlide, slideInStyle]}>
-                                  <CardImage
-                                    game={game}
-                                    source={displayCard.imageUrl}
-                                    compact
-                                    style={$previewReadoutImage}
-                                    accessibilityLabel={displayCard.name}
-                                  />
-                                  <CardFinishOverlay
-                                    finish={displayCard.finish}
-                                    variant={
-                                      lastPrinting
-                                        ? copyVariant(lastPrinting, displayCard.finish, game)
-                                        : undefined
-                                    }
-                                    width={PREVIEW_IMAGE.width}
-                                    height={PREVIEW_IMAGE.height}
-                                    badgeSize={22}
-                                  />
+                                  {displayedThumbImage ? (
+                                    <CardImage
+                                      game={game}
+                                      source={displayedThumbImage}
+                                      compact
+                                      style={$previewReadoutImage}
+                                      accessibilityLabel={displayCard.name}
+                                    />
+                                  ) : (
+                                    <View style={$previewThumbPlaceholder} />
+                                  )}
+                                  {!displayInFlight ? (
+                                    <CardFinishOverlay
+                                      finish={displayCard.finish}
+                                      variant={
+                                        lastPrinting
+                                          ? copyVariant(lastPrinting, displayCard.finish, game)
+                                          : undefined
+                                      }
+                                      width={PREVIEW_IMAGE.width}
+                                      height={PREVIEW_IMAGE.height}
+                                      badgeSize={22}
+                                    />
+                                  ) : null}
                                 </Animated.View>
                               </View>
                             </View>
@@ -3165,79 +3255,86 @@ function ScanSession({
                             <TouchableOpacity
                               accessibilityRole="button"
                               accessibilityLabel={cardConfidenceLabel(displayCard)}
-                              style={$readoutInfoRow}
+                              style={$readoutHeaderTap}
                               onPress={() => {
                                 if (lastCanPickPrinting) setPickingPrinting({ card: displayCard })
                                 else setPreviewing(displayCard)
                               }}
                             >
-                              <View style={$readoutText}>
+                              <View style={$readoutInfoRow}>
                                 <Text
                                   size="sm"
                                   weight="semiBold"
                                   numberOfLines={2}
-                                  style={$onCamera}
+                                  style={[$onCamera, $readoutName]}
                                   text={cardLabel(displayCard)}
                                 />
-                                {lastDetails ||
-                                slotStatus ||
-                                displaySlot?.kind === "extra" ||
-                                (!pendingOffer && displayCard.matchDetail) ? (
+                                {showPrices &&
+                                displayCard.retailCents !== undefined &&
+                                !displaySlot ? (
                                   <Text
-                                    size="xs"
-                                    numberOfLines={1}
-                                    style={{ color: theme.colors.tint }}
-                                  >
-                                    {joinParts([
-                                      lastDetails,
-                                      slotStatus,
-                                      !pendingOffer ? (displayCard.matchDetail ?? "") : "",
-                                      displaySlot?.kind === "extra" && displaySlot.replaced
-                                        ? translate("decks:cardScan.replacedCard", {
-                                            card: displaySlot.replaced.name,
-                                          })
-                                        : "",
-                                    ])}
-                                    {displaySlot?.kind === "extra" && !displaySlot.replaced ? (
-                                      <>
-                                        {lastDetails ? separator("common:separator") : null}
-                                        <Text
-                                          size="xs"
-                                          style={$onCameraWarn}
-                                          tx="decks:cardScan.extra"
-                                        />
-                                      </>
-                                    ) : null}
-                                  </Text>
-                                ) : null}
-                                {pendingOffer ? (
-                                  <Text
-                                    testID="card-scan-offer-status"
-                                    size="xs"
-                                    numberOfLines={1}
-                                    style={$onCameraWarn}
-                                    text={pendingOffer.feedback.message}
-                                  />
-                                ) : displayCard.state !== "added" ? (
-                                  <Text
-                                    size="xs"
-                                    style={$onCameraDim}
-                                    tx={`decks:cardScan.state.${displayCard.state}`}
+                                    size="sm"
+                                    weight="semiBold"
+                                    style={[$onCamera, $tabular, $readoutPrice]}
+                                    text={formatCurrency(displayCard.retailCents, "USD")}
                                   />
                                 ) : null}
                               </View>
-                              {displayCard.retailCents !== undefined && !displaySlot ? (
+                              {lastDetails ||
+                              slotStatus ||
+                              displaySlot?.kind === "extra" ||
+                              (!pendingOffer && displayCard.matchDetail) ? (
+                                <Text size="xs" numberOfLines={1} style={$readoutMetaText}>
+                                  {joinParts([
+                                    lastDetails,
+                                    slotStatus,
+                                    !pendingOffer ? (displayCard.matchDetail ?? "") : "",
+                                    displaySlot?.kind === "extra" && displaySlot.replaced
+                                      ? translate("decks:cardScan.replacedCard", {
+                                          card: displaySlot.replaced.name,
+                                        })
+                                      : "",
+                                  ])}
+                                  {displaySlot?.kind === "extra" && !displaySlot.replaced ? (
+                                    <>
+                                      {lastDetails ? separator("common:separator") : null}
+                                      <Text
+                                        size="xs"
+                                        style={$onCameraWarn}
+                                        tx="decks:cardScan.extra"
+                                      />
+                                    </>
+                                  ) : null}
+                                </Text>
+                              ) : null}
+                              {pendingOffer ? (
                                 <Text
-                                  size="sm"
-                                  weight="semiBold"
-                                  style={[$onCamera, $tabular, $readoutPrice]}
-                                  text={formatCurrency(displayCard.retailCents, "USD")}
+                                  testID="card-scan-offer-status"
+                                  size="xs"
+                                  numberOfLines={1}
+                                  style={$onCameraWarn}
+                                  text={pendingOffer.feedback.message}
+                                />
+                              ) : displayCard.state !== "added" ? (
+                                <Text
+                                  size="xs"
+                                  style={$onCameraDim}
+                                  tx={`decks:cardScan.state.${displayCard.state}`}
                                 />
                               ) : null}
-                              {lastCanPickPrinting ? (
-                                <Icon icon="forward" size={16} color={ON_CAMERA_DIM} />
-                              ) : null}
                             </TouchableOpacity>
+                            {into && !deck ? (
+                              <View testID="card-scan-into-pill" style={$readoutDestination}>
+                                <Icon icon="forward" size={11} color={ON_CAMERA_DIM} />
+                                <Text
+                                  size="xxs"
+                                  weight="medium"
+                                  numberOfLines={1}
+                                  style={$readoutDestinationText}
+                                  text={into.label ?? into.title}
+                                />
+                              </View>
+                            ) : null}
                             <LastCardBar items={barItems(displayCard)} />
                           </View>
                         </View>
@@ -3312,15 +3409,39 @@ function ScanSession({
                       >
                         <Text
                           size="sm"
-                          style={[$onCameraDim, $readoutText]}
-                          tx={
-                            onMatchScan
-                              ? "decks:pullList.scanPrompt"
-                              : onScanPrinting
-                                ? "decks:collection.emptySession"
-                                : "decks:cardScan.empty"
-                          }
+                          style={[$onCameraDim, $readoutEmptyText]}
+                          tx={emptyPromptTx}
                         />
+                        {into ? (
+                          hasIntoOptions ? (
+                            <TouchableOpacity
+                              testID="card-scan-into-empty"
+                              accessibilityRole="button"
+                              accessibilityLabel={into.title}
+                              style={$emptyDestination}
+                              onPress={() => setChoosingInto(true)}
+                            >
+                              <Text
+                                size="xs"
+                                weight="medium"
+                                numberOfLines={1}
+                                style={$onCamera}
+                                text={into.title}
+                              />
+                              <Icon icon="chevronDown" size={13} color={theme.colors.tint} />
+                            </TouchableOpacity>
+                          ) : (
+                            <View testID="card-scan-into-empty" style={$emptyDestination}>
+                              <Text
+                                size="xs"
+                                weight="medium"
+                                numberOfLines={1}
+                                style={$onCameraDim}
+                                text={into.title}
+                              />
+                            </View>
+                          )
+                        ) : null}
                       </View>
                     )}
                   </View>
@@ -3341,41 +3462,45 @@ function ScanSession({
                         ]}
                       >
                         <View style={$hintSlot} pointerEvents="box-none">
-                          {catalogUnavailable ? (
-                            catalogSync.offline ? (
+                          {frameCue.kind === "catalogOffline" ? (
+                            <View style={$framePill}>
                               <Text
                                 testID="card-scan-catalog-offline"
-                                size="sm"
+                                size="xs"
+                                weight="medium"
                                 numberOfLines={2}
-                                style={$hint}
+                                style={$framePillText}
                                 tx="decks:cardScan.catalogOffline"
                               />
-                            ) : (
-                              <TouchableOpacity
-                                testID="card-scan-catalog-retry"
-                                accessibilityRole="button"
-                                style={[$samePill, { borderColor: CAMERA_WARN }]}
-                                hitSlop={PILL_HIT_SLOP}
-                                onPress={catalogSync.retry}
-                              >
-                                <Text
-                                  size="sm"
-                                  weight="medium"
-                                  numberOfLines={1}
-                                  style={{ color: CAMERA_WARN }}
-                                  tx="decks:cardScan.catalogRetry"
-                                />
-                              </TouchableOpacity>
-                            )
-                          ) : catalogLoading ? (
-                            <Text
-                              testID="card-scan-catalog-loading"
-                              size="sm"
-                              numberOfLines={2}
-                              style={$hint}
-                              tx="decks:cardScan.loading"
-                            />
-                          ) : typeof status === "object" && "feedback" in status ? (
+                            </View>
+                          ) : frameCue.kind === "catalogRetry" ? (
+                            <TouchableOpacity
+                              testID="card-scan-catalog-retry"
+                              accessibilityRole="button"
+                              style={[$samePill, { borderColor: CAMERA_WARN }]}
+                              hitSlop={PILL_HIT_SLOP}
+                              onPress={catalogSync.retry}
+                            >
+                              <Text
+                                size="xs"
+                                weight="medium"
+                                numberOfLines={1}
+                                style={{ color: CAMERA_WARN }}
+                                tx="decks:cardScan.catalogRetry"
+                              />
+                            </TouchableOpacity>
+                          ) : frameCue.kind === "catalogLoading" ? (
+                            <View style={$framePill}>
+                              <Text
+                                testID="card-scan-catalog-loading"
+                                size="xs"
+                                weight="medium"
+                                numberOfLines={1}
+                                style={$framePillText}
+                                tx="decks:cardScan.loading"
+                              />
+                            </View>
+                          ) : frameCue.kind === "feedback" ? (
                             <TouchableOpacity
                               testID="card-scan-match-feedback"
                               accessibilityRole="button"
@@ -3383,9 +3508,9 @@ function ScanSession({
                                 $samePill,
                                 {
                                   borderColor:
-                                    status.tone === "matched"
+                                    frameCue.tone === "matched"
                                       ? theme.colors.tint
-                                      : status.tone === "already"
+                                      : frameCue.tone === "already"
                                         ? CAMERA_WARN
                                         : ON_CAMERA_DIM,
                                 },
@@ -3393,25 +3518,47 @@ function ScanSession({
                               hitSlop={PILL_HIT_SLOP}
                               onPress={addAnother}
                             >
-                              {status.tone === "matched" ? (
+                              {frameCue.tone === "matched" ? (
                                 <Icon icon="check" size={14} color={theme.colors.tint} />
                               ) : null}
                               <Text
-                                size="sm"
+                                size="xs"
                                 weight="medium"
                                 numberOfLines={1}
                                 style={{
                                   color:
-                                    status.tone === "matched"
+                                    frameCue.tone === "matched"
                                       ? theme.colors.tint
-                                      : status.tone === "already"
+                                      : frameCue.tone === "already"
                                         ? CAMERA_WARN
                                         : ON_CAMERA,
                                 }}
-                                text={status.feedback}
+                                text={frameCue.message}
                               />
                             </TouchableOpacity>
-                          ) : pausedOnSame ? (
+                          ) : frameCue.kind === "error" ? (
+                            <View style={[$samePill, { borderColor: CAMERA_WARN }]}>
+                              <Text
+                                size="xs"
+                                weight="medium"
+                                numberOfLines={2}
+                                style={[$framePillText, { color: CAMERA_WARN }]}
+                                text={frameCue.message}
+                              />
+                            </View>
+                          ) : frameCue.kind === "alreadyInDeck" ? (
+                            <View style={$framePill}>
+                              <Text
+                                size="xs"
+                                weight="medium"
+                                numberOfLines={1}
+                                style={$framePillText}
+                                text={translate("decks:cardScan.alreadyInDeck", {
+                                  card: frameCue.card,
+                                })}
+                              />
+                            </View>
+                          ) : frameCue.kind === "same" ? (
                             <TouchableOpacity
                               testID="card-scan-same-pill"
                               accessibilityRole="button"
@@ -3421,14 +3568,14 @@ function ScanSession({
                             >
                               <Icon icon="check" size={14} color={theme.colors.tint} />
                               <Text
-                                size="sm"
+                                size="xs"
                                 weight="medium"
                                 numberOfLines={1}
                                 style={{ color: theme.colors.tint }}
-                                text={statusText(status)}
+                                tx="decks:cardScan.same"
                               />
                             </TouchableOpacity>
-                          ) : showLanguageHint && showJaOption && catalogGame === game ? (
+                          ) : frameCue.kind === "languageHint" ? (
                             <TouchableOpacity
                               testID="card-scan-language-hint"
                               accessibilityRole="button"
@@ -3445,38 +3592,48 @@ function ScanSession({
                               }}
                             >
                               <Text
-                                size="sm"
+                                size="xs"
                                 weight="medium"
                                 numberOfLines={1}
                                 style={{ color: theme.colors.tint }}
                                 tx="decks:cardScan.switchToJapaneseHint"
                               />
                             </TouchableOpacity>
-                          ) : showChineseHint && hasPokemonLanguagePicker ? (
-                            <Text
-                              testID="card-scan-chinese-hint"
-                              size="sm"
-                              numberOfLines={2}
-                              style={$hint}
-                              tx="decks:cardScan.chineseComingSoonHint"
-                            />
-                          ) : (
-                            <Text
-                              size="sm"
-                              numberOfLines={2}
-                              style={$hint}
-                              text={statusText(status)}
-                            />
-                          )}
+                          ) : frameCue.kind === "chineseHint" ? (
+                            <View style={$framePill}>
+                              <Text
+                                testID="card-scan-chinese-hint"
+                                size="xs"
+                                weight="medium"
+                                numberOfLines={2}
+                                style={$framePillText}
+                                tx="decks:cardScan.chineseComingSoonHint"
+                              />
+                            </View>
+                          ) : frameCue.kind === "unsure" ? (
+                            <View style={$framePill}>
+                              <Text
+                                testID="card-scan-unsure-cue"
+                                size="xs"
+                                weight="medium"
+                                numberOfLines={1}
+                                style={$framePillText}
+                                tx="decks:cardScan.unsure"
+                              />
+                            </View>
+                          ) : frameCue.kind === "looking" ? (
+                            <View style={$framePill}>
+                              <Text
+                                size="xs"
+                                weight="medium"
+                                numberOfLines={1}
+                                style={$framePillText}
+                                tx="decks:cardScan.looking"
+                              />
+                            </View>
+                          ) : null}
                         </View>
-                        {(pausedOnSame ||
-                          (typeof status === "object" &&
-                            "alreadyInDeck" in status &&
-                            last !== undefined &&
-                            status.alreadyInDeck === last.name)) &&
-                        last &&
-                        (last.confidence?.printing === "amber" ||
-                          last.confidence?.printing === "red") ? (
+                        {frameCue.kind === "collectorGuide" && last ? (
                           <View
                             testID="card-scan-collector-guide"
                             pointerEvents="box-none"
@@ -3486,35 +3643,38 @@ function ScanSession({
                             ]}
                           >
                             <View style={$inFrameCueRow}>
-                              <View style={$inFrameCuePill} pointerEvents="none">
-                                <Text
-                                  size="xs"
-                                  weight="semiBold"
-                                  style={$inFrameCueText}
-                                  tx={
-                                    cardTooFar
-                                      ? "decks:cardScan.moveCloserForSet"
-                                      : "decks:cardScan.holdForSet"
-                                  }
-                                />
-                              </View>
-                              <TouchableOpacity
-                                testID="card-scan-rescan"
-                                accessibilityRole="button"
-                                style={[$rescanPill, { backgroundColor: theme.colors.tint }]}
-                                onPress={() => rescanLast(last)}
-                              >
-                                <Text
-                                  size="xs"
-                                  weight="semiBold"
-                                  style={$rescanText}
-                                  tx="decks:cardScan.rescan"
-                                />
-                              </TouchableOpacity>
+                              {frameCue.mode === "rescan" ? (
+                                <TouchableOpacity
+                                  testID="card-scan-rescan"
+                                  accessibilityRole="button"
+                                  style={[$rescanPill, { backgroundColor: theme.colors.tint }]}
+                                  onPress={() => rescanLast(last)}
+                                >
+                                  <Text
+                                    size="xs"
+                                    weight="semiBold"
+                                    style={$rescanText}
+                                    tx="decks:cardScan.rescan"
+                                  />
+                                </TouchableOpacity>
+                              ) : (
+                                <View style={$inFrameCuePill} pointerEvents="none">
+                                  <Text
+                                    size="xs"
+                                    weight="semiBold"
+                                    style={$inFrameCueText}
+                                    tx={
+                                      frameCue.mode === "moveCloser"
+                                        ? "decks:cardScan.moveCloserForSet"
+                                        : "decks:cardScan.holdForSet"
+                                    }
+                                  />
+                                </View>
+                              )}
                             </View>
                             <View style={$collectorGuideBox} pointerEvents="none" />
                           </View>
-                        ) : !pausedOnSame && cardTooFar ? (
+                        ) : frameCue.kind === "tooFar" ? (
                           <View
                             testID="card-scan-distance-cue"
                             pointerEvents="none"
@@ -3536,12 +3696,12 @@ function ScanSession({
                   <View style={$spacer} />
                 </Pressable>
               </GestureDetector>
-              {showPrereleaseHud && frame && !reviewing ? (
+              {frame && !reviewing ? (
                 <ScanRail
-                  frame={frame}
+                  bottom={railBottom}
                   torchLevel={torchLevel}
                   torchLevels={capabilities?.torchLevels ?? 1}
-                  hasTorch={capabilities?.hasTorch ?? true}
+                  hasTorch={showPrereleaseHud && (capabilities?.hasTorch ?? true)}
                   onTorch={() =>
                     setTorchLevel((level) => {
                       const next = nextTorchLevel(level, capabilities?.torchLevels ?? 1)
@@ -3550,13 +3710,34 @@ function ScanSession({
                     })
                   }
                   zoom={
-                    capabilities && capabilities.maxZoom > capabilities.minZoom ? zoom : undefined
+                    showPrereleaseHud && capabilities && capabilities.maxZoom > capabilities.minZoom
+                      ? zoom
+                      : undefined
                   }
                   zoomPresets={capabilities?.zoomPresets}
                   onZoom={(next) => {
                     if (Math.abs(next - 1) > 0.05) session.current.usedZoom = true
                     setZoom(next)
                   }}
+                  language={
+                    hasPokemonLanguagePicker
+                      ? {
+                          code: pokemonScanLanguage.toUpperCase(),
+                          active: pokemonScanLanguage === "ja",
+                          accessibilityLabel: joinParts([
+                            translate("decks:cardScan.catalogLanguage"),
+                            translate(
+                              pokemonScanLanguage === "ja"
+                                ? "decks:cardScan.catalogLanguageJa"
+                                : "decks:cardScan.catalogLanguageEn",
+                            ),
+                          ]),
+                        }
+                      : undefined
+                  }
+                  onLanguage={
+                    hasPokemonLanguagePicker ? () => setChoosingCatalogLanguage(true) : undefined
+                  }
                   onSettings={() => setSettingsSheet("defaults")}
                 />
               ) : null}
@@ -3564,11 +3745,11 @@ function ScanSession({
                 <ScanFlight
                   key={flight.id}
                   name={flight.name}
-                  imageUrl={flight.imageUrl}
+                  imageUrl={flightImageUrl}
                   from={flight.from ?? frame}
                   to={{
                     x: readoutRect.x + READOUT_PADDING + PREVIEW_INSET,
-                    y: readoutRect.y + readoutRowY + spacing.xs + PREVIEW_INSET,
+                    y: readoutRect.y + readoutRowY + READOUT_PADDING + PREVIEW_INSET,
                     ...PREVIEW_IMAGE,
                   }}
                 />
@@ -3626,6 +3807,37 @@ function ScanSession({
                   />
                 ) : null}
               </View>
+              {into ? (
+                hasIntoOptions ? (
+                  <TouchableOpacity
+                    testID="card-scan-into"
+                    accessibilityRole="button"
+                    accessibilityLabel={into.title}
+                    style={themed($reviewDestination)}
+                    onPress={() => setChoosingInto(true)}
+                  >
+                    <Text
+                      size="sm"
+                      weight="medium"
+                      numberOfLines={1}
+                      style={$addedName}
+                      text={into.title}
+                    />
+                    <Icon icon="chevronDown" size={16} color={theme.colors.tint} />
+                  </TouchableOpacity>
+                ) : (
+                  <View testID="card-scan-into" style={themed($reviewDestination)}>
+                    <Text
+                      size="sm"
+                      weight="medium"
+                      tone="dim"
+                      numberOfLines={1}
+                      style={$addedName}
+                      text={into.title}
+                    />
+                  </View>
+                )
+              ) : null}
               <List
                 testID="card-scan-review-list"
                 style={$screen}
@@ -3633,6 +3845,11 @@ function ScanSession({
                 extraData={openSwipeId}
                 keyExtractor={(card) => `${card.id}`}
                 estimatedItemSize={REVIEW_ROW_HEIGHT}
+                ListEmptyComponent={
+                  <View style={themed($reviewEmpty)}>
+                    <Text size="sm" tone="dim" tx={emptyPromptTx} />
+                  </View>
+                }
                 renderItem={({ item }) => {
                   const editable = canEditPrinting(item)
                   const detail = joinParts([
@@ -3758,7 +3975,7 @@ function ScanSession({
                               />
                             ) : null}
                           </View>
-                          {item.retailCents !== undefined ? (
+                          {showPrices && item.retailCents !== undefined ? (
                             <Text
                               size="sm"
                               weight="medium"
@@ -3940,7 +4157,7 @@ function ScanSession({
                   finishLabelFor(previewing),
                   previewing.condition,
                   previewing.language.toUpperCase(),
-                  previewing.retailCents !== undefined
+                  showPrices && previewing.retailCents !== undefined
                     ? formatCurrency(previewing.retailCents, "USD")
                     : "",
                   previewing.matchDetail ?? "",
@@ -4330,15 +4547,21 @@ function ScanSession({
               finish={finish}
               condition={condition}
               setLock={setLock}
+              showPrices={showPrices}
               onFinish={(next) => {
                 setFinish(next)
                 setFinishLocked(next !== "nonfoil")
               }}
               onCondition={setCondition}
-              onSetLock={() => {
-                setSetLockDraft(setLock)
-                setSettingsSheet("setLock")
-              }}
+              onSetLock={
+                showPrereleaseHud
+                  ? () => {
+                      setSetLockDraft(setLock)
+                      setSettingsSheet("setLock")
+                    }
+                  : undefined
+              }
+              onShowPrices={(next) => setSavedShowPrices(next ? "1" : "0")}
             />
           )}
         </View>
@@ -4408,16 +4631,25 @@ const $onCamera: TextStyle = { color: ON_CAMERA }
 const $onCameraDim: TextStyle = { color: ON_CAMERA_DIM }
 const $onCameraWarn: TextStyle = { color: CAMERA_WARN }
 const $tabular: TextStyle = { fontVariant: ["tabular-nums"] }
-const $overlay: ViewStyle = { ...StyleSheet.absoluteFill, gap: spacing.xs }
-const $topSpacer: ViewStyle = { flex: 0.35 }
+const $overlay: ViewStyle = { ...StyleSheet.absoluteFill, paddingTop: spacing.xs, gap: spacing.xs }
 const $spacer: ViewStyle = { flex: 1 }
-const $headerLanguageButton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+const $headerLogButton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  height: "100%",
+  justifyContent: "center",
+  marginStart: spacing.xs,
+  paddingHorizontal: spacing.xxs,
+})
+const $headerLogPill: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
-  gap: spacing.xxxs,
-  height: "100%",
-  paddingStart: spacing.md,
-  paddingEnd: spacing.xs,
+  gap: 6,
+  height: 34,
+  maxWidth: 148,
+  paddingHorizontal: spacing.xs + 2,
+  borderRadius: radius.full,
+  borderWidth: 1,
+  borderColor: colors.border,
+  backgroundColor: colors.surface,
 })
 const $readout: ViewStyle = {
   marginHorizontal: spacing.sm,
@@ -4425,67 +4657,64 @@ const $readout: ViewStyle = {
   overflow: "hidden",
   backgroundColor: CAMERA_BACKING,
 }
-const $sessionStrip: ViewStyle = {
-  flexDirection: "row",
+const $readoutEmptyRow: ViewStyle = {
   alignItems: "center",
-  justifyContent: "space-between",
-  gap: spacing.sm,
-  minHeight: 38,
+  justifyContent: "center",
+  gap: spacing.xs,
+  minHeight: PREVIEW_IMAGE.height + 2 * PREVIEW_INSET + 2 * READOUT_PADDING,
   paddingHorizontal: READOUT_PADDING,
-  backgroundColor: "rgba(0,0,0,0.26)",
-  borderBottomWidth: StyleSheet.hairlineWidth,
-  borderBottomColor: CAMERA_HAIRLINE,
+  paddingVertical: READOUT_PADDING,
 }
-const $sessionInto: ViewStyle = {
+const $readoutEmptyText: TextStyle = { textAlign: "center" }
+const $emptyDestination: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.xxs,
-  flexShrink: 1,
-  minWidth: 0,
-  minHeight: 38,
-}
-const $sessionIntoText: TextStyle = { flexShrink: 1 }
-const $sessionLogButton: ViewStyle = {
-  marginStart: "auto",
-  flexShrink: 0,
-  minHeight: 38,
-  justifyContent: "center",
-}
-const $sessionLogPill: ViewStyle = {
-  flexDirection: "row",
-  alignItems: "center",
-  gap: 6,
-  paddingHorizontal: 6,
-  paddingVertical: 4,
+  minHeight: 44,
+  paddingHorizontal: spacing.md,
   borderRadius: radius.full,
-}
-const $readoutEmptyRow: ViewStyle = {
-  flexDirection: "row",
-  alignItems: "center",
-  justifyContent: "center",
-  minHeight: PREVIEW_IMAGE.height + 2 * PREVIEW_INSET + spacing.xs + READOUT_PADDING,
-  paddingHorizontal: READOUT_PADDING,
+  backgroundColor: "rgba(255,255,255,0.12)",
 }
 const $readoutMain: ViewStyle = {
   flexDirection: "row",
   alignItems: "stretch",
   gap: spacing.sm,
-  paddingHorizontal: READOUT_PADDING,
-  paddingTop: spacing.xs,
-  paddingBottom: READOUT_PADDING,
+  padding: READOUT_PADDING,
 }
 const $readoutRight: ViewStyle = {
   flex: 1,
   minWidth: 0,
   justifyContent: "space-between",
+  gap: 4,
+}
+const $readoutHeaderTap: ViewStyle = {
+  gap: 2,
 }
 const $readoutInfoRow: ViewStyle = {
   flexDirection: "row",
-  alignItems: "center",
+  alignItems: "flex-start",
   gap: spacing.xs,
 }
+const $readoutName: TextStyle = { flex: 1, minWidth: 0 }
+const $readoutMetaText: TextStyle = { color: ON_CAMERA_DIM }
+const $readoutDestination: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  alignSelf: "flex-start",
+  gap: 4,
+  paddingHorizontal: 7,
+  paddingVertical: 2,
+  borderRadius: radius.full,
+  backgroundColor: "rgba(255,255,255,0.08)",
+}
+const $readoutDestinationText: TextStyle = { color: ON_CAMERA_DIM, flexShrink: 1 }
 const $readoutImage: ImageStyle = READOUT_IMAGE
 const $previewReadoutImage: ImageStyle = PREVIEW_IMAGE
+const $previewThumbPlaceholder: ViewStyle = {
+  width: PREVIEW_IMAGE.width,
+  height: PREVIEW_IMAGE.height,
+  backgroundColor: "rgba(255,255,255,0.08)",
+}
 const $thumbFrame: ViewStyle = {
   width: READOUT_IMAGE.width + 6,
   height: READOUT_IMAGE.height + 6,
@@ -4513,7 +4742,6 @@ const $previewThumbSlide: ViewStyle = {
   width: PREVIEW_IMAGE.width,
   height: PREVIEW_IMAGE.height,
 }
-const $readoutText: ViewStyle = { flex: 1, minWidth: 0, gap: 2 }
 const $readoutPrice: TextStyle = { flexShrink: 0 }
 const $hintSlot: ViewStyle = {
   alignItems: "center",
@@ -4521,13 +4749,15 @@ const $hintSlot: ViewStyle = {
   paddingTop: spacing.xs,
   paddingHorizontal: spacing.sm,
 }
-const $hint: TextStyle = {
+const $framePill: ViewStyle = {
+  paddingHorizontal: spacing.sm,
+  paddingVertical: 5,
+  borderRadius: radius.full,
+  backgroundColor: CAMERA_BACKING,
+}
+const $framePillText: TextStyle = {
   color: ON_CAMERA,
   textAlign: "center",
-  paddingHorizontal: spacing.xs,
-  textShadowColor: "rgba(0,0,0,0.75)",
-  textShadowOffset: { width: 0, height: 1 },
-  textShadowRadius: 4,
 }
 const $samePill: ViewStyle = {
   flexDirection: "row",
@@ -4651,6 +4881,22 @@ const $reviewSheet: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 const $reviewHeader: ViewStyle = {
   gap: 2,
 }
+const $reviewDestination: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: spacing.xs,
+  minHeight: 44,
+  paddingHorizontal: spacing.sm,
+  borderRadius: radius.md,
+  borderWidth: 1,
+  borderColor: colors.border,
+  backgroundColor: colors.palette.neutral200,
+})
+const $reviewEmpty: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  paddingVertical: spacing.xl,
+  alignItems: "center",
+})
 const $reviewMenuScrim: ViewStyle = {
   position: "absolute",
   top: 0,

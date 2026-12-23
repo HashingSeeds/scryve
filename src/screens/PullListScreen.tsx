@@ -1146,6 +1146,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           removeCard={handleRemoveScannedCard}
           restoreCard={handleRestoreScannedCard}
           editsLanguage
+          defaultShowPrices={false}
           onClose={() => {
             scannedCopiesByScanId.current.clear()
             removedScansByScanId.current.clear()

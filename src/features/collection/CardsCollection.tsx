@@ -410,6 +410,7 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
             title: translate("decks:collection.scanInto", {
               place: into?.name ?? translate("decks:collection.unsorted"),
             }),
+            label: into?.name ?? translate("decks:collection.unsorted"),
             options: placeActions(intoPlaces, intoCount, "into", setSavedInto).map((option) => ({
               ...option,
               selected: option.id === `into-${into?.id ?? "unsorted"}`,

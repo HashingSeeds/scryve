@@ -522,11 +522,10 @@ const decks = {
     catalogOffline: "Connect to the internet to download card names.",
     // Button in the card scanner when downloading card names failed and the user can tap to try again.
     catalogRetry: "Couldn't download card names. Tap to retry.",
-    // es: Camera prompt while scanning a card. Use "No la muevas".
-    steady: "Hold steady",
-    unsure: "Couldn't tell which card this is. Hold it flat and try again.",
-    // Camera prompt while the card that was just added is still in view.
-    same: "Same card. Tap to add another.",
+    // Short in-frame hint shown only after holding a card that could not be read for over a second.
+    unsure: "Hold card flat",
+    // Short in-frame prompt while the card that was just added is still in view.
+    same: "Added. Tap for another.",
     failed: "Could not read the card. Try again.",
     // Shown at the bottom of the scanner before any card has been added.
     empty: "Scanned cards are added to the deck and show here.",
@@ -548,6 +547,10 @@ const decks = {
     unflag: "Unflag scan",
     // Accessibility label for tapping the last scanned card to see every card scanned so far.
     review: "Review scanned cards",
+    // Short header button label in the card scanner that opens the list of scanned cards and destination picker.
+    log: "Log",
+    // Toggle in the scanner settings sheet that shows or hides card prices on the live scan HUD and scan log.
+    showPrices: "Show prices",
     // Action in the scan review menu to pick a different printing, finish, or condition for a scanned copy.
     editPrinting: "Edit printing",
     // Swipe or menu action on a scanned card in the review list to remove that copy.
@@ -671,9 +674,9 @@ const decks = {
       needsReview: "{{fields}} needs review",
     },
     // Short in-frame camera cue when the card is too far away to read the set code and collector number.
-    moveCloserForSet: "Move closer to read set & #",
+    moveCloserForSet: "Move closer",
     // Short in-frame camera cue while refining the set code and collector number on a held card.
-    holdForSet: "Hold steady for set & #",
+    holdForSet: "Reading set & #",
     // In-frame button to re-read the card in view and replace the last scanned printing in place.
     rescan: "Rescan",
     // Technical card detection details shown over the camera with "Stats for nerds" on. Keep labels very short.

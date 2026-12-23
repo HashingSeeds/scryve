@@ -102,6 +102,7 @@ export type ScanBarItem = {
 
 export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
   const { theme } = useAppTheme()
+  if (items.length === 0) return null
   return (
     <View style={$bar}>
       {items.map((item) => {
@@ -113,15 +114,16 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
               : item.tone === "dim"
                 ? ON_CAMERA_DIM
                 : ON_CAMERA
-        const isFinish = item.key === "finish"
+        const isSet = item.key === "set"
+        const isWhere = item.key === "where"
         return (
           <View
             key={item.key}
             testID={`card-scan-bar-${item.key}-segment`}
             style={[
               $segmentWrap,
-              isFinish && $finishSegment,
-              items.length > 2 && item.key === "where" && $sectionRow,
+              isSet ? $setSegment : $flexSegment,
+              items.length > 2 && isWhere && $sectionRow,
             ]}
           >
             {item.onConfirm ? (
@@ -135,7 +137,7 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
                 style={$confirmTick}
                 onPress={item.onConfirm}
               >
-                <Icon icon="check" size={20} color={theme.colors.tint} />
+                <Icon icon="check" size={18} color={theme.colors.tint} />
               </TouchableOpacity>
             ) : null}
             <TouchableOpacity
@@ -143,22 +145,19 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
               accessibilityRole="button"
               accessibilityLabel={item.accessibilityLabel ?? item.label}
               disabled={!item.onPress}
-              style={[
-                $segmentButton,
-                !item.onConfirm && (isFinish || item.key === "set") && $reserveTick,
-              ]}
+              style={[$segmentButton, isSet && $setSegmentButton]}
               onPress={item.onPress}
             >
               <Text
                 size="xs"
                 weight="medium"
-                numberOfLines={isFinish ? 2 : 1}
+                numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.85}
+                minimumFontScale={0.8}
                 style={[$segmentLabel, { color }]}
                 text={item.label}
               />
-              {item.dropdown ? <Icon icon="chevronDown" size={14} color={color} /> : null}
+              {item.dropdown ? <Icon icon="chevronDown" size={13} color={color} /> : null}
             </TouchableOpacity>
             {item.confidence === "amber" || item.confidence === "red" ? (
               <View
@@ -174,7 +173,7 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
 }
 
 export function ScanRail({
-  frame,
+  bottom,
   torchLevel,
   torchLevels,
   hasTorch = true,
@@ -182,9 +181,11 @@ export function ScanRail({
   zoom,
   zoomPresets,
   onZoom,
+  language,
+  onLanguage,
   onSettings,
 }: {
-  frame: { x: number; y: number; height: number }
+  bottom: number
   torchLevel: number
   torchLevels: number
   hasTorch?: boolean
@@ -192,6 +193,8 @@ export function ScanRail({
   zoom?: number
   zoomPresets?: readonly number[]
   onZoom?: (next: number) => void
+  language?: { code: string; active: boolean; accessibilityLabel: string }
+  onLanguage?: () => void
   onSettings: () => void
 }) {
   const { theme } = useAppTheme()
@@ -211,7 +214,7 @@ export function ScanRail({
     onZoom(next)
   }
   return (
-    <View pointerEvents="box-none" style={[$railWrap, { top: frame.y + frame.height + 12 }]}>
+    <View pointerEvents="box-none" style={[$railWrap, { bottom }]}>
       <View style={$rail}>
         {hasTorch ? (
           <TouchableOpacity
@@ -253,6 +256,23 @@ export function ScanRail({
               weight="semiBold"
               style={{ color: zoomed ? theme.colors.tint : ON_CAMERA }}
               text={formatZoomValue(zoom, true)}
+            />
+          </TouchableOpacity>
+        ) : null}
+        {language && onLanguage ? (
+          <TouchableOpacity
+            testID="card-scan-catalog-language"
+            accessibilityRole="button"
+            accessibilityLabel={language.accessibilityLabel}
+            accessibilityState={{ selected: language.active }}
+            style={$railButton}
+            onPress={onLanguage}
+          >
+            <Text
+              size="xs"
+              weight="semiBold"
+              style={{ color: language.active ? theme.colors.tint : ON_CAMERA }}
+              text={language.code}
             />
           </TouchableOpacity>
         ) : null}
@@ -421,9 +441,11 @@ export function NewScanDefaults({
   finish,
   condition,
   setLock,
+  showPrices,
   onFinish,
   onCondition,
   onSetLock,
+  onShowPrices,
 }: {
   choosesCopy: boolean
   deck?: Pick<ScanDeck, "sections" | "extras" | "extra" | "onExtra">
@@ -431,9 +453,11 @@ export function NewScanDefaults({
   finish: CardFinish
   condition: CardCondition
   setLock: string
+  showPrices: boolean
   onFinish: (finish: CardFinish) => void
   onCondition: (condition: CardCondition) => void
-  onSetLock: () => void
+  onSetLock?: () => void
+  onShowPrices: (next: boolean) => void
 }) {
   const { themed } = useAppTheme()
   return (
@@ -487,16 +511,25 @@ export function NewScanDefaults({
         </View>
       ) : null}
       <View style={themed($choices)}>
+        {onSetLock ? (
+          <ChoiceButton
+            testID="card-scan-set-lock"
+            compact
+            selected={Boolean(setLock)}
+            text={
+              setLock
+                ? `${translate("decks:cardScan.setLock")}: ${setLock}`
+                : translate("decks:cardScan.setLockAny")
+            }
+            onPress={onSetLock}
+          />
+        ) : null}
         <ChoiceButton
-          testID="card-scan-set-lock"
+          testID="card-scan-show-prices"
           compact
-          selected={Boolean(setLock)}
-          text={
-            setLock
-              ? `${translate("decks:cardScan.setLock")}: ${setLock}`
-              : translate("decks:cardScan.setLockAny")
-          }
-          onPress={onSetLock}
+          selected={showPrices}
+          tx="decks:cardScan.showPrices"
+          onPress={() => onShowPrices(!showPrices)}
         />
       </View>
     </>
@@ -539,34 +572,35 @@ export function ScanLanguageSheet({
 const $bar: ViewStyle = {
   flexDirection: "row",
   flexWrap: "wrap",
-  gap: 4,
-  paddingVertical: 2,
-  borderTopWidth: StyleSheet.hairlineWidth,
-  borderTopColor: CAMERA_HAIRLINE,
+  gap: 6,
+  paddingTop: 4,
 }
 const $segmentWrap: ViewStyle = {
-  flex: 1,
-  minWidth: 90,
   flexDirection: "row",
-  minHeight: 44,
+  minHeight: 40,
   borderRadius: radius.sm,
   overflow: "hidden",
+  backgroundColor: "rgba(255,255,255,0.10)",
 }
-const $finishSegment: ViewStyle = { flexBasis: "100%" }
+const $flexSegment: ViewStyle = { flex: 1, minWidth: 86 }
+const $setSegment: ViewStyle = { flexShrink: 0, minWidth: 64 }
 const $sectionRow: ViewStyle = { flexBasis: "100%" }
-const BUTTON_PAD = 6
+const BUTTON_PAD = 8
 const $segmentButton: ViewStyle = {
   flex: 1,
   minWidth: 0,
   flexDirection: "row",
   alignItems: "center",
   justifyContent: "center",
-  gap: 4,
+  gap: 3,
   paddingHorizontal: BUTTON_PAD,
 }
+const $setSegmentButton: ViewStyle = {
+  flex: 0,
+  paddingHorizontal: 9,
+}
 const $segmentLabel: TextStyle = { flexShrink: 1, textAlign: "center" }
-const TICK_WIDTH = 44
-const $reserveTick: ViewStyle = { paddingStart: TICK_WIDTH + BUTTON_PAD }
+const TICK_WIDTH = 34
 const $confirmTick: ViewStyle = {
   width: TICK_WIDTH,
   borderEndColor: CAMERA_HAIRLINE,

@@ -2701,6 +2701,7 @@ export function CardSearch({
           onUpdatePrinting={onRemove && !scansByName ? updateScannedPrinting : undefined}
           onRead={__DEV__ ? recordScanRead : undefined}
           editsLanguage={Boolean(scanDeck)}
+          defaultShowPrices={false}
           deck={
             scanDeck
               ? {
