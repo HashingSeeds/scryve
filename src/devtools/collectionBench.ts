@@ -12,7 +12,7 @@ import {
   collectionPricesSettling,
   collectionTotals,
 } from "@/features/collection/collectionView"
-import { ownedCardsNamed } from "@/features/collection/useOwnedCards"
+import { ownedAmong } from "@/features/collection/useOwnedCards"
 import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
 import type { StoredCollectionEntry } from "@/storage/localDbTypes"
@@ -157,8 +157,8 @@ export async function benchCollection(games: readonly string[]) {
   const allNames = time("searchEveryName", () => collectionNames(games, ""))
   for (const needle of ["sol ring", "dragon", "a", "zzzz"])
     p95(`search:${needle}`, () => page("value", 0, needle))
-  time("expensiveOnly", () =>
-    ownedCardsNamed(
+  time("ownedAmong175Results", () =>
+    ownedAmong(
       { view: "bench", places, sort: "value" },
       { matchesCard: ({ retailCents }) => retailCents >= 5_000 },
       allNames.slice(0, 175),

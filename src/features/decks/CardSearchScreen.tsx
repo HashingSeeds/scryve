@@ -68,7 +68,7 @@ import {
   systemCommerceCapabilities,
 } from "@/features/collection/systemCapabilities"
 import {
-  ownedCardsNamed,
+  ownedAmong,
   useOwnedCards,
   type OwnedCards,
   type OwnedFilter,
@@ -91,7 +91,11 @@ import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
-import type { PricedCollectionEntry, StoredCollectionEntry } from "@/storage/localDbTypes"
+import type {
+  OwnedPrinting,
+  PricedCollectionEntry,
+  StoredCollectionEntry,
+} from "@/storage/localDbTypes"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { convexErrorMessage, convexRetryAfterMs } from "@/utils/convexError"
@@ -1776,7 +1780,7 @@ export function CardSearch({
       ? (name: string) => matches(name, { ...using, price: [] })
       : undefined
     const byPrice = using.price?.length
-      ? ({ entry, retailCents }: OwnedCard) => matches(entry.name, using, retailCents)
+      ? ({ entry, retailCents }: OwnedPrinting) => matches(entry.name, using, retailCents)
       : undefined
     if (!syntaxSearch) {
       if (!needle && !filtersOwned && searchesOwned) return undefined
@@ -1820,7 +1824,7 @@ export function CardSearch({
   const ownedInCatalog = useMemo(
     () =>
       owned && ownedFilter && catalogResults?.length && !collection?.ownedOnlySearch
-        ? ownedCardsNamed(
+        ? ownedAmong(
             owned,
             ownedFilter,
             printingScoped && ownedFilter.names

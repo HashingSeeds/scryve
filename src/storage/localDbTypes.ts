@@ -59,6 +59,14 @@ export interface PricedCollectionEntry {
   buylistCents: number
 }
 
+export interface OwnedPrinting {
+  entry: Pick<
+    StoredCollectionEntry,
+    "name" | "cardId" | "printingId" | "setCode" | "collectorNumber"
+  >
+  retailCents: number
+}
+
 export type PriceGroup = Pick<
   StoredCollectionEntry,
   "printingId" | "finish" | "condition" | "language"

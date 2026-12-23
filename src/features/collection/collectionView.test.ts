@@ -73,6 +73,17 @@ function expectSameView() {
       for (const named of [{}, { names: ["Opt", "Zuran Orb"] }, { nameContains: "Dul" }]) {
         const query = { places, sort, ...named, offset: 30, limit: 50 }
         expect(native.collectionPage(query)).toEqual(web.collectionPage(query))
+        if (named.names) {
+          const keys = (view: typeof web) =>
+            new Set(
+              view
+                .ownedPrintings(query)
+                .map(
+                  ({ entry, retailCents }) => `${entry.name}/${entry.printingId}/${retailCents}`,
+                ),
+            )
+          expect(keys(native)).toEqual(keys(web))
+        }
       }
 }
 

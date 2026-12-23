@@ -3,10 +3,11 @@ import { useState } from "react"
 import type {
   CollectionPageQuery,
   CollectionPlaceKey,
+  OwnedPrinting,
   PricedCollectionEntry,
 } from "@/storage/localDbTypes"
 
-import { collectionNames, collectionPage } from "./collectionView"
+import { collectionNames, collectionPage, ownedPrintings } from "./collectionView"
 
 const PAGE = 200
 const FILTER_BATCH = 500
@@ -22,7 +23,7 @@ export interface OwnedFilter {
   needle?: string
   names?: readonly string[]
   matchesName?: (name: string) => boolean
-  matchesCard?: (card: PricedCollectionEntry) => boolean
+  matchesCard?: (card: OwnedPrinting) => boolean
 }
 
 interface OwnedPage {
@@ -62,18 +63,16 @@ function nameQuery(owned: OwnedCards, { needle, names, matchesName }: OwnedFilte
   return { names: matchesName ? found.filter(matchesName) : found }
 }
 
-export function ownedCardsNamed(
+export function ownedAmong(
   owned: OwnedCards,
-  filter: OwnedFilter,
+  { matchesName, matchesCard }: OwnedFilter,
   names: readonly string[],
-): PricedCollectionEntry[] {
-  return readOwnedPage(
-    owned,
-    nameQuery(owned, { ...filter, names }),
-    filter.matchesCard,
-    0,
-    Number.MAX_SAFE_INTEGER,
-  ).rows
+): OwnedPrinting[] {
+  const printings = ownedPrintings({
+    places: owned.places,
+    names: matchesName ? names.filter(matchesName) : names,
+  })
+  return matchesCard ? printings.filter(matchesCard) : printings
 }
 
 function openOwned(owned: OwnedCards | undefined, filter: OwnedFilter | undefined, limit: number) {

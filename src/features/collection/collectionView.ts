@@ -3,6 +3,7 @@ import { collectionDb } from "@/storage/localDb"
 import type {
   CollectionPageQuery,
   CollectionPlaceTotal,
+  OwnedPrinting,
   PricedCollectionEntry,
   PriceGroup,
 } from "@/storage/localDbTypes"
@@ -114,4 +115,10 @@ export function collectionNames(games: readonly string[], needle: string): strin
 
 export function collectionPage(query: CollectionPageQuery): PricedCollectionEntry[] {
   return collectionDb.page(currentCollectionScope(), query)
+}
+
+export function ownedPrintings(
+  query: Pick<CollectionPageQuery, "places" | "names">,
+): OwnedPrinting[] {
+  return collectionDb.printings(currentCollectionScope(), query)
 }

@@ -22,12 +22,12 @@ export async function seedCollection(params: SeedParams): Promise<Href> {
     await catalogDb.replacePrintingsAsync(GAME, catalog.printings, "bench")
     await catalogDb.replacePricesAsync(GAME, catalog.prices)
   }
-  const names = catalogDb.listPrintingNames(GAME)
-  const printings = [
-    ...catalogDb.findPrintingsByNamesBatch(GAME, names.map(normalizePrintingName)).values(),
-  ].flat()
   const started = performance.now()
-  if (count > 0) await seedBenchCollection(printings, count)
+  if (count > 0) {
+    const names = catalogDb.listPrintingNames(GAME).map(normalizePrintingName)
+    const printings = [...catalogDb.findPrintingsByNamesBatch(GAME, names).values()].flat()
+    await seedBenchCollection(printings, count)
+  }
   const seedMs = Math.round(performance.now() - started)
   const result = await benchCollection(COLLECTION_GAMES)
   notifyCollection()

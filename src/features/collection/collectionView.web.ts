@@ -3,6 +3,7 @@ import type {
   CollectionPageQuery,
   CollectionPlaceKey,
   CollectionPlaceTotal,
+  OwnedPrinting,
   PricedCollectionEntry,
 } from "@/storage/localDbTypes"
 
@@ -78,4 +79,10 @@ export function collectionPage(query: CollectionPageQuery): PricedCollectionEntr
     )
     .sort(COMPARE[query.sort])
     .slice(query.offset, query.offset + query.limit)
+}
+
+export function ownedPrintings(
+  query: Pick<CollectionPageQuery, "places" | "names">,
+): OwnedPrinting[] {
+  return collectionPage({ ...query, sort: "name", offset: 0, limit: Number.MAX_SAFE_INTEGER })
 }

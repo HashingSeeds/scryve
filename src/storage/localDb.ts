@@ -10,6 +10,7 @@ import {
   type CollectionPageQuery,
   type CollectionPlaceTotal,
   type LocalCardDb,
+  type OwnedPrinting,
   type PriceGroup,
   type PricedCollectionEntry,
   type StoredBinder,
@@ -1058,11 +1059,10 @@ const NAME_LOOKUP_LIMIT = 200
 // why: SQLite rejects more than 500 queries in one UNION.
 const MAX_MERGED_PLACES = 400
 
+type PlacesQuery = Pick<CollectionPageQuery, "places" | "names" | "nameContains">
+
 // why: a page joins one query per place, and SQLite would rebuild an inline name list for each of them.
-function fillWantedNames(
-  ownerScope: string,
-  { places, names, nameContains }: CollectionPageQuery,
-): number {
+function fillWantedNames(ownerScope: string, { places, names, nameContains }: PlacesQuery): number {
   const db = openNativeDb()
   db.execSync(`
     CREATE TEMP TABLE IF NOT EXISTS wanted_names (name_key TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
@@ -1082,6 +1082,29 @@ function fillWantedNames(
       collectionNameKey(nameContains ?? ""),
     ],
   ).changes
+}
+
+function placesQuery(ownerScope: string, query: PlacesQuery, columns: string) {
+  const { places, names, nameContains } = query
+  if (places.length === 0) return undefined
+  const wanted = names || nameContains ? fillWantedNames(ownerScope, query) : undefined
+  if (wanted === 0) return undefined
+  // why: the unary plus keeps SQLite on the sort index.
+  const nameColumn = (wanted ?? 0) > NAME_LOOKUP_LIMIT ? "+name_key" : "name_key"
+  const nameClause = wanted ? `AND ${nameColumn} IN (SELECT name_key FROM temp.wanted_names)` : ""
+  const select = `SELECT ${columns} FROM collection_entries WHERE owner_scope = ? AND deleted_at IS NULL ${nameClause}`
+  if (places.length > MAX_MERGED_PLACES)
+    return {
+      sql: `${select} AND game || '/' || ifnull(binder_id, '') IN (SELECT value FROM json_each(?))`,
+      params: [
+        ownerScope,
+        JSON.stringify(places.map(({ game, binderId }) => `${game}/${binderId ?? ""}`)),
+      ],
+    }
+  return {
+    sql: places.map(() => `${select} AND game = ? AND binder_id IS ?`).join(" UNION ALL "),
+    params: places.flatMap(({ game, binderId }) => [ownerScope, game, binderId ?? null]),
+  }
 }
 
 export const collectionDb = {
@@ -1121,38 +1144,19 @@ export const collectionDb = {
   },
 
   page(ownerScope: string, query: CollectionPageQuery): PricedCollectionEntry[] {
-    const { places, names, nameContains, sort, offset, limit } = query
-    if (places.length === 0 || names?.length === 0) return []
-    const merged = places.length <= MAX_MERGED_PLACES
-    const wanted = names || nameContains ? fillWantedNames(ownerScope, query) : undefined
-    if (wanted === 0) return []
-    // why: the unary plus keeps SQLite on the sort index.
-    const nameColumn = (wanted ?? 0) > NAME_LOOKUP_LIMIT ? "+name_key" : "name_key"
-    const nameClause = wanted ? `AND ${nameColumn} IN (SELECT name_key FROM temp.wanted_names)` : ""
-    const select = `SELECT *, (retail_cents = 0) AS unvalued, ${STACK_VALUE} AS stack_value FROM collection_entries`
+    const { sort, offset, limit } = query
+    const source = placesQuery(
+      ownerScope,
+      query,
+      `*, (retail_cents = 0) AS unvalued, ${STACK_VALUE} AS stack_value`,
+    )
+    if (!source) return []
     const order = SORT_ORDER[sort]
       .replace("(retail_cents = 0)", "unvalued")
       .replace(STACK_VALUE, "stack_value")
-    const params: (string | number | null)[] = []
-    let sql: string
-    if (merged) {
-      sql = places
-        .map(({ game, binderId }) => {
-          params.push(ownerScope, game, binderId ?? null)
-          return `${select} WHERE owner_scope = ? AND game = ? AND binder_id IS ? AND deleted_at IS NULL ${nameClause}`
-        })
-        .join(" UNION ALL ")
-    } else {
-      params.push(
-        ownerScope,
-        JSON.stringify(places.map(({ game, binderId }) => `${game}/${binderId ?? ""}`)),
-      )
-      sql = `${select} WHERE owner_scope = ? AND deleted_at IS NULL
-        AND game || '/' || ifnull(binder_id, '') IN (SELECT value FROM json_each(?)) ${nameClause}`
-    }
     return openNativeDb()
-      .getAllSync<PricedRow>(`${sql} ORDER BY ${order} LIMIT ? OFFSET ?`, [
-        ...params,
+      .getAllSync<PricedRow>(`${source.sql} ORDER BY ${order} LIMIT ? OFFSET ?`, [
+        ...source.params,
         limit,
         offset,
       ])
@@ -1160,6 +1164,30 @@ export const collectionDb = {
         entry: hydrateCollectionEntry(row),
         retailCents: row.retail_cents,
         buylistCents: row.buylist_cents,
+      }))
+  },
+
+  printings(
+    ownerScope: string,
+    query: Pick<CollectionPageQuery, "places" | "names">,
+  ): OwnedPrinting[] {
+    const source = placesQuery(
+      ownerScope,
+      query,
+      "name, card_id, printing_id, set_code, collector_number, retail_cents",
+    )
+    if (!source) return []
+    return openNativeDb()
+      .getAllSync<PricedRow>(`SELECT DISTINCT * FROM (${source.sql})`, source.params)
+      .map((row) => ({
+        entry: {
+          name: row.name,
+          cardId: row.card_id,
+          printingId: row.printing_id,
+          setCode: row.set_code,
+          collectorNumber: row.collector_number,
+        },
+        retailCents: row.retail_cents,
       }))
   },
 
