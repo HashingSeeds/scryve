@@ -902,7 +902,7 @@ describe("account deletion", () => {
         title: "Other pull list",
         items: [
           expect.objectContaining({
-            pulledCopies: [expect.objectContaining({ id: "other-copy-1" })],
+            copySummary: [expect.objectContaining({ count: 1, finish: "foil" })],
           }),
         ],
       },

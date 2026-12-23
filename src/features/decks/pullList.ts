@@ -1229,11 +1229,14 @@ export function buildPullListDeckChanges(
           !copy.printingId &&
           !copyHasOwnSetOrCollector &&
           (item.pulledCopies?.length ?? 0) <= 1
+        const canInheritItemCardId =
+          !isDifferentCard && (!copy.printingId || copy.printingId === item.printingId)
         push({
           kind: "add",
           name: printing?.name ?? copyName,
           quantity: 1,
-          cardId: printing?.cardId ?? copy.cardId ?? (isDifferentCard ? undefined : item.cardId),
+          cardId:
+            printing?.cardId ?? copy.cardId ?? (canInheritItemCardId ? item.cardId : undefined),
           printingId:
             printing?.printingId ??
             copy.printingId ??
@@ -1761,31 +1764,50 @@ function formatConditionLabel(condition: string | undefined): string {
 
 export function formatPullListCopiesSummary(
   item: PullListItem,
-  copies: readonly PullListPulledCopy[] = item.pulledCopies ?? [],
+  copies?: readonly PullListPulledCopy[],
   options?: { omitReplacementName?: boolean },
 ): string {
-  if (copies.length === 0) return ""
+  const sourceCopies = copies ?? item.pulledCopies
   const itemKey = nameSearchKey(item.name)
   const grouped = new Map<string, { label: string; count: number }>()
-  for (const copy of copies) {
-    const replacementName =
-      !options?.omitReplacementName &&
-      copy.replacement &&
-      copy.name &&
-      nameSearchKey(copy.name) !== itemKey
-        ? copy.name
-        : undefined
+  const appendGroup = (
+    entry: {
+      name?: string
+      setCode?: string
+      collectorNumber?: string
+      finish?: string
+      condition?: string
+      replacement?: boolean
+    },
+    count: number,
+  ) => {
+    const hasDifferentName = Boolean(entry.name && nameSearchKey(entry.name) !== itemKey)
+    const nameLabel =
+      hasDifferentName && entry.name
+        ? entry.replacement
+          ? options?.omitReplacementName
+            ? ""
+            : translate("decks:pullList.replacedWith", { card: entry.name })
+          : entry.name
+        : ""
     const label = joinParts([
-      replacementName ? translate("decks:pullList.replacedWith", { card: replacementName }) : "",
-      copy.setCode ? copy.setCode.toUpperCase() : "",
-      copy.collectorNumber ? `#${copy.collectorNumber}` : "",
-      formatFinishLabel(copy.finish),
-      formatConditionLabel(copy.condition),
+      nameLabel,
+      entry.setCode ? entry.setCode.toUpperCase() : "",
+      entry.collectorNumber ? `#${entry.collectorNumber}` : "",
+      formatFinishLabel(entry.finish),
+      formatConditionLabel(entry.condition),
     ])
-    if (!label) continue
+    if (!label) return
     const existing = grouped.get(label)
-    if (existing) existing.count += 1
-    else grouped.set(label, { label, count: 1 })
+    if (existing) existing.count += count
+    else grouped.set(label, { label, count })
+  }
+  if (sourceCopies && sourceCopies.length > 0) {
+    for (const copy of sourceCopies) appendGroup(copy, 1)
+  } else if (item.copySummary && item.copySummary.length > 0) {
+    for (const summary of item.copySummary) appendGroup(summary, summary.count)
+  } else {
+    return ""
   }
   if (grouped.size === 0) return ""
   return joinParts(

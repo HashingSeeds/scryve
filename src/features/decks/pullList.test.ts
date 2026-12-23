@@ -1160,4 +1160,51 @@ describe("pullList helpers", () => {
     expect(otherPrint?.cardId).toBe("name:pikachu")
     expect(samePrint?.cardId).toBe("sv1-card-001")
   })
+
+  it("includes corrected names directly in offered-copy summaries and guards offered cardId when printing differs", () => {
+    const offeredItem: PullListItem = {
+      id: "offer-multi",
+      name: "Pikachu",
+      quantity: 2,
+      pulled: 2,
+      offered: true,
+      cardId: "sv1-card-001",
+      printingId: "sv1-print-001",
+      pulledCopies: [
+        {
+          id: "c-1",
+          name: "Pikachu",
+          printingId: "sv2-print-062",
+          setCode: "sv2",
+          collectorNumber: "62",
+          finish: "nonfoil",
+        },
+        {
+          id: "c-2",
+          name: "Raichu",
+          setCode: "sv1",
+          collectorNumber: "64",
+          finish: "foil",
+        },
+      ],
+      copySummary: [
+        { count: 1, setCode: "sv2", collectorNumber: "62", finish: "nonfoil" },
+        { count: 1, name: "Raichu", setCode: "sv1", collectorNumber: "64", finish: "foil" },
+      ],
+    }
+
+    const fromCopies = formatPullListCopiesSummary(offeredItem)
+    expect(fromCopies).toContain("Raichu")
+    expect(fromCopies).not.toContain("Replaced with")
+
+    const summaryOnlyItem: PullListItem = { ...offeredItem, pulledCopies: undefined }
+    const fromSummary = formatPullListCopiesSummary(summaryOnlyItem)
+    expect(fromSummary).toBe(fromCopies)
+
+    const deckChanges = buildPullListDeckChanges("pokemon", [
+      { item: offeredItem, quantity: 2, copies: offeredItem.pulledCopies },
+    ])
+    const pikaChange = deckChanges.find((change) => change.printingId === "sv2-print-062")
+    expect(pikaChange?.cardId).toBeUndefined()
+  })
 })

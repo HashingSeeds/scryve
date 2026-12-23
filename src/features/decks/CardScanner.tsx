@@ -753,6 +753,7 @@ function ScanSession({
   }>(undefined)
   const scanningRef = useRef(false)
   const printingEditRevision = useRef(new Map<number, number>())
+  const printingAcceptedRevision = useRef(new Map<number, number>())
   const pendingEdits = useRef(new Map<number, Partial<ScannedCard>>())
   const corrections = useRef(new Set<Promise<void>>())
   const [closing, setClosing] = useState(false)
@@ -949,13 +950,15 @@ function ScanSession({
       const task = accepted
         .then((ok) => {
           if (unmountedRef.current) return
-          if (printingEditRevision.current.get(id) !== revision) return
           if (ok === false) {
-            callbacks?.onRejected?.()
+            if (printingEditRevision.current.get(id) === revision) callbacks?.onRejected?.()
             return
           }
-          updateCard(id, mergedPending)
-          callbacks?.onAccepted?.()
+          if ((printingAcceptedRevision.current.get(id) ?? 0) < revision) {
+            printingAcceptedRevision.current.set(id, revision)
+            updateCard(id, nextState)
+          }
+          if (printingEditRevision.current.get(id) === revision) callbacks?.onAccepted?.()
         })
         .finally(() => {
           corrections.current.delete(task)
@@ -968,6 +971,7 @@ function ScanSession({
       callbacks?.onRejected?.()
       return
     }
+    printingAcceptedRevision.current.set(id, revision)
     updateCard(id, nextState)
     callbacks?.onAccepted?.()
   }
@@ -1682,6 +1686,7 @@ function ScanSession({
     const queued = waiting.current.find((item) => item.id === last.id)
     if (queued) {
       printingEditRevision.current.set(last.id, revision)
+      printingAcceptedRevision.current.set(last.id, revision)
       Object.assign(queued, scannerUpdate)
       updateCard(last.id, scannerUpdate)
       scan.lastAccepted = next
@@ -1695,7 +1700,7 @@ function ScanSession({
     const apply = async () => {
       await lookups.current.get(last.id)
       if (printingEditRevision.current.get(last.id) !== revision) return
-      const accepted = onUpdatePrinting(last.id, {
+      const accepted = await onUpdatePrinting(last.id, {
         name: last.name,
         printingId: committed.printingId,
         setCode: committed.setCode,
@@ -1708,9 +1713,14 @@ function ScanSession({
         retailCents: price?.retailCents,
         buylistCents: price?.buylistCents,
       })
+      if (unmountedRef.current) return
       if (accepted !== false) {
+        if ((printingAcceptedRevision.current.get(last.id) ?? 0) < revision) {
+          printingAcceptedRevision.current.set(last.id, revision)
+          updateCard(last.id, scannerUpdate)
+        }
         noteRefined(finishUpgraded)
-        return updateCard(last.id, scannerUpdate)
+        return
       }
       if (scan.lastAccepted?.id !== last.id) return
       // why: the row only changes once the deck accepts, so it holds what the deck has; reset evidence so a later frame can retry.
@@ -2212,6 +2222,7 @@ function ScanSession({
     const queued = waiting.current.find((item) => item.id === target.id)
     if (queued) {
       pendingEdits.current.delete(target.id)
+      printingAcceptedRevision.current.set(target.id, revision)
       if (tally) tally.confidence = nextConfidence
       Object.assign(queued, change)
       updateCard(target.id, change)
@@ -2246,9 +2257,11 @@ function ScanSession({
             },
       )
       if (unmountedRef.current || accepted === false) return
-      if (printingEditRevision.current.get(target.id) !== revision) return
-      if (tally) tally.confidence = nextConfidence
-      updateCard(target.id, change)
+      if ((printingAcceptedRevision.current.get(target.id) ?? 0) < revision) {
+        printingAcceptedRevision.current.set(target.id, revision)
+        if (tally) tally.confidence = nextConfidence
+        updateCard(target.id, change)
+      }
     }
     const task = apply().finally(() => {
       corrections.current.delete(task)

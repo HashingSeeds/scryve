@@ -718,7 +718,16 @@ describe("pull lists", () => {
       setCode: "slc",
       collectorNumber: "42",
     })
-    expect(offeredRow?.pulledCopies).toEqual([
+    expect(offeredRow).not.toHaveProperty("pulledCopies")
+    expect(offeredRow?.copySummary).toEqual([
+      expect.objectContaining({
+        count: 1,
+        setCode: "slc",
+        collectorNumber: "42",
+        finish: "etched",
+      }),
+    ])
+    expect(await t.query(api.pullLists.itemCopies, { token, itemId: "offer-arcane" })).toEqual([
       expect.objectContaining({
         id: "copy-offer-1",
         printingId: "slc-42",
@@ -765,7 +774,9 @@ describe("pull lists", () => {
     expect(afterTrim?.items.some((item) => item.id === "offer-temp")).toBe(false)
     const boltRow = afterTrim?.items.find((item) => item.id === lightningBolt.id)
     expect(boltRow?.pulled).toBe(0)
-    expect(boltRow?.pulledCopies).toBeUndefined()
+    expect(boltRow).not.toHaveProperty("pulledCopies")
+    expect(boltRow?.copySummary).toBeUndefined()
+    expect(await t.query(api.pullLists.itemCopies, { token, itemId: lightningBolt.id })).toEqual([])
   })
 
   it("applies owner deck list updates for replacements in their original section and additions to main", async () => {
@@ -1382,8 +1393,13 @@ describe("pull lists", () => {
     expect(offeredRow?.printingId).toBe("cmm-410")
     expect(offeredRow?.imageUrl).toBeUndefined()
     expect(offeredRow?.smallImageUrl).toBeUndefined()
-    expect(offeredRow?.pulledCopies?.[0]?.imageUrl).toBeUndefined()
-    expect(offeredRow?.pulledCopies?.[0]?.smallImageUrl).toBeUndefined()
+    expect(offeredRow).not.toHaveProperty("pulledCopies")
+    const offeredCopies = await owner.query(api.pullLists.itemCopies, {
+      token,
+      itemId: "offer-ring",
+    })
+    expect(offeredCopies[0]?.imageUrl).toBeUndefined()
+    expect(offeredCopies[0]?.smallImageUrl).toBeUndefined()
 
     const claim = await owner.mutation(api.pullLists.claimImport, {
       token,
@@ -1689,11 +1705,11 @@ describe("pull lists", () => {
       copyId: "ring-c1",
       patch: { name: "Arcane Signet", finish: "foil" },
     })
-    const refreshed = await owner.query(api.pullLists.resolveSharedLink, { token })
-    const updatedCopy =
-      refreshed?.kind === "pullList"
-        ? refreshed.pullList.items.find((item) => item.id === solRing.id)?.pulledCopies?.[0]
-        : undefined
+    const updatedCopies = await owner.query(api.pullLists.itemCopies, {
+      token,
+      itemId: solRing.id,
+    })
+    const updatedCopy = updatedCopies[0]
     expect(updatedCopy?.name).toBe("Arcane Signet")
     expect(updatedCopy?.printingId).toBeUndefined()
     expect(updatedCopy?.setCode).toBeUndefined()
@@ -1854,18 +1870,34 @@ describe("pull lists", () => {
     })
 
     const resolved = await resolvePullList(owner, token)
-    expect(resolved?.items[0]?.pulledCopies?.[0]).toMatchObject({
+    expect(resolved?.items.every((item) => !("pulledCopies" in item))).toBe(true)
+    const item0Copies = await owner.query(api.pullLists.itemCopies, { token, itemId: "item-0" })
+    expect(item0Copies[0]).toMatchObject({
       id: "copy-0",
       name: "Replacement Card 0",
       finish: "etched",
       condition: "LP",
       replacement: true,
     })
-    expect(resolved?.items[49]?.pulledCopies?.[0]?.id).toBe("copy-49")
+    const item49Copies = await owner.query(api.pullLists.itemCopies, { token, itemId: "item-49" })
+    expect(item49Copies[0]?.id).toBe("copy-49")
+
+    const page1 = await owner.query(api.pullLists.listPulledCopies, { token, limit: 30 })
+    expect(page1.entries).toHaveLength(30)
+    expect(page1.isDone).toBe(false)
+    const page2 = await owner.query(api.pullLists.listPulledCopies, {
+      token,
+      cursor: page1.nextCursor,
+      limit: 30,
+    })
+    expect(page2.entries).toHaveLength(20)
+    expect(page2.isDone).toBe(true)
 
     await t.mutation(api.pullLists.setPulled, { token, itemId: "item-1", pulled: 0 })
     const afterTrim = await resolvePullList(owner, token)
-    expect(afterTrim?.items[1]?.pulledCopies).toBeUndefined()
+    expect(afterTrim?.items[1]).not.toHaveProperty("pulledCopies")
+    expect(afterTrim?.items[1]?.copySummary).toBeUndefined()
+    expect(await owner.query(api.pullLists.itemCopies, { token, itemId: "item-1" })).toEqual([])
 
     const docId = await t.run(async (ctx) => {
       const doc = await ctx.db
@@ -1976,8 +2008,11 @@ describe("pull lists", () => {
       copyId: "copy-1",
       patch: { finish: "foil" },
     })
-    let resolved = await resolvePullList(owner, token)
-    expect(resolved?.items[0]?.pulledCopies?.[0]).toMatchObject({
+    let copies = await owner.query(api.pullLists.itemCopies, {
+      token,
+      itemId: lightningBolt.id,
+    })
+    expect(copies[0]).toMatchObject({
       printingId: "lea-161",
       setCode: "lea",
       collectorNumber: "161",
@@ -1990,8 +2025,8 @@ describe("pull lists", () => {
       copyId: "copy-1",
       patch: { setCode: "2x2", collectorNumber: "117" },
     })
-    resolved = await resolvePullList(owner, token)
-    const afterSetChange = resolved?.items[0]?.pulledCopies?.[0]
+    copies = await owner.query(api.pullLists.itemCopies, { token, itemId: lightningBolt.id })
+    const afterSetChange = copies[0]
     expect(afterSetChange?.setCode).toBe("2x2")
     expect(afterSetChange?.collectorNumber).toBe("117")
     expect(afterSetChange?.printingId).toBeUndefined()
@@ -2002,8 +2037,8 @@ describe("pull lists", () => {
       copyId: "copy-1",
       patch: { printingId: "m11-149" },
     })
-    resolved = await resolvePullList(owner, token)
-    const afterPrintingChange = resolved?.items[0]?.pulledCopies?.[0]
+    copies = await owner.query(api.pullLists.itemCopies, { token, itemId: lightningBolt.id })
+    const afterPrintingChange = copies[0]
     expect(afterPrintingChange?.printingId).toBe("m11-149")
     expect(afterPrintingChange?.setCode).toBeUndefined()
     expect(afterPrintingChange?.collectorNumber).toBeUndefined()
@@ -2075,6 +2110,7 @@ describe("pull lists", () => {
         { itemId: "big-item-1", upToPulled: 100 },
         { itemId: "big-item-2", upToPulled: 60 },
       ],
+      supportsCopyGrants: true,
     })
     expect(firstClaim.granted).toHaveLength(2)
     expect(firstClaim.granted[0]?.copies).toHaveLength(100)
@@ -2100,6 +2136,7 @@ describe("pull lists", () => {
         { itemId: "big-item-1", upToPulled: 100 },
         { itemId: "big-item-2", upToPulled: 60 },
       ],
+      supportsCopyGrants: true,
     })
     expect(replayed.granted).toEqual(firstClaim.granted)
 
@@ -2186,21 +2223,28 @@ describe("pull lists", () => {
       }
     })
 
-    const resolved = await resolvePullList(owner, token)
-    const tailItem = resolved?.items.find((item) => item.id === "tail-4")
-    expect(tailItem?.pulledCopies?.map((copy) => copy.id)).toEqual([
+    const tailCopies = await owner.query(api.pullLists.itemCopies, { token, itemId: "tail-4" })
+    expect(tailCopies.map((copy) => copy.id)).toEqual([
       "tail-0",
       "tail-1",
       "tail-2",
       "tail-3",
       "tail-4",
     ])
-    expect(tailItem?.pulledCopies?.every((copy) => copy.replacement === true)).toBe(true)
+    expect(tailCopies.every((copy) => copy.replacement === true)).toBe(true)
+
+    const legacyClientClaim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-over-cap-legacy-client",
+      requests: [{ itemId: "tail-4", upToPulled: 5 }],
+    })
+    expect(legacyClientClaim.granted).toEqual([])
 
     const claimed = await owner.mutation(api.pullLists.claimImport, {
       token,
       operationId: "op-over-cap-tail",
       requests: [{ itemId: "tail-4", upToPulled: 5 }],
+      supportsCopyGrants: true,
     })
     expect(claimed.granted).toHaveLength(1)
     expect(claimed.granted[0]?.copies?.map((copy) => copy.id)).toEqual([
@@ -2211,6 +2255,111 @@ describe("pull lists", () => {
       "tail-4",
     ])
     expect(claimed.granted[0]?.copies?.every((copy) => copy.replacement === true)).toBe(true)
+  })
+
+  it("preserves installed-client create above 2000 quantity while reporting copy limit accurately on recordPulledCopy", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "expand-contract-create-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "High Quantity List",
+      game: "mtg",
+      items: [
+        { id: "q-1", name: "Plains", quantity: 700 },
+        { id: "q-2", name: "Island", quantity: 700 },
+        { id: "q-3", name: "Swamp", quantity: 700 },
+      ],
+    })
+    expect(token).toBeTruthy()
+
+    await t.run(async (ctx) => {
+      const doc = await ctx.db
+        .query("pullLists")
+        .withIndex("by_token", (q) => q.eq("token", token))
+        .unique()
+      if (!doc) throw new Error("missing doc")
+      await ctx.db.patch(doc._id, {
+        items: [
+          { id: "q-1", name: "Plains", quantity: 700, pulled: 700 },
+          { id: "q-2", name: "Island", quantity: 700, pulled: 700 },
+          { id: "q-3", name: "Swamp", quantity: 700, pulled: 600 },
+        ],
+      })
+      for (let index = 0; index < 2000; index += 1) {
+        await ctx.db.insert("pullListCopies", {
+          pullListId: doc._id,
+          ownerUserId: doc.ownerUserId,
+          itemId: index < 700 ? "q-1" : index < 1400 ? "q-2" : "q-3",
+          copyId: `copy-${index}`,
+          name: index < 700 ? "Plains" : index < 1400 ? "Island" : "Swamp",
+          createdAt: index + 1,
+        })
+      }
+    })
+
+    await expect(
+      t.mutation(api.pullLists.recordPulledCopy, {
+        token,
+        mode: "add",
+        itemId: "offer-over-copy-limit",
+        name: "Sol Ring",
+        copy: { id: "copy-2001", name: "Sol Ring" },
+      }),
+    ).rejects.toThrow("Pull list cannot exceed 2000 copies")
+  })
+
+  it("gates replacement grants on supportsCopyGrants so old clients never mis-import replacements", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "replacement-gate-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Mixed Replacement Pulls",
+      game: "mtg",
+      items: [{ id: "bolt-mix", name: "Lightning Bolt", quantity: 2 }],
+    })
+
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "match",
+      itemId: "bolt-mix",
+      copy: { id: "c-normal", name: "Lightning Bolt", finish: "nonfoil" },
+    })
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "replace",
+      itemId: "bolt-mix",
+      copy: { id: "c-replace", name: "Chain Lightning", finish: "foil" },
+    })
+
+    const oldClientClaim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-old-client",
+      requests: [{ itemId: "bolt-mix", upToPulled: 2 }],
+    })
+    expect(oldClientClaim.granted).toEqual([
+      expect.objectContaining({
+        itemId: "bolt-mix",
+        quantity: 1,
+        copyIds: ["c-normal"],
+      }),
+    ])
+
+    const stateAfterOld = await owner.query(api.pullLists.myImportState, { token })
+    expect(stateAfterOld.unimportedCount).toBe(1)
+
+    const newClientClaim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-new-client",
+      requests: [{ itemId: "bolt-mix", upToPulled: 2 }],
+      supportsCopyGrants: true,
+    })
+    expect(newClientClaim.granted).toEqual([
+      expect.objectContaining({
+        itemId: "bolt-mix",
+        quantity: 1,
+        copies: [
+          expect.objectContaining({ id: "c-replace", name: "Chain Lightning", replacement: true }),
+        ],
+      }),
+    ])
   })
 
   it("claims and hydrates a 200-item 2000-copy pull list in one claim and replays cleanly", async () => {

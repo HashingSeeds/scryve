@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Platform, Pressable, TouchableOpacity, View } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 import { randomUUID } from "expo-crypto"
-import { useMutation, useQuery } from "convex/react"
+import { useConvex, useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 
 import { AlertNote } from "@/components/AlertNote"
@@ -135,7 +135,7 @@ function trimItemCopies(
   nextPulled: number,
   nextQuantity: number,
 ): PullListItem {
-  const { pulledCopies, ...rest } = item
+  const { pulledCopies, copySummary, ...rest } = item
   const trimmed =
     pulledCopies && pulledCopies.length > nextPulled
       ? pulledCopies.slice(0, nextPulled)
@@ -148,6 +148,7 @@ function trimItemCopies(
     quantity: nextQuantity,
     pulled: nextPulled,
     ...(trimmed && trimmed.length > 0 ? { pulledCopies: trimmed } : {}),
+    ...(nextPulled > 0 && copySummary ? { copySummary } : {}),
   }
 }
 
@@ -243,17 +244,15 @@ function applyPendingOps(
       if (index === -1) continue
       const item = next[index]
       const copies = item.pulledCopies
-      if (!copies) continue
-      const copyIndex = copies.findIndex((entry) => entry.id === op.copyId)
-      if (copyIndex === -1) continue
-      const nextCopies = copies.slice()
-      nextCopies.splice(copyIndex, 1)
+      const copyIndex = copies ? copies.findIndex((entry) => entry.id === op.copyId) : -1
+      const nextCopies = copies ? copies.slice() : undefined
+      if (nextCopies && copyIndex !== -1) nextCopies.splice(copyIndex, 1)
       const pulled = Math.max(0, item.pulled - 1)
       if (item.offered) {
         const quantity = Math.max(0, item.quantity - 1)
         if (quantity === 0 || pulled === 0) {
           next.splice(index, 1)
-        } else if (nextCopies.length === 1) {
+        } else if (nextCopies?.length === 1) {
           next[index] = rebuildSingletonOfferedItem(
             item,
             nextCopies[0],
@@ -261,20 +260,22 @@ function applyPendingOps(
             Math.min(pulled, quantity),
           )
         } else {
-          const { pulledCopies: _, ...rest } = item
+          const { pulledCopies: _, copySummary, ...rest } = item
           next[index] = {
             ...rest,
             quantity,
             pulled: Math.min(pulled, quantity),
-            ...(nextCopies.length > 0 ? { pulledCopies: nextCopies } : {}),
+            ...(nextCopies && nextCopies.length > 0 ? { pulledCopies: nextCopies } : {}),
+            ...(pulled > 0 && copySummary ? { copySummary } : {}),
           }
         }
       } else {
-        const { pulledCopies: _, ...rest } = item
+        const { pulledCopies: _, copySummary, ...rest } = item
         next[index] = {
           ...rest,
           pulled,
-          ...(nextCopies.length > 0 ? { pulledCopies: nextCopies } : {}),
+          ...(nextCopies && nextCopies.length > 0 ? { pulledCopies: nextCopies } : {}),
+          ...(pulled > 0 && copySummary ? { copySummary } : {}),
         }
       }
     }
@@ -302,6 +303,7 @@ function formatCondition(condition: string | undefined): string {
 
 function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack: () => void }) {
   const { themed, theme } = useAppTheme()
+  const convex = useConvex()
   const setPulled = useMutation(api.pullLists.setPulled)
   const adjustItemPulled = useMutation(api.pullLists.adjustItemPulled)
   const recordPulledCopy = useMutation(api.pullLists.recordPulledCopy)
@@ -331,8 +333,17 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const [revokeOpen, setRevokeOpen] = useState(false)
   const [revoking, setRevoking] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [confirmCopiesState, setConfirmCopiesState] = useState<{
+    token: string
+    updatedAt: number
+    byItem: Map<string, PullListPulledCopy[]>
+  }>()
   const [scanning, setScanning] = useState(false)
   const [focusedId, setFocusedId] = useState<string>()
+  const focusedCopies = useQuery(
+    api.pullLists.itemCopies,
+    focusedId ? { token: pullList.token, itemId: focusedId } : "skip",
+  )
   const revokeAfterMenu = useRef(false)
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
   const canScan = Platform.OS !== "web" && supportsCardScanning(pullList.game)
@@ -348,18 +359,14 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const unimportedCount = useMemo(() => {
     void ledgerRevision
     if (!pullList.isOwner) return 0
-    return unimportedPullListItems(
-      pullList.token,
-      pullList.items,
-      serverImportState?.imported,
-    ).reduce((sum, entry) => sum + entry.quantity, 0)
-  }, [
-    ledgerRevision,
-    pullList.isOwner,
-    pullList.items,
-    pullList.token,
-    serverImportState?.imported,
-  ])
+    if (serverImportState !== undefined) {
+      return serverImportState.unimportedCount ?? 0
+    }
+    return unimportedPullListItems(pullList.token, pullList.items).reduce(
+      (sum, entry) => sum + entry.quantity,
+      0,
+    )
+  }, [ledgerRevision, pullList.isOwner, pullList.items, pullList.token, serverImportState])
 
   const hasPendingClaim = useMemo(() => {
     void ledgerRevision
@@ -402,6 +409,12 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
             (copy.name && nameSearchKey(copy.name).includes(filterKey)) ||
             (copy.setCode && nameSearchKey(copy.setCode).includes(filterKey)) ||
             (copy.collectorNumber && nameSearchKey(copy.collectorNumber).includes(filterKey)),
+        ) ||
+        item.copySummary?.some(
+          (summary) =>
+            (summary.name && nameSearchKey(summary.name).includes(filterKey)) ||
+            (summary.setCode && nameSearchKey(summary.setCode).includes(filterKey)) ||
+            (summary.collectorNumber && nameSearchKey(summary.collectorNumber).includes(filterKey)),
         )
       ) {
         return true
@@ -455,7 +468,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   }, [focus, focus.shown, focusedItem])
 
   const handleClaimImport = useCallback<ClaimImportFn>(
-    (args) => claimImport({ token: pullList.token, ...args }),
+    (args) => claimImport({ token: pullList.token, supportsCopyGrants: true, ...args }),
     [claimImport, pullList.token],
   )
   const handleAckImport = useCallback<AckImportFn>(
@@ -504,6 +517,83 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   ])
 
   const confirmPresence = useSheetPresence(confirmOpen ? "open" : undefined)
+  const hasPulledItems = confirmedTotalPulled > 0
+
+  useEffect(() => {
+    if (!confirmPresence.shown || !hasPulledItems) return
+    if (
+      confirmCopiesState?.token === pullList.token &&
+      confirmCopiesState.updatedAt === pullList.updatedAt
+    ) {
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      try {
+        const byItem = new Map<string, PullListPulledCopy[]>()
+        const seen = new Set<string>()
+        let cursor: string | undefined
+        while (true) {
+          const page = await convex.query(api.pullLists.listPulledCopies, {
+            token: pullList.token,
+            ...(cursor ? { cursor } : {}),
+            limit: 150,
+          })
+          if (cancelled) return
+          for (const entry of page.entries) {
+            const key = `${entry.itemId}\u0000${entry.copy.id}`
+            if (seen.has(key)) continue
+            seen.add(key)
+            const list = byItem.get(entry.itemId)
+            if (list) list.push(entry.copy)
+            else byItem.set(entry.itemId, [entry.copy])
+          }
+          if (page.isDone || !page.nextCursor) break
+          cursor = page.nextCursor
+        }
+        if (cancelled) return
+        setConfirmCopiesState({
+          token: pullList.token,
+          updatedAt: pullList.updatedAt,
+          byItem,
+        })
+      } catch (cause: unknown) {
+        if (cancelled) return
+        setError(convexErrorMessage(cause, translate("decks:pullList.updateFailed")))
+        setConfirmOpen(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [
+    confirmCopiesState?.token,
+    confirmCopiesState?.updatedAt,
+    confirmPresence.shown,
+    convex,
+    hasPulledItems,
+    pullList.token,
+    pullList.updatedAt,
+  ])
+
+  const confirmCopiesReady =
+    !hasPulledItems ||
+    (confirmCopiesState?.token === pullList.token &&
+      confirmCopiesState.updatedAt === pullList.updatedAt)
+
+  const confirmItems = useMemo(() => {
+    if (
+      !confirmCopiesState ||
+      confirmCopiesState.token !== pullList.token ||
+      confirmCopiesState.updatedAt !== pullList.updatedAt
+    ) {
+      return pullList.items
+    }
+    return pullList.items.map((item) => {
+      const copies = confirmCopiesState.byItem.get(item.id)
+      return copies?.length ? { ...item, pulledCopies: copies } : item
+    })
+  }, [confirmCopiesState, pullList.items, pullList.token, pullList.updatedAt])
 
   function settlePendingOp(opId: number) {
     const next = pendingOpsRef.current.filter((entry) => entry.id !== opId)
@@ -1196,9 +1286,9 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           title={pullList.title}
           game={pullList.game}
           sourceDeckKey={pullList.sourceDeckKey}
-          items={pullList.items}
+          items={confirmItems}
           serverImported={serverImportState?.imported}
-          importStateReady={importStateReady}
+          importStateReady={importStateReady && confirmCopiesReady}
           hasPendingUpdates={hasPendingUpdates}
           claimImport={pullList.isOwner ? handleClaimImport : undefined}
           ackImport={pullList.isOwner ? handleAckImport : undefined}
@@ -1233,8 +1323,8 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           onClose={() => setFocusedId(undefined)}
           showQuantity={false}
           card={(() => {
-            const singleCopy =
-              focusedItem.pulledCopies?.length === 1 ? focusedItem.pulledCopies[0] : undefined
+            const resolvedCopies = focusedCopies ?? focusedItem.pulledCopies
+            const singleCopy = resolvedCopies?.length === 1 ? resolvedCopies[0] : undefined
             const isDifferentCardReplacement = Boolean(
               singleCopy?.replacement &&
               singleCopy.name &&
@@ -1278,7 +1368,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
               cardId:
                 resolvedSingle?.cardId ??
                 singleCopy?.cardId ??
-                focusedItem.cardId ??
+                (singleCopyHasDifferentPrinting ? undefined : focusedItem.cardId) ??
                 resolvedSingle?.printingId ??
                 singleCopy?.printingId ??
                 (singleCopyHasDifferentPrinting ? undefined : focusedItem.printingId),
@@ -1360,8 +1450,23 @@ function PullListItemRow({
     ? joinParts([translate("decks:pullList.addedBadge"), pulledSummary || requestedDetail])
     : pulledSummary || requestedDetail
   const singleCopy = item.pulledCopies?.length === 1 ? item.pulledCopies[0] : undefined
+  const singleSummary =
+    !singleCopy && item.copySummary?.length === 1 && item.copySummary[0].count === 1
+      ? item.copySummary[0]
+      : undefined
+  const summaryPrinting = singleSummary
+    ? resolveCopyCatalogPrinting(game, singleSummary.name ?? item.name, {
+        setCode: singleSummary.setCode,
+        collectorNumber: singleSummary.collectorNumber,
+      })
+    : undefined
   const thumbSource =
-    singleCopy?.smallImageUrl ?? singleCopy?.imageUrl ?? item.smallImageUrl ?? item.imageUrl
+    singleCopy?.smallImageUrl ??
+    singleCopy?.imageUrl ??
+    summaryPrinting?.smallImageUrl ??
+    summaryPrinting?.imageUrl ??
+    item.smallImageUrl ??
+    item.imageUrl
 
   return (
     <View testID={`pull-list-row-${item.id}`} style={[themed($row), done && $rowDone]}>
