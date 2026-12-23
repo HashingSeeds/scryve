@@ -11,7 +11,6 @@ import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import type { DeckCard } from "@/features/decks/deckCards"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { formatCopies } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -356,7 +355,7 @@ export function useMarkCardOwned(
   deck: { deckKey?: string; name: string; game: string },
   card: DeckCard | undefined,
 ) {
-  const enabled = card !== undefined && prereleaseBuild()
+  const enabled = card !== undefined
   const revision = useCollectionRevision(enabled)
   const plan = useMemo(() => {
     void revision

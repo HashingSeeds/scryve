@@ -52,7 +52,6 @@ import {
   type SettingsItem,
   settingsItems,
 } from "@/features/settings/settingsItems"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
@@ -455,7 +454,6 @@ function BoardSearchResults({
   const events = useEventsEntry()
   const [settings, setSettings] = useState<SettingsItem[]>([])
   const goTo = (screen: BoardScreen) => (screen === "events" ? events : go[screen])
-  const prerelease = prereleaseBuild()
   const listsSettings = Boolean(go.settings) && wants("settings")
   const linkRules = rules && (rules.kind === "link" || !RULES_TEXT_IN_APP)
 
@@ -470,8 +468,7 @@ function BoardSearchResults({
       label: screenLabels[screen],
     })),
     settings: listsSettings ? settings : [],
-    scan: prerelease && (!system || supportsCardScanning(system)),
-    collection: prerelease,
+    scan: Platform.OS !== "web" && (!system || supportsCardScanning(system)),
   })
   // why: told only while the box holds a real query, so an idle menu opening adds no capture work.
   const reportRuleSearch = useRulesSearchAnalytics(

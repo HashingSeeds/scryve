@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Pressable, TouchableOpacity, View } from "react-native"
+import { Platform, Pressable, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useConvex } from "convex/react"
 import { useMMKVString } from "react-native-mmkv"
@@ -140,6 +140,8 @@ const SORTS = [
 
 const DEFAULT_SCAN_GAME: CollectionGame =
   COLLECTION_GAMES.find((id) => supportsCardScanning(id)) ?? "mtg"
+// why: the camera reader is a native module.
+const CAN_SCAN = Platform.OS !== "web"
 const SCAN_INTO_KEY = "scryve.collection.scanInto.v1"
 
 const COLLECTION_SYNC_TEXT = {
@@ -208,7 +210,7 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
     game: CollectionGame
     openGamePicker: boolean
   }>(() => {
-    if (!scan) {
+    if (!scan || !CAN_SCAN) {
       return {
         open: false,
         game: game === "all" ? DEFAULT_SCAN_GAME : game,
@@ -787,7 +789,7 @@ function CollectionView({
           size="sm"
           tone="dim"
           tx={
-            isAll || capabilities.scanning
+            CAN_SCAN && (isAll || capabilities.scanning)
               ? "decks:collection.emptyCollection"
               : "decks:collection.emptyCollectionNoScan"
           }
@@ -1153,7 +1155,7 @@ function CollectionView({
           size="sm"
           tone="dim"
           tx={
-            capabilities.scanning
+            CAN_SCAN && capabilities.scanning
               ? "decks:collection.emptyCollection"
               : "decks:collection.emptyCollectionNoScan"
           }
@@ -1293,16 +1295,18 @@ function CollectionView({
       }}
       trailing={
         <View style={$tabActions}>
-          <PressableIcon
-            testID="collection-scan-button"
-            icon="camera"
-            size={22}
-            color={theme.colors.tint}
-            accessibilityRole="button"
-            accessibilityLabel={translate("decks:cardSearch.scanLabel")}
-            containerStyle={$tabAction}
-            onPress={startScanning}
-          />
+          {CAN_SCAN ? (
+            <PressableIcon
+              testID="collection-scan-button"
+              icon="camera"
+              size={22}
+              color={theme.colors.tint}
+              accessibilityRole="button"
+              accessibilityLabel={translate("decks:cardSearch.scanLabel")}
+              containerStyle={$tabAction}
+              onPress={startScanning}
+            />
+          ) : null}
           <ActionMenu
             testID="collection-actions-button"
             menuTestID="collection-actions-menu"

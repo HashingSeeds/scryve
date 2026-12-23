@@ -159,7 +159,6 @@ import {
 import type { LocalGame } from "@/features/game/types"
 import { hasRichLocalCatalog, useLocalCatalogReady } from "@/features/rules/localCards"
 import { statsDate } from "@/features/stats/DeckStatsParts"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { formatList, joinParts } from "@/i18n/format"
 import { translate, translateForStorage } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -339,7 +338,7 @@ function DeckDetailPlaceholder({
                 <View style={themed($loadingToolBar)} />
                 <View style={themed($loadingToolBar)} />
               </View>
-              {prereleaseBuild() ? <View style={$loadingOwnershipBar} /> : null}
+              <View style={$loadingOwnershipBar} />
             </View>
           ) : null}
         </View>
@@ -1154,7 +1153,7 @@ function DeckDetailContent({
       detailQueryActive ? { deckId: deckId as Id<"decks"> } : "skip",
     ) ?? 0
   const queuedOrOnline = view.canQueueMetadata ? undefined : needsConnection
-  const canOpenCollection = prereleaseBuild() && !knownDeleted && !cardsUnavailable
+  const canOpenCollection = !knownDeleted && !cardsUnavailable
   const canAddToCollection = canOpenCollection && cards.length > 0
   const canEditCards =
     !busy && !pendingTransfer && !cardsUnavailable && !editableCached && !knownDeleted
@@ -2037,7 +2036,7 @@ function DeckDetailContent({
     setError(editError)
     if (!editError) multiSelect.exit()
   }
-  const place = useDeckPlace(prereleaseBuild() && deck ? statsDeckKey : undefined, deck?.name ?? "")
+  const place = useDeckPlace(deck ? statsDeckKey : undefined, deck?.name ?? "")
   const deckStats = useDeckKeyStats(statsDeckKey, tracksResults(game) && (access?.ready ?? false))
   const deckRecord = deckStats && allRecord(deckStats)
   const markFocusedOwned = useMarkCardOwned(

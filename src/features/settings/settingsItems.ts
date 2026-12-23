@@ -5,7 +5,6 @@ import { affiliateLinksEnabled } from "@/features/collection/storeLinks"
 import type { LaunchDestination, LocalSettings } from "@/features/game/localPersistence"
 import { counterLabel, playFormatLabel, playSystemShortLabel } from "@/features/game/playSystems"
 import { readAppInfo } from "@/features/updates/appInfo"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import type { TxKeyPath } from "@/i18n"
 import { formatNumber, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -112,7 +111,7 @@ export function settingsItems(
       value: onOff(notifications.renewalReminders),
     },
     { id: "shareUsage", title: translate("account:shareUsage"), value: onOff(shared.sharing) },
-    prereleaseBuild() && {
+    {
       id: "storeLinks",
       title: translate("account:settings.privacy.storeLinks"),
       value: onOff(shared.storeLinks),

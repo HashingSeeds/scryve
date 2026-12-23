@@ -22,7 +22,6 @@ import { NO_STORE_PICKS, type StorePicks } from "@/features/collection/storeChec
 import { StoreCheckoutSheet } from "@/features/collection/StoreCheckoutSheet"
 import { supportsStoreCheckout } from "@/features/collection/systemCapabilities"
 import { formatName, localizedDeckSections } from "@/features/game/playSystems"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
@@ -241,10 +240,9 @@ export function DeckCardList({
     [commanderSideboard, includeSideboard, cards, side?.id],
   )
   const hasCards = !cardsUnavailable && cards.length > 0
-  const ownershipEnabled = prereleaseBuild() && hasCards
-  const showOwnership = ownershipEnabled && settled
+  const showOwnership = hasCards && settled
   const collectionRevision = useCollectionRevision(showOwnership)
-  const catalogSync = useCatalogSync(game, ownershipEnabled)
+  const catalogSync = useCatalogSync(game, hasCards)
   const ownershipViews = useMemo(() => {
     void collectionRevision
     void catalogSync.version
@@ -275,7 +273,7 @@ export function DeckCardList({
     return resolveDeckCardRowMeta(game, cards, rowOwnership)
   }, [catalogSync.version, game, rowOwnership, cards])
   const reserveMetaSpace =
-    ownershipEnabled &&
+    hasCards &&
     (onMarkOwned !== undefined
       ? !rowMeta
       : catalogSync.supported && (!rowMeta || catalogSync.syncing))
@@ -287,14 +285,10 @@ export function DeckCardList({
   const catalogReady = useMemo(() => {
     void catalogSync.version
     return (
-      ownershipEnabled &&
-      checkoutSupported &&
-      catalogDb.hasPrintings(game) &&
-      catalogDb.hasPrices(game)
+      hasCards && checkoutSupported && catalogDb.hasPrintings(game) && catalogDb.hasPrices(game)
     )
-  }, [catalogSync.version, checkoutSupported, game, ownershipEnabled])
-  const showBuyAction =
-    ownershipEnabled && checkoutSupported && (catalogReady || catalogSync.syncing)
+  }, [catalogSync.version, checkoutSupported, game, hasCards])
+  const showBuyAction = hasCards && checkoutSupported && (catalogReady || catalogSync.syncing)
   const openCheckout = () => {
     if (
       commanderSideboard &&
@@ -346,7 +340,7 @@ export function DeckCardList({
         data={listRows}
         keyExtractor={(row) => row.key}
         getItemType={(row) => row.kind}
-        estimatedItemSize={ownershipEnabled ? DECK_ROW_HEIGHT_WITH_META : DECK_ROW_HEIGHT}
+        estimatedItemSize={hasCards ? DECK_ROW_HEIGHT_WITH_META : DECK_ROW_HEIGHT}
         extraData={extraData}
         ListHeaderComponent={
           <>
@@ -414,7 +408,7 @@ export function DeckCardList({
                   />
                 ) : null}
               </View>
-            ) : !searching && ownershipEnabled ? (
+            ) : !searching && hasCards ? (
               <View
                 testID="deck-ownership-bar-placeholder"
                 accessible={false}

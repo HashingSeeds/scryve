@@ -67,7 +67,6 @@ import {
   systemCommerceCapabilities,
 } from "@/features/collection/systemCapabilities"
 import { LOCAL_KEYS, syncStatsEnabled } from "@/features/game/localPersistence"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import {
   formatConjunction,
   formatCurrency,
@@ -612,7 +611,6 @@ function ScanSession({
   const [permission, requestPermission] = useCameraPermissions()
   const [settings] = useMMKVString(LOCAL_KEYS.settings, storage)
   const showStats = syncStatsEnabled(settings)
-  const showPrereleaseHud = prereleaseBuild()
   const systemCaps = systemCommerceCapabilities(game)
   const gameFinishes = systemCaps.finishes
   const scanProfile = systemCaps.scanProfile ?? "magic"
@@ -685,7 +683,7 @@ function ScanSession({
     jaBothReady && savedPokemonLanguage === "ja" ? "ja" : "en"
   const catalogGame = supportsJaCatalog && pokemonScanLanguage === "ja" ? jaCatalogGame : game
   const defaultCatalogLanguage = catalogGame === "pokemon-ja" ? "ja" : "en"
-  const catalogSync = useCatalogSync(catalogGame, showPrereleaseHud || catalogGame === "pokemon-ja")
+  const catalogSync = useCatalogSync(catalogGame, true)
   const effectiveNameIndex = useMemo(() => {
     if (catalogGame === game) return nameIndex
     const names = catalogSync.version >= 0 ? catalogDb.listPrintingNames(catalogGame) : []
@@ -2722,7 +2720,7 @@ function ScanSession({
   }, [scanning])
 
   function finishChoicesFor(card: ScannedCard | undefined) {
-    if (!showPrereleaseHud || !card?.printingId) return { printing: undefined, choices: [] }
+    if (!card?.printingId) return { printing: undefined, choices: [] }
     const cardCatalogGame = localizedCatalogGame(game, card.language)
     const printing = catalogDb.getPrinting(cardCatalogGame, card.printingId)
     if (!printing) return { printing: undefined, choices: [] }
@@ -2742,39 +2740,24 @@ function ScanSession({
   const lastFinishInfo = useMemo(
     () => finishChoicesFor(displayCard),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      showPrereleaseHud,
-      game,
-      displayCard?.printingId,
-      displayCard?.language,
-      printingLevelIdentity,
-      gameFinishes,
-    ],
+    [game, displayCard?.printingId, displayCard?.language, printingLevelIdentity, gameFinishes],
   )
   const lastPrinting = lastFinishInfo.printing
   const lastFinishChoices = lastFinishInfo.choices
   const pickingFinishInfo = useMemo(
     () => finishChoicesFor(pickingFinish),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      showPrereleaseHud,
-      game,
-      pickingFinish?.printingId,
-      pickingFinish?.language,
-      printingLevelIdentity,
-      gameFinishes,
-    ],
+    [game, pickingFinish?.printingId, pickingFinish?.language, printingLevelIdentity, gameFinishes],
   )
 
   function canEditPrinting(card: ScannedCard) {
-    return showPrereleaseHud && (Boolean(onUpdatePrinting) || card.state !== "added")
+    return Boolean(onUpdatePrinting) || card.state !== "added"
   }
 
   function finishLabelFor(card: ScannedCard) {
-    const printing =
-      showPrereleaseHud && card.printingId
-        ? catalogDb.getPrinting(localizedCatalogGame(game, card.language), card.printingId)
-        : undefined
+    const printing = card.printingId
+      ? catalogDb.getPrinting(localizedCatalogGame(game, card.language), card.printingId)
+      : undefined
     const activeVariant = printing && copyVariant(printing, card.finish, game)
     return activeVariant ?? translate(`decks:cardScan.finish.${card.finish}`)
   }
@@ -3678,7 +3661,7 @@ function ScanSession({
                   }}
                   torchLevel={torchLevel}
                   torchLevels={capabilities?.torchLevels ?? 1}
-                  hasTorch={showPrereleaseHud && (capabilities?.hasTorch ?? true)}
+                  hasTorch={capabilities?.hasTorch ?? true}
                   onTorch={() =>
                     setTorchLevel((level) => {
                       const next = nextTorchLevel(level, capabilities?.torchLevels ?? 1)
@@ -3687,9 +3670,7 @@ function ScanSession({
                     })
                   }
                   zoom={
-                    showPrereleaseHud && capabilities && capabilities.maxZoom > capabilities.minZoom
-                      ? zoom
-                      : undefined
+                    capabilities && capabilities.maxZoom > capabilities.minZoom ? zoom : undefined
                   }
                   zoomPresets={capabilities?.zoomPresets}
                   onZoom={(next) => {
@@ -4530,14 +4511,10 @@ function ScanSession({
                 setFinishLocked(next !== "nonfoil")
               }}
               onCondition={setCondition}
-              onSetLock={
-                showPrereleaseHud
-                  ? () => {
-                      setSetLockDraft(setLock)
-                      setSettingsSheet("setLock")
-                    }
-                  : undefined
-              }
+              onSetLock={() => {
+                setSetLockDraft(setLock)
+                setSettingsSheet("setLock")
+              }}
               onShowPrices={(next) => setSavedShowPrices(next ? "1" : "0")}
             />
           )}

@@ -168,7 +168,6 @@ export function boardSearchRows({
   screens,
   settings,
   scan,
-  collection,
 }: {
   query: string
   tab: BoardSearchTab
@@ -178,7 +177,6 @@ export function boardSearchRows({
   screens: readonly { screen: BoardScreen; label: string }[]
   settings: readonly SettingsItem[]
   scan: boolean
-  collection: boolean
 }): BoardSearchRow[] {
   const text = query.trim()
   const needle = text.toLowerCase()
@@ -219,16 +217,14 @@ export function boardSearchRows({
           ...screen("events"),
         ]
       case "cards":
-        return collection
-          ? [
-              {
-                key: "collection",
-                icon: "cards",
-                title: translate("board:search.collection"),
-                target: { kind: "collection" },
-              },
-            ]
-          : []
+        return [
+          {
+            key: "collection",
+            icon: "cards",
+            title: translate("board:search.collection"),
+            target: { kind: "collection" },
+          },
+        ]
       case "rules":
         return [
           {

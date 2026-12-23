@@ -86,7 +86,6 @@ import {
 import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import { findLocalCardByName, useLocalCatalogSearch } from "@/features/rules/localCards"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
@@ -498,7 +497,7 @@ export function CardSearch({
   const { width: windowWidth } = useWindowDimensions()
   const gridContentWidth = Math.min(windowWidth, 720) - theme.spacing.md * 2
   const gridTileWidth = Math.max(80, Math.floor((gridContentWidth - theme.spacing.sm) / 2))
-  const showCardMeta = prereleaseBuild() && !collection
+  const showCardMeta = !collection
   const collectionRevision = useCollectionRevision(showCardMeta)
   const catalogSync = useCatalogSync(
     game,
@@ -2035,7 +2034,6 @@ export function CardSearch({
     ((offlineSyntax && searchRequested) || (lastingOffline && (!collection || searchRequested)))
   const scans =
     CAN_READ_CARDS &&
-    prereleaseBuild() &&
     supportsDeckScanning(game) &&
     (!scansByName || (!collection && catalogReleased && localCatalog.ready)) &&
     !choosingCommander &&

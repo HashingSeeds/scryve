@@ -2,7 +2,6 @@ import type { ViewStyle } from "react-native"
 import { View } from "react-native"
 
 import { Text } from "@/components/Text"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -13,7 +12,6 @@ export function DeckListSkeleton({
   sections: readonly { id: string; label: string }[]
 }) {
   const { themed } = useAppTheme()
-  const tallRows = prereleaseBuild()
   const visibleSections =
     sections.length > 0
       ? sections.slice(0, 2)
@@ -25,7 +23,7 @@ export function DeckListSkeleton({
         <Text weight="bold" text={section.label} />
       </View>
       {Array.from({ length: sectionIndex === 0 ? 1 : 3 }).map((_, index) => (
-        <View key={index} style={[themed($row), tallRows && $tallRow]}>
+        <View key={index} style={[themed($row), $tallRow]}>
           <View style={themed($thumbnail)} />
           <View style={themed($line)} />
         </View>
