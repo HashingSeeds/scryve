@@ -1,8 +1,11 @@
 import { PREMIUM_FEATURES } from "./entitlements"
+import type { RenewalPlan } from "./notifications"
 import type { Doc } from "../_generated/dataModel"
 import type { MutationCtx } from "../_generated/server"
 
 export const COUNT_PRO_ENTITLEMENT_ID = "Count Pro"
+export const VENDOR_ENTITLEMENT_ID = "Scryve Vendor"
+export const STORE_ENTITLEMENT_ID = "Scryve Store"
 /** why: Foil sells the same entitlement as Pro, so only its product tells a Foil supporter apart. */
 export const FOIL_PRODUCT_ID = "foil_yearly"
 export const REVENUECAT_SOURCE = "revenuecat"
@@ -13,8 +16,11 @@ export type RevenueCatEnvironment = (typeof REVENUECAT_ENVIRONMENTS)[number]
 type RevenueCatSnapshot = {
   enabled: boolean
   foil: boolean
+  vendor: boolean
+  store: boolean
   observedAt: number
   renewsAt?: number
+  renewalPlan?: RenewalPlan
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -48,6 +54,31 @@ function renewalTime(subscription: Record<string, unknown>, expiresDate: unknown
   return Number.isFinite(renewsAt) ? renewsAt : undefined
 }
 
+function readEntitlement(
+  subscriber: Record<string, unknown>,
+  entitlements: Record<string, unknown>,
+  entitlementId: string,
+  observedAt: number,
+  environment: RevenueCatEnvironment,
+) {
+  const entitlement = asRecord(entitlements[entitlementId])
+  if (!entitlement)
+    return { enabled: false as const, productIdentifier: undefined, renewsAt: undefined }
+  const productIdentifier = entitlement.product_identifier
+  const active =
+    isActiveDate(entitlement.expires_date, observedAt) ||
+    (entitlement.grace_period_expires_date !== null &&
+      isActiveDate(entitlement.grace_period_expires_date, observedAt))
+  const subscription = subscriptionFor(subscriber, productIdentifier)
+  const enabled = active && subscription?.is_sandbox === (environment === "SANDBOX")
+  return {
+    enabled,
+    productIdentifier,
+    renewsAt:
+      enabled && subscription ? renewalTime(subscription, entitlement.expires_date) : undefined,
+  }
+}
+
 export function readRevenueCatSnapshot(
   value: unknown,
   environment: RevenueCatEnvironment,
@@ -63,21 +94,48 @@ export function readRevenueCatSnapshot(
     !entitlements
   )
     return null
-  const countPro = asRecord(entitlements[COUNT_PRO_ENTITLEMENT_ID])
-  if (!countPro) return { enabled: false, foil: false, observedAt }
-  const productIdentifier = countPro.product_identifier
-  const active =
-    isActiveDate(countPro.expires_date, observedAt) ||
-    (countPro.grace_period_expires_date !== null &&
-      isActiveDate(countPro.grace_period_expires_date, observedAt))
-  const subscription = subscriptionFor(subscriber, productIdentifier)
-  const enabled = active && subscription?.is_sandbox === (environment === "SANDBOX")
+  const countPro = readEntitlement(
+    subscriber,
+    entitlements,
+    COUNT_PRO_ENTITLEMENT_ID,
+    observedAt,
+    environment,
+  )
+  const vendor = readEntitlement(
+    subscriber,
+    entitlements,
+    VENDOR_ENTITLEMENT_ID,
+    observedAt,
+    environment,
+  )
+  const store = readEntitlement(
+    subscriber,
+    entitlements,
+    STORE_ENTITLEMENT_ID,
+    observedAt,
+    environment,
+  )
+  const vendorEnabled = vendor.enabled || store.enabled
+  const enabled = countPro.enabled || vendorEnabled
+  const foil = countPro.enabled && countPro.productIdentifier === FOIL_PRODUCT_ID
+  const renewal =
+    store.renewsAt !== undefined
+      ? { renewsAt: store.renewsAt, renewalPlan: "store" as const }
+      : vendor.renewsAt !== undefined
+        ? { renewsAt: vendor.renewsAt, renewalPlan: "vendor" as const }
+        : countPro.renewsAt !== undefined
+          ? {
+              renewsAt: countPro.renewsAt,
+              renewalPlan: foil ? ("foil" as const) : ("pro" as const),
+            }
+          : { renewsAt: undefined, renewalPlan: undefined }
   return {
     enabled,
-    foil: enabled && productIdentifier === FOIL_PRODUCT_ID,
+    foil,
+    vendor: vendorEnabled,
+    store: store.enabled,
     observedAt,
-    renewsAt:
-      enabled && subscription ? renewalTime(subscription, countPro.expires_date) : undefined,
+    ...renewal,
   }
 }
 
@@ -123,17 +181,30 @@ export async function fetchRevenueCatCustomer(
 export async function applyRevenueCatState(
   ctx: MutationCtx,
   user: Doc<"users">,
-  state: Pick<Doc<"revenueCatCustomerStates">, "enabled" | "foil" | "observedAt">,
+  state: Pick<
+    Doc<"revenueCatCustomerStates">,
+    "enabled" | "foil" | "vendor" | "store" | "observedAt"
+  >,
 ) {
   const features = Object.values(PREMIUM_FEATURES)
+  const storeActive = state.enabled && state.store === true
+  const vendorActive = state.enabled && (state.vendor === true || state.store === true)
   await Promise.all(
     features.map(async (feature) => {
       const existing = await ctx.db
         .query("userEntitlements")
         .withIndex("by_user_and_feature", (q) => q.eq("userId", user._id).eq("feature", feature))
         .unique()
+      const enabled =
+        feature === PREMIUM_FEATURES.foil
+          ? state.enabled && state.foil === true
+          : feature === PREMIUM_FEATURES.store
+            ? storeActive
+            : feature === PREMIUM_FEATURES.vendor
+              ? vendorActive
+              : state.enabled
       const value = {
-        enabled: state.enabled && (feature !== PREMIUM_FEATURES.foil || state.foil === true),
+        enabled,
         source: REVENUECAT_SOURCE,
         updatedAt: state.observedAt,
       }

@@ -138,7 +138,18 @@ export const remindRenewals = internalMutation({
         .query("users")
         .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", state.appUserId))
         .unique()
-      if (user) await notifyRenewal(ctx, user._id, state.foil === true)
+      if (user) {
+        const plan =
+          state.renewalPlan ??
+          (state.store === true
+            ? "store"
+            : state.vendor === true
+              ? "vendor"
+              : state.foil === true
+                ? "foil"
+                : "pro")
+        await notifyRenewal(ctx, user._id, plan)
+      }
     }
     if (!page.isDone)
       await ctx.scheduler.runAfter(0, internal.notifications.remindRenewals, {

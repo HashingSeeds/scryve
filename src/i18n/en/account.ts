@@ -386,6 +386,10 @@ const account = {
       waitForBilling: "Wait for billing to connect to your account, then try again.",
       foilWebOnly: "Foil purchases are only available on the web.",
       manageBeforeFoil: "Manage your existing subscription before switching to Foil.",
+      commercialWebOnly: "Vendor and Store plans are only available on the web.",
+      alreadyVendor: "You already have Scryve Vendor access.",
+      alreadyStore: "You already have Scryve Store access.",
+      manageBeforeCommercial: "Manage your existing subscription before switching plans.",
       productNotInStore: "{{productId}} is not available from the current store.",
       paywallFailed: "The Scryve Pro paywall could not complete the request.",
       noManagementPage: "No subscription management page is available for this customer yet.",
@@ -404,6 +408,54 @@ const account = {
     manageSubscription: "Manage subscription",
     openingCheckout: "Opening checkout…",
     choose: "Choose Foil Supporter",
+    purchasesUnavailable: "Purchases are unavailable in this build.",
+  },
+  vendor: {
+    pageTitle: "Scryve Vendor & Store",
+    title: "Vendor & Store",
+    headline: "Built for booth sellers and card shops",
+    // Translate "Zero-POS" naturally into your language (meaning no POS integration required), keeping POS if standard.
+    description:
+      "Start with a single-account Zero-POS baseline on Scryve Vendor, or join Founding Store to help shape multi-staff and POS tools.",
+    // Translate "Zero-POS" naturally into your language (meaning no POS integration required), keeping POS if standard.
+    vendorBadge: "Single-account Zero-POS baseline",
+    vendorTitle: "Scryve Vendor",
+    vendorDescription: "For booth sellers and single-counter shops that do not connect a POS.",
+    vendorBulletPro: "Everything in Scryve Pro across mobile and web",
+    // {{limit}} is the cloud sync record cap for Vendor and Store accounts (500,000).
+    vendorBulletSync: "High-capacity cloud sync for up to {{limit}} collection records",
+    vendorBulletWorkflow: "High-volume scanning, pull lists, and events",
+    vendorBulletExports: "Simple CSV exports and upcoming register-summary handoffs",
+    vendorUnavailable:
+      "Scryve Vendor checkout is not open yet. Check back soon or contact support.",
+    storeBadge: "Founding Store · Shape what ships",
+    storeTitle: "Scryve Store",
+    storeDescription:
+      "For card shops that want direct input on upcoming multi-staff and POS tools.",
+    // {{limit}} is the cloud sync record cap included from Scryve Vendor (500,000).
+    storeBulletVendor: "Everything in Scryve Vendor, including {{limit}} synced records",
+    storeBulletShape: "Founding Store priority to help shape what ships first",
+    storeBulletMultiStaff: "Upcoming multi-staff shop accounts and store roles",
+    storeBulletPos: "Upcoming POS handoffs for Square and Shopify checkout and event ticket sync",
+    storeUnavailable: "Scryve Store checkout is not open yet. Check back soon or contact support.",
+    // {{price}} is a formatted currency string returned by RevenueCat (e.g. $9.99 or $24.99).
+    monthlyPrice: "{{price}}/month",
+    // {{price}} is a formatted currency string returned by RevenueCat (e.g. $99.99 or $249.00).
+    yearlyPrice: "{{price}}/year",
+    monthlyRenews: "Renews monthly until canceled.",
+    yearlyRenews: "Renews yearly until canceled.",
+    chooseMonthly: "Choose monthly",
+    chooseYearly: "Choose yearly",
+    openingCheckout: "Opening checkout…",
+    loadingPlans: "Loading plans…",
+    signInPrompt:
+      "Sign in to view live plan pricing and link a subscription to your Scryve account.",
+    alreadyStore: "Your account already has active Scryve Store access.",
+    alreadyVendor:
+      "Your account already has active Scryve Vendor access. Manage your subscription to switch plans.",
+    alreadyPro:
+      "You already have Scryve Pro access. Manage your existing subscription before switching plans.",
+    manageSubscription: "Manage subscription",
     purchasesUnavailable: "Purchases are unavailable in this build.",
   },
   legalDocument: {

@@ -81,7 +81,9 @@ async function fetchTransferSnapshots(
     appUserIds.map(async (appUserId) => ({
       appUserIds: [appUserId],
       ...(await fetchRevenueCatSnapshot(appUserId, apiKey, environment)),
-      ...(transferredFrom.has(appUserId) ? { enabled: false, transferRevocation: true } : {}),
+      ...(transferredFrom.has(appUserId)
+        ? { enabled: false, foil: false, vendor: false, store: false, transferRevocation: true }
+        : {}),
     })),
   )
 }

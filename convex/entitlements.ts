@@ -8,9 +8,11 @@ export const current = query({
   args: {},
   handler: async (ctx) => {
     const user = await requireUser(ctx)
-    const [proDecksLimit, deckVersions] = await Promise.all([
+    const [proDecksLimit, deckVersions, vendor, store] = await Promise.all([
       hasFeature(ctx, user, PREMIUM_FEATURES.proDecksLimit),
       hasFeature(ctx, user, PREMIUM_FEATURES.deckVersions),
+      hasFeature(ctx, user, PREMIUM_FEATURES.vendor),
+      hasFeature(ctx, user, PREMIUM_FEATURES.store),
     ])
     return {
       // eslint-disable-next-line self-explanatory-code/prefer-self-explanatory-code -- History is free; `true` keeps installed clients from showing the retired upsell.
@@ -20,6 +22,8 @@ export const current = query({
       // eslint-disable-next-line self-explanatory-code/prefer-self-explanatory-code -- Deck stats are free; `true` keeps installed clients from showing the retired upsell.
       deckAnalytics: true,
       deckVersions,
+      vendor,
+      store,
     }
   },
 })

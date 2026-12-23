@@ -11,12 +11,21 @@ import {
 } from "./lib/revenueCat"
 
 const environmentValidator = v.union(v.literal("PRODUCTION"), v.literal("SANDBOX"))
+const renewalPlanValidator = v.union(
+  v.literal("pro"),
+  v.literal("foil"),
+  v.literal("vendor"),
+  v.literal("store"),
+)
 const snapshotValidator = v.object({
   appUserIds: v.array(v.string()),
   enabled: v.boolean(),
   foil: v.optional(v.boolean()),
+  vendor: v.optional(v.boolean()),
+  store: v.optional(v.boolean()),
   observedAt: v.number(),
   renewsAt: v.optional(v.number()),
+  renewalPlan: v.optional(renewalPlanValidator),
   transferRevocation: v.optional(v.boolean()),
 })
 
@@ -70,9 +79,13 @@ export const commitSync = internalMutation({
         const value = {
           enabled: snapshot.enabled,
           foil: snapshot.foil,
+          vendor: snapshot.vendor,
+          store: snapshot.store,
           environment: args.environment,
           observedAt: snapshot.observedAt,
           renewsAt: snapshot.enabled ? snapshot.renewsAt : undefined,
+          renewalPlan:
+            snapshot.enabled && snapshot.renewsAt !== undefined ? snapshot.renewalPlan : undefined,
           updatedAt: Date.now(),
         }
         if (current) await ctx.db.patch(current._id, value)

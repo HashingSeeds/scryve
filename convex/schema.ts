@@ -950,9 +950,14 @@ export default defineSchema({
     appUserId: v.string(),
     enabled: v.boolean(),
     foil: v.optional(v.boolean()),
+    vendor: v.optional(v.boolean()),
+    store: v.optional(v.boolean()),
     environment: v.union(v.literal("PRODUCTION"), v.literal("SANDBOX")),
     observedAt: v.number(),
     renewsAt: v.optional(v.number()),
+    renewalPlan: v.optional(
+      v.union(v.literal("pro"), v.literal("foil"), v.literal("vendor"), v.literal("store")),
+    ),
     updatedAt: v.number(),
   })
     .index("by_app_user_id", ["appUserId"])

@@ -3,15 +3,20 @@ import { ConvexError, v, type Infer } from "convex/values"
 
 import { requireUser } from "./auth"
 import { hasFeature, PREMIUM_FEATURES } from "./entitlements"
-import { syncRecordFits } from "./syncLimits"
+import { MAX_SYNC_RECORDS, MAX_VENDOR_SYNC_RECORDS, syncRecordFits } from "./syncLimits"
 import { components } from "../_generated/api"
 import type { Doc } from "../_generated/dataModel"
 import type { MutationCtx, QueryCtx } from "../_generated/server"
 
 // why: about 4 MB of writes at the size cap, well inside one mutation's 16 MiB and 16k-document limits.
 export const MAX_SYNC_BATCH = 500
-// why: an abuse guard against unbounded storage, not a product cap. Counts records that are not deleted.
-export const MAX_SYNC_RECORDS = 100_000
+export { MAX_SYNC_RECORDS, MAX_VENDOR_SYNC_RECORDS }
+
+export async function maxSyncRecordsForUser(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
+  return (await hasFeature(ctx, user, PREMIUM_FEATURES.vendor))
+    ? MAX_VENDOR_SYNC_RECORDS
+    : MAX_SYNC_RECORDS
+}
 
 const recordFields = {
   id: v.string(),
@@ -72,7 +77,6 @@ export const pulledSyncRecordValidator = v.union(
 )
 
 const syncRateLimiter = new RateLimiter(components.rateLimiter, {
-  // why: counted in records. A 30k-entry collection uploads in one burst; the cap of 100k takes a few hours.
   syncRecords: { kind: "token bucket", rate: 30_000, period: HOUR, capacity: 30_000 },
 })
 

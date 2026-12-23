@@ -21,11 +21,22 @@ import { offerRenewalReminder } from "@/features/notifications/prefs"
 import { translate } from "@/i18n/translate"
 
 import {
+  COMMERCIAL_PACKAGE_IDS,
   COUNT_PACKAGE_IDS,
   COUNT_PRODUCT_IDS,
   COUNT_PRO_ENTITLEMENT_ID,
   FOIL_PRODUCT_ID,
   FOIL_SUPPORTER_OFFERING_ID,
+  isCommercialProductId,
+  isStoreProductId,
+  isVendorProductId,
+  STORE_ENTITLEMENT_ID,
+  STORE_OFFERING_ID,
+  STORE_PRODUCT_IDS,
+  VENDOR_ENTITLEMENT_ID,
+  VENDOR_OFFERING_ID,
+  VENDOR_PRODUCT_IDS,
+  type CommercialProductId,
   type CountProductId,
 } from "./config"
 import type { CountPaywallResult } from "./revenueCatUi"
@@ -64,6 +75,8 @@ export type PurchaseResult =
 
 type PaywallOptions = { showsErrorInline?: boolean }
 
+export type BillingProductId = CountProductId | typeof FOIL_PRODUCT_ID | CommercialProductId
+
 interface RevenueCatAccess {
   configured: boolean
   isReady: boolean
@@ -71,11 +84,15 @@ interface RevenueCatAccess {
   isLoading: boolean
   isCountPro: boolean
   isFoil: boolean
+  isVendor: boolean
+  isStore: boolean
   customerInfo: CustomerInfo | null
   currentOffering: PurchasesOffering | null
+  vendorOffering: PurchasesOffering | null
+  storeOffering: PurchasesOffering | null
   error?: string
   refreshCustomerInfo: (force?: boolean) => Promise<CustomerInfo | null>
-  purchase: (productId: CountProductId | typeof FOIL_PRODUCT_ID) => Promise<PurchaseResult>
+  purchase: (productId: BillingProductId) => Promise<PurchaseResult>
   restorePurchases: () => Promise<PurchaseResult>
   presentPaywall: (options?: PaywallOptions) => Promise<CountPaywallResult>
   presentCustomerCenter: () => Promise<void>
@@ -88,8 +105,12 @@ const RevenueCatContext = createContext<RevenueCatAccess>({
   isLoading: false,
   isCountPro: false,
   isFoil: false,
+  isVendor: false,
+  isStore: false,
   customerInfo: null,
   currentOffering: null,
+  vendorOffering: null,
+  storeOffering: null,
   refreshCustomerInfo: unavailable,
   purchase: async () => ({
     status: "failed",
@@ -134,9 +155,19 @@ export function revenueCatErrorMessage(cause: unknown) {
   }
 }
 
+export function hasStore(customerInfo: CustomerInfo | null) {
+  const entitlement = customerInfo?.entitlements.active[STORE_ENTITLEMENT_ID]
+  return Boolean(entitlement && entitlement.verification !== "FAILED")
+}
+
+export function hasVendor(customerInfo: CustomerInfo | null) {
+  const entitlement = customerInfo?.entitlements.active[VENDOR_ENTITLEMENT_ID]
+  return Boolean(entitlement && entitlement.verification !== "FAILED") || hasStore(customerInfo)
+}
+
 export function hasCountPro(customerInfo: CustomerInfo | null) {
   const entitlement = customerInfo?.entitlements.active[COUNT_PRO_ENTITLEMENT_ID]
-  return Boolean(entitlement && entitlement.verification !== "FAILED")
+  return Boolean(entitlement && entitlement.verification !== "FAILED") || hasVendor(customerInfo)
 }
 
 /** why: Foil sells the same Pro entitlement as a different product, so only the product tells a Foil supporter apart. */
@@ -148,13 +179,25 @@ export function hasFoil(customerInfo: CustomerInfo | null) {
   )
 }
 
-const YEARLY_PRODUCTS = new Set<string>([COUNT_PRODUCT_IDS.yearly, FOIL_PRODUCT_ID])
+const YEARLY_PRODUCTS = new Set<string>([
+  COUNT_PRODUCT_IDS.yearly,
+  FOIL_PRODUCT_ID,
+  VENDOR_PRODUCT_IDS.yearly,
+  STORE_PRODUCT_IDS.yearly,
+])
 
 export function renewsYearly(customerInfo: CustomerInfo | null) {
-  const entitlement = customerInfo?.entitlements.active[COUNT_PRO_ENTITLEMENT_ID]
-  // why: Play product ids carry a `:base-plan` suffix that App Store ids don't.
-  const product = entitlement?.productIdentifier.split(":")[0]
-  return Boolean(entitlement?.willRenew && product && YEARLY_PRODUCTS.has(product))
+  const active = customerInfo?.entitlements.active
+  const entitlements = [
+    active?.[STORE_ENTITLEMENT_ID],
+    active?.[VENDOR_ENTITLEMENT_ID],
+    active?.[COUNT_PRO_ENTITLEMENT_ID],
+  ]
+  return entitlements.some((entitlement) => {
+    // why: Play product ids carry a `:base-plan` suffix that App Store ids don't.
+    const product = entitlement?.productIdentifier.split(":")[0]
+    return Boolean(entitlement?.willRenew && product && YEARLY_PRODUCTS.has(product))
+  })
 }
 
 function showPaywallFailure(message: string) {
@@ -170,7 +213,11 @@ export type ProSubscriptionManagement =
 export function proSubscriptionManagement(
   customerInfo: CustomerInfo | null,
 ): ProSubscriptionManagement {
-  const entitlement = customerInfo?.entitlements.active[COUNT_PRO_ENTITLEMENT_ID]
+  const active = customerInfo?.entitlements.active
+  const entitlement =
+    active?.[STORE_ENTITLEMENT_ID] ??
+    active?.[VENDOR_ENTITLEMENT_ID] ??
+    active?.[COUNT_PRO_ENTITLEMENT_ID]
   switch (entitlement?.store) {
     case "APP_STORE":
     case "MAC_APP_STORE":
@@ -267,6 +314,19 @@ function packageForProduct(offering: PurchasesOffering | null, productId: CountP
   return offering?.availablePackages.find((candidate) => candidate.identifier === packageId) ?? null
 }
 
+export function packageForCommercialProduct(
+  offering: PurchasesOffering | null,
+  productId: CommercialProductId,
+) {
+  if (!offering) return null
+  const packageId = COMMERCIAL_PACKAGE_IDS[productId]
+  return (
+    offering.availablePackages.find(
+      (candidate) => candidate.identifier === packageId || candidate.identifier === productId,
+    ) ?? null
+  )
+}
+
 export function RevenueCatProvider({
   apiKey,
   appUserID,
@@ -282,6 +342,8 @@ export function RevenueCatProvider({
 }) {
   const [customerInfo, setCustomerInfo] = useState<CustomerInfo | null>(null)
   const [currentOffering, setCurrentOffering] = useState<PurchasesOffering | null>(null)
+  const [vendorOffering, setVendorOffering] = useState<PurchasesOffering | null>(null)
+  const [storeOffering, setStoreOffering] = useState<PurchasesOffering | null>(null)
   const [isLoading, setIsLoading] = useState(Boolean(apiKey && appUserID !== undefined))
   const [error, setError] = useState<string>()
   const [configuredUserId, setConfiguredUserId] = useState<string | null>()
@@ -315,6 +377,8 @@ export function RevenueCatProvider({
     if (!apiKey || appUserID === undefined) {
       setCustomerInfo(null)
       setCurrentOffering(null)
+      setVendorOffering(null)
+      setStoreOffering(null)
       setIsLoading(false)
       return
     }
@@ -347,7 +411,11 @@ export function RevenueCatProvider({
           }),
           Purchases.getOfferings(),
         ])
-        if (!cancelled) setCurrentOffering(offerings.current)
+        if (!cancelled) {
+          setCurrentOffering(offerings.current)
+          setVendorOffering(offerings.all[VENDOR_OFFERING_ID] ?? null)
+          setStoreOffering(offerings.all[STORE_OFFERING_ID] ?? null)
+        }
       })
       .catch((cause) => {
         if (!cancelled) setError(revenueCatErrorMessage(cause))
@@ -364,7 +432,7 @@ export function RevenueCatProvider({
   }, [acceptCustomerInfo, apiKey, appUserID, configureAttempt])
 
   const purchase = useCallback(
-    async (productId: CountProductId | typeof FOIL_PRODUCT_ID): Promise<PurchaseResult> => {
+    async (productId: BillingProductId): Promise<PurchaseResult> => {
       try {
         setError(undefined)
         if (!isReady) throw new Error(translate("account:billing.errors.waitForBilling"))
@@ -374,13 +442,30 @@ export function RevenueCatProvider({
             throw new Error(translate("account:billing.errors.foilWebOnly"))
           if (hasCountPro(await Purchases.getCustomerInfo()))
             throw new Error(translate("account:billing.errors.manageBeforeFoil"))
+        } else if (isCommercialProductId(productId)) {
+          if (Platform.OS !== "web")
+            throw new Error(translate("account:billing.errors.commercialWebOnly"))
+          const latestInfo = await Purchases.getCustomerInfo()
+          if (hasStore(latestInfo))
+            throw new Error(translate("account:billing.errors.alreadyStore"))
+          if (isVendorProductId(productId) && hasVendor(latestInfo))
+            throw new Error(translate("account:billing.errors.alreadyVendor"))
+          if (hasCountPro(latestInfo))
+            throw new Error(translate("account:billing.errors.manageBeforeCommercial"))
         }
-        const selectedPackage: PurchasesPackage | null | undefined =
-          productId === FOIL_PRODUCT_ID
-            ? (await Purchases.getOfferings()).all[
-                FOIL_SUPPORTER_OFFERING_ID
-              ]?.availablePackages.find((candidate) => candidate.identifier === FOIL_PRODUCT_ID)
-            : packageForProduct(currentOffering, productId)
+        let selectedPackage: PurchasesPackage | null | undefined
+        if (productId === FOIL_PRODUCT_ID) {
+          selectedPackage = (await Purchases.getOfferings()).all[
+            FOIL_SUPPORTER_OFFERING_ID
+          ]?.availablePackages.find((candidate) => candidate.identifier === FOIL_PRODUCT_ID)
+        } else if (isCommercialProductId(productId)) {
+          const offering = isStoreProductId(productId)
+            ? (storeOffering ?? (await Purchases.getOfferings()).all[STORE_OFFERING_ID] ?? null)
+            : (vendorOffering ?? (await Purchases.getOfferings()).all[VENDOR_OFFERING_ID] ?? null)
+          selectedPackage = packageForCommercialProduct(offering, productId)
+        } else {
+          selectedPackage = packageForProduct(currentOffering, productId)
+        }
         if (!selectedPackage)
           throw new Error(translate("account:billing.errors.productNotInStore", { productId }))
         if (!(await isCurrentUser(Purchases, appUserID ?? null)))
@@ -397,7 +482,7 @@ export function RevenueCatProvider({
         return { status: "failed", message }
       }
     },
-    [acceptCustomerInfo, appUserID, currentOffering, isReady],
+    [acceptCustomerInfo, appUserID, currentOffering, isReady, storeOffering, vendorOffering],
   )
 
   const restorePurchases = useCallback(async (): Promise<PurchaseResult> => {
@@ -461,8 +546,12 @@ export function RevenueCatProvider({
       isLoading,
       isCountPro: hasCountPro(customerInfo),
       isFoil: hasFoil(customerInfo),
+      isVendor: hasVendor(customerInfo),
+      isStore: hasStore(customerInfo),
       customerInfo,
       currentOffering,
+      vendorOffering,
+      storeOffering,
       error,
       refreshCustomerInfo,
       purchase,
@@ -483,6 +572,8 @@ export function RevenueCatProvider({
       purchase,
       refreshCustomerInfo,
       restorePurchases,
+      storeOffering,
+      vendorOffering,
     ],
   )
 

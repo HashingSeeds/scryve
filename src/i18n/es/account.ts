@@ -356,6 +356,10 @@ export default {
       waitForBilling: "Espera a que la facturación se conecte a tu cuenta e inténtalo de nuevo.",
       foilWebOnly: "Las compras de Foil solo están disponibles en la web.",
       manageBeforeFoil: "Gestiona tu suscripción actual antes de cambiar a Foil.",
+      commercialWebOnly: "Los planes Vendor y Store solo están disponibles en la web.",
+      alreadyVendor: "Ya tienes acceso a Scryve Vendor.",
+      alreadyStore: "Ya tienes acceso a Scryve Store.",
+      manageBeforeCommercial: "Gestiona tu suscripción actual antes de cambiar de plan.",
       productNotInStore: "{{productId}}: no está disponible en la tienda actual.",
       paywallFailed: "La pantalla de pago de Scryve Pro no pudo completar la solicitud.",
       noManagementPage:
@@ -373,6 +377,52 @@ export default {
     manageSubscription: "Gestionar suscripción",
     openingCheckout: "Abriendo el pago…",
     choose: "Elegir Foil Supporter",
+    purchasesUnavailable: "Las compras no están disponibles en esta compilación.",
+  },
+  vendor: {
+    pageTitle: "Scryve Vendor y Store",
+    title: "Vendor y Store",
+    headline: "Diseñado para vendedores con puesto y tiendas de cartas",
+    description:
+      "Empieza con el plan base de una sola cuenta sin POS en Scryve Vendor, o únete a Tienda Fundadora para ayudar a dar forma a las herramientas de POS y para varios empleados.",
+    vendorBadge: "Base de una sola cuenta sin POS",
+    vendorTitle: "Scryve Vendor",
+    vendorDescription:
+      "Para vendedores con puesto y tiendas de un solo mostrador que no conectan un POS.",
+    vendorBulletPro: "Todo lo de Scryve Pro en teléfono y web",
+    vendorBulletSync:
+      "Sincronización en la nube de alta capacidad para hasta {{limit}} registros de colección",
+    vendorBulletWorkflow: "Escaneo de alto volumen, listas de extracción y eventos",
+    vendorBulletExports: "Exportación simple a CSV y próximos envíos de resumen de caja",
+    vendorUnavailable:
+      "El pago de Scryve Vendor aún no está disponible. Vuelve pronto o contacta con el soporte.",
+    storeBadge: "Tienda Fundadora · Da forma a lo que lanzamos",
+    storeTitle: "Scryve Store",
+    storeDescription:
+      "Para tiendas de cartas que quieren opinar directamente sobre las próximas herramientas de POS y para varios empleados.",
+    storeBulletVendor: "Todo lo de Scryve Vendor, incluidos {{limit}} registros sincronizados",
+    storeBulletShape: "Prioridad de Tienda Fundadora para ayudar a definir qué se lanza primero",
+    storeBulletMultiStaff: "Próximas cuentas de tienda para varios empleados y roles de tienda",
+    storeBulletPos:
+      "Próximos envíos al POS para cobros en Square y Shopify, y sincronización de entradas de eventos",
+    storeUnavailable:
+      "El pago de Scryve Store aún no está disponible. Vuelve pronto o contacta con el soporte.",
+    monthlyPrice: "{{price}}/mes",
+    yearlyPrice: "{{price}}/año",
+    monthlyRenews: "Se renueva cada mes hasta que se cancele.",
+    yearlyRenews: "Se renueva cada año hasta que se cancele.",
+    chooseMonthly: "Elegir mensual",
+    chooseYearly: "Elegir anual",
+    openingCheckout: "Abriendo el pago…",
+    loadingPlans: "Cargando planes…",
+    signInPrompt:
+      "Inicia sesión para ver los precios actuales de los planes y vincular una suscripción a tu cuenta de Scryve.",
+    alreadyStore: "Tu cuenta ya tiene acceso activo a Scryve Store.",
+    alreadyVendor:
+      "Tu cuenta ya tiene acceso activo a Scryve Vendor. Gestiona tu suscripción para cambiar de plan.",
+    alreadyPro:
+      "Ya tienes acceso a Scryve Pro. Gestiona tu suscripción actual antes de cambiar de plan.",
+    manageSubscription: "Gestionar suscripción",
     purchasesUnavailable: "Las compras no están disponibles en esta compilación.",
   },
   legalDocument: {

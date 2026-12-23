@@ -1,6 +1,6 @@
 import { type ConvexTestHarness, makeConvexTest, signedIn } from "../test/convexTest"
 import { api } from "./_generated/api"
-import { MAX_SYNC_RECORDS, type SyncRecord } from "./lib/sync"
+import { MAX_SYNC_RECORDS, MAX_VENDOR_SYNC_RECORDS, type SyncRecord } from "./lib/sync"
 
 type EntryRecord = Extract<SyncRecord, { type: "collectionEntry" }>
 
@@ -24,13 +24,17 @@ function entry(id: string, updatedAt: number, overrides: Partial<EntryRecord> = 
   }
 }
 
-async function syncClient(t: ConvexTestHarness, subject: string, pro = true) {
+async function syncClient(
+  t: ConvexTestHarness,
+  subject: string,
+  tier: "free" | "pro" | "vendor" | "store" = "pro",
+) {
   const actor = await signedIn(t, subject)
-  if (pro)
+  if (tier !== "free")
     await t.run(async (ctx) => {
       await ctx.db.insert("userEntitlements", {
         userId: actor.userId,
-        feature: "pro_decks_limit",
+        feature: tier === "pro" ? "pro_decks_limit" : tier,
         enabled: true,
         source: "test",
         updatedAt: Date.now(),
@@ -56,7 +60,7 @@ const invalidBatch = { data: { code: "invalid_sync_batch" } }
 describe("sync", () => {
   it("refuses every read and write without Pro", async () => {
     const t = makeConvexTest()
-    const free = await syncClient(t, "free-user", false)
+    const free = await syncClient(t, "free-user", "free")
     const proRequired = { data: { code: "pro_required" } }
     await expect(free.head()).rejects.toMatchObject(proRequired)
     await expect(free.pull(0)).rejects.toMatchObject(proRequired)
@@ -182,4 +186,47 @@ describe("sync", () => {
       rejected: [],
     })
   })
+
+  it.each(["vendor", "store"] as const)(
+    "raises the live record cap to 500,000 for %s accounts",
+    async (tier) => {
+      const t = makeConvexTest()
+      const commercial = await syncClient(t, `${tier}-shop`, tier)
+      await commercial.push([entry("a", 10)])
+
+      await t.run(async (ctx) => {
+        const head = await ctx.db
+          .query("syncHeads")
+          .withIndex("by_owner", (q) => q.eq("ownerUserId", commercial.userId))
+          .unique()
+        if (!head) throw new Error("expected a sync head")
+        await ctx.db.patch(head._id, { liveRecords: MAX_SYNC_RECORDS })
+      })
+
+      await expect(commercial.push([entry("b", 20)])).resolves.toEqual({
+        status: "applied",
+        revision: 2,
+        rejected: [],
+      })
+
+      await t.run(async (ctx) => {
+        const head = await ctx.db
+          .query("syncHeads")
+          .withIndex("by_owner", (q) => q.eq("ownerUserId", commercial.userId))
+          .unique()
+        if (!head) throw new Error("expected a sync head")
+        await ctx.db.patch(head._id, { liveRecords: MAX_VENDOR_SYNC_RECORDS })
+      })
+
+      await expect(commercial.push([entry("c", 30)])).resolves.toEqual({
+        status: "limit_reached",
+        limit: MAX_VENDOR_SYNC_RECORDS,
+      })
+      await expect(commercial.push([entry("b", 40, { deletedAt: 40 })])).resolves.toEqual({
+        status: "applied",
+        revision: 3,
+        rejected: [],
+      })
+    },
+  )
 })

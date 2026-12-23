@@ -13,6 +13,8 @@ export const PREMIUM_FEATURES = {
   deckAnalytics: "deck_analytics",
   deckVersions: "deck_versions",
   foil: "foil",
+  vendor: "vendor",
+  store: "store",
 } as const
 
 type Ctx = QueryCtx | MutationCtx
@@ -26,15 +28,42 @@ export async function hasFeature(ctx: Ctx, user: Doc<"users">, feature: string) 
       q.eq("userId", user._id).eq("feature", canonicalFeature),
     )
     .unique()
-  if (entitlement) return entitlement.enabled
-  if (canonicalFeature !== PREMIUM_FEATURES.proDecksLimit) return false
-  const legacy = await ctx.db
-    .query("userEntitlements")
-    .withIndex("by_user_and_feature", (q) =>
-      q.eq("userId", user._id).eq("feature", PREMIUM_FEATURES.unlimitedDecks),
-    )
-    .unique()
-  return legacy?.enabled === true
+  if (entitlement?.enabled) return true
+  if (canonicalFeature === PREMIUM_FEATURES.foil || canonicalFeature === PREMIUM_FEATURES.store)
+    return false
+  if (canonicalFeature === PREMIUM_FEATURES.vendor) {
+    const store = await ctx.db
+      .query("userEntitlements")
+      .withIndex("by_user_and_feature", (q) =>
+        q.eq("userId", user._id).eq("feature", PREMIUM_FEATURES.store),
+      )
+      .unique()
+    return store?.enabled === true
+  }
+  if (canonicalFeature === PREMIUM_FEATURES.proDecksLimit && !entitlement) {
+    const legacy = await ctx.db
+      .query("userEntitlements")
+      .withIndex("by_user_and_feature", (q) =>
+        q.eq("userId", user._id).eq("feature", PREMIUM_FEATURES.unlimitedDecks),
+      )
+      .unique()
+    if (legacy?.enabled) return true
+  }
+  const [vendor, store] = await Promise.all([
+    ctx.db
+      .query("userEntitlements")
+      .withIndex("by_user_and_feature", (q) =>
+        q.eq("userId", user._id).eq("feature", PREMIUM_FEATURES.vendor),
+      )
+      .unique(),
+    ctx.db
+      .query("userEntitlements")
+      .withIndex("by_user_and_feature", (q) =>
+        q.eq("userId", user._id).eq("feature", PREMIUM_FEATURES.store),
+      )
+      .unique(),
+  ])
+  return vendor?.enabled === true || store?.enabled === true
 }
 
 export async function requireFeature(ctx: Ctx, user: Doc<"users">, feature: string) {
