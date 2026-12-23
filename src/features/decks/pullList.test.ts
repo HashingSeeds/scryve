@@ -1573,4 +1573,15 @@ describe("pullList helpers", () => {
     expect(inputs).toHaveLength(1)
     expect(inputs[0]?.finish).toBe("nonfoil")
   })
+
+  it("does not display an overflow label for a lone unlabeled copySummary group", () => {
+    const item: PullListItem = {
+      id: "unlabeled-copy",
+      name: "Lightning Bolt",
+      quantity: 1,
+      pulled: 1,
+      copySummary: [{ count: 1 }],
+    }
+    expect(formatPullListCopiesSummary(item)).toBe("")
+  })
 })

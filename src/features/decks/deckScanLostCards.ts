@@ -1,5 +1,5 @@
 import { currentCollectionScope } from "@/features/collection/collectionStore"
-import { loadString, onStorageClear, remove, saveString } from "@/utils/storage"
+import { onStorageClear, remove, saveString, storage } from "@/utils/storage"
 
 import type { GuestDeckPayload } from "./guestDeck"
 
@@ -15,26 +15,44 @@ onStorageClear(() => {
   sessionAliasesByScope.clear()
 })
 
+function tryReadStorageString(key: string): { ok: true; value: string | null } | { ok: false } {
+  try {
+    return { ok: true, value: storage.getString(key) ?? null }
+  } catch {
+    return { ok: false }
+  }
+}
+
 function aliasStorageKey(scope: string): string {
   return `deckScan.lostCardsAliases.${scope}`
 }
 
-function readPersistedAliases(scope: string): Record<string, string> {
-  const raw = loadString(aliasStorageKey(scope))
-  if (!raw) return {}
+function tryReadPersistedAliases(
+  scope: string,
+): { ok: true; aliases: Record<string, string> } | { ok: false } {
+  const read = tryReadStorageString(aliasStorageKey(scope))
+  if (!read.ok) return { ok: false }
+  if (!read.value) return { ok: true, aliases: {} }
   try {
-    const parsed: unknown = JSON.parse(raw)
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {}
+    const parsed: unknown = JSON.parse(read.value)
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ok: true, aliases: {} }
+    }
     const result: Record<string, string> = {}
     for (const [key, value] of Object.entries(parsed)) {
       if (typeof value === "string" && value && value !== key) {
         result[key] = value
       }
     }
-    return result
+    return { ok: true, aliases: result }
   } catch {
-    return {}
+    return { ok: true, aliases: {} }
   }
+}
+
+function readPersistedAliases(scope: string): Record<string, string> {
+  const read = tryReadPersistedAliases(scope)
+  return read.ok ? read.aliases : {}
 }
 
 function writePersistedAliases(scope: string, aliases: Record<string, string>): void {
@@ -42,7 +60,8 @@ function writePersistedAliases(scope: string, aliases: Record<string, string>): 
   const entries = Object.keys(aliases)
   if (entries.length === 0) {
     remove(key)
-    if (loadString(key) != null) saveString(key, "{}")
+    const afterRemove = tryReadStorageString(key)
+    if (!afterRemove.ok || afterRemove.value !== null) saveString(key, "{}")
     return
   }
   saveString(key, JSON.stringify(aliases))
@@ -55,18 +74,19 @@ function recordVersionAlias(fromVersionKey: string, toVersionKey: string, scope:
     sessionAliasesByScope.set(scope, scopeMap)
   }
   scopeMap.set(fromVersionKey, toVersionKey)
-  const persisted = readPersistedAliases(scope)
-  if (persisted[fromVersionKey] !== toVersionKey) {
-    persisted[fromVersionKey] = toVersionKey
-    writePersistedAliases(scope, persisted)
+  const persistedRead = tryReadPersistedAliases(scope)
+  if (!persistedRead.ok) return
+  if (persistedRead.aliases[fromVersionKey] !== toVersionKey) {
+    persistedRead.aliases[fromVersionKey] = toVersionKey
+    writePersistedAliases(scope, persistedRead.aliases)
   }
 }
 
 function clearPersistedAlias(fromVersionKey: string, scope: string): void {
-  const persisted = readPersistedAliases(scope)
-  if (!(fromVersionKey in persisted)) return
-  delete persisted[fromVersionKey]
-  writePersistedAliases(scope, persisted)
+  const persistedRead = tryReadPersistedAliases(scope)
+  if (!persistedRead.ok || !(fromVersionKey in persistedRead.aliases)) return
+  delete persistedRead.aliases[fromVersionKey]
+  writePersistedAliases(scope, persistedRead.aliases)
 }
 
 function resolveVersionKey(deckVersionKey: string, scope: string): string {
@@ -127,21 +147,27 @@ function parseLostCards(raw: string | null | undefined): DeckScanLostCard[] {
   }
 }
 
-function readRawLostCards(key: string): DeckScanLostCard[] {
+function tryReadRawLostCards(key: string): { ok: true; cards: DeckScanLostCard[] } | { ok: false } {
   const failed = failedLostCardsByKey.get(key)
-  if (failed) return [...failed]
-  return parseLostCards(loadString(key))
+  if (failed) return { ok: true, cards: [...failed] }
+  const read = tryReadStorageString(key)
+  if (!read.ok) return { ok: false }
+  return { ok: true, cards: parseLostCards(read.value) }
 }
 
 function clearRawLostCards(key: string): boolean {
   remove(key)
-  if (loadString(key) == null) {
+  const afterRemove = tryReadStorageString(key)
+  if (afterRemove.ok && afterRemove.value === null) {
     failedLostCardsByKey.delete(key)
     return true
   }
-  if (saveString(key, "[]") && loadString(key) === "[]") {
-    failedLostCardsByKey.delete(key)
-    return true
+  if (saveString(key, "[]")) {
+    const afterClear = tryReadStorageString(key)
+    if (afterClear.ok && afterClear.value === "[]") {
+      failedLostCardsByKey.delete(key)
+      return true
+    }
   }
   failedLostCardsByKey.set(key, [])
   return false
@@ -173,13 +199,25 @@ function tryMigrateSourceToTarget(
   const fromStorageKey = lostCardsStorageKey(fromVersionKey, scope)
   const toStorageKey = lostCardsStorageKey(toVersionKey, scope)
   if (!fromStorageKey || !toStorageKey || fromStorageKey === toStorageKey) return []
-  const fromCards = readRawLostCards(fromStorageKey)
+  const alreadyIncluded = failedIncludedSourcesByKey.get(toStorageKey)
+  if (alreadyIncluded?.has(fromVersionKey)) {
+    const failed = failedLostCardsByKey.get(toStorageKey)
+    if (failed && writeRawLostCards(toStorageKey, failed)) {
+      failedIncludedSourcesByKey.delete(toStorageKey)
+      clearPersistedSources(alreadyIncluded, scope)
+    }
+    return []
+  }
+  const fromRead = tryReadRawLostCards(fromStorageKey)
+  if (!fromRead.ok) return []
+  const fromCards = fromRead.cards
   if (fromCards.length === 0) {
     clearPersistedAlias(fromVersionKey, scope)
     return []
   }
-  const toCards = readRawLostCards(toStorageKey)
-  const merged = [...toCards, ...fromCards]
+  const toRead = tryReadRawLostCards(toStorageKey)
+  if (!toRead.ok) return fromCards
+  const merged = [...toRead.cards, ...fromCards]
   if (saveString(toStorageKey, JSON.stringify(merged))) {
     failedLostCardsByKey.delete(toStorageKey)
     const includedSources = failedIncludedSourcesByKey.get(toStorageKey)
@@ -217,7 +255,8 @@ export function loadUnresolvedLostCards(
     }
     return pendingFromSources.length > 0 ? [...failed, ...pendingFromSources] : [...failed]
   }
-  const targetCards = parseLostCards(loadString(key))
+  const targetRead = tryReadStorageString(key)
+  const targetCards = targetRead.ok ? parseLostCards(targetRead.value) : []
   return pendingFromSources.length > 0 ? [...targetCards, ...pendingFromSources] : targetCards
 }
 

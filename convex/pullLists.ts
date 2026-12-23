@@ -756,9 +756,23 @@ function rebuildSingletonOfferedItemHeader(
     (!soleCopy.printingId || soleCopy.printingId === item.printingId) &&
     (!soleCopy.setCode || soleCopy.setCode === item.setCode) &&
     (!soleCopy.collectorNumber || soleCopy.collectorNumber === item.collectorNumber)
+  const confirmedSamePrinting =
+    samePrinting &&
+    ((Boolean(soleCopy.printingId) && soleCopy.printingId === item.printingId) ||
+      (Boolean(soleCopy.setCode) &&
+        soleCopy.setCode === item.setCode &&
+        Boolean(soleCopy.collectorNumber) &&
+        soleCopy.collectorNumber === item.collectorNumber) ||
+      (!soleCopy.printingId &&
+        !soleCopy.setCode &&
+        !soleCopy.collectorNumber &&
+        !item.printingId &&
+        !item.setCode &&
+        !item.collectorNumber))
   const normalizedFlat = normalizePulledCopy({
     ...soleCopy,
     name: soleCopy.name ?? item.name,
+    cardId: soleCopy.cardId ?? (confirmedSamePrinting ? item.cardId : undefined),
     imageUrl: soleCopy.imageUrl ?? (samePrinting ? item.imageUrl : undefined),
     smallImageUrl: soleCopy.smallImageUrl ?? (samePrinting ? item.smallImageUrl : undefined),
     replacement: undefined,

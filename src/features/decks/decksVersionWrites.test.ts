@@ -840,4 +840,51 @@ describe("deck version card writes", () => {
     expect(storage.loadString(`deckScan.lostCards.${scope}.${source2}`)).toBeNull()
     saveUnresolvedLostCards(toKey, [], scope)
   })
+
+  it("does not duplicate cards on replayed migration or overwrite destination when reads fail", () => {
+    const scope = scopedOwnerId("owner-replay-and-read-fail")
+    const sourceReplay = `synced:${deckId}:local:provisional-replay`
+    const targetReplay = `synced:${deckId}:server-replay-dest`
+    saveUnresolvedLostCards(sourceReplay, [{ name: "Dark Ritual", quantity: 1 }], scope)
+
+    const realSave = storage.saveString
+    const saveSpy = jest.spyOn(storage, "saveString").mockImplementation((key, value) => {
+      if (key.includes(targetReplay)) return false
+      return realSave(key, value)
+    })
+    try {
+      migrateUnresolvedLostCards(sourceReplay, targetReplay, scope)
+      const loaded = loadUnresolvedLostCards(targetReplay, scope)
+      expect(saveUnresolvedLostCards(targetReplay, loaded, scope)).toBe(false)
+    } finally {
+      saveSpy.mockRestore()
+    }
+    migrateUnresolvedLostCards(sourceReplay, targetReplay, scope)
+    expect(loadUnresolvedLostCards(targetReplay, scope)).toEqual([
+      { name: "Dark Ritual", quantity: 1 },
+    ])
+    saveUnresolvedLostCards(targetReplay, [], scope)
+
+    const sourceReadFail = `synced:${deckId}:local:provisional-read-fail`
+    const targetReadFail = `synced:${deckId}:server-read-fail-dest`
+    saveUnresolvedLostCards(targetReadFail, [{ name: "Brainstorm", quantity: 1 }], scope)
+    saveUnresolvedLostCards(sourceReadFail, [{ name: "Swords to Plowshares", quantity: 1 }], scope)
+
+    const realGet = storage.storage.getString.bind(storage.storage)
+    const getSpy = jest.spyOn(storage.storage, "getString").mockImplementation((key) => {
+      if (key.includes(targetReadFail)) throw new Error("read failure")
+      return realGet(key)
+    })
+    try {
+      migrateUnresolvedLostCards(sourceReadFail, targetReadFail, scope)
+    } finally {
+      getSpy.mockRestore()
+    }
+
+    expect(loadUnresolvedLostCards(targetReadFail, scope)).toEqual([
+      { name: "Brainstorm", quantity: 1 },
+      { name: "Swords to Plowshares", quantity: 1 },
+    ])
+    saveUnresolvedLostCards(targetReadFail, [], scope)
+  })
 })

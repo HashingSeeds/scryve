@@ -59,6 +59,7 @@ import { convexErrorMessage } from "@/utils/convexError"
 
 import { api } from "../../convex/_generated/api"
 import { CONDITION_MULTIPLIERS, type CardCondition } from "../../convex/lib/cardPricing"
+import { localizedCatalogGame } from "../../convex/lib/catalogManifest"
 import { nameSearchKey } from "../../convex/lib/games/cards"
 import {
   MAX_PULL_LIST_QUANTITY,
@@ -323,6 +324,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   const pendingOpsRef = useRef<PendingPullOp[]>([])
   const nextOpId = useRef(1)
   const copyQueueRef = useRef(new Map<string, Promise<unknown>>())
+  const scanSessionRef = useRef(0)
   const scanCopiesRef = useRef(new Map<number, ScannedPullCopy>())
   const removedScanCopiesRef = useRef(new Map<number, ScannedPullCopy>())
   const serverItemsRef = useRef(pullList.items)
@@ -712,6 +714,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     copy: PullListPulledCopy
   }): Promise<{ rejected?: string } | void> {
     const opId = nextOpId.current++
+    const session = scanSessionRef.current
     return enqueueCopyOp<{ rejected?: string } | void>(
       args.copy.id,
       {
@@ -731,7 +734,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           copy: args.copy,
         })
         if (result.status === "full") {
-          if (args.scanId !== undefined) {
+          if (args.scanId !== undefined && scanSessionRef.current === session) {
             const current = scanCopiesRef.current.get(args.scanId)
             if (current?.copyId === args.copy.id) scanCopiesRef.current.delete(args.scanId)
           }
@@ -744,7 +747,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         return undefined
       },
       (message) => {
-        if (args.scanId !== undefined) {
+        if (args.scanId !== undefined && scanSessionRef.current === session) {
           const current = scanCopiesRef.current.get(args.scanId)
           if (current?.copyId === args.copy.id) scanCopiesRef.current.delete(args.scanId)
         }
@@ -909,8 +912,15 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       const nameChanged =
         nameSearchKey(update.name) !== nameSearchKey(tracked.copy.name ?? currentItem?.name ?? "")
       const hasConfirmedPrinting = Boolean(update.printingId)
+      const catalogGame = localizedCatalogGame(
+        pullList.game,
+        update.language ?? tracked.copy.language,
+      )
       const printing = update.printingId
-        ? catalogDb.getPrinting(pullList.game, update.printingId)
+        ? (catalogDb.getPrinting(catalogGame, update.printingId) ??
+          (catalogGame !== pullList.game
+            ? catalogDb.getPrinting(pullList.game, update.printingId)
+            : undefined))
         : undefined
       const clearIdentity = nameChanged || hasConfirmedPrinting
       const cardId = hasConfirmedPrinting
@@ -985,6 +995,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
 
     const { optimisticPatch } = buildCopyUpdate(initialTracked)
     const opId = nextOpId.current++
+    const session = scanSessionRef.current
     return enqueueCopyOp<boolean>(
       initialTracked.copyId,
       {
@@ -995,7 +1006,8 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         patch: optimisticPatch,
       },
       async () => {
-        const latest = scanCopiesRef.current.get(scanId)
+        const latest =
+          scanSessionRef.current === session ? scanCopiesRef.current.get(scanId) : undefined
         const tracked = latest?.copyId === initialTracked.copyId ? latest : initialTracked
         const { patch, nextCopy } = buildCopyUpdate(tracked)
         const result = await updatePulledCopy({
@@ -1008,7 +1020,10 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           setError(translate("decks:pullList.updateFailed"))
           return false
         }
-        if (scanCopiesRef.current.get(scanId)?.copyId === tracked.copyId) {
+        if (
+          scanSessionRef.current === session &&
+          scanCopiesRef.current.get(scanId)?.copyId === tracked.copyId
+        ) {
           scanCopiesRef.current.set(scanId, { ...tracked, name: update.name, copy: nextCopy })
         }
         return true
@@ -1025,21 +1040,25 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     const tracked = scanCopiesRef.current.get(scanId)
     if (!tracked) return undefined
     const opId = nextOpId.current++
+    const session = scanSessionRef.current
     return enqueueCopyOp<{ error: string } | void>(
       tracked.copyId,
       { id: opId, itemId: tracked.itemId, kind: "removeCopy", copyId: tracked.copyId },
       async () => {
-        const latest = scanCopiesRef.current.get(scanId)
+        const latest =
+          scanSessionRef.current === session ? scanCopiesRef.current.get(scanId) : undefined
         const snapshot = latest?.copyId === tracked.copyId ? latest : tracked
         await removePulledCopy({
           token: pullList.token,
           itemId: snapshot.itemId,
           copyId: snapshot.copyId,
         })
-        if (scanCopiesRef.current.get(scanId)?.copyId === snapshot.copyId) {
-          scanCopiesRef.current.delete(scanId)
+        if (scanSessionRef.current === session) {
+          if (scanCopiesRef.current.get(scanId)?.copyId === snapshot.copyId) {
+            scanCopiesRef.current.delete(scanId)
+          }
+          removedScanCopiesRef.current.set(scanId, snapshot)
         }
-        removedScanCopiesRef.current.set(scanId, snapshot)
         return undefined
       },
       (message) => ({ error: message }),
@@ -1049,6 +1068,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   function handleRestoreScan(scanId: number): Promise<boolean> | boolean {
     const tracked = removedScanCopiesRef.current.get(scanId)
     if (!tracked) return false
+    const session = scanSessionRef.current
     return dispatchRecordCopy({
       itemId: tracked.itemId,
       mode: tracked.mode,
@@ -1058,10 +1078,12 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       copy: tracked.copy,
     }).then((result) => {
       if (result?.rejected) return false
-      if (removedScanCopiesRef.current.get(scanId)?.copyId === tracked.copyId) {
-        removedScanCopiesRef.current.delete(scanId)
+      if (scanSessionRef.current === session) {
+        if (removedScanCopiesRef.current.get(scanId)?.copyId === tracked.copyId) {
+          removedScanCopiesRef.current.delete(scanId)
+        }
+        scanCopiesRef.current.set(scanId, tracked)
       }
-      scanCopiesRef.current.set(scanId, tracked)
       return true
     })
   }
@@ -1415,6 +1437,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           restoreCard={handleRestoreScan}
           editsLanguage
           onClose={() => {
+            scanSessionRef.current += 1
             scanCopiesRef.current.clear()
             removedScanCopiesRef.current.clear()
             setScanning(false)

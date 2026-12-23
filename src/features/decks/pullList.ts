@@ -1885,7 +1885,7 @@ export function formatPullListCopiesSummary(
   } else {
     return ""
   }
-  if (grouped.size === 0 && overflowCount === 0) return ""
+  if (grouped.size === 0) return ""
   const parts = [...grouped.values()].map(({ label, count }) =>
     count > 1 ? `${formatCopies(count)} ${label}` : label,
   )
