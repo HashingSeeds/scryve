@@ -97,6 +97,8 @@ const storefront = {
       privacy: "Privacy Policy: {{url}}",
     },
     // The App Store and Google Play release notes for this version. Keep the • bullets and the line breaks. No emoji (App Store Connect rejects them). At most 500 characters.
+    // ja: Pull lists: ピッキングリスト. Never プルリスト.
+    // ar: Binders: ألبومات. Never مجلدات.
     whatsNew:
       "The biggest Scryve update yet.\n\n• Scan Magic, Pokémon and Yu-Gi-Oh! cards with your camera, with prices as you go.\n• Keep a collection: sort cards into binders, see what each deck is missing, and import or export lists.\n• Work out trades and share pull lists for your decks.\n• A new welcome sets Scryve up for playing, selling cards or running a store.\n• Sign in on a new device to bring back your decks and games.",
   },
