@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react"
+import { useEffect, useEffectEvent, useMemo, useState } from "react"
 import type { ViewStyle } from "react-native"
 import { ActivityIndicator, View } from "react-native"
 import { useQuery } from "convex/react"
@@ -7,6 +7,8 @@ import { Icon, type IconTypes } from "@/components/Icon"
 import { ScryveMark } from "@/components/ScryveMark"
 import { Text } from "@/components/Text"
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
+import { useAuthAccess } from "@/features/auth/AuthContext"
+import { AUTH_LOAD_TIMEOUT_MS } from "@/features/auth/authLoadTimeout"
 import { COLLECTION_GAMES } from "@/features/collection/collectionGames"
 import { useCollectionRevision } from "@/features/collection/collectionStore"
 import { collectionTotals } from "@/features/collection/collectionView"
@@ -29,15 +31,19 @@ export interface WelcomeBackProps {
   onContinue: (newestDeck?: NewestDeck) => void
 }
 
-/** why: shown until the counts arrive, or without them when the account can't be reached, so a returning player is never stuck here. */
 export function WelcomeBack({ ownerId, onEmpty, onContinue }: WelcomeBackProps) {
+  const { authRecovering } = useAuthAccess()
+  const [failed, setFailed] = useState(false)
+  // why: the boundary retries by itself, which would flip between loading and Continue under the player's finger.
+  if (failed) return <Returning rows={[]} onContinue={() => onContinue()} />
+  const giveUp = () => setFailed(true)
   return (
     <ConvexQueryBoundary
       resetKey={ownerId}
-      fallback={() => <Returning rows={[]} onContinue={() => onContinue()} />}
+      fallback={() => <Loading waitMs={0} onGiveUp={giveUp} />}
     >
-      <ConnectedProfileProvider key={ownerId}>
-        <AccountSummary onEmpty={onEmpty} onContinue={onContinue} />
+      <ConnectedProfileProvider key={ownerId} authRecovering={authRecovering}>
+        <AccountSummary onEmpty={onEmpty} onContinue={onContinue} onGiveUp={giveUp} />
       </ConnectedProfileProvider>
     </ConvexQueryBoundary>
   )
@@ -45,47 +51,45 @@ export function WelcomeBack({ ownerId, onEmpty, onContinue }: WelcomeBackProps) 
 
 const RECENT_GAMES = { paginationOpts: { numItems: 25, cursor: null }, compact: true }
 
-function AccountSummary({ onEmpty, onContinue }: Omit<WelcomeBackProps, "ownerId">) {
-  const profile = useConnectedProfile()
-  const ready = profile.status === "ready"
+function AccountSummary({
+  onEmpty,
+  onContinue,
+  onGiveUp,
+}: Omit<WelcomeBackProps, "ownerId"> & { onGiveUp: () => void }) {
+  const ready = useConnectedProfile().status === "ready"
   const mine = useQuery(api.decks.listMine, ready ? { compact: true } : "skip")
   const games = useQuery(api.history.entries, ready ? RECENT_GAMES : "skip")
   const events = useQuery(api.events.mine, ready ? {} : "skip")
+  // why: synced cards download after sign in, and only paid accounts have them, so a paid account is never called empty.
+  const plan = useQuery(api.entitlements.current, ready ? {} : "skip")
   const revision = useCollectionRevision()
   const cards = useMemo(() => {
     void revision
     return collectionTotals(COLLECTION_GAMES).reduce((sum, place) => sum + place.cards, 0)
   }, [revision])
 
-  const loaded = mine && games && events
+  const loaded = mine && games && events && plan
   const empty = Boolean(
-    loaded && !mine.decks.length && !games.page.length && !events.length && !cards,
+    loaded &&
+    !mine.decks.length &&
+    !games.page.length &&
+    !events.length &&
+    !cards &&
+    !plan.proDecksLimit,
   )
   useEffect(() => {
     if (empty) onEmpty()
   }, [empty, onEmpty])
 
-  if (!loaded && (ready || profile.status === "loading")) return <Loading />
-  if (empty) return <Loading />
+  if (!loaded || empty) return <Loading waitMs={AUTH_LOAD_TIMEOUT_MS} onGiveUp={onGiveUp} />
 
-  const rows: readonly SummaryRow[] = loaded
-    ? [
-        {
-          icon: "decks",
-          tx: "common:appNavigation.decks",
-          count: mine.decks.length,
-        },
-        {
-          icon: "history",
-          tx: "play:welcome.games",
-          count: games.page.length,
-          more: !games.isDone,
-        },
-        { icon: "cards", tx: "common:appNavigation.cards", count: cards },
-        { icon: "events", tx: "common:appNavigation.events", count: events.length },
-      ]
-    : []
-  return <Returning rows={rows} onContinue={() => onContinue(mine?.decks[0])} />
+  const rows: readonly SummaryRow[] = [
+    { icon: "decks", tx: "common:appNavigation.decks", count: mine.decks.length },
+    { icon: "history", tx: "play:welcome.games", count: games.page.length, more: !games.isDone },
+    { icon: "cards", tx: "common:appNavigation.cards", count: cards },
+    { icon: "events", tx: "common:appNavigation.events", count: events.length },
+  ]
+  return <Returning rows={rows} onContinue={() => onContinue(mine.decks[0])} />
 }
 
 interface SummaryRow {
@@ -127,7 +131,12 @@ function Returning({ rows, onContinue }: { rows: readonly SummaryRow[]; onContin
   )
 }
 
-function Loading() {
+function Loading({ waitMs, onGiveUp }: { waitMs: number; onGiveUp: () => void }) {
+  const giveUp = useEffectEvent(onGiveUp)
+  useEffect(() => {
+    const timer = setTimeout(() => giveUp(), waitMs)
+    return () => clearTimeout(timer)
+  }, [waitMs])
   const {
     theme: { colors },
   } = useAppTheme()
