@@ -18,14 +18,11 @@ import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import { CardsCollection, type CollectionSystem } from "@/features/collection/CardsCollection"
 import { COLLECTION_GAMES } from "@/features/collection/collectionGames"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
-import { CardSearch } from "@/features/decks/CardSearchScreen"
-import { DeckLibrary } from "@/features/decks/DeckLibrary"
 import { useEventsEntry } from "@/features/events/openEvents"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { playSystemFormat, playSystemId } from "@/features/game/playSystems"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import { HistoryTab } from "@/features/history/HistoryTab"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import type { DeckSelection } from "@/screens/DecksScreen"
 import type { HistorySource } from "@/screens/historyEntries"
 import { captureAnalytics } from "@/utils/analytics"
@@ -212,41 +209,21 @@ const MyCardsTab = memo(function MyCardsTab({
     router.push({ pathname: "/deck/[token]", params: { token } })
   }, [])
 
-  if (prereleaseBuild()) {
-    return (
-      <CardsCollection
-        surface="myCards"
-        active={active}
-        back={back}
-        game={system}
-        scan={scan}
-        ownerId={ownerId}
-        canSharePullList={canSharePullList}
-        onRequestSignIn={onRequestSignIn}
-        onOpenPullList={onOpenPullList}
-        headerUtility={headerUtility}
-        onGameChange={onSystemChange}
-        onAddDeck={onAddDeck}
-        onSelectDeck={onSelectDeck}
-      />
-    )
-  }
-
   return (
-    <DeckLibrary
-      initialSystem={system === "all" ? undefined : system}
+    <CardsCollection
+      surface="myCards"
+      active={active}
       back={back}
-      titleTx="common:appNavigation.myCards"
-      headerRight={headerUtility}
+      game={system}
+      scan={scan}
+      ownerId={ownerId}
+      canSharePullList={canSharePullList}
+      onRequestSignIn={onRequestSignIn}
+      onOpenPullList={onOpenPullList}
+      headerUtility={headerUtility}
+      onGameChange={onSystemChange}
       onAddDeck={onAddDeck}
-      onSystemChange={(next) => {
-        if (next === "all") onSystemChange("all")
-        else {
-          const found = COLLECTION_GAMES.find((id) => id === next)
-          if (found) onSystemChange(found)
-        }
-      }}
-      onSelect={onSelectDeck}
+      onSelectDeck={onSelectDeck}
     />
   )
 })
@@ -264,28 +241,17 @@ const SearchTab = memo(function SearchTab({
   headerUtility: ReactElement
   onSystemChange: (system: CollectionGame) => void
 }) {
-  const shared = {
-    game: system,
-    format: playSystemFormat(system),
-    back,
-    headerUtility,
-  }
-  return prereleaseBuild() ? (
+  return (
     <CardsCollection
       surface="search"
-      {...shared}
+      game={system}
+      format={playSystemFormat(system)}
+      back={back}
+      headerUtility={headerUtility}
       onGameChange={(next) => {
         if (next !== "all") onSystemChange(next)
       }}
       active={active}
-    />
-  ) : (
-    <CardSearch
-      key={system}
-      {...shared}
-      onGameChange={onSystemChange}
-      presentation="screen"
-      onClose={back.onPress}
     />
   )
 })

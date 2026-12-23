@@ -12,7 +12,6 @@ import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import { useCatalogSync } from "@/features/collection/catalogSync"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -135,7 +134,7 @@ export function DeckView({
         }
       : undefined,
   )
-  useCatalogSync(game, prereleaseBuild() && !cardsUnavailable && cards.length > 0)
+  useCatalogSync(game, !cardsUnavailable && cards.length > 0)
   const cardsMessage = cardsUnavailable ? (
     <Text
       style={themed($notes)}

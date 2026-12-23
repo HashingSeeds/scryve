@@ -24,7 +24,6 @@ import {
   versionSummary,
 } from "@/features/settings/settingsItems"
 import { copyDebugInfo } from "@/features/updates/appInfo"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { AppUpdateStatus } from "@/features/updates/AppUpdateStatus"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -320,20 +319,18 @@ export function SettingsScreen({
           <Text size="xs" tx="account:settings.privacy.unavailable" />
         ) : null}
         {analyticsError ? <Text accessibilityRole="alert" size="xs" text={analyticsError} /> : null}
-        {prereleaseBuild() ? (
-          <SettingsAnchor id="storeLinks">
-            <Switch
-              testID="store-links-switch"
-              labelTx="account:settings.privacy.storeLinks"
-              helperTx="account:settings.privacy.storeLinksHelper"
-              value={storeLinks}
-              onValueChange={(value) => {
-                setAffiliateLinksEnabled(value)
-                setStoreLinks(value)
-              }}
-            />
-          </SettingsAnchor>
-        ) : null}
+        <SettingsAnchor id="storeLinks">
+          <Switch
+            testID="store-links-switch"
+            labelTx="account:settings.privacy.storeLinks"
+            helperTx="account:settings.privacy.storeLinksHelper"
+            value={storeLinks}
+            onValueChange={(value) => {
+              setAffiliateLinksEnabled(value)
+              setStoreLinks(value)
+            }}
+          />
+        </SettingsAnchor>
         {onOpenBlockedPlayers ? (
           <SettingsAnchor id="blockedPlayers">
             <SettingsRow

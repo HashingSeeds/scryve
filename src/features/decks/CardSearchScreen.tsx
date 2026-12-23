@@ -86,7 +86,6 @@ import {
 import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import { findLocalCardByName, useLocalCatalogSearch } from "@/features/rules/localCards"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
@@ -237,7 +236,6 @@ type PriceOrder = "asc" | "desc"
 type ResultItem = SearchCard | { kind: "owned"; owned: OwnedCard } | { kind: "catalog" }
 
 const SCRYFALL = "Scryfall"
-const CAN_READ_CARDS = Platform.OS !== "web" && canReadCardText
 /** why: color identity sits beside the mana a card costs, so its section shows just above that group. */
 const COLORS_BEFORE = "cost"
 /** why: Text's 24pt line puts the extra room above typed text on iOS, so the bar's parts keep Rubik's own 16pt line, as its placeholder does. */
@@ -498,7 +496,7 @@ export function CardSearch({
   const { width: windowWidth } = useWindowDimensions()
   const gridContentWidth = Math.min(windowWidth, 720) - theme.spacing.md * 2
   const gridTileWidth = Math.max(80, Math.floor((gridContentWidth - theme.spacing.sm) / 2))
-  const showCardMeta = prereleaseBuild() && !collection
+  const showCardMeta = !collection
   const collectionRevision = useCollectionRevision(showCardMeta)
   const catalogSync = useCatalogSync(
     game,
@@ -2034,8 +2032,7 @@ export function CardSearch({
     !collection?.hideSearch &&
     ((offlineSyntax && searchRequested) || (lastingOffline && (!collection || searchRequested)))
   const scans =
-    CAN_READ_CARDS &&
-    prereleaseBuild() &&
+    canReadCardText &&
     supportsDeckScanning(game) &&
     (!scansByName || (!collection && catalogReleased && localCatalog.ready)) &&
     !choosingCommander &&

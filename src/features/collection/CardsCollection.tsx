@@ -126,6 +126,7 @@ import type { OwnedCards } from "./useOwnedCards"
 import { api } from "../../../convex/_generated/api"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
+import { canReadCardText } from "../../../modules/card-text-reader"
 
 export type CollectionSystem = CollectionGame | "all"
 export type CollectionSurface = "myCards" | "search"
@@ -208,7 +209,7 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
     game: CollectionGame
     openGamePicker: boolean
   }>(() => {
-    if (!scan) {
+    if (!scan || !canReadCardText) {
       return {
         open: false,
         game: game === "all" ? DEFAULT_SCAN_GAME : game,
@@ -787,7 +788,7 @@ function CollectionView({
           size="sm"
           tone="dim"
           tx={
-            isAll || capabilities.scanning
+            canReadCardText && (isAll || capabilities.scanning)
               ? "decks:collection.emptyCollection"
               : "decks:collection.emptyCollectionNoScan"
           }
@@ -1153,7 +1154,7 @@ function CollectionView({
           size="sm"
           tone="dim"
           tx={
-            capabilities.scanning
+            canReadCardText && capabilities.scanning
               ? "decks:collection.emptyCollection"
               : "decks:collection.emptyCollectionNoScan"
           }
@@ -1293,16 +1294,18 @@ function CollectionView({
       }}
       trailing={
         <View style={$tabActions}>
-          <PressableIcon
-            testID="collection-scan-button"
-            icon="camera"
-            size={22}
-            color={theme.colors.tint}
-            accessibilityRole="button"
-            accessibilityLabel={translate("decks:cardSearch.scanLabel")}
-            containerStyle={$tabAction}
-            onPress={startScanning}
-          />
+          {canReadCardText ? (
+            <PressableIcon
+              testID="collection-scan-button"
+              icon="camera"
+              size={22}
+              color={theme.colors.tint}
+              accessibilityRole="button"
+              accessibilityLabel={translate("decks:cardSearch.scanLabel")}
+              containerStyle={$tabAction}
+              onPress={startScanning}
+            />
+          ) : null}
           <ActionMenu
             testID="collection-actions-button"
             menuTestID="collection-actions-menu"

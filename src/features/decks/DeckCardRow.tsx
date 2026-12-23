@@ -8,7 +8,6 @@ import { Icon } from "@/components/Icon"
 import { NUMBER_LANE_WIDTH, SectionHeader, TrailingNumber } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { formatCopies, formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -317,7 +316,6 @@ export function DeckCardListSkeleton({
   commanderAction: boolean
 }) {
   const { themed } = useAppTheme()
-  const tallRows = prereleaseBuild()
   return sections.slice(0, 2).map((section, sectionIndex) => (
     <View key={section.id}>
       <SectionHeader
@@ -326,7 +324,7 @@ export function DeckCardListSkeleton({
         action={commanderAction && section.id === "commander" ? <View style={$lane} /> : undefined}
       />
       {Array.from({ length: sectionIndex === 0 ? 1 : 3 }).map((_, index) => (
-        <View key={index} style={[themed($card), tallRows && $cardWithMeta]}>
+        <View key={index} style={[themed($card), $cardWithMeta]}>
           <View style={themed($cardLink)}>
             <View style={[$image, themed($placeholder)]} />
             <View style={[themed($placeholder), $placeholderLine]} />

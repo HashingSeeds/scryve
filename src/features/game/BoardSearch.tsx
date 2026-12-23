@@ -52,7 +52,6 @@ import {
   type SettingsItem,
   settingsItems,
 } from "@/features/settings/settingsItems"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
@@ -72,6 +71,7 @@ import {
 } from "./boardSearchRows"
 import { isLocalCardGame, type LocalCard } from "../../../convex/lib/localCards"
 import type { SystemId } from "../../../convex/lib/systems"
+import { canReadCardText } from "../../../modules/card-text-reader"
 
 export type BoardSearchGo = Partial<
   Record<Exclude<BoardScreen, "events" | "settings">, () => void> & { settings: OpenSettings }
@@ -455,7 +455,6 @@ function BoardSearchResults({
   const events = useEventsEntry()
   const [settings, setSettings] = useState<SettingsItem[]>([])
   const goTo = (screen: BoardScreen) => (screen === "events" ? events : go[screen])
-  const prerelease = prereleaseBuild()
   const listsSettings = Boolean(go.settings) && wants("settings")
   const linkRules = rules && (rules.kind === "link" || !RULES_TEXT_IN_APP)
 
@@ -470,8 +469,7 @@ function BoardSearchResults({
       label: screenLabels[screen],
     })),
     settings: listsSettings ? settings : [],
-    scan: prerelease && (!system || supportsCardScanning(system)),
-    collection: prerelease,
+    scan: canReadCardText && (!system || supportsCardScanning(system)),
   })
   // why: told only while the box holds a real query, so an idle menu opening adds no capture work.
   const reportRuleSearch = useRulesSearchAnalytics(

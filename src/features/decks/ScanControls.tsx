@@ -491,7 +491,7 @@ export function NewScanDefaults({
   showPrices: boolean
   onFinish: (finish: CardFinish) => void
   onCondition: (condition: CardCondition) => void
-  onSetLock?: () => void
+  onSetLock: () => void
   onShowPrices: (next: boolean) => void
 }) {
   const { themed } = useAppTheme()
@@ -546,19 +546,17 @@ export function NewScanDefaults({
         </View>
       ) : null}
       <View style={themed($choices)}>
-        {onSetLock ? (
-          <ChoiceButton
-            testID="card-scan-set-lock"
-            compact
-            selected={Boolean(setLock)}
-            text={
-              setLock
-                ? `${translate("decks:cardScan.setLock")}: ${setLock}`
-                : translate("decks:cardScan.setLockAny")
-            }
-            onPress={onSetLock}
-          />
-        ) : null}
+        <ChoiceButton
+          testID="card-scan-set-lock"
+          compact
+          selected={Boolean(setLock)}
+          text={
+            setLock
+              ? `${translate("decks:cardScan.setLock")}: ${setLock}`
+              : translate("decks:cardScan.setLockAny")
+          }
+          onPress={onSetLock}
+        />
         <ChoiceButton
           testID="card-scan-show-prices"
           compact

@@ -23,12 +23,6 @@ jest.mock("convex/react", () => ({
   useConvexConnectionState: () => ({ isWebSocketConnected: true }),
 }))
 
-let mockPrereleaseBuild = true
-
-jest.mock("@/features/updates/appUpdate", () => ({
-  prereleaseBuild: () => mockPrereleaseBuild,
-}))
-
 jest.mock("@/features/collection/catalogSync", () => ({
   useCatalogSync: () => ({ version: 1, syncing: false }),
 }))
@@ -55,10 +49,6 @@ const SAMPLE_CARD: DeckCard = {
 }
 
 describe("CardMetaStrip and DeckCardRow layout stability", () => {
-  beforeEach(() => {
-    mockPrereleaseBuild = true
-  })
-
   it("reserves the exact strip height before async price and ownership arrive", () => {
     const view = render(
       <ThemeProvider initialContext="dark">
@@ -140,35 +130,6 @@ describe("CardMetaStrip and DeckCardRow layout stability", () => {
     ).toBeNull()
     expect(view.getByText("Artifact")).toBeTruthy()
     expect(view.getByText("$2.50")).toBeTruthy()
-  })
-
-  it("omits the 84px minHeight when metadata cannot appear on public builds", () => {
-    mockPrereleaseBuild = false
-    const rowView = render(
-      <ThemeProvider initialContext="dark">
-        <DeckCardRow
-          card={SAMPLE_CARD}
-          game="mtg"
-          format="commander"
-          editing={false}
-          subtitle="Artifact"
-          onFocus={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
-
-    const row = rowView.toJSON() as { props?: { style?: StyleProp<ViewStyle> } }
-    expect(StyleSheet.flatten(row.props?.style)?.minHeight).toBeUndefined()
-
-    const skeletonView = render(
-      <ThemeProvider initialContext="dark">
-        <DeckListSkeleton sections={[{ id: "main", label: "Mainboard" }]} />
-      </ThemeProvider>,
-    )
-    const tree = skeletonView.toJSON() as {
-      children?: Array<{ props?: { style?: StyleProp<ViewStyle> } }>
-    }
-    expect(StyleSheet.flatten(tree.children?.[1]?.props?.style)?.minHeight).toBeUndefined()
   })
 
   it("matches DeckListSkeleton row height and thumbnail size to DeckCardRow", () => {

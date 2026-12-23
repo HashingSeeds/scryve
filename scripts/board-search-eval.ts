@@ -517,7 +517,6 @@ async function main() {
       screens: [],
       settings: [],
       scan: false,
-      collection: false,
     })
     timings.push(performance.now() - start)
     return rows

@@ -128,7 +128,6 @@ import { LocalGameRepository } from "@/features/game/localPersistence"
 import { isPlaySystemId, localizedDeckSections } from "@/features/game/playSystems"
 import type { LocalGame } from "@/features/game/types"
 import { statsDate } from "@/features/stats/DeckStatsParts"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { joinParts } from "@/i18n/format"
 import { translate, translateForStorage } from "@/i18n/translate"
 import { cardKvStorage } from "@/storage/cardStorage"
@@ -353,18 +352,16 @@ export function GuestDeckDetailScreen({
   )
   const deckName = (draft ?? stored?.deck)?.name ?? ""
   const deckStats = useDeckKeyStats(deckKey, tracksResults(focusedGame) && Boolean(access?.ready))
-  const place = useDeckPlace(prereleaseBuild() ? deckKey : undefined, stored?.deck.name ?? "")
+  const place = useDeckPlace(deckKey, stored?.deck.name ?? "")
   const markFocusedOwned = useMarkCardOwned(
     { deckKey, name: deckName, game: focusedGame },
-    prereleaseBuild() ? focusedCard : undefined,
+    focusedCard,
   )
   const activeCards: readonly DeckCard[] = (draft ?? stored?.deck)?.cards ?? EMPTY_DECK_CARDS
   const activeFormat = (draft ?? stored?.deck)?.format ?? ""
-  const syncInFlightEarly = syncing || syncingElsewhere || deckSync.busy
-  const canOpenCollectionEarly = prereleaseBuild()
-  const canEditCardsEarly = !syncInFlightEarly && !movingBusy && !pendingTransfer
-  const canSelect =
-    activeCards.length > 0 && !pendingTransfer && (canEditCardsEarly || canOpenCollectionEarly)
+  const syncInFlight = syncing || syncingElsewhere || deckSync.busy
+  const canEditCards = !syncInFlight && !movingBusy && !pendingTransfer
+  const canSelect = activeCards.length > 0 && !pendingTransfer
   const multiSelect = useDeckMultiSelect(activeCards, canSelect)
   const exitSelection = multiSelect.exit
   const previousActiveNumberRef = useRef(activeNumber)
@@ -374,21 +371,12 @@ export function GuestDeckDetailScreen({
     }
     previousActiveNumberRef.current = activeNumber
   }, [activeNumber, exitSelection])
-  const selectionCollectionRevision = useCollectionRevision(
-    multiSelect.selecting && canOpenCollectionEarly,
-  )
+  const selectionCollectionRevision = useCollectionRevision(multiSelect.selecting)
   const ownershipIndex = useMemo(() => {
     void selectionCollectionRevision
-    if (!multiSelect.selecting || !canOpenCollectionEarly) return undefined
+    if (!multiSelect.selecting) return undefined
     return buildDeckOwnershipIndex(focusedGame, activeCards, deckKey)
-  }, [
-    selectionCollectionRevision,
-    multiSelect.selecting,
-    canOpenCollectionEarly,
-    focusedGame,
-    activeCards,
-    deckKey,
-  ])
+  }, [selectionCollectionRevision, multiSelect.selecting, focusedGame, activeCards, deckKey])
   const hasSelectedMissing = useMemo(
     () =>
       ownershipIndex ? ownershipIndex.hasMissingForSelection(multiSelect.selectedCards) : false,
@@ -401,7 +389,7 @@ export function GuestDeckDetailScreen({
   useEffect(() => {
     if (
       !multiSelect.selecting ||
-      !canEditCardsEarly ||
+      !canEditCards ||
       offline ||
       !access?.ready ||
       typeof client?.query !== "function"
@@ -428,9 +416,9 @@ export function GuestDeckDetailScreen({
     return () => {
       cancelled = true
     }
-  }, [multiSelect.selecting, canEditCardsEarly, offline, access?.ready, client])
+  }, [multiSelect.selecting, canEditCards, offline, access?.ready, client])
   const targetDecks = useMemo<MoveTargetDeck[]>(() => {
-    if (!multiSelect.selecting || !canEditCardsEarly) return []
+    if (!multiSelect.selecting || !canEditCards) return []
     const localTargets: MoveTargetDeck[] = loadGuestDecks()
       .filter(
         (other) =>
@@ -471,7 +459,7 @@ export function GuestDeckDetailScreen({
     return [...localTargets, ...syncedTargets]
   }, [
     multiSelect.selecting,
-    canEditCardsEarly,
+    canEditCards,
     localId,
     focusedGame,
     access,
@@ -488,8 +476,8 @@ export function GuestDeckDetailScreen({
       deckKey,
       selectedCards: multiSelect.selectedCards,
       targetDecks,
-      canEditCards: canEditCardsEarly,
-      canOpenCollection: canOpenCollectionEarly,
+      canEditCards: canEditCards,
+      canOpenCollection: true,
       hasDeckPlaceCopies,
     })
   }, [
@@ -499,8 +487,7 @@ export function GuestDeckDetailScreen({
     focusedGame,
     deckKey,
     targetDecks,
-    canEditCardsEarly,
-    canOpenCollectionEarly,
+    canEditCards,
     hasDeckPlaceCopies,
   ])
 
@@ -647,8 +634,7 @@ export function GuestDeckDetailScreen({
       )
     : 0
   const savedDeck = saved ?? current
-  const canOpenCollection = prereleaseBuild()
-  const canAddToCollection = canOpenCollection && current.cards.length > 0
+  const canAddToCollection = current.cards.length > 0
   const openAddToCollection = () => {
     setAddedToCollection(undefined)
     setSheet("addToCollection")
@@ -664,7 +650,7 @@ export function GuestDeckDetailScreen({
     multiSelect.exit()
   }
   const moveSelectedToSection = (section: string, label: string) => {
-    if (!canEditCardsEarly || !multiSelect.selectedKeys) return
+    if (!canEditCards || !multiSelect.selectedKeys) return
     const count = totalQuantity(multiSelect.selectedCards)
     const editError = edit({ type: "moveMany", keys: multiSelect.selectedKeys, section }, rules)
     setError(editError)
@@ -678,7 +664,7 @@ export function GuestDeckDetailScreen({
     (saved !== undefined && cardsSignature(current.cards) !== cardsSignature(saved.cards))
   const externalMoveBlocked = hasUnsavedCardDraft
     ? translate("decks:multiSelect.saveCardsBeforeMove")
-    : syncInFlightEarly || isLocalDeckSyncing(localId)
+    : syncInFlight || isLocalDeckSyncing(localId)
       ? translate("decks:actions.editsSyncing")
       : undefined
   const commitSourceCardsRemoval = (input: {
@@ -742,7 +728,6 @@ export function GuestDeckDetailScreen({
   const finishPhysicalMoveStage = (record: PersistedDeckTransfer): boolean => {
     if (
       record.kind === "deck" &&
-      canOpenCollection &&
       deckKey &&
       record.targetDeckKey &&
       deckPlace(deckKey) &&
@@ -778,7 +763,7 @@ export function GuestDeckDetailScreen({
   }
   const moveSelectedToDeck = async (target: MoveTargetDeck) => {
     if (
-      !canEditCardsEarly ||
+      !canEditCards ||
       pendingTransfer ||
       !multiSelect.selectedKeys ||
       multiSelect.selectedCards.length === 0
@@ -995,7 +980,7 @@ export function GuestDeckDetailScreen({
     newPlaceName?: string,
   ) => {
     if (
-      !canEditCardsEarly ||
+      !canEditCards ||
       pendingTransfer ||
       !deckKey ||
       !multiSelect.selectedKeys ||
@@ -1109,7 +1094,6 @@ export function GuestDeckDetailScreen({
       if (record.stage === "physical_move") {
         try {
           if (
-            canOpenCollection &&
             deckKey &&
             record.targetDeckKey &&
             deckPlace(deckKey) &&
@@ -1259,7 +1243,7 @@ export function GuestDeckDetailScreen({
     }
   }
   const removeSelected = () => {
-    if (!canEditCardsEarly || !multiSelect.selectedKeys) return
+    if (!canEditCards || !multiSelect.selectedKeys) return
     const editError = edit(
       { type: "removeMany", keys: multiSelect.selectedKeys, undo: true },
       rules,
@@ -1283,7 +1267,6 @@ export function GuestDeckDetailScreen({
       () => {},
     )
   }
-  const syncInFlight = syncing || syncingElsewhere || deckSync.busy
   const canSync = (access?.signedIn ?? Boolean(access?.ownerId)) && Boolean(onSynced)
   const syncReadiness = deviceDeckSyncReadiness({
     syncing: syncInFlight,
@@ -1321,7 +1304,7 @@ export function GuestDeckDetailScreen({
           },
         ]
       : []),
-    ...(deckKey && canOpenCollection
+    ...(deckKey
       ? [
           {
             id: "built",
@@ -1451,7 +1434,7 @@ export function GuestDeckDetailScreen({
         onSave={save}
         onDiscard={discard}
         onDetails={() => setSheet("actions")}
-        onMarkOwned={canOpenCollection ? openAddToCollection : undefined}
+        onMarkOwned={openAddToCollection}
         cardSearch={{
           deckId: guestDeckRouteId(localId),
           onAdd: (card) => keepSearchEdit(addCard(card)),
@@ -1473,12 +1456,10 @@ export function GuestDeckDetailScreen({
                 onExit: multiSelect.exit,
                 onToggleCard: multiSelect.toggleCard,
                 onToggleSection: multiSelect.toggleSection,
-                onMarkOwned:
-                  canOpenCollection && hasSelectedMissing ? openAddSelectedToCollection : undefined,
-                onPutInToBuy:
-                  canOpenCollection && isPlaySystemId(game) ? putSelectedInToBuy : undefined,
+                onMarkOwned: hasSelectedMissing ? openAddSelectedToCollection : undefined,
+                onPutInToBuy: isPlaySystemId(game) ? putSelectedInToBuy : undefined,
                 onMoveTo: canMoveSelected ? () => setSheet("moveSelected") : undefined,
-                onRemove: canEditCardsEarly ? removeSelected : undefined,
+                onRemove: canEditCards ? removeSelected : undefined,
               }
             : undefined
         }
@@ -1656,8 +1637,8 @@ export function GuestDeckDetailScreen({
           deckKey={deckKey}
           selectedCards={multiSelect.selectedCards}
           targetDecks={targetDecks}
-          canEditCards={canEditCardsEarly}
-          canOpenCollection={canOpenCollection}
+          canEditCards={canEditCards}
+          canOpenCollection
           externalMoveBlocked={externalMoveBlocked}
           onMoveToSection={moveSelectedToSection}
           onMoveToDeck={(target) => void moveSelectedToDeck(target)}
