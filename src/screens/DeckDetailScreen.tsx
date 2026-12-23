@@ -2060,7 +2060,12 @@ function DeckDetailContent({
     setLinkCopied(false)
     if (mode === "pull") {
       const title = deck?.name ?? translate("decks:pullList.title")
-      const built = buildDeckPullListItems(game, cards, title, statsDeckKey)
+      const sourceDeckVersionId = activeVersionId
+        ? serverVersionId(activeVersionId, versionWrites.mappedVersionId)
+        : undefined
+      const boundDeckKey =
+        statsDeckKey && (!activeVersionId || sourceDeckVersionId) ? statsDeckKey : undefined
+      const built = buildDeckPullListItems(game, cards, title, boundDeckKey)
       if (!built.ok) {
         setError(pullListBuildErrorMessage(built, "deck"))
         return
@@ -2069,7 +2074,8 @@ function DeckDetailContent({
         const { token } = await createPullList({
           title,
           game,
-          ...(statsDeckKey ? { sourceDeckKey: statsDeckKey } : {}),
+          ...(boundDeckKey ? { sourceDeckKey: boundDeckKey } : {}),
+          ...(boundDeckKey && sourceDeckVersionId ? { sourceDeckVersionId } : {}),
           items: built.items,
         })
         setPullListToken(token)

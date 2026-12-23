@@ -239,6 +239,13 @@ function saveUnresolvedLostCards(
   }
 }
 
+export function clearUnresolvedLostCards(
+  deckKey: string | undefined,
+  deckVersionKey: string | undefined,
+): void {
+  saveUnresolvedLostCards(deckKey, deckVersionKey, [])
+}
+
 export type CardSearchCollection = {
   actions?: ReactNode
   headerTitle?: string
@@ -418,6 +425,7 @@ type CardSearchProps = {
   game: string
   format: string
   onAdd?: AddCard
+  onRecoverCard?: AddCard
   onRemove?: (card: GuestDeckPayload["cards"][number]) => void
   onReplace?: (
     previous: GuestDeckPayload["cards"][number],
@@ -464,6 +472,7 @@ export function CardSearch({
   game,
   format,
   onAdd,
+  onRecoverCard,
   onRemove,
   onReplace,
   onClose,
@@ -1401,13 +1410,14 @@ export function CardSearch({
   function restoreLostCards(cards: readonly ListEntry[] | undefined) {
     if (!cards?.length)
       return { remaining: [] as ListEntry[], error: undefined as string | undefined }
-    if (!onAdd) {
+    const addDirect = onRecoverCard ?? onAdd
+    if (!addDirect) {
       return { remaining: [...cards], error: translate("decks:cardScan.addFailed") }
     }
     const remaining: ListEntry[] = []
     let firstError: string | undefined
     for (const card of cards) {
-      const err = onAdd(card)
+      const err = addDirect(card)
       if (err) {
         remaining.push(card)
         if (!firstError) firstError = err
@@ -2090,17 +2100,20 @@ export function CardSearch({
         if (!onAdd) return false
         const error = onAdd(removedDeck.entry)
         if (error) return false
-      } else if (removedDeck.replacedCard && !removedDeck.replacedCardRemoved) {
-        onRemove?.(removedDeck.replacedCard)
       }
+      const keepReplacement = Boolean(removedDeck.entry && removedDeck.replacedCard)
+      const restoredSlot: DeckScanSlot =
+        !keepReplacement && removedDeck.slot.kind === "extra"
+          ? { kind: "extra", section: removedDeck.slot.section }
+          : removedDeck.slot
       removedDeckScans.current.delete(scanId)
       const copyId = restoreScannedCopy(removedDeck.copy)
       deckScans.current.set(scanId, {
         copyId,
-        slot: removedDeck.slot,
+        slot: restoredSlot,
         card: removedDeck.card,
         entry: removedDeck.entry,
-        replacedCard: removedDeck.replacedCard,
+        replacedCard: keepReplacement ? removedDeck.replacedCard : undefined,
         ...(removedDeck.lostCards?.length ? { lostCards: removedDeck.lostCards } : {}),
       })
       return true

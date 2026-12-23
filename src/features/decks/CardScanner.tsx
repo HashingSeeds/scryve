@@ -735,6 +735,7 @@ function ScanSession({
   )
   const unmountedRef = useRef(false)
   useEffect(() => {
+    unmountedRef.current = false
     return () => {
       unmountedRef.current = true
     }
@@ -932,9 +933,11 @@ function ScanSession({
     id: number,
     update: ScannedPrintingUpdate,
     nextState: Partial<ScannedCard>,
+    callbacks?: { onAccepted?: () => void; onRejected?: () => void },
   ) {
     if (!onUpdatePrinting) {
       updateCard(id, nextState)
+      callbacks?.onAccepted?.()
       return
     }
     const revision = (printingEditRevision.current.get(id) ?? 0) + 1
@@ -945,9 +948,14 @@ function ScanSession({
       pendingEdits.current.set(id, mergedPending)
       const task = accepted
         .then((ok) => {
-          if (unmountedRef.current || ok === false) return
+          if (unmountedRef.current) return
           if (printingEditRevision.current.get(id) !== revision) return
+          if (ok === false) {
+            callbacks?.onRejected?.()
+            return
+          }
           updateCard(id, mergedPending)
+          callbacks?.onAccepted?.()
         })
         .finally(() => {
           corrections.current.delete(task)
@@ -956,8 +964,12 @@ function ScanSession({
       corrections.current.add(task)
       return
     }
-    if (accepted === false) return
+    if (accepted === false) {
+      callbacks?.onRejected?.()
+      return
+    }
     updateCard(id, nextState)
+    callbacks?.onAccepted?.()
   }
 
   function trackMatchedLookup(
@@ -965,12 +977,7 @@ function ScanSession({
     outcome: ScanMatchFeedback,
     imageUrl: string | undefined,
   ) {
-    const lookupPromise: Promise<ScannedCardAdd> = outcome.settled
-      ? outcome.settled.then((result) =>
-          result?.rejected ? { error: result.rejected } : { imageUrl },
-        )
-      : Promise.resolve({ imageUrl })
-    lookups.current.set(id, lookupPromise)
+    lookups.current.set(id, Promise.resolve({ imageUrl }))
     if (!outcome.settled) return
     void outcome.settled.then((result) => {
       if (!result?.rejected) return
@@ -1345,6 +1352,32 @@ function ScanSession({
       }
     }
     const confirmedPrinting = refined?.printing === "confirmed" || next.evidence === "setAndNumber"
+    const refineOfferConfidence = (
+      confidence: ScanConfidence | undefined,
+      finishUpgraded = false,
+    ): ScanConfidence | undefined =>
+      confidence
+        ? refineScanConfidence(confidence, {
+            printingConfirmed: confirmedPrinting,
+            printingAmbiguous: refined?.printing === "ambiguous",
+            finishConfirmed: finishUpgraded,
+            finishLocked,
+          })
+        : undefined
+    const resetLastAcceptedFromRow = (id: number) => {
+      if (scan.lastAccepted && scan.lastAccepted.id !== id) return
+      const shown = addedRef.current.find((card) => card.id === id)
+      const effective = shown ? effectiveScannedCard(shown) : undefined
+      scan.lastAccepted = {
+        ...last,
+        language: effective?.language ?? last.language,
+        printingId: effective?.printingId,
+        setCode: effective?.setCode,
+        collectorNumber: effective?.collectorNumber,
+        finish: effective?.finish ?? last.finish,
+        evidence: "none",
+      }
+    }
     const finishMatchUpgrade = (id: number, upgradedCard: Omit<ScannedCard, "id" | "state">) => {
       if (!onMatchScan) return
       if (!confirmedPrinting) {
@@ -1373,6 +1406,9 @@ function ScanSession({
         scanHaptic("added")
         const matchedScanned: ScannedCard = {
           ...upgradedCard,
+          ...(upgradedCard.confidence
+            ? { confidence: refineOfferConfidence(upgradedCard.confidence) }
+            : {}),
           ...(outcome.badge ? { badge: outcome.badge } : {}),
           symbolOnly: undefined,
           id,
@@ -1385,9 +1421,13 @@ function ScanSession({
         return
       }
       if (onOfferScan && pendingOfferRef.current?.id === id) {
+        const nextConfidence = refineOfferConfidence(
+          upgradedCard.confidence ?? pendingOfferRef.current.confidence,
+        )
         updatePendingOffer({
           ...pendingOfferRef.current,
           ...upgradedCard,
+          ...(nextConfidence ? { confidence: nextConfidence } : {}),
           symbolOnly: undefined,
           offerKind: outcome.kind,
           suggestedReplace: outcome.suggestedReplace,
@@ -1396,49 +1436,65 @@ function ScanSession({
       scanHaptic("skipped")
     }
     if (!change && !language) {
+      if (onMatchScan && matchedScanIds.current.has(last.id)) {
+        if (confirmedPrinting && last.symbolOnly && onUpdatePrinting && last.printingId) {
+          const confirmedCatalog = catalogDb.getPrinting(catalogGame, last.printingId)
+          if (confirmedCatalog) {
+            const confirmedPrice = lookupPrintingPrice(
+              catalogGame,
+              confirmedCatalog.printingId,
+              next.finish,
+              last.condition,
+            )
+            applyMatchPrintingUpdate(
+              last.id,
+              {
+                name: last.name,
+                printingId: confirmedCatalog.printingId,
+                setCode: confirmedCatalog.setCode,
+                collectorNumber: confirmedCatalog.collectorNumber,
+                finish: next.finish,
+                condition: last.condition,
+                language: next.language,
+                imageUrl: confirmedCatalog.imageUrl,
+                smallImageUrl: confirmedCatalog.smallImageUrl,
+                retailCents: confirmedPrice.retailCents,
+                buylistCents: confirmedPrice.buylistCents,
+              },
+              { symbolOnly: undefined },
+              {
+                onAccepted: () => {
+                  if (!scan.lastAccepted || scan.lastAccepted.id === last.id) {
+                    scan.lastAccepted = next
+                  }
+                  noteRefined()
+                },
+                onRejected: () => resetLastAcceptedFromRow(last.id),
+              },
+            )
+            return
+          }
+        }
+        scan.lastAccepted = next
+        noteRefined()
+        if (confirmedPrinting) updateCard(last.id, { symbolOnly: undefined })
+        return
+      }
       scan.lastAccepted = next
       noteRefined()
       if (onMatchScan) {
-        if (matchedScanIds.current.has(last.id)) {
-          if (confirmedPrinting) {
-            if (last.symbolOnly && onUpdatePrinting && last.printingId) {
-              const confirmedCatalog = catalogDb.getPrinting(catalogGame, last.printingId)
-              if (confirmedCatalog) {
-                const confirmedPrice = lookupPrintingPrice(
-                  catalogGame,
-                  confirmedCatalog.printingId,
-                  next.finish,
-                  last.condition,
-                )
-                applyMatchPrintingUpdate(
-                  last.id,
-                  {
-                    name: last.name,
-                    printingId: confirmedCatalog.printingId,
-                    setCode: confirmedCatalog.setCode,
-                    collectorNumber: confirmedCatalog.collectorNumber,
-                    finish: next.finish,
-                    condition: last.condition,
-                    language: next.language,
-                    imageUrl: confirmedCatalog.imageUrl,
-                    smallImageUrl: confirmedCatalog.smallImageUrl,
-                    retailCents: confirmedPrice.retailCents,
-                    buylistCents: confirmedPrice.buylistCents,
-                  },
-                  { symbolOnly: undefined },
-                )
-              } else {
-                updateCard(last.id, { symbolOnly: undefined })
-              }
-            } else {
-              updateCard(last.id, { symbolOnly: undefined })
-            }
-          }
-        } else if (pendingOfferRef.current?.id === last.id) {
+        if (pendingOfferRef.current?.id === last.id) {
+          const nextConfidence = refineOfferConfidence(pendingOfferRef.current.confidence)
           if (confirmedPrinting && pendingOfferRef.current.symbolOnly) {
             finishMatchUpgrade(last.id, {
               ...pendingOfferRef.current,
+              ...(nextConfidence ? { confidence: nextConfidence } : {}),
               symbolOnly: undefined,
+            })
+          } else if (nextConfidence && nextConfidence !== pendingOfferRef.current.confidence) {
+            updatePendingOffer({
+              ...pendingOfferRef.current,
+              confidence: nextConfidence,
             })
           }
         } else {
@@ -1488,8 +1544,6 @@ function ScanSession({
       language: next.language,
     }
     if (onMatchScan) {
-      scan.lastAccepted = next
-      noteRefined(finishUpgraded)
       if (matchedScanIds.current.has(last.id)) {
         const pendingEdit = pendingEdits.current.get(last.id)
         const effectiveFinish = pendingEdit?.finish ?? nextFinish
@@ -1502,6 +1556,12 @@ function ScanSession({
           condition: effectiveCondition,
           language: effectiveLanguage,
           ...(confirmedPrinting ? { symbolOnly: undefined } : {}),
+        }
+        const acceptUpgrade = () => {
+          if (!scan.lastAccepted || scan.lastAccepted.id === last.id) {
+            scan.lastAccepted = next
+          }
+          noteRefined(finishUpgraded)
         }
         if (onUpdatePrinting) {
           if (trustedPrinting && committed) {
@@ -1521,6 +1581,10 @@ function ScanSession({
                 buylistCents: price?.buylistCents,
               },
               nextRowState,
+              {
+                onAccepted: acceptUpgrade,
+                onRejected: () => resetLastAcceptedFromRow(last.id),
+              },
             )
           } else if (!trustedPrinting && (finishUpgraded || next.language !== last.language)) {
             applyMatchPrintingUpdate(
@@ -1532,20 +1596,30 @@ function ScanSession({
                 language: effectiveLanguage,
               },
               nextRowState,
+              {
+                onAccepted: acceptUpgrade,
+                onRejected: () => resetLastAcceptedFromRow(last.id),
+              },
             )
           } else {
+            acceptUpgrade()
             updateCard(last.id, nextRowState)
           }
         } else {
+          acceptUpgrade()
           updateCard(last.id, nextRowState)
         }
         return
       }
+      scan.lastAccepted = next
+      noteRefined(finishUpgraded)
       if (pendingOfferRef.current?.id === last.id) {
         const previousOffer = pendingOfferRef.current
+        const nextConfidence = refineOfferConfidence(previousOffer.confidence, finishUpgraded)
         const nextOffer: PendingScanOffer = {
           ...previousOffer,
           ...scannerUpdate,
+          ...(nextConfidence ? { confidence: nextConfidence } : {}),
           ...(confirmedPrinting ? { symbolOnly: undefined } : {}),
         }
         updatePendingOffer(nextOffer)
@@ -2466,7 +2540,17 @@ function ScanSession({
           if (unmountedRef.current) return
           if (removal && "error" in removal) return
           const restored = await restoreCard?.(pending.card.id)
-          if (unmountedRef.current || restored === false) return
+          if (unmountedRef.current) return
+          if (restored === false) {
+            if (pendingUndoRef.current?.card.id === pending.card.id) {
+              updatePendingUndo({
+                ...pendingUndoRef.current,
+                card: { ...pendingUndoRef.current.card, ...inFlightRemoval.result, state: "added" },
+                destinationState: "removed",
+              })
+            }
+            return
+          }
           finalizeRestore({ ...pending.card, ...inFlightRemoval.result, state: "added" }, true)
         })().finally(() => {
           restoringIds.current.delete(pending.card.id)
@@ -2761,7 +2845,9 @@ function ScanSession({
         confidence: card.confidence?.finish,
         dropdown: hasMultipleFinishes,
         onConfirm: finishUncertain ? () => editCopy(card, { finish: card.finish }) : undefined,
-        onPress: hasMultipleFinishes ? () => setPickingFinish(card) : undefined,
+        onPress: hasMultipleFinishes
+          ? () => setPickingFinish(effectiveScannedCard(card))
+          : undefined,
       })
     }
     if (canEditPrinting(card)) {
@@ -2864,7 +2950,7 @@ function ScanSession({
               }
             }
           : undefined,
-        onPress: () => setPickingPrinting({ card }),
+        onPress: () => setPickingPrinting({ card: effectiveScannedCard(card) }),
       })
     } else if (editsCopy && editsLanguage)
       items.push({
@@ -2874,7 +2960,7 @@ function ScanSession({
         tone: card.language === "en" ? "dim" : "tint",
         dropdown: true,
         fullRow: hasSecondaryRow,
-        onPress: () => setPickingLanguage(card),
+        onPress: () => setPickingLanguage(effectiveScannedCard(card)),
       })
     if (isOffer && onOfferScan && pendingOffer) {
       items.push({
@@ -3151,7 +3237,8 @@ function ScanSession({
                           accessibilityRole="button"
                           accessibilityLabel={cardConfidenceLabel(previewCard)}
                           onPress={() => {
-                            if (lastCanPickPrinting) setPickingPrinting({ card: previewCard })
+                            if (lastCanPickPrinting)
+                              setPickingPrinting({ card: effectiveScannedCard(previewCard) })
                             else setPreviewing(previewCard)
                           }}
                         >
@@ -3206,7 +3293,8 @@ function ScanSession({
                             accessibilityLabel={cardConfidenceLabel(previewCard)}
                             style={$readoutInfoRow}
                             onPress={() => {
-                              if (lastCanPickPrinting) setPickingPrinting({ card: previewCard })
+                              if (lastCanPickPrinting)
+                                setPickingPrinting({ card: effectiveScannedCard(previewCard) })
                               else setPreviewing(previewCard)
                             }}
                           >
@@ -3660,7 +3748,7 @@ function ScanSession({
                           onPress={() => {
                             setOpenSwipeId(undefined)
                             setReviewMenu(undefined)
-                            if (editable) setPickingPrinting({ card: item })
+                            if (editable) setPickingPrinting({ card: effectiveScannedCard(item) })
                             else setPreviewing(item)
                           }}
                           onLongPress={(event) => {
@@ -3805,7 +3893,7 @@ function ScanSession({
                               style={themed($reviewPopoverAction)}
                               onPress={() => {
                                 setReviewMenu(undefined)
-                                setPickingPrinting({ card: target })
+                                setPickingPrinting({ card: effectiveScannedCard(target) })
                               }}
                             >
                               <Text size="sm" weight="medium" tx="decks:cardScan.editPrinting" />
@@ -3986,8 +4074,14 @@ function ScanSession({
                     accessibilityState={{ selected }}
                     style={[themed($reviewPopoverAction), $barPopoverRow]}
                     onPress={() => {
-                      const target = effectiveScannedCard(pickingFinish)
+                      const rawTarget =
+                        addedRef.current.find((item) => item.id === pickingFinish.id) ??
+                        (pendingOfferRef.current?.id === pickingFinish.id
+                          ? pendingOfferRef.current
+                          : undefined)
                       setPickingFinish(undefined)
+                      if (!rawTarget) return
+                      const target = effectiveScannedCard(rawTarget)
                       finishActivePrompt(
                         target.id,
                         "finish",
@@ -4251,8 +4345,14 @@ function ScanSession({
                     accessibilityState={{ selected }}
                     style={[themed($reviewPopoverAction), $barPopoverRow]}
                     onPress={() => {
-                      const target = pickingLanguage
+                      const rawTarget =
+                        addedRef.current.find((item) => item.id === pickingLanguage.id) ??
+                        (pendingOfferRef.current?.id === pickingLanguage.id
+                          ? pendingOfferRef.current
+                          : undefined)
                       setPickingLanguage(undefined)
+                      if (!rawTarget) return
+                      const target = effectiveScannedCard(rawTarget)
                       editCopy(target, { language: code })
                     }}
                   >

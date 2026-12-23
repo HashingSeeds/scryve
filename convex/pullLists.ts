@@ -2,7 +2,7 @@ import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter"
 import { ConvexError, v } from "convex/values"
 
 import { components, internal } from "./_generated/api"
-import type { Id } from "./_generated/dataModel"
+import type { Doc, Id } from "./_generated/dataModel"
 import type { MutationCtx, QueryCtx } from "./_generated/server"
 import { internalMutation, mutation, query } from "./_generated/server"
 import { loadSharedDeckByToken, saveVersionCards } from "./decks"
@@ -14,6 +14,7 @@ import { MAX_DECK_CARDS, MAX_DECK_VERSIONS } from "./lib/policy"
 import {
   MAX_ACTIVE_PULL_LISTS_PER_USER,
   MAX_PULL_LIST_BYTES,
+  MAX_PULL_LIST_COPIES,
   MAX_PULL_LIST_ITEMS,
   MAX_PULL_LIST_QUANTITY,
   MAX_PULL_LIST_TITLE_LENGTH,
@@ -43,6 +44,103 @@ const MAX_SOURCE_DECK_KEY_LENGTH = 128
 const MAX_IMPORT_OPERATION_ID_LENGTH = 128
 const MAX_RECENT_IMPORT_OPS = 32
 const IMPORT_CLEANUP_BATCH_SIZE = 200
+
+async function deletePullListCopies(
+  ctx: MutationCtx,
+  pullListId: Id<"pullLists">,
+): Promise<boolean> {
+  const copies = await ctx.db
+    .query("pullListCopies")
+    .withIndex("by_pull_list", (q) => q.eq("pullListId", pullListId))
+    .take(IMPORT_CLEANUP_BATCH_SIZE)
+  for (const copy of copies) await ctx.db.delete(copy._id)
+  return copies.length >= IMPORT_CLEANUP_BATCH_SIZE
+}
+
+function toPulledCopy(row: Doc<"pullListCopies">): PullListPulledCopy {
+  return {
+    id: row.copyId,
+    ...(row.name ? { name: row.name } : {}),
+    ...(row.cardId ? { cardId: row.cardId } : {}),
+    ...(row.printingId ? { printingId: row.printingId } : {}),
+    ...(row.setCode ? { setCode: row.setCode } : {}),
+    ...(row.collectorNumber ? { collectorNumber: row.collectorNumber } : {}),
+    ...(row.finish ? { finish: row.finish } : {}),
+    ...(row.condition ? { condition: row.condition } : {}),
+    ...(row.language ? { language: row.language } : {}),
+    ...(row.imageUrl ? { imageUrl: row.imageUrl } : {}),
+    ...(row.smallImageUrl ? { smallImageUrl: row.smallImageUrl } : {}),
+    ...(row.replacement ? { replacement: true } : {}),
+  }
+}
+
+function toCopyRowFields(copy: PullListPulledCopy) {
+  return {
+    ...(copy.name ? { name: copy.name } : {}),
+    ...(copy.cardId ? { cardId: copy.cardId } : {}),
+    ...(copy.printingId ? { printingId: copy.printingId } : {}),
+    ...(copy.setCode ? { setCode: copy.setCode } : {}),
+    ...(copy.collectorNumber ? { collectorNumber: copy.collectorNumber } : {}),
+    ...(copy.finish ? { finish: copy.finish } : {}),
+    ...(copy.condition ? { condition: copy.condition } : {}),
+    ...(copy.language ? { language: copy.language } : {}),
+    ...(copy.imageUrl ? { imageUrl: copy.imageUrl } : {}),
+    ...(copy.smallImageUrl ? { smallImageUrl: copy.smallImageUrl } : {}),
+    ...(copy.replacement ? { replacement: true } : {}),
+  }
+}
+
+function mergeLegacyAndTableCopies(
+  item: PullListItem,
+  rows: readonly Doc<"pullListCopies">[],
+): PullListPulledCopy[] {
+  const merged = [...(item.pulledCopies ?? [])]
+  if (rows.length === 0) return merged
+  const seen = new Set(merged.map((copy) => copy.id))
+  for (const row of rows) {
+    if (seen.has(row.copyId)) continue
+    seen.add(row.copyId)
+    merged.push(toPulledCopy(row))
+  }
+  return merged
+}
+
+async function loadItemCopyRows(
+  ctx: QueryCtx | MutationCtx,
+  pullListId: Id<"pullLists">,
+  itemId: string,
+): Promise<Doc<"pullListCopies">[]> {
+  return ctx.db
+    .query("pullListCopies")
+    .withIndex("by_pull_list_item", (q) => q.eq("pullListId", pullListId).eq("itemId", itemId))
+    .order("asc")
+    .take(MAX_PULL_LIST_QUANTITY)
+}
+
+async function loadPullListItemsWithCopies(
+  ctx: QueryCtx | MutationCtx,
+  doc: Doc<"pullLists">,
+): Promise<PullListItem[]> {
+  if (!doc.items.some((item) => item.pulled > 0)) return doc.items
+  const rows = await ctx.db
+    .query("pullListCopies")
+    .withIndex("by_pull_list", (q) => q.eq("pullListId", doc._id))
+    .order("asc")
+    .take(MAX_PULL_LIST_COPIES)
+  if (rows.length === 0) return doc.items
+  const rowsByItem = new Map<string, Doc<"pullListCopies">[]>()
+  for (const row of rows) {
+    const list = rowsByItem.get(row.itemId)
+    if (list) list.push(row)
+    else rowsByItem.set(row.itemId, [row])
+  }
+  return doc.items.map((item) => {
+    const itemRows = rowsByItem.get(item.id)
+    if (!itemRows?.length) return item
+    const copies = mergeLegacyAndTableCopies(item, itemRows)
+    return { ...item, pulledCopies: copies }
+  })
+}
 
 async function deletePullListImportArtifacts(
   ctx: MutationCtx,
@@ -134,13 +232,25 @@ async function hydrateImportedState(
   token: string,
   entries: readonly PullListImportQuantity[],
   serverItems: ReadonlyMap<string, PullListItem>,
+  precomputedLiveCopyIds?: ReadonlyMap<string, ReadonlySet<string>>,
 ): Promise<PullListImportQuantity[]> {
   return Promise.all(
     entries.map(async (entry) => {
       const serverItem = serverItems.get(entry.itemId)
-      const liveCopyIds = serverItem
-        ? [...(await knownLiveImportedCopyIds(ctx, ownerUserId, token, serverItem, entry.copyIds))]
-        : []
+      const cached = precomputedLiveCopyIds?.get(entry.itemId)
+      const liveCopyIds = cached
+        ? [...cached]
+        : serverItem
+          ? [
+              ...(await knownLiveImportedCopyIds(
+                ctx,
+                ownerUserId,
+                token,
+                serverItem,
+                entry.copyIds,
+              )),
+            ]
+          : []
       const copyTracked = Boolean(
         entry.copyTracked || entry.copyIds !== undefined || liveCopyIds.length > 0,
       )
@@ -181,6 +291,7 @@ function normalizeItems(inputs: readonly PullListItemInput[]): PullListItem[] {
     })
   }
   const seenIds = new Set<string>()
+  let totalQuantity = 0
   return inputs.map((raw) => {
     const id = raw.id.trim()
     if (!id || id.length > MAX_ITEM_ID_LENGTH) {
@@ -202,6 +313,13 @@ function normalizeItems(inputs: readonly PullListItemInput[]): PullListItem[] {
       throw new ConvexError({
         code: "invalid_pull_list_quantity",
         message: `Quantity must be between 1 and ${MAX_PULL_LIST_QUANTITY}`,
+      })
+    }
+    totalQuantity += raw.quantity
+    if (totalQuantity > MAX_PULL_LIST_COPIES) {
+      throw new ConvexError({
+        code: "pull_list_too_large",
+        message: "Pull list exceeds the maximum size limit",
       })
     }
     const pulled = raw.pulled ?? 0
@@ -267,13 +385,14 @@ async function loadPullListByToken(ctx: QueryCtx, token: string) {
         .unique()
     : null
   const isOwner = Boolean(viewer && doc.ownerUserId === viewer._id)
+  const items = await loadPullListItemsWithCopies(ctx, doc)
   return {
     token: doc.token,
     title: doc.title,
     game: doc.game,
     ...(isOwner && doc.sourceDeckKey ? { sourceDeckKey: doc.sourceDeckKey } : {}),
     isOwner,
-    items: doc.items,
+    items,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   }
@@ -317,12 +436,12 @@ function normalizePulledCopy(
   }
 }
 
-function rebuildSingletonOfferedItem(
+function rebuildSingletonOfferedItemHeader(
   item: PullListItem,
   soleCopy: PullListPulledCopy,
   quantity: number,
   pulled: number,
-): PullListItem {
+): { item: PullListItem; normalizedCopy: PullListPulledCopy } {
   const sameCard = !soleCopy.name || nameSearchKey(soleCopy.name) === nameSearchKey(item.name)
   const samePrinting =
     sameCard &&
@@ -350,37 +469,78 @@ function rebuildSingletonOfferedItem(
     ...(normalizedFlat.imageUrl ? { imageUrl: normalizedFlat.imageUrl } : {}),
     ...(normalizedFlat.smallImageUrl ? { smallImageUrl: normalizedFlat.smallImageUrl } : {}),
   }
-  const nextCopy = normalizePulledCopy(normalizedFlat, updatedItemBase)
-  return { ...updatedItemBase, pulledCopies: [nextCopy] }
+  const normalizedCopy = normalizePulledCopy(normalizedFlat, updatedItemBase)
+  return { item: updatedItemBase, normalizedCopy }
 }
 
-function withTrimmedCopies(
+function rebuildSingletonOfferedItem(
+  item: PullListItem,
+  soleCopy: PullListPulledCopy,
+  quantity: number,
+  pulled: number,
+): PullListItem {
+  const rebuilt = rebuildSingletonOfferedItemHeader(item, soleCopy, quantity, pulled)
+  return { ...rebuilt.item, pulledCopies: [rebuilt.normalizedCopy] }
+}
+
+async function trimItemPulledCopies(
+  ctx: MutationCtx,
+  pullListId: Id<"pullLists">,
   item: PullListItem,
   nextPulled: number,
   nextQuantity = item.quantity,
-): PullListItem {
-  const copies = item.pulledCopies
-  const trimmed = copies && copies.length > nextPulled ? copies.slice(0, nextPulled) : copies
-  if (item.offered && trimmed?.length === 1) {
-    return rebuildSingletonOfferedItem(item, trimmed[0], nextQuantity, nextPulled)
+): Promise<PullListItem> {
+  const legacyCopies = item.pulledCopies ?? []
+  const tableRows = await loadItemCopyRows(ctx, pullListId, item.id)
+  const keptLegacy = legacyCopies.slice(0, nextPulled)
+  const keptLegacyIds = new Set(keptLegacy.map((copy) => copy.id))
+  const uniqueTableRows = tableRows.filter((row) => !keptLegacyIds.has(row.copyId))
+  const duplicateTableRows = tableRows.filter((row) => keptLegacyIds.has(row.copyId))
+  const remainingTableBudget = Math.max(0, nextPulled - keptLegacy.length)
+  const keptTableRows = uniqueTableRows.slice(0, remainingTableBudget)
+  const deletedTableRows = [...duplicateTableRows, ...uniqueTableRows.slice(remainingTableBudget)]
+  for (const row of deletedTableRows) await ctx.db.delete(row._id)
+
+  if (item.offered && keptLegacy.length + keptTableRows.length === 1) {
+    if (keptTableRows.length === 1) {
+      const soleRow = keptTableRows[0]
+      const rebuilt = rebuildSingletonOfferedItemHeader(
+        item,
+        toPulledCopy(soleRow),
+        nextQuantity,
+        nextPulled,
+      )
+      await ctx.db.replace(soleRow._id, {
+        ownerUserId: soleRow.ownerUserId,
+        pullListId: soleRow.pullListId,
+        itemId: soleRow.itemId,
+        copyId: soleRow.copyId,
+        createdAt: soleRow.createdAt,
+        ...toCopyRowFields(rebuilt.normalizedCopy),
+      })
+      return rebuilt.item
+    }
+    return rebuildSingletonOfferedItem(item, keptLegacy[0], nextQuantity, nextPulled)
   }
+
   const { pulledCopies: _prev, ...rest } = item
   return {
     ...rest,
     quantity: nextQuantity,
     pulled: nextPulled,
-    ...(trimmed && trimmed.length > 0 ? { pulledCopies: trimmed } : {}),
+    ...(keptLegacy.length > 0 ? { pulledCopies: keptLegacy } : {}),
   }
 }
 
 function assertPullListWithinBytes(
-  doc: { title: string; game: string; sourceDeckKey?: string },
+  doc: { title: string; game: string; sourceDeckKey?: string; sourceDeckVersionId?: string },
   items: readonly PullListItem[],
 ) {
   const bytes = pullListPayloadBytes({
     title: doc.title,
     game: doc.game,
     ...(doc.sourceDeckKey ? { sourceDeckKey: doc.sourceDeckKey } : {}),
+    ...(doc.sourceDeckVersionId ? { sourceDeckVersionId: doc.sourceDeckVersionId } : {}),
     items,
   })
   if (bytes > MAX_PULL_LIST_BYTES) {
@@ -434,6 +594,7 @@ export const create = mutation({
     title: v.string(),
     game: v.string(),
     sourceDeckKey: v.optional(v.string()),
+    sourceDeckVersionId: v.optional(v.id("deckVersions")),
     items: v.array(pullListItemInputValidator),
   },
   handler: async (ctx, args) => {
@@ -455,11 +616,37 @@ export const create = mutation({
       throw new ConvexError({ code: "invalid_game", message: "Game system is invalid" })
     }
     const sourceDeckKey = optionalTrimmed(args.sourceDeckKey, MAX_SOURCE_DECK_KEY_LENGTH)
+    let sourceDeckVersionId: Id<"deckVersions"> | undefined
+    if (args.sourceDeckVersionId !== undefined) {
+      if (!sourceDeckKey) {
+        throw new ConvexError({
+          code: "invalid_source_deck_version",
+          message: "Deck version requires a source deck",
+        })
+      }
+      const version = await ctx.db.get(args.sourceDeckVersionId)
+      const deck =
+        version && version.archivedAt === undefined ? await ctx.db.get(version.deckId) : null
+      if (
+        !version ||
+        !deck ||
+        deck.ownerUserId !== user._id ||
+        deck.archivedAt !== undefined ||
+        deck.deckKey !== sourceDeckKey
+      ) {
+        throw new ConvexError({
+          code: "invalid_source_deck_version",
+          message: "Deck version not found",
+        })
+      }
+      sourceDeckVersionId = version._id
+    }
     const items = normalizeItems(args.items)
     const bytes = pullListPayloadBytes({
       title,
       game: args.game,
       ...(sourceDeckKey ? { sourceDeckKey } : {}),
+      ...(sourceDeckVersionId ? { sourceDeckVersionId } : {}),
       items,
     })
     if (bytes > MAX_PULL_LIST_BYTES) {
@@ -490,6 +677,11 @@ export const create = mutation({
             token: oldest.token,
           })
         }
+        if (await deletePullListCopies(ctx, oldest._id)) {
+          await ctx.scheduler.runAfter(0, internal.pullLists.cleanupPullListCopies, {
+            pullListId: oldest._id,
+          })
+        }
         await ctx.db.delete(oldest._id)
       }
     }
@@ -502,6 +694,7 @@ export const create = mutation({
       title,
       game: args.game,
       ...(sourceDeckKey ? { sourceDeckKey } : {}),
+      ...(sourceDeckVersionId ? { sourceDeckVersionId } : {}),
       items,
       createdAt: now,
       updatedAt: now,
@@ -542,10 +735,12 @@ export const setPulled = mutation({
     }
     const nextItems = doc.items.slice()
     if (item.offered && args.pulled === 0) {
+      const tableRows = await loadItemCopyRows(ctx, doc._id, item.id)
+      for (const row of tableRows) await ctx.db.delete(row._id)
       nextItems.splice(index, 1)
     } else {
       const nextQuantity = item.offered ? args.pulled : item.quantity
-      nextItems[index] = withTrimmedCopies(item, args.pulled, nextQuantity)
+      nextItems[index] = await trimItemPulledCopies(ctx, doc._id, item, args.pulled, nextQuantity)
     }
     await ctx.db.patch(doc._id, {
       items: nextItems,
@@ -576,10 +771,12 @@ export const adjustItemPulled = mutation({
     }
     const nextItems = doc.items.slice()
     if (item.offered && nextPulled === 0) {
+      const tableRows = await loadItemCopyRows(ctx, doc._id, item.id)
+      for (const row of tableRows) await ctx.db.delete(row._id)
       nextItems.splice(index, 1)
     } else {
       const nextQuantity = item.offered && nextPulled < item.quantity ? nextPulled : item.quantity
-      nextItems[index] = withTrimmedCopies(item, nextPulled, nextQuantity)
+      nextItems[index] = await trimItemPulledCopies(ctx, doc._id, item, nextPulled, nextQuantity)
     }
     await ctx.db.patch(doc._id, {
       items: nextItems,
@@ -615,6 +812,19 @@ export const recordPulledCopy = mutation({
 
     const index = doc.items.findIndex((item) => item.id === itemId)
     const nextItems = doc.items.slice()
+    const totalQuantity = doc.items.reduce((sum, entry) => sum + entry.quantity, 0)
+    const now = Date.now()
+
+    const hasCopyAlready = async (item: PullListItem) => {
+      if (item.pulledCopies?.some((entry) => entry.id === copyId)) return true
+      const row = await ctx.db
+        .query("pullListCopies")
+        .withIndex("by_pull_list_item_copy", (q) =>
+          q.eq("pullListId", doc._id).eq("itemId", item.id).eq("copyId", copyId),
+        )
+        .unique()
+      return Boolean(row)
+    }
 
     if (args.mode === "add") {
       if (index !== -1) {
@@ -625,31 +835,43 @@ export const recordPulledCopy = mutation({
             message: "Cannot add offered copy to a requested item",
           })
         }
-        if (existing.pulledCopies?.some((entry) => entry.id === copyId)) {
+        if (await hasCopyAlready(existing)) {
           return { status: "recorded" as const, itemId: existing.id, pulled: existing.pulled }
         }
-        if (existing.quantity >= MAX_PULL_LIST_QUANTITY) {
+        if (existing.quantity >= MAX_PULL_LIST_QUANTITY || totalQuantity >= MAX_PULL_LIST_COPIES) {
           return { status: "full" as const, itemId: existing.id, pulled: existing.pulled }
         }
+        const existingCopies = mergeLegacyAndTableCopies(
+          existing,
+          await loadItemCopyRows(ctx, doc._id, existing.id),
+        )
         const normalizedCopy = normalizePulledCopy(
           { ...args.copy, replacement: undefined },
           existing,
         )
-        const nextCopies = [...(existing.pulledCopies ?? []), normalizedCopy]
         const nextQuantity = Math.min(MAX_PULL_LIST_QUANTITY, existing.quantity + 1)
-        const nextPulled = Math.min(nextQuantity, Math.max(existing.pulled + 1, nextCopies.length))
+        const nextPulled = Math.min(
+          nextQuantity,
+          Math.max(existing.pulled + 1, existingCopies.length + 1),
+        )
         nextItems[index] = {
           ...existing,
           quantity: nextQuantity,
           pulled: nextPulled,
-          pulledCopies: nextCopies,
         }
-        assertPullListWithinBytes(doc, nextItems)
-        await ctx.db.patch(doc._id, { items: nextItems, updatedAt: Date.now() })
+        await ctx.db.insert("pullListCopies", {
+          ownerUserId: doc.ownerUserId,
+          pullListId: doc._id,
+          itemId: existing.id,
+          copyId: normalizedCopy.id,
+          ...toCopyRowFields(normalizedCopy),
+          createdAt: now,
+        })
+        await ctx.db.patch(doc._id, { items: nextItems, updatedAt: now })
         return { status: "recorded" as const, itemId: existing.id, pulled: nextPulled }
       }
 
-      if (doc.items.length >= MAX_PULL_LIST_ITEMS) {
+      if (doc.items.length >= MAX_PULL_LIST_ITEMS || totalQuantity >= MAX_PULL_LIST_COPIES) {
         throw new ConvexError({
           code: "pull_list_too_large",
           message: `Pull list cannot exceed ${MAX_PULL_LIST_ITEMS} items`,
@@ -678,9 +900,17 @@ export const recordPulledCopy = mutation({
         { ...args.copy, name, replacement: undefined },
         newItemBase,
       )
-      nextItems.push({ ...newItemBase, pulledCopies: [normalizedCopy] })
+      nextItems.push(newItemBase)
       assertPullListWithinBytes(doc, nextItems)
-      await ctx.db.patch(doc._id, { items: nextItems, updatedAt: Date.now() })
+      await ctx.db.insert("pullListCopies", {
+        ownerUserId: doc.ownerUserId,
+        pullListId: doc._id,
+        itemId,
+        copyId: normalizedCopy.id,
+        ...toCopyRowFields(normalizedCopy),
+        createdAt: now,
+      })
+      await ctx.db.patch(doc._id, { items: nextItems, updatedAt: now })
       return { status: "recorded" as const, itemId, pulled: 1 }
     }
 
@@ -691,12 +921,16 @@ export const recordPulledCopy = mutation({
       })
     }
     const item = doc.items[index]
-    if (item.pulledCopies?.some((entry) => entry.id === copyId)) {
+    if (await hasCopyAlready(item)) {
       return { status: "recorded" as const, itemId: item.id, pulled: item.pulled }
     }
     if (item.pulled >= item.quantity) {
       return { status: "full" as const, itemId: item.id, pulled: item.pulled }
     }
+    const existingCopies = mergeLegacyAndTableCopies(
+      item,
+      await loadItemCopyRows(ctx, doc._id, item.id),
+    )
     const normalizedCopy = normalizePulledCopy(
       {
         ...args.copy,
@@ -704,15 +938,20 @@ export const recordPulledCopy = mutation({
       },
       item,
     )
-    const nextCopies = [...(item.pulledCopies ?? []), normalizedCopy]
-    const nextPulled = Math.min(item.quantity, Math.max(item.pulled + 1, nextCopies.length))
+    const nextPulled = Math.min(item.quantity, Math.max(item.pulled + 1, existingCopies.length + 1))
     nextItems[index] = {
       ...item,
       pulled: nextPulled,
-      pulledCopies: nextCopies,
     }
-    assertPullListWithinBytes(doc, nextItems)
-    await ctx.db.patch(doc._id, { items: nextItems, updatedAt: Date.now() })
+    await ctx.db.insert("pullListCopies", {
+      ownerUserId: doc.ownerUserId,
+      pullListId: doc._id,
+      itemId: item.id,
+      copyId: normalizedCopy.id,
+      ...toCopyRowFields(normalizedCopy),
+      createdAt: now,
+    })
+    await ctx.db.patch(doc._id, { items: nextItems, updatedAt: now })
     return { status: "recorded" as const, itemId: item.id, pulled: nextPulled }
   },
 })
@@ -730,12 +969,19 @@ export const updatePulledCopy = mutation({
     const index = doc.items.findIndex((item) => item.id === args.itemId)
     if (index === -1) return { updated: false }
     const item = doc.items[index]
-    const copies = item.pulledCopies
-    if (!copies) return { updated: false }
-    const copyIndex = copies.findIndex((entry) => entry.id === args.copyId)
-    if (copyIndex === -1) return { updated: false }
+    const copyRow = await ctx.db
+      .query("pullListCopies")
+      .withIndex("by_pull_list_item_copy", (q) =>
+        q.eq("pullListId", doc._id).eq("itemId", args.itemId).eq("copyId", args.copyId),
+      )
+      .unique()
+    const legacyCopies = item.pulledCopies
+    const legacyIndex = legacyCopies
+      ? legacyCopies.findIndex((entry) => entry.id === args.copyId)
+      : -1
+    if (!copyRow && legacyIndex === -1) return { updated: false }
 
-    const existingCopy = copies[copyIndex]
+    const existingCopy = copyRow ? toPulledCopy(copyRow) : legacyCopies![legacyIndex]
     const nameChanged = Boolean(
       args.patch.name &&
       nameSearchKey(args.patch.name) !== nameSearchKey(existingCopy.name ?? item.name),
@@ -780,17 +1026,54 @@ export const updatePulledCopy = mutation({
         args.patch.replacement !== undefined ? args.patch.replacement : existingCopy.replacement,
     }
 
-    const nextItems = doc.items.slice()
-    if (item.offered && copies.length === 1) {
-      nextItems[index] = rebuildSingletonOfferedItem(item, mergedRaw, item.quantity, item.pulled)
-    } else {
-      const nextCopies = copies.slice()
-      nextCopies[copyIndex] = normalizePulledCopy(mergedRaw, item)
-      nextItems[index] = { ...item, pulledCopies: nextCopies }
+    const now = Date.now()
+    const totalCopies = item.offered
+      ? mergeLegacyAndTableCopies(item, await loadItemCopyRows(ctx, doc._id, item.id)).length
+      : 0
+
+    if (item.offered && totalCopies === 1) {
+      const rebuilt = rebuildSingletonOfferedItemHeader(item, mergedRaw, item.quantity, item.pulled)
+      const nextItems = doc.items.slice()
+      if (copyRow) {
+        nextItems[index] = rebuilt.item
+        assertPullListWithinBytes(doc, nextItems)
+        await ctx.db.replace(copyRow._id, {
+          ownerUserId: copyRow.ownerUserId,
+          pullListId: copyRow.pullListId,
+          itemId: copyRow.itemId,
+          copyId: copyRow.copyId,
+          createdAt: copyRow.createdAt,
+          ...toCopyRowFields(rebuilt.normalizedCopy),
+        })
+        await ctx.db.patch(doc._id, { items: nextItems, updatedAt: now })
+      } else {
+        nextItems[index] = { ...rebuilt.item, pulledCopies: [rebuilt.normalizedCopy] }
+        assertPullListWithinBytes(doc, nextItems)
+        await ctx.db.patch(doc._id, { items: nextItems, updatedAt: now })
+      }
+      return { updated: true }
     }
 
+    const normalizedCopy = normalizePulledCopy(mergedRaw, item)
+    if (copyRow) {
+      await ctx.db.replace(copyRow._id, {
+        ownerUserId: copyRow.ownerUserId,
+        pullListId: copyRow.pullListId,
+        itemId: copyRow.itemId,
+        copyId: copyRow.copyId,
+        createdAt: copyRow.createdAt,
+        ...toCopyRowFields(normalizedCopy),
+      })
+      await ctx.db.patch(doc._id, { updatedAt: now })
+      return { updated: true }
+    }
+
+    const nextItems = doc.items.slice()
+    const nextLegacyCopies = legacyCopies!.slice()
+    nextLegacyCopies[legacyIndex] = normalizedCopy
+    nextItems[index] = { ...item, pulledCopies: nextLegacyCopies }
     assertPullListWithinBytes(doc, nextItems)
-    await ctx.db.patch(doc._id, { items: nextItems, updatedAt: Date.now() })
+    await ctx.db.patch(doc._id, { items: nextItems, updatedAt: now })
     return { updated: true }
   },
 })
@@ -810,33 +1093,77 @@ export const removePulledCopy = mutation({
     const index = doc.items.findIndex((item) => item.id === args.itemId)
     if (index === -1) return { removed: false, pulled: 0 }
     const item = doc.items[index]
-    const copies = item.pulledCopies
-    if (!copies) return { removed: false, pulled: item.pulled }
-    const copyIndex = copies.findIndex((entry) => entry.id === args.copyId)
-    if (copyIndex === -1) return { removed: false, pulled: item.pulled }
+    const copyRow = await ctx.db
+      .query("pullListCopies")
+      .withIndex("by_pull_list_item_copy", (q) =>
+        q.eq("pullListId", doc._id).eq("itemId", args.itemId).eq("copyId", args.copyId),
+      )
+      .unique()
+    const legacyCopies = item.pulledCopies
+    const legacyIndex = legacyCopies
+      ? legacyCopies.findIndex((entry) => entry.id === args.copyId)
+      : -1
+    if (!copyRow && legacyIndex === -1) return { removed: false, pulled: item.pulled }
 
-    const nextCopies = copies.slice()
-    nextCopies.splice(copyIndex, 1)
+    if (copyRow) await ctx.db.delete(copyRow._id)
+    const nextLegacyCopies = legacyCopies ? legacyCopies.slice() : []
+    if (legacyIndex !== -1) nextLegacyCopies.splice(legacyIndex, 1)
+
     const nextPulled = Math.max(0, item.pulled - 1)
     const nextItems = doc.items.slice()
     if (item.offered) {
       const nextQuantity = Math.max(0, item.quantity - 1)
       if (nextQuantity === 0 || nextPulled === 0) {
+        const remainingRows = await loadItemCopyRows(ctx, doc._id, item.id)
+        for (const row of remainingRows) {
+          if (!copyRow || row._id !== copyRow._id) await ctx.db.delete(row._id)
+        }
         nextItems.splice(index, 1)
-      } else if (nextCopies.length === 1) {
-        nextItems[index] = rebuildSingletonOfferedItem(
-          item,
-          nextCopies[0],
-          nextQuantity,
-          Math.min(nextPulled, nextQuantity),
-        )
       } else {
-        const { pulledCopies: _prev, ...rest } = item
-        nextItems[index] = {
-          ...rest,
-          quantity: nextQuantity,
-          pulled: Math.min(nextPulled, nextQuantity),
-          ...(nextCopies.length > 0 ? { pulledCopies: nextCopies } : {}),
+        const remainingTableRows = (await loadItemCopyRows(ctx, doc._id, item.id)).filter(
+          (row) => !copyRow || row._id !== copyRow._id,
+        )
+        const nextItemDraft: PullListItem = {
+          ...item,
+          ...(nextLegacyCopies.length > 0
+            ? { pulledCopies: nextLegacyCopies }
+            : { pulledCopies: undefined }),
+        }
+        const remainingCopies = mergeLegacyAndTableCopies(nextItemDraft, remainingTableRows)
+        if (remainingCopies.length === 1) {
+          if (nextLegacyCopies.length === 0 && remainingTableRows.length === 1) {
+            const soleRow = remainingTableRows[0]
+            const rebuilt = rebuildSingletonOfferedItemHeader(
+              item,
+              toPulledCopy(soleRow),
+              nextQuantity,
+              Math.min(nextPulled, nextQuantity),
+            )
+            await ctx.db.replace(soleRow._id, {
+              ownerUserId: soleRow.ownerUserId,
+              pullListId: soleRow.pullListId,
+              itemId: soleRow.itemId,
+              copyId: soleRow.copyId,
+              createdAt: soleRow.createdAt,
+              ...toCopyRowFields(rebuilt.normalizedCopy),
+            })
+            nextItems[index] = rebuilt.item
+          } else {
+            nextItems[index] = rebuildSingletonOfferedItem(
+              item,
+              remainingCopies[0],
+              nextQuantity,
+              Math.min(nextPulled, nextQuantity),
+            )
+          }
+        } else {
+          const { pulledCopies: _prev, ...rest } = item
+          nextItems[index] = {
+            ...rest,
+            quantity: nextQuantity,
+            pulled: Math.min(nextPulled, nextQuantity),
+            ...(nextLegacyCopies.length > 0 ? { pulledCopies: nextLegacyCopies } : {}),
+          }
         }
       }
     } else {
@@ -844,7 +1171,7 @@ export const removePulledCopy = mutation({
       nextItems[index] = {
         ...rest,
         pulled: nextPulled,
-        ...(nextCopies.length > 0 ? { pulledCopies: nextCopies } : {}),
+        ...(nextLegacyCopies.length > 0 ? { pulledCopies: nextLegacyCopies } : {}),
       }
     }
     await ctx.db.patch(doc._id, { items: nextItems, updatedAt: Date.now() })
@@ -877,7 +1204,25 @@ export const revoke = mutation({
         token: args.token,
       })
     }
+    if (await deletePullListCopies(ctx, doc._id)) {
+      await ctx.scheduler.runAfter(0, internal.pullLists.cleanupPullListCopies, {
+        pullListId: doc._id,
+      })
+    }
     await ctx.db.delete(doc._id)
+    return null
+  },
+})
+
+export const cleanupPullListCopies = internalMutation({
+  args: {
+    pullListId: v.id("pullLists"),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    if (await deletePullListCopies(ctx, args.pullListId)) {
+      await ctx.scheduler.runAfter(0, internal.pullLists.cleanupPullListCopies, args)
+    }
     return null
   },
 })
@@ -914,26 +1259,28 @@ export const myImportState = query({
     if (!user) {
       return { imported: [] as PullListImportQuantity[] }
     }
-    const [doc, pullList] = await Promise.all([
-      ctx.db
-        .query("pullListImports")
-        .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))
-        .unique(),
-      ctx.db
-        .query("pullLists")
-        .withIndex("by_token", (q) => q.eq("token", args.token))
-        .unique(),
-    ])
-    const serverItems = new Map((pullList?.items ?? []).map((item) => [item.id, item]))
+    const doc = await ctx.db
+      .query("pullListImports")
+      .withIndex("by_owner_token", (q) => q.eq("ownerUserId", user._id).eq("token", args.token))
+      .unique()
+    if (!doc) {
+      return { imported: [] as PullListImportQuantity[] }
+    }
+    const pullList = await ctx.db
+      .query("pullLists")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .unique()
+    const hydratedItems = pullList ? await loadPullListItemsWithCopies(ctx, pullList) : []
+    const serverItems = new Map(hydratedItems.map((item) => [item.id, item]))
     const imported = await hydrateImportedState(
       ctx,
       user._id,
       args.token,
-      doc?.imported ?? [],
+      doc.imported,
       serverItems,
     )
     const seenIds = new Set(imported.map((entry) => entry.itemId))
-    for (const item of pullList?.items ?? []) {
+    for (const item of hydratedItems) {
       if (seenIds.has(item.id) || !item.pulledCopies?.length) continue
       const liveCopyIds = [...(await knownLiveImportedCopyIds(ctx, user._id, args.token, item))]
       if (liveCopyIds.length > 0) {
@@ -1008,7 +1355,8 @@ export const claimImport = mutation({
         .query("pullLists")
         .withIndex("by_token", (q) => q.eq("token", args.token))
         .unique()
-      const serverItems = new Map((pullList?.items ?? []).map((item) => [item.id, item]))
+      const hydratedItems = pullList ? await loadPullListItemsWithCopies(ctx, pullList) : []
+      const serverItems = new Map(hydratedItems.map((item) => [item.id, item]))
       const imported = existing
         ? await hydrateImportedState(ctx, user._id, args.token, existing.imported, serverItems)
         : []
@@ -1048,7 +1396,8 @@ export const claimImport = mutation({
       })
     }
 
-    const serverItems = new Map(pullList.items.map((item) => [item.id, item]))
+    const hydratedItems = await loadPullListItemsWithCopies(ctx, pullList)
+    const serverItems = new Map(hydratedItems.map((item) => [item.id, item]))
     const importedByItem = new Map(
       (existing?.imported ?? []).map((entry) => [
         entry.itemId,
@@ -1073,6 +1422,7 @@ export const claimImport = mutation({
 
     const now = Date.now()
     const granted: PullListImportQuantity[] = []
+    const liveImportedByItem = new Map<string, Set<string>>()
     for (const [itemId, upToPulled] of requestedUpTo) {
       const serverItem = serverItems.get(itemId)
       if (!serverItem) continue
@@ -1107,6 +1457,11 @@ export const claimImport = mutation({
         if (copyIdsToRecord.length > 0) {
           await recordImportedCopyIds(ctx, user._id, args.token, itemId, copyIdsToRecord, now)
         }
+        const nextLiveCopyIds = new Set(liveImportedCopyIds)
+        for (const copyId of [...plan.inferredLegacyCopyIds, ...grantedCopyIds]) {
+          nextLiveCopyIds.add(copyId)
+        }
+        liveImportedByItem.set(itemId, nextLiveCopyIds)
         importedByItem.set(itemId, {
           quantity: currentImported + plan.delta,
           copyTracked: true,
@@ -1117,6 +1472,8 @@ export const claimImport = mutation({
           quantity: plan.delta,
           ...(grantedCopyIds.length > 0 ? { copyIds: grantedCopyIds, copies: grantedCopies } : {}),
         })
+      } else {
+        liveImportedByItem.set(itemId, liveImportedCopyIds)
       }
     }
 
@@ -1163,6 +1520,7 @@ export const claimImport = mutation({
       args.token,
       storedImported,
       serverItems,
+      liveImportedByItem,
     )
     return {
       operationId,
@@ -1368,19 +1726,32 @@ export const applyDeckListUpdates = mutation({
     }
 
     const game = deck.game ?? DEFAULT_DECK_GAME
-    const versions = (
-      await ctx.db
-        .query("deckVersions")
-        .withIndex("by_deck_and_archived_at", (q) =>
-          q.eq("deckId", deck._id).eq("archivedAt", undefined),
-        )
-        .take(MAX_DECK_VERSIONS * 4)
-    ).sort((left, right) => left.versionNumber - right.versionNumber)
-    const latest = versions[versions.length - 1]
-    const existingRows = latest
+    let targetVersion: Doc<"deckVersions"> | undefined
+    if (pullList.sourceDeckVersionId) {
+      const bound = await ctx.db.get(pullList.sourceDeckVersionId)
+      if (!bound || bound.deckId !== deck._id || bound.archivedAt !== undefined) {
+        return recordDeckOp({
+          status: "not_found",
+          appliedCount: 0,
+          skippedCount: args.changes.length,
+        })
+      }
+      targetVersion = bound
+    } else {
+      const versions = (
+        await ctx.db
+          .query("deckVersions")
+          .withIndex("by_deck_and_archived_at", (q) =>
+            q.eq("deckId", deck._id).eq("archivedAt", undefined),
+          )
+          .take(MAX_DECK_VERSIONS * 4)
+      ).sort((left, right) => left.versionNumber - right.versionNumber)
+      targetVersion = versions[versions.length - 1]
+    }
+    const existingRows = targetVersion
       ? await ctx.db
           .query("deckCards")
-          .withIndex("by_deck_version", (q) => q.eq("deckVersionId", latest._id))
+          .withIndex("by_deck_version", (q) => q.eq("deckVersionId", targetVersion._id))
           .take(MAX_DECK_CARDS + 1)
       : []
 
@@ -1641,7 +2012,7 @@ export const applyDeckListUpdates = mutation({
     }
 
     if (appliedCount > 0) {
-      await saveVersionCards(ctx, deck, latest?._id, nextCards)
+      await saveVersionCards(ctx, deck, targetVersion?._id, nextCards)
     }
 
     return recordDeckOp({

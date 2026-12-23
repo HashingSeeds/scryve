@@ -3,6 +3,7 @@ import { type Infer, v } from "convex/values"
 export const MAX_PULL_LIST_ITEMS = 300
 export const MAX_PULL_LIST_TITLE_LENGTH = 120
 export const MAX_PULL_LIST_QUANTITY = 999
+export const MAX_PULL_LIST_COPIES = 2000
 export const MAX_ACTIVE_PULL_LISTS_PER_USER = 50
 export const MAX_PULL_LIST_BYTES = 128 * 1024
 export const ACCOUNT_DELETION_PULL_LIST_BATCH_SIZE = 20
@@ -87,6 +88,7 @@ export function pullListPayloadBytes(payload: {
   title: string
   game: string
   sourceDeckKey?: string
+  sourceDeckVersionId?: string
   items: readonly (PullListItem | PullListItemInput)[]
 }): number {
   return utf8ByteLength(JSON.stringify(payload))

@@ -493,11 +493,35 @@ export default defineSchema({
     title: v.string(),
     game: v.string(),
     sourceDeckKey: v.optional(v.string()),
+    sourceDeckVersionId: v.optional(v.id("deckVersions")),
     items: v.array(pullListItemValidator),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_token", ["token"])
+    .index("by_owner", ["ownerUserId"]),
+
+  pullListCopies: defineTable({
+    ownerUserId: v.id("users"),
+    pullListId: v.id("pullLists"),
+    itemId: v.string(),
+    copyId: v.string(),
+    name: v.optional(v.string()),
+    cardId: v.optional(v.string()),
+    printingId: v.optional(v.string()),
+    setCode: v.optional(v.string()),
+    collectorNumber: v.optional(v.string()),
+    finish: v.optional(v.string()),
+    condition: v.optional(v.string()),
+    language: v.optional(v.string()),
+    imageUrl: v.optional(v.string()),
+    smallImageUrl: v.optional(v.string()),
+    replacement: v.optional(v.boolean()),
+    createdAt: v.number(),
+  })
+    .index("by_pull_list", ["pullListId"])
+    .index("by_pull_list_item", ["pullListId", "itemId"])
+    .index("by_pull_list_item_copy", ["pullListId", "itemId", "copyId"])
     .index("by_owner", ["ownerUserId"]),
 
   // why: synced per-owner import receipt table with bounded recentOps so a second device cannot double-import the same pull list.

@@ -41,6 +41,7 @@ import {
 import { nameSearchKey } from "../../../convex/lib/games/cards"
 import {
   MAX_PULL_LIST_BYTES,
+  MAX_PULL_LIST_COPIES,
   MAX_PULL_LIST_ITEMS,
   MAX_PULL_LIST_QUANTITY,
   planPullListItemImport,
@@ -702,8 +703,9 @@ function validateBuiltPullList(payload: {
   items: PullListItemInput[]
 }): PullListBuildResult {
   if (payload.items.length === 0) return { ok: false, reason: "empty" }
+  const totalCopies = payload.items.reduce((sum, item) => sum + item.quantity, 0)
   const bytes = pullListPayloadBytes(payload)
-  if (bytes > MAX_PULL_LIST_BYTES) {
+  if (bytes > MAX_PULL_LIST_BYTES || totalCopies > MAX_PULL_LIST_COPIES) {
     return { ok: false, reason: "tooLarge", bytes, maxBytes: MAX_PULL_LIST_BYTES }
   }
   return { ok: true, items: payload.items }

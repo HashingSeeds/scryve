@@ -868,9 +868,24 @@ describe("account deletion", () => {
       game: "mtg",
       items: [item],
     })
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token: ownerList.token,
+      mode: "match",
+      itemId: "row-1",
+      copy: { id: "owner-copy-1", name: "Sol Ring", finish: "foil" },
+    })
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token: otherList.token,
+      mode: "match",
+      itemId: "row-1",
+      copy: { id: "other-copy-1", name: "Sol Ring", finish: "foil" },
+    })
 
     const request = await owner.mutation(api.accountDeletion.requestCurrentAccountDeletion, {
       confirmation: "DELETE",
+    })
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
     })
     await t.mutation(internal.accountDeletion.processUserLinkedData, {
       requestId: request.requestId,
@@ -883,8 +898,21 @@ describe("account deletion", () => {
       await t.query(api.pullLists.resolveSharedLink, { token: otherList.token }),
     ).toMatchObject({
       kind: "pullList",
-      pullList: { title: "Other pull list" },
+      pullList: {
+        title: "Other pull list",
+        items: [
+          expect.objectContaining({
+            pulledCopies: [expect.objectContaining({ id: "other-copy-1" })],
+          }),
+        ],
+      },
     })
+    expect(
+      await t.run(async (ctx) => {
+        const remaining = await ctx.db.query("pullListCopies").collect()
+        return remaining.map((row) => row.copyId)
+      }),
+    ).toEqual(["other-copy-1"])
   })
 
   it("deletes owner pull lists in bounded batches", async () => {

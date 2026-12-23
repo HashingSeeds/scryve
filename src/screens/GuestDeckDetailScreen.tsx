@@ -34,6 +34,7 @@ import {
   moveDeckCardsFromPlace,
 } from "@/features/collection/deckOwnership"
 import { loadCardDetails } from "@/features/decks/cardDetailsCache"
+import { clearUnresolvedLostCards } from "@/features/decks/CardSearchScreen"
 import { choosesBackground, getCommanderWarnings } from "@/features/decks/commanderSelection"
 import { countCardChanges } from "@/features/decks/deckBuild"
 import {
@@ -633,6 +634,7 @@ export function GuestDeckDetailScreen({
   const deleteVersion = () =>
     versionAction(() => {
       deleteGuestDeckVersion(localId, activeNumber)
+      clearUnresolvedLostCards(deckKey, `guest:${localId}:v${activeNumber}`)
       setChosen(undefined)
     }, translate("decks:detail.deleteVersionFailed"))
   const base = baseRef.current

@@ -861,6 +861,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
           currentItem.collectorNumber.toLowerCase() !== collectorNumber.toLowerCase())),
     )
     const isReplacement = tracked.mode === "replace" || violatesRequestedPrinting
+    const clearIdentity = nameChanged || hasConfirmedPrinting
     const patch: Omit<PullListPulledCopy, "id"> = {
       name: update.name,
       ...(cardId ? { cardId } : {}),
@@ -874,8 +875,19 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       ...(smallImageUrl ? { smallImageUrl } : {}),
       ...(tracked.mode !== "add" ? { replacement: isReplacement } : {}),
     }
+    const optimisticPatch: Omit<PullListPulledCopy, "id"> = clearIdentity
+      ? {
+          ...patch,
+          cardId,
+          printingId: hasConfirmedPrinting ? update.printingId : undefined,
+          setCode,
+          collectorNumber,
+          imageUrl,
+          smallImageUrl,
+        }
+      : patch
     const nextCopy: PullListPulledCopy = {
-      ...(nameChanged && !hasConfirmedPrinting
+      ...(clearIdentity
         ? {
             id: tracked.copyId,
             finish: tracked.copy.finish,
@@ -890,7 +902,13 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     const opId = nextOpId.current++
     return enqueueCopyOp<boolean>(
       tracked.copyId,
-      { id: opId, itemId: tracked.itemId, kind: "updateCopy", copyId: tracked.copyId, patch },
+      {
+        id: opId,
+        itemId: tracked.itemId,
+        kind: "updateCopy",
+        copyId: tracked.copyId,
+        patch: optimisticPatch,
+      },
       async () => {
         const result = await updatePulledCopy({
           token: pullList.token,

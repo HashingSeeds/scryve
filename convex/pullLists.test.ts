@@ -1699,4 +1699,191 @@ describe("pull lists", () => {
     expect(updatedCopy?.setCode).toBeUndefined()
     expect(updatedCopy?.collectorNumber).toBeUndefined()
   })
+
+  it("applies deck updates only to the bound sourceDeckVersionId when newer active versions exist", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "bound-version-owner")
+    const boltOracle = "11111111-1111-4111-8111-111111111111"
+    const boltPrinting = "22222222-2222-4222-8222-222222222222"
+    const shockOracle = "33333333-3333-4333-8333-333333333333"
+    const shockPrinting = "44444444-4444-4444-8444-444444444444"
+    const ringOracle = "55555555-5555-4555-8555-555555555555"
+    const ringPrinting = "66666666-6666-4666-8666-666666666666"
+
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Versioned Deck",
+      format: "modern",
+      cards: [
+        {
+          name: "Lightning Bolt",
+          quantity: 1,
+          section: "main",
+          board: "main",
+          oracleId: boltOracle,
+          scryfallId: boltPrinting,
+        },
+      ],
+    })
+    await t.run(async (ctx) => {
+      await ctx.db.patch(deckId, { deckKey: "versioned-deck-key" })
+    })
+    const initialDetail = await owner.query(api.decks.detail, { deckId })
+    const v1Id = initialDetail?.version?._id
+    if (!v1Id) throw new Error("expected v1")
+
+    const v2 = await owner.mutation(api.decks.createVersion, {
+      deckId,
+      fromVersionId: v1Id,
+      name: "V2",
+    })
+
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "V1 Pulls",
+      game: "mtg",
+      sourceDeckKey: "versioned-deck-key",
+      sourceDeckVersionId: v1Id,
+      items: [lightningBolt],
+    })
+
+    const applied = await owner.mutation(api.pullLists.applyDeckListUpdates, {
+      token,
+      operationId: "op-v1-update",
+      changes: [
+        {
+          kind: "replace",
+          name: "Shock",
+          quantity: 1,
+          cardId: shockOracle,
+          printingId: shockPrinting,
+          replacedName: "Lightning Bolt",
+          replacedCardId: boltOracle,
+          replacedPrintingId: boltPrinting,
+        },
+        {
+          kind: "add",
+          name: "Sol Ring",
+          quantity: 1,
+          cardId: ringOracle,
+          printingId: ringPrinting,
+        },
+      ],
+    })
+    expect(applied).toEqual({ status: "updated", appliedCount: 2, skippedCount: 0 })
+
+    const v1After = await owner.query(api.decks.detail, { deckId, versionId: v1Id })
+    const v2After = await owner.query(api.decks.detail, { deckId, versionId: v2 })
+    expect(v1After?.cards.map((card) => card.name).sort()).toEqual(["Shock", "Sol Ring"])
+    expect(v2After?.cards.map((card) => card.name)).toEqual(["Lightning Bolt"])
+
+    await owner.mutation(api.decks.deleteVersion, { versionId: v1Id })
+    const afterDelete = await owner.mutation(api.pullLists.applyDeckListUpdates, {
+      token,
+      operationId: "op-v1-deleted",
+      changes: [
+        {
+          kind: "add",
+          name: "Sol Ring",
+          quantity: 1,
+          cardId: ringOracle,
+          printingId: ringPrinting,
+        },
+      ],
+    })
+    expect(afterDelete).toEqual({ status: "not_found", appliedCount: 0, skippedCount: 1 })
+    const v2Untouched = await owner.query(api.decks.detail, { deckId, versionId: v2 })
+    expect(v2Untouched?.cards.map((card) => card.name)).toEqual(["Lightning Bolt"])
+
+    await expect(
+      owner.mutation(api.pullLists.create, {
+        title: "Archived version pull list",
+        game: "mtg",
+        sourceDeckKey: "versioned-deck-key",
+        sourceDeckVersionId: v1Id,
+        items: [lightningBolt],
+      }),
+    ).rejects.toThrow("Deck version not found")
+  })
+
+  it("stores pulled copies in child rows so large pull lists near 128 KiB can scan all copies", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "large-scan-owner")
+    const largeItems = Array.from({ length: 300 }, (_, index) => ({
+      id: `item-${index}`,
+      name: `Card Name ${String(index).padStart(3, "0")} ${"x".repeat(15)}`,
+      quantity: 1,
+      cardId: `card-${String(index).padStart(3, "0")}-${"c".repeat(15)}`,
+      printingId: `print-${String(index).padStart(3, "0")}-${"p".repeat(15)}`,
+      setCode: "cmm",
+      collectorNumber: String(index + 1),
+      imageUrl: `https://cards.scryfall.io/normal/${"a".repeat(45)}/${index}.jpg`,
+      smallImageUrl: `https://cards.scryfall.io/small/${"b".repeat(45)}/${index}.jpg`,
+    }))
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Large 300-card pull list",
+      game: "mtg",
+      items: largeItems,
+    })
+
+    for (let index = 0; index < 50; index += 1) {
+      const recorded = await t.mutation(api.pullLists.recordPulledCopy, {
+        token,
+        mode: "replace",
+        itemId: `item-${index}`,
+        copy: {
+          id: `copy-${index}`,
+          name: `Replacement Card ${index}`,
+          cardId: `rep-card-${index}-${"r".repeat(40)}`,
+          printingId: `rep-print-${index}-${"q".repeat(40)}`,
+          setCode: "mh3",
+          collectorNumber: String(index + 100),
+          finish: "foil",
+          condition: "NM",
+          language: "en",
+          imageUrl: `https://cards.scryfall.io/normal/replacement/${"z".repeat(80)}/${index}.jpg`,
+          smallImageUrl: `https://cards.scryfall.io/small/replacement/${"y".repeat(80)}/${index}.jpg`,
+        },
+      })
+      expect(recorded).toEqual({ status: "recorded", itemId: `item-${index}`, pulled: 1 })
+    }
+
+    await t.mutation(api.pullLists.updatePulledCopy, {
+      token,
+      itemId: "item-0",
+      copyId: "copy-0",
+      patch: { finish: "etched", condition: "LP" },
+    })
+
+    const resolved = await resolvePullList(owner, token)
+    expect(resolved?.items[0]?.pulledCopies?.[0]).toMatchObject({
+      id: "copy-0",
+      name: "Replacement Card 0",
+      finish: "etched",
+      condition: "LP",
+      replacement: true,
+    })
+    expect(resolved?.items[49]?.pulledCopies?.[0]?.id).toBe("copy-49")
+
+    await t.mutation(api.pullLists.setPulled, { token, itemId: "item-1", pulled: 0 })
+    const afterTrim = await resolvePullList(owner, token)
+    expect(afterTrim?.items[1]?.pulledCopies).toBeUndefined()
+
+    const docId = await t.run(async (ctx) => {
+      const doc = await ctx.db
+        .query("pullLists")
+        .withIndex("by_token", (q) => q.eq("token", token))
+        .unique()
+      if (!doc) throw new Error("missing doc")
+      expect(doc.items.every((item) => item.pulledCopies === undefined)).toBe(true)
+      return doc._id
+    })
+
+    await owner.mutation(api.pullLists.revoke, { token })
+    const remainingCopies = await t.run((ctx) =>
+      ctx.db
+        .query("pullListCopies")
+        .withIndex("by_pull_list", (q) => q.eq("pullListId", docId))
+        .collect(),
+    )
+    expect(remainingCopies).toHaveLength(0)
+  })
 })

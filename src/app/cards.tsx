@@ -75,6 +75,7 @@ function DeckCardsRoute({
             }
           : host.onAdd
       }
+      onRecoverCard={host.onAdd}
       onRemove={host.onRemove}
       onReplace={onReplace}
       onClose={leave}
