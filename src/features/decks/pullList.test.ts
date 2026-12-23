@@ -10,6 +10,7 @@ import {
   formatPulledCopyLabel,
   importPullListFinds,
   matchPullListScan,
+  readPullListImportLedger,
   resolvePullListCollectionInputs,
   singleReplacementName,
   summarizePulledCopies,
@@ -897,5 +898,70 @@ describe("pullList exact pulled copies", () => {
         replacedCardName: "Lightning Bolt",
       }),
     ).toContain("Chain Lightning")
+  })
+
+  it("imports a granted offered item on pending claim retry even after the row is removed", async () => {
+    const token = "pending-offered-removed"
+    const offeredRow: PullListItem = {
+      id: "offered-removed-1",
+      name: "Brainstorm",
+      cardId: "oracle-brainstorm",
+      quantity: 1,
+      pulled: 1,
+      offered: true,
+      pulledCopies: [
+        {
+          copyId: "off-removed-copy",
+          printingId: "2xm-44",
+          setCode: "2xm",
+          collectorNumber: "44",
+          finish: "foil",
+          condition: "NM",
+          language: "en",
+        },
+      ],
+    }
+
+    const selections = unimportedPullListItems(token, [offeredRow])
+    await expect(
+      importPullListFinds({
+        token,
+        title: "Offered recovery",
+        game: "mtg",
+        place: "unsorted",
+        items: [offeredRow],
+        selections,
+        claimImport: async () => {
+          throw new Error("connection dropped")
+        },
+      }),
+    ).rejects.toThrow("connection dropped")
+
+    expect(readPullListImportLedger(token).pendingClaim?.offeredItems).toHaveLength(1)
+
+    const result = await importPullListFinds({
+      token,
+      title: "Offered recovery",
+      game: "mtg",
+      place: "unsorted",
+      items: [],
+      selections: [],
+      claimImport: async ({ operationId }) => ({
+        operationId,
+        granted: [{ itemId: offeredRow.id, quantity: 1 }],
+        imported: [{ itemId: offeredRow.id, quantity: 1 }],
+      }),
+    })
+
+    expect(result.importedCount).toBe(1)
+    expect(readPullListImportLedger(token).pendingClaim).toBeUndefined()
+    const entries = listCollectionEntries({ game: "mtg" })
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({
+      name: "Brainstorm",
+      printingId: "2xm-44",
+      finish: "foil",
+      quantity: 1,
+    })
   })
 })

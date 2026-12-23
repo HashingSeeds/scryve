@@ -7,6 +7,7 @@ import { mutation, query } from "./_generated/server"
 import { loadSharedDeckByToken } from "./decks"
 import { requireUser } from "./lib/auth"
 import { SHARE_TOKEN, shareToken } from "./lib/deckShares"
+import { nameSearchKey } from "./lib/games/cards"
 import {
   MAX_ACTIVE_PULL_LISTS_PER_USER,
   MAX_PULL_LIST_BYTES,
@@ -473,6 +474,20 @@ export const addOfferedItem = mutation({
   },
 })
 
+/** why: installed clients without replacement metadata resolve copies by printingId or fall back to item.name, so cross-card replacements require printingId. */
+function assertReplacementIdentity(item: PullListItem, copy: PullListPulledCopy) {
+  if (!copy.replacement || copy.printingId) return
+  const copyName = copy.name ? nameSearchKey(copy.name) : undefined
+  const sameName = !copyName || copyName === nameSearchKey(item.name)
+  const sameCardId = !copy.cardId || !item.cardId || copy.cardId === item.cardId
+  if (!sameName || !sameCardId) {
+    throw new ConvexError({
+      code: "invalid_pulled_copy",
+      message: "Replacement copy for another card must include printingId",
+    })
+  }
+}
+
 export const recordPulledCopy = mutation({
   args: {
     token: v.string(),
@@ -488,6 +503,7 @@ export const recordPulledCopy = mutation({
   handler: async (ctx, args) => {
     const { doc, index, item } = await loadEditablePullListItem(ctx, args.token, args.itemId)
     const copy = normalizePulledCopy(args.copy)
+    assertReplacementIdentity(item, copy)
     const existingCopies = item.pulledCopies ?? []
     if (existingCopies.some((entry) => entry.copyId === copy.copyId)) {
       return { itemId: item.id, pulled: item.pulled, copyId: copy.copyId, recorded: true }
@@ -525,6 +541,7 @@ export const updatePulledCopy = mutation({
   handler: async (ctx, args) => {
     const { doc, index, item } = await loadEditablePullListItem(ctx, args.token, args.itemId)
     const copy = normalizePulledCopy(args.copy)
+    assertReplacementIdentity(item, copy)
     const existingCopies = item.pulledCopies ?? []
     const copyIndex = existingCopies.findIndex((entry) => entry.copyId === copy.copyId)
     if (copyIndex === -1) {

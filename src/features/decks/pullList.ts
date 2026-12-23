@@ -81,6 +81,7 @@ export interface PendingPullListClaim {
   operationId: string
   place: "deck" | "unsorted" | (string & {})
   requests: PullListClaimRequest[]
+  offeredItems?: PullListItem[]
 }
 
 export interface ServerImportedCount {
@@ -166,6 +167,22 @@ function isValidDeduction(entry: unknown): entry is PendingToBuyDeduction {
   )
 }
 
+function isValidPendingOfferedItem(entry: unknown): entry is PullListItem {
+  if (!entry || typeof entry !== "object") return false
+  const candidate = entry as Partial<PullListItem>
+  return (
+    typeof candidate.id === "string" &&
+    candidate.id.length > 0 &&
+    typeof candidate.name === "string" &&
+    candidate.name.length > 0 &&
+    typeof candidate.quantity === "number" &&
+    candidate.quantity > 0 &&
+    typeof candidate.pulled === "number" &&
+    candidate.pulled >= 0 &&
+    candidate.offered === true
+  )
+}
+
 export function readPullListImportLedger(
   token: string,
   scope = currentCollectionScope(),
@@ -213,19 +230,25 @@ export function readPullListImportLedger(
       typeof parsed.pendingClaim.operationId === "string" &&
       typeof parsed.pendingClaim.place === "string" &&
       Array.isArray(parsed.pendingClaim.requests)
-        ? {
-            operationId: parsed.pendingClaim.operationId,
-            place: parsed.pendingClaim.place,
-            requests: parsed.pendingClaim.requests.filter(
-              (request): request is PullListClaimRequest =>
-                Boolean(
-                  request &&
-                  typeof request.itemId === "string" &&
-                  typeof request.upToPulled === "number" &&
-                  request.upToPulled >= 0,
-                ),
-            ),
-          }
+        ? (() => {
+            const offeredItems = Array.isArray(parsed.pendingClaim.offeredItems)
+              ? parsed.pendingClaim.offeredItems.filter(isValidPendingOfferedItem)
+              : []
+            return {
+              operationId: parsed.pendingClaim.operationId,
+              place: parsed.pendingClaim.place,
+              requests: parsed.pendingClaim.requests.filter(
+                (request): request is PullListClaimRequest =>
+                  Boolean(
+                    request &&
+                    typeof request.itemId === "string" &&
+                    typeof request.upToPulled === "number" &&
+                    request.upToPulled >= 0,
+                  ),
+              ),
+              ...(offeredItems.length > 0 ? { offeredItems } : {}),
+            }
+          })()
         : undefined
     const pendingToBuyBatches: PendingToBuyBatch[] = []
     if (Array.isArray(parsed.pendingToBuyBatches)) {
@@ -1229,17 +1252,22 @@ export async function importPullListFinds(args: {
     const ledger = readPullListImportLedger(args.token)
     let claim = ledger.pendingClaim
     if (!claim) {
-      const requests: PullListClaimRequest[] = args.selections
-        .filter((selection) => selection.quantity > 0 && selection.item.pulled > 0)
-        .map(({ item }) => ({
-          itemId: item.id,
-          upToPulled: item.pulled,
-        }))
+      const activeSelections = args.selections.filter(
+        (selection) => selection.quantity > 0 && selection.item.pulled > 0,
+      )
+      const requests: PullListClaimRequest[] = activeSelections.map(({ item }) => ({
+        itemId: item.id,
+        upToPulled: item.pulled,
+      }))
+      const offeredItems = activeSelections
+        .filter(({ item }) => item.offered)
+        .map(({ item }) => item)
       if (requests.length > 0) {
         claim = {
           operationId: randomUUID(),
           place: args.place,
           requests,
+          ...(offeredItems.length > 0 ? { offeredItems } : {}),
         }
         writePullListImportLedger(args.token, {
           ...ledger,
@@ -1258,6 +1286,9 @@ export async function importPullListFinds(args: {
         return { importedCount: 0, reconciledPending: false }
       }
       const itemById = new Map(args.items.map((item) => [item.id, item]))
+      for (const offeredItem of claim.offeredItems ?? []) {
+        if (!itemById.has(offeredItem.id)) itemById.set(offeredItem.id, offeredItem)
+      }
       const grantedItems: UnimportedPullListItem[] = []
       for (const entry of claimed.granted) {
         const item = itemById.get(entry.itemId)
@@ -1272,7 +1303,7 @@ export async function importPullListFinds(args: {
         sourceDeckKey: args.sourceDeckKey,
         place: claim.place,
         operationId: claimed.operationId,
-        items: args.items,
+        items: [...itemById.values()],
         granted: grantedItems,
         claimRequests: claim.requests,
         serverImported: claimed.imported,

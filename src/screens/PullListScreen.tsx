@@ -578,6 +578,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     id: number
     name: string
     cardId?: string
+    printingId?: string
   }): ScanReplaceTarget[] {
     const currentItems = applyPendingOps(serverItemsRef.current, pendingOpsRef.current)
     const open = currentItems.filter((item) => !item.offered && item.pulled < item.quantity)
@@ -592,7 +593,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       if (isSameCard(item)) same.push(item)
       else others.push(item)
     }
-    return [...same, ...others].map(replaceTargetForItem)
+    return (scan.printingId ? [...same, ...others] : same).map(replaceTargetForItem)
   }
 
   function handleScanMatch(scan: ScannedPrintingPayload): ScanMatchFeedback {
@@ -689,6 +690,16 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       return {
         kind: "already",
         message: translate("decks:pullList.scanAlreadyPulled", { card: target.name }),
+      }
+    }
+    const sameCard = Boolean(
+      (scan.cardId && target.cardId === scan.cardId) ||
+      nameSearchKey(scan.name) === nameSearchKey(target.name),
+    )
+    if (!sameCard && !scan.printingId) {
+      return {
+        kind: "notFound",
+        message: translate("decks:pullList.updateFailed"),
       }
     }
     const copyId = randomUUID()

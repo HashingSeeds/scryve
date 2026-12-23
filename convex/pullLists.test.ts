@@ -1121,4 +1121,50 @@ describe("pull lists", () => {
       }),
     ).rejects.toThrow("cannot exceed")
   })
+
+  it("requires printingId for cross-card replacement copies while allowing same-card replacements", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "replacement-identity-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Replacement identity",
+      game: "mtg",
+      items: [lightningBolt],
+    })
+
+    await expect(
+      t.mutation(api.pullLists.recordPulledCopy, {
+        token,
+        itemId: lightningBolt.id,
+        copy: {
+          copyId: "bad-rep",
+          name: "Chain Lightning",
+          replacement: true,
+        },
+      }),
+    ).rejects.toThrow("printingId")
+
+    const sameCard = await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copy: {
+        copyId: "same-rep",
+        name: "Lightning Bolt",
+        finish: "foil",
+        replacement: true,
+      },
+    })
+    expect(sameCard.recorded).toBe(true)
+
+    await expect(
+      t.mutation(api.pullLists.updatePulledCopy, {
+        token,
+        itemId: lightningBolt.id,
+        copy: {
+          copyId: "same-rep",
+          name: "Chain Lightning",
+          replacement: true,
+        },
+      }),
+    ).rejects.toThrow("printingId")
+  })
 })

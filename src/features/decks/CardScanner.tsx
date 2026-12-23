@@ -428,6 +428,7 @@ type CardScannerProps = {
     id: number
     name: string
     cardId?: string
+    printingId?: string
   }) => readonly ScanReplaceTarget[]
   onReplaceExtra?: (
     scanId: number,
@@ -2891,6 +2892,7 @@ function ScanSession({
             id: pendingOffer.card.id,
             name: pendingOffer.card.name,
             cardId: pendingOffer.card.cardId,
+            printingId: pendingOffer.card.printingId,
           })
         : [],
     [pendingOffer, replaceTargets],
@@ -2920,17 +2922,20 @@ function ScanSession({
           cardId: activeExtraCard.cardId,
         })
       : undefined
-  const replacePickerTargets = useMemo(
-    () =>
-      replacingCard && replaceTargets
-        ? replaceTargets({
-            id: replacingCard.id,
-            name: replacingCard.name,
-            cardId: replacingCard.cardId,
-          })
-        : [],
-    [replacingCard, replaceTargets],
-  )
+  const replacePickerTargets = useMemo(() => {
+    const active =
+      replacingCard && pendingOffer && pendingOffer.card.id === replacingCard.id
+        ? pendingOffer.card
+        : replacingCard
+    return active && replaceTargets
+      ? replaceTargets({
+          id: active.id,
+          name: active.name,
+          cardId: active.cardId,
+          printingId: active.printingId,
+        })
+      : []
+  }, [pendingOffer, replaceTargets, replacingCard])
 
   return (
     <>
@@ -4281,7 +4286,7 @@ function ScanSession({
             setReplacingCard(undefined)
             if (!card) return
             if (onReplaceMatch && pendingOfferRef.current?.card.id === card.id) {
-              commitOfferReplace(card, target.id)
+              commitOfferReplace(pendingOfferRef.current.card, target.id)
             } else {
               applyExtraReplace(card, target.id)
             }
