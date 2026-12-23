@@ -101,37 +101,6 @@ function lookupBatchedPrinting(
     : undefined
 }
 
-export function omitCatalogImageUrls(records: readonly SyncRecord[]): SyncRecord[] {
-  const withImages = records.filter(
-    (record): record is Extract<SyncRecord, { type: "collectionEntry" }> =>
-      record.type === "collectionEntry" &&
-      (record.imageUrl !== undefined || record.smallImageUrl !== undefined),
-  )
-  if (withImages.length === 0) return [...records]
-  const printingsByGame = batchCatalogPrintings(withImages)
-  return records.map((record) => {
-    if (
-      record.type !== "collectionEntry" ||
-      (record.imageUrl === undefined && record.smallImageUrl === undefined)
-    ) {
-      return record
-    }
-    const printing = lookupBatchedPrinting(printingsByGame, record)
-    if (!printing) return record
-    const imageMatches =
-      record.imageUrl === undefined ||
-      (printing.imageUrl !== undefined && record.imageUrl === printing.imageUrl)
-    const smallMatches =
-      record.smallImageUrl === undefined ||
-      (printing.smallImageUrl !== undefined
-        ? record.smallImageUrl === printing.smallImageUrl
-        : printing.imageUrl !== undefined && record.smallImageUrl === printing.imageUrl)
-    if (!imageMatches || !smallMatches) return record
-    const { imageUrl: _imageUrl, smallImageUrl: _smallImageUrl, ...rest } = record
-    return rest
-  })
-}
-
 export function catalogPrintingsForPulledRecords(
   records: readonly PulledRecord[],
 ): Map<PulledRecord, CatalogPrinting> {
@@ -167,10 +136,9 @@ export function enqueueSyncRecords(scope: string, records: readonly SyncRecord[]
     !readSyncState(scope)
   )
     return
-  const compacted = omitCatalogImageUrls(records)
   let queued = false
   localCardDb.transaction(() => {
-    for (const record of compacted) {
+    for (const record of records) {
       const key = outboxKey(scope, syncKey(record))
       if (!syncRecordFits(record)) {
         localCardDb.deleteKv(key)

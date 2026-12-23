@@ -6,10 +6,11 @@ import type { StoredCollectionEntry } from "@/storage/localDbTypes"
 import * as cardPricing from "./cardPricing"
 import { resolveCardRowMeta, resolveDeckCardRowMeta } from "./cardRowMeta"
 import {
+  catalogPrintingsForPulledRecords,
   enqueueSyncRecords,
   entryRecord,
-  omitCatalogImageUrls,
   pendingSyncRecords,
+  type PulledRecord,
   writeSyncState,
 } from "./collectionOutbox"
 import {
@@ -298,7 +299,7 @@ describe("collection SQLite scale benchmark (30,000 cards)", () => {
     prefixSpy.mockRestore()
   })
 
-  it("shrinks synced collection entry payloads significantly when catalog image URLs are omitted", () => {
+  it("hydrates 500 URL-less pulled collection entries in a single batch catalog query", () => {
     const printings: CatalogPrinting[] = Array.from({ length: 500 }, (_, i) => ({
       game: "mtg",
       printingId: `scryfall-uuid-${String(i).padStart(4, "0")}`,
@@ -313,8 +314,8 @@ describe("collection SQLite scale benchmark (30,000 cards)", () => {
     }))
     catalogDb.replacePrintings("mtg", printings, "img-v1")
 
-    const records = printings.map((printing, i) =>
-      entryRecord(
+    const pulled: PulledRecord[] = printings.map((printing, i) => ({
+      ...entryRecord(
         addCollectionCard({
           game: "mtg",
           cardId: printing.cardId,
@@ -322,22 +323,20 @@ describe("collection SQLite scale benchmark (30,000 cards)", () => {
           name: printing.name,
           setCode: printing.setCode,
           collectorNumber: printing.collectorNumber,
-          imageUrl: printing.imageUrl,
-          smallImageUrl: printing.smallImageUrl,
           now: 100 + i,
         }),
       ),
-    )
+      revision: i + 1,
+    }))
 
     const batchSpy = jest.spyOn(catalogDb, "getPrintingsBatch")
     const singleSpy = jest.spyOn(catalogDb, "getPrinting")
-    const rawBytes = JSON.stringify(records).length
-    const compacted = omitCatalogImageUrls(records)
-    const compactBytes = JSON.stringify(compacted).length
+    const hydrated = catalogPrintingsForPulledRecords(pulled)
 
     expect(batchSpy).toHaveBeenCalledTimes(1)
     expect(singleSpy).not.toHaveBeenCalled()
-    expect(compactBytes).toBeLessThan(rawBytes * 0.7)
+    expect(hydrated.size).toBe(500)
+    expect(hydrated.get(pulled[0])?.smallImageUrl).toBe(printings[0].smallImageUrl)
     batchSpy.mockRestore()
     singleSpy.mockRestore()
   })

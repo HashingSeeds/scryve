@@ -456,7 +456,7 @@ describe("collection sync", () => {
     )
   })
 
-  it("omits catalog-resolvable image URLs on push, hydrates them on pull, and resolves thumbnails lazily when catalog arrives later", async () => {
+  it("keeps image URLs on push for older runtimes while hydrating and resolving URL-less pulled entries from catalogDb", async () => {
     const server = await backend()
     const owner = await server.account("owner-a")
     const phone = newDevice()
@@ -505,17 +505,19 @@ describe("collection sync", () => {
       imageUrl: solPrinting.imageUrl,
       smallImageUrl: solPrinting.smallImageUrl,
     })
-    const ygoMatched = phone.store.addCollectionCard({
+    const urlLessMtg = phone.store.addCollectionCard({
+      ...solRing,
+      condition: "HP",
+    })
+    const urlLessYgo = phone.store.addCollectionCard({
       game: "yugioh",
       cardId: ygoPrinting.cardId,
       printingId: ygoPrinting.printingId,
       name: ygoPrinting.name,
       setCode: ygoPrinting.setCode,
       collectorNumber: ygoPrinting.collectorNumber,
-      imageUrl: ygoPrinting.imageUrl,
-      smallImageUrl: ygoPrinting.imageUrl,
     })
-    const jaMatched = phone.store.addCollectionCard({
+    const urlLessJa = phone.store.addCollectionCard({
       game: "pokemon",
       cardId: jaPokemonPrinting.cardId,
       printingId: jaPokemonPrinting.printingId,
@@ -523,20 +525,12 @@ describe("collection sync", () => {
       setCode: jaPokemonPrinting.setCode,
       collectorNumber: jaPokemonPrinting.collectorNumber,
       language: "ja",
-      imageUrl: jaPokemonPrinting.imageUrl,
-      smallImageUrl: jaPokemonPrinting.smallImageUrl,
     })
     const customFallback = phone.store.addCollectionCard({
       ...bolt,
       printingId: "unmatched-bolt",
       imageUrl: "https://custom.example/bolt.jpg",
       smallImageUrl: "https://custom.example/bolt-small.jpg",
-    })
-    const customOverride = phone.store.addCollectionCard({
-      ...solRing,
-      condition: "LP",
-      imageUrl: "https://custom.example/sol-override.jpg",
-      smallImageUrl: solPrinting.smallImageUrl,
     })
     const customImageOnly = phone.store.addCollectionCard({
       ...solRing,
@@ -549,19 +543,15 @@ describe("collection sync", () => {
 
     const pushed = await owner.records()
     const byId = new Map(pushed.map((record) => [record.id, record]))
-    expect(byId.get(catalogMatched.id)).not.toHaveProperty("imageUrl")
-    expect(byId.get(catalogMatched.id)).not.toHaveProperty("smallImageUrl")
-    expect(byId.get(ygoMatched.id)).not.toHaveProperty("imageUrl")
-    expect(byId.get(ygoMatched.id)).not.toHaveProperty("smallImageUrl")
-    expect(byId.get(jaMatched.id)).not.toHaveProperty("imageUrl")
-    expect(byId.get(jaMatched.id)).not.toHaveProperty("smallImageUrl")
+    expect(byId.get(catalogMatched.id)).toMatchObject({
+      imageUrl: solPrinting.imageUrl,
+      smallImageUrl: solPrinting.smallImageUrl,
+    })
+    expect(byId.get(urlLessMtg.id)).not.toHaveProperty("imageUrl")
+    expect(byId.get(urlLessMtg.id)).not.toHaveProperty("smallImageUrl")
     expect(byId.get(customFallback.id)).toMatchObject({
       imageUrl: "https://custom.example/bolt.jpg",
       smallImageUrl: "https://custom.example/bolt-small.jpg",
-    })
-    expect(byId.get(customOverride.id)).toMatchObject({
-      imageUrl: "https://custom.example/sol-override.jpg",
-      smallImageUrl: solPrinting.smallImageUrl,
     })
     expect(byId.get(customImageOnly.id)).toMatchObject({
       imageUrl: "https://custom.example/sol-only.jpg",
@@ -571,7 +561,7 @@ describe("collection sync", () => {
     startSync(tablet, server.connect(owner.actor, tablet).client, owner.subject, "scope-a")
     await settle()
 
-    const pulledBeforePack = tablet.store.getCollectionEntry(catalogMatched.id)!
+    const pulledBeforePack = tablet.store.getCollectionEntry(urlLessMtg.id)!
     expect(pulledBeforePack.imageUrl).toBeUndefined()
     expect(pulledBeforePack.smallImageUrl).toBeUndefined()
     expect(tablet.row.resolveCollectionEntryThumbnail(pulledBeforePack)).toBeUndefined()
@@ -588,29 +578,29 @@ describe("collection sync", () => {
       solPrinting.smallImageUrl,
     )
     expect(
-      tablet.row.resolveCollectionEntryThumbnail(tablet.store.getCollectionEntry(ygoMatched.id)!),
+      tablet.row.resolveCollectionEntryThumbnail(tablet.store.getCollectionEntry(urlLessYgo.id)!),
     ).toBe(ygoPrinting.imageUrl)
     expect(
-      tablet.row.resolveCollectionEntryThumbnail(tablet.store.getCollectionEntry(jaMatched.id)!),
+      tablet.row.resolveCollectionEntryThumbnail(tablet.store.getCollectionEntry(urlLessJa.id)!),
     ).toBe(jaPokemonPrinting.smallImageUrl)
 
     const desktop = newDevice()
     desktop.catalogDb.replacePrintings("mtg", [solPrinting], "v1")
+    desktop.catalogDb.replacePrintings("yugioh", [ygoPrinting], "v1")
     desktop.catalogDb.replacePrintings("pokemon-ja", [jaPokemonPrinting], "v1")
     startSync(desktop, server.connect(owner.actor, desktop).client, owner.subject, "scope-a")
     await settle()
 
-    expect(desktop.store.getCollectionEntry(catalogMatched.id)).toMatchObject({
+    expect(desktop.store.getCollectionEntry(urlLessMtg.id)).toMatchObject({
       imageUrl: solPrinting.imageUrl,
       smallImageUrl: solPrinting.smallImageUrl,
     })
-    expect(desktop.store.getCollectionEntry(jaMatched.id)).toMatchObject({
+    expect(desktop.store.getCollectionEntry(urlLessYgo.id)).toMatchObject({
+      imageUrl: ygoPrinting.imageUrl,
+    })
+    expect(desktop.store.getCollectionEntry(urlLessJa.id)).toMatchObject({
       imageUrl: jaPokemonPrinting.imageUrl,
       smallImageUrl: jaPokemonPrinting.smallImageUrl,
-    })
-    expect(desktop.store.getCollectionEntry(customOverride.id)).toMatchObject({
-      imageUrl: "https://custom.example/sol-override.jpg",
-      smallImageUrl: solPrinting.smallImageUrl,
     })
     const pulledCustomOnly = desktop.store.getCollectionEntry(customImageOnly.id)!
     expect(pulledCustomOnly.imageUrl).toBe("https://custom.example/sol-only.jpg")
@@ -618,45 +608,6 @@ describe("collection sync", () => {
     expect(desktop.row.resolveCollectionEntryThumbnail(pulledCustomOnly)).toBe(
       "https://custom.example/sol-only.jpg",
     )
-  })
-
-  it("strips catalog-matching URLs on push even when queued before the catalog loaded and settles the outbox cleanly", async () => {
-    const server = await backend()
-    const owner = await server.account("owner-a")
-    const phone = newDevice()
-    const solPrinting = {
-      game: "mtg",
-      printingId: "fdn-259",
-      cardId: "oracle-sol",
-      name: "Sol Ring",
-      nameNormalized: "sol ring",
-      setCode: "fdn",
-      collectorNumber: "259",
-      finishes: ["nonfoil"],
-      imageUrl: "https://cards.scryfall.io/normal/fdn-259.jpg",
-      smallImageUrl: "https://cards.scryfall.io/small/fdn-259.jpg",
-    }
-
-    startSync(phone, server.connect(owner.actor, phone).client, owner.subject, "scope-a")
-    await settle()
-
-    const ring = phone.store.addCollectionCard({
-      ...solRing,
-      imageUrl: solPrinting.imageUrl,
-      smallImageUrl: solPrinting.smallImageUrl,
-    })
-    expect(phone.outbox.pendingSyncRecords("scope-a", 10)).toMatchObject([
-      { id: ring.id, imageUrl: solPrinting.imageUrl, smallImageUrl: solPrinting.smallImageUrl },
-    ])
-
-    phone.catalogDb.replacePrintings("mtg", [solPrinting], "v1")
-    await settle()
-
-    const pushed = await owner.records()
-    expect(pushed).toHaveLength(1)
-    expect(pushed[0]).not.toHaveProperty("imageUrl")
-    expect(pushed[0]).not.toHaveProperty("smallImageUrl")
-    expect(phone.outbox.pendingSyncRecords("scope-a", 10)).toEqual([])
   })
 })
 
