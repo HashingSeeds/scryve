@@ -1,5 +1,6 @@
 import { act, fireEvent, render } from "@testing-library/react-native"
 
+import type { ListProps } from "@/components/List"
 import { Text } from "@/components/Text"
 import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
@@ -20,6 +21,25 @@ jest.mock("@/utils/analytics", () => ({
 jest.mock("@/features/decks/useCardNameIndex", () => ({ useCardNameIndex: () => undefined }))
 jest.mock("@/features/decks/useMagicCards", () => ({ useMagicCards: () => undefined }))
 
+let mockList: ListProps<unknown>
+jest.mock("@/components/List", () => ({
+  List: (props: ListProps<unknown>) => {
+    const { Fragment } = jest.requireActual<typeof import("react")>("react")
+    const { Text: RowText } = jest.requireActual<typeof import("react-native")>("react-native")
+    mockList = props
+    return (
+      <Fragment>
+        <RowText>{`${props.data?.length} rows`}</RowText>
+        {props.data?.map((item, index) => (
+          <Fragment key={props.keyExtractor?.(item, index)}>
+            {props.renderItem?.({ item, index } as never) as never}
+          </Fragment>
+        ))}
+      </Fragment>
+    )
+  },
+}))
+
 const collection: CardSearchCollection = {
   summary: null,
   owned: { view: "all", places: [{ game: "mtg" }], sort: "name" },
@@ -28,15 +48,13 @@ const collection: CardSearchCollection = {
   catalogAction: () => null,
 }
 
-beforeEach(() => {
-  jest.useFakeTimers()
-  localCardDb.clearAll()
+function own(names: readonly string[]) {
   localCardDb.upsertCollectionEntries(
-    ["Opt", "Sol Ring"].map((name, i) => ({
+    names.map((name, i) => ({
       id: `entry-${i}`,
       game: "mtg",
-      cardId: `card-${i}`,
-      printingId: `p-${i}`,
+      cardId: `card-${name}`,
+      printingId: `p-${name}`,
       name,
       setCode: "fdn",
       collectorNumber: String(i),
@@ -48,13 +66,9 @@ beforeEach(() => {
       updatedAt: i,
     })),
   )
-})
-afterEach(() => jest.useRealTimers())
+}
 
-it.each(["o:draw", "set:fdn"])("shows the owned cards a %s search finds", async (query) => {
-  mockSearch.mockResolvedValue([
-    { name: "Opt", scryfallId: "p-0", setCode: "fdn", collectorNumber: "0" },
-  ])
+async function search(query: string) {
   const view = render(
     <ThemeProvider initialContext="dark">
       <CardSearch
@@ -66,13 +80,41 @@ it.each(["o:draw", "set:fdn"])("shows the owned cards a %s search finds", async 
       />
     </ThemeProvider>,
   )
-  expect(view.getByText("owned Sol Ring")).toBeTruthy()
-
   fireEvent.changeText(view.getByTestId("card-search-input"), query)
   await act(async () => {
     await jest.advanceTimersByTimeAsync(1_000)
   })
+  return view
+}
 
+beforeEach(() => {
+  jest.useFakeTimers()
+  localCardDb.clearAll()
+})
+afterEach(() => jest.useRealTimers())
+
+it.each(["o:draw", "set:fdn"])("shows the owned cards a %s search finds", async (query) => {
+  own(["Opt", "Sol Ring"])
+  mockSearch.mockResolvedValue([{ name: "Opt", scryfallId: "p-Opt" }])
+  const view = await search(query)
   expect(view.getByText("owned Opt")).toBeTruthy()
   expect(view.queryByText("owned Sol Ring")).toBeNull()
+})
+
+it("keeps every loaded owned row after a tap on a catalog card", async () => {
+  own(Array.from({ length: 250 }, () => "Opt"))
+  mockSearch.mockResolvedValue([
+    { name: "Opt", scryfallId: "p-Opt" },
+    { name: "Brainstorm", scryfallId: "p-Brainstorm" },
+  ])
+  const view = await search("o:draw")
+  expect(view.getByText("200 rows")).toBeTruthy()
+  act(() => mockList.onEndReached?.({ distanceFromEnd: 0 }))
+  expect(view.getByText("252 rows")).toBeTruthy()
+
+  await act(async () => {
+    fireEvent.press(view.getByText("Brainstorm"))
+    await jest.advanceTimersByTimeAsync(1_000)
+  })
+  expect(view.getByText("252 rows")).toBeTruthy()
 })

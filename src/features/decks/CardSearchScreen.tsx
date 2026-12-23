@@ -1745,7 +1745,6 @@ export function CardSearch({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- why: the filter helpers are re-created each render, so their reactive inputs are listed instead.
   }, [
     backgroundPairing,
-    cachedRules,
     cardFilters,
     catalogSync.version,
     choosingCommander,
