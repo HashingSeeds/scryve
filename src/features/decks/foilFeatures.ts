@@ -1,4 +1,55 @@
+import type { CatalogPrinting } from "@/storage/catalogDbTypes"
+
+import { matchesVariantHint } from "./cardScan"
 import { FACE_SIGNATURE_COLS, FACE_SIGNATURE_ROWS, faceGridFromHex } from "./faceSignature"
+import type { CardFinish } from "../../../convex/lib/cardPricing"
+
+export type AutoFinishLabelSource = "foil_star" | "variant_tag" | "single_finish"
+
+export type AutoFinishLabel = {
+  source: AutoFinishLabelSource
+  printingId?: string
+  finish: CardFinish
+  hasVariant: boolean
+}
+
+export function resolveAutoFinishLabel({
+  printing,
+  finish,
+  hasVariant,
+  foilStarSeen,
+  variantHint,
+  finishChoiceCount,
+  printingConfirmed,
+}: {
+  printing?: Pick<CatalogPrinting, "printingId" | "finishes" | "variant">
+  finish: CardFinish
+  hasVariant: boolean
+  foilStarSeen: boolean
+  variantHint?: string
+  finishChoiceCount: number
+  printingConfirmed: boolean
+}): AutoFinishLabel | undefined {
+  const source: AutoFinishLabelSource | undefined =
+    foilStarSeen && finish === "foil"
+      ? "foil_star"
+      : variantHint &&
+          printing &&
+          matchesVariantHint(printing.variant, variantHint) &&
+          finish === "foil"
+        ? "variant_tag"
+        : printing && printing.finishes.length === 1 && finishChoiceCount === 1 && printingConfirmed
+          ? "single_finish"
+          : undefined
+  return source
+    ? {
+        source,
+        printingId: printing?.printingId,
+        finish,
+        hasVariant,
+      }
+    : undefined
+}
 
 const COLS = FACE_SIGNATURE_COLS
 const ROWS = FACE_SIGNATURE_ROWS

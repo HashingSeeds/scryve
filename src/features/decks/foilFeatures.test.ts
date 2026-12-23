@@ -5,6 +5,7 @@ import {
   MAX_FOIL_SAMPLE_FRAMES,
   newFoilFeatureAccumulator,
   observeFoilFrame,
+  resolveAutoFinishLabel,
   summarizeFoilFeatures,
 } from "./foilFeatures"
 
@@ -159,5 +160,67 @@ describe("foilFeatures and card_scan_finish_sample analytics", () => {
       })
       expect(autoSample?.label_source).toBe(labelSource)
     }
+  })
+
+  it("derives deterministic auto finish labels and clears stale labels on multi-finish changes", () => {
+    expect(
+      resolveAutoFinishLabel({
+        printing: { printingId: "mtg:1", finishes: ["nonfoil", "foil"] },
+        finish: "foil",
+        hasVariant: false,
+        foilStarSeen: true,
+        finishChoiceCount: 2,
+        printingConfirmed: true,
+      }),
+    ).toEqual({
+      source: "foil_star",
+      printingId: "mtg:1",
+      finish: "foil",
+      hasVariant: false,
+    })
+
+    expect(
+      resolveAutoFinishLabel({
+        printing: { printingId: "tcg:662944", finishes: ["foil"], variant: "C+" },
+        finish: "foil",
+        hasVariant: true,
+        foilStarSeen: false,
+        variantHint: "C+",
+        finishChoiceCount: 3,
+        printingConfirmed: true,
+      }),
+    ).toEqual({
+      source: "variant_tag",
+      printingId: "tcg:662944",
+      finish: "foil",
+      hasVariant: true,
+    })
+
+    expect(
+      resolveAutoFinishLabel({
+        printing: { printingId: "tcg:9001", finishes: ["foil"] },
+        finish: "foil",
+        hasVariant: false,
+        foilStarSeen: false,
+        finishChoiceCount: 1,
+        printingConfirmed: true,
+      }),
+    ).toEqual({
+      source: "single_finish",
+      printingId: "tcg:9001",
+      finish: "foil",
+      hasVariant: false,
+    })
+
+    expect(
+      resolveAutoFinishLabel({
+        printing: { printingId: "tcg:9002", finishes: ["nonfoil", "foil"] },
+        finish: "foil",
+        hasVariant: false,
+        foilStarSeen: false,
+        finishChoiceCount: 2,
+        printingConfirmed: true,
+      }),
+    ).toBeUndefined()
   })
 })
