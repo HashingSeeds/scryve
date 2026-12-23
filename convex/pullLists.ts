@@ -16,6 +16,7 @@ import {
   MAX_PULL_LIST_ITEMS,
   MAX_PULL_LIST_QUANTITY,
   MAX_PULL_LIST_TITLE_LENGTH,
+  planPullListItemImport,
   pullListImportQuantityValidator,
   pullListItemInputValidator,
   pullListPayloadBytes,
@@ -881,37 +882,30 @@ export const claimImport = mutation({
     for (const [itemId, upToPulled] of requestedUpTo) {
       const serverItem = serverItems.get(itemId)
       if (!serverItem) continue
-      const target = Math.min(serverItem.pulled, upToPulled)
       const currentEntry = importedByItem.get(itemId)
       const currentImported = currentEntry?.quantity ?? 0
-      const delta = Math.max(0, target - currentImported)
-      if (delta > 0) {
-        const allCopies = serverItem.pulledCopies ?? []
-        const knownCopyIds = currentEntry?.copyIds
-        let availableCopies = allCopies
-        let inferredLegacyCopyIds: string[] = []
-        if (knownCopyIds) {
-          availableCopies = allCopies.filter((copy) => !knownCopyIds.has(copy.id))
-        } else if (currentImported > 0 && allCopies.length > 0) {
-          const unscanned = Math.max(0, serverItem.pulled - allCopies.length)
-          const skip = Math.min(allCopies.length, Math.max(0, currentImported - unscanned))
-          inferredLegacyCopyIds = allCopies.slice(0, skip).map((copy) => copy.id)
-          availableCopies = allCopies.slice(skip)
-        }
-        const grantedCopies = availableCopies.slice(0, delta).map((copy) => ({
+      const knownCopyIds = currentEntry?.copyIds
+      const plan = planPullListItemImport({
+        item: serverItem,
+        upToPulled,
+        importedCount: currentImported,
+        knownCopyIds,
+      })
+      if (plan.delta > 0) {
+        const grantedCopies = plan.copies.map((copy) => ({
           ...copy,
           name: copy.name ?? serverItem.name,
         }))
         const grantedCopyIds = grantedCopies.map((copy) => copy.id)
-        const nextCopyIds = new Set(knownCopyIds ?? inferredLegacyCopyIds)
+        const nextCopyIds = new Set(knownCopyIds ?? plan.inferredLegacyCopyIds)
         for (const copyId of grantedCopyIds) nextCopyIds.add(copyId)
         importedByItem.set(itemId, {
-          quantity: currentImported + delta,
+          quantity: currentImported + plan.delta,
           copyIds: nextCopyIds.size > 0 ? nextCopyIds : undefined,
         })
         granted.push({
           itemId,
-          quantity: delta,
+          quantity: plan.delta,
           ...(grantedCopyIds.length > 0 ? { copyIds: grantedCopyIds, copies: grantedCopies } : {}),
         })
       }
@@ -1282,7 +1276,12 @@ export const applyDeckListUpdates = mutation({
           collect((idx) => (nextCards[idx].cardId ?? nextCards[idx].oracleId) === replacedCard)
         }
         if (replacedKey) {
-          collect((idx) => nameSearchKey(nextCards[idx].name) === replacedKey)
+          collect((idx) => {
+            if (nameSearchKey(nextCards[idx].name) !== replacedKey) return false
+            const rowCardId = nextCards[idx].cardId ?? nextCards[idx].oracleId
+            if (replacedCard && rowCardId && rowCardId !== replacedCard) return false
+            return true
+          })
         }
 
         const plannedCuts: {

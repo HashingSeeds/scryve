@@ -904,15 +904,17 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       tracked.copyId,
       { id: opId, itemId: tracked.itemId, kind: "removeCopy", copyId: tracked.copyId },
       async () => {
+        const latest = scanCopiesRef.current.get(scanId)
+        const snapshot = latest?.copyId === tracked.copyId ? latest : tracked
         await removePulledCopy({
           token: pullList.token,
-          itemId: tracked.itemId,
-          copyId: tracked.copyId,
+          itemId: snapshot.itemId,
+          copyId: snapshot.copyId,
         })
-        if (scanCopiesRef.current.get(scanId)?.copyId === tracked.copyId) {
+        if (scanCopiesRef.current.get(scanId)?.copyId === snapshot.copyId) {
           scanCopiesRef.current.delete(scanId)
         }
-        removedScanCopiesRef.current.set(scanId, tracked)
+        removedScanCopiesRef.current.set(scanId, snapshot)
         return undefined
       },
       (message) => ({ error: message }),

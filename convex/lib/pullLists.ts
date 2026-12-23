@@ -90,3 +90,41 @@ export function pullListPayloadBytes(payload: {
 }): number {
   return utf8ByteLength(JSON.stringify(payload))
 }
+
+export function planPullListItemImport(args: {
+  item: PullListItem
+  upToPulled: number
+  importedCount: number
+  knownCopyIds?: ReadonlySet<string>
+}): {
+  delta: number
+  copies: PullListPulledCopy[]
+  inferredLegacyCopyIds: string[]
+} {
+  const { item, upToPulled, importedCount, knownCopyIds } = args
+  const target = Math.min(item.pulled, Math.max(0, Math.floor(upToPulled)))
+  const allCopies = item.pulledCopies ?? []
+  if (knownCopyIds !== undefined) {
+    const availableCopies = allCopies.filter((copy) => !knownCopyIds.has(copy.id))
+    const presentImportedCopies = allCopies.length - availableCopies.length
+    const importedManual = Math.max(0, importedCount - knownCopyIds.size)
+    const unscannedNow = Math.max(0, target - allCopies.length)
+    const unimportedManual = Math.max(0, unscannedNow - importedManual)
+    const maxForTarget = Math.max(0, target - presentImportedCopies - importedManual)
+    const delta = Math.min(maxForTarget, availableCopies.length + unimportedManual)
+    return {
+      delta,
+      copies: availableCopies.slice(0, delta),
+      inferredLegacyCopyIds: [],
+    }
+  }
+  const delta = Math.max(0, target - importedCount)
+  if (delta <= 0) return { delta: 0, copies: [], inferredLegacyCopyIds: [] }
+  const unscanned = Math.max(0, item.pulled - allCopies.length)
+  const skip = Math.min(allCopies.length, Math.max(0, importedCount - unscanned))
+  return {
+    delta,
+    copies: allCopies.slice(skip, skip + delta),
+    inferredLegacyCopyIds: allCopies.slice(0, skip).map((copy) => copy.id),
+  }
+}

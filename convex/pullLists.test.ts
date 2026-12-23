@@ -1398,4 +1398,128 @@ describe("pull lists", () => {
       }),
     ])
   })
+
+  it("claims rescanned copies after removing an imported copy and skips conflicting cardId name fallbacks", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "rescan-conflict-owner")
+    const origOracle = "11111111-1111-4111-8111-111111111111"
+    const otherOracle = "22222222-2222-4222-8222-222222222222"
+    const newOracle = "33333333-3333-4333-8333-333333333333"
+    const otherPrinting = "44444444-4444-4444-8444-444444444444"
+    const newPrinting = "55555555-5555-4555-8555-555555555555"
+
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Conflict Deck",
+      format: "modern",
+      cards: [
+        {
+          name: "Lightning Bolt",
+          quantity: 1,
+          section: "main",
+          board: "main",
+          oracleId: otherOracle,
+          scryfallId: otherPrinting,
+        },
+      ],
+    })
+    await t.run(async (ctx) => {
+      await ctx.db.patch(deckId, { deckKey: "conflict-deck-key" })
+    })
+
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Rescan & Conflict Pulls",
+      game: "mtg",
+      sourceDeckKey: "conflict-deck-key",
+      items: [lightningBolt],
+    })
+
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "match",
+      itemId: lightningBolt.id,
+      copy: { id: "c-orig", name: "Lightning Bolt", printingId: "lea-161", finish: "nonfoil" },
+    })
+
+    const firstClaim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-rescan-1",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 1 }],
+    })
+    expect(firstClaim.granted).toHaveLength(1)
+    expect(firstClaim.granted[0]?.copies?.map((c) => c.id)).toEqual(["c-orig"])
+
+    await t.mutation(api.pullLists.removePulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copyId: "c-orig",
+    })
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      mode: "match",
+      itemId: lightningBolt.id,
+      copy: { id: "c-replacement", name: "Lightning Bolt", printingId: "m11-149", finish: "foil" },
+    })
+
+    const secondClaim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-rescan-2",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 1 }],
+    })
+    expect(secondClaim.granted).toEqual([
+      expect.objectContaining({
+        itemId: lightningBolt.id,
+        quantity: 1,
+        copies: [
+          expect.objectContaining({
+            id: "c-replacement",
+            printingId: "m11-149",
+            finish: "foil",
+          }),
+        ],
+      }),
+    ])
+
+    const thirdClaim = await owner.mutation(api.pullLists.claimImport, {
+      token,
+      operationId: "op-rescan-3",
+      requests: [{ itemId: lightningBolt.id, upToPulled: 1 }],
+    })
+    expect(thirdClaim.granted).toEqual([])
+
+    const conflictResult = await owner.mutation(api.pullLists.applyDeckListUpdates, {
+      token,
+      operationId: "deck-op-conflict",
+      changes: [
+        {
+          kind: "replace",
+          name: "Chain Lightning",
+          quantity: 1,
+          cardId: newOracle,
+          printingId: newPrinting,
+          replacedCardId: origOracle,
+          replacedName: "Lightning Bolt",
+        },
+      ],
+    })
+    expect(conflictResult).toEqual({ status: "updated", appliedCount: 0, skippedCount: 1 })
+    const latestCards = await t.run(async (ctx) => {
+      const versions = (
+        await ctx.db
+          .query("deckVersions")
+          .withIndex("by_deck_and_archived_at", (q) =>
+            q.eq("deckId", deckId).eq("archivedAt", undefined),
+          )
+          .collect()
+      ).sort((a, b) => a.versionNumber - b.versionNumber)
+      const latest = versions[versions.length - 1]
+      if (!latest) return []
+      return ctx.db
+        .query("deckCards")
+        .withIndex("by_deck_version", (q) => q.eq("deckVersionId", latest._id))
+        .collect()
+    })
+    expect(latestCards.map((c) => ({ name: c.name, oracleId: c.oracleId }))).toEqual([
+      { name: "Lightning Bolt", oracleId: otherOracle },
+    ])
+  })
 })

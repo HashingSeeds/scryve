@@ -43,6 +43,7 @@ import {
   MAX_PULL_LIST_BYTES,
   MAX_PULL_LIST_ITEMS,
   MAX_PULL_LIST_QUANTITY,
+  planPullListItemImport,
   pullListPayloadBytes,
   type PullListItem,
   type PullListItemInput,
@@ -118,6 +119,7 @@ export type ReconcileToBuyFn = (
 export interface PullListImportLedger {
   importedByItem: Record<string, number>
   importedCopyIds: string[]
+  importedCopyIdsByItem?: Record<string, string[]>
   appliedOpIds: string[]
   pendingClaim?: PendingPullListClaim
   pendingAckOpIds: string[]
@@ -243,6 +245,7 @@ export function readPullListImportLedger(
     return {
       importedByItem: {},
       importedCopyIds: [],
+      importedCopyIdsByItem: {},
       appliedOpIds: [],
       pendingAckOpIds: [],
       pendingToBuyBatches: [],
@@ -264,6 +267,14 @@ export function readPullListImportLedger(
     const importedCopyIds = Array.isArray(parsed.importedCopyIds)
       ? parsed.importedCopyIds.filter((id): id is string => typeof id === "string" && id.length > 0)
       : []
+    const importedCopyIdsByItem: Record<string, string[]> = {}
+    if (parsed.importedCopyIdsByItem && typeof parsed.importedCopyIdsByItem === "object") {
+      for (const [itemId, ids] of Object.entries(parsed.importedCopyIdsByItem)) {
+        if (!Array.isArray(ids)) continue
+        const valid = ids.filter((id): id is string => typeof id === "string" && id.length > 0)
+        if (valid.length > 0) importedCopyIdsByItem[itemId] = valid
+      }
+    }
     const appliedOpIds = Array.isArray(parsed.appliedOpIds)
       ? parsed.appliedOpIds.filter((id): id is string => typeof id === "string" && id.length > 0)
       : []
@@ -343,6 +354,7 @@ export function readPullListImportLedger(
     return {
       importedByItem,
       importedCopyIds,
+      importedCopyIdsByItem,
       appliedOpIds,
       ...(pendingClaim ? { pendingClaim } : {}),
       pendingAckOpIds,
@@ -353,6 +365,7 @@ export function readPullListImportLedger(
     return {
       importedByItem: {},
       importedCopyIds: [],
+      importedCopyIdsByItem: {},
       appliedOpIds: [],
       pendingAckOpIds: [],
       pendingToBuyBatches: [],
@@ -369,6 +382,7 @@ function writePullListImportLedger(
   if (
     Object.keys(ledger.importedByItem).length === 0 &&
     ledger.importedCopyIds.length === 0 &&
+    Object.keys(ledger.importedCopyIdsByItem ?? {}).length === 0 &&
     ledger.appliedOpIds.length === 0 &&
     !ledger.pendingClaim &&
     ledger.pendingAckOpIds.length === 0 &&
@@ -459,12 +473,60 @@ export function pendingPullListDeckUpdateCount(token: string): number {
   )
 }
 
-export function clearPendingPullListDeckUpdates(token: string): void {
+export function clearPendingPullListDeckUpdates(token: string, ackImport?: AckImportFn): void {
   const scope = currentCollectionScope()
   const ledger = readPullListImportLedger(token, scope)
   if (ledger.pendingDeckUpdateBatches.length === 0) return
-  writePullListImportLedger(token, { ...ledger, pendingDeckUpdateBatches: [] }, scope)
+  const discardedIds = ledger.pendingDeckUpdateBatches.map((batch) => batch.operationId)
+  const inFlightForToken: Promise<unknown>[] = []
+  const immediateAckIds: string[] = []
+  const deferredAckIds: string[] = []
+  for (const opId of discardedIds) {
+    const flightKey = `${scope}:${token}:${opId}`
+    const inflight = inFlightDeckUpdatePromises.get(flightKey)
+    if (inflight) {
+      inFlightForToken.push(inflight)
+      deferredAckIds.push(opId)
+    } else {
+      immediateAckIds.push(opId)
+    }
+  }
+  const nextPendingAckOpIds = [...ledger.pendingAckOpIds]
+  for (const opId of immediateAckIds) {
+    if (!nextPendingAckOpIds.includes(opId)) nextPendingAckOpIds.push(opId)
+  }
+  writePullListImportLedger(
+    token,
+    {
+      ...ledger,
+      pendingDeckUpdateBatches: [],
+      pendingAckOpIds: nextPendingAckOpIds,
+    },
+    scope,
+  )
   notifyLedger()
+  if (ackImport && immediateAckIds.length > 0) {
+    void flushPendingPullListAcks(token, ackImport)
+  }
+  if (deferredAckIds.length > 0) {
+    void Promise.allSettled(inFlightForToken).then(() => {
+      if (currentCollectionScope() !== scope) return
+      const latest = readPullListImportLedger(token, scope)
+      const nextAcks = [...latest.pendingAckOpIds]
+      let added = false
+      for (const opId of deferredAckIds) {
+        if (!nextAcks.includes(opId)) {
+          nextAcks.push(opId)
+          added = true
+        }
+      }
+      if (added) {
+        writePullListImportLedger(token, { ...latest, pendingAckOpIds: nextAcks }, scope)
+        notifyLedger()
+      }
+      if (ackImport) void flushPendingPullListAcks(token, ackImport)
+    })
+  }
 }
 
 export async function flushPendingPullListDeckUpdates(
@@ -583,26 +645,38 @@ export function unimportedPullListItems(
   const ledger = readPullListImportLedger(token)
   const imported = mergedImportedByItem(token, serverImported)
   const serverByItem = new Map((serverImported ?? []).map((entry) => [entry.itemId, entry]))
+  const localCopyIdsByItem = ledger.importedCopyIdsByItem ?? {}
+  const globalLocalCopyIds = new Set(ledger.importedCopyIds)
   const result: UnimportedPullListItem[] = []
   for (const item of items) {
     const importedCount = imported[item.id] ?? 0
-    const delta = Math.max(0, item.pulled - importedCount)
-    if (delta > 0) {
-      const serverEntry = serverByItem.get(item.id)
-      const importedCopyIds = new Set(ledger.importedCopyIds)
-      if (serverEntry?.copyIds) {
-        for (const copyId of serverEntry.copyIds) importedCopyIds.add(copyId)
+    const serverEntry = serverByItem.get(item.id)
+    const localItemCopyIds = localCopyIdsByItem[item.id]
+    let knownCopyIds: Set<string> | undefined
+    if (serverEntry !== undefined) {
+      if (serverEntry.copyIds !== undefined) {
+        knownCopyIds = new Set(serverEntry.copyIds)
+        if (localItemCopyIds) {
+          for (const copyId of localItemCopyIds) knownCopyIds.add(copyId)
+        }
+        for (const copy of item.pulledCopies ?? []) {
+          if (globalLocalCopyIds.has(copy.id)) knownCopyIds.add(copy.id)
+        }
       }
-      const hasAuthoritativeCopyIds =
-        serverEntry !== undefined ? serverEntry.copyIds !== undefined : true
-      const copies = selectUnimportedCopies(
-        item,
-        delta,
-        importedCount,
-        importedCopyIds,
-        hasAuthoritativeCopyIds,
-      )
-      result.push({ item, quantity: delta, copies })
+    } else if (localItemCopyIds !== undefined || importedCount === 0) {
+      knownCopyIds = new Set(localItemCopyIds ?? [])
+      for (const copy of item.pulledCopies ?? []) {
+        if (globalLocalCopyIds.has(copy.id)) knownCopyIds.add(copy.id)
+      }
+    }
+    const plan = planPullListItemImport({
+      item,
+      upToPulled: item.pulled,
+      importedCount,
+      knownCopyIds,
+    })
+    if (plan.delta > 0) {
+      result.push({ item, quantity: plan.delta, copies: plan.copies })
     }
   }
   return result
@@ -1260,6 +1334,19 @@ function commitPullListOperation(args: {
     const ledger = readPullListImportLedger(args.token)
     const nextImported = { ...ledger.importedByItem }
     const importedCopyIdSet = new Set(ledger.importedCopyIds)
+    const nextImportedCopyIdsByItem: Record<string, string[]> = {}
+    for (const [itemId, ids] of Object.entries(ledger.importedCopyIdsByItem ?? {})) {
+      nextImportedCopyIdsByItem[itemId] = [...ids]
+    }
+    const recordItemCopyIds = (itemId: string, ids: readonly string[]) => {
+      if (ids.length === 0) return
+      const existing = new Set(nextImportedCopyIdsByItem[itemId] ?? [])
+      for (const copyId of ids) {
+        existing.add(copyId)
+        importedCopyIdSet.add(copyId)
+      }
+      nextImportedCopyIdsByItem[itemId] = [...existing]
+    }
     const nextPendingAckOpIds =
       args.queueAck && !ledger.pendingAckOpIds.includes(args.operationId)
         ? [...ledger.pendingAckOpIds, args.operationId]
@@ -1274,7 +1361,7 @@ function commitPullListOperation(args: {
           )
         }
         if (entry.copyIds) {
-          for (const copyId of entry.copyIds) importedCopyIdSet.add(copyId)
+          recordItemCopyIds(entry.itemId, entry.copyIds)
         }
       }
     }
@@ -1285,6 +1372,7 @@ function commitPullListOperation(args: {
       const nextLedger: PullListImportLedger = {
         importedByItem: nextImported,
         importedCopyIds: [...importedCopyIdSet],
+        importedCopyIdsByItem: nextImportedCopyIdsByItem,
         appliedOpIds: ledger.appliedOpIds,
         ...(ledger.pendingClaim && ledger.pendingClaim.operationId !== args.operationId
           ? { pendingClaim: ledger.pendingClaim }
@@ -1323,7 +1411,10 @@ function commitPullListOperation(args: {
 
     for (const { item, quantity, copies } of activeGranted) {
       nextImported[item.id] = (nextImported[item.id] ?? 0) + quantity
-      for (const copy of copies) importedCopyIdSet.add(copy.id)
+      recordItemCopyIds(
+        item.id,
+        copies.map((copy) => copy.id),
+      )
       batchDeductions.push({
         itemId: item.id,
         id: item.id,
@@ -1371,6 +1462,7 @@ function commitPullListOperation(args: {
     const nextLedger: PullListImportLedger = {
       importedByItem: nextImported,
       importedCopyIds: [...importedCopyIdSet],
+      importedCopyIdsByItem: nextImportedCopyIdsByItem,
       appliedOpIds: [...ledger.appliedOpIds, args.operationId],
       ...(ledger.pendingClaim && ledger.pendingClaim.operationId !== args.operationId
         ? { pendingClaim: ledger.pendingClaim }

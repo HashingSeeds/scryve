@@ -486,6 +486,7 @@ export function CardSearch({
   // why: the deck is a place only once it is built; the extras choice lasts for one scan session.
   const [scanDeck, setScanDeck] = useState<{ place: string; extra: string | undefined }>()
   const deckScans = useRef(new Map<number, DeckScan>())
+  const unresolvedLostCards = useRef<ListEntry[]>([])
   const removedDeckScans = useRef(
     new Map<
       number,
@@ -1579,8 +1580,25 @@ export function CardSearch({
         const restoreError = onAdd(scan.replacedCard)
         if (restoreError) return { error: restoreError }
       }
+      if (scan.lostCards?.length) {
+        const lost = restoreLostCards(scan.lostCards)
+        if (lost.error) {
+          deckScans.current.set(scanId, {
+            ...scan,
+            slot: { kind: "extra", section: scan.slot.section },
+            replacedCard: undefined,
+            lostCards: lost.remaining,
+          })
+          return { error: lost.error }
+        }
+      }
       const slot: DeckScanSlot = { kind: "extra", section: scan.slot.section }
-      deckScans.current.set(scanId, { ...scan, slot, replacedCard: undefined })
+      deckScans.current.set(scanId, {
+        ...scan,
+        slot,
+        replacedCard: undefined,
+        lostCards: undefined,
+      })
       return slot
     }
     const targetCard = (deckCards ?? []).find((card) => deckReplaceTargetId(card) === targetId)
@@ -2023,6 +2041,9 @@ export function CardSearch({
   }
 
   function startScanning() {
+    if (unresolvedLostCards.current.length > 0) {
+      unresolvedLostCards.current = restoreLostCards(unresolvedLostCards.current).remaining
+    }
     const place = deckKey && !scansByName ? deckPlace(deckKey)?.id : undefined
     // why: scanning into a deck with no cards yet builds its list, so extras go to the main deck.
     const extra = deckCards?.length
@@ -3074,6 +3095,14 @@ export function CardSearch({
               : undefined
           }
           onClose={() => {
+            const pendingLost: ListEntry[] = [...unresolvedLostCards.current]
+            for (const scan of deckScans.current.values()) {
+              if (scan.lostCards?.length) pendingLost.push(...scan.lostCards)
+            }
+            for (const removed of removedDeckScans.current.values()) {
+              if (removed.lostCards?.length) pendingLost.push(...removed.lostCards)
+            }
+            unresolvedLostCards.current = restoreLostCards(pendingLost).remaining
             scannedEntries.current.clear()
             scannedEntriesById.current.clear()
             removedScannedEntries.current.clear()

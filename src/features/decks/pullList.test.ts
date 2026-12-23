@@ -816,8 +816,10 @@ describe("pullList helpers", () => {
     expect(pendingPullListDeckUpdateCount(token)).toBe(5)
     expect(ackedOpIds).toEqual([parentOpId, `${parentOpId}:deck:0`])
 
-    clearPendingPullListDeckUpdates(token)
+    clearPendingPullListDeckUpdates(token, ackImport)
     expect(pendingPullListDeckUpdateCount(token)).toBe(0)
+    await Promise.resolve()
+    expect(ackedOpIds).toEqual([parentOpId, `${parentOpId}:deck:0`, `${parentOpId}:deck:1`])
   })
 
   it("does not re-dispatch a deck batch that a concurrent flush already completed", async () => {
@@ -944,5 +946,24 @@ describe("pullList helpers", () => {
     expect(alt11?.printingId).toBe("name:unlisted promo:alt:11")
     expect(alt10?.imageUrl).toBeUndefined()
     expect(alt11?.imageUrl).toBeUndefined()
+  })
+
+  it("shows a rescanned copy as unimported after the previously imported copy was removed", () => {
+    const token = "token-client-rescan"
+    const rescannedItem: PullListItem = {
+      id: "bolt-1",
+      name: "Lightning Bolt",
+      quantity: 2,
+      pulled: 1,
+      pulledCopies: [{ id: "c-new", printingId: "2x2-1", finish: "foil" }],
+    }
+    const unimported = unimportedPullListItems(
+      token,
+      [rescannedItem],
+      [{ itemId: "bolt-1", quantity: 1, copyIds: ["c-old"] }],
+    )
+    expect(unimported).toHaveLength(1)
+    expect(unimported[0]?.quantity).toBe(1)
+    expect(unimported[0]?.copies?.map((c) => c.id)).toEqual(["c-new"])
   })
 })

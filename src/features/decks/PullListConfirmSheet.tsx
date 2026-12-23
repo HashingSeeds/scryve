@@ -98,6 +98,7 @@ export function PullListConfirmSheet({
   const [updateDeckChoice, setUpdateDeckChoice] = useState<boolean>()
   const [error, setError] = useState<string>()
   const [submitting, setSubmitting] = useState(false)
+  const [flushingDeck, setFlushingDeck] = useState(false)
 
   if (
     !visible &&
@@ -149,20 +150,25 @@ export function PullListConfirmSheet({
     let cancelled = false
     if (ackImport) void flushPendingPullListAcks(token, ackImport)
     if (applyDeckUpdates) {
-      void flushPendingPullListDeckUpdates(token, applyDeckUpdates, ackImport).then((result) => {
-        if (!mountedRef.current || tokenRef.current !== token) return
-        if (result.updatedCount > 0) {
-          onAddedRef.current?.({
-            importedCount: 0,
-            deckUpdatedCount: result.updatedCount,
-            deckUpdateFailed: result.failed,
-          })
-        }
-        if (!cancelled && result.failed) {
-          setError(translate("decks:pullList.deckUpdateFailed"))
-        }
-        if (ackImport) void flushPendingPullListAcks(token, ackImport)
-      })
+      setFlushingDeck(true)
+      void flushPendingPullListDeckUpdates(token, applyDeckUpdates, ackImport)
+        .then((result) => {
+          if (!mountedRef.current || tokenRef.current !== token) return
+          if (result.updatedCount > 0) {
+            onAddedRef.current?.({
+              importedCount: 0,
+              deckUpdatedCount: result.updatedCount,
+              deckUpdateFailed: result.failed,
+            })
+          }
+          if (!cancelled && result.failed) {
+            setError(translate("decks:pullList.deckUpdateFailed"))
+          }
+          if (ackImport) void flushPendingPullListAcks(token, ackImport)
+        })
+        .finally(() => {
+          if (mountedRef.current) setFlushingDeck(false)
+        })
     }
     return () => {
       cancelled = true
@@ -280,8 +286,8 @@ export function PullListConfirmSheet({
         applyDeckUpdates,
         updateDeckList: canUpdateDeck && updateDeckChecked,
       })
-      if (result.importedCount > 0) {
-        onAdded?.({
+      if (result.importedCount > 0 || result.deckUpdatedCount > 0 || result.deckUpdateFailed) {
+        onAddedRef.current?.({
           importedCount: result.importedCount,
           deckUpdatedCount: result.deckUpdatedCount,
           deckUpdateFailed: result.deckUpdateFailed,
@@ -330,9 +336,9 @@ export function PullListConfirmSheet({
           <TextAction
             testID="pull-list-confirm-skip-deck"
             tx="decks:pullList.skipDeckUpdate"
-            disabled={submitting}
+            disabled={submitting || flushingDeck}
             onPress={() => {
-              clearPendingPullListDeckUpdates(token)
+              clearPendingPullListDeckUpdates(token, ackImport)
               setError(undefined)
               onAddedRef.current?.({
                 importedCount: 0,
@@ -502,10 +508,10 @@ export function PullListConfirmSheet({
             <Button
               testID="pull-list-confirm-retry-deck"
               preset="primary"
-              disabled={submitting || !applyDeckUpdates}
+              disabled={submitting || flushingDeck || !applyDeckUpdates}
               tx="decks:pullList.updateDeckList"
               onPress={async () => {
-                if (!applyDeckUpdates || submitting) return
+                if (!applyDeckUpdates || submitting || flushingDeck) return
                 setSubmitting(true)
                 setError(undefined)
                 try {
@@ -535,10 +541,10 @@ export function PullListConfirmSheet({
             <Button
               testID="pull-list-confirm-skip-deck"
               preset="secondary"
-              disabled={submitting}
+              disabled={submitting || flushingDeck}
               tx="decks:pullList.skipDeckUpdate"
               onPress={() => {
-                clearPendingPullListDeckUpdates(token)
+                clearPendingPullListDeckUpdates(token, ackImport)
                 setError(undefined)
                 onAddedRef.current?.({
                   importedCount: 0,
