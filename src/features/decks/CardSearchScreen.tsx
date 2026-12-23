@@ -89,7 +89,7 @@ import type { StoredCollectionEntry } from "@/storage/localDbTypes"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { convexErrorMessage, convexRetryAfterMs } from "@/utils/convexError"
-import { storage } from "@/utils/storage"
+import { loadString, remove, saveString, storage } from "@/utils/storage"
 import { useStableCallbacks } from "@/utils/useStableCallbacks"
 
 import {
@@ -190,7 +190,43 @@ type DeckScan = {
   card: SearchCard
   entry?: ListEntry
   replacedCard?: ListEntry
+  replacedCardLost?: true
   lostCards?: ListEntry[]
+}
+
+function lostCardsStorageKey(deckKey: string | undefined): string | undefined {
+  if (!deckKey) return undefined
+  return `deckScan.lostCards.${currentCollectionScope()}.${deckKey}`
+}
+
+function loadUnresolvedLostCards(deckKey: string | undefined): ListEntry[] {
+  const key = lostCardsStorageKey(deckKey)
+  if (!key) return []
+  const raw = loadString(key)
+  if (!raw) return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (entry): entry is ListEntry =>
+        Boolean(entry) &&
+        typeof entry === "object" &&
+        typeof (entry as { name?: unknown }).name === "string" &&
+        typeof (entry as { quantity?: unknown }).quantity === "number",
+    )
+  } catch {
+    return []
+  }
+}
+
+function saveUnresolvedLostCards(deckKey: string | undefined, cards: readonly ListEntry[]): void {
+  const key = lostCardsStorageKey(deckKey)
+  if (!key) return
+  if (cards.length === 0) {
+    remove(key)
+  } else {
+    saveString(key, JSON.stringify(cards))
+  }
 }
 
 export type CardSearchCollection = {
@@ -1410,6 +1446,7 @@ export function CardSearch({
               ...scan,
               slot: withoutEntrySlot(),
               entry: undefined,
+              replacedCardLost: true,
             })
           }
           return { error: swap.error }
@@ -1428,6 +1465,7 @@ export function CardSearch({
             slot: { kind: "extra", section: undefined },
             entry: undefined,
             replacedCard: undefined,
+            replacedCardLost: undefined,
             lostCards: lost.remaining,
           })
           return { error: lost.error }
@@ -1439,6 +1477,7 @@ export function CardSearch({
         slot,
         entry: undefined,
         replacedCard: undefined,
+        replacedCardLost: undefined,
         lostCards: undefined,
       })
       return slot
@@ -1458,6 +1497,7 @@ export function CardSearch({
             ...scan,
             slot: withoutEntrySlot(),
             entry: undefined,
+            ...(scan.replacedCard ? { replacedCardLost: true as const } : {}),
           })
         }
         return { error: swap.error }
@@ -1471,6 +1511,7 @@ export function CardSearch({
               ...scan,
               slot: withoutEntrySlot(),
               entry: undefined,
+              replacedCardLost: true,
             })
             return { error: joinParts([restoreError, rollback.error]) }
           }
@@ -1501,7 +1542,13 @@ export function CardSearch({
       }
     }
     const slot: DeckScanSlot = { kind: "extra", section: next }
-    deckScans.current.set(scanId, { ...scan, slot, entry, replacedCard: undefined })
+    deckScans.current.set(scanId, {
+      ...scan,
+      slot,
+      entry,
+      replacedCard: undefined,
+      replacedCardLost: undefined,
+    })
     return slot
   }
 
@@ -1587,6 +1634,7 @@ export function CardSearch({
             ...scan,
             slot: { kind: "extra", section: scan.slot.section },
             replacedCard: undefined,
+            replacedCardLost: undefined,
             lostCards: lost.remaining,
           })
           return { error: lost.error }
@@ -1597,6 +1645,7 @@ export function CardSearch({
         ...scan,
         slot,
         replacedCard: undefined,
+        replacedCardLost: undefined,
         lostCards: undefined,
       })
       return slot
@@ -1621,6 +1670,7 @@ export function CardSearch({
               ...(scan.slot.replaced ? { replaced: scan.slot.replaced } : {}),
             },
             entry: undefined,
+            replacedCardLost: true,
           })
         }
         return { error: swapOldSection.error }
@@ -1646,6 +1696,7 @@ export function CardSearch({
               ...(scan.slot.replaced ? { replaced: scan.slot.replaced } : {}),
             },
             entry: undefined,
+            replacedCardLost: true,
             ...(swapTargetSection.lostPrevious
               ? { lostCards: [...(scan.lostCards ?? []), nextReplaced] }
               : {}),
@@ -1660,6 +1711,7 @@ export function CardSearch({
             },
             entry: undefined,
             replacedCard: nextReplaced,
+            replacedCardLost: true,
           })
         } else {
           deckScans.current.set(scanId, {
@@ -1667,6 +1719,7 @@ export function CardSearch({
             slot: { kind: "extra", section: undefined },
             entry: undefined,
             replacedCard: undefined,
+            replacedCardLost: undefined,
           })
         }
         return { error: joinParts([swapTargetSection.error, rollback.error]) }
@@ -1701,6 +1754,7 @@ export function CardSearch({
               },
               entry,
               replacedCard: nextReplaced,
+              replacedCardLost: undefined,
               lostCards: [...(scan.lostCards ?? []), scan.replacedCard],
             })
           }
@@ -1732,6 +1786,7 @@ export function CardSearch({
               replaced: { name: targetCard.name, section: targetSection },
             },
             replacedCard: nextReplaced,
+            replacedCardLost: true,
           })
         }
         return { error: swap.error }
@@ -1745,7 +1800,13 @@ export function CardSearch({
       section: targetSection,
       replaced: { name: targetCard.name, section: targetSection },
     }
-    deckScans.current.set(scanId, { ...scan, slot, entry, replacedCard: nextReplaced })
+    deckScans.current.set(scanId, {
+      ...scan,
+      slot,
+      entry,
+      replacedCard: nextReplaced,
+      replacedCardLost: undefined,
+    })
     return slot
   }
 
@@ -1939,6 +2000,7 @@ export function CardSearch({
                   : {}),
               },
               entry: undefined,
+              replacedCardLost: true,
             })
           }
           return { error: swap.error }
@@ -1958,6 +2020,7 @@ export function CardSearch({
             slot: { kind: "extra", section: undefined },
             entry: undefined,
             replacedCard: undefined,
+            replacedCardLost: undefined,
             lostCards: lost.remaining,
           })
           return { error: lost.error }
@@ -2040,10 +2103,30 @@ export function CardSearch({
     return true
   }
 
+  function readPendingLostCards(): ListEntry[] {
+    return deckKey ? loadUnresolvedLostCards(deckKey) : unresolvedLostCards.current
+  }
+
+  function persistUnresolvedLostCards(cards: ListEntry[]) {
+    unresolvedLostCards.current = cards
+    saveUnresolvedLostCards(deckKey, cards)
+  }
+
+  const restorePendingLostRef = useRef<() => void>(() => {})
+  restorePendingLostRef.current = () => {
+    const pending = readPendingLostCards()
+    if (pending.length === 0) return
+    const result = restoreLostCards(pending)
+    persistUnresolvedLostCards(result.remaining)
+  }
+
+  useEffect(() => {
+    if (scanning) return
+    restorePendingLostRef.current()
+  }, [deckKey, deckCards, scanning])
+
   function startScanning() {
-    if (unresolvedLostCards.current.length > 0) {
-      unresolvedLostCards.current = restoreLostCards(unresolvedLostCards.current).remaining
-    }
+    restorePendingLostRef.current()
     const place = deckKey && !scansByName ? deckPlace(deckKey)?.id : undefined
     // why: scanning into a deck with no cards yet builds its list, so extras go to the main deck.
     const extra = deckCards?.length
@@ -3095,14 +3178,20 @@ export function CardSearch({
               : undefined
           }
           onClose={() => {
-            const pendingLost: ListEntry[] = [...unresolvedLostCards.current]
+            const pendingLost: ListEntry[] = [...readPendingLostCards()]
             for (const scan of deckScans.current.values()) {
               if (scan.lostCards?.length) pendingLost.push(...scan.lostCards)
+              if (scan.replacedCard && scan.replacedCardLost) pendingLost.push(scan.replacedCard)
             }
             for (const removed of removedDeckScans.current.values()) {
               if (removed.lostCards?.length) pendingLost.push(...removed.lostCards)
+              if (removed.replacedCard && removed.replacedCardRemoved) {
+                pendingLost.push(removed.replacedCard)
+              }
             }
-            unresolvedLostCards.current = restoreLostCards(pendingLost).remaining
+            const restored = restoreLostCards(pendingLost)
+            persistUnresolvedLostCards(restored.remaining)
+            if (restored.error) setMessage(restored.error)
             scannedEntries.current.clear()
             scannedEntriesById.current.clear()
             removedScannedEntries.current.clear()

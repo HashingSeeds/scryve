@@ -811,30 +811,42 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
   ): Promise<boolean> | boolean {
     const tracked = scanCopiesRef.current.get(scanId)
     if (!tracked) return false
+    const currentItem = applyPendingOps(serverItemsRef.current, pendingOpsRef.current).find(
+      (item) => item.id === tracked.itemId,
+    )
+    const nameChanged =
+      nameSearchKey(update.name) !== nameSearchKey(tracked.copy.name ?? currentItem?.name ?? "")
     const hasConfirmedPrinting = Boolean(update.printingId)
     const printing = update.printingId
       ? catalogDb.getPrinting(pullList.game, update.printingId)
       : undefined
     const cardId = hasConfirmedPrinting
-      ? (printing?.cardId ?? tracked.copy.cardId)
-      : tracked.copy.cardId
+      ? (printing?.cardId ?? (nameChanged ? undefined : tracked.copy.cardId))
+      : nameChanged
+        ? undefined
+        : tracked.copy.cardId
     const setCode = hasConfirmedPrinting
       ? (printing?.setCode ?? update.setCode)
-      : tracked.copy.setCode
+      : nameChanged
+        ? undefined
+        : tracked.copy.setCode
     const collectorNumber = hasConfirmedPrinting
       ? (printing?.collectorNumber ?? update.collectorNumber)
-      : tracked.copy.collectorNumber
+      : nameChanged
+        ? undefined
+        : tracked.copy.collectorNumber
     const imageUrl = hasConfirmedPrinting
       ? (printing?.imageUrl ?? update.imageUrl)
-      : tracked.copy.imageUrl
+      : nameChanged
+        ? undefined
+        : tracked.copy.imageUrl
     const smallImageUrl = hasConfirmedPrinting
       ? (printing?.smallImageUrl ?? update.smallImageUrl ?? update.imageUrl)
-      : tracked.copy.smallImageUrl
-    const currentItem = applyPendingOps(serverItemsRef.current, pendingOpsRef.current).find(
-      (item) => item.id === tracked.itemId,
-    )
+      : nameChanged
+        ? undefined
+        : tracked.copy.smallImageUrl
     const violatesRequestedPrinting = Boolean(
-      hasConfirmedPrinting &&
+      (hasConfirmedPrinting || nameChanged) &&
       tracked.mode === "match" &&
       currentItem &&
       (nameSearchKey(update.name) !== nameSearchKey(currentItem.name) ||
@@ -863,7 +875,14 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       ...(tracked.mode !== "add" ? { replacement: isReplacement } : {}),
     }
     const nextCopy: PullListPulledCopy = {
-      ...tracked.copy,
+      ...(nameChanged && !hasConfirmedPrinting
+        ? {
+            id: tracked.copyId,
+            finish: tracked.copy.finish,
+            condition: tracked.copy.condition,
+            language: tracked.copy.language,
+          }
+        : tracked.copy),
       ...patch,
       id: tracked.copyId,
       ...(isReplacement ? { replacement: true } : { replacement: undefined }),
@@ -1219,9 +1238,14 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
                 smallImageUrl: singleCopy.smallImageUrl,
               }
             }
-            const singleCopyHasOwnPrinting = Boolean(
+            const singleCopyHasDifferentPrinting = Boolean(
               singleCopy &&
-              (singleCopy.printingId || singleCopy.setCode || singleCopy.collectorNumber),
+              ((singleCopy.printingId && singleCopy.printingId !== focusedItem.printingId) ||
+                (singleCopy.setCode &&
+                  singleCopy.setCode.toLowerCase() !== focusedItem.setCode?.toLowerCase()) ||
+                (singleCopy.collectorNumber &&
+                  singleCopy.collectorNumber.toLowerCase() !==
+                    focusedItem.collectorNumber?.toLowerCase())),
             )
             const resolvedSingle = singleCopy
               ? resolveCopyCatalogPrinting(
@@ -1241,27 +1265,27 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
                 focusedItem.cardId ??
                 resolvedSingle?.printingId ??
                 singleCopy?.printingId ??
-                (singleCopyHasOwnPrinting ? undefined : focusedItem.printingId),
+                (singleCopyHasDifferentPrinting ? undefined : focusedItem.printingId),
               printingId:
                 resolvedSingle?.printingId ??
                 singleCopy?.printingId ??
-                (singleCopyHasOwnPrinting ? undefined : focusedItem.printingId),
+                (singleCopyHasDifferentPrinting ? undefined : focusedItem.printingId),
               setCode:
                 resolvedSingle?.setCode ??
                 singleCopy?.setCode ??
-                (singleCopyHasOwnPrinting ? undefined : focusedItem.setCode),
+                (singleCopyHasDifferentPrinting ? undefined : focusedItem.setCode),
               collectorNumber:
                 resolvedSingle?.collectorNumber ??
                 singleCopy?.collectorNumber ??
-                (singleCopyHasOwnPrinting ? undefined : focusedItem.collectorNumber),
+                (singleCopyHasDifferentPrinting ? undefined : focusedItem.collectorNumber),
               imageUrl:
                 singleCopy?.imageUrl ??
                 resolvedSingle?.imageUrl ??
-                (singleCopyHasOwnPrinting ? undefined : focusedItem.imageUrl),
+                (singleCopyHasDifferentPrinting ? undefined : focusedItem.imageUrl),
               smallImageUrl:
                 singleCopy?.smallImageUrl ??
                 resolvedSingle?.smallImageUrl ??
-                (singleCopyHasOwnPrinting ? undefined : focusedItem.smallImageUrl),
+                (singleCopyHasDifferentPrinting ? undefined : focusedItem.smallImageUrl),
             }
           })()}
         />

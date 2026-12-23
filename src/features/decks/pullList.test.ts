@@ -1,6 +1,7 @@
 import {
   buildPullListDeckChanges,
   clearPendingPullListDeckUpdates,
+  flushPendingPullListAcks,
   flushPendingPullListDeckUpdates,
   formatPullListCopiesSummary,
   importPullListFinds,
@@ -960,10 +961,115 @@ describe("pullList helpers", () => {
     const unimported = unimportedPullListItems(
       token,
       [rescannedItem],
-      [{ itemId: "bolt-1", quantity: 1, copyIds: ["c-old"] }],
+      [{ itemId: "bolt-1", quantity: 2, manualQuantity: 1, copyIds: ["c-old"] }],
     )
     expect(unimported).toHaveLength(1)
     expect(unimported[0]?.quantity).toBe(1)
     expect(unimported[0]?.copies?.map((c) => c.id)).toEqual(["c-new"])
+  })
+
+  it("imports a viewer's replacement copy locally even when importedByItem already equals pulled", async () => {
+    const token = "token-viewer-rescan"
+    const originalItem: PullListItem = {
+      id: "bolt-viewer",
+      name: "Lightning Bolt",
+      quantity: 2,
+      pulled: 1,
+      pulledCopies: [
+        { id: "c-old", name: "Lightning Bolt", printingId: "lea-161", finish: "nonfoil" },
+      ],
+    }
+    const first = await importPullListFinds({
+      token,
+      title: "Viewer Pulls",
+      game: "mtg",
+      place: "unsorted",
+      items: [originalItem],
+      selections: unimportedPullListItems(token, [originalItem]),
+    })
+    expect(first.importedCount).toBe(1)
+
+    const replacedItem: PullListItem = {
+      ...originalItem,
+      pulled: 1,
+      pulledCopies: [
+        { id: "c-new", name: "Lightning Bolt", printingId: "2x2-117", finish: "foil" },
+      ],
+    }
+    const unimported = unimportedPullListItems(token, [replacedItem])
+    expect(unimported).toHaveLength(1)
+    expect(unimported[0]?.copies?.map((c) => c.id)).toEqual(["c-new"])
+
+    const second = await importPullListFinds({
+      token,
+      title: "Viewer Pulls",
+      game: "mtg",
+      place: "unsorted",
+      items: [replacedItem],
+      selections: unimported,
+    })
+    expect(second.importedCount).toBe(1)
+    expect(unimportedPullListItems(token, [replacedItem])).toEqual([])
+  })
+
+  it("durably queues discarded in-flight deck update opIds for ack while deferring execution until settlement", async () => {
+    const token = "token-discard-inflight-durable"
+    const offeredItem: PullListItem = {
+      id: "offer-ring",
+      name: "Sol Ring",
+      quantity: 1,
+      pulled: 1,
+      offered: true,
+      pulledCopies: [{ id: "ring-1", name: "Sol Ring", printingId: "cmm-410", finish: "nonfoil" }],
+    }
+    let resolveDeckUpdate!: (value: {
+      status: "updated" | "not_found"
+      appliedCount: number
+      skippedCount: number
+    }) => void
+    const deckUpdatePromise = new Promise<{
+      status: "updated" | "not_found"
+      appliedCount: number
+      skippedCount: number
+    }>((resolve) => {
+      resolveDeckUpdate = resolve
+    })
+    const acked: string[] = []
+    const ackImport = async ({ operationId }: { operationId: string }) => {
+      acked.push(operationId)
+    }
+
+    await importPullListFinds({
+      token,
+      title: "Durable Discard Pulls",
+      game: "mtg",
+      place: "unsorted",
+      sourceDeckKey: "deck-durable-discard",
+      items: [offeredItem],
+      selections: [{ item: offeredItem, quantity: 1, copies: offeredItem.pulledCopies }],
+      updateDeckList: true,
+      applyDeckUpdates: async () => {
+        throw new Error("offline")
+      },
+    })
+    const pendingBatchOpId =
+      readPullListImportLedger(token).pendingDeckUpdateBatches[0]?.operationId
+    expect(pendingBatchOpId).toBeDefined()
+
+    const flushTask = flushPendingPullListDeckUpdates(token, () => deckUpdatePromise, ackImport)
+    clearPendingPullListDeckUpdates(token, ackImport)
+
+    expect(readPullListImportLedger(token).pendingDeckUpdateBatches).toEqual([])
+    expect(readPullListImportLedger(token).pendingAckOpIds).toContain(pendingBatchOpId)
+
+    await flushPendingPullListAcks(token, ackImport)
+    expect(acked).not.toContain(pendingBatchOpId)
+
+    resolveDeckUpdate({ status: "updated", appliedCount: 1, skippedCount: 0 })
+    await flushTask
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(acked).toContain(pendingBatchOpId)
+    expect(readPullListImportLedger(token).pendingAckOpIds).not.toContain(pendingBatchOpId)
   })
 })

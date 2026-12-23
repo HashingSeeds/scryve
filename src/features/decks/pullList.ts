@@ -93,6 +93,7 @@ export interface PendingDeckUpdateBatch {
 export interface ServerImportedCount {
   itemId: string
   quantity: number
+  manualQuantity?: number
   copyIds?: readonly string[]
   copies?: readonly PullListPulledCopy[]
 }
@@ -118,6 +119,7 @@ export type ReconcileToBuyFn = (
 
 export interface PullListImportLedger {
   importedByItem: Record<string, number>
+  importedManualByItem?: Record<string, number>
   importedCopyIds: string[]
   importedCopyIdsByItem?: Record<string, string[]>
   appliedOpIds: string[]
@@ -244,6 +246,7 @@ export function readPullListImportLedger(
   if (!raw) {
     return {
       importedByItem: {},
+      importedManualByItem: {},
       importedCopyIds: [],
       importedCopyIdsByItem: {},
       appliedOpIds: [],
@@ -261,6 +264,14 @@ export function readPullListImportLedger(
       for (const [id, count] of Object.entries(parsed.importedByItem)) {
         if (typeof count === "number" && Number.isFinite(count) && count > 0) {
           importedByItem[id] = Math.floor(count)
+        }
+      }
+    }
+    const importedManualByItem: Record<string, number> = {}
+    if (parsed.importedManualByItem && typeof parsed.importedManualByItem === "object") {
+      for (const [id, count] of Object.entries(parsed.importedManualByItem)) {
+        if (typeof count === "number" && Number.isFinite(count) && count >= 0) {
+          importedManualByItem[id] = Math.floor(count)
         }
       }
     }
@@ -353,6 +364,7 @@ export function readPullListImportLedger(
     }
     return {
       importedByItem,
+      importedManualByItem,
       importedCopyIds,
       importedCopyIdsByItem,
       appliedOpIds,
@@ -364,6 +376,7 @@ export function readPullListImportLedger(
   } catch {
     return {
       importedByItem: {},
+      importedManualByItem: {},
       importedCopyIds: [],
       importedCopyIdsByItem: {},
       appliedOpIds: [],
@@ -381,6 +394,7 @@ function writePullListImportLedger(
 ): void {
   if (
     Object.keys(ledger.importedByItem).length === 0 &&
+    Object.keys(ledger.importedManualByItem ?? {}).length === 0 &&
     ledger.importedCopyIds.length === 0 &&
     Object.keys(ledger.importedCopyIdsByItem ?? {}).length === 0 &&
     ledger.appliedOpIds.length === 0 &&
@@ -423,7 +437,7 @@ export async function flushPendingPullListAcks(
       continue
     }
     const flightKey = `${startingScope}:${token}:${operationId}`
-    if (inFlightAckKeys.has(flightKey)) continue
+    if (inFlightAckKeys.has(flightKey) || inFlightDeckUpdatePromises.has(flightKey)) continue
     inFlightAckKeys.add(flightKey)
     try {
       await ackImport({ operationId })
@@ -479,20 +493,18 @@ export function clearPendingPullListDeckUpdates(token: string, ackImport?: AckIm
   if (ledger.pendingDeckUpdateBatches.length === 0) return
   const discardedIds = ledger.pendingDeckUpdateBatches.map((batch) => batch.operationId)
   const inFlightForToken: Promise<unknown>[] = []
-  const immediateAckIds: string[] = []
-  const deferredAckIds: string[] = []
+  let hasImmediate = false
   for (const opId of discardedIds) {
     const flightKey = `${scope}:${token}:${opId}`
     const inflight = inFlightDeckUpdatePromises.get(flightKey)
     if (inflight) {
       inFlightForToken.push(inflight)
-      deferredAckIds.push(opId)
     } else {
-      immediateAckIds.push(opId)
+      hasImmediate = true
     }
   }
   const nextPendingAckOpIds = [...ledger.pendingAckOpIds]
-  for (const opId of immediateAckIds) {
+  for (const opId of discardedIds) {
     if (!nextPendingAckOpIds.includes(opId)) nextPendingAckOpIds.push(opId)
   }
   writePullListImportLedger(
@@ -505,26 +517,13 @@ export function clearPendingPullListDeckUpdates(token: string, ackImport?: AckIm
     scope,
   )
   notifyLedger()
-  if (ackImport && immediateAckIds.length > 0) {
+  if (ackImport && hasImmediate) {
     void flushPendingPullListAcks(token, ackImport)
   }
-  if (deferredAckIds.length > 0) {
+  if (inFlightForToken.length > 0 && ackImport) {
     void Promise.allSettled(inFlightForToken).then(() => {
       if (currentCollectionScope() !== scope) return
-      const latest = readPullListImportLedger(token, scope)
-      const nextAcks = [...latest.pendingAckOpIds]
-      let added = false
-      for (const opId of deferredAckIds) {
-        if (!nextAcks.includes(opId)) {
-          nextAcks.push(opId)
-          added = true
-        }
-      }
-      if (added) {
-        writePullListImportLedger(token, { ...latest, pendingAckOpIds: nextAcks }, scope)
-        notifyLedger()
-      }
-      if (ackImport) void flushPendingPullListAcks(token, ackImport)
+      void flushPendingPullListAcks(token, ackImport)
     })
   }
 }
@@ -586,6 +585,7 @@ export async function flushPendingPullListDeckUpdates(
             )
             changed = true
           }
+          inFlightDeckUpdatePromises.delete(flightKey)
           if (ackImport && currentCollectionScope() === startingScope) {
             await flushPendingPullListAcks(token, ackImport)
           }
@@ -646,33 +646,43 @@ export function unimportedPullListItems(
   const imported = mergedImportedByItem(token, serverImported)
   const serverByItem = new Map((serverImported ?? []).map((entry) => [entry.itemId, entry]))
   const localCopyIdsByItem = ledger.importedCopyIdsByItem ?? {}
+  const localManualByItem = ledger.importedManualByItem ?? {}
   const globalLocalCopyIds = new Set(ledger.importedCopyIds)
   const result: UnimportedPullListItem[] = []
   for (const item of items) {
     const importedCount = imported[item.id] ?? 0
     const serverEntry = serverByItem.get(item.id)
     const localItemCopyIds = localCopyIdsByItem[item.id]
+    const localManual = localManualByItem[item.id]
     let knownCopyIds: Set<string> | undefined
+    let importedManualCount: number | undefined
     if (serverEntry !== undefined) {
-      if (serverEntry.copyIds !== undefined) {
-        knownCopyIds = new Set(serverEntry.copyIds)
+      if (serverEntry.copyIds !== undefined || serverEntry.manualQuantity !== undefined) {
+        knownCopyIds = new Set(serverEntry.copyIds ?? [])
         if (localItemCopyIds) {
           for (const copyId of localItemCopyIds) knownCopyIds.add(copyId)
         }
         for (const copy of item.pulledCopies ?? []) {
           if (globalLocalCopyIds.has(copy.id)) knownCopyIds.add(copy.id)
         }
+        if (serverEntry.manualQuantity !== undefined) {
+          importedManualCount = Math.max(serverEntry.manualQuantity, localManual ?? 0)
+        } else if (localManual !== undefined) {
+          importedManualCount = localManual
+        }
       }
-    } else if (localItemCopyIds !== undefined || importedCount === 0) {
+    } else if (localItemCopyIds !== undefined || localManual !== undefined || importedCount === 0) {
       knownCopyIds = new Set(localItemCopyIds ?? [])
       for (const copy of item.pulledCopies ?? []) {
         if (globalLocalCopyIds.has(copy.id)) knownCopyIds.add(copy.id)
       }
+      importedManualCount = localManual
     }
     const plan = planPullListItemImport({
       item,
       upToPulled: item.pulled,
       importedCount,
+      importedManualCount,
       knownCopyIds,
     })
     if (plan.delta > 0) {
@@ -1333,6 +1343,7 @@ function commitPullListOperation(args: {
   localCardDb.transaction(() => {
     const ledger = readPullListImportLedger(args.token)
     const nextImported = { ...ledger.importedByItem }
+    const nextImportedManualByItem = { ...(ledger.importedManualByItem ?? {}) }
     const importedCopyIdSet = new Set(ledger.importedCopyIds)
     const nextImportedCopyIdsByItem: Record<string, string[]> = {}
     for (const [itemId, ids] of Object.entries(ledger.importedCopyIdsByItem ?? {})) {
@@ -1360,6 +1371,12 @@ function commitPullListOperation(args: {
             Math.floor(entry.quantity),
           )
         }
+        if (entry.manualQuantity !== undefined) {
+          nextImportedManualByItem[entry.itemId] = Math.max(
+            nextImportedManualByItem[entry.itemId] ?? 0,
+            Math.floor(entry.manualQuantity),
+          )
+        }
         if (entry.copyIds) {
           recordItemCopyIds(entry.itemId, entry.copyIds)
         }
@@ -1371,6 +1388,7 @@ function commitPullListOperation(args: {
       mergeServerImported()
       const nextLedger: PullListImportLedger = {
         importedByItem: nextImported,
+        importedManualByItem: nextImportedManualByItem,
         importedCopyIds: [...importedCopyIdSet],
         importedCopyIdsByItem: nextImportedCopyIdsByItem,
         appliedOpIds: ledger.appliedOpIds,
@@ -1410,7 +1428,13 @@ function commitPullListOperation(args: {
     const batchDeductions: PendingToBuyDeduction[] = []
 
     for (const { item, quantity, copies } of activeGranted) {
-      nextImported[item.id] = (nextImported[item.id] ?? 0) + quantity
+      const priorImported = nextImported[item.id] ?? 0
+      const priorCopyCount = nextImportedCopyIdsByItem[item.id]?.length ?? 0
+      const priorManual =
+        nextImportedManualByItem[item.id] ?? Math.max(0, priorImported - priorCopyCount)
+      const manualDelta = Math.max(0, quantity - copies.length)
+      nextImported[item.id] = priorImported + quantity
+      nextImportedManualByItem[item.id] = priorManual + manualDelta
       recordItemCopyIds(
         item.id,
         copies.map((copy) => copy.id),
@@ -1461,6 +1485,7 @@ function commitPullListOperation(args: {
 
     const nextLedger: PullListImportLedger = {
       importedByItem: nextImported,
+      importedManualByItem: nextImportedManualByItem,
       importedCopyIds: [...importedCopyIdSet],
       importedCopyIdsByItem: nextImportedCopyIdsByItem,
       appliedOpIds: [...ledger.appliedOpIds, args.operationId],
@@ -1649,16 +1674,39 @@ export async function importPullListFinds(args: {
     }
   } else {
     const ledger = readPullListImportLedger(args.token)
+    const localCopyIdsByItem = ledger.importedCopyIdsByItem ?? {}
+    const localManualByItem = ledger.importedManualByItem ?? {}
+    const globalLocalCopyIds = new Set(ledger.importedCopyIds)
     const clamped: UnimportedPullListItem[] = []
     for (const selection of args.selections) {
-      const alreadyImported = ledger.importedByItem[selection.item.id] ?? 0
-      const available = Math.max(0, selection.item.pulled - alreadyImported)
-      const quantity = Math.min(available, Math.max(0, Math.floor(selection.quantity)))
+      const importedCount = ledger.importedByItem[selection.item.id] ?? 0
+      const localItemCopyIds = localCopyIdsByItem[selection.item.id]
+      const localManual = localManualByItem[selection.item.id]
+      const knownCopyIds =
+        localItemCopyIds !== undefined || localManual !== undefined || importedCount === 0
+          ? new Set([
+              ...(localItemCopyIds ?? []),
+              ...(selection.item.pulledCopies ?? [])
+                .map((copy) => copy.id)
+                .filter((id) => globalLocalCopyIds.has(id)),
+            ])
+          : undefined
+      const plan = planPullListItemImport({
+        item: selection.item,
+        upToPulled: selection.item.pulled,
+        importedCount,
+        importedManualCount: localManual,
+        knownCopyIds,
+      })
+      const quantity = Math.min(plan.delta, Math.max(0, Math.floor(selection.quantity)))
       if (quantity > 0) {
+        const copies = selection.copies
+          ? selection.copies.filter((copy) => !knownCopyIds?.has(copy.id)).slice(0, quantity)
+          : plan.copies.slice(0, quantity)
         clamped.push({
           item: selection.item,
           quantity,
-          ...(selection.copies ? { copies: selection.copies.slice(0, quantity) } : {}),
+          copies,
         })
       }
     }

@@ -618,26 +618,32 @@ export const updatePulledCopy = mutation({
     if (copyIndex === -1) return { updated: false }
 
     const existingCopy = copies[copyIndex]
+    const nameChanged = Boolean(
+      args.patch.name &&
+      nameSearchKey(args.patch.name) !== nameSearchKey(existingCopy.name ?? item.name),
+    )
     const nextName = args.patch.name ?? existingCopy.name
-    const nextPrintingId = args.patch.printingId ?? existingCopy.printingId
-    const nextSetCode = args.patch.setCode ?? existingCopy.setCode
-    const nextCollectorNumber = args.patch.collectorNumber ?? existingCopy.collectorNumber
+    const nextCardId = args.patch.cardId ?? (nameChanged ? undefined : existingCopy.cardId)
+    const nextPrintingId =
+      args.patch.printingId ?? (nameChanged ? undefined : existingCopy.printingId)
+    const nextSetCode = args.patch.setCode ?? (nameChanged ? undefined : existingCopy.setCode)
+    const nextCollectorNumber =
+      args.patch.collectorNumber ?? (nameChanged ? undefined : existingCopy.collectorNumber)
     const sameParentPrinting =
       (!nextName || nameSearchKey(nextName) === nameSearchKey(item.name)) &&
       (!nextPrintingId || nextPrintingId === item.printingId) &&
       (!nextSetCode || nextSetCode === item.setCode) &&
       (!nextCollectorNumber || nextCollectorNumber === item.collectorNumber)
     const printingChanged = Boolean(
+      nameChanged ||
       (args.patch.printingId && args.patch.printingId !== existingCopy.printingId) ||
       (args.patch.setCode && args.patch.setCode !== existingCopy.setCode) ||
-      (args.patch.collectorNumber && args.patch.collectorNumber !== existingCopy.collectorNumber) ||
-      (args.patch.name &&
-        nameSearchKey(args.patch.name) !== nameSearchKey(existingCopy.name ?? item.name)),
+      (args.patch.collectorNumber && args.patch.collectorNumber !== existingCopy.collectorNumber),
     )
     const mergedRaw: PullListPulledCopy = {
       id: existingCopy.id,
       name: nextName,
-      cardId: args.patch.cardId ?? existingCopy.cardId,
+      cardId: nextCardId,
       printingId: nextPrintingId,
       setCode: nextSetCode,
       collectorNumber: nextCollectorNumber,
@@ -862,7 +868,11 @@ export const claimImport = mutation({
         entry.itemId,
         {
           quantity: entry.quantity,
-          copyIds: entry.copyIds ? new Set(entry.copyIds) : undefined,
+          manualQuantity: entry.manualQuantity,
+          copyIds:
+            entry.copyIds !== undefined || entry.manualQuantity !== undefined
+              ? new Set(entry.copyIds ?? [])
+              : undefined,
         },
       ]),
     )
@@ -889,6 +899,7 @@ export const claimImport = mutation({
         item: serverItem,
         upToPulled,
         importedCount: currentImported,
+        importedManualCount: currentEntry?.manualQuantity,
         knownCopyIds,
       })
       if (plan.delta > 0) {
@@ -897,11 +908,19 @@ export const claimImport = mutation({
           name: copy.name ?? serverItem.name,
         }))
         const grantedCopyIds = grantedCopies.map((copy) => copy.id)
+        const priorManual =
+          currentEntry?.manualQuantity !== undefined
+            ? currentEntry.manualQuantity
+            : knownCopyIds !== undefined
+              ? Math.max(0, currentImported - knownCopyIds.size)
+              : Math.max(0, currentImported - plan.inferredLegacyCopyIds.length)
+        const nextManualQuantity = priorManual + plan.manualDelta
         const nextCopyIds = new Set(knownCopyIds ?? plan.inferredLegacyCopyIds)
         for (const copyId of grantedCopyIds) nextCopyIds.add(copyId)
         importedByItem.set(itemId, {
           quantity: currentImported + plan.delta,
-          copyIds: nextCopyIds.size > 0 ? nextCopyIds : undefined,
+          manualQuantity: nextManualQuantity,
+          copyIds: nextCopyIds,
         })
         granted.push({
           itemId,
@@ -911,13 +930,28 @@ export const claimImport = mutation({
       }
     }
 
-    const nextImported: PullListImportQuantity[] = [...importedByItem.entries()]
-      .filter(([, entry]) => entry.quantity > 0)
-      .map(([itemId, entry]) => ({
+    const nextImported: PullListImportQuantity[] = []
+    for (const [itemId, entry] of importedByItem.entries()) {
+      if (entry.quantity <= 0) continue
+      const serverItem = serverItems.get(itemId)
+      if (!serverItem) continue
+      const liveCopyIds = new Set((serverItem.pulledCopies ?? []).map((copy) => copy.id))
+      const prunedCopyIds = entry.copyIds
+        ? [...entry.copyIds].filter((copyId) => liveCopyIds.has(copyId))
+        : undefined
+      const manualQuantity =
+        entry.manualQuantity !== undefined
+          ? entry.manualQuantity
+          : entry.copyIds !== undefined
+            ? Math.max(0, entry.quantity - entry.copyIds.size)
+            : undefined
+      nextImported.push({
         itemId,
         quantity: entry.quantity,
-        ...(entry.copyIds && entry.copyIds.size > 0 ? { copyIds: [...entry.copyIds] } : {}),
-      }))
+        ...(manualQuantity !== undefined ? { manualQuantity } : {}),
+        ...(prunedCopyIds && prunedCopyIds.length > 0 ? { copyIds: prunedCopyIds } : {}),
+      })
+    }
     const nextRecentOps = [...currentRecentOps, { operationId, granted }]
     const now = Date.now()
 

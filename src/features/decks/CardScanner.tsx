@@ -2493,16 +2493,21 @@ function ScanSession({
     setOpenSwipeId(undefined)
     setReviewMenu(undefined)
     setClosing(true)
-    await Promise.all(corrections.current)
+    const drainCorrections = async () => {
+      while (corrections.current.size > 0) {
+        await Promise.all([...corrections.current])
+      }
+    }
+    await drainCorrections()
     await addWaitingCards()
-    const results = (
-      await Promise.all(
-        [...lookups.current.entries()].map(async ([id, promise]) => ({
-          id,
-          result: await promise,
-        })),
-      )
+    const settledLookups = await Promise.all(
+      [...lookups.current.entries()].map(async ([id, promise]) => ({
+        id,
+        result: await promise,
+      })),
     )
+    await drainCorrections()
+    const results = settledLookups
       .filter(({ id }) => !removedIds.current.has(id))
       .map(({ result }) => result)
     const failed = results.filter((result) => "error" in result).length
