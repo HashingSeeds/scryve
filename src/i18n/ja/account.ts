@@ -350,6 +350,11 @@ export default {
       waitForBilling: "課金がアカウントに接続されるまでお待ちのうえ、もう一度お試しください。",
       foilWebOnly: "FoilはWebでのみ購入できます。",
       manageBeforeFoil: "Foilに切り替える前に、現在のサブスクリプションを管理してください。",
+      commercialWebOnly: "VendorおよびStoreプランはWeb版でのみ利用できます。",
+      alreadyVendor: "すでにScryve Vendorが有効です。",
+      alreadyStore: "すでにScryve Storeのアクセス権があります。",
+      manageBeforeCommercial:
+        "プランを切り替える前に、現在のサブスクリプションを管理してください。",
       productNotInStore: "{{productId}}は現在のストアでは利用できません。",
       paywallFailed: "Scryve Proのペイウォールでリクエストを完了できませんでした。",
       noManagementPage: "このカスタマーのサブスクリプション管理ページはまだ利用できません。",
@@ -368,6 +373,49 @@ export default {
     openingCheckout: "チェックアウトを開いています…",
     choose: "Foilサポーターを選ぶ",
     purchasesUnavailable: "このビルドでは購入できません。",
+  },
+  vendor: {
+    pageTitle: "Scryve Vendor & Store",
+    title: "Vendor & Store",
+    headline: "ブース出店者やカードショップ向けに設計",
+    description:
+      "POS連携不要・単一アカウントのScryve Vendorから始めるか、ファウンディングストアに参加して複数スタッフ機能やPOSツールの形づくりにご協力ください。",
+    vendorBadge: "単一アカウント・POS連携不要の基本構成",
+    vendorTitle: "Scryve Vendor",
+    vendorDescription: "POSを連携しないブース出店者や単一カウンターのショップ向けです。",
+    vendorBulletPro: "モバイルとWebのScryve Proの全機能",
+    vendorBulletSync: "最大{{limit}}件のコレクションデータに対応する大容量クラウド同期",
+    vendorBulletWorkflow: "大量スキャン、ピッキングリスト、イベント対応",
+    vendorBulletExports: "シンプルなCSVエクスポートと今後対応予定のレジ集計の引き継ぎ",
+    vendorUnavailable:
+      "Scryve Vendorの購入手続きはまだ利用できません。時間をおいて再度ご確認いただくか、サポートにお問い合わせください。",
+    storeBadge: "ファウンディングストア · 今後の機能開発に参加",
+    storeTitle: "Scryve Store",
+    storeDescription:
+      "今後登場する複数スタッフ機能やPOSツールに直接意見を取り入れたいカードショップ向けです。",
+    storeBulletVendor: "Scryve Vendorの全機能（{{limit}}件の同期データを含む）",
+    storeBulletShape: "ファウンディングストアの優先権で先行リリース機能の決定に参加",
+    storeBulletMultiStaff: "今後追加予定の複数スタッフ対応ショップアカウントおよび店舗権限",
+    storeBulletPos: "今後追加予定のSquareおよびShopifyのレジ決済連携とイベントチケット同期",
+    storeUnavailable:
+      "Scryve Storeの購入手続きはまだ利用できません。時間をおいて再度ご確認いただくか、サポートにお問い合わせください。",
+    monthlyPrice: "{{price}}/月",
+    yearlyPrice: "{{price}}/年",
+    monthlyRenews: "解約するまで毎月自動更新されます。",
+    yearlyRenews: "解約するまで毎年自動更新されます。",
+    chooseMonthly: "月額を選択",
+    chooseYearly: "年額を選択",
+    openingCheckout: "チェックアウトを開いています…",
+    loadingPlans: "プランを読み込み中…",
+    signInPrompt:
+      "サインインして最新のプラン料金を確認し、Scryveアカウントにサブスクリプションを連携してください。",
+    alreadyStore: "このアカウントではすでにScryve Storeが有効です。",
+    alreadyVendor:
+      "このアカウントではすでにScryve Vendorが有効です。プランを切り替えるには、サブスクリプションを管理してください。",
+    alreadyPro:
+      "すでにScryve Proのアクセス権があります。プランを切り替える前に、現在のサブスクリプションを管理してください。",
+    manageSubscription: "サブスクリプションを管理",
+    purchasesUnavailable: "このビルドでは購入機能を利用できません。",
   },
   legalDocument: {
     lastUpdated: "最終更新日：{{date}}",

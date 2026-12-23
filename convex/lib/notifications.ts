@@ -75,7 +75,16 @@ export async function notifyFeedbackReply(
   )
 }
 
-export async function notifyRenewal(ctx: MutationCtx, userId: Id<"users">, foil: boolean) {
+export type RenewalPlan = "pro" | "foil" | "vendor" | "store"
+
+const RENEWAL_TITLES: Record<RenewalPlan, string> = {
+  pro: "Scryve Pro",
+  foil: "Scryve Foil",
+  vendor: "Scryve Vendor",
+  store: "Scryve Store",
+}
+
+export async function notifyRenewal(ctx: MutationCtx, userId: Id<"users">, plan: RenewalPlan) {
   const devices = await ctx.db
     .query("pushDevices")
     .withIndex("by_user_id", (q) => q.eq("userId", userId))
@@ -86,7 +95,7 @@ export async function notifyRenewal(ctx: MutationCtx, userId: Id<"users">, foil:
       .filter((device) => device.renewalReminders)
       .map((device) => ({
         to: device.token,
-        title: foil ? "Scryve Foil" : "Scryve Pro",
+        title: RENEWAL_TITLES[plan],
         body: RENEWS_SOON[notificationLocale(device.locale)],
         data: { url: "/account" },
       })),

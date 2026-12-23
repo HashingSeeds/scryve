@@ -7,16 +7,32 @@ import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
-import { COUNT_PRO_ENTITLEMENT_ID } from "./config"
+import { COUNT_PRO_ENTITLEMENT_ID, STORE_ENTITLEMENT_ID, VENDOR_ENTITLEMENT_ID } from "./config"
 import { useRevenueCat } from "./RevenueCatContext"
 
-const PLAN_TITLES = { Foil: "Scryve Foil", Pro: "Scryve Pro" } as const
+const PLAN_TITLES = {
+  Store: "Scryve Store",
+  Vendor: "Scryve Vendor",
+  Foil: "Scryve Foil",
+  Pro: "Scryve Pro",
+} as const
 
 export function SubscriptionControls() {
   const { themed } = useAppTheme()
   const billing = useRevenueCat()
-  const entitlement = billing.customerInfo?.entitlements.all[COUNT_PRO_ENTITLEMENT_ID]
-  const planName = billing.isFoil ? "Foil" : "Pro"
+  const entitlement =
+    (billing.isStore ? billing.customerInfo?.entitlements.all[STORE_ENTITLEMENT_ID] : undefined) ??
+    (billing.isVendor
+      ? billing.customerInfo?.entitlements.all[VENDOR_ENTITLEMENT_ID]
+      : undefined) ??
+    billing.customerInfo?.entitlements.all[COUNT_PRO_ENTITLEMENT_ID]
+  const planName = billing.isStore
+    ? "Store"
+    : billing.isVendor
+      ? "Vendor"
+      : billing.isFoil
+        ? "Foil"
+        : "Pro"
   const expiration = entitlement?.expirationDate
     ? formatDate(new Date(entitlement.expirationDate))
     : null

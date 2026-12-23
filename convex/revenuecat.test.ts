@@ -8,36 +8,63 @@ const apiKey = "sk_test_revenuecat"
 
 function subscriberResponse({
   enabled,
+  vendor = false,
+  store = false,
   observedAt,
   sandbox = false,
   expiresDate,
   gracePeriodExpiresDate = null,
   productIdentifier = "scryve_pro_monthly",
+  vendorProductIdentifier = "vendor_monthly",
+  storeProductIdentifier = "store_monthly",
   originalAppUserId,
 }: {
   enabled: boolean
+  vendor?: boolean
+  store?: boolean
   observedAt: number
   sandbox?: boolean
   expiresDate?: string
   gracePeriodExpiresDate?: string | null
   productIdentifier?: string
+  vendorProductIdentifier?: string
+  storeProductIdentifier?: string
   originalAppUserId?: string
 }) {
+  const effectiveExpires = expiresDate ?? new Date(observedAt + 86_400_000).toISOString()
+  const entitlements: Record<string, unknown> = {}
+  const subscriptions: Record<string, unknown> = {}
+  if (enabled) {
+    entitlements["Count Pro"] = {
+      expires_date: effectiveExpires,
+      grace_period_expires_date: gracePeriodExpiresDate,
+      product_identifier: productIdentifier,
+    }
+    subscriptions[productIdentifier] = { is_sandbox: sandbox }
+  }
+  if (vendor) {
+    entitlements["Scryve Vendor"] = {
+      expires_date: effectiveExpires,
+      grace_period_expires_date: gracePeriodExpiresDate,
+      product_identifier: vendorProductIdentifier,
+    }
+    subscriptions[vendorProductIdentifier] = { is_sandbox: sandbox }
+  }
+  if (store) {
+    entitlements["Scryve Store"] = {
+      expires_date: effectiveExpires,
+      grace_period_expires_date: gracePeriodExpiresDate,
+      product_identifier: storeProductIdentifier,
+    }
+    subscriptions[storeProductIdentifier] = { is_sandbox: sandbox }
+  }
   return new Response(
     JSON.stringify({
       request_date_ms: observedAt,
       subscriber: {
         original_app_user_id: originalAppUserId,
-        entitlements: enabled
-          ? {
-              "Count Pro": {
-                expires_date: expiresDate ?? new Date(observedAt + 86_400_000).toISOString(),
-                grace_period_expires_date: gracePeriodExpiresDate,
-                product_identifier: productIdentifier,
-              },
-            }
-          : {},
-        subscriptions: { [productIdentifier]: { is_sandbox: sandbox } },
+        entitlements,
+        subscriptions,
       },
     }),
     { status: 200, headers: { "content-type": "application/json" } },
@@ -336,6 +363,8 @@ describe("RevenueCat entitlement sync", () => {
         unlimitedDecks: true,
         deckAnalytics: true,
         deckVersions: true,
+        vendor: false,
+        store: false,
       })
       await expect(actor.query(api.decks.listMine, {})).resolves.toMatchObject({
         capacity: { premium: true, limit: 100 },
@@ -479,5 +508,158 @@ describe("RevenueCat entitlement sync", () => {
     expect(snapshot({ unsubscribe_detected_at: "2026-12-01T00:00:00Z" })).toBeUndefined()
     expect(snapshot({ billing_issues_detected_at: "2026-12-01T00:00:00Z" })).toBeUndefined()
     expect(snapshot({ store: "promotional" })).toBeUndefined()
+
+    const proExpires = "2027-01-01T00:00:00Z"
+    const storeExpires = "2027-02-01T00:00:00Z"
+    expect(
+      readRevenueCatSnapshot(
+        {
+          request_date_ms: 0,
+          subscriber: {
+            entitlements: {
+              "Count Pro": { expires_date: proExpires, product_identifier: "yearly" },
+              "Scryve Store": { expires_date: storeExpires, product_identifier: "store_yearly" },
+            },
+            subscriptions: {
+              yearly: { is_sandbox: false, unsubscribe_detected_at: null },
+              store_yearly: { is_sandbox: false, unsubscribe_detected_at: null },
+            },
+          },
+        },
+        "PRODUCTION",
+      )?.renewsAt,
+    ).toBe(Date.parse(storeExpires))
+  })
+
+  it.each([
+    ["both Scryve Vendor and Count Pro", true, true, false],
+    ["only Scryve Vendor", false, true, false],
+    ["all three Store, Vendor, and Count Pro entitlements", true, true, true],
+    ["only Scryve Store", false, false, true],
+  ])(
+    "grants commercial and Count Pro features when %s are active",
+    async (_label, includeCountPro, includeVendor, includeStore) => {
+      const t = makeConvexTest()
+      const clerkId = `clerk_tier_${includeCountPro}_${includeVendor}_${includeStore}`
+      const actor = await signedIn(t, clerkId)
+      const fetchSpy = jest.spyOn(globalThis, "fetch")
+      const featureEnabled = async (feature: string) =>
+        (await entitlements(t, clerkId)).find((row) => row.feature === feature)?.enabled
+
+      fetchSpy.mockResolvedValueOnce(
+        subscriberResponse({
+          enabled: includeCountPro,
+          vendor: includeVendor,
+          store: includeStore,
+          observedAt: 700,
+          productIdentifier: includeStore ? "store_yearly" : "vendor_yearly",
+          vendorProductIdentifier: includeStore ? "store_yearly" : "vendor_yearly",
+          storeProductIdentifier: "store_yearly",
+        }),
+      )
+      await actor.action(api.revenuecat.syncCurrent, {})
+      await expect(actor.query(api.entitlements.current, {})).resolves.toEqual({
+        fullHistory: true,
+        proDecksLimit: true,
+        unlimitedDecks: true,
+        deckAnalytics: true,
+        deckVersions: true,
+        vendor: true,
+        store: includeStore,
+      })
+      await expect(actor.query(api.decks.listMine, {})).resolves.toMatchObject({
+        capacity: { premium: true, limit: 100 },
+      })
+      expect(await featureEnabled("vendor")).toBe(true)
+      expect(await featureEnabled("store")).toBe(includeStore)
+      expect(await featureEnabled("foil")).toBe(false)
+
+      fetchSpy.mockResolvedValueOnce(
+        subscriberResponse({
+          enabled: includeCountPro,
+          vendor: includeVendor,
+          store: includeStore,
+          sandbox: true,
+          observedAt: 800,
+          productIdentifier: includeStore ? "store_yearly" : "vendor_yearly",
+          vendorProductIdentifier: includeStore ? "store_yearly" : "vendor_yearly",
+          storeProductIdentifier: "store_yearly",
+        }),
+      )
+      await actor.action(api.revenuecat.syncCurrent, {})
+      await expect(actor.query(api.entitlements.current, {})).resolves.toMatchObject({
+        proDecksLimit: false,
+        vendor: false,
+        store: false,
+      })
+
+      fetchSpy.mockResolvedValueOnce(
+        subscriberResponse({
+          enabled: includeCountPro,
+          vendor: includeVendor,
+          store: includeStore,
+          observedAt: 900,
+          expiresDate: new Date(899).toISOString(),
+          gracePeriodExpiresDate: new Date(1000).toISOString(),
+          productIdentifier: includeStore ? "store_yearly" : "vendor_yearly",
+          vendorProductIdentifier: includeStore ? "store_yearly" : "vendor_yearly",
+          storeProductIdentifier: "store_yearly",
+        }),
+      )
+      await actor.action(api.revenuecat.syncCurrent, {})
+      await expect(actor.query(api.entitlements.current, {})).resolves.toMatchObject({
+        proDecksLimit: true,
+        vendor: true,
+        store: includeStore,
+      })
+
+      fetchSpy.mockResolvedValueOnce(
+        subscriberResponse({ enabled: false, vendor: false, store: false, observedAt: 1100 }),
+      )
+      await actor.action(api.revenuecat.syncCurrent, {})
+      await expect(actor.query(api.entitlements.current, {})).resolves.toMatchObject({
+        proDecksLimit: false,
+        deckVersions: false,
+        vendor: false,
+        store: false,
+      })
+    },
+  )
+
+  it("revokes Vendor and Store access on transfer", async () => {
+    const t = makeConvexTest()
+    await signedIn(t, "clerk_store_from")
+    await signedIn(t, "clerk_store_to")
+    jest.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      subscriberResponse({
+        enabled: true,
+        vendor: true,
+        store: true,
+        observedAt: 500,
+        productIdentifier: "store_monthly",
+        vendorProductIdentifier: "store_monthly",
+        storeProductIdentifier: "store_monthly",
+      }),
+    )
+    const flag = async (clerkUserId: string, feature: string) =>
+      (await entitlements(t, clerkUserId)).find((row) => row.feature === feature)?.enabled
+
+    await t.withIdentity({ subject: "clerk_store_from" }).action(api.revenuecat.syncCurrent, {})
+    expect(await flag("clerk_store_from", "vendor")).toBe(true)
+    expect(await flag("clerk_store_from", "store")).toBe(true)
+
+    const response = await sendWebhook(t, {
+      id: "event-store-transfer",
+      type: "TRANSFER",
+      event_timestamp_ms: 500,
+      environment: "PRODUCTION",
+      transferred_from: ["clerk_store_from"],
+      transferred_to: ["clerk_store_to"],
+    })
+    expect(response.status).toBe(200)
+    expect(await flag("clerk_store_from", "vendor")).toBe(false)
+    expect(await flag("clerk_store_from", "store")).toBe(false)
+    expect(await flag("clerk_store_to", "vendor")).toBe(true)
+    expect(await flag("clerk_store_to", "store")).toBe(true)
   })
 })

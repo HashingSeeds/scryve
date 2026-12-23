@@ -132,6 +132,47 @@ describe("push notifications", () => {
     await sync(undefined, 3)
     await remind()
     expect(sent).toHaveLength(1)
+
+    await t.mutation(internal.revenuecat.commitSync, {
+      environment: "PRODUCTION",
+      snapshots: [
+        {
+          appUserIds: ["clerk_ana"],
+          enabled: true,
+          vendor: true,
+          observedAt: 4,
+          renewsAt: hour + RENEWAL_REMINDER_LEAD_MS + 5 * 60 * 1000,
+        },
+      ],
+    })
+    await remind()
+    expect(sent).toHaveLength(2)
+    expect(sent[1]).toMatchObject({
+      to: token("phone"),
+      title: "Scryve Vendor",
+      data: { url: "/account" },
+    })
+
+    await t.mutation(internal.revenuecat.commitSync, {
+      environment: "PRODUCTION",
+      snapshots: [
+        {
+          appUserIds: ["clerk_ana"],
+          enabled: true,
+          vendor: true,
+          store: true,
+          observedAt: 5,
+          renewsAt: hour + RENEWAL_REMINDER_LEAD_MS + 5 * 60 * 1000,
+        },
+      ],
+    })
+    await remind()
+    expect(sent).toHaveLength(3)
+    expect(sent[2]).toMatchObject({
+      to: token("phone"),
+      title: "Scryve Store",
+      data: { url: "/account" },
+    })
   })
 
   it("retries a failed send once, then forgets devices Expo reports as gone", async () => {

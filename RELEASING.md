@@ -117,6 +117,29 @@ Existing clients keep their current API contracts and cached offline access.
    screen labels active `foil_yearly` access as Scryve Foil on web and mobile.
    Keep this product mapped only to the web billing app. Never add a Foil product
    to Apple, Google Play, or the Test Store, or target this offering as the default.
+   For commercial tiers, configure two separate non-default RevenueCat Billing web
+   offerings and two exact entitlement identifiers:
+   - **`Scryve Vendor` (`vendor` offering):** monthly (`$rc_monthly`, product
+     `vendor_monthly`, US$9.99/month) and yearly (`$rc_annual`, product
+     `vendor_yearly`, US$99.99/year). Attach both Vendor products to **both** the
+     `Scryve Vendor` and `Count Pro` entitlements so existing and updated clients
+     grant all Pro features alongside the 500,000-record sync cap.
+   - **`Scryve Store` (`store` offering):** monthly (`$rc_monthly`, product
+     `store_monthly`, US$24.99/month) and yearly (`$rc_annual`, product
+     `store_yearly`, US$249/year). Attach both Store products to **all three**
+     entitlements (`Scryve Store`, `Scryve Vendor`, and `Count Pro`) so active
+     Store subscribers receive Store, Vendor, and Pro access everywhere.
+   Their unlisted web entry is `/play/vendor/`, with no links in ordinary app
+   navigation; the page reads live prices from the `vendor` and `store` offerings
+   and shows an unavailable state per tier until its offering is published. The
+   account screen labels active access in precedence order: `Scryve Store`, then
+   `Scryve Vendor` or `Scryve Foil`, then `Scryve Pro`. Configure RevenueCat
+   Billing's Customer Portal to allow plan changes between `vendor_monthly`,
+   `vendor_yearly`, `store_monthly`, and `store_yearly` so existing subscribers
+   can switch tiers from Manage subscription without double-billing. Keep Vendor
+   and Store products mapped only to the web billing app; never add them to
+   Apple, Google Play, or the Test Store, or make `vendor` or `store` the
+   default offering.
    Set `EXPO_PUBLIC_REVENUECAT_WEB_API_KEY` in the web build environment to the
    RevenueCat Billing public key. Use its `rcb_sb_` sandbox key for isolated web
    purchase testing; the shared Test Store key does not load web billing products.
@@ -146,9 +169,16 @@ Existing clients keep their current API contracts and cached offline access.
    app user ID must remain the Clerk user ID, as the app already configures it.
 6. Verify an isolated sandbox purchase, restore, renewal, cancellation before expiry,
    expiration, and transfer. Check `entitlements.current` and deck capacity as well
-   as the device paywall. Send the same webhook twice and confirm no duplicate
-   grants. A dashboard test event checks delivery and authorization only; it does
-   not prove entitlement sync.
+   as the device paywall. For Scryve Vendor and Scryve Store, complete sandbox
+   purchases through `/play/vendor/` using the `rcb_sb_` key against a `SANDBOX`
+   Convex backend, and confirm `entitlements.current` returns `vendor: true,
+   store: false` for Vendor and `vendor: true, store: true` for Store alongside
+   Pro features, the account screen shows `Scryve Vendor` or `Scryve Store`, and
+   `sync.push` accepts live records above the standard 100,000 cap up to 500,000
+   for both tiers. Also verify a sandbox Vendor-to-Store plan change through the
+   Customer Portal updates `entitlements.current` to `store: true`. Send the same webhook twice and
+   confirm no duplicate grants. A dashboard test event checks delivery and
+   authorization only; it does not prove entitlement sync.
 7. Publish the client after backend verification. It checks existing subscribers
    when billing and the signed-in profile are ready, after purchase or restore,
    and after reconnect. Older clients gain server access through webhooks; for an

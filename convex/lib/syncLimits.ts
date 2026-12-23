@@ -1,3 +1,7 @@
+// why: an abuse guard against unbounded storage, not a product cap. Counts records that are not deleted.
+export const MAX_SYNC_RECORDS = 100_000
+export const MAX_VENDOR_SYNC_RECORDS = 500_000
+
 const MAX_SYNC_ID_LENGTH = 128
 // why: a real entry's text is a few hundred characters; this bounds bytes, which the row rate limit cannot.
 const MAX_RECORD_TEXT = 4096

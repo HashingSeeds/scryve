@@ -950,6 +950,8 @@ export default defineSchema({
     appUserId: v.string(),
     enabled: v.boolean(),
     foil: v.optional(v.boolean()),
+    vendor: v.optional(v.boolean()),
+    store: v.optional(v.boolean()),
     environment: v.union(v.literal("PRODUCTION"), v.literal("SANDBOX")),
     observedAt: v.number(),
     renewsAt: v.optional(v.number()),

@@ -15,6 +15,8 @@ const snapshotValidator = v.object({
   appUserIds: v.array(v.string()),
   enabled: v.boolean(),
   foil: v.optional(v.boolean()),
+  vendor: v.optional(v.boolean()),
+  store: v.optional(v.boolean()),
   observedAt: v.number(),
   renewsAt: v.optional(v.number()),
   transferRevocation: v.optional(v.boolean()),
@@ -70,6 +72,8 @@ export const commitSync = internalMutation({
         const value = {
           enabled: snapshot.enabled,
           foil: snapshot.foil,
+          vendor: snapshot.vendor,
+          store: snapshot.store,
           environment: args.environment,
           observedAt: snapshot.observedAt,
           renewsAt: snapshot.enabled ? snapshot.renewsAt : undefined,

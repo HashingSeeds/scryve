@@ -8,6 +8,7 @@ import {
   limitSyncWrite,
   MAX_SYNC_BATCH,
   MAX_SYNC_RECORDS,
+  maxSyncRecordsForUser,
   pulledSyncRecordValidator,
   requireSyncUser,
   syncRecordValidator,
@@ -119,8 +120,10 @@ export const push = mutation({
       (count, { record, existing }) => count + Number(isLive(record)) - Number(isLive(existing)),
       previousLive,
     )
-    if (liveRecords > MAX_SYNC_RECORDS && liveRecords > previousLive)
-      return { status: "limit_reached" as const, limit: MAX_SYNC_RECORDS }
+    if (liveRecords > MAX_SYNC_RECORDS && liveRecords > previousLive) {
+      const limit = await maxSyncRecordsForUser(ctx, user)
+      if (liveRecords > limit) return { status: "limit_reached" as const, limit }
+    }
 
     const revision = previousRevision + 1
     for (const { record, existing } of applied) {
