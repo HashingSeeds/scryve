@@ -1815,10 +1815,30 @@ const decks = {
     scanAlreadyPulled: "Already pulled: {{card}}",
     // Non-blocking feedback when a scanned card is not on the pull list.
     scanNotOnList: "Not on this list: {{card}}",
+    // Non-blocking feedback when a scanned card matches an open card name on the pull list, but in a different printing than requested.
+    scanDifferentPrinting: "Different printing: {{card}}",
+    // Feedback after the clerk adds a scanned off-list card to the pull list.
+    scanAddedOffList: "Added: {{card}}",
+    // Feedback after a scanned card is recorded as a replacement for another card on the pull list.
+    scanReplaced: "{{card}} replaces {{target}}",
+    // Scanner button on a pending off-list card that adds it to the pull list as an extra offered card.
+    addToListAction: "Add to list",
+    // One-tap scanner shortcut when a scanned card is a different printing of an open card on the pull list.
+    replaceCardAction: "Replace {{card}}",
     // Section heading over cards that still have copies left to pull.
     remaining: "Remaining",
     // Section heading over cards whose needed copies have all been pulled.
     pulled: "Pulled",
+    // Section heading over extra cards the clerk added that were not on the original pull list.
+    addedSection: "Added",
+    // Short badge on an extra card added off-list to distinguish it from requested cards.
+    addedBadge: "Added",
+    // Progress summary count of extra off-list cards added by the clerk, e.g. "2 added".
+    addedCount: "{{count}} added",
+    // Label on a replacement copy showing which requested card on the pull list it substitutes for.
+    replacesCard: "Replaces {{card}}",
+    // Accessibility label for removing an off-list card that was added to the pull list.
+    removeOffered: "Remove {{card}} from list",
     // Shown when a search filter matches no items on the pull list.
     noMatches: "No matching cards",
     // Accessibility label for marking a card pulled.

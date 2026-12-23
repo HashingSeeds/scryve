@@ -17,6 +17,8 @@ export type PullListImportQuantity = Infer<typeof pullListImportQuantityValidato
 
 export const pullListPulledCopyValidator = v.object({
   copyId: v.string(),
+  name: v.optional(v.string()),
+  cardId: v.optional(v.string()),
   printingId: v.optional(v.string()),
   setCode: v.optional(v.string()),
   collectorNumber: v.optional(v.string()),
@@ -25,6 +27,7 @@ export const pullListPulledCopyValidator = v.object({
   language: v.optional(v.string()),
   imageUrl: v.optional(v.string()),
   smallImageUrl: v.optional(v.string()),
+  replacement: v.optional(v.boolean()),
 })
 
 export type PullListPulledCopy = Infer<typeof pullListPulledCopyValidator>
@@ -42,10 +45,11 @@ export const pullListItemValidator = v.object({
   imageUrl: v.optional(v.string()),
   smallImageUrl: v.optional(v.string()),
   pulledCopies: v.optional(v.array(pullListPulledCopyValidator)),
+  offered: v.optional(v.boolean()),
 })
 
 export const pullListItemInputValidator = pullListItemValidator
-  .omit("pulled", "pulledCopies")
+  .omit("pulled", "pulledCopies", "offered")
   .extend({
     pulled: v.optional(v.number()),
   })
