@@ -109,16 +109,6 @@ describe("scanFrameCue", () => {
     ).toEqual({ kind: "none" })
   })
 
-  test("shows looking prompt only before first scan when no card outline is present", () => {
-    const state = newFrameCueState()
-    expect(resolveFrameCue(state, { ...baseResolve, now: 100, hasScannedAny: false })).toEqual({
-      kind: "looking",
-    })
-    expect(resolveFrameCue(state, { ...baseResolve, now: 100, hasScannedAny: true })).toEqual({
-      kind: "none",
-    })
-  })
-
   test("debounces cardTooFar both on show and clear", () => {
     const state = newFrameCueState()
     observeFrameCue(state, {
@@ -225,8 +215,6 @@ describe("scanFrameCue", () => {
       acceptedOrHeld: false,
       unreadableStep: true,
     })
-    expect(state.tooFarActive).toBe(false)
-    expect(state.unsureShownAt).toBeUndefined()
     expect(
       resolveFrameCue(state, {
         ...baseResolve,

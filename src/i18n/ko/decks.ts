@@ -422,7 +422,7 @@ export default {
     flag: "잘못된 스캔 표시",
     unflag: "스캔 표시 제거",
     review: "스캔한 카드 확인",
-    log: "스캔 내역",
+    log: "내역",
     showPrices: "가격 표시",
     editPrinting: "판본 편집",
     remove: "제거",

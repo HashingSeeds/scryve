@@ -547,7 +547,7 @@ const decks = {
     unflag: "Unflag scan",
     // Accessibility label for tapping the last scanned card to see every card scanned so far.
     review: "Review scanned cards",
-    // Short header button label in the card scanner that opens the list of scanned cards and destination picker.
+    // Short bottom bar button label in the card scanner that opens the list of scanned cards and destination picker.
     log: "Log",
     // Toggle in the scanner settings sheet that shows or hides card prices on the live scan HUD and scan log.
     showPrices: "Show prices",

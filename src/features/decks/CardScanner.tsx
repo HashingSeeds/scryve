@@ -138,6 +138,7 @@ import {
 } from "./scanConfidence"
 import {
   CAMERA_BACKING,
+  CAMERA_HAIRLINE,
   CAMERA_WARN,
   ON_CAMERA,
   ON_CAMERA_DIM,
@@ -948,7 +949,6 @@ function ScanSession({
   const { width: screenWidth, height: screenHeight } = useWindowDimensions()
   const reducedMotion = useReducedMotion()
   const [readoutRect, setReadoutRect] = useState<LayoutRectangle>()
-  const [readoutRowY, setReadoutRowY] = useState(0)
   const [flight, setFlight] = useState<{
     id: number
     name: string
@@ -963,14 +963,12 @@ function ScanSession({
   const sessionPulse = useSharedValue(0)
   const sessionPulseTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const tint = theme.colors.tint
-  const headerBorderColor = theme.colors.border
   const baseFrameBorder = pausedOnSame ? "rgba(255,255,255,0.42)" : ON_CAMERA
   const flashingFrame = useAnimatedStyle(() => ({
     borderColor: interpolateColor(flash.value, [0, 1], [baseFrameBorder, tint]),
   }))
   const pulsingSession = useAnimatedStyle(() => ({
     transform: [{ scale: 1 + sessionPulse.value * 0.06 }],
-    borderColor: interpolateColor(sessionPulse.value, [0, 1], [headerBorderColor, tint]),
   }))
 
   useEffect(() => {
@@ -3374,10 +3372,7 @@ function ScanSession({
                         ) : null}
                       </>
                     ) : (
-                      <View
-                        style={$readoutEmptyRow}
-                        onLayout={(event) => setReadoutRowY(event.nativeEvent.layout.y)}
-                      >
+                      <View style={$readoutEmptyRow}>
                         <Text
                           size="sm"
                           style={[$onCameraDim, $readoutEmptyText]}
@@ -3731,7 +3726,7 @@ function ScanSession({
                   from={flight.from ?? frame}
                   to={{
                     x: readoutRect.x + READOUT_PADDING + PREVIEW_INSET,
-                    y: readoutRect.y + readoutRowY + READOUT_PADDING + PREVIEW_INSET,
+                    y: readoutRect.y + READOUT_PADDING + PREVIEW_INSET,
                     ...PREVIEW_IMAGE,
                   }}
                 />
