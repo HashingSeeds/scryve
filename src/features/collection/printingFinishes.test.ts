@@ -148,6 +148,14 @@ describe("system finish variants and printing finishes", () => {
       finishes: ["foil"],
       artHash: "0000000000000001",
     })
+    const editionBetaNonfoil = gundamPrinting({
+      printingId: "tcg:699998",
+      collectorNumber: "ST01-001",
+      setCode: "st01",
+      variant: "Edition Beta",
+      finishes: ["nonfoil"],
+      artHash: "0000000000000001",
+    })
     const lrPlus = gundamPrinting({
       printingId: "tcg:641452",
       collectorNumber: "ST01-001",
@@ -160,12 +168,29 @@ describe("system finish variants and printing finishes", () => {
     const choices = finishChoicesForPrinting(
       "gundam",
       lrPlus,
-      [promoFoil, plainNonfoil, lrPlus],
+      [promoFoil, editionBetaNonfoil, plainNonfoil, lrPlus],
       ["nonfoil", "foil"],
     )
     expect(choices.map((choice) => choice.variant ?? choice.finish)).toEqual(["nonfoil", "LR+"])
     expect(choices.find((choice) => choice.finish === "nonfoil")?.printing.printingId).toBe(
       "tcg:641436",
     )
+
+    const pickerNonfoilGroups = groupPrintingsByFinish(
+      sortPrintingsForPicker(
+        "gundam",
+        [promoFoil, editionBetaNonfoil, plainNonfoil, lrPlus],
+        lrPlus.printingId,
+        lrPlus,
+      ),
+      "nonfoil",
+      undefined,
+      ["nonfoil", "foil"],
+      "gundam",
+    )
+    const activeNonfoilGroup = pickerNonfoilGroups.find((group) => group.isActive)
+    expect(
+      pickPrintingForFinish("gundam", lrPlus, activeNonfoilGroup?.printings ?? [])?.printingId,
+    ).toBe("tcg:641436")
   })
 })

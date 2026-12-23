@@ -421,6 +421,7 @@ export function PrintingPickerSheet({
                           game,
                           anchorPrinting,
                           activeGroup.printings,
+                          nextVariant,
                         )
                         if (nextPrinting) setDraftPrintingId(nextPrinting.printingId)
                       }

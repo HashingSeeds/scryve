@@ -70,16 +70,35 @@ export function closestArtworkSibling(
   return best
 }
 
+function selectStandardBasePrinting(
+  game: string,
+  current: CatalogPrinting,
+  candidates: readonly CatalogPrinting[],
+): CatalogPrinting | undefined {
+  if (candidates.length === 0) return undefined
+  if (candidates.some((candidate) => candidate.printingId === current.printingId)) return current
+  if (isFoilTreatmentVariant(current.variant, game)) {
+    const plainCandidates = candidates.filter((candidate) => !candidate.variant)
+    if (plainCandidates.length > 0) return closestArtworkSibling(current, plainCandidates)
+  }
+  return closestArtworkSibling(current, candidates)
+}
+
 export function pickPrintingForFinish(
   game: string,
   anchorPrinting: CatalogPrinting | undefined,
   candidates: readonly CatalogPrinting[],
+  targetVariant?: string,
 ): CatalogPrinting | undefined {
   if (candidates.length === 0) return undefined
   if (!anchorPrinting) return candidates[0]
   const siblingCandidates = candidates.filter((item) =>
     samePrintingSibling(game, anchorPrinting, item),
   )
+  if (siblingCandidates.length === 0) return candidates[0]
+  if (!targetVariant) {
+    return selectStandardBasePrinting(game, anchorPrinting, siblingCandidates) ?? candidates[0]
+  }
   return closestArtworkSibling(anchorPrinting, siblingCandidates) ?? candidates[0]
 }
 
@@ -96,17 +115,12 @@ export function finishChoicesForPrinting(
   if (!siblings.some((candidate) => candidate.printingId === current.printingId)) {
     siblings.unshift(current)
   }
-  const isBaseCandidate = (candidate: CatalogPrinting) =>
-    !isFoilTreatmentVariant(candidate.variant, game) ||
-    (candidate.finishes.includes("nonfoil") && !copyVariant(candidate, "nonfoil", game))
-  const baseCandidates = siblings.filter(isBaseCandidate)
-  const plainBaseCandidates = baseCandidates.filter((candidate) => !candidate.variant)
-  const basePrinting = isBaseCandidate(current)
-    ? current
-    : closestArtworkSibling(
-        current,
-        plainBaseCandidates.length > 0 ? plainBaseCandidates : baseCandidates,
-      )
+  const baseCandidates = siblings.filter(
+    (candidate) =>
+      !isFoilTreatmentVariant(candidate.variant, game) ||
+      (candidate.finishes.includes("nonfoil") && !copyVariant(candidate, "nonfoil", game)),
+  )
+  const basePrinting = selectStandardBasePrinting(game, current, baseCandidates)
 
   const choices: FinishChoice[] = []
   if (basePrinting) {
