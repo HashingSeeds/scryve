@@ -542,10 +542,10 @@ function extractLorcanaHint(raw: readonly string[]): CollectorHint {
 }
 
 const GUNDAM_CODE =
-  /(?:(?:^|[\s[|(])(SP)[\s\]|)]+)?\b((?:GD|ST|EB|SC)[0-9O]{2}|EX[BR]P?|RP?|T)\s*[-–—]\s*([0-9O]{3})(?![0-9O])(?:\s*[\[|(]?\s*(LR|C|U|R)(\+{1,2})(?!\+))?/i
+  /(?:(?:^|[\s[|(])(?:(SP)[\s\]|)]+)?(?:(LR|C|U|R)(\+{1,2})(?!\+)[\s\]|)]+)?)?\b((?:GD|ST|EB|SC)[0-9O]{2}|EX[BR]P?|RP?|T)\s*[-–—]\s*([0-9O]{3})(?![0-9O])(?:\s*[\[|(]?\s*(LR|C|U|R)(\+{1,2})(?!\+))?/i
 const GUNDAM_STANDALONE_SP = /^[\[|(]?SP[\]|)]?$/
 const GUNDAM_STANDALONE_RARITY_PLUS =
-  /^[\[|(]?(LR|C|U|R)(\+{1,2})(?!\+)[\]|)]?(?:\s*[<([]?\d+[>)\]]?)?$/
+  /^(?:[\[|(]?(SP)[\]|)]?\s+)?[\[|(]?(LR|C|U|R)(\+{1,2})(?!\+)[\]|)]?(?:\s*[<([]?\d+[>)\]]?)?$/
 
 const variantHintTokens = (value: string) => value.trim().toUpperCase().split(/\s+/).filter(Boolean)
 
@@ -559,12 +559,13 @@ export function matchesVariantHint(variant: string | undefined, variantHint: str
 }
 
 function extractGundamHint(raw: readonly string[]): CollectorHint {
-  const hasStandaloneSp = raw.some((line) => GUNDAM_STANDALONE_SP.test(line))
+  let hasStandaloneSp = raw.some((line) => GUNDAM_STANDALONE_SP.test(line))
   let standaloneRarityPlus: string | undefined
   for (const line of raw) {
     const rarity = GUNDAM_STANDALONE_RARITY_PLUS.exec(line)
     if (rarity) {
-      standaloneRarityPlus = `${rarity[1]}${rarity[2]}`
+      if (rarity[1]) hasStandaloneSp = true
+      standaloneRarityPlus = `${rarity[2]}${rarity[3]}`
       break
     }
   }
@@ -572,11 +573,14 @@ function extractGundamHint(raw: readonly string[]): CollectorHint {
     const match = GUNDAM_CODE.exec(line)
     if (!match) continue
     const hasSp = Boolean(match[1]) || hasStandaloneSp
-    const rarityPlus =
-      match[4] && match[5] ? `${match[4].toUpperCase()}${match[5]}` : standaloneRarityPlus
+    const leadingRarityPlus =
+      match[2] && match[3] ? `${match[2].toUpperCase()}${match[3]}` : undefined
+    const trailingRarityPlus =
+      match[6] && match[7] ? `${match[6].toUpperCase()}${match[7]}` : undefined
+    const rarityPlus = trailingRarityPlus ?? leadingRarityPlus ?? standaloneRarityPlus
     const variantHint = [hasSp ? "SP" : "", rarityPlus ?? ""].filter(Boolean).join(" ") || undefined
-    const set = match[2].toUpperCase().replaceAll("O", "0")
-    const number = match[3].toUpperCase().replaceAll("O", "0")
+    const set = match[4].toUpperCase().replaceAll("O", "0")
+    const number = match[5].toUpperCase().replaceAll("O", "0")
     return {
       setCode: set.toLowerCase(),
       collectorNumber: `${set}-${number}`,

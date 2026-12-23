@@ -256,6 +256,104 @@ describe("Gundam and One Piece scanner parsing and resolution", () => {
     expect(noDowngrade?.change).toBeUndefined()
   })
 
+  it("prevents art-hash downgrade of tag-selected variants and LR++ to LR+ downgrade", () => {
+    const base = gundamPrinting({
+      printingId: "tcg:700001",
+      cardId: "GD05-001",
+      name: "Wing Zero",
+      nameNormalized: "wing zero",
+      setCode: "gd05",
+      collectorNumber: "GD05-001",
+      finishes: ["nonfoil"],
+      artHash: "0000000000000000",
+    })
+    const lrPlus = gundamPrinting({
+      printingId: "tcg:700002",
+      cardId: "GD05-001",
+      name: "Wing Zero",
+      nameNormalized: "wing zero",
+      setCode: "gd05",
+      collectorNumber: "GD05-001",
+      variant: "LR+",
+      finishes: ["foil"],
+      artHash: "000000000000000f",
+    })
+    const lrPlusPlus = gundamPrinting({
+      printingId: "tcg:700003",
+      cardId: "GD05-001",
+      name: "Wing Zero",
+      nameNormalized: "wing zero",
+      setCode: "gd05",
+      collectorNumber: "GD05-001",
+      variant: "LR++",
+      finishes: ["foil"],
+      artHash: "ffffffffffffffff",
+    })
+    catalogDb.replacePrintings("gundam", [base, lrPlus, lrPlusPlus], "v1")
+    const ctx: ScanSessionContext = {
+      game: "gundam",
+      profile: "gundam",
+      hasNameIndex: true,
+      lockedSet: "",
+      finish: "nonfoil",
+      finishLocked: false,
+      condition: "NM",
+    }
+
+    const state = newScanSession()
+    state.lastAccepted = {
+      id: 2,
+      name: "Wing Zero",
+      printingId: lrPlus.printingId,
+      setCode: "gd05",
+      collectorNumber: "GD05-001",
+      finish: "foil",
+      condition: "NM",
+      evidence: "setAndNumber",
+      language: "en",
+      acceptedAt: 1000,
+    }
+    const withTag = planUpgrade(state, ctx, {
+      name: "Wing Zero",
+      bottomHint: { setCode: "gd05", collectorNumber: "GD05-001", variantHint: "LR+" },
+      frameHasFoilStar: false,
+      lockedSet: "",
+      contradicted: false,
+      artHash: "0000000000000001",
+      now: 1200,
+    })
+    expect(withTag?.change).toBeUndefined()
+
+    const withoutTag = planUpgrade(state, ctx, {
+      name: "Wing Zero",
+      bottomHint: { setCode: "gd05", collectorNumber: "GD05-001" },
+      frameHasFoilStar: false,
+      lockedSet: "",
+      contradicted: false,
+      artHash: "0000000000000001",
+      now: 1300,
+    })
+    expect(withoutTag?.change).toBeUndefined()
+
+    state.lastAccepted = {
+      ...state.lastAccepted,
+      printingId: lrPlusPlus.printingId,
+      visualPick: "art",
+    }
+    const droppedPlus = planUpgrade(state, ctx, {
+      name: "Wing Zero",
+      bottomHint: { setCode: "gd05", collectorNumber: "GD05-001", variantHint: "LR+" },
+      frameHasFoilStar: false,
+      lockedSet: "",
+      contradicted: false,
+      now: 1400,
+    })
+    expect(droppedPlus?.change).toBeUndefined()
+
+    expect(collectorHintFromCardBottom(["SP C+", "GD01-001"], "gundam").variantHint).toBe("SP C+")
+    expect(collectorHintFromCardBottom(["LR+ GD01-001"], "gundam").variantHint).toBe("LR+")
+  })
+
   it("marks Gundam finish green when variantHint matches and amber when absent across multiple choices", () => {
     const baseJudgment = {
       card: "confirmed" as const,

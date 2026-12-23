@@ -248,6 +248,26 @@ function starMatches(
   )
 }
 
+const RARITY_PLUS = /\b(LR|C|U|R)(\+{1,2})(?!\+)/i
+
+function isVariantDowngrade(heldVariant: string | undefined, hint: string): boolean {
+  if (!heldVariant) return false
+  const heldHasSp = matchesVariantHint(heldVariant, "SP")
+  const hintHasSp = hint.toUpperCase().split(/\s+/).includes("SP")
+  if (heldHasSp && !hintHasSp) return true
+  const heldRarity = RARITY_PLUS.exec(heldVariant)
+  const hintRarity = RARITY_PLUS.exec(hint)
+  if (
+    heldRarity &&
+    hintRarity &&
+    heldRarity[1].toUpperCase() === hintRarity[1].toUpperCase() &&
+    heldRarity[2].length > hintRarity[2].length
+  ) {
+    return true
+  }
+  return false
+}
+
 export function planUpgrade(
   state: ScanSessionState,
   ctx: ScanSessionContext,
@@ -275,15 +295,14 @@ export function planUpgrade(
       ? ctx.finish
       : last.finish
   const wantsFoilUpgrade = lastFinish === "nonfoil" && !ctx.finishLocked && input.frameHasFoilStar
-  const lastVariantHasSp = Boolean(
-    lastPrinting?.variant && matchesVariantHint(lastPrinting.variant, "SP"),
-  )
-  const hintHasSp = Boolean(bottomHint.variantHint?.toUpperCase().split(/\s+/).includes("SP"))
+  const effectiveVariantHint =
+    bottomHint.variantHint && !isVariantDowngrade(lastPrinting?.variant, bottomHint.variantHint)
+      ? bottomHint.variantHint
+      : undefined
   const wantsVariantUpgrade = Boolean(
     !ctx.finishLocked &&
-    bottomHint.variantHint &&
-    !(lastVariantHasSp && !hintHasSp) &&
-    (!lastPrinting || !matchesVariantHint(lastPrinting.variant, bottomHint.variantHint)),
+    effectiveVariantHint &&
+    (!lastPrinting || !matchesVariantHint(lastPrinting.variant, effectiveVariantHint)),
   )
   const wantsFirstEdUpgrade =
     lastFinish === "nonfoil" &&
@@ -323,11 +342,11 @@ export function planUpgrade(
     wantsFoilUpgrade || wantsVariantUpgrade ? "foil" : wantsFirstEdUpgrade ? "first_ed" : lastFinish
   // why: a foil star alone says nothing about the printing, so keep the accepted one and only reprice it.
   const hint = wantsPrintingRefine
-    ? { artist: earlierArtist, ...bottomHint }
+    ? { artist: earlierArtist, ...bottomHint, variantHint: effectiveVariantHint }
     : {
         setCode: last.setCode,
         collectorNumber: last.collectorNumber,
-        ...(wantsVariantUpgrade ? { variantHint: bottomHint.variantHint } : {}),
+        ...(effectiveVariantHint ? { variantHint: effectiveVariantHint } : {}),
       }
   // why: a foil star or language upgrade resolves against the symbol's guessed set and number, where a face match would only pick among that guess's siblings.
   const visualMatch = !last.symbolOnly || wantsPrintingRefine
@@ -354,21 +373,29 @@ export function planUpgrade(
   const readImproved = wantsPrintingRefine && refinesEvidence(readEvidence)
   const variantMatchedNext = Boolean(
     wantsVariantUpgrade &&
-    bottomHint.variantHint &&
+    effectiveVariantHint &&
     nextPrinting &&
-    matchesVariantHint(nextPrinting.variant, bottomHint.variantHint),
+    matchesVariantHint(nextPrinting.variant, effectiveVariantHint),
   )
   const printingChanged = Boolean(
     nextPrinting?.printingId &&
     nextPrinting.printingId !== last.printingId &&
     (readImproved || pick || variantMatchedNext),
   )
-  if (
-    last.visualPick &&
-    pick &&
-    printingChanged &&
+  const artDropsVariant = Boolean(
+    pick === "art" &&
+    !readImproved &&
     !variantMatchedNext &&
-    (pick === "art" || last.visualPick === "signature")
+    lastPrinting?.variant &&
+    !nextPrinting?.variant,
+  )
+  if (
+    artDropsVariant ||
+    (last.visualPick &&
+      pick &&
+      printingChanged &&
+      !variantMatchedNext &&
+      (pick === "art" || last.visualPick === "signature"))
   ) {
     return language ? { last, next: { ...last, language }, language } : undefined
   }
