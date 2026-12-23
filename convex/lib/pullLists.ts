@@ -15,6 +15,20 @@ export const pullListImportQuantityValidator = v.object({
 
 export type PullListImportQuantity = Infer<typeof pullListImportQuantityValidator>
 
+export const pullListPulledCopyValidator = v.object({
+  copyId: v.string(),
+  printingId: v.optional(v.string()),
+  setCode: v.optional(v.string()),
+  collectorNumber: v.optional(v.string()),
+  finish: v.optional(v.string()),
+  condition: v.optional(v.string()),
+  language: v.optional(v.string()),
+  imageUrl: v.optional(v.string()),
+  smallImageUrl: v.optional(v.string()),
+})
+
+export type PullListPulledCopy = Infer<typeof pullListPulledCopyValidator>
+
 export const pullListItemValidator = v.object({
   id: v.string(),
   name: v.string(),
@@ -27,11 +41,14 @@ export const pullListItemValidator = v.object({
   condition: v.optional(v.string()),
   imageUrl: v.optional(v.string()),
   smallImageUrl: v.optional(v.string()),
+  pulledCopies: v.optional(v.array(pullListPulledCopyValidator)),
 })
 
-export const pullListItemInputValidator = pullListItemValidator.omit("pulled").extend({
-  pulled: v.optional(v.number()),
-})
+export const pullListItemInputValidator = pullListItemValidator
+  .omit("pulled", "pulledCopies")
+  .extend({
+    pulled: v.optional(v.number()),
+  })
 
 export type PullListItem = Infer<typeof pullListItemValidator>
 export type PullListItemInput = Infer<typeof pullListItemInputValidator>
@@ -63,7 +80,7 @@ export function pullListPayloadBytes(payload: {
   title: string
   game: string
   sourceDeckKey?: string
-  items: readonly PullListItemInput[]
+  items: readonly (PullListItemInput | PullListItem)[]
 }): number {
   return utf8ByteLength(JSON.stringify(payload))
 }

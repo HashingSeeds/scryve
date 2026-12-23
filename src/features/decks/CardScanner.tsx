@@ -1183,6 +1183,7 @@ function ScanSession({
         matchedScanIds.current.add(id)
         unmatchedSymbolScans.current.delete(id)
         scanHaptic("added")
+        updatePendingUndo(undefined)
         const matchedScanned: ScannedCard = {
           ...card,
           ...(symbolOnly ? { symbolOnly: true } : {}),
@@ -1458,6 +1459,7 @@ function ScanSession({
       if (outcome.kind === "matched") {
         matchedScanIds.current.add(id)
         scanHaptic("added")
+        updatePendingUndo(undefined)
         const matchedScanned: ScannedCard = {
           ...upgradedCard,
           symbolOnly: undefined,
@@ -1472,7 +1474,12 @@ function ScanSession({
       }
       scanHaptic("skipped")
     }
-    if (!change && !language) {
+    const matchedSymbolOnly = Boolean(
+      onMatchScan &&
+      matchedScanIds.current.has(last.id) &&
+      addedRef.current.find((card) => card.id === last.id)?.symbolOnly,
+    )
+    if (!change && !language && !(matchedSymbolOnly && confirmedPrinting && onUpdatePrinting)) {
       scan.lastAccepted = next
       noteRefined()
       if (onMatchScan) {
@@ -1525,19 +1532,23 @@ function ScanSession({
       language: next.language,
     }
     if (onMatchScan) {
-      scan.lastAccepted = next
-      noteRefined(finishUpgraded, nextFinish, committed)
-      if (matchedScanIds.current.has(last.id)) {
+      if (!matchedScanIds.current.has(last.id)) {
+        scan.lastAccepted = next
+        noteRefined(finishUpgraded, nextFinish, committed)
+        const pendingSymbolCard = unmatchedSymbolScans.current.get(last.id)
+        if (!pendingSymbolCard || (!committed && !pendingSymbolCard.printingId)) return
+        finishMatchUpgrade(last.id, { ...pendingSymbolCard, ...scannerUpdate })
+        return
+      }
+      if (!onUpdatePrinting || !committed || (matchedSymbolOnly && !confirmedPrinting)) {
+        scan.lastAccepted = next
+        noteRefined(finishUpgraded, nextFinish, committed)
         updateCard(last.id, {
           ...scannerUpdate,
           ...(confirmedPrinting ? { symbolOnly: undefined } : {}),
         })
         return
       }
-      const pendingSymbolCard = unmatchedSymbolScans.current.get(last.id)
-      if (!pendingSymbolCard || (!committed && !pendingSymbolCard.printingId)) return
-      finishMatchUpgrade(last.id, { ...pendingSymbolCard, ...scannerUpdate })
-      return
     }
     const revision = (printingEditRevision.current.get(last.id) ?? 0) + 1
     const queued = waiting.current.find((item) => item.id === last.id)
@@ -1571,7 +1582,10 @@ function ScanSession({
       })
       if (accepted !== false) {
         noteRefined(finishUpgraded, nextFinish, committed)
-        return updateCard(last.id, scannerUpdate)
+        return updateCard(last.id, {
+          ...scannerUpdate,
+          ...(confirmedPrinting ? { symbolOnly: undefined } : {}),
+        })
       }
       if (scan.lastAccepted?.id !== last.id) return
       // why: the row only changes once the deck accepts, so it holds what the deck has; reset evidence so a later frame can retry.
@@ -2290,6 +2304,8 @@ function ScanSession({
       holdCorrection(scan, correction, Date.now())
       setStatus(heldCardStatus(correction.name))
     }
+    matchedScanIds.current.delete(wrong.id)
+    if (scan.lastAccepted?.id === wrong.id) scan.lastAccepted = undefined
     setAdded((current) => current.filter((card) => card.id !== wrong.id))
     const stillWaiting = waiting.current.findIndex((card) => card.id === wrong.id)
     const retryTimer = retryTimers.current.get(wrong.id)
@@ -2336,6 +2352,10 @@ function ScanSession({
     const cameraTally = cameraAdds.current.get(currentCard.id)
     cameraAdds.current.delete(currentCard.id)
     removedIds.current.add(currentCard.id)
+    matchedScanIds.current.delete(currentCard.id)
+    if (scanState.current.lastAccepted?.id === currentCard.id) {
+      scanState.current.lastAccepted = undefined
+    }
     setAdded((current) => current.filter((entry) => entry.id !== currentCard.id))
     const stillWaiting = waiting.current.findIndex((entry) => entry.id === currentCard.id)
     const retryTimer = retryTimers.current.get(currentCard.id)
@@ -2372,6 +2392,7 @@ function ScanSession({
     if (pending.destinationState === "removed") {
       const restored = restoreCard?.(pending.card.id)
       if (restored === false) return
+      if (onMatchScan) matchedScanIds.current.add(pending.card.id)
       lookups.current.set(pending.card.id, Promise.resolve({ imageUrl: pending.card.imageUrl }))
     } else if (pending.destinationState === "cancelled") {
       lookups.current.set(
@@ -2643,7 +2664,9 @@ function ScanSession({
   }
 
   function barItems(card: ScannedCard): ScanBarItem[] {
-    const editsCopy = Boolean((onScanPrinting || deck) && onUpdatePrinting && lastPrinting)
+    const editsCopy = Boolean(
+      (onScanPrinting || onMatchScan || deck) && onUpdatePrinting && lastPrinting,
+    )
     const activeVariant = lastPrinting && copyVariant(lastPrinting, card.finish, game)
     const items: ScanBarItem[] = []
     if (editsCopy && lastPrinting) {
@@ -2678,6 +2701,24 @@ function ScanSession({
         onConfirm:
           printingUncertain || cardUncertain
             ? () => {
+                if (onMatchScan && card.symbolOnly && lastPrinting) {
+                  const price = lookupPrintingPrice(
+                    localizedCatalogGame(game, card.language),
+                    lastPrinting.printingId,
+                    card.finish,
+                    card.condition,
+                  )
+                  editCard(card, {
+                    printing: lastPrinting,
+                    finish: card.finish,
+                    condition: card.condition,
+                    language: card.language,
+                    retailCents: price.retailCents,
+                    buylistCents: price.buylistCents,
+                    confirmed: { card: true, printing: true },
+                  })
+                  return
+                }
                 const nextConfidence = card.confidence
                   ? resolveConfidenceAfterEdit(card.confidence, { card: true, printing: true })
                   : CONFIDENT_SCAN
@@ -4064,7 +4105,7 @@ function ScanSession({
             </>
           ) : (
             <NewScanDefaults
-              choosesCopy={Boolean(onScanPrinting || deck)}
+              choosesCopy={Boolean(onScanPrinting || onMatchScan || deck)}
               deck={deck}
               finishes={gameFinishes}
               finish={finish}

@@ -602,4 +602,287 @@ describe("pull lists", () => {
       imported: [{ itemId: lightningBolt.id, quantity: 2 }],
     })
   })
+
+  it("records, updates, and removes exact pulled copies while keeping pulled in sync", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "pulled-copies-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Exact copies run",
+      game: "mtg",
+      items: [solRing, lightningBolt],
+    })
+
+    await expect(
+      t.mutation(api.pullLists.recordPulledCopy, {
+        token,
+        itemId: lightningBolt.id,
+        copy: { copyId: "   " },
+      }),
+    ).rejects.toThrow("Invalid pulled copy id")
+
+    const first = await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copy: {
+        copyId: "copy-1",
+        printingId: "mh2-10",
+        setCode: "mh2",
+        collectorNumber: "10",
+        finish: "foil",
+        condition: "LP",
+        language: "en",
+        imageUrl: "https://cards.scryfall.io/normal/mh2-10.jpg",
+        smallImageUrl: "javascript:alert(1)",
+      },
+    })
+    expect(first).toEqual({
+      itemId: lightningBolt.id,
+      pulled: 1,
+      copyId: "copy-1",
+      recorded: true,
+    })
+
+    const replay = await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copy: { copyId: "copy-1", printingId: "mh2-10", finish: "foil" },
+    })
+    expect(replay).toEqual(first)
+
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copy: {
+        copyId: "copy-2",
+        printingId: "fdn-123",
+        setCode: "fdn",
+        collectorNumber: "123",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "ja",
+      },
+    })
+
+    let loaded = await resolvePullList(t, token)
+    expect(loaded?.items[1].pulled).toBe(2)
+    expect(loaded?.items[1].pulledCopies).toEqual([
+      {
+        copyId: "copy-1",
+        printingId: "mh2-10",
+        setCode: "mh2",
+        collectorNumber: "10",
+        finish: "foil",
+        condition: "LP",
+        language: "en",
+        imageUrl: "https://cards.scryfall.io/normal/mh2-10.jpg",
+      },
+      {
+        copyId: "copy-2",
+        printingId: "fdn-123",
+        setCode: "fdn",
+        collectorNumber: "123",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "ja",
+      },
+    ])
+
+    const updated = await t.mutation(api.pullLists.updatePulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copy: {
+        copyId: "copy-1",
+        printingId: "lea-161",
+        setCode: "lea",
+        collectorNumber: "161",
+        finish: "etched",
+        condition: "MP",
+        language: "de",
+      },
+    })
+    expect(updated).toEqual({ itemId: lightningBolt.id, copyId: "copy-1", updated: true })
+
+    expect(
+      await t.mutation(api.pullLists.updatePulledCopy, {
+        token,
+        itemId: lightningBolt.id,
+        copy: { copyId: "missing-copy", finish: "foil" },
+      }),
+    ).toEqual({ itemId: lightningBolt.id, copyId: "missing-copy", updated: false })
+
+    const removed = await t.mutation(api.pullLists.removePulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copyId: "copy-1",
+    })
+    expect(removed).toEqual({
+      itemId: lightningBolt.id,
+      pulled: 1,
+      copyId: "copy-1",
+      removed: true,
+    })
+
+    expect(
+      await t.mutation(api.pullLists.removePulledCopy, {
+        token,
+        itemId: lightningBolt.id,
+        copyId: "copy-1",
+      }),
+    ).toEqual({ itemId: lightningBolt.id, pulled: 1, copyId: "copy-1", removed: false })
+
+    loaded = await resolvePullList(t, token)
+    expect(loaded?.items[1].pulled).toBe(1)
+    expect(loaded?.items[1].pulledCopies?.map((c) => c.copyId)).toEqual(["copy-2"])
+
+    await t.mutation(api.pullLists.adjustItemPulled, {
+      token,
+      itemId: lightningBolt.id,
+      delta: 1,
+    })
+    const afterRemovingLastCopy = await t.mutation(api.pullLists.removePulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copyId: "copy-2",
+    })
+    expect(afterRemovingLastCopy).toEqual({
+      itemId: lightningBolt.id,
+      pulled: 1,
+      copyId: "copy-2",
+      removed: true,
+    })
+    loaded = await resolvePullList(t, token)
+    expect(loaded?.items[1].pulled).toBe(1)
+    expect(loaded?.items[1].pulledCopies).toBeUndefined()
+
+    const filledSol = await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      itemId: solRing.id,
+      copy: { copyId: "sol-1", printingId: "cmm-410", finish: "foil" },
+    })
+    expect(filledSol).toEqual({ itemId: solRing.id, pulled: 1, copyId: "sol-1", recorded: true })
+
+    const overflowSol = await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      itemId: solRing.id,
+      copy: { copyId: "sol-2", printingId: "cmm-410", finish: "nonfoil" },
+    })
+    expect(overflowSol).toEqual({ itemId: solRing.id, pulled: 1, copyId: "sol-2", recorded: false })
+  })
+
+  it("trims trailing pulledCopies when setPulled or adjustItemPulled reduces pulled", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "trim-copies-owner")
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Trim test",
+      game: "mtg",
+      items: [lightningBolt],
+    })
+
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copy: { copyId: "c1", finish: "foil" },
+    })
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      itemId: lightningBolt.id,
+      copy: { copyId: "c2", finish: "etched" },
+    })
+    await t.mutation(api.pullLists.adjustItemPulled, {
+      token,
+      itemId: lightningBolt.id,
+      delta: 1,
+    })
+
+    await t.mutation(api.pullLists.adjustItemPulled, {
+      token,
+      itemId: lightningBolt.id,
+      delta: -1,
+    })
+    let loaded = await resolvePullList(t, token)
+    expect(loaded?.items[0].pulled).toBe(2)
+    expect(loaded?.items[0].pulledCopies?.map((c) => c.copyId)).toEqual(["c1", "c2"])
+
+    await t.mutation(api.pullLists.adjustItemPulled, {
+      token,
+      itemId: lightningBolt.id,
+      delta: -1,
+    })
+    loaded = await resolvePullList(t, token)
+    expect(loaded?.items[0].pulled).toBe(1)
+    expect(loaded?.items[0].pulledCopies?.map((c) => c.copyId)).toEqual(["c1"])
+
+    await t.mutation(api.pullLists.setPulled, {
+      token,
+      itemId: lightningBolt.id,
+      pulled: 0,
+    })
+    loaded = await resolvePullList(t, token)
+    expect(loaded?.items[0].pulled).toBe(0)
+    expect(loaded?.items[0].pulledCopies).toBeUndefined()
+  })
+
+  it("enforces MAX_PULL_LIST_BYTES when recording or updating pulledCopies", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "byte-budget-owner")
+    const padUrl = `https://cards.scryfall.io/normal/${"x".repeat(450)}.jpg`
+    const padSmallUrl = `https://cards.scryfall.io/small/${"y".repeat(450)}.jpg`
+    const { token } = await owner.mutation(api.pullLists.create, {
+      title: "Near byte cap",
+      game: "mtg",
+      items: Array.from({ length: 85 }, (_, index) => ({
+        id: `row-${index}`,
+        name: `${"A".repeat(160)} ${index}`,
+        cardId: "c".repeat(100),
+        printingId: "p".repeat(100),
+        imageUrl: padUrl,
+        smallImageUrl: padSmallUrl,
+        quantity: 30,
+      })),
+    })
+
+    await t.mutation(api.pullLists.recordPulledCopy, {
+      token,
+      itemId: "row-0",
+      copy: { copyId: "short-copy" },
+    })
+
+    let hitLimit = false
+    for (let index = 0; index < 30; index += 1) {
+      try {
+        await t.mutation(api.pullLists.recordPulledCopy, {
+          token,
+          itemId: "row-0",
+          copy: {
+            copyId: `copy-${index}`,
+            printingId: "p".repeat(100),
+            imageUrl: padUrl,
+            smallImageUrl: padSmallUrl,
+          },
+        })
+      } catch (error) {
+        expect(String(error)).toContain("maximum size limit")
+        hitLimit = true
+        break
+      }
+    }
+    expect(hitLimit).toBe(true)
+
+    const loaded = await resolvePullList(t, token)
+    const row0 = loaded?.items[0]
+    expect(row0?.pulled).toBe(row0?.pulledCopies?.length)
+
+    await expect(
+      t.mutation(api.pullLists.updatePulledCopy, {
+        token,
+        itemId: "row-0",
+        copy: {
+          copyId: "short-copy",
+          printingId: "p".repeat(120),
+          imageUrl: padUrl,
+          smallImageUrl: padSmallUrl,
+        },
+      }),
+    ).rejects.toThrow("maximum size limit")
+  })
 })

@@ -24,6 +24,7 @@ import {
   PullListToBuySyncError,
   readPullListImportLedger,
   reconcilePendingPullListToBuy,
+  summarizePulledCopies,
   unimportedPullListItems,
   usePullListImportRevision,
   type AckImportFn,
@@ -257,8 +258,9 @@ export function PullListConfirmSheet({
                   ) : undefined
                 }
               />
-              {unimported.map(({ item, quantity }) => {
+              {unimported.map(({ item, quantity, copies }) => {
                 const checked = !unchecked.has(item.id)
+                const copySummary = copies && copies.length > 0 ? summarizePulledCopies(copies) : ""
                 return (
                   <TouchableOpacity
                     key={item.id}
@@ -281,7 +283,12 @@ export function PullListConfirmSheet({
                         />
                       ) : null}
                     </View>
-                    <Text size="sm" numberOfLines={1} style={$flex} text={item.name} />
+                    <View style={$flex}>
+                      <Text size="sm" numberOfLines={1} text={item.name} />
+                      {copySummary ? (
+                        <Text size="xs" tone="dim" numberOfLines={1} text={copySummary} />
+                      ) : null}
+                    </View>
                     {quantity > 1 ? (
                       <Text size="sm" tone="dim" text={formatCopies(quantity)} />
                     ) : null}
