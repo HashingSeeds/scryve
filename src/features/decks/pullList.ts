@@ -1530,14 +1530,26 @@ export function applyLocalDeckListUpdates(
     return { status: "not_found", appliedCount: 0, skippedCount: totalRequested }
   }
   if (updates.length === 0) return { status: "updated", appliedCount: 0, skippedCount: 0 }
-  const applied = applyDeckCardUpdates(local.deck.cards, game, updates)
+  let preSkippedCount = 0
+  const validUpdates =
+    game === DEFAULT_DECK_GAME
+      ? updates.filter((update) => {
+          const card = update.kind === "swap" ? update.withCard : update.card
+          const valid =
+            Boolean(card.oracleId && DECK_UUID_PATTERN.test(card.oracleId)) &&
+            Boolean(card.scryfallId && DECK_UUID_PATTERN.test(card.scryfallId))
+          if (!valid) preSkippedCount += update.quantity
+          return valid
+        })
+      : updates
+  const applied = applyDeckCardUpdates(local.deck.cards, game, validUpdates)
   if (applied.appliedCount > 0) {
     saveGuestDeck({ ...local.deck, cards: applied.cards }, { localId: local.localId })
   }
   return {
     status: "updated",
     appliedCount: applied.appliedCount,
-    skippedCount: applied.skippedCount,
+    skippedCount: preSkippedCount + applied.skippedCount,
   }
 }
 

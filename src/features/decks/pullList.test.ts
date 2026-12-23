@@ -1269,5 +1269,17 @@ describe("pullList exact pulled copies", () => {
       }),
     })
     expect(notFound).toEqual({ status: "not_found", appliedCount: 0, skippedCount: 1 })
+
+    const skippedUnresolvedMagic = await applyPullListDeckUpdates({
+      sourceDeckKey: "local-burn-key",
+      game: "mtg",
+      updates: [{ kind: "add", card: { name: "Unknown Promo Card" }, quantity: 1 }],
+    })
+    expect(skippedUnresolvedMagic).toEqual({
+      status: "updated",
+      appliedCount: 0,
+      skippedCount: 1,
+    })
+    expect(loadGuestDeck(localDeck.localId)?.deck.cards).toHaveLength(3)
   })
 })
