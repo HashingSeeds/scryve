@@ -11,6 +11,8 @@ import { buildEnvironment } from "@/utils/buildEnvironment"
 import { loadString, saveString, storage } from "@/utils/storage"
 import type { TelemetryAdapter } from "@/utils/telemetry"
 
+import { CATALOG_MANIFEST_GAMES } from "../../convex/lib/catalogManifest"
+
 const CONSENT_KEY = "scryve.analytics.consent.v1"
 const SOURCE_KEY = "scryve.analytics.source.v1"
 const ID_KEY = "scryve.analytics.id.v1"
@@ -56,6 +58,8 @@ const values = {
   label_source: ["confirmed", "changed", "foil_star", "variant_tag", "single_finish"],
   exit_reason: ["switch_game", "unmount", "close_aborted"],
   checkpoint_reason: ["periodic", "background"],
+  catalog_sync_mode: ["manifest", "legacy"],
+  catalog_sync_outcome: ["ok", "error"],
 } as const
 
 const LATENCY_KEYS = [
@@ -157,6 +161,8 @@ const BOOLEAN_KEYS = new Set<string>([
   "mid_game",
   "ambiguous_at_add",
   "has_variant",
+  "printingsUpdated",
+  "pricesUpdated",
   ...SCAN_BOOLEAN_KEYS,
 ])
 const NUMBER_KEYS = new Set<string>([
@@ -184,6 +190,9 @@ const NUMBER_KEYS = new Set<string>([
   "estimate_cents",
   "candidate_count",
   "checkpoint_seq",
+  "fetchMs",
+  "sqliteMs",
+  "totalMs",
 ])
 
 export type GameEndSource = (typeof values.end_source)[number]
@@ -361,6 +370,16 @@ type Events = {
   recap_share_tapped: Record<string, never>
   recap_shared: Record<string, never>
   rating_ask: { step: (typeof values.step)[number] }
+  catalog_sync_completed: {
+    game: string
+    mode: (typeof values.catalog_sync_mode)[number]
+    printingsUpdated: boolean
+    pricesUpdated: boolean
+    fetchMs: number
+    sqliteMs: number
+    totalMs: number
+    outcome: (typeof values.catalog_sync_outcome)[number]
+  }
 }
 
 const eventKeys: Record<keyof Events, readonly string[]> = {
@@ -470,6 +489,16 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
   recap_share_tapped: [],
   recap_shared: [],
   rating_ask: ["step"],
+  catalog_sync_completed: [
+    "game",
+    "mode",
+    "printingsUpdated",
+    "pricesUpdated",
+    "fetchMs",
+    "sqliteMs",
+    "totalMs",
+    "outcome",
+  ],
 }
 
 const RULE_ID = /^(?:\d{1,3}(?:\.\d{1,3}){0,2}[a-z]{0,2}|\d{1,2}-\d{1,2}(?:-\d{1,2})*)$/
@@ -558,6 +587,18 @@ export function analyticsProperties(event: string, properties: Record<string, un
       if (text) result[key] = text.slice(0, QUERY_LIMIT)
     } else if (BOOLEAN_KEYS.has(key)) {
       if (typeof value === "boolean") result[key] = value
+    } else if (key === "game") {
+      if (typeof value === "string" && (isPlaySystemId(value) || CATALOG_MANIFEST_GAMES.has(value)))
+        result[key] = value
+    } else if (event === "catalog_sync_completed" && key === "mode") {
+      if (typeof value === "string" && values.catalog_sync_mode.some((mode) => mode === value))
+        result[key] = value
+    } else if (event === "catalog_sync_completed" && key === "outcome") {
+      if (
+        typeof value === "string" &&
+        values.catalog_sync_outcome.some((outcome) => outcome === value)
+      )
+        result[key] = value
     } else if (event === "deck_sync" && key === "action") {
       if (typeof value === "string" && values.deck_sync_action.some((action) => action === value))
         result[key] = value

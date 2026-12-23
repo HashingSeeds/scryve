@@ -1,4 +1,5 @@
 import { catalogDb } from "@/storage/catalogDb"
+import * as analytics from "@/utils/analytics"
 
 import { lookupPrintingPrice } from "./cardPricing"
 import {
@@ -1454,6 +1455,275 @@ describe("catalogSync", () => {
       expect(catalogDb.getPrinting("pokemon", "svp-105")).toBeDefined()
       expect(price()).toBe(199)
       expect(catalogDb.getMeta("pokemon:prices_pack_id")).toBe("")
+    })
+  })
+
+  describe("catalog_sync_completed telemetry", () => {
+    const PRINTINGS_A = "a".repeat(32)
+    const PRICES_A = "b".repeat(32)
+    const PRICES_B = "c".repeat(32)
+    const T = 2_000_000
+    const mtgPrintings = {
+      version: "2026-12-20",
+      sets: { cmm: "Commander Masters" },
+      rows: [["scry-cmm", "ora-sol", "Sol Ring", "cmm", "410", "u", 1, 504123, ""]],
+    }
+    const mtgPrices = {
+      version: "2026-12-20",
+      asOf: T,
+      prices: { "scry-cmm": [199] },
+    }
+    const pokemonPrintings = {
+      version: "v1",
+      sets: { svp: "Scarlet & Violet Promos" },
+      rows: [["svp-105", "svp-105", "Armarouge ex", "svp", "105/225", "c", 1, 0, ""]],
+    }
+    const pokemonPrices = {
+      version: "v1",
+      asOf: T,
+      prices: { "svp-105": [199] },
+    }
+
+    let captureSpy: jest.SpyInstance
+
+    beforeEach(() => {
+      analytics.setAnalyticsEnabled(true)
+      captureSpy = jest.spyOn(analytics, "captureAnalytics").mockImplementation(() => undefined)
+      captureSpy.mockClear()
+    })
+
+    afterEach(() => {
+      captureSpy.mockRestore()
+      analytics.setAnalyticsEnabled(false)
+    })
+
+    it("emits legacy telemetry on network syncs, stays silent on local short-circuits, and reports errors", async () => {
+      const legacyFetch = jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString()
+        const etag = (init?.headers as Record<string, string> | undefined)?.["If-None-Match"]
+        if (url.includes("/datasets/mtg/printings.json")) {
+          if (etag === '"p1"') return new Response(null, { status: 304 })
+          return new Response(JSON.stringify(mtgPrintings), {
+            status: 200,
+            headers: { etag: '"p1"' },
+          })
+        }
+        if (url.endsWith("/datasets/mtg/prices.json")) {
+          if (etag === '"pr1"') return new Response(null, { status: 304 })
+          return new Response(JSON.stringify(mtgPrices), {
+            status: 200,
+            headers: { etag: '"pr1"' },
+          })
+        }
+        throw new Error(`Unexpected url: ${url}`)
+      }) as unknown as typeof fetch
+
+      await syncCatalogPrintingsAndPrices("mtg", { fetcher: legacyFetch, now: T })
+      expect(captureSpy).toHaveBeenCalledTimes(1)
+      const [firstEvent, firstProps] = captureSpy.mock.calls[0]
+      expect(firstEvent).toBe("catalog_sync_completed")
+      expect(firstProps).toEqual({
+        game: "mtg",
+        mode: "legacy",
+        printingsUpdated: true,
+        pricesUpdated: true,
+        fetchMs: expect.any(Number),
+        sqliteMs: expect.any(Number),
+        totalMs: expect.any(Number),
+        outcome: "ok",
+      })
+      expect(firstProps.fetchMs).toBeGreaterThanOrEqual(0)
+      expect(firstProps.sqliteMs).toBeGreaterThanOrEqual(0)
+      expect(firstProps.totalMs).toBeGreaterThanOrEqual(0)
+
+      const sanitized = analytics.analyticsProperties("catalog_sync_completed", {
+        ...firstProps,
+        userId: "should-strip",
+        email: "user@example.com",
+      })
+      expect(sanitized).toMatchObject(firstProps)
+      expect(sanitized).not.toHaveProperty("userId")
+      expect(sanitized).not.toHaveProperty("email")
+
+      captureSpy.mockClear()
+      await syncCatalogPrintingsAndPrices("mtg", { fetcher: legacyFetch, now: T + 60_000 })
+      expect(captureSpy).not.toHaveBeenCalled()
+
+      await syncCatalogPrintingsAndPrices("mtg", {
+        fetcher: legacyFetch,
+        now: T + 13 * 3_600_000,
+      })
+      expect(captureSpy).toHaveBeenCalledTimes(1)
+      expect(captureSpy).toHaveBeenCalledWith(
+        "catalog_sync_completed",
+        expect.objectContaining({
+          game: "mtg",
+          mode: "legacy",
+          printingsUpdated: false,
+          pricesUpdated: false,
+          sqliteMs: 0,
+          outcome: "ok",
+        }),
+      )
+
+      captureSpy.mockClear()
+      const failingFetch = jest.fn(
+        async () => new Response("Internal error", { status: 500 }),
+      ) as unknown as typeof fetch
+      await expect(
+        syncCatalogPrintingsAndPrices("mtg", {
+          fetcher: failingFetch,
+          now: T + 26 * 3_600_000,
+        }),
+      ).rejects.toThrow("Catalog fetch failed (500)")
+      expect(captureSpy).toHaveBeenCalledTimes(1)
+      expect(captureSpy).toHaveBeenCalledWith(
+        "catalog_sync_completed",
+        expect.objectContaining({
+          game: "mtg",
+          mode: "legacy",
+          printingsUpdated: false,
+          pricesUpdated: false,
+          outcome: "error",
+        }),
+      )
+    })
+
+    it("emits manifest telemetry on network checks, stays silent within 15 minutes, and reports manifest errors", async () => {
+      const manifestFetch = (options: { pricesId?: string; failPath?: string } = {}) =>
+        jest.fn(async (input: string | URL | Request) => {
+          const url = typeof input === "string" ? input : input.toString()
+          const path = new URL(url).pathname
+          if (options.failPath && path.includes(options.failPath)) {
+            return new Response(null, { status: 500 })
+          }
+          if (path.endsWith("/manifest.json")) {
+            return Response.json({
+              printings: PRINTINGS_A,
+              prices: options.pricesId ?? PRICES_A,
+              pricesAsOf: T,
+            })
+          }
+          if (path.includes("/packs/printings-") || path.endsWith("/printings.json")) {
+            return Response.json(pokemonPrintings)
+          }
+          return Response.json(pokemonPrices)
+        }) as unknown as typeof fetch
+
+      await syncCatalogPrintingsAndPrices("pokemon", { fetcher: manifestFetch(), now: T })
+      expect(captureSpy).toHaveBeenCalledTimes(1)
+      expect(captureSpy).toHaveBeenCalledWith(
+        "catalog_sync_completed",
+        expect.objectContaining({
+          game: "pokemon",
+          mode: "manifest",
+          printingsUpdated: true,
+          pricesUpdated: true,
+          outcome: "ok",
+        }),
+      )
+
+      captureSpy.mockClear()
+      await syncCatalogPrintingsAndPrices("pokemon", {
+        fetcher: manifestFetch(),
+        now: T + 5 * 60_000,
+      })
+      expect(captureSpy).not.toHaveBeenCalled()
+
+      await syncCatalogPrintingsAndPrices("pokemon", {
+        fetcher: manifestFetch(),
+        now: T + 16 * 60_000,
+      })
+      expect(captureSpy).toHaveBeenCalledTimes(1)
+      expect(captureSpy).toHaveBeenCalledWith(
+        "catalog_sync_completed",
+        expect.objectContaining({
+          game: "pokemon",
+          mode: "manifest",
+          printingsUpdated: false,
+          pricesUpdated: false,
+          sqliteMs: 0,
+          outcome: "ok",
+        }),
+      )
+
+      captureSpy.mockClear()
+      await ensureCheckoutPricesFresh("pokemon", {
+        force: true,
+        fetcher: manifestFetch({ pricesId: PRICES_B, failPath: `/packs/prices-${PRICES_B}` }),
+        now: T + 17 * 60_000,
+      })
+      expect(captureSpy).toHaveBeenCalledTimes(2)
+      expect(captureSpy).toHaveBeenNthCalledWith(
+        1,
+        "catalog_sync_completed",
+        expect.objectContaining({
+          game: "pokemon",
+          mode: "manifest",
+          printingsUpdated: false,
+          pricesUpdated: false,
+          outcome: "error",
+        }),
+      )
+      expect(captureSpy).toHaveBeenNthCalledWith(
+        2,
+        "catalog_sync_completed",
+        expect.objectContaining({
+          game: "pokemon",
+          mode: "legacy",
+          printingsUpdated: false,
+          pricesUpdated: true,
+          outcome: "ok",
+        }),
+      )
+
+      expect(
+        analytics.analyticsProperties("catalog_sync_completed", {
+          game: "pokemon-ja",
+          mode: "manifest",
+          printingsUpdated: false,
+          pricesUpdated: true,
+          fetchMs: 42.4,
+          sqliteMs: 18.6,
+          totalMs: 61,
+          outcome: "ok",
+        }),
+      ).toMatchObject({
+        game: "pokemon-ja",
+        mode: "manifest",
+        printingsUpdated: false,
+        pricesUpdated: true,
+        fetchMs: 42,
+        sqliteMs: 19,
+        totalMs: 61,
+        outcome: "ok",
+      })
+    })
+
+    it("suppresses telemetry when analytics consent is off or revoked mid-sync", async () => {
+      const okFetch = jest.fn(async (input: string | URL | Request) => {
+        const url = typeof input === "string" ? input : input.toString()
+        if (url.includes("/printings.json")) return Response.json(mtgPrintings)
+        return Response.json(mtgPrices)
+      }) as unknown as typeof fetch
+
+      analytics.setAnalyticsEnabled(false)
+      captureSpy.mockClear()
+      await syncCatalogPrintingsAndPrices("mtg", { fetcher: okFetch, now: T })
+      expect(captureSpy).not.toHaveBeenCalled()
+
+      catalogDb.clearAll()
+      analytics.setAnalyticsEnabled(true)
+      captureSpy.mockClear()
+      const revokingFetch = jest.fn(async (input: string | URL | Request) => {
+        const url = typeof input === "string" ? input : input.toString()
+        analytics.setAnalyticsEnabled(false)
+        if (url.includes("/printings.json")) return Response.json(mtgPrintings)
+        return Response.json(mtgPrices)
+      }) as unknown as typeof fetch
+
+      await syncCatalogPrintingsAndPrices("mtg", { fetcher: revokingFetch, now: T })
+      expect(captureSpy).not.toHaveBeenCalled()
     })
   })
 })
