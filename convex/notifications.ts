@@ -140,13 +140,14 @@ export const remindRenewals = internalMutation({
         .unique()
       if (user) {
         const plan =
-          state.store === true
+          state.renewalPlan ??
+          (state.store === true
             ? "store"
             : state.vendor === true
               ? "vendor"
               : state.foil === true
                 ? "foil"
-                : "pro"
+                : "pro")
         await notifyRenewal(ctx, user._id, plan)
       }
     }

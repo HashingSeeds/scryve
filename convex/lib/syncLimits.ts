@@ -1,4 +1,3 @@
-// why: an abuse guard against unbounded storage, not a product cap. Counts records that are not deleted.
 export const MAX_SYNC_RECORDS = 100_000
 export const MAX_VENDOR_SYNC_RECORDS = 500_000
 

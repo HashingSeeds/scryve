@@ -388,6 +388,17 @@ describe("Vendor and Store web checkout route", () => {
     expect(view.queryByText(/\$249/)).toBeNull()
   })
 
+  it("shows only the load error and not the unpublished fallback when offerings fail to load", () => {
+    mockBilling.vendorOffering = null
+    mockBilling.storeOffering = null
+    mockBilling.error = "Connect to the internet and try again."
+    const view = renderVendor()
+
+    expect(view.getByText("Connect to the internet and try again.")).toBeTruthy()
+    expect(view.queryByTestId("vendor-plans-unavailable")).toBeNull()
+    expect(view.queryByTestId("store-plans-unavailable")).toBeNull()
+  })
+
   it("shows manage subscription when the user already has Store, Vendor, or Pro access", () => {
     mockBilling.isStore = true
     mockBilling.isVendor = true

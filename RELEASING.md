@@ -134,12 +134,15 @@ Existing clients keep their current API contracts and cached offline access.
    and shows an unavailable state per tier until its offering is published. The
    account screen labels active access in precedence order: `Scryve Store`, then
    `Scryve Vendor` or `Scryve Foil`, then `Scryve Pro`. Configure RevenueCat
-   Billing's Customer Portal to allow plan changes between `vendor_monthly`,
-   `vendor_yearly`, `store_monthly`, and `store_yearly` so existing subscribers
-   can switch tiers from Manage subscription without double-billing. Keep Vendor
-   and Store products mapped only to the web billing app; never add them to
-   Apple, Google Play, or the Test Store, or make `vendor` or `store` the
-   default offering.
+   Billing's Customer Portal to allow plan changes across web subscriptions
+   (`monthly`, `yearly`, `foil_yearly`, `vendor_monthly`, `vendor_yearly`,
+   `store_monthly`, and `store_yearly`) so existing web Pro, Foil, and Vendor
+   subscribers can switch tiers from Manage subscription without double-billing.
+   Apple App Store and Google Play Pro subscribers cannot switch stores inside
+   RevenueCat Billing; they must cancel in their mobile store and purchase on
+   `/play/vendor/` after their Pro access expires. Keep Vendor and Store
+   products mapped only to the web billing app; never add them to Apple, Google
+   Play, or the Test Store, or make `vendor` or `store` the default offering.
    Set `EXPO_PUBLIC_REVENUECAT_WEB_API_KEY` in the web build environment to the
    RevenueCat Billing public key. Use its `rcb_sb_` sandbox key for isolated web
    purchase testing; the shared Test Store key does not load web billing products.

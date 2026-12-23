@@ -527,8 +527,30 @@ describe("RevenueCat entitlement sync", () => {
           },
         },
         "PRODUCTION",
-      )?.renewsAt,
-    ).toBe(Date.parse(storeExpires))
+      ),
+    ).toMatchObject({ renewsAt: Date.parse(storeExpires), renewalPlan: "store" })
+
+    expect(
+      readRevenueCatSnapshot(
+        {
+          request_date_ms: 0,
+          subscriber: {
+            entitlements: {
+              "Count Pro": { expires_date: proExpires, product_identifier: "yearly" },
+              "Scryve Store": { expires_date: storeExpires, product_identifier: "store_yearly" },
+            },
+            subscriptions: {
+              yearly: { is_sandbox: false, unsubscribe_detected_at: null },
+              store_yearly: {
+                is_sandbox: false,
+                unsubscribe_detected_at: "2026-12-01T00:00:00Z",
+              },
+            },
+          },
+        },
+        "PRODUCTION",
+      ),
+    ).toMatchObject({ renewsAt: Date.parse(proExpires), renewalPlan: "pro" })
   })
 
   it.each([

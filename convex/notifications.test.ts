@@ -173,6 +173,28 @@ describe("push notifications", () => {
       title: "Scryve Store",
       data: { url: "/account" },
     })
+
+    await t.mutation(internal.revenuecat.commitSync, {
+      environment: "PRODUCTION",
+      snapshots: [
+        {
+          appUserIds: ["clerk_ana"],
+          enabled: true,
+          vendor: true,
+          store: true,
+          renewalPlan: "pro",
+          observedAt: 6,
+          renewsAt: hour + RENEWAL_REMINDER_LEAD_MS + 5 * 60 * 1000,
+        },
+      ],
+    })
+    await remind()
+    expect(sent).toHaveLength(4)
+    expect(sent[3]).toMatchObject({
+      to: token("phone"),
+      title: "Scryve Pro",
+      data: { url: "/account" },
+    })
   })
 
   it("retries a failed send once, then forgets devices Expo reports as gone", async () => {

@@ -108,6 +108,7 @@ export default function VendorRoute() {
               monthlyButtonTestID="vendor-choose-monthly-button"
               yearlyButtonTestID="vendor-choose-yearly-button"
               canPurchase={canPurchase}
+              hasError={Boolean(billing.error)}
               purchasing={purchasing}
               onPurchase={purchase}
             />
@@ -125,6 +126,7 @@ export default function VendorRoute() {
               monthlyButtonTestID="store-choose-monthly-button"
               yearlyButtonTestID="store-choose-yearly-button"
               canPurchase={canPurchase}
+              hasError={Boolean(billing.error)}
               purchasing={purchasing}
               highlighted
               onPurchase={purchase}
@@ -201,6 +203,7 @@ function TierCard({
   monthlyButtonTestID,
   yearlyButtonTestID,
   canPurchase,
+  hasError,
   purchasing,
   highlighted = false,
   onPurchase,
@@ -218,6 +221,7 @@ function TierCard({
   monthlyButtonTestID: string
   yearlyButtonTestID: string
   canPurchase: boolean
+  hasError: boolean
   purchasing: CommercialProductId | null
   highlighted?: boolean
   onPurchase: (productId: CommercialProductId) => Promise<void>
@@ -226,12 +230,13 @@ function TierCard({
   const monthlyPackage = packageForCommercialProduct(offering, monthlyProductId)
   const yearlyPackage = packageForCommercialProduct(offering, yearlyProductId)
   const hasPlans = Boolean(monthlyPackage || yearlyPackage)
+  const showCheckout = canPurchase && (hasPlans || !hasError)
 
   return (
     <View style={[themed($tierCard), highlighted && themed($highlightedCard)]} testID={testID}>
       <View style={themed($tierHeader)}>
         <Text tx={badgeTx} size="xs" preset="formLabel" tone="dim" />
-        <Text tx={titleTx} preset="subheading" accessibilityRole="header" />
+        <Text tx={titleTx} preset="subheading" accessibilityRole="header" aria-level={2} />
         <Text tx={descriptionTx} size="sm" tone="dim" />
       </View>
 
@@ -241,7 +246,7 @@ function TierCard({
         ))}
       </View>
 
-      {canPurchase ? (
+      {showCheckout ? (
         <View style={themed($tierCheckout)}>
           {!hasPlans ? (
             <Text tx={unavailableTx} size="xs" tone="dim" testID={unavailableTestID} />

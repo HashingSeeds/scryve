@@ -1,4 +1,5 @@
 import { PREMIUM_FEATURES } from "./entitlements"
+import type { RenewalPlan } from "./notifications"
 import type { Doc } from "../_generated/dataModel"
 import type { MutationCtx } from "../_generated/server"
 
@@ -19,6 +20,7 @@ type RevenueCatSnapshot = {
   store: boolean
   observedAt: number
   renewsAt?: number
+  renewalPlan?: RenewalPlan
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -115,13 +117,25 @@ export function readRevenueCatSnapshot(
   )
   const vendorEnabled = vendor.enabled || store.enabled
   const enabled = countPro.enabled || vendorEnabled
+  const foil = countPro.enabled && countPro.productIdentifier === FOIL_PRODUCT_ID
+  const renewal =
+    store.renewsAt !== undefined
+      ? { renewsAt: store.renewsAt, renewalPlan: "store" as const }
+      : vendor.renewsAt !== undefined
+        ? { renewsAt: vendor.renewsAt, renewalPlan: "vendor" as const }
+        : countPro.renewsAt !== undefined
+          ? {
+              renewsAt: countPro.renewsAt,
+              renewalPlan: foil ? ("foil" as const) : ("pro" as const),
+            }
+          : { renewsAt: undefined, renewalPlan: undefined }
   return {
     enabled,
-    foil: countPro.enabled && countPro.productIdentifier === FOIL_PRODUCT_ID,
+    foil,
     vendor: vendorEnabled,
     store: store.enabled,
     observedAt,
-    renewsAt: store.enabled ? store.renewsAt : vendor.enabled ? vendor.renewsAt : countPro.renewsAt,
+    ...renewal,
   }
 }
 

@@ -77,7 +77,6 @@ export const pulledSyncRecordValidator = v.union(
 )
 
 const syncRateLimiter = new RateLimiter(components.rateLimiter, {
-  // why: counted in records. A 30k-entry collection uploads in one burst; standard 100k takes a few hours and Vendor/Store 500k takes ~17 hours.
   syncRecords: { kind: "token bucket", rate: 30_000, period: HOUR, capacity: 30_000 },
 })
 
