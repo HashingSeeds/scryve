@@ -448,7 +448,8 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
         const tracked = scannedCopiesByScanId.current.get(scanId)
         if (
           convexErrorCode(cause) === "pull_list_too_large" &&
-          !removedCopyIds.current.has(copy.copyId)
+          !removedCopyIds.current.has(copy.copyId) &&
+          tracked?.kind !== "count"
         ) {
           if (tracked?.kind === "copy" && tracked.copy.copyId === copy.copyId) {
             scannedCopiesByScanId.current.set(scanId, { kind: "count", itemId })
@@ -520,6 +521,14 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       copy: nextCopy,
     })
       .catch((cause: unknown) => {
+        const active = scannedCopiesByScanId.current.get(scanId)
+        if (active?.kind === "copy" && active.copy === nextCopy) {
+          scannedCopiesByScanId.current.set(scanId, tracked)
+        }
+        const removed = removedScansByScanId.current.get(scanId)
+        if (removed?.kind === "copy" && removed.copy === nextCopy) {
+          removedScansByScanId.current.set(scanId, tracked)
+        }
         setError(convexErrorMessage(cause, translate("decks:pullList.updateFailed")))
       })
       .finally(() => {
