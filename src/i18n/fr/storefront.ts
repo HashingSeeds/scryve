@@ -39,6 +39,8 @@ export default {
       play: "Partagez un seul téléphone, connectez des téléphones sur le même Wi-Fi pour partager les points de vie, ou connectez-vous pour jouer de n’importe où.",
       games: "Compatible avec {{games}}.",
       decks: "Enregistrez vos decks et suivez vos taux de victoire et vos résultats de match.",
+      collection:
+        "Scannez vos cartes Magic, Pokémon et Yu-Gi-Oh! avec votre caméra, consultez les prix, rangez votre collection dans des classeurs et importez-la ou exportez-la.",
       events:
         "Organisez des événements en rondes suisses ou en tables depuis votre téléphone, même avec le Wi-Fi du magasin sans internet. Les joueurs déclarent leurs résultats depuis leur téléphone, et une télé du magasin peut afficher les appariements, le chrono et le classement.",
       noAccount:
@@ -58,6 +60,6 @@ export default {
       privacy: "Politique de confidentialité : {{url}}",
     },
     whatsNew:
-      "• Hébergez et rejoignez des parties cloud sans vous connecter.\n• Blessures de commandant plus rapides et Partenaires synchronisés.\n• Modifiez les paramètres de partie depuis le plateau, ou nommez un deck maintenant et ajoutez des cartes plus tard.\n• Format Pauper Commander et statistiques d’affrontements par deck.\n• Appui long sur l’icône de l’app pour accéder aux actions rapides.\n\nAvec en plus un démarrage plus rapide, de nombreux correctifs et les bases de la suite.",
+      "La plus grande mise à jour de Scryve.\n\n• Scannez vos cartes Magic, Pokémon et Yu-Gi-Oh! avec la caméra, prix en direct.\n• Gérez votre collection : triez vos cartes dans des classeurs, voyez ce qui manque par deck et importez ou exportez des listes.\n• Préparez vos échanges et partagez les cartes à sortir pour vos decks.\n• Un nouvel accueil adapte Scryve pour jouer, vendre des cartes ou gérer une boutique.\n• Connectez-vous sur un nouvel appareil pour retrouver vos decks et parties.",
   },
 } satisfies LocaleNamespace

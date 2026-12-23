@@ -105,6 +105,7 @@ function storeCopy(locale) {
     d.play,
     d.games,
     d.decks,
+    d.collection,
     d.events,
     d.noAccount,
     `${d.proHeading}\n${d.pro}`,
