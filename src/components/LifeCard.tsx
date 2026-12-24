@@ -411,13 +411,19 @@ export const LifeCard = memo(function LifeCard({
   const drawnInk = inkAt(resolvedLifeFontSize)
   const stacked = headMark && cardSize.width > 0
   const pairBottom = contentHigh - footMin - underLife - stackGap
-  // why: the total centers on the card, level with the − and + beside it, and moves off that line only to clear the mark above or what sits below.
-  const inkTop = Math.max(
-    headMarkTop + markArt.height + markGap,
-    Math.min((contentHigh - drawnInk.height) / 2, pairBottom - drawnInk.height),
-  )
-  const markTop = stacked ? inkTop - markGap - markArt.height : headMarkTop
-  const lifeShift = stacked ? inkTop - (contentHigh / 2 + drawnInk.y - drawnInk.height / 2) : 0
+  const stackedPlacement = stacked
+    ? stackedReadoutPlacement({
+        contentHigh,
+        headMarkTop,
+        markHeight: markArt.height,
+        markGap,
+        pairBottom,
+        inkHeight: drawnInk.height,
+        inkY: drawnInk.y,
+      })
+    : undefined
+  const markTop = stackedPlacement ? stackedPlacement.markTop : headMarkTop
+  const lifeShift = stackedPlacement ? stackedPlacement.lifeShift : 0
   // why: the name row is taller than its text, centered on a mark-high box, so that box is what rests on the shared bottom.
   const nameBottom = footMin - (identityRowHeight - markArt.height) / 2
   const trailingBottom = headMark ? footMin : identityCorner.trailing.bottom
@@ -795,6 +801,7 @@ export const LifeCard = memo(function LifeCard({
               playerName={displayName}
               seatNumber={seatNumber}
               contentInsets={contentInsets}
+              cardSize={cardSize}
               disabled={disabled}
               lockedReason={locked ? outLabel : undefined}
               reducedMotion={reducedMotion}
@@ -1250,6 +1257,28 @@ const CONTENT_RIGHT_EDGE = {
 } as const
 
 const CONTENT_TOP_EDGE = { 0: "top", 180: "bottom", 90: "right", [-90]: "left" } as const
+
+/** why: the total centers on the card, level with the − and + beside it, and moves off that line only to clear the mark above or what sits below. */
+export function stackedReadoutPlacement(input: {
+  contentHigh: number
+  headMarkTop: number
+  markHeight: number
+  markGap: number
+  pairBottom: number
+  inkHeight: number
+  inkY: number
+}) {
+  const { contentHigh, headMarkTop, markHeight, markGap, pairBottom, inkHeight, inkY } = input
+  const inkTop = Math.max(
+    headMarkTop + markHeight + markGap,
+    Math.min((contentHigh - inkHeight) / 2, pairBottom - inkHeight),
+  )
+  return {
+    inkTop,
+    markTop: inkTop - markGap - markHeight,
+    lifeShift: inkTop - (contentHigh / 2 + inkY - inkHeight / 2),
+  }
+}
 
 /** why: a shift down the seat's upright frame, turned with its content onto the card. */
 function turned(y: number, rotation: LifeCardContentRotation): ViewStyle {
