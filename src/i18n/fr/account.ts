@@ -391,10 +391,11 @@ export default {
     title: "Vendor et Store",
     headline: "Conçu pour les exposants et les boutiques de cartes",
     description:
-      "Commencez avec une base mono-compte sans caisse sur Scryve Vendor, ou rejoignez Store fondateur pour participer à la conception des outils multi-employés et de caisse.",
-    vendorBadge: "Base mono-compte sans caisse",
+      "La plupart des vendeurs sur stand et des petites boutiques de cartes n’ont besoin que de Scryve Vendor. Passez à Scryve Store uniquement si vous voulez les futurs accès multi-équipe ou les transferts vers Square et Shopify POS.",
+    vendorBadge: "Idéal pour la plupart des stands et petites boutiques",
     vendorTitle: "Scryve Vendor",
-    vendorDescription: "Pour les exposants et boutiques à comptoir unique sans caisse connectée.",
+    vendorDescription:
+      "Tout ce dont un vendeur en stand ou une petite boutique de cartes a besoin sur un seul compte, sans logiciel de caisse requis.",
     vendorBulletPro: "Tout Scryve Pro sur mobile et sur le web",
     vendorBulletSync:
       "Synchronisation cloud haute capacité jusqu’à {{limit}} entrées de collection",
@@ -402,10 +403,10 @@ export default {
     vendorBulletExports: "Exports CSV simples et transferts de récapitulatif de caisse à venir",
     vendorUnavailable:
       "Le paiement pour Scryve Vendor n’est pas encore ouvert. Revenez bientôt ou contactez l’assistance.",
-    storeBadge: "Store fondateur · Façonnez les nouveautés",
+    storeBadge: "Store fondateur · Multi-équipe et POS",
     storeTitle: "Scryve Store",
     storeDescription:
-      "Pour les boutiques de cartes qui souhaitent orienter les futurs outils multi-employés et de caisse.",
+      "Pour les boutiques qui veulent les futurs comptes multi-équipe et transferts POS, ou si vous aimez tout simplement ce que nous faisons chez Scryve.",
     storeBulletVendor: "Tout Scryve Vendor, dont {{limit}} entrées synchronisées",
     storeBulletShape: "Priorité Store fondateur pour orienter les premières fonctionnalités",
     storeBulletMultiStaff: "Futurs comptes boutique multi-employés et rôles en boutique",

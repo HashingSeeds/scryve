@@ -327,7 +327,7 @@ describe("Vendor and Store web checkout route", () => {
       </ThemeProvider>,
     )
 
-  it("renders both tiers with Zero-POS Vendor and Founding Store framing when signed out", () => {
+  it("renders both tiers with Vendor as the standalone default and Store as the POS/supporter step-up when signed out", () => {
     mockAuth.isSignedIn = false
     const view = renderVendor()
 
@@ -336,10 +336,11 @@ describe("Vendor and Store web checkout route", () => {
     expect(view.getByTestId("store-tier-card")).toBeTruthy()
     expect(view.getByText("Scryve Vendor")).toBeTruthy()
     expect(view.getByText("Scryve Store")).toBeTruthy()
-    expect(view.getByText(/Single-account Zero-POS baseline/)).toBeTruthy()
-    expect(view.getByText("Founding Store · Shape what ships")).toBeTruthy()
+    expect(view.getByText("Best for most booths & small shops")).toBeTruthy()
+    expect(view.getByText("Founding Store · Multi-staff & POS")).toBeTruthy()
+    expect(view.getByText(/really like what we're doing at Scryve/)).toBeTruthy()
     expect(view.getAllByText(/500,000/).length).toBeGreaterThanOrEqual(1)
-    expect(view.getByText(/Square and Shopify/)).toBeTruthy()
+    expect(view.getByText(/Upcoming POS handoffs for Square and Shopify/)).toBeTruthy()
     fireEvent.press(view.getByTestId("vendor-sign-in-button"))
     expect(mockOpenAuth).toHaveBeenCalledTimes(1)
   })

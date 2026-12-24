@@ -414,13 +414,17 @@ const account = {
     pageTitle: "Scryve Vendor & Store",
     title: "Vendor & Store",
     headline: "Built for booth sellers and card shops",
-    // Translate "Zero-POS" naturally into your language (meaning no POS integration required), keeping POS if standard.
+    // POS means point-of-sale system (Square, Shopify). Keep POS if standard in your language.
+    // ar: Use الأكشاك for booths to match headline.
     description:
-      "Start with a single-account Zero-POS baseline on Scryve Vendor, or join Founding Store to help shape multi-staff and POS tools.",
-    // Translate "Zero-POS" naturally into your language (meaning no POS integration required), keeping POS if standard.
-    vendorBadge: "Single-account Zero-POS baseline",
+      "Most booth sellers and small card shops only need Scryve Vendor. Step up to Scryve Store only if you want upcoming multi-staff logins or Square and Shopify POS handoffs.",
+    // ar: Use الأكشاك for booths to match headline.
+    vendorBadge: "Best for most booths & small shops",
     vendorTitle: "Scryve Vendor",
-    vendorDescription: "For booth sellers and single-counter shops that do not connect a POS.",
+    // POS means point-of-sale system. Keep POS if standard in your language.
+    // ar: Use الأكشاك or الكشك for booth to match headline.
+    vendorDescription:
+      "Everything a booth seller or small card shop needs on one account, with no POS required.",
     vendorBulletPro: "Everything in Scryve Pro across mobile and web",
     // {{limit}} is the cloud sync record cap for Vendor and Store accounts (500,000).
     vendorBulletSync: "High-capacity cloud sync for up to {{limit}} collection records",
@@ -428,10 +432,14 @@ const account = {
     vendorBulletExports: "Simple CSV exports and upcoming register-summary handoffs",
     vendorUnavailable:
       "Scryve Vendor checkout is not open yet. Check back soon or contact support.",
-    storeBadge: "Founding Store · Shape what ships",
+    // ko: Use 파운딩 스토어 for Founding Store.
+    // fr: Use Store fondateur for Founding Store.
+    // hi: Use फ़ाउंडिंग Store for Founding Store.
+    storeBadge: "Founding Store · Multi-staff & POS",
     storeTitle: "Scryve Store",
+    // Warm, low-pressure nod to supporters alongside the upcoming shop features.
     storeDescription:
-      "For card shops that want direct input on upcoming multi-staff and POS tools.",
+      "For shops that want upcoming multi-staff accounts and POS handoffs, or if you just really like what we're doing at Scryve.",
     // {{limit}} is the cloud sync record cap included from Scryve Vendor (500,000).
     storeBulletVendor: "Everything in Scryve Vendor, including {{limit}} synced records",
     storeBulletShape: "Founding Store priority to help shape what ships first",
