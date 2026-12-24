@@ -355,7 +355,7 @@ export const LifeCard = memo(function LifeCard({
   const uncappedLife = fontSizeFor(shownDigits)
   const overGrid = inkAt(uncappedLife).width / 2 + stackGap > zoneRun / 2 - cornerReach
   const underLife = overGrid ? footRow : (identityRowHeight + markArt.height) / 2
-  // why: the mark and the total center in the room above what sits under the total, and the total gets whatever the mark and the gaps leave.
+  // why: the total gets whatever the mark, the gaps and what sits under it leave.
   const lifeRoom =
     headMark && cardSize.width > 0
       ? contentHigh - headMarkTop - footMin - underLife - markArt.height - markGap - stackGap
@@ -411,13 +411,12 @@ export const LifeCard = memo(function LifeCard({
   const drawnInk = inkAt(resolvedLifeFontSize)
   const stacked = headMark && cardSize.width > 0
   const pairBottom = contentHigh - footMin - underLife - stackGap
-  const markTop = stacked
-    ? Math.max(
-        headMarkTop,
-        (headMarkTop + pairBottom - (markArt.height + markGap + drawnInk.height)) / 2,
-      )
-    : headMarkTop
-  const inkTop = markTop + markArt.height + markGap
+  // why: the total centers on the card, level with the − and + beside it, and moves off that line only to clear the mark above or what sits below.
+  const inkTop = Math.max(
+    headMarkTop + markArt.height + markGap,
+    Math.min((contentHigh - drawnInk.height) / 2, pairBottom - drawnInk.height),
+  )
+  const markTop = stacked ? inkTop - markGap - markArt.height : headMarkTop
   const lifeShift = stacked ? inkTop - (contentHigh / 2 + drawnInk.y - drawnInk.height / 2) : 0
   // why: the name row is taller than its text, centered on a mark-high box, so that box is what rests on the shared bottom.
   const nameBottom = footMin - (identityRowHeight - markArt.height) / 2
