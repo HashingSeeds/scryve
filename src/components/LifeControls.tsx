@@ -68,7 +68,7 @@ export interface LifeControlsProps {
   contrastCheckedForeground?: string
   compact?: boolean
   contentRotation?: LifeCardContentRotation
-  /** why: the card's screen insets in box coords; a sign floors past the inset its own box edge carries, so the home bar band or a cutout never covers it. */
+  /** why: the card's screen insets in box coords; a sign floors past the inset its own box edge carries while the total leaves room (signFloor). */
   contentInsets?: LifeCardContentInsets
   system?: PlaySystemId
   recentDelta?: RecentDelta
@@ -127,6 +127,21 @@ export function glyphSlide(
   return {
     [SLIDE_PADDING[alongY ? "y" : "x"][gridAtFarEnd ? 1 : 0]]: Math.min(padding, run - glyphSize),
   }
+}
+
+/** why: a sign clears the system UI at its card edge, but a short seat (ten players) hasn't the room, and a sign near the edge beats one hidden behind the total. */
+export function signFloor(input: {
+  edgeInset: number
+  minimum: number
+  gap: number
+  run: number
+  lifeWidth: number
+  signLength: number
+}) {
+  const { edgeInset, minimum, gap, run, lifeWidth, signLength } = input
+  const floor = edgeInset + gap
+  if (run <= 0 || lifeWidth <= 0) return Math.max(minimum, floor)
+  return Math.max(minimum, Math.min(floor, (run - lifeWidth) / 2 - signLength))
 }
 
 export function totalTargetBox(
@@ -682,8 +697,17 @@ export function LifeControls({
           const plantedReserved =
             direction === -1 && !!plantedAttack && !locked && (plantedOnly || !disabled)
           const plantedHere = plantedReserved && plantedLanded
-          // why: a sign floors past the inset its own box edge carries (the home bar band, a cutout), so it never sits under system UI; zoneEdge is the box edge every rotation pins the glyph to.
-          const glyphFloor = Math.max(spacing.xs, (contentInsets?.[zoneEdge] ?? 0) + spacing.xxs)
+          // why: zoneEdge is the box edge every rotation pins the glyph to.
+          const glyphFloor = signFloor({
+            edgeInset: contentInsets?.[zoneEdge] ?? 0,
+            minimum: spacing.xs,
+            gap: spacing.xxs,
+            run,
+            lifeWidth,
+            signLength: deltaSize
+              ? Math.max(getDeltaTextWidth(feedback, deltaSize, fontScale), lineHeight)
+              : lineHeight,
+          })
           const zoneBaseStyle = [
             themed($zone),
             sideways
