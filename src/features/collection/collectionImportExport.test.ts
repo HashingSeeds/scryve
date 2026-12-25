@@ -175,4 +175,33 @@ describe("collectionImportExport", () => {
     const restored = listCollectionEntries({ game: "mtg" })
     expect(restored.find((e) => e.notes === "first line\n1,Sol Ring")).toBeTruthy()
   })
+
+  it("marks a printing it had to pick from several, but not one the row or catalog settles", () => {
+    const printing = (name: string, setCode: string) => ({
+      game: "mtg",
+      printingId: `${name}-${setCode}`,
+      cardId: name,
+      name,
+      nameNormalized: name.toLowerCase(),
+      setCode,
+      collectorNumber: "1",
+      finishes: ["nonfoil"],
+    })
+    catalogDb.replacePrintings(
+      "mtg",
+      [printing("Opt", "fdn"), printing("Opt", "xln"), printing("Fblthp", "war")],
+      "v1",
+    )
+    importCollectionText("1 Opt\n1 Opt (XLN) 1\n1 Fblthp", "mtg")
+    const flags = listCollectionEntries({ game: "mtg" }).map((entry) => [
+      entry.name,
+      entry.setCode,
+      Boolean(entry.printingUnconfirmed),
+    ])
+    expect(flags).toHaveLength(3)
+    expect(flags.filter(([, , unconfirmed]) => unconfirmed)).toEqual([
+      ["Opt", expect.any(String), true],
+    ])
+    expect(flags).toContainEqual(["Opt", "xln", false])
+  })
 })

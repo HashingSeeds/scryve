@@ -44,11 +44,13 @@ export function collectionTotals(games: readonly string[]): CollectionPlaceTotal
         binderId: entry.binderId,
         entries: 0,
         cards: 0,
+        unconfirmedCards: 0,
         retailCents: 0,
         buylistCents: 0,
       }
       total.entries += 1
       total.cards += entry.quantity
+      if (entry.printingUnconfirmed) total.unconfirmedCards += entry.quantity
       total.retailCents += retailCents * entry.quantity
       total.buylistCents += buylistCents * entry.quantity
       totals.set(key, total)
@@ -73,6 +75,7 @@ export function collectionPage(query: CollectionPageQuery): PricedCollectionEntr
     .filter(
       ({ entry, retailCents }) =>
         places.has(placeKey(entry)) &&
+        (!query.unconfirmedOnly || entry.printingUnconfirmed) &&
         (!query.retailCents ||
           (retailCents >= query.retailCents.min && retailCents <= query.retailCents.max)) &&
         (names
@@ -84,7 +87,7 @@ export function collectionPage(query: CollectionPageQuery): PricedCollectionEntr
 }
 
 export function ownedPrintings(
-  query: Pick<CollectionPageQuery, "places" | "names" | "retailCents">,
+  query: Pick<CollectionPageQuery, "places" | "names" | "retailCents" | "unconfirmedOnly">,
 ): OwnedPrinting[] {
   return collectionPage({ ...query, sort: "name", offset: 0, limit: Number.MAX_SAFE_INTEGER })
 }

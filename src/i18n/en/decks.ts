@@ -753,6 +753,15 @@ const decks = {
     myCards: "My cards",
     // Row inside My cards that opens every card the player owns across every binder and box.
     allCards: "All cards",
+    // A money total that leaves out some cards; the asterisk points to the "Confirm printings" action below it. Keep the asterisk.
+    partialTotal: "{{total}}*",
+    // Action under a total marked with an asterisk. The app guessed which printing (set and collector number) these cards are, so their prices are left out until the player picks the right one. Opens those cards. Use the same word for "printing" as pickPrinting.
+    confirmPrintings_one: "* Confirm the printing of {{count}} card",
+    confirmPrintings_other: "* Confirm the printing of {{count}} cards",
+    // Short tag on one of those cards in the list. Tapping the row picks its printing.
+    confirmPrinting: "Confirm printing",
+    // Goes back from only the cards that need a printing confirmed to every card.
+    showAllCards: "Show all cards",
     // Short header label when My cards shows decks and places across every game system.
     allGames: "All",
     // Section heading in the filter dialog over the value-sort choices.

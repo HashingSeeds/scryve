@@ -49,6 +49,7 @@ function entry(i: number): StoredCollectionEntry {
     condition: i % 7 === 0 ? "LP" : "NM",
     language: "en",
     quantity: 1 + (i % 4),
+    ...(i % 11 === 0 ? { printingUnconfirmed: true } : {}),
     ...(i % 3 === 0 ? {} : { binderId: `binder-${i % 3}` }),
     createdAt: i,
     updatedAt: i % 60,
@@ -75,8 +76,9 @@ function expectSameView() {
         { names: ["Opt", "Zuran Orb"] },
         { nameContains: "Dul" },
         { retailCents: { min: 125, max: 200 } },
+        { unconfirmedOnly: true },
       ]) {
-        const query = { places, sort, ...named, offset: 30, limit: 50 }
+        const query = { places, sort, ...named, offset: named.unconfirmedOnly ? 3 : 30, limit: 50 }
         expect(native.collectionPage(query)).toEqual(web.collectionPage(query))
         if (named.names) {
           const keys = (view: typeof web) =>
@@ -129,6 +131,25 @@ describe("collection view", () => {
     expect(native.collectionTotals(["mtg"])[0].retailCents).toBe(0)
   })
 
+  it("leaves a guessed printing out of the value until someone names the printing", () => {
+    const guess = { ...entry(1), printingUnconfirmed: true, quantity: 2 }
+    const known = addCollectionCard({ ...entry(1), quantity: 1 })
+    const guessed = addCollectionCard(guess)
+    expect(guessed.id).not.toBe(known.id)
+    expect(addCollectionCard(guess)).toMatchObject({ id: guessed.id, quantity: 4 })
+
+    const total = () => native.collectionTotals(["mtg"])[0]
+    const unit = total().retailCents
+    expect(unit).toBeGreaterThan(0)
+    expect(total()).toMatchObject({ cards: 5, unconfirmedCards: 4 })
+
+    updateCollectionEntry(guessed.id, { quantity: 3 })
+    expect(total()).toMatchObject({ retailCents: unit, unconfirmedCards: 3 })
+
+    updateCollectionEntry(guessed.id, { printingId: guessed.printingId })
+    expect(total()).toMatchObject({ retailCents: unit * 4, unconfirmedCards: 0 })
+  })
+
   it("reprices the whole collection in the background after the catalog changes", () => {
     jest.useFakeTimers({ doNotFake: ["performance"] })
     const realNow = performance.now
@@ -155,7 +176,9 @@ describe("collection view", () => {
   })
 
   it("builds prices, totals and names for a collection saved before they existed", () => {
-    localCardDb.upsertCollectionEntries(Array.from({ length: 100 }, (_, i) => entry(i)))
+    localCardDb.upsertCollectionEntries(
+      Array.from({ length: 100 }, (_, i) => ({ ...entry(i), printingUnconfirmed: undefined })),
+    )
     removeCollectionEntry("entry-00003")
     const raw = openDatabaseSync("scryve-cards.db")
     raw.execSync(`
@@ -164,6 +187,8 @@ describe("collection view", () => {
       DROP TABLE collection_totals; DROP TABLE collection_names; DROP TABLE collection_pricing;
       ${SORTS.map((sort) => `DROP INDEX idx_collection_sort_${sort};`).join("")}
       DROP INDEX idx_collection_unpriced; DROP INDEX idx_collection_unkeyed;
+      DROP INDEX idx_collection_unconfirmed;
+      ALTER TABLE collection_entries DROP COLUMN printing_unconfirmed;
       ALTER TABLE collection_entries DROP COLUMN name_key;
       ALTER TABLE collection_entries DROP COLUMN retail_cents;
       ALTER TABLE collection_entries DROP COLUMN buylist_cents;

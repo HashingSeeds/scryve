@@ -4,7 +4,11 @@ import * as Clipboard from "expo-clipboard"
 import { randomUUID } from "expo-crypto"
 
 import { readPublicCloudConfig } from "@/features/auth/config"
-import { normalizePrintingName, resolveCardPrintings } from "@/features/collection/cardPricing"
+import {
+  normalizePrintingName,
+  resolveCardPrintings,
+  type ResolvedCardPrinting,
+} from "@/features/collection/cardPricing"
 import { COLLECTION_GAMES } from "@/features/collection/collectionGames"
 import {
   addCardsToDeck,
@@ -818,7 +822,7 @@ function resolveFallbackItemInput(
   item: PullListItem,
   quantity: number,
   capabilities: SystemCommerceCapabilities,
-  match: { printing?: CatalogPrinting; statedId?: string; nameKey: string },
+  match: ResolvedCardPrinting,
   byNameForStated: ReadonlyMap<string, CatalogPrinting[]>,
   overrides?: {
     finish?: CardFinish
@@ -877,6 +881,7 @@ function resolveFallbackItemInput(
     game,
     cardId: printing?.cardId ?? item.cardId ?? `name:${fallbackNameKey}`,
     printingId: printing?.printingId ?? match.statedId ?? `name:${fallbackNameKey}`,
+    ...(match.guessed ? { printingUnconfirmed: true } : {}),
     name: printing?.name ?? item.name,
     setCode: printing?.setCode ?? item.setCode ?? "",
     collectorNumber: printing?.collectorNumber ?? item.collectorNumber ?? "",
@@ -968,6 +973,7 @@ function resolvePulledCopyInput(
     game,
     cardId: printing?.cardId ?? cardId ?? `name:${fallbackNameKey}`,
     printingId: printing?.printingId ?? copyResolved.statedId ?? `name:${fallbackNameKey}`,
+    ...(copyResolved.guessed ? { printingUnconfirmed: true } : {}),
     name: printing?.name ?? cardName,
     setCode: printing?.setCode ?? copy.setCode ?? fallbackSetCode,
     collectorNumber: printing?.collectorNumber ?? copy.collectorNumber ?? fallbackCollectorNumber,

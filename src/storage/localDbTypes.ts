@@ -35,6 +35,7 @@ export interface StoredCollectionEntry {
   game: string
   cardId: string
   printingId: string
+  printingUnconfirmed?: boolean
   name: string
   setCode: string
   collectorNumber: string
@@ -80,6 +81,7 @@ export interface CollectionPlaceKey {
 export interface CollectionPlaceTotal extends CollectionPlaceKey {
   entries: number
   cards: number
+  unconfirmedCards: number
   retailCents: number
   buylistCents: number
 }
@@ -91,6 +93,7 @@ export interface CollectionPageQuery {
   nameContains?: string
   /** why: a card without a price matches no price range, so `min` is at least 1. */
   retailCents?: { min: number; max: number }
+  unconfirmedOnly?: boolean
   offset: number
   limit: number
 }

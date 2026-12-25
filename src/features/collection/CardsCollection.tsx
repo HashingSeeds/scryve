@@ -149,6 +149,17 @@ const COLLECTION_SYNC_TEXT = {
   limit: "decks:collection.collectionSyncFull",
 } as const satisfies Record<NonNullable<CollectionSyncStatus>, TxKeyPath>
 
+interface PlaceSum {
+  cards: number
+  unconfirmedCards: number
+  retailCents: number
+}
+
+function placeValue(place: PlaceSum | undefined) {
+  const total = formatCurrency(place?.retailCents ?? 0, "USD")
+  return place?.unconfirmedCards ? translate("decks:collection.partialTotal", { total }) : total
+}
+
 type Opened = { kind: "all" } | { kind: "place"; binderId: string | undefined }
 type Menu =
   { kind: "move"; ids: readonly string[] } | { kind: "tradeGame" } | { kind: "pullListGame" }
@@ -474,6 +485,7 @@ function CollectionView({
   const [movedBought, setMovedBought] = useState<{ game: CollectionSystem; copies: number }>()
   const movedBoughtCopies = movedBought?.game === game ? movedBought.copies : undefined
   const [view, setView] = useState<Opened>()
+  const [showsUnconfirmed, setShowsUnconfirmed] = useState(false)
   const [selection, setSelection] = useState<ReadonlySet<string>>()
   const [sort, setSort] = useState<SortMode>("value")
   const [menu, setMenu] = useState<Menu>()
@@ -546,33 +558,38 @@ function CollectionView({
     void revision
     void sync.version
     const rows = collectionTotals(activeGames)
-    const byPlace = new Map<string | undefined, { cards: number; retailCents: number }>()
+    const byPlace = new Map<string | undefined, PlaceSum>()
     for (const row of rows) {
       const place = placeOf(row)
-      const total = byPlace.get(place) ?? { cards: 0, retailCents: 0 }
+      const total = byPlace.get(place) ?? { cards: 0, unconfirmedCards: 0, retailCents: 0 }
       total.cards += row.cards
+      total.unconfirmedCards += row.unconfirmedCards
       total.retailCents += row.retailCents
       byPlace.set(place, total)
     }
     const shown = openPlace ? rows.filter((row) => placeOf(row) === openPlace.binderId) : rows
-    const sum = { entries: 0, cards: 0, retailCents: 0, buylistCents: 0 }
+    const sum = { entries: 0, cards: 0, unconfirmedCards: 0, retailCents: 0, buylistCents: 0 }
     for (const row of shown) {
       sum.entries += row.entries
       sum.cards += row.cards
+      sum.unconfirmedCards += row.unconfirmedCards
       sum.retailCents += row.retailCents
       sum.buylistCents += row.buylistCents
     }
+    // why: confirming the last card empties the filtered list, so the whole place shows again.
+    const unconfirmedOnly = showsUnconfirmed && sum.unconfirmedCards > 0
     return {
       placeTotals: byPlace,
       totals: sum,
       owned: {
-        view: `${sort}/${openPlace ? `place:${openPlace.binderId ?? ""}` : "all"}`,
+        view: `${sort}/${unconfirmedOnly}/${openPlace ? `place:${openPlace.binderId ?? ""}` : "all"}`,
         places: shown,
         sort,
+        unconfirmedOnly,
       },
       settling: collectionPricesSettling(activeGames),
     }
-  }, [revision, sync.version, activeGames, placeOf, openPlace, sort])
+  }, [revision, sync.version, activeGames, placeOf, openPlace, sort, showsUnconfirmed])
   const syncingPrices = sync.syncing || settling
 
   function exportEntries(exportGame: CollectionGame) {
@@ -584,8 +601,9 @@ function CollectionView({
     }).map(({ entry }) => entry)
   }
 
-  function openView(next: Opened | undefined) {
+  function openView(next: Opened | undefined, unconfirmed = false) {
     setSelection(undefined)
+    setShowsUnconfirmed(unconfirmed)
     if (
       next?.kind !== view?.kind ||
       (next?.kind === "place" && view?.kind === "place" && next.binderId !== view.binderId)
@@ -737,7 +755,7 @@ function CollectionView({
         testID={`collection-place-${binderId ?? "unsorted"}`}
         name={nameOf(binderId)}
         cards={total?.cards ?? 0}
-        retailCents={total?.retailCents ?? 0}
+        value={placeValue(total)}
         showValue={showValue}
         onPress={() => openView({ kind: "place", binderId })}
       />
@@ -762,7 +780,7 @@ function CollectionView({
             numberOfLines={1}
             text={joinParts([
               translate("decks:cardCount", { count: totals.cards }),
-              showValue ? formatCurrency(totals.retailCents, "USD") : "",
+              showValue ? placeValue(totals) : "",
               showValue && totals.buylistCents > 0
                 ? translate("decks:collection.buylistTotal", {
                     total: formatCurrency(totals.buylistCents, "USD"),
@@ -783,6 +801,21 @@ function CollectionView({
           />
         ) : null}
       </View>
+      {totals.unconfirmedCards > 0 ? (
+        <TextAction
+          testID="collection-confirm-printings"
+          tx={
+            owned.unconfirmedOnly
+              ? "decks:collection.showAllCards"
+              : "decks:collection.confirmPrintings"
+          }
+          txOptions={{ count: totals.unconfirmedCards }}
+          onPress={() => {
+            setSelection(undefined)
+            setShowsUnconfirmed(!owned.unconfirmedOnly)
+          }}
+        />
+      ) : null}
       {totals.entries === 0 ? (
         <Text
           size="sm"
@@ -946,6 +979,7 @@ function CollectionView({
           game: entryGame,
           cardId: printing?.cardId ?? entry.cardId ?? `name:${match.nameKey}`,
           printingId: printing?.printingId ?? match.statedId ?? `name:${match.nameKey}`,
+          ...(match.guessed ? { printingUnconfirmed: true } : {}),
           name: printing?.name ?? entry.name,
           setCode: printing?.setCode ?? entry.setCode ?? "",
           collectorNumber: printing?.collectorNumber ?? entry.collectorNumber ?? "",
@@ -1187,10 +1221,18 @@ function CollectionView({
             : undefined
         }
         cards={totals.cards}
-        retailCents={totals.retailCents}
+        value={placeValue(totals)}
         showValue={showValue}
         onPress={() => openView({ kind: "all" })}
       />
+      {totals.unconfirmedCards > 0 ? (
+        <TextAction
+          testID="collection-confirm-printings"
+          tx="decks:collection.confirmPrintings"
+          txOptions={{ count: totals.unconfirmedCards }}
+          onPress={() => openView({ kind: "all" }, true)}
+        />
+      ) : null}
       {placeRow(undefined)}
       {onSelectDeck && onAddDeck ? (
         <View style={themed($placesHeader)}>
@@ -1867,7 +1909,7 @@ function PlaceRow({
   name,
   detail,
   cards,
-  retailCents,
+  value,
   showValue = true,
   onPress,
   testID,
@@ -1875,7 +1917,7 @@ function PlaceRow({
   name: string
   detail?: string
   cards: number
-  retailCents: number
+  value: string
   showValue?: boolean
   onPress: () => void
   testID: string
@@ -1890,9 +1932,7 @@ function PlaceRow({
     >
       <Text weight="medium" numberOfLines={2} style={$flex1} text={name} />
       <TrailingNumber size="sm" value={cards} style={$placeCards} />
-      {showValue ? (
-        <TrailingNumber size="sm" value={formatCurrency(retailCents, "USD")} style={$placeValue} />
-      ) : null}
+      {showValue ? <TrailingNumber size="sm" value={value} style={$placeValue} /> : null}
       <Icon icon="caretRight" size={14} color={theme.colors.textDim} />
       {detail ? <Text size="meta" tone="dim" style={$placeDetail} text={detail} /> : null}
     </TouchableOpacity>

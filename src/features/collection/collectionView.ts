@@ -118,7 +118,7 @@ export function collectionPage(query: CollectionPageQuery): PricedCollectionEntr
 }
 
 export function ownedPrintings(
-  query: Pick<CollectionPageQuery, "places" | "names" | "retailCents">,
+  query: Pick<CollectionPageQuery, "places" | "names" | "retailCents" | "unconfirmedOnly">,
 ): OwnedPrinting[] {
   return collectionDb.printings(currentCollectionScope(), query)
 }

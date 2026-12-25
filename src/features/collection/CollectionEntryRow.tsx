@@ -36,13 +36,14 @@ export function resolveCollectionEntryThumbnail(
 export function entryDetail(
   entry: Pick<
     StoredCollectionEntry,
-    "setCode" | "collectorNumber" | "finish" | "condition" | "language"
+    "printingUnconfirmed" | "setCode" | "collectorNumber" | "finish" | "condition" | "language"
   >,
   retailCents: number,
   place?: string,
 ) {
   const { finish, condition } = entry
   return joinParts([
+    entry.printingUnconfirmed ? translate("decks:collection.confirmPrinting") : "",
     entry.setCode.toUpperCase(),
     entry.collectorNumber ? `#${entry.collectorNumber}` : "",
     finish === "foil" || finish === "etched" ? translate(`decks:cardScan.finish.${finish}`) : "",
