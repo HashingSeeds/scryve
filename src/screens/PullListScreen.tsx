@@ -638,19 +638,19 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
       if (match.sameCard) {
         return {
           kind: "notFound",
-          message: translate("decks:pullList.scanDifferentPrinting", { card: scan.name }),
+          message: translate("decks:pullList.scanDifferentPrinting"),
           sameCardTarget: replaceTargetForItem(match.sameCard),
         }
       }
       return {
         kind: "notFound",
-        message: translate("decks:pullList.scanNotOnList", { card: scan.name }),
+        message: translate("decks:pullList.scanNotOnList"),
       }
     }
     if (match.kind === "already") {
       return {
         kind: "already",
-        message: translate("decks:pullList.scanAlreadyPulled", { card: match.item.name }),
+        message: translate("decks:pullList.scanAlreadyPulled"),
         ...(match.sameCard ? { sameCardTarget: replaceTargetForItem(match.sameCard) } : {}),
       }
     }
@@ -662,7 +662,6 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     return {
       kind: "matched",
       message: translate("decks:pullList.scanMatched", {
-        card: match.item.name,
         ratio: formatRatio(nextPulled, match.item.quantity),
       }),
     }
@@ -701,7 +700,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     addOfferedMutation(offeredItem, copy, scan.id)
     return {
       kind: "matched",
-      message: translate("decks:pullList.scanAddedOffList", { card: scan.name }),
+      message: translate("decks:pullList.scanAddedOffList"),
       detail: translate("decks:pullList.addedBadge"),
     }
   }
@@ -718,7 +717,7 @@ function PullListContent({ pullList, onBack }: { pullList: PullListView; onBack:
     if (target.pulled >= target.quantity) {
       return {
         kind: "already",
-        message: translate("decks:pullList.scanAlreadyPulled", { card: target.name }),
+        message: translate("decks:pullList.scanAlreadyPulled"),
       }
     }
     const sameCard = Boolean(

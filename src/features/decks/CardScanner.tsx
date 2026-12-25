@@ -34,13 +34,13 @@ import { CardImage } from "@/components/CardImage"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
 import { DialogCard } from "@/components/DialogCard"
 import { Header } from "@/components/Header"
-import { Icon } from "@/components/Icon"
+import { Icon, type IconTypes } from "@/components/Icon"
 import { List } from "@/components/List"
 import { Screen } from "@/components/Screen"
 import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { SwipeActionRow } from "@/components/SwipeActionRow"
-import { Text } from "@/components/Text"
+import { Text, type TextProps } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import {
   CardFinishIcon,
@@ -398,6 +398,51 @@ function frameIn(slot: LayoutRectangle): LayoutRectangle {
     width,
     height,
   }
+}
+
+function FramePill({
+  testID,
+  icon,
+  color = ON_CAMERA,
+  onPress,
+  ...content
+}: Pick<TextProps, "tx" | "text"> & {
+  testID: string
+  icon?: IconTypes
+  color?: string
+  onPress?: () => void
+}) {
+  const style = [$framePill, color !== ON_CAMERA && { borderColor: color }]
+  const label = (
+    <>
+      {icon ? <Icon icon={icon} size={14} color={color} /> : null}
+      <Text
+        size="xs"
+        weight="medium"
+        numberOfLines={2}
+        style={[$framePillText, { color }]}
+        {...content}
+      />
+    </>
+  )
+  if (!onPress) {
+    return (
+      <View testID={testID} style={style} pointerEvents="none">
+        {label}
+      </View>
+    )
+  }
+  return (
+    <TouchableOpacity
+      testID={testID}
+      accessibilityRole="button"
+      style={style}
+      hitSlop={PILL_HIT_SLOP}
+      onPress={onPress}
+    >
+      {label}
+    </TouchableOpacity>
+  )
 }
 
 function cardLabel(card: CardNameMatch) {
@@ -827,7 +872,7 @@ function ScanSession({
   const [zoom, setZoom] = useState(1)
   const [cardUpsideDown, setCardUpsideDown] = useState(false)
   const frameCueState = useRef(newFrameCueState())
-  const lastFrameCueRef = useRef<FrameCue>({ kind: "looking" })
+  const lastFrameCueRef = useRef<FrameCue>({ kind: "none" })
   const [cueNow, setCueNow] = useState(() => Date.now())
   const [upgradeWindowEndsAt, setUpgradeWindowEndsAt] = useState<number>()
   const rescanTargetIdRef = useRef<number>(undefined)
@@ -1843,8 +1888,8 @@ function ScanSession({
         currentLast &&
         (currentStatus === "same" ||
           (typeof currentStatus === "object" &&
-            "alreadyInDeck" in currentStatus &&
-            currentStatus.alreadyInDeck === currentLast.name)),
+            "added" in currentStatus &&
+            currentStatus.added === currentLast.name)),
       )
       const nextCue = resolveFrameCue(frameCueState.current, {
         now,
@@ -1858,7 +1903,6 @@ function ScanSession({
         showChineseHint: Boolean(
           (showChineseHint || triggeredChineseHint) && hasPokemonLanguagePicker,
         ),
-        hasScannedAny: addedRef.current.length > 0,
         lastMatchesHeld,
         printingUncertain,
         lastAcceptedAt: scan.lastAccepted?.acceptedAt,
@@ -1899,7 +1943,7 @@ function ScanSession({
         session.current.skipped += 1
         reject()
         setStatus({
-          error: translate("decks:cardScan.notInLockedSet", { card: step.name, set: lockedSet }),
+          error: translate("decks:cardScan.notInLockedSet", { set: lockedSet }),
         })
         syncFrameCue(true)
         return
@@ -1915,9 +1959,7 @@ function ScanSession({
     // why: the card counts as in the deck from here, before add() puts it in addedRef.
     if (!onMatchScan) {
       setStatus(
-        singleton && !BASIC_LANDS.has(step.match.name)
-          ? { alreadyInDeck: step.match.name }
-          : "same",
+        singleton && !BASIC_LANDS.has(step.match.name) ? { added: step.match.name } : "same",
       )
     }
     const alternates = effectiveNameIndex
@@ -2161,11 +2203,13 @@ function ScanSession({
     if (rejectedBySetLock.current.has(name))
       return {
         error: translate("decks:cardScan.notInLockedSet", {
-          card: name,
           set: setLock.trim().toUpperCase(),
         }),
       }
-    return inDeckAlready(name) ? { alreadyInDeck: name } : "same"
+    if (!inDeckAlready(name)) return "same"
+    // why: the copy this scan just added is in the deck too, and only a second copy was turned away.
+    const heldAdd = addedRef.current.find((card) => card.id === scanState.current.heldScanId)
+    return heldAdd?.name === name ? { added: name } : "alreadyInDeck"
   }
 
   function showSameCard(name: string) {
@@ -2417,15 +2461,15 @@ function ScanSession({
     setSettingsSheet(undefined)
   }
 
-  function skip(name: string) {
+  function skip() {
     session.current.skipped += 1
     reject()
-    setStatus({ alreadyInDeck: name })
+    setStatus("alreadyInDeck")
   }
 
   function accept(card: Omit<ScannedCard, "id" | "state">, options?: AcceptOptions) {
     if (inDeckAlready(card.name)) {
-      skip(card.name)
+      skip()
       return undefined
     }
     return add(card, options)
@@ -2463,7 +2507,7 @@ function ScanSession({
       session.current.skipped += 1
       reject()
       setStatus({
-        error: translate("decks:cardScan.notInLockedSet", { card: name, set: lockedSet }),
+        error: translate("decks:cardScan.notInLockedSet", { set: lockedSet }),
       })
       return
     }
@@ -3024,9 +3068,7 @@ function ScanSession({
   const lastMatchesHeld = Boolean(
     last &&
     (pausedOnSame ||
-      (typeof status === "object" &&
-        "alreadyInDeck" in status &&
-        status.alreadyInDeck === last.name)),
+      (typeof status === "object" && "added" in status && status.added === last.name)),
   )
   const frameCue = resolveFrameCue(frameCueState.current, {
     now: cueNow,
@@ -3036,7 +3078,6 @@ function ScanSession({
     catalogLoading,
     showLanguageHint: Boolean(showLanguageHint && showJaOption && catalogGame === game),
     showChineseHint: Boolean(showChineseHint && hasPokemonLanguagePicker),
-    hasScannedAny: added.length > 0,
     lastMatchesHeld,
     printingUncertain: lastPrintingUncertain,
     lastAcceptedAt:
@@ -3382,124 +3423,61 @@ function ScanSession({
                       >
                         <View style={$hintSlot} pointerEvents="box-none">
                           {frameCue.kind === "catalogOffline" ? (
-                            <View style={$framePill}>
-                              <Text
-                                testID="card-scan-catalog-offline"
-                                size="xs"
-                                weight="medium"
-                                numberOfLines={2}
-                                style={$framePillText}
-                                tx="decks:cardScan.catalogOffline"
-                              />
-                            </View>
+                            <FramePill
+                              testID="card-scan-catalog-offline"
+                              tx="decks:cardScan.catalogOffline"
+                            />
                           ) : frameCue.kind === "catalogRetry" ? (
-                            <TouchableOpacity
+                            <FramePill
                               testID="card-scan-catalog-retry"
-                              accessibilityRole="button"
-                              style={[$samePill, { borderColor: CAMERA_WARN }]}
-                              hitSlop={PILL_HIT_SLOP}
+                              color={CAMERA_WARN}
                               onPress={catalogSync.retry}
-                            >
-                              <Text
-                                size="xs"
-                                weight="medium"
-                                numberOfLines={1}
-                                style={{ color: CAMERA_WARN }}
-                                tx="decks:cardScan.catalogRetry"
-                              />
-                            </TouchableOpacity>
+                              tx="decks:cardScan.catalogRetry"
+                            />
                           ) : frameCue.kind === "catalogLoading" ? (
-                            <View style={$framePill}>
-                              <Text
-                                testID="card-scan-catalog-loading"
-                                size="xs"
-                                weight="medium"
-                                numberOfLines={1}
-                                style={$framePillText}
-                                tx="decks:cardScan.loading"
-                              />
-                            </View>
-                          ) : frameCue.kind === "feedback" ? (
-                            <TouchableOpacity
+                            <FramePill
+                              testID="card-scan-catalog-loading"
+                              tx="decks:cardScan.loading"
+                            />
+                          ) : frameCue.kind === "matched" ? (
+                            <FramePill
                               testID="card-scan-match-feedback"
-                              accessibilityRole="button"
-                              style={[
-                                $samePill,
-                                {
-                                  borderColor:
-                                    frameCue.tone === "matched"
-                                      ? theme.colors.tint
-                                      : frameCue.tone === "already"
-                                        ? CAMERA_WARN
-                                        : ON_CAMERA_DIM,
-                                },
-                              ]}
-                              hitSlop={PILL_HIT_SLOP}
+                              icon="check"
+                              color={theme.colors.tint}
                               onPress={addAnother}
-                            >
-                              {frameCue.tone === "matched" ? (
-                                <Icon icon="check" size={14} color={theme.colors.tint} />
-                              ) : null}
-                              <Text
-                                size="xs"
-                                weight="medium"
-                                numberOfLines={1}
-                                style={{
-                                  color:
-                                    frameCue.tone === "matched"
-                                      ? theme.colors.tint
-                                      : frameCue.tone === "already"
-                                        ? CAMERA_WARN
-                                        : ON_CAMERA,
-                                }}
-                                text={frameCue.message}
-                              />
-                            </TouchableOpacity>
-                          ) : frameCue.kind === "error" ? (
-                            <View style={[$samePill, { borderColor: CAMERA_WARN }]}>
-                              <Text
-                                size="xs"
-                                weight="medium"
-                                numberOfLines={2}
-                                style={[$framePillText, { color: CAMERA_WARN }]}
-                                text={frameCue.message}
-                              />
-                            </View>
+                              text={frameCue.message}
+                            />
+                          ) : frameCue.kind === "rejected" ? (
+                            <FramePill
+                              testID="card-scan-rejected"
+                              color={SCAN_RED}
+                              text={frameCue.message}
+                            />
                           ) : frameCue.kind === "alreadyInDeck" ? (
-                            <View style={$framePill}>
-                              <Text
-                                size="xs"
-                                weight="medium"
-                                numberOfLines={1}
-                                style={$framePillText}
-                                text={translate("decks:cardScan.alreadyInDeck", {
-                                  card: frameCue.card,
-                                })}
-                              />
-                            </View>
+                            <FramePill
+                              testID="card-scan-rejected"
+                              color={SCAN_RED}
+                              tx="decks:cardScan.alreadyInDeck"
+                            />
+                          ) : frameCue.kind === "added" ? (
+                            <FramePill
+                              testID="card-scan-added"
+                              icon="check"
+                              color={theme.colors.tint}
+                              tx="decks:cardScan.added"
+                            />
                           ) : frameCue.kind === "same" ? (
-                            <TouchableOpacity
+                            <FramePill
                               testID="card-scan-same-pill"
-                              accessibilityRole="button"
-                              style={[$samePill, { borderColor: theme.colors.tint }]}
-                              hitSlop={PILL_HIT_SLOP}
+                              icon="check"
+                              color={theme.colors.tint}
                               onPress={addAnother}
-                            >
-                              <Icon icon="check" size={14} color={theme.colors.tint} />
-                              <Text
-                                size="xs"
-                                weight="medium"
-                                numberOfLines={1}
-                                style={{ color: theme.colors.tint }}
-                                tx="decks:cardScan.same"
-                              />
-                            </TouchableOpacity>
+                              tx="decks:cardScan.same"
+                            />
                           ) : frameCue.kind === "languageHint" ? (
-                            <TouchableOpacity
+                            <FramePill
                               testID="card-scan-language-hint"
-                              accessibilityRole="button"
-                              style={[$samePill, { borderColor: theme.colors.tint }]}
-                              hitSlop={PILL_HIT_SLOP}
+                              color={theme.colors.tint}
                               onPress={() => {
                                 if (jaBothReady) {
                                   applyPokemonScanLanguage("ja")
@@ -3509,47 +3487,20 @@ function ScanSession({
                                   setChoosingCatalogLanguage(true)
                                 }
                               }}
-                            >
-                              <Text
-                                size="xs"
-                                weight="medium"
-                                numberOfLines={1}
-                                style={{ color: theme.colors.tint }}
-                                tx="decks:cardScan.switchToJapaneseHint"
-                              />
-                            </TouchableOpacity>
+                              tx="decks:cardScan.switchToJapaneseHint"
+                            />
                           ) : frameCue.kind === "chineseHint" ? (
-                            <View style={$framePill}>
-                              <Text
-                                testID="card-scan-chinese-hint"
-                                size="xs"
-                                weight="medium"
-                                numberOfLines={2}
-                                style={$framePillText}
-                                tx="decks:cardScan.chineseComingSoonHint"
-                              />
-                            </View>
+                            <FramePill
+                              testID="card-scan-chinese-hint"
+                              tx="decks:cardScan.chineseComingSoonHint"
+                            />
+                          ) : frameCue.kind === "tooFar" ? (
+                            <FramePill
+                              testID="card-scan-distance-cue"
+                              tx="decks:cardScan.moveCloserForSet"
+                            />
                           ) : frameCue.kind === "unsure" ? (
-                            <View style={$framePill}>
-                              <Text
-                                testID="card-scan-unsure-cue"
-                                size="xs"
-                                weight="medium"
-                                numberOfLines={1}
-                                style={$framePillText}
-                                tx="decks:cardScan.unsure"
-                              />
-                            </View>
-                          ) : frameCue.kind === "looking" ? (
-                            <View style={$framePill}>
-                              <Text
-                                size="xs"
-                                weight="medium"
-                                numberOfLines={1}
-                                style={$framePillText}
-                                tx="decks:cardScan.looking"
-                              />
-                            </View>
+                            <FramePill testID="card-scan-unsure-cue" tx="decks:cardScan.unsure" />
                           ) : null}
                         </View>
                         {frameCue.kind === "collectorGuide" && last ? (
@@ -3576,37 +3527,15 @@ function ScanSession({
                                     tx="decks:cardScan.rescan"
                                   />
                                 </TouchableOpacity>
-                              ) : (
-                                <View style={$inFrameCuePill} pointerEvents="none">
-                                  <Text
-                                    size="xs"
-                                    weight="semiBold"
-                                    style={$inFrameCueText}
-                                    tx={
-                                      frameCue.mode === "moveCloser"
-                                        ? "decks:cardScan.moveCloserForSet"
-                                        : "decks:cardScan.holdForSet"
-                                    }
-                                  />
-                                </View>
-                              )}
+                              ) : frameCue.mode === "moveCloser" ? (
+                                <FramePill
+                                  testID="card-scan-set-closer"
+                                  color={CAMERA_WARN}
+                                  tx="decks:cardScan.moveCloserForSet"
+                                />
+                              ) : null}
                             </View>
                             <View style={$collectorGuideBox} pointerEvents="none" />
-                          </View>
-                        ) : frameCue.kind === "tooFar" ? (
-                          <View
-                            testID="card-scan-distance-cue"
-                            pointerEvents="none"
-                            style={$distanceCueWrap}
-                          >
-                            <View style={$inFrameCuePill}>
-                              <Text
-                                size="xs"
-                                weight="semiBold"
-                                style={$inFrameCueText}
-                                tx="decks:cardScan.moveCloserForSet"
-                              />
-                            </View>
                           </View>
                         ) : null}
                       </Animated.View>
@@ -4649,25 +4578,17 @@ const $hintSlot: ViewStyle = {
   paddingHorizontal: spacing.sm,
 }
 const $framePill: ViewStyle = {
-  paddingHorizontal: spacing.sm,
-  paddingVertical: 5,
-  borderRadius: radius.full,
-  backgroundColor: CAMERA_BACKING,
-}
-const $framePillText: TextStyle = {
-  color: ON_CAMERA,
-  textAlign: "center",
-}
-const $samePill: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
   gap: 6,
   paddingHorizontal: spacing.sm,
-  paddingVertical: 6,
+  paddingVertical: 5,
   borderRadius: radius.full,
   borderWidth: 1,
+  borderColor: "transparent",
   backgroundColor: CAMERA_BACKING,
 }
+const $framePillText: TextStyle = { flexShrink: 1, textAlign: "center" }
 const $frameSlot: ViewStyle = { flexShrink: 1, alignItems: "center", justifyContent: "center" }
 const $frame: ViewStyle = { borderWidth: 2, borderColor: ON_CAMERA, borderRadius: radius.xl }
 const $framePaused: ViewStyle = { backgroundColor: "rgba(0,0,0,0.22)" }
@@ -4693,24 +4614,6 @@ const $collectorGuideBox: ViewStyle = {
   borderStyle: "dashed",
   borderColor: CAMERA_WARN,
   backgroundColor: "rgba(255,184,77,0.12)",
-}
-const $distanceCueWrap: ViewStyle = {
-  flex: 1,
-  alignItems: "center",
-  justifyContent: "center",
-  paddingHorizontal: spacing.sm,
-}
-const $inFrameCuePill: ViewStyle = {
-  backgroundColor: "rgba(0,0,0,0.72)",
-  borderWidth: 1,
-  borderColor: CAMERA_WARN,
-  borderRadius: radius.full,
-  paddingHorizontal: spacing.sm,
-  paddingVertical: 4,
-}
-const $inFrameCueText: TextStyle = {
-  color: CAMERA_WARN,
-  textAlign: "center",
 }
 const $inFrameCueRow: ViewStyle = {
   flexDirection: "row",

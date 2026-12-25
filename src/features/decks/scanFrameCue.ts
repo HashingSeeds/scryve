@@ -13,7 +13,8 @@ export type RawFrameStatus =
   | "unsure"
   | "same"
   | { error: string }
-  | { alreadyInDeck: string }
+  | "alreadyInDeck"
+  | { added: string }
   | { feedback: string; tone: "matched" | "already" | "notFound" }
 
 export type FrameCue =
@@ -21,16 +22,16 @@ export type FrameCue =
   | { kind: "catalogOffline" }
   | { kind: "catalogRetry" }
   | { kind: "catalogLoading" }
-  | { kind: "feedback"; message: string; tone: "matched" | "already" | "notFound" }
-  | { kind: "error"; message: string }
-  | { kind: "alreadyInDeck"; card: string }
+  | { kind: "matched"; message: string }
+  | { kind: "rejected"; message: string }
+  | { kind: "alreadyInDeck" }
+  | { kind: "added" }
   | { kind: "languageHint" }
   | { kind: "chineseHint" }
   | { kind: "collectorGuide"; mode: "reading" | "moveCloser" | "rescan" }
   | { kind: "same" }
   | { kind: "tooFar" }
   | { kind: "unsure" }
-  | { kind: "looking" }
 
 export type FrameCueState = {
   outlinedSince?: number
@@ -126,7 +127,6 @@ export function resolveFrameCue(
     catalogLoading: boolean
     showLanguageHint: boolean
     showChineseHint: boolean
-    hasScannedAny: boolean
     lastMatchesHeld: boolean
     printingUncertain: boolean
     lastAcceptedAt?: number
@@ -142,18 +142,20 @@ export function resolveFrameCue(
   const { status } = input
   if (typeof status === "object") {
     if ("feedback" in status) {
-      return { kind: "feedback", message: status.feedback, tone: status.tone }
+      return { kind: status.tone === "matched" ? "matched" : "rejected", message: status.feedback }
     }
     if ("error" in status) {
-      return { kind: "error", message: status.error }
+      return { kind: "rejected", message: status.error }
     }
-    if ("alreadyInDeck" in status) {
+    if ("added" in status) {
       if (input.lastMatchesHeld && input.printingUncertain) {
         return collectorGuideCue(state.tooFarActive, input.now, input.lastAcceptedAt)
       }
-      return { kind: "alreadyInDeck", card: status.alreadyInDeck }
+      return { kind: "added" }
     }
   }
+
+  if (status === "alreadyInDeck") return { kind: "alreadyInDeck" }
 
   if (status === "same") {
     if (input.lastMatchesHeld && input.printingUncertain) {
@@ -176,9 +178,6 @@ export function resolveFrameCue(
     return { kind: "unsure" }
   }
 
-  if (!input.hasScannedAny && state.outlinedSince === undefined) {
-    return { kind: "looking" }
-  }
   return { kind: "none" }
 }
 
@@ -192,12 +191,10 @@ function collectorGuideCue(tooFarActive: boolean, now: number, lastAcceptedAt?: 
 export function frameCueEqual(a: FrameCue, b: FrameCue): boolean {
   if (a.kind !== b.kind) return false
   switch (a.kind) {
-    case "feedback":
-      return b.kind === "feedback" && a.message === b.message && a.tone === b.tone
-    case "error":
-      return b.kind === "error" && a.message === b.message
-    case "alreadyInDeck":
-      return b.kind === "alreadyInDeck" && a.card === b.card
+    case "matched":
+      return b.kind === "matched" && a.message === b.message
+    case "rejected":
+      return b.kind === "rejected" && a.message === b.message
     case "collectorGuide":
       return b.kind === "collectorGuide" && a.mode === b.mode
     default:
