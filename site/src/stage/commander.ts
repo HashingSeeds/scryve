@@ -4,10 +4,11 @@ import type { DemoGame, SeatPlacement } from "./board"
 import { HINT_PRESS_MS, showTapHint } from "./hint"
 import { croppedMarkSvg, markSvg, seatColor, seatShape, swordSvg } from "./marks"
 import { createDemoScript } from "./script"
+import { APP_WIDTH, LONGEST_THROW_MS, throwSword } from "./throw"
 
 // Commander damage, ported from the app: CommanderStrip (each seat's map of the damage it has
 // taken), CommanderMarks (the sword mark and its "Target player?" picker), and LifeControls (the
-// planted sword that turns a seat's − into that commander's damage).
+// planted sword that turns a seat's − into that commander's damage). throw.ts flies the sword.
 
 export const isCommander = (game: DemoGame) => game.setup.system === "mtg"
 
@@ -50,9 +51,61 @@ function pickerHtml(game: DemoGame, rows: Rows, source: number) {
     .join("")}</div><small>Commander damage</small>`
 }
 
-// One board's attack: the mark that opened the picker, then the sword planted on its target.
+// The planted sword's edge and total gaps, and how far a hit jabs it, in app points.
+const PLANT_GAP = 4
+const STAB = 10
+
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+// Puts the sword in the −'s place, midway between the seat's edge and its total, and pulls it in
+// from the edge.
+function plant(board: HTMLElement, target: number, color: string) {
+  const inner = board.querySelector<HTMLElement>(`.seat[data-player="${target}"] .seat-in`)
+  const life = inner?.querySelector<HTMLElement>(".life")
+  if (!inner || !life) return
+  inner.insertAdjacentHTML(
+    "beforeend",
+    `<span class="cmd-plant" style="--attacker:${color}"><button type="button" data-cmd="done" aria-label="Done">${CLOSE}</button><b>−1</b>${swordSvg(color, accessibleForeground(color))}</span>`,
+  )
+  const pill = inner.querySelector<HTMLElement>(".cmd-plant")
+  if (!pill) return
+  const edge = (PLANT_GAP * board.offsetWidth) / APP_WIDTH
+  const room = (inner.clientWidth - life.offsetWidth) / 2 - pill.offsetWidth
+  const left = Math.max(edge, room / 2)
+  pill.style.left = `${left}px`
+  if (reducedMotion()) return
+  pill.animate([{ transform: `translateX(${edge - left}px)` }, { transform: "none" }], {
+    duration: 260,
+    easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+  })
+}
+
+// A hit jabs the sword at the total, as far as it can without touching it.
+function stab(board: HTMLElement, target: number) {
+  const pill = board.querySelector<HTMLElement>(`.seat[data-player="${target}"] .cmd-plant`)
+  const life = board.querySelector<HTMLElement>(`[data-life="${target}"]`)
+  const inner = pill?.parentElement
+  if (!pill || !life || !inner || reducedMotion()) return
+  const clear = (inner.clientWidth - life.offsetWidth) / 2 - pill.offsetLeft - pill.offsetWidth
+  const reach = Math.max(0, Math.min((STAB * board.offsetWidth) / APP_WIDTH, clear))
+  pill.animate(
+    [
+      { transform: "none", easing: "ease-out" },
+      {
+        offset: 0.2,
+        transform: `translateX(${reach}px)`,
+        easing: "cubic-bezier(0.3, 1.5, 0.6, 1)",
+      },
+      { transform: "none" },
+    ],
+    280,
+  )
+}
+
+// One board's attack: the mark that opened the picker, then the sword thrown at its target.
 export function createCommander(board: HTMLElement, game: DemoGame, rows: () => Rows) {
   let attack: { source: number; target?: number } | undefined
+  let callOff = () => {}
 
   const markOf = (seat: number) =>
     board.querySelector<HTMLElement>(`[data-cmd="mark"][data-seat="${seat}"]`)
@@ -77,6 +130,8 @@ export function createCommander(board: HTMLElement, game: DemoGame, rows: () => 
 
   function set(next: typeof attack) {
     attack = next
+    callOff()
+    callOff = () => {}
     board.querySelectorAll(".cmd-picker, .cmd-plant").forEach((el) => el.remove())
     board.querySelectorAll(".cmd-mark.thrown").forEach((el) => el.classList.remove("thrown"))
     if (!attack) return
@@ -87,13 +142,13 @@ export function createCommander(board: HTMLElement, game: DemoGame, rows: () => 
         .find(({ seat }) => seat === source)
       return openPicker(source, placement?.rotation ?? 0)
     }
-    markOf(source)?.classList.add("thrown")
-    board
-      .querySelector(`.seat[data-player="${target}"] .seat-in`)
-      ?.insertAdjacentHTML(
-        "beforeend",
-        `<span class="cmd-plant" style="--attacker:${seatColor(source)}"><span class="cmd-pill"><b>−1</b>${swordSvg(seatColor(source))}</span><button type="button" data-cmd="done" aria-label="Done">${CLOSE}</button></span>`,
-      )
+    const mark = markOf(source)
+    const minus = board.querySelector<HTMLElement>(`[data-glyph="${target}:-1"]`)
+    const color = seatColor(source)
+    const onLand = () => plant(board, target, color)
+    mark?.classList.add("thrown")
+    if (!mark || !minus || reducedMotion()) return onLand()
+    callOff = throwSword({ board, mark, minus, color, onLand })
   }
 
   return {
@@ -105,6 +160,7 @@ export function createCommander(board: HTMLElement, game: DemoGame, rows: () => 
         const hit = tapped.closest<HTMLElement>(".hit")
         if (!hit || !attack) return false
         if (hit.matches(".minus") && Number(hit.dataset.seat) === attack.target) {
+          stab(board, attack.target)
           game.strike(attack.source, attack.target)
           return true
         }
@@ -176,7 +232,7 @@ export function playCommanderDemo(
   const seat = board.querySelector(`.seat[data-player="${source}"]`)
   let at = DEMO_START_MS
   // The hand presses `hand` as `control` is clicked under it.
-  function tap(control: string, { presses = 1, hand = control } = {}) {
+  function tap(control: string, { presses = 1, hand = control, wait = DEMO_PAUSE_MS } = {}) {
     script.later(at - HINT_PRESS_MS, () => {
       const target = board.querySelector(hand)
       if (target) showTapHint(target, { presses, every: DEMO_TAP_MS, seat })
@@ -188,13 +244,14 @@ export function playCommanderDemo(
         el?.click()
         script.later(DEMO_TAP_MS * 0.6, () => el?.classList.remove("pressed"))
       })
-    at += presses * DEMO_TAP_MS + DEMO_PAUSE_MS
+    at += presses * DEMO_TAP_MS + wait
   }
   script.start()
   for (const [target, amount] of damage) {
     tap(`[data-cmd="mark"][data-seat="${source}"]`)
-    tap(`[data-cmd="target"][data-seat="${target}"]`)
-    tap(`.hit.minus[data-seat="${target}"]`, { presses: amount, hand: ".cmd-pill" })
+    // The hand comes back once the sword has landed.
+    tap(`[data-cmd="target"][data-seat="${target}"]`, { wait: LONGEST_THROW_MS + HINT_PRESS_MS })
+    tap(`.hit.minus[data-seat="${target}"]`, { presses: amount, hand: ".cmd-plant b" })
     tap('[data-cmd="done"]')
   }
   script.later(at, () => script.end())

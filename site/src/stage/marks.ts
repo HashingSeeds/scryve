@@ -119,6 +119,7 @@ export function croppedMarkSvg(shape: SiteMarkShape, fill: string, sword?: strin
   return `<svg viewBox="${left} ${top} ${width} ${height}" width="${width}" height="${height}" aria-hidden="true">${markArt(shape, fill, sword)}</svg>`
 }
 
-export function swordSvg(color: string): string {
-  return `<svg viewBox="0 0 24 24" fill="${color}" aria-hidden="true">${SWORD_PATHS}</svg>`
+// The sword on its own, edged faintly so it shows on a seat of its own color.
+export function swordSvg(color: string, outline: string): string {
+  return `<svg viewBox="0 0 24 24" fill="${color}" aria-hidden="true"><g fill="none" stroke="${outline}" stroke-width="1.8" stroke-linejoin="round" opacity="0.4">${SWORD_PATHS}</g>${SWORD_PATHS}</svg>`
 }

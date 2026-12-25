@@ -883,8 +883,14 @@
   height: var(--icon);
 }
 
+/* Gone while it is out, then faded back in. */
+.cmd-mark .cmd-sword {
+  transition: opacity 0.26s;
+}
+
 .cmd-mark.thrown .cmd-sword {
   opacity: 0;
+  transition: none;
 }
 
 /* Outside the turned part of the seat, because its squares follow the table on screen. */
@@ -1062,13 +1068,39 @@
   scale: 0.94;
 }
 
-/* The planted sword takes the −'s place. Taps go through its pill to the − half of the seat. */
+/* The thrown sword, placed by its middle (throw.ts). */
+.cmd-blade {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.cmd-blade svg {
+  position: absolute;
+  width: calc(var(--pt) * 30);
+  height: calc(var(--pt) * 30);
+  translate: -50% -50%;
+}
+
+/* The planted sword takes the −'s place, with × on its outer end. Taps on the rest go through to
+   the − half of the seat. */
 .cmd-plant {
   position: absolute;
   z-index: 2;
   top: 50%;
-  left: calc(var(--pt) * 20);
-  animation: cmd-in 0.16s;
+  display: flex;
+  height: calc(var(--pt) * 36);
+  align-items: center;
+  border: 1.5px solid var(--attacker);
+  border-radius: 999px;
+  background: rgb(14 16 22 / 88%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+  color: #fff;
+  font-size: calc(var(--pt) * 16);
   pointer-events: none;
   translate: 0 -50%;
 }
@@ -1077,54 +1109,50 @@
   visibility: hidden;
 }
 
-.cmd-pill {
-  display: flex;
-  min-height: calc(var(--pt) * 32);
-  align-items: center;
-  padding: 0 calc(var(--pt) * 8);
-  gap: calc(var(--pt) * 4);
-  border: 1.5px solid var(--attacker);
-  border-radius: 999px;
-  background: rgb(14 16 22 / 88%);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
-  color: #fff;
-  font-size: calc(var(--pt) * 16);
-}
-
-.seat:has(.hit.minus:is(:active, .pressed)) .cmd-pill {
-  opacity: 0.75;
-  scale: 0.94;
-}
-
-.cmd-pill svg {
-  width: calc(var(--pt) * 16);
-  height: calc(var(--pt) * 16);
-  paint-order: stroke;
-  rotate: 90deg;
-  stroke: rgb(255 255 255 / 55%);
-  stroke-width: 2;
-}
-
-.cmd-plant button {
-  position: absolute;
-  bottom: calc(100% + calc(var(--pt) * 6));
-  left: 50%;
+.cmd-plant > button {
+  position: relative;
   display: grid;
-  width: calc(var(--pt) * 24);
-  height: calc(var(--pt) * 24);
-  padding: 0;
-  border: 1px solid rgb(255 255 255 / 22%);
-  border-radius: 50%;
-  background: rgb(14 16 22 / 72%);
+  width: calc(var(--pt) * 25);
+  height: 100%;
+  padding: 0 0 0 calc(var(--pt) * 3);
+  border: 0;
+  border-right: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 999px 0 0 999px;
+  background: none;
+  color: inherit;
   cursor: pointer;
   place-items: center;
   pointer-events: auto;
-  translate: -50% 0;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.cmd-plant button svg {
+/* Out to the seat's edge, and as tall as a finger. */
+.cmd-plant > button::before {
+  position: absolute;
+  content: "";
+  inset: calc(var(--pt) * -8) 0 calc(var(--pt) * -8) calc(var(--pt) * -14);
+}
+
+.cmd-plant > button svg {
   width: calc(var(--pt) * 11);
   height: calc(var(--pt) * 11);
+}
+
+.cmd-plant > b {
+  margin-left: calc(var(--pt) * 5);
+}
+
+/* The sword lies on its side, so its box is wider than it needs. */
+.cmd-plant > svg {
+  width: calc(var(--pt) * 24);
+  height: calc(var(--pt) * 24);
+  margin: 0 calc(var(--pt) * 2);
+  rotate: 90deg;
+}
+
+.cmd-plant > button:is(:active, .pressed) svg,
+.seat:has(.hit.minus:is(:active, .pressed)) .cmd-plant > :not(button) {
+  opacity: 0.6;
 }
 
 /* Yu-Gi-Oh! Life Points, mirroring the app's LifeCalculator and LifeCard's calculator button. */
