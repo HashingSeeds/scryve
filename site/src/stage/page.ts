@@ -1,14 +1,21 @@
 import type { PlaySystemId } from "@/features/game/playSystems"
 
-import { createCommanderDemo, createDemoGame } from "./board"
+import { createDemoGame } from "./board"
+import { playCommanderDemo } from "./commander"
 import { showTapHint } from "./hint"
 import { createPokemonDemo } from "./pokemon"
 import { createScreens, demoTable, type Screen } from "./screens"
 import { createDemoScript } from "./script"
 import { createYugiohDemo } from "./yugioh"
 
-// Commander damage the demo player deals to each successive opponent.
-const COMMANDER_DAMAGE = [3, 3]
+// Sam, whose seat faces the reader, attacks Maya and then Devon.
+const COMMANDER_DEMO = {
+  source: 4,
+  damage: [
+    [0, 3],
+    [1, 2],
+  ],
+} as const
 const FIRST_HINT_MS = 900
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -56,7 +63,7 @@ function playDemo(root: HTMLElement, { board, game }: ReturnType<typeof setUpPho
   if (root.dataset.play === "game") {
     const { system } = game.setup
     if (system === "mtg")
-      return createCommanderDemo(board, game, { damage: COMMANDER_DAMAGE, reducedMotion }).start()
+      return playCommanderDemo(board, game, { ...COMMANDER_DEMO, reducedMotion })
     if (system === "ygo") return createYugiohDemo(board, game, { reducedMotion }).start()
     if (system === "pokemon") return createPokemonDemo(board, game, { reducedMotion }).start()
   }

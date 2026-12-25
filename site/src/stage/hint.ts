@@ -115,13 +115,28 @@ function lineFrames(presses: number, every: number, total: number): Keyframe[] {
 // the pentagon, so it stays put as the page scrolls without lifting its seat over the pentagon.
 // Its angle is set on screen: it reaches up and to the right, or mirrored on the left half of
 // the phone, so its wrist never hangs off the screen's side edge.
-export function showTapHint(target: Element, { presses = 1, every = 300 } = {}) {
-  const seat = target.closest<HTMLElement>(".seat")
+export function showTapHint(
+  target: Element,
+  {
+    presses = 1,
+    every = 300,
+    // The seat the hand turns and sizes to, for a target drawn over the seats.
+    seat = target.closest(".seat"),
+  }: { presses?: number; every?: number; seat?: Element | null } = {},
+) {
   const board = target.closest<HTMLElement>(".board")
   const screen = target.closest(".screen")
   const seatTurn = seat ? seatAxis(seat) : undefined
   const scale = seat ? seatScale(seat) : undefined
-  if (presses < 1 || !seat || !board || !screen || seatTurn === undefined || !scale) return
+  if (
+    presses < 1 ||
+    !(seat instanceof HTMLElement) ||
+    !board ||
+    !screen ||
+    seatTurn === undefined ||
+    !scale
+  )
+    return
   // The seat turns within the board, so the board's own angle on screen is the rest.
   const axis = seatTurn - Number(seat.dataset.rotation ?? 0)
   const spot = center(target)

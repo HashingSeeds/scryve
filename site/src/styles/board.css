@@ -1,18 +1,39 @@
 /* ---------- board ---------- */
 
+/* Drawn at the app's own point sizes: --pt is one of its points at this scale (phone.css). The
+   sizes every seat shares are the app's SeatIdentity metrics, regular here and compact for five or
+   more players, so the mark, name, bag, and grid match from game to game. */
 .board {
+  --pt: var(--app-pt);
+  --icon: calc(var(--pt) * 32);
+  --name: calc(var(--pt) * 18);
+  --row-gap: calc(var(--pt) * 8);
+  --edge: calc(var(--pt) * 16);
+  --sign: calc(var(--pt) * 44);
+  --cell-size: calc(var(--pt) * 26);
+  --count: calc(var(--pt) * 15);
   position: relative;
   display: flex;
   width: 100%;
   height: 100%;
   flex-direction: column;
-  gap: var(--board-gap, 6px);
+  gap: calc(var(--pt) * 4);
+}
+
+.board.compact {
+  --icon: calc(var(--pt) * 24);
+  --name: calc(var(--pt) * 16);
+  --row-gap: calc(var(--pt) * 6);
+  --edge: calc(var(--pt) * 12);
+  --sign: calc(var(--pt) * 30);
+  --cell-size: calc(var(--pt) * 22);
+  --count: calc(var(--pt) * 12);
 }
 
 .board-row {
   display: flex;
   min-height: 0;
-  gap: var(--board-gap, 6px);
+  gap: calc(var(--pt) * 4);
 }
 
 .seat {
@@ -20,9 +41,13 @@
   min-width: 0;
   flex: 1;
   overflow: hidden;
-  border-radius: var(--seat-radius, 24px);
+  border-radius: calc(var(--pt) * 24);
   background: var(--seat);
   container-type: size;
+}
+
+.compact .seat {
+  border-radius: calc(var(--pt) * 16);
 }
 
 .seat.empty {
@@ -56,7 +81,7 @@
   rotate: -90deg;
 }
 
-/* The total sits dead center; the glyphs hug the edges, as in the app. */
+/* The total sits dead center; the signs hug the edges, as in the app. */
 .center {
   position: absolute;
   display: grid;
@@ -64,102 +89,121 @@
   place-items: center;
 }
 
+/* The app fits the total to a square target, so more digits draw smaller. */
 .life {
   color: #fff;
-  font-size: calc(min(100cqw, 100cqh) * 0.42);
+  font-size: calc(var(--pt) * 120);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
-  letter-spacing: -0.03em;
   line-height: 0.85;
 }
 
-.life[data-digits="4"],
-.life[data-digits="5"] {
-  font-size: calc(min(100cqw, 100cqh) * 0.25);
+.life[data-digits="3"] {
+  font-size: calc(var(--pt) * 98);
 }
 
-.life[data-digits="3"] {
-  font-size: calc(min(100cqw, 100cqh) * 0.34);
+.life[data-digits="4"] {
+  font-size: calc(var(--pt) * 74);
+}
+
+.life[data-digits="5"] {
+  font-size: calc(var(--pt) * 59);
+}
+
+.compact .life {
+  font-size: calc(var(--pt) * 84);
+}
+
+.compact .life[data-digits="3"] {
+  font-size: calc(var(--pt) * 66);
+}
+
+.compact .life[data-digits="4"] {
+  font-size: calc(var(--pt) * 50);
 }
 
 .glyph {
   position: absolute;
   top: 50%;
-  color: rgb(255 255 255 / 55%);
-  font-size: calc(min(100cqw, 100cqh) * 0.12);
-  font-weight: 300;
+  color: #fff;
+  font-size: var(--sign);
   line-height: 1;
   pointer-events: none;
-  translate: 0 -50%;
+  /* Rubik's signs sit a little below the middle of their line (LifeControls SIGN_INK_DROP). */
+  translate: 0 -54%;
 }
 
 .glyph.minus {
-  left: 7%;
+  left: calc(var(--pt) * 8);
 }
 
 .glyph.plus {
-  right: 7%;
+  right: calc(var(--pt) * 8);
 }
 
 .who {
   position: absolute;
-  bottom: 7%;
-  left: 7%;
+  bottom: var(--edge);
+  left: var(--edge);
   display: flex;
+  height: var(--icon);
   align-items: center;
-  gap: 0.5em;
+  gap: var(--row-gap);
   color: #fff;
-  font-size: max(9px, calc(min(100cqw, 100cqh) * 0.06));
+  font-size: var(--name);
   font-weight: 500;
   pointer-events: none;
 }
 
-.who svg {
-  width: 1.1em;
-  height: 1.1em;
+/* The mark is cropped to its drawn edges (croppedMarkSvg), so the shape is the row's height. */
+.who > svg {
+  width: auto;
+  height: var(--icon);
+  flex: none;
+  opacity: 0.72;
 }
 
 /* The seat's dice bag, in the bottom corner across from the name, as in the app's CounterChips.
-   A Yu-Gi-Oh! seat's calculator holds that corner, so the bag sits just inside it. */
+   Its button is 4 points wider than the pouch on each side. */
 .bag {
-  --pt: var(--app-pt, 1px);
   position: absolute;
   z-index: 2;
-  /* The button is a 2.6em target around a pouch the size of the name's mark, centered on it. */
-  right: calc(7% - 0.6em);
-  bottom: calc(7% - 0.75em);
+  right: var(--edge);
+  bottom: calc(var(--edge) - calc(var(--pt) * 4));
   display: grid;
-  width: 2.6em;
+  width: calc(var(--icon) + calc(var(--pt) * 8));
   aspect-ratio: 1;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: calc(var(--pt) * 8);
   background: none;
-  color: rgb(255 255 255 / 80%);
+  color: #fff;
   cursor: pointer;
-  font-size: max(9px, calc(min(100cqw, 100cqh) * 0.06));
+  opacity: 0.7;
   place-items: center;
   -webkit-tap-highlight-color: transparent;
 }
 
+/* The pouch fills 13.9 of its 16 unit box. */
 .bag svg {
-  width: 1.5em;
-  height: 1.5em;
+  width: calc(var(--icon) * 16 / 13.9);
+  height: calc(var(--icon) * 16 / 13.9);
 }
 
-/* Centered on the calculator button's row, just inside it. */
+/* A Yu-Gi-Oh! seat's calculator holds the corner, so the bag sits just inside it. */
 .seat-in:has(> .calc-open) .bag {
-  --calc: min(calc(var(--pt) * 40), 15cqmin);
-  right: calc(7% + var(--calc));
-  bottom: calc(7% + var(--calc) / 2 - 1.3em);
+  right: calc(var(--edge) + var(--icon) + calc(var(--pt) * 8) + var(--row-gap));
 }
 
 .bag:active {
-  opacity: 0.72;
+  opacity: 0.5;
 }
 
 .bag:focus-visible,
-.bag-sheet button:focus-visible {
+.bag-sheet button:focus-visible,
+.cmd-mark:focus-visible,
+.cmd-plant button:focus-visible,
+.cmd-picker button:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 1px;
 }
@@ -181,67 +225,74 @@
   height: 1.1em;
 }
 
-/* The open bag covers its seat: what it holds above the divider, the dice and close below. */
+/* The open bag covers its seat: what it holds, then a divider and the quick dice. A seat with
+   nothing but dice shows them all in one row. Close sits where the bag was. */
 .bag-sheet {
   position: absolute;
   z-index: 5;
   display: flex;
   inset: 0;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 7%;
+  align-items: center;
+  padding: 0 calc(var(--pt) * 14);
   background: color-mix(in srgb, var(--seat) 82%, #000);
   color: #fff;
-  font-size: max(9px, calc(min(100cqw, 100cqh) * 0.075));
+  font-size: calc(var(--pt) * 12);
   font-weight: 500;
 }
 
 .bag-items {
   display: grid;
-  min-height: 0;
-  gap: 0.7em 1em;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  overflow: hidden;
+  max-height: 100%;
+  flex: 1;
+  grid-auto-rows: calc(var(--pt) * 42);
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--pt) * 110), 1fr));
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 
 .bag-items span {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 0.4em;
-  opacity: 0.9;
+  padding-left: calc(var(--pt) * 4);
+  gap: calc(var(--pt) * 4);
+  opacity: 0.8;
   white-space: nowrap;
 }
 
 .bag-items svg {
-  width: 1.1em;
-  height: 1.1em;
+  width: calc(var(--pt) * 16);
+  height: calc(var(--pt) * 16);
   flex: none;
-}
-
-.bag-row {
-  display: flex;
-  align-items: center;
-}
-
-.bag-items + .bag-row {
-  padding-top: 0.6em;
-  border-top: 1px solid rgb(255 255 255 / 35%);
 }
 
 .bag-dice {
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
-  gap: 0.4em;
+  justify-content: center;
+  gap: calc(var(--pt) * 2);
+}
+
+.bag-quick {
+  display: grid;
+  height: calc(100% - calc(var(--pt) * 32));
+  flex: none;
+  align-content: center;
+  padding-left: calc(var(--pt) * 8);
+  margin-left: calc(var(--pt) * 8);
+  gap: calc(var(--pt) * 2);
+  border-left: 1px solid rgb(255 255 255 / 35%);
+  grid-template-columns: repeat(2, calc(var(--pt) * 40));
 }
 
 .bag-sheet button {
   display: grid;
-  width: 2.2em;
-  height: 2.2em;
+  width: calc(var(--pt) * 40);
+  height: calc(var(--pt) * 40);
   padding: 0;
   border: 0;
-  border-radius: 0.5em;
+  border-radius: calc(var(--pt) * 8);
   background: none;
   color: #fff;
   cursor: pointer;
@@ -250,9 +301,14 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.bag-sheet button svg {
-  width: 1.6em;
-  height: 1.6em;
+.bag-dice svg {
+  width: calc(var(--pt) * 28);
+  height: calc(var(--pt) * 28);
+}
+
+.bag-quick svg {
+  width: calc(var(--pt) * 24);
+  height: calc(var(--pt) * 24);
 }
 
 .bag-sheet button:active,
@@ -261,12 +317,21 @@
 }
 
 .bag-sheet .bag-close {
-  margin-left: auto;
+  position: absolute;
+  right: var(--edge);
+  bottom: calc(var(--edge) - calc(var(--pt) * 4));
+  width: calc(var(--icon) + calc(var(--pt) * 8));
+  height: calc(var(--icon) + calc(var(--pt) * 8));
 }
 
-.bag-sheet .bag-close svg {
-  width: 1.1em;
-  height: 1.1em;
+.cmd-seat .bag-close,
+.cmd-seat .bag {
+  bottom: var(--edge);
+}
+
+.bag-close svg {
+  width: calc(var(--pt) * 18);
+  height: calc(var(--pt) * 18);
 }
 
 /* Pokémon seats, mirroring the app's PokemonSeatCard: the shown Pokémon's HP, the bench below
@@ -286,20 +351,15 @@
 
 .pk {
   --u: min(var(--w), var(--h));
-  --pad: calc(var(--u) * 0.045);
-  --small: clamp(6px, calc(var(--u) * 0.042), 13px);
-  /* The prize grid: three rows of whole-pixel cards, so every row draws the same height. Small
-     seats keep 3px cards, so a phone-width board still draws cards rather than dots. */
-  --pip-gap: max(1px, round(down, var(--u) * 0.008, 1px));
-  --pip: max(3px, round((var(--u) * 0.12 - var(--pip-gap) * 2) / 3, 1px));
-  --prizes: calc(var(--pip) * 3 + var(--pip-gap) * 2);
-  --bench: min(calc(var(--h) * 0.19), calc(var(--w) * 0.16));
+  --pad: calc(var(--pt) * 8);
+  --small: calc(var(--pt) * 12);
+  --bench: calc(var(--pt) * 56);
   position: absolute;
   display: flex;
   inset: 0;
   flex-direction: column;
-  padding: var(--pad);
-  gap: calc(var(--u) * 0.02);
+  padding: var(--pad) var(--edge) var(--edge);
+  gap: calc(var(--pt) * 8);
   color: #fff;
 }
 
@@ -316,13 +376,11 @@
   outline-offset: 1px;
 }
 
-/* Like the app's benchChipMetrics, the bench grows to fit its chips: on a phone the border, bar
-   and name size floors outgrow a bench sized only by the seat. */
 .pk-bench {
   display: flex;
-  min-height: var(--bench);
+  height: var(--bench);
   flex: none;
-  gap: calc(var(--u) * 0.018);
+  gap: calc(var(--pt) * 4);
 }
 
 .pk[data-clear="top"] {
@@ -345,31 +403,29 @@
 .pk-slot {
   position: relative;
   min-width: 0;
-  max-width: calc(var(--w) * 0.3);
   flex: 1;
   overflow: hidden;
-  border-radius: calc(var(--u) * 0.035);
+  border-radius: calc(var(--pt) * 10);
 }
 
 .pk-slot {
-  border: 1.5px dashed rgb(255 255 255 / 30%);
+  border: 1px dashed rgb(255 255 255 / 30%);
 }
 
 .pk .pk-add {
   display: grid;
-  border: 1.5px dashed rgb(255 255 255 / 45%);
+  border: 1px dashed rgb(255 255 255 / 45%);
   color: rgb(255 255 255 / 80%);
-  font-size: calc(var(--u) * 0.07);
+  font-size: calc(var(--pt) * 20);
+  font-weight: 500;
   place-items: center;
 }
 
 .pk .pk-chip {
-  --bar: max(1px, calc(var(--bench) * 0.055));
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: flex-start;
-  padding: calc(var(--bench) * 0.05) calc(var(--u) * 0.024) calc(var(--bar) * 3);
+  padding: calc(var(--pt) * 2) calc(var(--pt) * 6) 0;
   border: 1px solid rgb(255 255 255 / 30%);
   text-align: left;
 }
@@ -384,30 +440,42 @@
   overflow: hidden;
   width: 100%;
   flex: none;
-  line-height: 1.2;
-  font-size: clamp(5px, calc(var(--bench) * 0.19), 11px);
+  font-size: calc(var(--pt) * 12);
+  line-height: calc(var(--pt) * 18);
   opacity: 0.85;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.pk-chip-hp {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--pt) * 3);
+}
+
+.pk-chip-hp small {
+  font-size: calc(var(--pt) * 9.6);
+  font-weight: 700;
+  opacity: 0.8;
+}
+
 .pk-chip b {
-  font-size: calc(var(--bench) * 0.38);
+  font-size: calc(var(--pt) * 22);
   font-variant-numeric: tabular-nums;
-  line-height: 1.05;
+  line-height: calc(var(--pt) * 24);
 }
 
 .pk-chip-pips {
   position: absolute;
-  right: 7%;
-  bottom: 16%;
+  right: calc(var(--pt) * 5);
+  bottom: calc(var(--pt) * 6);
   display: flex;
-  gap: 2px;
+  gap: calc(var(--pt) * 2);
 }
 
 .pk-chip-pips i {
-  width: max(3px, calc(var(--u) * 0.016));
-  aspect-ratio: 5 / 7;
+  width: calc(var(--pt) * 5);
+  height: calc(var(--pt) * 7);
   border-radius: 1px;
   background: #fff;
   opacity: 0.8;
@@ -417,7 +485,7 @@
   position: absolute;
   bottom: 0;
   left: 0;
-  height: var(--bar);
+  height: calc(var(--pt) * 3);
   background: #fff;
   opacity: 0.85;
 }
@@ -431,25 +499,50 @@
 }
 
 .pk-hero .glyph {
-  font-size: calc(var(--u) * 0.11);
+  opacity: 0.6;
+}
+
+.pk-hero .glyph.minus {
+  left: 0;
+}
+
+.pk-hero .glyph.plus {
+  right: 0;
 }
 
 .pk-readout {
   position: relative;
   z-index: 1;
   display: flex;
-  max-width: 74%;
+  max-width: 100%;
   flex-direction: column;
   align-items: center;
   pointer-events: none;
 }
 
 .pk-hp {
-  font-size: min(calc(var(--h) * 0.3), calc(var(--w) * 0.24));
+  font-size: calc(var(--pt) * 96);
   font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+/* Beside the number without moving it off center. */
+.pk-unit {
+  position: absolute;
+  top: calc(var(--pt) * 67);
+  right: calc(50% + calc(var(--pt) * 95));
+  font-size: calc(var(--pt) * 19);
   font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 0.9;
+  line-height: calc(var(--pt) * 24);
+  opacity: 0.8;
+}
+
+.pk-hp[data-digits="2"] + .pk-unit {
+  right: calc(50% + calc(var(--pt) * 66));
+}
+
+.pk-hp[data-digits="1"] + .pk-unit {
+  right: calc(50% + calc(var(--pt) * 36));
 }
 
 .pk-caption {
@@ -458,12 +551,14 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 0.2em 0.6em;
+  gap: 0 calc(var(--pt) * 8);
   font-size: var(--small);
+  line-height: calc(var(--pt) * 21);
   white-space: nowrap;
 }
 
 .pk-caption b {
+  font-size: calc(var(--pt) * 14);
   font-weight: 500;
 }
 
@@ -533,70 +628,50 @@
   opacity: 0.7;
 }
 
-/* The mark and the prize grid are the same height and share their outer edge, as in the app's
-   bottom row. */
+/* The bottom row, on the same edge and at the same size as every other game's. The bag and the
+   prize cards share the end across from the name. */
 .pk-foot {
   display: flex;
-  height: max(calc(var(--u) * 0.12), var(--prizes));
+  height: var(--icon);
   flex: none;
   align-items: center;
   justify-content: space-between;
-  padding: 0 calc(var(--u) * 0.02);
+}
+
+.pk .who,
+.pk .bag {
+  position: static;
 }
 
 .pk .who {
-  position: static;
   min-width: 0;
-}
-
-/* The mark is cropped to its drawn edges (croppedMarkSvg), so the shape is the grid's height.
-   The name keeps its size and centers against it. */
-.pk .who svg {
-  width: auto;
-  height: var(--prizes);
-  flex: none;
 }
 
 .pk-foot-end {
   display: flex;
-  height: 100%;
   align-items: center;
-  gap: calc(var(--u) * 0.03);
-}
-
-/* In a Pokémon seat the bag sits just inside the prize grid, as tall as it. */
-.pk .bag {
-  position: static;
-  width: auto;
-  height: var(--prizes);
-}
-
-.pk .bag svg {
-  width: 100%;
-  height: 100%;
+  gap: calc(var(--pt) * 16);
 }
 
 .pk .pk-prizes {
-  height: var(--prizes);
-  padding: 0 2px;
-  border-radius: 6px;
+  height: var(--icon);
 }
 
-/* Two by three like the app's prize grid, as tall as the mark beside it. */
+/* Two by three, as tall as the mark and the bag. */
 .pk-pips {
   display: grid;
-  gap: var(--pip-gap);
-  grid-auto-rows: var(--pip);
-  grid-template-columns: repeat(2, max(2px, round(var(--pip) * 0.8, 1px)));
+  gap: calc(var(--pt) * 2);
+  grid-auto-rows: calc(var(--pt) * 28 / 3);
+  grid-template-columns: repeat(2, calc(var(--pt) * 7.5));
 }
 
 .pk-pips i {
-  border-radius: max(0.5px, calc(var(--pip) * 0.16));
+  border-radius: calc(var(--pt) * 2);
   background: #fff;
 }
 
 .pk-pips i.gone {
-  border: max(0.5px, calc(var(--pip) * 0.12)) solid rgb(255 255 255 / 45%);
+  border: max(1px, calc(var(--pt) * 1.5)) solid rgb(255 255 255 / 45%);
   background: none;
 }
 
@@ -605,7 +680,7 @@
   z-index: 3;
   right: var(--pad);
   /* A padding above the bench, which sits on the bottom row, as in the app. */
-  bottom: calc(var(--pad) * 2 + var(--u) * 0.14 + var(--bench));
+  bottom: calc(var(--pt) * 120);
   left: var(--pad);
   display: flex;
   flex-wrap: wrap;
@@ -711,270 +786,350 @@
   }
 }
 
-/* Commander damage, mirroring the app's CommanderStrip and assign mode. Sizes follow the
-   seat, as the app's compact cards do, capped at the app's own sizes. */
+/* Commander seats, mirroring the app's LifeCard: the sword mark over the life, the name centered
+   at the foot, and the damage grid in the corner by the −. */
 
-.cmd-strip,
-.cmd-overlay {
-  --u: min(100cqw, 100cqh);
+.cmd-seat {
+  /* The life's middle, from the top of the seat as its player sees it. */
+  --life-y: 50%;
+  --mark-y: calc(50% - calc(var(--pt) * 74));
 }
 
-.cmd-strip {
-  /* --span is the strip's larger side in discs; keep the strip clear of the glyphs. */
-  --disc: clamp(9px, min(var(--u) * 0.13, var(--u) * 0.32 / var(--span, 3)), 24px);
-  --edge: max(4px, calc(var(--u) * 0.04));
+.cmd-seat:is([data-rotation="90"], [data-rotation="-90"]) {
+  --life-y: calc(var(--pt) * 101);
+  --mark-y: var(--edge);
+}
+
+.compact .cmd-seat {
+  --mark-y: calc(50% - calc(var(--pt) * 73));
+}
+
+.compact .cmd-seat:is([data-rotation="90"], [data-rotation="-90"]) {
+  --life-y: calc(var(--pt) * 86);
+  --mark-y: var(--edge);
+}
+
+.cmd-seat .center {
+  inset: var(--life-y) 0 auto;
+  translate: 0 -50%;
+}
+
+.board .cmd-seat .life {
+  font-size: calc(var(--pt) * 96);
+}
+
+.board .cmd-seat[data-rotation="0"] .life {
+  font-size: calc(var(--pt) * 100);
+}
+
+.board .cmd-seat .life[data-digits="3"][data-digits] {
+  font-size: calc(var(--pt) * 68);
+}
+
+.cmd-seat .who {
+  left: 50%;
+  translate: -50% 0;
+}
+
+.cmd-mark {
   position: absolute;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  padding: calc(var(--disc) * 0.17);
-  gap: 2px;
+  z-index: 2;
+  top: var(--mark-y);
+  left: 50%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  translate: -50% 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* A bigger target than the mark, as in the app. */
+.cmd-mark::before {
+  position: absolute;
+  content: "";
+  inset: calc(var(--pt) * -10);
+}
+
+.cmd-mark svg {
+  display: block;
+  width: auto;
+  height: var(--icon);
+}
+
+.cmd-mark.thrown .cmd-sword {
   opacity: 0;
+}
+
+/* Outside the turned part of the seat, because its squares follow the table on screen. */
+.cmd-strip {
+  --along: calc(var(--edge) + calc(var(--pt) * 4));
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  gap: calc(var(--pt) * 2);
   pointer-events: none;
-  scale: 0.8;
-  transition:
-    opacity 0.45s var(--ease),
-    scale 0.45s var(--ease);
 }
 
-.cmd-strip.on {
-  opacity: 1;
-  scale: 1;
-}
-
-/* The strip sits in the corner of the seat's own bottom right, so it turns with the seat. */
 .cmd-strip[data-rotation="0"] {
-  right: var(--edge);
   bottom: var(--edge);
-  transform-origin: bottom right;
+  left: var(--along);
 }
 
 .cmd-strip[data-rotation="180"] {
   top: var(--edge);
-  left: var(--edge);
-  transform-origin: top left;
+  right: var(--along);
 }
 
 .cmd-strip[data-rotation="90"] {
-  bottom: var(--edge);
+  top: var(--along);
   left: var(--edge);
-  transform-origin: bottom left;
 }
 
 .cmd-strip[data-rotation="-90"] {
-  top: var(--edge);
   right: var(--edge);
-  transform-origin: top right;
+  bottom: var(--along);
+}
+
+.seat:has(.bag-sheet) .cmd-strip {
+  display: none;
 }
 
 .cmd-row {
   display: flex;
   justify-content: center;
-  gap: 2px;
+  gap: calc(var(--pt) * 2);
 }
 
 .cmd-cell {
-  display: grid;
-  width: var(--disc);
-  aspect-ratio: 1;
-  place-items: center;
-  border: 1px solid rgb(255 255 255 / 50%);
-  border-radius: 50%;
+  position: relative;
+  width: var(--cell-size);
+  height: var(--cell-size);
+  border: 1px solid color-mix(in srgb, #fff 75%, transparent);
+  border-radius: 27%;
   background: var(--cell);
   color: var(--ink);
-  font-size: calc(var(--disc) * 0.54);
+  font-size: var(--count);
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
-/* Glyphs stay upright for the seat's owner. Trimming the text box to the digits' cap
-   height centers them in the disc. */
+/* Marks and totals stay upright for the seat's owner. */
 .cmd-cell > * {
+  position: absolute;
+  top: 50%;
+  left: 50%;
   rotate: var(--rot);
-}
-
-.cmd-cell > b {
-  font-weight: 700;
-  text-box: trim-both cap alphabetic;
+  translate: -50% -50%;
 }
 
 .cmd-cell svg {
-  width: 50%;
-  height: 50%;
+  width: calc(var(--cell-size) * 1.1);
+  height: calc(var(--cell-size) * 1.1);
 }
 
 .cmd-cell.idle {
-  opacity: 0.45;
+  opacity: 0.4;
 }
 
 .cmd-cell.own {
-  border: 0;
+  border-color: transparent;
   background: none;
-  opacity: 0.35;
+  opacity: 0.72;
 }
 
 .cmd-cell.own svg {
-  width: 60%;
-  height: 60%;
+  width: calc(var(--cell-size) * 1.5);
+  height: calc(var(--cell-size) * 1.5);
 }
 
-/* Assign mode covers the seat's contents, so it fades in over the seat's own color. It is only
-   shown, so a visitor's tap goes through to the seat beneath. */
-.cmd-overlay {
-  --total: clamp(22px, calc(var(--u) * 0.26), 58px);
+/* Over the seats, turned to the attacker, just inside their mark. */
+.cmd-picker {
   position: absolute;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  inset: 0;
-  background: var(--seat);
+  z-index: 4;
+  display: grid;
+  justify-items: center;
+  padding: calc(var(--pt) * 8) calc(var(--pt) * 12) calc(var(--pt) * 7);
+  gap: calc(var(--pt) * 6);
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: calc(var(--pt) * 18);
+  animation: cmd-in 0.16s;
+  background: rgb(14 16 22 / 94%);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 40%);
   color: #fff;
-  opacity: 0;
-  pointer-events: none;
-  scale: 0.98;
-  transition:
-    opacity 0.28s var(--ease),
-    scale 0.28s var(--ease),
-    background-color 0.12s;
-}
-
-.cmd-overlay.on {
-  opacity: 1;
-  scale: 1;
-}
-
-.cmd-source {
-  background: #000;
-}
-
-/* The seat itself turns black under the source card so its color can't fringe the edges. */
-.seat {
-  transition: background-color 0.28s var(--ease);
-}
-
-.seat:has(.cmd-source.on) {
-  background: #000;
-}
-
-.cmd-source.pressed {
-  background: #4d4d4d;
-}
-
-.cmd-done {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  font-size: clamp(11px, calc(var(--u) * 0.085), 16px);
-}
-
-.cmd-done svg {
-  width: clamp(36px, calc(var(--u) * 0.46), 88px);
-  height: clamp(36px, calc(var(--u) * 0.46), 88px);
-}
-
-/* Like the app's CommanderDamageCardControls: − and + sit at the card's ends. */
-.cmd-zone {
-  display: grid;
-  align-self: stretch;
-  flex: 1;
-  align-items: center;
-  justify-items: start;
-  padding: 0 7%;
-  font-size: clamp(18px, calc(var(--u) * 0.22), 64px);
-  font-weight: 700;
-  line-height: 1;
-  transition: background-color 0.1s;
-}
-
-.cmd-zone[data-plus] {
-  justify-items: end;
-}
-
-.cmd-zone.pressed {
-  background: rgb(255 255 255 / 30%);
-}
-
-.cmd-summary {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  inset: 30% 10%;
-  pointer-events: none;
-}
-
-.cmd-count {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.cmd-total {
-  font-size: var(--total);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-}
-
-.cmd-attacker {
-  position: absolute;
-  right: 100%;
-  display: grid;
-  width: calc(var(--total) * 0.62);
-  aspect-ratio: 1;
-  margin-right: calc(var(--total) * 0.12);
-  place-items: center;
-  border: 2px solid rgb(255 255 255 / 60%);
-  border-radius: 50%;
-  background: var(--attacker);
-}
-
-.cmd-attacker svg {
-  width: 68%;
-  height: 68%;
-}
-
-.cmd-life {
-  position: absolute;
-  top: 100%;
-  margin-top: 4px;
-  font-size: clamp(10px, calc(var(--u) * 0.09), 18px);
+  font-size: calc(var(--pt) * 12);
+  line-height: calc(var(--pt) * 15);
+  transform: translate(-50%, -50%) rotate(var(--rot)) translateY(calc(var(--pt) * -34));
   white-space: nowrap;
 }
 
-/* Yu-Gi-Oh! Life Points, mirroring the app's LifeCalculator and LifeCard's calculator button.
-   --app-pt is one of the app's points at the board's scale, so sizes match the app's own. */
-
-.calc-open,
-.calc {
-  --pt: var(--app-pt, 1px);
+@keyframes cmd-in {
+  from {
+    opacity: 0;
+  }
 }
+
+.cmd-picker small {
+  color: rgb(255 255 255 / 52%);
+  font-size: calc(var(--pt) * 10);
+  line-height: calc(var(--pt) * 12);
+}
+
+.cmd-targets,
+.cmd-targets div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--pt) * 8);
+}
+
+/* The table as it lies, seen from the attacker's side (the app's PICKER_GRID_FLOW). */
+.cmd-targets,
+.cmd-picker[data-rotation="-90"] .cmd-targets div {
+  flex-direction: column;
+}
+
+.cmd-picker[data-rotation="180"] .cmd-targets,
+.cmd-picker[data-rotation="90"] .cmd-targets div {
+  flex-direction: column-reverse;
+}
+
+.cmd-picker[data-rotation="180"] .cmd-targets div,
+.cmd-picker[data-rotation="-90"] .cmd-targets {
+  flex-direction: row-reverse;
+}
+
+.cmd-picker[data-rotation="90"] .cmd-targets {
+  flex-direction: row;
+}
+
+.cmd-picker button {
+  display: grid;
+  width: calc(var(--pt) * 36);
+  height: calc(var(--pt) * 36);
+  padding: 0;
+  border: 1.5px solid rgb(255 255 255 / 45%);
+  border-radius: 50%;
+  cursor: pointer;
+  place-items: center;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cmd-picker button svg {
+  width: calc(var(--pt) * 20);
+  height: calc(var(--pt) * 20);
+}
+
+.cmd-picker .cancel {
+  border: 1px solid rgb(255 255 255 / 22%);
+  background: rgb(255 255 255 / 14%);
+}
+
+.cmd-picker .cancel svg {
+  width: calc(var(--pt) * 14);
+  height: calc(var(--pt) * 14);
+}
+
+.cmd-picker button:active,
+.cmd-picker button.pressed {
+  opacity: 0.72;
+  scale: 0.94;
+}
+
+/* The planted sword takes the −'s place. Taps go through its pill to the − half of the seat. */
+.cmd-plant {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: calc(var(--pt) * 20);
+  animation: cmd-in 0.16s;
+  pointer-events: none;
+  translate: 0 -50%;
+}
+
+.seat-in:has(> .cmd-plant) > .glyph.minus {
+  visibility: hidden;
+}
+
+.cmd-pill {
+  display: flex;
+  min-height: calc(var(--pt) * 32);
+  align-items: center;
+  padding: 0 calc(var(--pt) * 8);
+  gap: calc(var(--pt) * 4);
+  border: 1.5px solid var(--attacker);
+  border-radius: 999px;
+  background: rgb(14 16 22 / 88%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+  color: #fff;
+  font-size: calc(var(--pt) * 16);
+}
+
+.seat:has(.hit.minus:is(:active, .pressed)) .cmd-pill {
+  opacity: 0.75;
+  scale: 0.94;
+}
+
+.cmd-pill svg {
+  width: calc(var(--pt) * 16);
+  height: calc(var(--pt) * 16);
+  paint-order: stroke;
+  rotate: 90deg;
+  stroke: rgb(255 255 255 / 55%);
+  stroke-width: 2;
+}
+
+.cmd-plant button {
+  position: absolute;
+  bottom: calc(100% + calc(var(--pt) * 6));
+  left: 50%;
+  display: grid;
+  width: calc(var(--pt) * 24);
+  height: calc(var(--pt) * 24);
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 50%;
+  background: rgb(14 16 22 / 72%);
+  cursor: pointer;
+  place-items: center;
+  pointer-events: auto;
+  translate: -50% 0;
+}
+
+.cmd-plant button svg {
+  width: calc(var(--pt) * 11);
+  height: calc(var(--pt) * 11);
+}
+
+/* Yu-Gi-Oh! Life Points, mirroring the app's LifeCalculator and LifeCard's calculator button. */
 
 .calc-open {
   position: absolute;
   z-index: 1;
-  right: 7%;
-  bottom: 7%;
-  width: min(calc(var(--pt) * 40), 15cqmin);
+  right: var(--edge);
+  bottom: calc(var(--edge) - calc(var(--pt) * 4));
+  display: grid;
+  width: calc(var(--icon) + calc(var(--pt) * 8));
   aspect-ratio: 1;
   padding: 0;
   border: 0;
   background: none;
   color: #fff;
   cursor: pointer;
+  opacity: 0.7;
+  place-items: center;
   -webkit-tap-highlight-color: transparent;
 }
 
+/* The outline fills 20.9 of its 24 unit box. */
 .calc-open svg {
-  display: block;
-  width: 100%;
-  height: 100%;
+  width: calc(var(--icon) * 24 / 20.9);
+  height: calc(var(--icon) * 24 / 20.9);
 }
 
 .calc-open:active,
 .calc-open.pressed {
-  opacity: 0.72;
+  opacity: 0.5;
 }
 
 .calc {
@@ -1277,7 +1432,7 @@
 .pentagon {
   position: absolute;
   z-index: 3;
-  width: var(--pentagon, 17%);
+  width: calc(var(--pt) * 80);
   aspect-ratio: 1;
   pointer-events: none;
   translate: -50% -50%;
@@ -1289,9 +1444,9 @@
   height: 100%;
 }
 
-.phone .board {
-  --board-gap: 4px;
-  --seat-radius: 18px;
+/* Smaller where seats share a row, as in the app. */
+.board:has(.seat:nth-child(2)) .pentagon {
+  width: calc(var(--pt) * 70);
 }
 
 .board-holder {

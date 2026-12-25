@@ -31,9 +31,9 @@ const FOCUS_MS = 3_000
 const KNOCKOUT_TOAST_MS = 6_000
 const DELTA_VISIBLE_MS = 1_800
 const STANDARD_PRIZES = 6
-// The pentagon is 17% of the board's width (site.css .pentagon), and the app clears 44 of its
-// 80px, so a bench next to it moves aside by 0.55 of the pentagon.
-const PENTAGON_SHARE = 0.17
+// The pentagon is 80 of the board's 390 points (board.css .pentagon), and the app clears 44 of
+// them, so a bench next to it moves aside by 0.55 of the pentagon.
+const PENTAGON_SHARE = 0.205
 const MENU_CLEARANCE = 0.55
 
 let idCount = 0
@@ -306,7 +306,7 @@ export function createPokemonSeats(game: DemoGame, refresh: (seat: number) => vo
     const remaining = remainingHp(pokemon)
     const name = pokemonName(pokemon)
     return `<button class="pk-chip" type="button" data-pk="bench" data-seat="${seat}" data-id="${pokemon.id}" aria-pressed="${focused}" aria-label="Bench, ${name}, ${remaining} of ${pokemon.hp} HP">
-      <span class="pk-chip-name">${name}</span><b>${remaining}</b>
+      <span class="pk-chip-name">${name}</span><span class="pk-chip-hp"><small>HP</small><b>${remaining}</b></span>
       <span class="pk-chip-pips">${"<i></i>".repeat(pokemon.prizes)}</span>
       <span class="pk-chip-bar" style="width:${Math.round((100 * remaining) / pokemon.hp)}%"></span>
     </button>`
@@ -341,7 +341,7 @@ export function createPokemonSeats(game: DemoGame, refresh: (seat: number) => vo
     return `<div class="pk-hero">
       ${glyph(-1)}
       <span class="pk-readout">
-        <span class="pk-hp" aria-label="${label}, ${remaining} HP left of ${pokemon.hp}">${remaining}</span>
+        <span class="pk-hp" data-digits="${String(remaining).length}" aria-label="${label}, ${remaining} HP left of ${pokemon.hp}">${remaining}</span><small class="pk-unit" aria-hidden="true">HP</small>
         <span class="pk-caption">${onBench ? "<em>Bench</em>" : ""}<b>${name}</b><span>${pokemon.damage} damage · ${pokemon.hp} HP</span>${
           onBench
             ? `<button class="pk-switch" type="button" data-pk="switch" data-seat="${seat}" data-id="${pokemon.id}" aria-label="Switch in, ${name} becomes Active">Switch in</button>`

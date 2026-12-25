@@ -123,16 +123,16 @@ export function demoTable(system: PlaySystemId, seats = gameExtras(system).seats
   }
 }
 
-const boardScreenHtml = (board = "") =>
-  `<div class="board-holder board">${board}</div><button class="menu-button" type="button" aria-label="Game options" aria-expanded="false"></button><div class="menu" hidden><div class="menu-fan">${MENU.map(
+const boardScreenHtml = (board = "", compact = false) =>
+  `<div class="board-holder board${compact ? " compact" : ""}">${board}</div><button class="menu-button" type="button" aria-label="Game options" aria-expanded="false"></button><div class="menu" hidden><div class="menu-fan">${MENU.map(
     (item, side) =>
       `<button type="button" style="--side:${side};--color:${item.color}"${"go" in item ? ` data-go="${item.go}"` : " disabled"}>${item.icon}${item.label}</button>`,
   ).join("")}</div></div>`
 
 // The board screen as it first appears, for the build to put in the page.
 export function firstScreen(system: PlaySystemId) {
-  const { html, menu } = firstBoard(createDemoGame(demoTable(system)))
-  return `<div class="board-screen" style="--menu-x:${menu.x * 100}%;--menu-y:${menu.y * 100}%">${boardScreenHtml(html)}</div>`
+  const { html, menu, compact } = firstBoard(createDemoGame(demoTable(system)))
+  return `<div class="board-screen" style="--menu-x:${menu.x * 100}%;--menu-y:${menu.y * 100}%">${boardScreenHtml(html, compact)}</div>`
 }
 
 function board(el: HTMLElement, { game }: PhoneContext) {
@@ -450,7 +450,7 @@ export function createScreens() {
     boards.set(key, el)
     if (screen === "board") board(el, context)
     else {
-      el.innerHTML = '<div class="board-holder"></div>'
+      el.innerHTML = '<div class="board-holder board"></div>'
       mountBoard(el.querySelector<HTMLElement>(".board-holder")!, context.nearby)
     }
     return el
