@@ -39,7 +39,6 @@ const EXTRAS: Partial<Record<PlaySystemId, Extras>> = {
       color: "#b48ce0",
       paths: '<path d="M4 6h16l-8 14Z"/><circle cx="12" cy="11.5" r="2"/>',
     },
-    values: [8000, 5300],
     board: ["Attack calculator"],
   },
   pokemon: {

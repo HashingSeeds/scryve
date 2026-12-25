@@ -44,7 +44,7 @@ const qr = await qrcode.toString(new URL("/", Astro.site).href, {
               {demo === "board" && (
                 <label class="game-select">
                   <span class="sr-only">Game</span>
-                  <select data-game-select>
+                  <select data-game-select autocomplete="off">
                     {GAMES.map((id) => <option value={id}>{gameLabel(id)}</option>)}
                   </select>
                 </label>

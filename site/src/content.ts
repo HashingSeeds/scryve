@@ -24,7 +24,7 @@ export const hero = {
 
 export const meta = {
   title: `Scryve: life counter, card scanner, and events for ${games}`,
-  description: `A life counter for 2 to ${MAX_PLAYERS} players, a card scanner with prices, decks with a record for every version, trades, pull lists, and store events. For ${games}, in your browser and on iPhone and Android.`,
+  description: `A life counter for 2 to ${MAX_PLAYERS} players, a card scanner with prices, decks with a record for every version, trades, pull lists, and store events. For ${games}. Play in your browser; scan on iPhone and Android.`,
 }
 
 // The phone screen each highlight opens (stage/screens.ts).
