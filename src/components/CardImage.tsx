@@ -147,6 +147,8 @@ type Props = CardImageIdentity & {
   accessibilityLabel: string
   testID?: string
   compact?: boolean
+  /** why: art changes under the same key crossfade; without it, a new image clears the old one first. */
+  crossfadeKey?: string
 }
 
 export function CardImage({
@@ -159,6 +161,7 @@ export function CardImage({
   accessibilityLabel,
   testID,
   compact,
+  crossfadeKey,
 }: Props) {
   const { theme } = useAppTheme()
   const client = useConvex()
@@ -280,7 +283,7 @@ export function CardImage({
   if (imageUrl)
     return (
       <Image
-        recyclingKey={imageUrl}
+        recyclingKey={crossfadeKey ?? imageUrl}
         testID={testID}
         accessibilityLabel={accessibilityLabel}
         source={imageUrl}

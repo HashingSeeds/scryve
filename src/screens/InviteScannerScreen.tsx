@@ -15,6 +15,7 @@ import {
   InvitePayload,
   normalizeInvitePayload,
 } from "@/features/connected/inviteLinks"
+import { localGameRepository } from "@/features/game/localPersistence"
 import type { TxKeyPath } from "@/i18n"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -59,7 +60,7 @@ export function InviteScannerScreen({
       const invite = normalizeInvitePayload(result.data, inviteOrigin)
 
       if (!invite) {
-        if (reducedMotion === false) {
+        if (reducedMotion === false && localGameRepository.hapticsEnabled()) {
           await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(
             () => undefined,
           )
@@ -73,9 +74,10 @@ export function InviteScannerScreen({
 
       accepted.current = true
       if (reducedMotion === false) {
-        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-          () => undefined,
-        )
+        if (localGameRepository.hapticsEnabled())
+          await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+            () => undefined,
+          )
         await delay(SCAN_CONFIRMATION_MS)
       }
       await CameraView.dismissScanner().catch(() => undefined)

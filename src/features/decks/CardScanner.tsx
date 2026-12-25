@@ -66,7 +66,7 @@ import {
   supportsCardScanning,
   systemCommerceCapabilities,
 } from "@/features/collection/systemCapabilities"
-import { LOCAL_KEYS, syncStatsEnabled } from "@/features/game/localPersistence"
+import { LOCAL_KEYS, localGameRepository, syncStatsEnabled } from "@/features/game/localPersistence"
 import {
   formatConjunction,
   formatCurrency,
@@ -185,6 +185,7 @@ import {
   getJapaneseOcrStatus,
   prepareScanHaptics,
   scanHaptic,
+  type ScanHaptic,
   supportsJapaneseCardText,
   type CardCameraCapabilities,
   type CardPhotoText,
@@ -326,6 +327,10 @@ const BASIC_LANDS = new Set([
   "Snow-Covered Wastes",
 ])
 
+// why: the brand tint is close to red, so scan results use their own green and red.
+const SCAN_GREEN = "#34C759"
+const SCAN_RED = "#FF5C5C"
+
 function cardConfidenceLabel(card: ScannedCard) {
   const base = cardLabel(card)
   if (!card.confidence) return base
@@ -351,7 +356,7 @@ function confidenceBorderStyle(level: ConfidenceLevel, darkSurface: boolean): Vi
       borderWidth: 3,
       padding: 0,
       borderStyle: "solid",
-      borderColor: darkSurface ? "#FF5C5C" : "#D12C2C",
+      borderColor: darkSurface ? SCAN_RED : "#D12C2C",
     }
   }
   if (level === "amber") {
@@ -366,7 +371,7 @@ function confidenceBorderStyle(level: ConfidenceLevel, darkSurface: boolean): Vi
     borderWidth: 1.5,
     padding: 1.5,
     borderStyle: "solid",
-    borderColor: darkSurface ? "#34C759" : "#1F9D45",
+    borderColor: darkSurface ? SCAN_GREEN : "#1F9D45",
   }
 }
 
@@ -825,15 +830,6 @@ function ScanSession({
   const [cueNow, setCueNow] = useState(() => Date.now())
   const [upgradeWindowEndsAt, setUpgradeWindowEndsAt] = useState<number>()
   const rescanTargetIdRef = useRef<number>(undefined)
-  const prevPreviewRef = useRef<{ id: number; imageUrl?: string }>(undefined)
-  const [slidingOutImage, setSlidingOutImage] = useState<string>()
-  const slideProgress = useSharedValue(1)
-  const slideInStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: (1 - slideProgress.value) * PREVIEW_IMAGE.width }],
-  }))
-  const slideOutStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: -slideProgress.value * PREVIEW_IMAGE.width }],
-  }))
   const scanBands = useMemo(() => {
     const base = scanOcrBands(scanSpec, Platform.OS)
     const bands = applyPokemonScanBandLanguages(base, {
@@ -951,19 +947,19 @@ function ScanSession({
     id: number
     name: string
     initialImageUrl?: string
-    previousImageUrl?: string
+    previousCard?: ScannedCard
     from?: ReturnType<typeof outlinedCardInView>
   }>()
   const flightTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const outlinedCard = useRef<ReturnType<typeof outlinedCardInView>>(undefined)
   const pausedOnSame = status === "same"
   const flash = useSharedValue(0)
+  const flashColor = useSharedValue<string>(ON_CAMERA)
   const sessionPulse = useSharedValue(0)
   const sessionPulseTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const tint = theme.colors.tint
   const baseFrameBorder = pausedOnSame ? "rgba(255,255,255,0.42)" : ON_CAMERA
   const flashingFrame = useAnimatedStyle(() => ({
-    borderColor: interpolateColor(flash.value, [0, 1], [baseFrameBorder, tint]),
+    borderColor: interpolateColor(flash.value, [0, 1], [baseFrameBorder, flashColor.value]),
   }))
   const pulsingSession = useAnimatedStyle(() => ({
     transform: [{ scale: 1 + sessionPulse.value * 0.06 }],
@@ -1180,7 +1176,6 @@ function ScanSession({
     updatePendingOffer(undefined)
     unmatchedSymbolScans.current.delete(card.id)
     matchedScanIds.current.add(card.id)
-    scanHaptic("added")
     updatePendingUndo(undefined)
     const committed: ScannedCard = {
       ...card,
@@ -1244,7 +1239,7 @@ function ScanSession({
       }
       if (symbolOnly) unmatchedSymbolScans.current.set(id, card)
       if (supportsOffListOffer) updatePendingOffer({ card: candidate, feedback: outcome })
-      scanHaptic("skipped")
+      reject()
       return undefined
     }
     const scanned: ScannedCard = {
@@ -1252,8 +1247,6 @@ function ScanSession({
       id,
       state: onScanPrinting ? "added" : "adding",
     }
-    const isRedConfidence = Boolean(card.confidence && overallConfidence(card.confidence) === "red")
-    scanHaptic(isRedConfidence ? "skipped" : "added")
     const acceptedAt = Date.now()
     const namedForAccept = cardRead.current
     const acceptLatencyMs =
@@ -1332,8 +1325,12 @@ function ScanSession({
     return id
   }
 
-  // why: the haptic alone is easy to miss, so the frame flashes and the card flies into the readout.
-  function confirm(card: ScannedCard) {
+  function playHaptic(kind: ScanHaptic) {
+    if (localGameRepository.hapticsEnabled()) scanHaptic(kind)
+  }
+
+  function flashFrame(color: string) {
+    flashColor.set(color)
     // why: Reduce Motion skips timings, which would drop the flash; a color change is not motion.
     flash.set(
       withSequence(
@@ -1342,6 +1339,18 @@ function ScanSession({
         withTiming(0, { duration: FRAME_FLASH_MS, reduceMotion: ReduceMotion.Never }),
       ),
     )
+  }
+
+  // why: nothing was added, so nothing flies in and the feel and color both differ from an add.
+  function reject() {
+    playHaptic("rejected")
+    flashFrame(SCAN_RED)
+  }
+
+  // why: every add feels the same, even an uncertain one, since it was added too; its red border asks for the check.
+  function confirm(card: ScannedCard) {
+    playHaptic("added")
+    flashFrame(SCAN_GREEN)
     clearTimeout(sessionPulseTimer.current)
     const pulse = () => {
       sessionPulse.set(
@@ -1363,8 +1372,7 @@ function ScanSession({
       id: card.id,
       name: card.name,
       initialImageUrl: card.imageUrl,
-      previousImageUrl:
-        previousCard && previousCard.id !== card.id ? previousCard.imageUrl : undefined,
+      previousCard: previousCard?.id !== card.id ? previousCard : undefined,
       from: outlinedCard.current,
     })
     flightTimer.current = setTimeout(
@@ -1515,7 +1523,6 @@ function ScanSession({
       if (supportsOffListOffer && pendingOfferRef.current?.card.id === id) {
         updatePendingOffer({ card: upgradedScanned, feedback: outcome })
       }
-      scanHaptic("skipped")
     }
     const matchedSymbolOnly = Boolean(
       onMatchScan &&
@@ -1888,7 +1895,7 @@ function ScanSession({
         foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
         rejectedBySetLock.current.add(step.name)
         session.current.skipped += 1
-        scanHaptic("skipped")
+        reject()
         setStatus({
           error: translate("decks:cardScan.notInLockedSet", { card: step.name, set: lockedSet }),
         })
@@ -2015,7 +2022,8 @@ function ScanSession({
           : undefined,
       )
       setCueNow(now)
-      scanHaptic(overallConfidence(confidence) === "red" ? "skipped" : "added")
+      // why: a rescan updates a card already counted, and one tap means one card added.
+      flashFrame(SCAN_GREEN)
       return
     }
     const acceptedFoilFeatures = takeFoilAccumulator(step.match.name)
@@ -2410,7 +2418,7 @@ function ScanSession({
 
   function skip(name: string) {
     session.current.skipped += 1
-    scanHaptic("skipped")
+    reject()
     setStatus({ alreadyInDeck: name })
   }
 
@@ -2452,7 +2460,7 @@ function ScanSession({
       : undefined
     if (name && lockedSet && !replacement?.printing) {
       session.current.skipped += 1
-      scanHaptic("skipped")
+      reject()
       setStatus({
         error: translate("decks:cardScan.notInLockedSet", { card: name, set: lockedSet }),
       })
@@ -2652,34 +2660,11 @@ function ScanSession({
   const canAsk = permission?.canAskAgain !== false
   const last = added[0]
   const displayCard = pendingOffer?.card ?? last
-  const displayId = displayCard?.id
-  const displayImageUrl = displayCard?.imageUrl
   const flyingCard = flight ? added.find((card) => card.id === flight.id) : undefined
   const flightImageUrl = flyingCard?.imageUrl ?? flight?.initialImageUrl
   const displayInFlight = Boolean(flight && displayCard && flight.id === displayCard.id)
-  const displayedThumbImage = displayInFlight ? flight?.previousImageUrl : displayCard?.imageUrl
-  useEffect(() => {
-    const prev = prevPreviewRef.current
-    prevPreviewRef.current =
-      displayId !== undefined ? { id: displayId, imageUrl: displayImageUrl } : undefined
-    if (
-      displayInFlight ||
-      reducedMotion !== false ||
-      !prev?.imageUrl ||
-      prev.id !== displayId ||
-      !displayImageUrl ||
-      prev.imageUrl === displayImageUrl
-    ) {
-      setSlidingOutImage(undefined)
-      slideProgress.value = 1
-      return
-    }
-    setSlidingOutImage(prev.imageUrl)
-    slideProgress.value = 0
-    slideProgress.value = withTiming(1, { duration: 280 })
-    const timer = setTimeout(() => setSlidingOutImage(undefined), 300)
-    return () => clearTimeout(timer)
-  }, [displayId, displayImageUrl, displayInFlight, reducedMotion, slideProgress])
+  // why: the art and its confidence border must describe one card, so the last card keeps both until the new one lands.
+  const thumbCard = displayInFlight ? flight?.previousCard : displayCard
   const failedCount = added.filter((card) => card.state === "failed").length
   const retryingCount = added.filter((card) => card.state === "retrying").length
   const confirmedCount = added.length - failedCount - retryingCount
@@ -2792,7 +2777,7 @@ function ScanSession({
     if (!outcome) return
     setStatus({ feedback: outcome.message, tone: outcome.kind })
     if (outcome.kind !== "matched") {
-      scanHaptic("skipped")
+      reject()
       return
     }
     commitMatchedScan({ ...card, symbolOnly: undefined }, outcome)
@@ -2804,7 +2789,7 @@ function ScanSession({
     if (!outcome) return
     setStatus({ feedback: outcome.message, tone: outcome.kind })
     if (outcome.kind !== "matched") {
-      scanHaptic("skipped")
+      reject()
       return
     }
     commitMatchedScan({ ...card, symbolOnly: undefined }, outcome)
@@ -3156,50 +3141,35 @@ function ScanSession({
                               testID="card-scan-preview-thumb-border"
                               style={[
                                 $previewThumbFrame,
-                                confidenceBorderStyle(
-                                  displayCard.confidence ? displayCard.confidence.card : "green",
-                                  true,
-                                ),
+                                confidenceBorderStyle(thumbCard?.confidence?.card ?? "green", true),
                               ]}
                             >
                               <View style={$previewThumbClip}>
-                                {slidingOutImage ? (
-                                  <Animated.View style={[$previewThumbSlide, slideOutStyle]}>
-                                    <CardImage
-                                      game={game}
-                                      source={slidingOutImage}
-                                      compact
-                                      style={$previewReadoutImage}
-                                      accessibilityLabel={displayCard.name}
-                                    />
-                                  </Animated.View>
+                                {thumbCard?.imageUrl ? (
+                                  <CardImage
+                                    game={game}
+                                    source={thumbCard.imageUrl}
+                                    crossfadeKey={String(thumbCard.id)}
+                                    compact
+                                    style={$previewReadoutImage}
+                                    accessibilityLabel={thumbCard.name}
+                                  />
+                                ) : (
+                                  <View style={$previewThumbPlaceholder} />
+                                )}
+                                {!displayInFlight ? (
+                                  <CardFinishOverlay
+                                    finish={displayCard.finish}
+                                    variant={
+                                      lastPrinting
+                                        ? copyVariant(lastPrinting, displayCard.finish, game)
+                                        : undefined
+                                    }
+                                    width={PREVIEW_IMAGE.width}
+                                    height={PREVIEW_IMAGE.height}
+                                    badgeSize={22}
+                                  />
                                 ) : null}
-                                <Animated.View style={[$previewThumbSlide, slideInStyle]}>
-                                  {displayedThumbImage ? (
-                                    <CardImage
-                                      game={game}
-                                      source={displayedThumbImage}
-                                      compact
-                                      style={$previewReadoutImage}
-                                      accessibilityLabel={displayCard.name}
-                                    />
-                                  ) : (
-                                    <View style={$previewThumbPlaceholder} />
-                                  )}
-                                  {!displayInFlight ? (
-                                    <CardFinishOverlay
-                                      finish={displayCard.finish}
-                                      variant={
-                                        lastPrinting
-                                          ? copyVariant(lastPrinting, displayCard.finish, game)
-                                          : undefined
-                                      }
-                                      width={PREVIEW_IMAGE.width}
-                                      height={PREVIEW_IMAGE.height}
-                                      badgeSize={22}
-                                    />
-                                  ) : null}
-                                </Animated.View>
                               </View>
                             </View>
                           </TouchableOpacity>
@@ -4670,13 +4640,6 @@ const $previewThumbClip: ViewStyle = {
   height: PREVIEW_IMAGE.height,
   overflow: "hidden",
   borderRadius: radius.xs,
-}
-const $previewThumbSlide: ViewStyle = {
-  position: "absolute",
-  top: 0,
-  start: 0,
-  width: PREVIEW_IMAGE.width,
-  height: PREVIEW_IMAGE.height,
 }
 const $readoutPrice: TextStyle = { flexShrink: 0 }
 const $hintSlot: ViewStyle = {
