@@ -530,13 +530,17 @@ export function LifeControls({
     width: primaryWidth * plantLayout.scale,
     height: primaryHeight * plantLayout.scale,
   }
+  // why: on the reader's top side, clear of the commander grid at the foot; a stacked pill has its × there, so the option goes by the amount and the pair lifts together.
+  const plantedOneAbove = plantStacked === flipped
   // why: a seat read upside down keeps its grid by the +, out of the pill's way.
   const plantedLifted =
     gridBounds && !flipped
       ? plantedLift(
-          centeredPill,
+          plantedOneAbove
+            ? centeredPill
+            : { ...centeredPill, height: centeredPill.height + plantedOneRoom },
           boxInFrame(gridBounds, zonesSize, contentRotation),
-          centeredPill.top - plantedOneRoom - PLANT_TIGHT_EDGE_INSET,
+          centeredPill.top - (plantedOneAbove ? plantedOneRoom : 0) - PLANT_TIGHT_EDGE_INSET,
         )
       : 0
   const plantedPill = { ...centeredPill, top: centeredPill.top - plantedLifted }
@@ -546,7 +550,6 @@ export function LifeControls({
     stacked: plantStacked,
     flipped,
   })
-  // why: the reader's top side, since the commander grid fills the foot corner below the pill.
   const plantedOneOffset =
     plantedPill.height / 2 + (PLANT_ONE_GAP + PLANT_ONE_HEIGHT / 2) * plantLayout.scale
   const plantedOneBox: ViewStyle = {
@@ -554,7 +557,7 @@ export function LifeControls({
     top:
       plantedPill.top +
       (plantedPill.height - PLANT_ONE_HEIGHT) / 2 +
-      (flipped ? plantedOneOffset : -plantedOneOffset),
+      (plantedOneAbove ? -plantedOneOffset : plantedOneOffset),
   }
   useEffect(() => {
     if (plantedLanded) plantedLandedAt.current = Date.now()
@@ -885,6 +888,8 @@ export function LifeControls({
           <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, plantPullStyle]}>
             <View
               pointerEvents="none"
+              // why: the buttons over the pill speak for it; without this a screen reader also stops on the bare amount.
+              aria-hidden
               style={[
                 $plantedPillSlot,
                 {
@@ -939,6 +944,7 @@ export function LifeControls({
                       $plantedHit,
                       compact && $plantedHitCompact,
                       plantStacked && $plantedHitStacked,
+                      plantStacked && flipped && $plantedPillStackedFlipped,
                     ]}
                   >
                     <Text
@@ -986,8 +992,8 @@ export function LifeControls({
                 accessibilityRole="button"
                 accessibilityLabel={labelFor(-1)}
                 hitSlop={{
-                  top: flipped ? 0 : 12,
-                  bottom: flipped ? 12 : 0,
+                  top: plantedOneAbove ? 12 : 0,
+                  bottom: plantedOneAbove ? 0 : 12,
                   left: 6,
                   right: 6,
                 }}
