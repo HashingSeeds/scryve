@@ -1,10 +1,11 @@
-# Picks the top search hit for a card. Its place sheet must be open.
-# env: SEAT, NAME
+# Picks one printing of a card. Its place sheet must be open.
+# The id is exact because the first row can belong to a half-typed name.
+# env: SEAT, NAME, CARD (catalog card id)
 appId: ${APP_ID}
 ---
 - waitForAnimationToEnd: {timeout: 1000}
 - inputText: ${NAME}
-- extendedWaitUntil: {visible: {id: "pokemon-result-.*", index: 0}, timeout: 20000}
+- extendedWaitUntil: {visible: {id: "pokemon-result-${CARD}"}, timeout: 20000}
 - waitForAnimationToEnd: {timeout: 1000}
-- tapOn: {id: "pokemon-result-.*", index: 0}
+- tapOn: {id: "pokemon-result-${CARD}"}
 - extendedWaitUntil: {notVisible: {id: "pokemon-sheet-seat-${SEAT}"}, timeout: 15000}

@@ -1,0 +1,5 @@
+# Waits until the board stops showing the last change (−1000) beside the total, so every capture shows a plain − and +.
+# Maestro has no sleep, and waitForAnimationToEnd returns early because that readout holds still.
+appId: ${APP_ID}
+---
+- extendedWaitUntil: {visible: {id: never-on-screen}, timeout: 4000, optional: true}

@@ -6,14 +6,14 @@ appId: ${APP_ID}
 - runFlow: _Names.yaml
 - runFlow: {file: _Game.yaml, env: {SYSTEM: pokemon, TYPE: pokemon}}
 - longPressOn: {id: pokemon-place-active-seat-3}
-- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: pidgeot ex}}
+- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: charizard ex, CARD: sv03-125}}
 - longPressOn: {id: pokemon-bench-add-seat-3}
-- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: charizard ex}}
+- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: pidgeot ex, CARD: sv03-225}}
 - longPressOn: {id: pokemon-bench-add-seat-3}
-- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: charmander}}
+- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: charmander, CARD: sv04.5-007}}
 - longPressOn: {id: pokemon-bench-add-seat-3}
-- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: manaphy}}
+- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: manaphy, CARD: swsh9-041}}
 # Damage zones take no id taps, so this is a point on the - side of seat 3.
 - repeat: {times: 6, commands: [{tapOn: {point: "34%,54%"}}]}
-- waitForAnimationToEnd: {timeout: 3000}
+- runFlow: _Settle.yaml
 - takeScreenshot: board-hp

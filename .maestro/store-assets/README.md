@@ -17,6 +17,20 @@ mise x uv -- uv run --with pillow python3 goldie/render-v6.py
 
 `goldie/maestro.ts` signs riley+clerk_test@sow.care in once per simulator or emulator (`GOLDIE_STORE_PASSWORD`, from the shell or `~/.argent/secrets.env`), restores the seed snapshot before each language, and serves `goldie/table.mjs` so flows can seat and play bots. `goldie/render-v6.py` writes the framed tiles for `iphone-6.9`, `iphone-6.3`, `ipad-13`, and `pixel-10-pro` (plus contact sheets in `goldie/out/strips/`) under `goldie/out/`.
 
+To redo only the first tile, capture its four boards and render just that tile:
+
+```bash
+bun goldie/maestro.ts --no-preview --flow commander-damage,board-points,board-hp,board-twenty
+mise x uv -- uv run --with pillow python3 goldie/render-v6.py --opener-only
+```
+
+The store emulator imitates a Pixel 9a's round screen corners, and the board clips seat 3's last prize pip to match. For the first tile's Android boards, turn both overlays off and turn them on again for the other tiles, whose phone frame has round corners:
+
+```bash
+adb shell cmd overlay disable com.android.internal.emulation.pixel_9a
+adb shell cmd overlay disable com.android.systemui.emulation.pixel_9a
+```
+
 ## Board captures
 
 The capture suite prioritizes the in-game board at three representative player counts:
