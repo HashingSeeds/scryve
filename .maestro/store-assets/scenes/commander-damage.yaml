@@ -16,5 +16,5 @@ appId: ${APP_ID}
 - takeScreenshot: commander-damage
 # The first tile takes seat 1 with its table closed.
 - tapOn: {id: commander-table-close-3}
-- waitForAnimationToEnd: {timeout: 3000}
+- runFlow: _Settle.yaml
 - takeScreenshot: board-life

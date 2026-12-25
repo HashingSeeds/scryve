@@ -11,5 +11,5 @@ appId: ${APP_ID}
 - swipe: {start: "50%,8%", end: "50%,95%"}
 - waitForAnimationToEnd
 - repeat: {times: 6, commands: [{tapOn: {id: "life-seat-4--1"}}]}
-- waitForAnimationToEnd: {timeout: 2000}
+- runFlow: _Settle.yaml
 - takeScreenshot: board-twenty
