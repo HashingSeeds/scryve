@@ -21,7 +21,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 GOLDIE_ASSETS = Path.home() / "oss/goldie/assets"
@@ -84,10 +84,7 @@ DEVICE_SPECS = {
         "opener_top": 46,
         "opener_size": 56,
         "opener_lh": 58,
-        "seat_top": 196,
-        "seat_step": 190,
-        "seat_h": 186,
-        "seat_r": 44,
+        "seats": {"count": 4, "cols": 1, "top": 196, "w": 430, "h": 186, "gap": 4, "r": 44},
         "phones": {
             "scan": (420, 5, 190, 0),
             "binders": (420, 5, 190, 0),
@@ -117,14 +114,10 @@ DEVICE_SPECS = {
         "h1_lh": 46,
         "h1_bottom_top": 560,
         "opener_pad_x": 36,
-        "opener_top": 30,
-        "opener_size": 48,
-        "opener_lh": 52,
-        "seat_top": 152,
-        "seat_step": 132,
-        "seat_h": 127,
-        "seat_r": 32,
-        "seat_obj_pos": ["50% 50%", "50% 50%", "50% 34%", "50% 50%"],
+        "opener_top": 44,
+        "opener_size": 70,
+        "opener_lh": 74,
+        "seats": {"count": 4, "cols": 2, "top": 246, "w": 250, "h": 216, "gap": 4, "r": 28},
         "phones": {
             "scan": (438, 33, 148, 0),
             "binders": (438, 33, 148, 0),
@@ -157,11 +150,7 @@ DEVICE_SPECS = {
         "opener_top": 30,
         "opener_size": 42,
         "opener_lh": 45,
-        "seat_top": 138,
-        "seat_step": 124,
-        "seat_h": 120,
-        "seat_r": 30,
-        "seat_obj_pos": ["50% 50%", "50% 50%", "50% 38%", "50% 50%"],
+        "seats": {"count": 3, "cols": 1, "top": 138, "w": 352, "h": 163, "gap": 4, "r": 24},
         "phones": {
             "scan": (286, 33, 134, 0),
             "binders": (286, 33, 134, 0),
@@ -193,8 +182,8 @@ def load_captions():
     return json.loads(raw)
 
 
-def crop_seat(src_path: Path, quad: tuple[float, float, float, float], rot: int, out_path: Path, menu_corner: str):
-    """Crops one quadrant of a 4-player board, masks the center menu-button cutout, and turns it upright."""
+def crop_seat(src_path: Path, quad: tuple[float, float, float, float], rot: int, out_path: Path, menu_corner: str) -> str:
+    """Crops one quadrant of a 4-player board, masks the center menu-button cutout, and turns it upright. Returns the seat color."""
     im = Image.open(src_path).convert("RGB")
     W, H = im.size
     box = (int(quad[0] * W), int(quad[1] * H), int(quad[2] * W), int(quad[3] * H))
@@ -208,30 +197,42 @@ def crop_seat(src_path: Path, quad: tuple[float, float, float, float], rot: int,
     x0 = 0 if menu_corner[0] == "l" else cw - m
     y0 = 0 if menu_corner[1] == "t" else ch - m
     d.rectangle((x0, y0, x0 + m, y0 + m), fill=bg)
-    # For Android navigation bar / iOS home indicator at bottom edge of bottom seats, trim 2% if needed.
-    crop.rotate(rot, expand=True).save(out_path)
+    filled = crop.copy()
+    for corner in ((0, 0), (cw - 1, 0), (0, ch - 1), (cw - 1, ch - 1)):
+        if sum(crop.getpixel(corner)) < 60:
+            ImageDraw.floodfill(filled, corner, (255, 0, 255), thresh=60)
+    corners = ImageChops.difference(filled, crop).convert("L").point(lambda v: 255 if v else 0)
+    crop.paste(bg, mask=corners.filter(ImageFilter.MaxFilter(9)))
+    crop.crop((4, 4, cw - 4, ch - 4)).rotate(rot, expand=True).save(out_path)
+    return "#%02x%02x%02x" % bg
 
 
-def render_one(device: str, locale: str, lang: str, rtl: bool, captions: dict):
+def render_one(device: str, locale: str, lang: str, rtl: bool, captions: dict, opener_only: bool):
     spec = DEVICE_SPECS[device]
     raw_dir = ROOT / "goldie/out/raw" / device / locale
-    required = [
-        "board-life", "board-points", "board-hp", "board-twenty",
-        "scan", "binders", "deck", "lobby", "connected", "event", "history", "ten-players",
+    tile_ids = TILE_IDS[:1] if opener_only else TILE_IDS
+    seats = spec["seats"]
+    boards = [
+        ("board-life", (0.0, 0.0, 0.494, 0.497), 90, "rb"),
+        ("board-points", (0.506, 0.0, 1.0, 0.497), -90, "lb"),
+        ("board-hp", (0.0, 0.503, 0.494, 1.0), 90, "rt"),
+        ("board-twenty", (0.506, 0.503, 1.0, 1.0), -90, "lt"),
+    ][:seats["count"]]
+    framed = [] if opener_only else [
+        "scan", "binders", "deck", "lobby", "connected", "event", "history", "ten-players", "board-life",
     ]
-    missing = [n for n in required if not (raw_dir / f"{n}.png").exists()]
+    missing = [n for n in {*(board[0] for board in boards), *framed} if not (raw_dir / f"{n}.png").exists()]
     if missing:
         raise FileNotFoundError(f"{device}/{locale}: missing raw captures: {', '.join(missing)}")
 
     work = Path(tempfile.mkdtemp(prefix=f"v6-{device}-{locale}-"))
     try:
-        # Prepare 4 upright seats for opener tile (proportions match 4p 2x2 grid cleanly on all devices).
-        crop_seat(raw_dir / "board-life.png", (0.0, 0.0, 0.494, 0.497), 90, work / "a1.png", "rb")
-        crop_seat(raw_dir / "board-points.png", (0.506, 0.0, 1.0, 0.497), -90, work / "a2.png", "lb")
-        crop_seat(raw_dir / "board-hp.png", (0.0, 0.503, 0.494, 1.0), 90, work / "a3.png", "rt")
-        crop_seat(raw_dir / "board-twenty.png", (0.506, 0.503, 1.0, 1.0), -90, work / "a4.png", "lt")
+        seat_colors = [
+            crop_seat(raw_dir / f"{name}.png", quad, rot, work / f"a{i + 1}.png", menu_corner)
+            for i, (name, quad, rot, menu_corner) in enumerate(boards)
+        ]
 
-        for name in ["scan", "binders", "deck", "lobby", "connected", "event", "history", "ten-players", "board-life"]:
+        for name in framed:
             shutil.copyfile(raw_dir / f"{name}.png", work / f"{name}.png")
 
         bezel_ext = spec["bezel"].suffix
@@ -264,11 +265,12 @@ def render_one(device: str, locale: str, lang: str, rtl: bool, captions: dict):
             )
 
         p = spec["phones"]
-        seat_pos = spec.get("seat_obj_pos", ["50% 50%"] * 4)
         seats_html = "".join(
-            f'<div class="q" style="top:{spec["seat_top"] + spec["seat_step"] * i}px">'
-            f'<img src="a{i + 1}.png" style="object-position:{seat_pos[i]}"></div>'
-            for i in range(4)
+            f'<div class="q" style="background:{seat_colors[i]};'
+            f'left:{ins + (seats["w"] + seats["gap"]) * (i % seats["cols"])}px;'
+            f'top:{seats["top"] + (seats["h"] + seats["gap"]) * (i // seats["cols"])}px">'
+            f'<img src="a{i + 1}.png"></div>'
+            for i in range(seats["count"])
         )
         opener = (
             f'<div class="t">'
@@ -292,7 +294,7 @@ def render_one(device: str, locale: str, lang: str, rtl: bool, captions: dict):
             tile(IN, "events", ph("event", *p["event"])),
             tile(BR, "history", ph("history", *p["history"]), bottom=True),
             tile(GR, "tenPlayers", ph("ten-players", *p["ten-players"])),
-        ]
+        ][:len(tile_ids)]
 
         h_dir_attr = 'dir="rtl"' if rtl else 'dir="ltr"'
         align_css = "right" if rtl else "left"
@@ -351,13 +353,12 @@ h1.opener {{
 .sc > * {{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }}
 .q {{
   position: absolute;
-  left: {ins}px;
-  right: {ins}px;
-  height: {spec['seat_h']}px;
-  border-radius: {spec['seat_r']}px;
+  width: {seats['w']}px;
+  height: {seats['h']}px;
+  border-radius: {seats['r']}px;
   overflow: hidden;
 }}
-.q img {{ width: 100%; height: 100%; object-fit: cover; display: block; }}
+.q img {{ width: 100%; height: 100%; object-fit: contain; display: block; }}
 </style><body>{"".join(tiles_html)}
 <script>
 // Auto-fit any headline that exceeds 2 lines in longer locales so nothing clips or collides with the bezel.
@@ -413,11 +414,11 @@ document.querySelectorAll('h1.fit').forEach((el) => {{
         th = ch * spec["dpr"]
         out_dir = ROOT / "goldie/out/screenshots" / device / locale
         out_dir.mkdir(parents=True, exist_ok=True)
-        for old in out_dir.glob("*.png"):
-            old.unlink()
+        for tid in tile_ids:
+            (out_dir / f"{tid}.png").unlink(missing_ok=True)
 
         tile_imgs = []
-        for idx, tid in enumerate(TILE_IDS):
+        for idx, tid in enumerate(tile_ids):
             col = idx % cols
             row = idx // cols
             crop = full.crop((col * tw, row * th, (col + 1) * tw, (row + 1) * th))
@@ -429,10 +430,12 @@ document.querySelectorAll('h1.fit').forEach((el) => {{
         if device == "iphone-6.9":
             out_63 = ROOT / "goldie/out/screenshots/iphone-6.3" / locale
             out_63.mkdir(parents=True, exist_ok=True)
-            for old in out_63.glob("*.png"):
-                old.unlink()
-            for tid, img in zip(TILE_IDS, tile_imgs):
+            for tid, img in zip(tile_ids, tile_imgs):
                 img.resize((1206, 2622), Image.Resampling.LANCZOS).save(out_63 / f"{tid}.png", format="PNG")
+
+        print(f"rendered {device}/{locale}: {len(tile_ids)} tiles ({tw}x{th} RGB24)")
+        if opener_only:
+            return
 
         # Save a compact contact sheet (5x2 grid with gray gutter) for fast visual inspection.
         strips_dir = ROOT / "goldie/out/strips"
@@ -447,7 +450,6 @@ document.querySelectorAll('h1.fit').forEach((el) => {{
             thumb = img.resize((pw, ph_s), Image.Resampling.LANCZOS)
             contact.paste(thumb, (gap + col * (pw + gap), gap + row * (ph_s + gap)))
         contact.save(strips_dir / f"{device}-{locale}.png", format="PNG")
-        print(f"rendered {device}/{locale}: 9 tiles ({tw}x{th} RGB24)")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -456,6 +458,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", help="comma-separated device keys (iphone-6.9,ipad-13,pixel-10-pro)")
     parser.add_argument("--locale", help="comma-separated locales")
+    parser.add_argument("--opener-only", action="store_true", help="render only the first tile, from the board captures")
     args = parser.parse_args()
 
     wanted_devices = args.device.split(",") if args.device else list(DEVICE_SPECS.keys())
@@ -466,7 +469,7 @@ def main():
         for locale, lang, rtl in LOCALES:
             if locale not in wanted_locales:
                 continue
-            render_one(device, locale, lang, rtl, captions[lang])
+            render_one(device, locale, lang, rtl, captions[lang], args.opener_only)
 
 
 if __name__ == "__main__":

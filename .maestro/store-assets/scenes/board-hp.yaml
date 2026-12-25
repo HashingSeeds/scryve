@@ -5,15 +5,17 @@ appId: ${APP_ID}
 - runFlow: _Start.yaml
 - runFlow: _Names.yaml
 - runFlow: {file: _Game.yaml, env: {SYSTEM: pokemon, TYPE: pokemon}}
+# why: catalog ids are the printings in the seeded decks, and names leave out "ex" because "charizard e" also matches Fire Energy,
+# which has no image, so search skips the cache, fetches every printing and pushes the seeded one off the list.
 - longPressOn: {id: pokemon-place-active-seat-3}
-- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: pidgeot ex}}
+- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: charizard, CATALOG_ID: sv03-125}}
 - longPressOn: {id: pokemon-bench-add-seat-3}
-- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: charizard ex}}
+- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: pidgeot, CATALOG_ID: sv03-164}}
 - longPressOn: {id: pokemon-bench-add-seat-3}
-- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: charmander}}
+- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: charmander, CATALOG_ID: sv04.5-007}}
 - longPressOn: {id: pokemon-bench-add-seat-3}
-- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: manaphy}}
+- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: manaphy, CATALOG_ID: swsh9-041}}
 # Damage zones take no id taps, so this is a point on the - side of seat 3.
 - repeat: {times: 6, commands: [{tapOn: {point: "34%,54%"}}]}
-- waitForAnimationToEnd: {timeout: 3000}
+- runFlow: _Settle.yaml
 - takeScreenshot: board-hp
