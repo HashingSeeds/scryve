@@ -1,0 +1,15 @@
+# Binders with live totals. The card catalog downloads first, since every price comes from it.
+# Runs last: it archives riley's decks until the next seed restore.
+appId: ${APP_ID}
+---
+- runFlow: _Start.yaml
+- runFlow: {file: _Library.yaml, env: {TAB: cards}}
+- waitForAnimationToEnd: {timeout: 15000}
+- runScript: {file: _table.js, env: {ACTION: binders}}
+- launchApp:
+    arguments: {AppleLanguages: "(${LANGUAGE})", AppleLocale: "${LOCALE}"}
+- extendedWaitUntil: {visible: {id: game-menu-button}, timeout: 30000}
+- runFlow: {file: _Library.yaml, env: {TAB: cards}}
+- extendedWaitUntil: {visible: ".*Favorites.*", timeout: 15000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: binders

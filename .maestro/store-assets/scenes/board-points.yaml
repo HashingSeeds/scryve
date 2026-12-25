@@ -1,0 +1,9 @@
+# Seat 2 on 8000 life points, after a hit. The first tile takes this seat.
+appId: ${APP_ID}
+---
+- runFlow: _Start.yaml
+- runFlow: _Names.yaml
+- runFlow: {file: _Game.yaml, env: {SYSTEM: ygo, TYPE: ygo}}
+- repeat: {times: 3, commands: [{tapOn: {id: "life-seat-2--1000"}}]}
+- waitForAnimationToEnd: {timeout: 2000}
+- takeScreenshot: board-points

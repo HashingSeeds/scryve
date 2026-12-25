@@ -1,0 +1,42 @@
+# Fresh launch in the capture's language, through the returning player's first screen onto a board.
+# On iOS, clearState keeps Keychain (Clerk session) while wiping MMKV. On Android, clearState would
+# run `pm clear` and sign Clerk out, so `reset-local` wipes only MMKV and local cards instead.
+# Right to left labels can carry direction marks, so text selectors match with a leading .*
+# env: LANGUAGE (ja), LOCALE (ja_JP)
+appId: ${APP_ID}
+---
+# A hosted game left by a failed connected scene would turn every setup's Start into End.
+- runScript: {file: _table.js, env: {ACTION: reset}}
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          clearState: true
+          arguments:
+            AppleLanguages: "(${LANGUAGE})"
+            AppleLocale: ${LOCALE}
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - runScript: {file: _table.js, env: {ACTION: reset-local}}
+      - launchApp:
+          stopApp: true
+- extendedWaitUntil:
+    visible: {id: "welcome-back-continue|welcome-continue"}
+    timeout: 30000
+- runFlow:
+    when: {visible: {id: welcome-back-continue}}
+    commands:
+      - tapOn: {id: welcome-back-continue}
+- runFlow:
+    when: {visible: {id: welcome-continue}}
+    commands:
+      - tapOn: {id: welcome-continue}
+      - tapOn: {id: welcome-game-mtg}
+      - tapOn: {id: welcome-start}
+- extendedWaitUntil:
+    visible: {id: game-menu-button}
+    timeout: 30000
+- waitForAnimationToEnd

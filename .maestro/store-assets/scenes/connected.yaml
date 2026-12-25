@@ -1,0 +1,25 @@
+# riley hosts a connected game; bots on the local backend take the other seats and
+# lose life on their own phones (goldie/table.mjs).
+appId: ${APP_ID}
+---
+- runFlow: _Start.yaml
+# Open full-screen NewGameScreen via a deck's Play button (avoids iPad pageSheet clipping game-sheet-host).
+- runFlow: {file: _Library.yaml, env: {TAB: cards}}
+- extendedWaitUntil: {visible: ".*Sky Fire.*", timeout: 15000}
+- tapOn: ".*Sky Fire.*"
+- extendedWaitUntil: {visible: {id: start-game}, timeout: 15000}
+- tapOn: {id: start-game}
+- extendedWaitUntil: {visible: {id: mode-connected}, timeout: 15000}
+- tapOn: {id: mode-connected}
+- extendedWaitUntil: {visible: {id: host-connected-button}, timeout: 15000}
+- tapOn: {id: host-connected-button}
+- extendedWaitUntil: {visible: {id: start-connected-game-button}, timeout: 20000}
+- runScript: {file: _table.js, env: {ACTION: join}}
+- takeScreenshot: lobby
+- tapOn: {id: start-connected-game-button}
+- extendedWaitUntil: {visible: {id: connected-game-board}, timeout: 20000}
+- runScript: {file: _table.js, env: {ACTION: damage}}
+- waitForAnimationToEnd: {timeout: 4000}
+- takeScreenshot: connected
+# The hosted game would otherwise stay in progress, and later scenes' setup offers to end it.
+- runScript: {file: _table.js, env: {ACTION: reset}}

@@ -1,5 +1,24 @@
 # Store asset capture flows
 
+## App Store screenshots and preview (goldie)
+
+`scenes/` holds one Maestro flow per store screenshot, plus `preview.yaml` for the app preview video. `goldie/render-v6.py` frames and captions the captures using device frames from goldie (the mchisolm0/goldie fork at `$GOLDIE_ROOT`, default `~/oss/goldie`) and captions from `src/i18n/<language>/storefront.ts` (`screenshots`). Every language's captures show the app running in that language.
+
+Place a local card photo at `goldie/scan-photo.jpg` (gitignored so third-party card art is never committed) before running the `scan` flow.
+
+```bash
+pnpm convex:local                # in the background; the build bakes in its URL
+./goldie/build-ios.sh            # Release iOS simulator app with prerelease features off
+./goldie/build-android.sh        # Release Android emulator APK with prerelease features off
+node goldie/seed.cjs             # riley's decks, games and named bots, then a snapshot
+bun goldie/maestro.ts            # every device and locale; --device, --locale, --flow, --no-scenes, --no-preview
+mise x uv -- uv run --with pillow python3 goldie/render-v6.py
+```
+
+`goldie/maestro.ts` signs riley+clerk_test@sow.care in once per simulator or emulator (`GOLDIE_STORE_PASSWORD`, from the shell or `~/.argent/secrets.env`), restores the seed snapshot before each language, and serves `goldie/table.mjs` so flows can seat and play bots. `goldie/render-v6.py` writes the framed tiles for `iphone-6.9`, `iphone-6.3`, `ipad-13`, and `pixel-10-pro` (plus contact sheets in `goldie/out/strips/`) under `goldie/out/`.
+
+## Board captures
+
 The capture suite prioritizes the in-game board at three representative player counts:
 
 - `01-two-player-game.png`

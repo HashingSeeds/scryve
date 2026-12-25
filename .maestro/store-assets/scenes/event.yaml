@@ -1,0 +1,11 @@
+# riley runs a sixteen player event, partway through round 3.
+appId: ${APP_ID}
+---
+- runScript: {file: _table.js, env: {ACTION: event-clock}}
+- runFlow: _Start.yaml
+- runFlow: {file: _Library.yaml, env: {TAB: events}}
+- extendedWaitUntil: {visible: ".*Friday Showdown.*", timeout: 15000}
+- tapOn: ".*Friday Showdown.*"
+- extendedWaitUntil: {visible: {id: event-tabs}, timeout: 15000}
+- waitForAnimationToEnd: {timeout: 2000}
+- takeScreenshot: event

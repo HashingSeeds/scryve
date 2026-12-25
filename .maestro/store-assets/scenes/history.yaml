@@ -1,0 +1,9 @@
+# History mixes two local games from today with the seeded ones.
+appId: ${APP_ID}
+---
+- runScript: {file: _table.js, env: {ACTION: local-games}}
+- runFlow: _Start.yaml
+- runFlow: {file: _Library.yaml, env: {TAB: history}}
+- extendedWaitUntil: {visible: {id: history-list}, timeout: 20000}
+- waitForAnimationToEnd: {timeout: 4000}
+- takeScreenshot: history

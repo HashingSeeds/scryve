@@ -1,0 +1,11 @@
+# The sideways name field takes no id taps, so AT is a point on it.
+# env: SEAT, NAME, AT
+appId: ${APP_ID}
+---
+- tapOn: {id: "seat-name-seat-${SEAT}"}
+- waitForAnimationToEnd: {timeout: 1000}
+- tapOn: {point: "${AT}"}
+- eraseText: 16
+- inputText: ${NAME}
+- tapOn: {id: "seat-panel-close-${SEAT}"}
+- extendedWaitUntil: {notVisible: {id: "seat-panel-${SEAT}"}, timeout: 5000}

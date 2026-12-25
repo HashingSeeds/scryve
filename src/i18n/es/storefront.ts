@@ -19,12 +19,23 @@ export default {
     terms: "Términos",
     privacy: "Privacidad",
   },
+  screenshots: {
+    everyGame: "Una app, todos los juegos",
+    scan: "Escanea cartas y mira su precio",
+    binders: "Conoce el valor de tus cartas",
+    deck: "Mira qué le falta a tu mazo",
+    onePhone: "Cada golpe en un teléfono",
+    everyPhone: "O en cada teléfono",
+    events: "Organiza los eventos de tu tienda",
+    history: "Cada partida, guardada",
+    tenPlayers: "Espacio para diez jugadores",
+  },
   listing: {
-    appStoreName: "Scryve: contador de vidas TCG",
-    playTitle: "Scryve: contador de vidas TCG",
-    subtitle: "Mazos, estadísticas y torneos",
+    appStoreName: "Scryve: Contador y escáner TCG",
+    playTitle: "Scryve: Contador y escáner TCG",
+    subtitle: "Vida, precios, mazos y eventos",
     shortDescription:
-      "Contador de vidas para JCC y Commander, con estadísticas de mazos y torneos.",
+      "Escanea cartas, mira precios, lleva vidas y Commander, gestiona mazos y eventos.",
     gameName: {
       mtg: "Magic: The Gathering",
       ygo: "Yu-Gi-Oh!",

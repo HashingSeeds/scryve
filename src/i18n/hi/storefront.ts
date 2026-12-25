@@ -19,11 +19,23 @@ export default {
     terms: "शर्तें",
     privacy: "गोपनीयता",
   },
+  screenshots: {
+    everyGame: "एक ऐप, हर गेम",
+    scan: "कार्ड स्कैन करें, कीमत देखें",
+    binders: "अपने कार्ड्स की कीमत जानें",
+    deck: "देखें डेक में क्या बाकी है",
+    onePhone: "हर हिट एक फ़ोन पर",
+    everyPhone: "या हर फ़ोन पर",
+    events: "अपने स्टोर के इवेंट चलाएँ",
+    history: "हर गेम रहे सेव",
+    tenPlayers: "दस खिलाड़ियों की जगह",
+  },
   listing: {
-    appStoreName: "Scryve: टीसीजी लाइफ़ ट्रैकर",
-    playTitle: "Scryve: टीसीजी लाइफ़ काउंटर",
-    subtitle: "काउंटर, डेक, स्टैट्स, इवेंट",
-    shortDescription: "TCG और कमांडर के लिए लाइफ़ काउंटर, साथ में डेक स्टैट्स और टूर्नामेंट।",
+    appStoreName: "Scryve: लाइफ़ काउंटर और स्कैनर",
+    playTitle: "Scryve: लाइफ़ काउंटर और स्कैनर",
+    subtitle: "टीसीजी कलेक्शन, डेक व इवेंट",
+    shortDescription:
+      "टीसीजी कार्ड स्कैन कर कीमतें देखें, लाइफ़-कमांडर ट्रैक और डेक-इवेंट मैनेज करें।",
     gameName: {
       mtg: "Magic: The Gathering",
       ygo: "यू-गी-ओह!",

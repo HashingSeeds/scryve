@@ -1,0 +1,8 @@
+# Opens the library from the board, on one of its tabs.
+# env: TAB (cards, search, history or events)
+appId: ${APP_ID}
+---
+- tapOn: {id: game-menu-button}
+- tapOn: {id: decks-button}
+- extendedWaitUntil: {visible: {id: "app-tab-${TAB}"}, timeout: 10000}
+- tapOn: {id: "app-tab-${TAB}"}

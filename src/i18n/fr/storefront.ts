@@ -19,12 +19,23 @@ export default {
     terms: "Conditions",
     privacy: "Confidentialité",
   },
+  screenshots: {
+    everyGame: "Une appli, tous les jeux",
+    scan: "Scannez une carte, voyez son prix",
+    binders: "Voyez ce que valent vos cartes",
+    deck: "Voyez ce qu’il manque au deck",
+    onePhone: "Tout suivre sur un téléphone",
+    everyPhone: "Ou sur chaque téléphone",
+    events: "Gérez vos événements en boutique",
+    history: "Chaque partie enregistrée",
+    tenPlayers: "De la place pour dix joueurs",
+  },
   listing: {
-    appStoreName: "Scryve : compteur de vie JCC",
-    playTitle: "Scryve : compteur de vie JCC",
-    subtitle: "Decks, stats et événements",
+    appStoreName: "Scryve : vie et scanner JCC",
+    playTitle: "Scryve : vie et scanner JCC",
+    subtitle: "Collection, decks et tournois",
     shortDescription:
-      "Compteur de points de vie pour JCC et Commander, avec stats de deck et tournois.",
+      "Scannez vos cartes (prix), suivez points de vie, Commander, decks et événements.",
     gameName: {
       mtg: "Magic : l’Assemblée",
       ygo: "Yu-Gi-Oh!",
