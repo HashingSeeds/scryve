@@ -21,6 +21,10 @@ export function BoardPressable(
           ? { ...props.accessibilityState, disabled: props.disabled }
           : props.accessibilityState
       }
+      // why: RNGH's native button ignores aria-hidden, so TalkBack would still stop on a hidden one.
+      importantForAccessibility={
+        props["aria-hidden"] ? "no-hide-descendants" : props.importantForAccessibility
+      }
       // why: any relation prop moves RNGH onto its gesture-composed engine. The default engine's iOS button resets recognizers on every touch in the event when one goes down, cancelling the other player's press.
       simultaneousWith={NO_GESTURES}
       // @ts-expect-error why: RNGH's Pressable types omit `exclusive`, but it forwards it to the native button, which otherwise holds every other button off while one is pressed.
