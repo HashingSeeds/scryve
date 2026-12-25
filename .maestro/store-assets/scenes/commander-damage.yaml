@@ -1,0 +1,20 @@
+# Turn eight or so: everyone has taken damage, and seat 3's damage table is open.
+appId: ${APP_ID}
+---
+- runFlow: _Start.yaml
+- runFlow: _Names.yaml
+- runFlow: {file: _CommanderHit.yaml, env: {SEAT: 1, A: 0, B: 11, C: 3}}
+- tapOn: {id: commander-table-close-1}
+- runFlow: {file: _CommanderHit.yaml, env: {SEAT: 2, A: 6, B: 0, C: 9}}
+- tapOn: {id: commander-table-close-2}
+- runFlow: {file: _CommanderHit.yaml, env: {SEAT: 4, A: 4, B: 0, C: 7}}
+- tapOn: {id: commander-table-close-4}
+- runFlow: {file: _Life.yaml, env: {SEAT: 2, STEP: -1, TIMES: 6}}
+- runFlow: {file: _Life.yaml, env: {SEAT: 4, STEP: -5, TIMES: 2}}
+- runFlow: {file: _CommanderHit.yaml, env: {SEAT: 3, A: 14, B: 6, C: 5}}
+- waitForAnimationToEnd: {timeout: 3000}
+- takeScreenshot: commander-damage
+# The first tile takes seat 1 with its table closed.
+- tapOn: {id: commander-table-close-3}
+- waitForAnimationToEnd: {timeout: 3000}
+- takeScreenshot: board-life

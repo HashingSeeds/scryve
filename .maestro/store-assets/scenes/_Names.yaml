@@ -1,0 +1,8 @@
+# Names the four players through their seat panels. Names carry over when the game changes.
+# env: NAME_AT_1..NAME_AT_4 (set per device aspect ratio by goldie/maestro.ts)
+appId: ${APP_ID}
+---
+- runFlow: {file: _Name.yaml, env: {SEAT: 1, NAME: Riley, AT: "${NAME_AT_1}"}}
+- runFlow: {file: _Name.yaml, env: {SEAT: 2, NAME: Devon, AT: "${NAME_AT_2}"}}
+- runFlow: {file: _Name.yaml, env: {SEAT: 3, NAME: Kenji, AT: "${NAME_AT_3}"}}
+- runFlow: {file: _Name.yaml, env: {SEAT: 4, NAME: Sofia, AT: "${NAME_AT_4}"}}

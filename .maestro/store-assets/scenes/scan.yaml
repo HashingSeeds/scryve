@@ -1,0 +1,18 @@
+# The card scanner on a photo of a real card. goldie/build-ios.sh and build-android.sh patch
+# the camera to show scan-photo.jpg; reading, matching and pricing are the app's own.
+# env: LANGUAGE, LOCALE
+appId: ${APP_ID}
+---
+- runFlow: _Start.yaml
+- runFlow: {file: _Library.yaml, env: {TAB: cards}}
+- runScript: {file: _table.js, env: {ACTION: scan-photo}}
+- tapOn: {id: collection-scan-button}
+- waitForAnimationToEnd: {timeout: 4000}
+# The first scan asks for the game. Tapping center-x hits the first row in both LTR and RTL.
+- tapOn: {point: "50%,83%"}
+- extendedWaitUntil: {visible: {id: card-scan-preview}, timeout: 120000}
+- waitForAnimationToEnd: {timeout: 4000}
+# Confirm the set code (CMM is always Latin in all 7 locales) if still awaiting confirmation.
+- tapOn: {text: ".*CMM.*", optional: true}
+- waitForAnimationToEnd: {timeout: 3000}
+- takeScreenshot: scan

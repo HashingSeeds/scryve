@@ -1,0 +1,27 @@
+# Signs the store account in once per simulator. The session stays in the keychain, which
+# clearState keeps, so every later launch is signed in. Test accounts take the code 424242.
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+    arguments: {AppleLanguages: "(en-US)", AppleLocale: en_US}
+- extendedWaitUntil:
+    visible: {id: "welcome-back-continue|welcome-sign-in"}
+    timeout: 30000
+- runFlow:
+    when:
+      visible: {id: welcome-sign-in}
+    commands:
+      - tapOn: {id: welcome-sign-in}
+      - tapOn: {id: clerk.auth.start.identifier}
+      - inputText: riley+clerk_test@sow.care
+      - tapOn: {id: clerk.auth.start.continue}
+      - tapOn: {id: clerk.auth.signIn.password, index: 0}
+      - inputText: ${PASSWORD}
+      - tapOn: {id: clerk.auth.signIn.continue}
+      # why: the iPad covers the code screen with a keypad popover that hides its ids.
+      - waitForAnimationToEnd: {timeout: 8000}
+      - inputText: "424242"
+      - extendedWaitUntil:
+          visible: {id: welcome-back-continue}
+          timeout: 30000

@@ -1,0 +1,19 @@
+# Seat 3 has an Active that took a hit, with a bench behind it. The first tile takes this seat.
+# Card search goes through the backend's card catalog.
+appId: ${APP_ID}
+---
+- runFlow: _Start.yaml
+- runFlow: _Names.yaml
+- runFlow: {file: _Game.yaml, env: {SYSTEM: pokemon, TYPE: pokemon}}
+- longPressOn: {id: pokemon-place-active-seat-3}
+- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: pidgeot ex}}
+- longPressOn: {id: pokemon-bench-add-seat-3}
+- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: charizard ex}}
+- longPressOn: {id: pokemon-bench-add-seat-3}
+- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: charmander}}
+- longPressOn: {id: pokemon-bench-add-seat-3}
+- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: manaphy}}
+# Damage zones take no id taps, so this is a point on the - side of seat 3.
+- repeat: {times: 6, commands: [{tapOn: {point: "34%,54%"}}]}
+- waitForAnimationToEnd: {timeout: 3000}
+- takeScreenshot: board-hp

@@ -1,0 +1,186 @@
+diff --git i/modules/card-text-reader/android/src/main/java/expo/modules/cardtextreader/CardTextCameraView.kt w/modules/card-text-reader/android/src/main/java/expo/modules/cardtextreader/CardTextCameraView.kt
+index a2c7b9d04..5b655aca1 100644
+--- i/modules/card-text-reader/android/src/main/java/expo/modules/cardtextreader/CardTextCameraView.kt
++++ w/modules/card-text-reader/android/src/main/java/expo/modules/cardtextreader/CardTextCameraView.kt
+@@ -1,6 +1,8 @@
+ package expo.modules.cardtextreader
+ 
+ import android.content.Context
++import android.graphics.Bitmap
++import android.graphics.BitmapFactory
+ import android.graphics.Canvas
+ import android.graphics.Color
+ import android.graphics.Paint
+@@ -11,6 +13,7 @@ import android.os.SystemClock
+ import android.util.Range
+ import android.util.Size
+ import android.view.View
++import android.widget.ImageView
+ import androidx.appcompat.app.AppCompatActivity
+ import androidx.camera.core.Camera
+ import androidx.camera.core.CameraSelector
+@@ -34,8 +37,11 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+ import expo.modules.kotlin.AppContext
+ import expo.modules.kotlin.viewevent.EventDispatcher
+ import expo.modules.kotlin.views.ExpoView
++import java.io.File
+ import java.nio.ByteBuffer
+ import java.util.concurrent.Executors
++import java.util.concurrent.ScheduledExecutorService
++import java.util.concurrent.ScheduledFuture
+ import java.util.concurrent.TimeUnit
+ import kotlin.math.roundToInt
+ import kotlinx.coroutines.launch
+@@ -86,6 +92,9 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
+   private var pendingSceneChangedForTimer = false
+   private var focusedGuide = false
+   private var torchCurrentlyOn = false
++  private var photoView: ImageView? = null
++  private var photoScheduler: ScheduledExecutorService? = null
++  private var photoTask: ScheduledFuture<*>? = null
+ 
+   @Volatile var active = false
+     set(value) {
+@@ -118,7 +127,118 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
+     })
+     addView(previewView, 0)
+     addView(outline, 1)
+-    appContext.mainQueue.launch { bind(ProcessCameraProvider.awaitInstance(context)) }
++    val photoFile = listOfNotNull(
++      context.getExternalFilesDir(null)?.let { File(it, "scan-photo.jpg") },
++      File(context.filesDir, "scan-photo.jpg"),
++    ).firstOrNull { it.exists() }
++    if (photoFile != null) {
++      startPhoto(photoFile)
++    } else {
++      appContext.mainQueue.launch { bind(ProcessCameraProvider.awaitInstance(context)) }
++    }
++  }
++
++  private fun startPhoto(file: File) {
++    val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: return
++    val iv = ImageView(context).apply {
++      scaleType = ImageView.ScaleType.CENTER_CROP
++      setImageBitmap(bmp)
++    }
++    photoView = iv
++    addView(iv, 1)
++    layOutPreview()
++    val w = bmp.width
++    val h = bmp.height
++    val pixels = IntArray(w * h)
++    bmp.getPixels(pixels, 0, w, 0, 0, w, h)
++    val lumaBytes = ByteArray(w * h)
++    for (i in pixels.indices) {
++      val px = pixels[i]
++      val r = (px ushr 16) and 0xff
++      val g = (px ushr 8) and 0xff
++      val b = px and 0xff
++      lumaBytes[i] = ((((66 * r + 129 * g + 25 * b + 128) shr 8) + 16).coerceIn(0, 255)).toByte()
++    }
++    appContext.mainQueue.launch {
++      onCapabilities(
++        mapOf(
++          "minZoom" to 0.5,
++          "maxZoom" to 5.0,
++          "zoomPresets" to listOf(1.0, 2.0, 3.0),
++          "hasTorch" to true,
++          "torchLevels" to 4,
++          "nativeScan" to 2,
++        ),
++      )
++    }
++    val sched = Executors.newSingleThreadScheduledExecutor()
++    photoScheduler = sched
++    photoTask = sched.scheduleWithFixedDelay({
++      if (released) return@scheduleWithFixedDelay
++      if (!active) {
++        if (showingCard) lose(notifyTimer = false)
++        return@scheduleWithFixedDelay
++      }
++      val now = SystemClock.elapsedRealtime()
++      plane = lumaBytes
++      planeRowStride = w
++      val step = maxOf(1, minOf(w, h) / DETECTION_SHORT_SIDE)
++      val luma = lumaFromPlane(lumaBytes, w, w, h, 0, step, detectorScratch)
++      val gate = motionGate.evaluate(luma, bulkMode)
++      if (!gate.shouldRead) return@scheduleWithFixedDelay
++      val detection = findCard(luma, w, h)
++      val card = detection.card
++      val bands = configuredOcrBands
++      if (card != null) {
++        val crops = cropCardBands(card.corners, w, h, 0, READ_MARGIN, bands)
++        val bandLines = crops.mapIndexed { index, crop ->
++          val cx = crop.left.coerceIn(0, w - 1)
++          val cy = crop.top.coerceIn(0, h - 1)
++          val cw = crop.width.coerceIn(1, w - cx)
++          val ch = crop.height.coerceIn(1, h - cy)
++          val sub = Bitmap.createBitmap(bmp, cx, cy, cw, ch)
++          val text = runCatching {
++            Tasks.await(japaneseOcr.processBand(InputImage.fromBitmap(sub, 0), bands[index], recognizer, now), 10, TimeUnit.SECONDS)
++          }.getOrNull()
++          serializeLines(text, crop.uprightX, crop.uprightY, 0)
++        }
++        val artHash = artBand?.let { artHashForCard(lumaBytes, w, w, h, 0, card.corners, it) }
++        val faceSignatureFields = faceSignaturePayload(faceSignatures) {
++          faceSignatureForCard(lumaBytes, w, w, h, 0, card.corners)
++        }
++        if (!active || released) return@scheduleWithFixedDelay
++        val photo = mutableMapOf<String, Any>(
++          "width" to w,
++          "height" to h,
++          "lines" to (bandLines.firstOrNull() ?: emptyList()),
++          "bottomLines" to if (bandLines.size > 1) bandLines.drop(1).flatten() else emptyList(),
++          "bandLines" to bandLines,
++          "nativeScan" to 2,
++          "processingMs" to (SystemClock.elapsedRealtime() - now).toDouble(),
++          "detection" to mapOf("rectangles" to detection.rectangles.map(::describe), "thermal" to "nominal"),
++          "cardCorners" to card.corners.map { mapOf("x" to it.x, "y" to it.y) },
++        )
++        if (artHash != null) photo["artHash"] = artHash
++        if (faceSignatureFields != null) photo.putAll(faceSignatureFields)
++        onText(photo)
++      } else {
++        val text = runCatching {
++          Tasks.await(recognizer.process(InputImage.fromBitmap(bmp, 0)), 10, TimeUnit.SECONDS)
++        }.getOrNull()
++        if (!active || released) return@scheduleWithFixedDelay
++        onText(
++          mapOf(
++            "width" to w,
++            "height" to h,
++            "lines" to serializeLines(text, 0, 0, 0),
++            "bottomLines" to emptyList<Map<String, Any>>(),
++            "nativeScan" to 2,
++            "processingMs" to (SystemClock.elapsedRealtime() - now).toDouble(),
++            "detection" to mapOf("rectangles" to detection.rectangles.map(::describe), "thermal" to "nominal"),
++          ),
++        )
++      }
++    }, 150, 250, TimeUnit.MILLISECONDS)
+   }
+ 
+   fun setGuideBox(box: Box?) {
+@@ -277,6 +397,13 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
+       MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+     )
+     previewView.layout(0, 0, width, height)
++    photoView?.let {
++      it.measure(
++        MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
++        MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
++      )
++      it.layout(0, 0, width, height)
++    }
+     outline.layout(0, 0, width, height)
+   }
+ 
+@@ -675,6 +802,8 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
+     acquisitionTimer.reset()
+     camera?.cameraControl?.enableTorch(false)
+     camera = null
++    photoTask?.cancel(true)
++    photoScheduler?.shutdownNow()
+     useCases?.let { group -> cameraProvider?.unbind(*group.useCases.toTypedArray()) }
+     recognizer.close()
+     analysisExecutor.shutdown()

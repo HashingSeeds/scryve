@@ -19,11 +19,23 @@ export default {
     terms: "利用規約",
     privacy: "プライバシー",
   },
+  screenshots: {
+    everyGame: "1つのアプリ、すべてのゲーム",
+    scan: "カードをスキャンして価格を確認",
+    binders: "手持ちカードの価値がすぐわかる",
+    deck: "デッキに足りないカードがわかる",
+    onePhone: "1台のスマホですべてを記録",
+    everyPhone: "または、各自のスマホで",
+    events: "店舗イベントをスマホで運営",
+    history: "すべてのゲームを保存",
+    tenPlayers: "最大10人まで対応",
+  },
   listing: {
-    appStoreName: "Scryve TCGライフカウンター＆戦績管理",
-    playTitle: "Scryve TCGライフカウンター＆戦績管理",
-    subtitle: "ダメカン・デッキ管理・勝率分析",
-    shortDescription: "スマホ1台でライフとダメカンを管理。デッキごとの勝率や戦績も記録できます。",
+    appStoreName: "Scryve: ライフカウンター＆トレカ価格スキャン",
+    playTitle: "Scryve: ライフカウンター＆トレカ価格スキャン",
+    subtitle: "ダメカン・コレクション・デッキ管理・対戦記録",
+    shortDescription:
+      "カメラでトレカをスキャンして価格を確認。ライフ・ダメカン管理やデッキ勝率、店舗イベントもこれ1つで。",
     gameName: {
       mtg: "マジック：ザ・ギャザリング",
       ygo: "遊戯王OCG",

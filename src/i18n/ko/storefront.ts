@@ -19,11 +19,23 @@ export default {
     terms: "이용약관",
     privacy: "개인정보 처리방침",
   },
+  screenshots: {
+    everyGame: "하나의 앱, 모든 게임",
+    scan: "카드 스캔으로 시세 확인",
+    binders: "내 카드 가치를 한눈에",
+    deck: "덱에 부족한 카드 확인",
+    onePhone: "모든 피해를 폰 한 대로",
+    everyPhone: "또는 각자의 폰으로",
+    events: "매장 이벤트 간편 운영",
+    history: "모든 게임을 한곳에 저장",
+    tenPlayers: "열 명까지 한 화면에",
+  },
   listing: {
-    appStoreName: "Scryve: 카드 게임 생명점 기록",
-    playTitle: "Scryve: 카드 게임 생명점 카운터",
-    subtitle: "카운터 · 덱 · 통계 · 대회",
-    shortDescription: "TCG와 커맨더용 생명점 카운터. 덱 통계와 대회 기능까지 한 번에.",
+    appStoreName: "Scryve: 생명점 카운터 & 카드 스캐너",
+    playTitle: "Scryve: 생명점 카운터 & 카드 스캐너",
+    subtitle: "TCG 컬렉션 · 덱 · 시세 · 이벤트",
+    shortDescription:
+      "트레이딩 카드를 스캔해 시세를 확인하고, 생명점과 커맨더를 기록하며 덱과 이벤트를 관리합니다.",
     gameName: {
       mtg: "매직: 더 개더링",
       ygo: "유희왕",

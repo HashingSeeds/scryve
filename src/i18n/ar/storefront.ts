@@ -19,11 +19,23 @@ export default {
     terms: "الشروط",
     privacy: "الخصوصية",
   },
+  screenshots: {
+    everyGame: "تطبيق واحد لكل لعبة",
+    scan: "امسح بطاقة واعرف سعرها",
+    binders: "اعرف قيمة بطاقاتك",
+    deck: "اعرف ما ينقص مجموعتك",
+    onePhone: "كل ضربة على هاتف واحد",
+    everyPhone: "أو على كل هاتف",
+    events: "أدِر فعاليات متجرك",
+    history: "كل مباراة محفوظة",
+    tenPlayers: "يتسع لعشرة لاعبين",
+  },
   listing: {
-    appStoreName: "Scryve: عداد نقاط الحياة",
-    playTitle: "Scryve: عداد نقاط الحياة",
-    subtitle: "مجموعات · إحصاءات · فعاليات",
-    shortDescription: "عداد نقاط الحياة لألعاب البطاقات وكوماندر، مع إحصاءات المجموعات والبطولات.",
+    appStoreName: "Scryve: عداد حياة وماسح بطاقات",
+    playTitle: "Scryve: عداد حياة وماسح بطاقات",
+    subtitle: "مقتنيات · مجموعات · فعاليات",
+    shortDescription:
+      "امسح البطاقات للأسعار، وتتبع نقاط الحياة وكوماندر، وأدِر المجموعات والفعاليات.",
     gameName: {
       mtg: "Magic: The Gathering",
       ygo: "يوغي يو!",

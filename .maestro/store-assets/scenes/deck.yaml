@@ -1,0 +1,16 @@
+# A deck page: its record, what it costs, and which cards riley still needs.
+# env in goldie/table.mjs: the deck-cards action puts part of the deck in the collection.
+appId: ${APP_ID}
+---
+- runFlow: _Start.yaml
+- runFlow: {file: _Library.yaml, env: {TAB: cards}}
+- extendedWaitUntil: {visible: ".*Sky Fire.*", timeout: 15000}
+- waitForAnimationToEnd: {timeout: 15000}
+- runScript: {file: _table.js, env: {ACTION: deck-cards}}
+- launchApp:
+    arguments: {AppleLanguages: "(${LANGUAGE})", AppleLocale: "${LOCALE}"}
+- extendedWaitUntil: {visible: {id: game-menu-button}, timeout: 30000}
+- runFlow: {file: _Library.yaml, env: {TAB: cards}}
+- tapOn: ".*Sky Fire.*"
+- waitForAnimationToEnd: {timeout: 6000}
+- takeScreenshot: deck

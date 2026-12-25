@@ -1,0 +1,10 @@
+# Picks the top search hit for a card. Its place sheet must be open.
+# env: SEAT, NAME
+appId: ${APP_ID}
+---
+- waitForAnimationToEnd: {timeout: 1000}
+- inputText: ${NAME}
+- extendedWaitUntil: {visible: {id: "pokemon-result-.*", index: 0}, timeout: 20000}
+- waitForAnimationToEnd: {timeout: 1000}
+- tapOn: {id: "pokemon-result-.*", index: 0}
+- extendedWaitUntil: {notVisible: {id: "pokemon-sheet-seat-${SEAT}"}, timeout: 15000}

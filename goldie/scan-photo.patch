@@ -1,0 +1,58 @@
+diff --git i/modules/card-text-reader/ios/CardTextCameraView.swift w/modules/card-text-reader/ios/CardTextCameraView.swift
+index 677ed7f8c..2a7c72ae6 100644
+--- i/modules/card-text-reader/ios/CardTextCameraView.swift
++++ w/modules/card-text-reader/ios/CardTextCameraView.swift
+@@ -316,7 +316,39 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
+     ]
+   }
+ 
++  // The simulator has no camera, so store captures scan Documents/scan-photo.jpg instead.
++  private func startPhoto() {
++    let file = URL.documentsDirectory.appending(path: "scan-photo.jpg")
++    guard let photo = CIImage(contentsOf: file) else { return }
++    var made: CVPixelBuffer?
++    CVPixelBufferCreate(
++      nil, Int(photo.extent.height), Int(photo.extent.width),
++      kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
++      [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &made)
++    guard let buffer = made else { return }
++    let context = CIContext()
++    context.render(photo.oriented(.left), to: buffer)
++    let picture = context.createCGImage(photo, from: photo.extent)
++    let capabilities: [String: Any] = [
++      "minZoom": 0.5, "maxZoom": 5.0, "zoomPresets": [1.0, 2.0, 3.0],
++      "hasTorch": true, "torchLevels": 4, "nativeScan": 2,
++    ]
++    lastCapabilities = capabilities
++    DispatchQueue.main.async { [weak self] in
++      self?.previewLayer.contents = picture
++      self?.previewLayer.contentsGravity = .resizeAspectFill
++      self?.onCapabilities(capabilities)
++    }
++    showPhoto(buffer)
++  }
++
++  private func showPhoto(_ buffer: CVPixelBuffer) {
++    handle(buffer)
++    frames.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.showPhoto(buffer) }
++  }
++
+   private func configure() {
++    startPhoto()
+     guard
+       let camera = pickBackCamera(),
+       let input = try? AVCaptureDeviceInput(device: camera)
+@@ -423,7 +455,12 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
+     didOutput sampleBuffer: CMSampleBuffer,
+     from connection: AVCaptureConnection
+   ) {
+-    guard active, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
++    guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
++    handle(buffer)
++  }
++
++  private func handle(_ buffer: CVPixelBuffer) {
++    guard active else {
+       if outlined { lose() }
+       return
+     }
