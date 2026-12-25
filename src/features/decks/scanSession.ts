@@ -216,6 +216,19 @@ export function holdCameraAdd(state: ScanSessionState, frameKey: string, scanId?
   if (scanId !== undefined) state.scanIdByKey.set(frameKey, scanId)
 }
 
+// why: a rescan can read the card's bracketed name, and holding that would let its plain name add the card again.
+export function holdRescan(
+  state: ScanSessionState,
+  frameKey: string,
+  target: { id: number; name: string },
+  now: number,
+) {
+  const key = scanFrameName(frameKey) === target.name ? frameKey : target.name
+  state.held = key
+  state.seenAt.set(key, now)
+  holdCameraAdd(state, key, target.id)
+}
+
 function primaryFoilStar(profile: CollectorScanProfile, lines: readonly CardTextLine[]): boolean {
   const collectorLines = lines.filter((line) => {
     const parsed = collectorHintFromCardBottom([line.text], profile)
@@ -502,6 +515,10 @@ function newestSetYear(game: string, printings: readonly CatalogPrinting[]) {
 // why: the catalog lists some printings of one card under a bracketed name ("Boss's Orders [Ghetsis]" beside "Boss's Orders"), so a held card read under its other name and number is the card already added.
 const bracketAlias = (a: string, b: string) => a.replace(/\s+\[[^\]]*\]$/, "") === b
 
+export function sameCardName(a: string, b: string) {
+  return a === b || bracketAlias(a, b) || bracketAlias(b, a)
+}
+
 // why: applyUpgrade runs mid-frame, because a foil star upgrade and a held-card upgrade in one frame must see each other's commit.
 export function stepScanSession(
   state: ScanSessionState,
@@ -699,7 +716,7 @@ export function stepScanSession(
     last.id === state.heldScanId &&
     scanFrameName(held) === last.name &&
     last.name !== match.name &&
-    (bracketAlias(last.name, match.name) || bracketAlias(match.name, last.name)) &&
+    sameCardName(last.name, match.name) &&
     last.collectorNumber &&
     bottomHint.collectorNumber &&
     collectorKey(last.collectorNumber) === collectorKey(bottomHint.collectorNumber) &&

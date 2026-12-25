@@ -516,16 +516,17 @@ const decks = {
   },
   cardScan: {
     title: "Scan cards",
-    looking: "Hold a card inside the frame",
     loading: "Loading card names…",
     // Shown in the card scanner when the device is offline and has never downloaded card names for this game.
-    catalogOffline: "Connect to the internet to download card names.",
+    catalogOffline: "Go online to get card names",
     // Button in the card scanner when downloading card names failed and the user can tap to try again.
-    catalogRetry: "Couldn't download card names. Tap to retry.",
+    catalogRetry: "Download failed. Retry",
     // Short in-frame hint shown only after holding a card that could not be read for over a second.
     unsure: "Hold card flat",
     // Short in-frame prompt while the card that was just added is still in view.
-    same: "Added. Tap for another.",
+    same: "Tap for another",
+    // Short in-frame confirmation that the card in view was added, when the deck allows only one copy of it.
+    added: "Added",
     failed: "Could not read the card. Try again.",
     // Shown at the bottom of the scanner before any card has been added.
     empty: "Scanned cards are added to the deck and show here.",
@@ -570,9 +571,8 @@ const decks = {
     whichCard: "Which card is it?",
     removeIt: "Remove it",
     addFailed: "Couldn't add the scanned cards. Check your connection.",
-    // The scanner skipped a card this deck already holds, such as a second copy in Commander.
-    // ar: Start in Arabic: "البطاقة {{card}} موجودة بالفعل في المجموعة".
-    alreadyInDeck: "{{card}} is already in the deck",
+    // Short in-frame reason the scanner skipped the card in view: this deck already holds it, such as a second copy in Commander.
+    alreadyInDeck: "Already in deck",
     notFound: "Couldn't find {{card}}.",
     permission: "Scryve uses the camera to read card names. Photos stay on this device.",
     permissionDenied: "Camera access is denied. Enable it in system settings to scan cards.",
@@ -598,7 +598,7 @@ const decks = {
     // Subtitle under a downloaded, unselected language option in the Pokémon card scanner language picker.
     availableOffline: "Available offline",
     // Shown once in the Pokémon scanner when an unmatched card looks Japanese. Tapping switches the scanner to Japanese.
-    switchToJapaneseHint: "Japanese card? Switch to Japanese",
+    switchToJapaneseHint: "Switch to Japanese",
     // Shown once in the Pokémon scanner when an unmatched card looks Chinese. Nonblocking informational hint.
     chineseComingSoonHint: "Chinese card scanning is coming soon.",
     // Accessibility label for the +1 button that adds another copy of the card just scanned.
@@ -608,7 +608,8 @@ const decks = {
     setLockTitle: "Lock scanner to a set",
     setLockPlaceholder: "Set code (e.g. FDN, CMM)",
     setLockClear: "Clear set lock",
-    notInLockedSet: "{{card}} isn't in {{set}}.",
+    // Short in-frame reason the scanner skipped the card in view: the scanner is locked to one set, by code, and the card is not in it.
+    notInLockedSet: "Not in {{set}}",
     changePrinting: "Printing",
     // Accessibility label before where the copy just scanned went in the deck, such as "Main deck" or "Box only".
     where: "Where",
@@ -675,8 +676,6 @@ const decks = {
     },
     // Short in-frame camera cue when the card is too far away to read the set code and collector number.
     moveCloserForSet: "Move closer",
-    // Short in-frame camera cue while refining the set code and collector number on a held card.
-    holdForSet: "Reading set & #",
     // In-frame button to re-read the card in view and replace the last scanned printing in place.
     rescan: "Rescan",
     // Technical card detection details shown over the camera with "Stats for nerds" on. Keep labels very short.
@@ -1812,16 +1811,16 @@ const decks = {
     scanAction: "Scan cards to pull",
     // Empty scanner readout before any card is scanned in pull-list mode.
     scanPrompt: "Scan cards to mark them pulled.",
-    // Banner shown when a scanned card matches an unpulled item on the pull list, e.g. "Pulled: Sol Ring (1/1)".
-    scanMatched: "Pulled: {{card}} ({{ratio}})",
+    // Banner shown when a scanned card matches an unpulled item on the pull list, e.g. "Pulled 1/1".
+    scanMatched: "Pulled {{ratio}}",
     // Non-blocking feedback when a scanned card is on the pull list but all copies are already pulled.
-    scanAlreadyPulled: "Already pulled: {{card}}",
+    scanAlreadyPulled: "Already pulled",
     // Non-blocking feedback when a scanned card is not on the pull list.
-    scanNotOnList: "Not on this list: {{card}}",
+    scanNotOnList: "Not on list",
     // Non-blocking feedback when a scanned card matches an open card name on the pull list, but in a different printing than requested.
-    scanDifferentPrinting: "Different printing: {{card}}",
+    scanDifferentPrinting: "Different printing",
     // Feedback after the clerk adds a scanned off-list card to the pull list.
-    scanAddedOffList: "Added: {{card}}",
+    scanAddedOffList: "Added",
     // Feedback after a scanned card is recorded as a replacement for another card on the pull list.
     scanReplaced: "{{card}} replaces {{target}}",
     // Scanner button on a pending off-list card that adds it to the pull list as an extra offered card.

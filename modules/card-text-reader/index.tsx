@@ -1,4 +1,4 @@
-import { Platform, type ViewProps } from "react-native"
+import { Platform, Vibration, type ViewProps } from "react-native"
 import { requireNativeView, requireOptionalNativeModule } from "expo"
 import * as Haptics from "expo-haptics"
 
@@ -93,13 +93,13 @@ type CardTextCameraProps = ViewProps & {
 export type JapaneseOcrStatus = "notDownloaded" | "downloading" | "ready" | "unavailable" | "failed"
 
 type CardTextReaderModule = {
-  haptic?: (kind: ScanHaptic) => Promise<void>
+  haptic?: (kind: "added") => Promise<void>
   prepareHaptics?: () => Promise<void>
   supportsJapaneseCardText?: boolean
   getJapaneseOcrStatus?: () => Promise<JapaneseOcrStatus>
   downloadJapaneseOcr?: () => Promise<void>
 }
-export type ScanHaptic = "added" | "hit" | "bigHit" | "skipped"
+export type ScanHaptic = "added" | "rejected"
 
 const nativeModule = requireOptionalNativeModule<CardTextReaderModule>("CardTextReader")
 
@@ -149,17 +149,17 @@ export async function downloadJapaneseOcr(
   throw new Error("Japanese OCR is unavailable on this client")
 }
 
+// why: iOS fixes a vibration at about 400ms, so Android matches it.
+const REJECTED_BUZZ_MS = 400
+
 /** why: binaries without the native haptic fall back to expo-haptics. */
 export function scanHaptic(kind: ScanHaptic) {
-  const played = nativeModule?.haptic
-    ? nativeModule.haptic(kind)
-    : kind === "skipped"
-      ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
-      : kind === "bigHit"
-        ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
-        : kind === "hit"
-          ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy)
-          : Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+  if (kind === "rejected") {
+    Vibration.vibrate(REJECTED_BUZZ_MS)
+    return
+  }
+  const played =
+    nativeModule?.haptic?.(kind) ?? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
   void played.catch(() => undefined)
 }
 
