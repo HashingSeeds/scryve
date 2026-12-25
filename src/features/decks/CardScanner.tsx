@@ -4586,7 +4586,7 @@ const $framePill: ViewStyle = {
   borderRadius: radius.full,
   borderWidth: 1,
   borderColor: "transparent",
-  backgroundColor: CAMERA_BACKING,
+  backgroundColor: "rgba(0,0,0,0.85)",
 }
 const $framePillText: TextStyle = { flexShrink: 1, textAlign: "center" }
 const $frameSlot: ViewStyle = { flexShrink: 1, alignItems: "center", justifyContent: "center" }
