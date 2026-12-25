@@ -10,7 +10,7 @@ import {
   TOO_FAR_SHOW_DELAY_MS,
   UNREAD_HINT_DELAY_MS,
 } from "./scanFrameCue"
-import { IN_FRAME_UPGRADE_WINDOW_MS } from "./scanSession"
+import { IN_FRAME_UPGRADE_WINDOW_MS, sameCardName } from "./scanSession"
 
 const baseResolve = {
   status: "looking" as const,
@@ -224,6 +224,12 @@ describe("scanFrameCue", () => {
     expect(heldStatus("Sol Ring", held)).toEqual({ added: "Sol Ring" })
     expect(heldStatus("Sol Ring", { ...held, heldScanId: undefined })).toBe("alreadyInDeck")
     expect(heldStatus("Arcane Signet", held)).toBe("alreadyInDeck")
+  })
+
+  test("a printing listed under a bracketed name is still the same card", () => {
+    expect(sameCardName("Boss's Orders", "Boss's Orders [Ghetsis]")).toBe(true)
+    expect(sameCardName("Boss's Orders [Ghetsis]", "Boss's Orders")).toBe(true)
+    expect(sameCardName("Boss's Orders [Ghetsis]", "Professor's Research")).toBe(false)
   })
 
   test("resetFrameCueTiming prevents stale unsure or tooFar cues on the first frame after a pause", () => {

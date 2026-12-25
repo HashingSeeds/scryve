@@ -173,6 +173,7 @@ import {
   nextUpsideDown,
   noteAccepted,
   releaseHeld,
+  sameCardName,
   stepScanSession,
   visualPickOf,
   type ScanUpgrade,
@@ -2012,7 +2013,7 @@ function ScanSession({
       sublineSuspect: frameRead.sublineSuspect,
     })
     const existing = rescanTarget()
-    if (existing?.name === step.match.name) {
+    if (existing && sameCardName(existing.name, step.match.name)) {
       if (!resolved.printing) return
       rescanTargetIdRef.current = undefined
       const rescanFoilFeatures = takeFoilAccumulator(step.match.name)

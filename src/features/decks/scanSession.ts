@@ -502,6 +502,10 @@ function newestSetYear(game: string, printings: readonly CatalogPrinting[]) {
 // why: the catalog lists some printings of one card under a bracketed name ("Boss's Orders [Ghetsis]" beside "Boss's Orders"), so a held card read under its other name and number is the card already added.
 const bracketAlias = (a: string, b: string) => a.replace(/\s+\[[^\]]*\]$/, "") === b
 
+export function sameCardName(a: string, b: string) {
+  return a === b || bracketAlias(a, b) || bracketAlias(b, a)
+}
+
 // why: applyUpgrade runs mid-frame, because a foil star upgrade and a held-card upgrade in one frame must see each other's commit.
 export function stepScanSession(
   state: ScanSessionState,
@@ -699,7 +703,7 @@ export function stepScanSession(
     last.id === state.heldScanId &&
     scanFrameName(held) === last.name &&
     last.name !== match.name &&
-    (bracketAlias(last.name, match.name) || bracketAlias(match.name, last.name)) &&
+    sameCardName(last.name, match.name) &&
     last.collectorNumber &&
     bottomHint.collectorNumber &&
     collectorKey(last.collectorNumber) === collectorKey(bottomHint.collectorNumber) &&
