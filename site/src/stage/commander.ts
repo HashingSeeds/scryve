@@ -57,6 +57,8 @@ const STAB = 10
 // × lands where the − was. Someone tapping − through the landing is still dealing damage until they
 // pause this long.
 const BURST_MS = 500
+// Until the button settles in place, a fast run of taps can cross either half of it.
+const SETTLE_MS = 400
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
@@ -111,8 +113,8 @@ function stab(board: HTMLElement, target: number) {
 export function createCommander(board: HTMLElement, game: DemoGame, rows: () => Rows) {
   let attack: { source: number; target?: number } | undefined
   let callOff = () => {}
-  let flying = false
-  // When the last tap of a burst that began in flight landed.
+  let landedAt = Infinity
+  // When the last tap of a burst that began before the button settled landed.
   let burst = -Infinity
 
   const markOf = (seat: number) =>
@@ -140,7 +142,7 @@ export function createCommander(board: HTMLElement, game: DemoGame, rows: () => 
     attack = next
     callOff()
     callOff = () => {}
-    flying = false
+    landedAt = Infinity
     burst = -Infinity
     board.querySelectorAll(".cmd-picker, .cmd-plant").forEach((el) => el.remove())
     board.querySelectorAll(".cmd-mark.thrown").forEach((el) => el.classList.remove("thrown"))
@@ -156,14 +158,13 @@ export function createCommander(board: HTMLElement, game: DemoGame, rows: () => 
     const minus = board.querySelector<HTMLElement>(`[data-glyph="${target}:-1"]`)
     const color = seatColor(source)
     const onLand = () => {
-      flying = false
+      landedAt = performance.now()
       // The visitor may have left the board while the sword flew.
       if (board.isConnected) plant(board, target, color)
       else set(undefined)
     }
     mark?.classList.add("thrown")
     if (!mark || !minus || reducedMotion()) return onLand()
-    flying = true
     callOff = throwSword({ board, mark, minus, color, onLand })
   }
 
@@ -176,7 +177,8 @@ export function createCommander(board: HTMLElement, game: DemoGame, rows: () => 
         const hit = tapped.closest<HTMLElement>(".hit")
         if (!hit || !attack) return false
         if (hit.matches(".minus") && Number(hit.dataset.seat) === attack.target) {
-          burst = flying ? performance.now() : -Infinity
+          const now = performance.now()
+          burst = now - landedAt < SETTLE_MS ? now : -Infinity
           stab(board, attack.target)
           game.strike(attack.source, attack.target)
           return true

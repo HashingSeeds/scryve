@@ -1089,20 +1089,29 @@
 /* The planted sword takes the −'s place, with × on its outer end. Taps on the rest go through to
    the − half of the seat. */
 .cmd-plant {
+  --split: calc(var(--pt) * 30);
+  --sword: calc(var(--pt) * 27);
   position: absolute;
   z-index: 2;
   top: 50%;
   display: flex;
-  height: calc(var(--pt) * 36);
+  height: calc(var(--pt) * 38);
   align-items: center;
   border: 1.5px solid var(--attacker);
   border-radius: 999px;
   background: rgb(14 16 22 / 88%);
   box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
   color: #fff;
-  font-size: calc(var(--pt) * 16);
+  font-size: calc(var(--pt) * 18);
   pointer-events: none;
   translate: 0 -50%;
+}
+
+.compact .cmd-plant {
+  --split: calc(var(--pt) * 25);
+  --sword: calc(var(--pt) * 24);
+  height: calc(var(--pt) * 34);
+  font-size: calc(var(--pt) * 16);
 }
 
 .seat-in:has(> .cmd-plant) > .glyph.minus {
@@ -1112,7 +1121,7 @@
 .cmd-plant > button {
   position: relative;
   display: grid;
-  width: calc(var(--pt) * 25);
+  width: var(--split);
   height: 100%;
   padding: 0 0 0 calc(var(--pt) * 3);
   border: 0;
@@ -1144,8 +1153,8 @@
 
 /* The sword lies on its side, so its box is wider than it needs. */
 .cmd-plant > svg {
-  width: calc(var(--pt) * 24);
-  height: calc(var(--pt) * 24);
+  width: var(--sword);
+  height: var(--sword);
   margin: 0 calc(var(--pt) * 2);
   rotate: 90deg;
 }
