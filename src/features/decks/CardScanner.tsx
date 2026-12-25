@@ -1343,7 +1343,6 @@ function ScanSession({
     )
   }
 
-  // why: nothing was added, so nothing flies in and the feel and color both differ from an add.
   function reject() {
     playHaptic("rejected")
     flashFrame(SCAN_RED)
@@ -2025,7 +2024,6 @@ function ScanSession({
           : undefined,
       )
       setCueNow(now)
-      // why: a rescan updates a card already counted, and one tap means one card added.
       flashFrame(SCAN_GREEN)
       return
     }
@@ -2666,7 +2664,6 @@ function ScanSession({
   const flyingCard = flight ? added.find((card) => card.id === flight.id) : undefined
   const flightImageUrl = flyingCard?.imageUrl ?? flight?.initialImageUrl
   const displayInFlight = Boolean(flight && !flight.landed && flight.id === displayCard?.id)
-  // why: the art and its confidence border must describe one card, so the last card keeps both until the new one lands.
   const thumbCard = displayInFlight ? flight?.previousCard : displayCard
   const failedCount = added.filter((card) => card.state === "failed").length
   const retryingCount = added.filter((card) => card.state === "retrying").length

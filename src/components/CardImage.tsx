@@ -147,7 +147,6 @@ type Props = CardImageIdentity & {
   accessibilityLabel: string
   testID?: string
   compact?: boolean
-  /** why: art changes under the same key crossfade; without it, a new image clears the old one first. */
   crossfadeKey?: string
 }
 

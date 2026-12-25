@@ -152,10 +152,7 @@ export async function downloadJapaneseOcr(
 // why: iOS fixes a vibration at about 400ms, so Android matches it.
 const REJECTED_BUZZ_MS = 400
 
-/**
- * why: people count taps as cards, so an add is one tap and a rejection is one long buzz, never several pulses.
- * Binaries without the native haptic fall back to expo-haptics.
- */
+/** why: binaries without the native haptic fall back to expo-haptics. */
 export function scanHaptic(kind: ScanHaptic) {
   if (kind === "rejected") {
     Vibration.vibrate(REJECTED_BUZZ_MS)
