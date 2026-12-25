@@ -165,14 +165,16 @@ describe("planted commander attack", () => {
       fireEvent.press(screen.getByTestId("life-seat-1-planted-dismiss"))
     }
 
+    now.mockReturnValue(10_200)
+    fireEvent.press(screen.getByTestId("life-seat-1-planted-primary"))
     pressDismissAt(10_300)
     pressDismissAt(10_600)
-    expect(onHit).toHaveBeenCalledTimes(3)
+    expect(onHit).toHaveBeenCalledTimes(4)
     expect(onDismiss).not.toHaveBeenCalled()
 
     fireEvent.press(screen.getByTestId("life-seat-1-planted-primary"))
     pressDismissAt(10_700)
-    expect(onHit).toHaveBeenCalledTimes(4)
+    expect(onHit).toHaveBeenCalledTimes(5)
     expect(onDismiss).toHaveBeenCalledTimes(1)
 
     now.mockReturnValue(20_000)

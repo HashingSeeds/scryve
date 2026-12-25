@@ -165,6 +165,8 @@ const PLANT_GRID_GAP = 5
 const PLANT_ROW_MIN_SCALE = 0.8
 /** why: the × sits where the − was, so a run of taps that began in flight lands on it; within this pause those taps still deal damage. */
 const PLANT_BURST_MS = 500
+/** why: covers the pull-in spring plus a press that began before the landing. */
+const PLANT_SETTLE_MS = 400
 const MAX_PLANT_PULL = 56
 const MAX_PLANT_PULL_SIDEWAYS = 44
 
@@ -453,7 +455,8 @@ export function LifeControls({
   const recentDelta =
     useSyncExternalStore(recentDeltaStore.subscribe, recentDeltaStore.get) + pendingDelta
   const longPressHandled = useRef<LifeDelta | null>(null)
-  const flightTapAt = useRef(0)
+  const plantedLandedAt = useRef(0)
+  const landingTapAt = useRef(0)
   const previewTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const endPreview = useCallback(() => {
     clearTimeout(previewTimer.current)
@@ -554,6 +557,7 @@ export function LifeControls({
       (flipped ? plantedOneOffset : -plantedOneOffset),
   }
   useEffect(() => {
+    if (plantedLanded) plantedLandedAt.current = Date.now()
     plantPull.set(
       reducedMotion === false
         ? withSpring(plantedLanded ? 1 : 0, PLANT_PULL_SPRING)
@@ -579,14 +583,18 @@ export function LifeControls({
     )
   }, [reducedMotion, plantStab])
   function hitPlanted(amount: number) {
+    // why: until the pill settles, a fast run of taps can cross either half as it slides under the finger.
+    const now = Date.now()
+    const settled = plantedLanded && now - plantedLandedAt.current >= PLANT_SETTLE_MS
+    landingTapAt.current = settled ? 0 : now
     triggerStab()
     plantedAttack?.onHit(amount)
   }
   function pressPlantedDismiss() {
     const now = Date.now()
-    if (now - flightTapAt.current < PLANT_BURST_MS) {
-      flightTapAt.current = now
+    if (now - landingTapAt.current < PLANT_BURST_MS) {
       hitPlanted(primaryPower)
+      landingTapAt.current = now
       return
     }
     plantedAttack?.onDismiss()
@@ -778,7 +786,6 @@ export function LifeControls({
                   return
                 }
                 if (plantedReserved && plantedAttack) {
-                  flightTapAt.current = plantedHere ? 0 : Date.now()
                   hitPlanted(primaryPower)
                   return
                 }
@@ -959,10 +966,7 @@ export function LifeControls({
               testID={`life-seat-${seatNumber}-planted-primary`}
               accessibilityRole="button"
               accessibilityLabel={labelFor(-primaryPower)}
-              onPress={() => {
-                flightTapAt.current = 0
-                hitPlanted(primaryPower)
-              }}
+              onPress={() => hitPlanted(primaryPower)}
               style={[$plantedTarget, plantedHalf.hit.target]}
             >
               {({ pressed }) => (pressed ? <PlantedPress {...plantedHalf.hit} /> : null)}
@@ -987,10 +991,7 @@ export function LifeControls({
                   left: 6,
                   right: 6,
                 }}
-                onPress={() => {
-                  flightTapAt.current = 0
-                  hitPlanted(1)
-                }}
+                onPress={() => hitPlanted(1)}
                 style={({ pressed }) => [
                   $plantedOne,
                   plantedOneBox,
