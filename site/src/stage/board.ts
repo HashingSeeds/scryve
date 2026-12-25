@@ -183,6 +183,7 @@ export function createDemoGame(initial: DemoGameSetup) {
       return dealt[seat] ?? []
     },
     strike(source: number, target: number) {
+      if (!life[target]) return
       const taken = (dealt[target] ??= setup.names.map(() => 0))
       taken[source] = (taken[source] ?? 0) + 1
       adjust(target, -1)

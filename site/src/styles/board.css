@@ -831,6 +831,13 @@
   translate: -50% 0;
 }
 
+/* Beside the name without moving it into the grid. */
+.cmd-seat .roll-chip {
+  position: absolute;
+  left: calc(100% + var(--row-gap));
+  font-size: 0.8em;
+}
+
 .cmd-mark {
   position: absolute;
   z-index: 2;

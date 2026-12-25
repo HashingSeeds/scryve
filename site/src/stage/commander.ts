@@ -11,9 +11,6 @@ import { createDemoScript } from "./script"
 
 export const isCommander = (game: DemoGame) => game.setup.system === "mtg"
 
-// The app lets an attack lapse when nobody touches it (ARM_IDLE_MS).
-const ATTACK_IDLE_MS = 4500
-
 const CLOSE =
   '<svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5 9.5 9.5M9.5 2.5 2.5 9.5"/></svg>'
 
@@ -56,7 +53,6 @@ function pickerHtml(game: DemoGame, rows: Rows, source: number) {
 // One board's attack: the mark that opened the picker, then the sword planted on its target.
 export function createCommander(board: HTMLElement, game: DemoGame, rows: () => Rows) {
   let attack: { source: number; target?: number } | undefined
-  let idle: number | undefined
 
   const markOf = (seat: number) =>
     board.querySelector<HTMLElement>(`[data-cmd="mark"][data-seat="${seat}"]`)
@@ -81,11 +77,9 @@ export function createCommander(board: HTMLElement, game: DemoGame, rows: () => 
 
   function set(next: typeof attack) {
     attack = next
-    window.clearTimeout(idle)
     board.querySelectorAll(".cmd-picker, .cmd-plant").forEach((el) => el.remove())
     board.querySelectorAll(".cmd-mark.thrown").forEach((el) => el.classList.remove("thrown"))
     if (!attack) return
-    idle = window.setTimeout(() => set(undefined), ATTACK_IDLE_MS)
     const { source, target } = attack
     if (target === undefined) {
       const placement = rows()
@@ -108,16 +102,15 @@ export function createCommander(board: HTMLElement, game: DemoGame, rows: () => 
       const control = tapped.closest<HTMLElement>("[data-cmd]")
       const seat = Number(control?.dataset.seat)
       if (!control) {
-        // A tap outside the picker puts it away.
-        if (attack && attack.target === undefined) set(undefined)
-        else {
-          const hit = tapped.closest<HTMLElement>(".hit.minus")
-          if (!hit || !attack || Number(hit.dataset.seat) !== attack.target) return false
+        const hit = tapped.closest<HTMLElement>(".hit")
+        if (!hit || !attack) return false
+        if (hit.matches(".minus") && Number(hit.dataset.seat) === attack.target) {
           game.strike(attack.source, attack.target)
-          window.clearTimeout(idle)
-          idle = window.setTimeout(() => set(undefined), ATTACK_IDLE_MS)
+          return true
         }
-        return true
+        // Any other change of life ends the attack and still counts, as in the app.
+        set(undefined)
+        return false
       }
       const { source, target } = attack ?? {}
       let next: string | undefined
@@ -125,6 +118,8 @@ export function createCommander(board: HTMLElement, game: DemoGame, rows: () => 
         set(source === seat ? undefined : { source: seat })
         next = ".cmd-picker button"
       } else if (control.dataset.cmd === "target" && source !== undefined) {
+        // An open bag would cover the sword.
+        board.querySelector<HTMLElement>(`.seat[data-player="${seat}"] .bag-close`)?.click()
         set({ source, target: seat })
         next = `.hit.minus[data-seat="${seat}"]`
       } else {

@@ -1,7 +1,7 @@
 // A demo's timed steps on one board. A run goes from `start()` to `end()`. While it runs, the
-// visitor's own tap on the board halts every step still to come, before the tap itself lands,
-// so the board is theirs from wherever the demo got to. `onHalt` tidies up what the run leaves.
-export function createDemoScript(board: HTMLElement, { onHalt }: { onHalt?: () => void } = {}) {
+// visitor's own tap on the phone halts every step still to come, before the tap itself lands,
+// so the board is theirs from wherever the demo got to.
+export function createDemoScript(board: HTMLElement) {
   const timers = new Set<number>()
   let running = false
 
@@ -14,15 +14,14 @@ export function createDemoScript(board: HTMLElement, { onHalt }: { onHalt?: () =
     board.querySelectorAll(".pressed").forEach((el) => el.classList.remove("pressed"))
   }
 
-  board.addEventListener(
-    "click",
-    (event) => {
-      if (!event.isTrusted || !running) return
-      cancel()
-      onHalt?.()
-    },
-    true,
-  )
+  function halt(event: Event) {
+    if (!event.isTrusted || !running) return
+    cancel()
+  }
+  // The whole screen, so the board's menu and Escape stop the demo too.
+  const screen = board.closest<HTMLElement>(".screen") ?? board
+  screen.addEventListener("click", halt, true)
+  screen.addEventListener("keydown", (event) => event.key === "Escape" && halt(event), true)
 
   return {
     later(ms: number, run: () => void) {
