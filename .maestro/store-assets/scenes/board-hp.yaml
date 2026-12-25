@@ -5,10 +5,12 @@ appId: ${APP_ID}
 - runFlow: _Start.yaml
 - runFlow: _Names.yaml
 - runFlow: {file: _Game.yaml, env: {SYSTEM: pokemon, TYPE: pokemon}}
+# Card ids are the printings in the seeded decks. Leave "ex" out of the names: "charizard e" matches no seeded word,
+# so it fetches every printing and pushes the seeded one off the list.
 - longPressOn: {id: pokemon-place-active-seat-3}
-- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: charizard ex, CARD: sv03-125}}
+- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: charizard, CARD: sv03-125}}
 - longPressOn: {id: pokemon-bench-add-seat-3}
-- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: pidgeot ex, CARD: sv03-225}}
+- runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: pidgeot, CARD: sv03-164}}
 - longPressOn: {id: pokemon-bench-add-seat-3}
 - runFlow: {file: _Pokemon.yaml, env: {SEAT: 3, NAME: charmander, CARD: sv04.5-007}}
 - longPressOn: {id: pokemon-bench-add-seat-3}

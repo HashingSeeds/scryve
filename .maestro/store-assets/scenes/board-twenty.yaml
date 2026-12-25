@@ -1,4 +1,4 @@
-# Seat 4 on a plain 20 life counter, mid-game. The first tile takes this seat.
+# Seat 4 on a plain 20 life counter, mid-game. The first tile takes this seat on iPhone and iPad.
 appId: ${APP_ID}
 ---
 - runFlow: _Start.yaml

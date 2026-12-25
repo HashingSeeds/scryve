@@ -213,22 +213,25 @@ def render_one(device: str, locale: str, lang: str, rtl: bool, captions: dict, o
     spec = DEVICE_SPECS[device]
     raw_dir = ROOT / "goldie/out/raw" / device / locale
     tile_ids = TILE_IDS[:1] if opener_only else TILE_IDS
-    boards = ["board-life", "board-points", "board-hp", "board-twenty"]
+    seats = spec["seats"]
+    boards = [
+        ("board-life", (0.0, 0.0, 0.494, 0.497), 90, "rb"),
+        ("board-points", (0.506, 0.0, 1.0, 0.497), -90, "lb"),
+        ("board-hp", (0.0, 0.503, 0.494, 1.0), 90, "rt"),
+        ("board-twenty", (0.506, 0.503, 1.0, 1.0), -90, "lt"),
+    ][:seats["count"]]
     framed = [] if opener_only else [
         "scan", "binders", "deck", "lobby", "connected", "event", "history", "ten-players", "board-life",
     ]
-    missing = [n for n in {*boards, *framed} if not (raw_dir / f"{n}.png").exists()]
+    missing = [n for n in {*(board[0] for board in boards), *framed} if not (raw_dir / f"{n}.png").exists()]
     if missing:
         raise FileNotFoundError(f"{device}/{locale}: missing raw captures: {', '.join(missing)}")
 
     work = Path(tempfile.mkdtemp(prefix=f"v6-{device}-{locale}-"))
     try:
-        # Prepare 4 upright seats for opener tile (proportions match 4p 2x2 grid cleanly on all devices).
         seat_colors = [
-            crop_seat(raw_dir / "board-life.png", (0.0, 0.0, 0.494, 0.497), 90, work / "a1.png", "rb"),
-            crop_seat(raw_dir / "board-points.png", (0.506, 0.0, 1.0, 0.497), -90, work / "a2.png", "lb"),
-            crop_seat(raw_dir / "board-hp.png", (0.0, 0.503, 0.494, 1.0), 90, work / "a3.png", "rt"),
-            crop_seat(raw_dir / "board-twenty.png", (0.506, 0.503, 1.0, 1.0), -90, work / "a4.png", "lt"),
+            crop_seat(raw_dir / f"{name}.png", quad, rot, work / f"a{i + 1}.png", menu_corner)
+            for i, (name, quad, rot, menu_corner) in enumerate(boards)
         ]
 
         for name in framed:
@@ -265,7 +268,6 @@ def render_one(device: str, locale: str, lang: str, rtl: bool, captions: dict, o
 
         p = spec["phones"]
         # Each seat fits whole on its own color: cropping one to fill its box cuts off marks, names and dice bags.
-        seats = spec["seats"]
         seats_html = "".join(
             f'<div class="q" style="background:{seat_colors[i]};'
             f'left:{ins + (seats["w"] + seats["gap"]) * (i % seats["cols"])}px;'

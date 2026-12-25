@@ -24,12 +24,14 @@ bun goldie/maestro.ts --no-preview --flow commander-damage,board-points,board-hp
 mise x uv -- uv run --with pillow python3 goldie/render-v6.py --opener-only
 ```
 
-The store emulator imitates a Pixel 9a's round screen corners, and the board clips seat 3's last prize pip to match. For the first tile's Android boards, turn both overlays off and turn them on again for the other tiles, whose phone frame has round corners:
+The store emulator imitates a Pixel 9a's round screen corners, and the board clips seat 3's last prize pip to match. Turn both overlays off before capturing the first tile's Android boards:
 
 ```bash
 adb shell cmd overlay disable com.android.internal.emulation.pixel_9a
 adb shell cmd overlay disable com.android.systemui.emulation.pixel_9a
 ```
+
+Tiles 5 and 6 show `board-life` inside a round-cornered phone frame. After rendering the first tile, run both commands again with `enable`, then recapture `commander-damage` before a full render.
 
 ## Board captures
 
