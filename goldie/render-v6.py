@@ -265,7 +265,6 @@ def render_one(device: str, locale: str, lang: str, rtl: bool, captions: dict, o
             )
 
         p = spec["phones"]
-        # why: cropping a seat to fill its box cuts off marks, names and dice bags.
         seats_html = "".join(
             f'<div class="q" style="background:{seat_colors[i]};'
             f'left:{ins + (seats["w"] + seats["gap"]) * (i % seats["cols"])}px;'
