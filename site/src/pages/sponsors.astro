@@ -1,5 +1,5 @@
 ---
-import appIcon from "../../../assets/images/app-icon-ios.png?url"
+import SiteHeader from "../components/SiteHeader.astro"
 import Base from "../layouts/Base.astro"
 import { SPONSOR_LINKS } from "../links"
 import sponsors from "../data/sponsors.json"
@@ -43,13 +43,7 @@ const tiers = [
   title="Sponsors · Scryve"
   description="Support Scryve with a one-time donation or monthly sponsorship. Sponsors are recognized on this site and in the GitHub README."
 >
-  <header class="header">
-    <a class="brand" href="/"><img src={appIcon} alt="" width="30" height="30" />Scryve</a>
-    <nav class="header-nav" aria-label="Sections"></nav>
-    <div class="header-actions">
-      <a class="quiet" href="/">Home</a>
-    </div>
-  </header>
+  <SiteHeader />
 
   <main class="sponsors-page">
     <section class="sponsors-intro">
@@ -103,7 +97,7 @@ const tiers = [
             <h3>{tier.name}</h3>
             <p class="tier-price">{tier.price} <span>/ month</span></p>
             <p>{tier.perk}</p>
-            <a class="button small" href={tier.href}>Sponsor {tier.price}/mo</a>
+            <a class="button" href={tier.href}>Sponsor {tier.price}/mo</a>
           </div>
         ))}
       </div>

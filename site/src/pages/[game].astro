@@ -1,0 +1,59 @@
+---
+import type { PlaySystemId } from "@/features/game/playSystems"
+
+import DemoPhone from "../components/DemoPhone.astro"
+import GameIcon from "../components/GameIcon.astro"
+import GetTheApp from "../components/GetTheApp.astro"
+import SiteHeader from "../components/SiteHeader.astro"
+import { hero, highlights } from "../content"
+import { gameFacts } from "../gameFacts"
+import Base from "../layouts/Base.astro"
+import { gameLabel, gamePath, GAMES } from "../stage/systems"
+import "../styles/home.css"
+
+// Only released games get a page (stage/systems.ts); any other address is a 404.
+export const getStaticPaths = () =>
+  GAMES.map((id) => ({ params: { game: gamePath(id) }, props: { id } }))
+
+const { id } = Astro.props as { id: PlaySystemId }
+const name = gameLabel(id)
+const { rows, summary } = gameFacts(id)
+// Up to four games share one row. More split over two rows as evenly as they can.
+const columns = GAMES.length > 4 ? Math.ceil(GAMES.length / 2) : GAMES.length
+---
+
+<Base
+  title={`${name} life counter for iPhone, Android, and the web · Scryve`}
+  description={`A ${name} life counter with decks, match history, and store events. ${summary}.`}
+>
+  <SiteHeader />
+  <main class="page">
+    <nav class="game-tiles" aria-label="Games" style={`--columns:${columns}`}>
+      {GAMES.map((game) => (
+        <a href={`/${gamePath(game)}`} aria-current={game === id ? "page" : undefined}>
+          <GameIcon id={game} />
+          <b>{gameLabel(game)}</b>
+        </a>
+      ))}
+    </nav>
+    <div class="split">
+      <div class="lead">
+        <h1>A life counter for {name}</h1>
+        <p class="sub">{hero.headline}</p>
+        <GetTheApp />
+      </div>
+      <DemoPhone system={id} play="game" />
+      <dl class="specs">
+        {rows.map(([label, value]) => <div><dt>{label}</dt><dd>{value}</dd></div>)}
+      </dl>
+    </div>
+    <section aria-labelledby="rest-heading">
+      <h2 id="rest-heading">The rest of Scryve</h2>
+      <dl class="facts wide">
+        {highlights.filter(({ demo }) => demo !== "board").map(({ heading, body }) => (
+          <div><dt>{heading}</dt><dd>{body}</dd></div>
+        ))}
+      </dl>
+    </section>
+  </main>
+</Base>

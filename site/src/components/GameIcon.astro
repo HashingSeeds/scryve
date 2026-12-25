@@ -1,0 +1,25 @@
+---
+import type { PlaySystemId } from "@/features/game/playSystems"
+
+import { gameExtras } from "../stage/systems"
+
+const { id } = Astro.props as { id: PlaySystemId }
+const icon = gameExtras(id).icon
+---
+
+{
+  icon && (
+    <svg
+      class="game-icon"
+      style={`--color:${icon.color}`}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      set:html={icon.paths}
+    />
+  )
+}

@@ -1,0 +1,1028 @@
+/* The live phone. `.app` screens are laid out at the app's own sizes on a 390 point wide screen and
+   zoomed to fit, so these values can be read straight off the app's styles. */
+.phones {
+  /* The screen inside the frame over 390 points. */
+  --scale: 0.805;
+  /* One of the app's points, for the board's own controls (board.css). */
+  --app-pt: calc(var(--scale) * 1px);
+  position: relative;
+  width: 332px;
+  aspect-ratio: 332 / 698;
+}
+
+/* The narrowest phones, 320 to 363 points wide. */
+@media (max-width: 363px) {
+  .phones {
+    --scale: 0.692;
+    width: 288px;
+  }
+}
+
+.phone {
+  position: absolute;
+  inset: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 46px;
+  background: #000;
+  transform-origin: 0 0;
+}
+
+.phone .screen {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 37px;
+  background: #000;
+}
+
+.phone .screen:focus {
+  outline: none;
+}
+
+.phone .screen:focus-visible {
+  outline: 2px solid var(--tint);
+}
+
+.app .a-primary:disabled {
+  opacity: 0.42;
+}
+
+.board-screen {
+  position: absolute;
+  inset: 0;
+}
+
+/* Two phones share the space for nearby play. */
+.phones:not([data-screen="nearby"]) .second {
+  display: none;
+}
+
+.phones[data-screen="nearby"] .phone {
+  scale: 0.7;
+}
+
+.phones[data-screen="nearby"] .second {
+  translate: 30% 30%;
+}
+
+/* ---------- the board's menu ---------- */
+
+.menu-button {
+  position: absolute;
+  z-index: 6;
+  top: var(--menu-y);
+  left: var(--menu-x);
+  width: 17%;
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  translate: -50% -50%;
+}
+
+.menu {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  background: rgb(0 0 0 / 64%);
+}
+
+.menu[hidden] {
+  display: none;
+}
+
+.menu-fan {
+  position: absolute;
+  top: var(--menu-y);
+  left: var(--menu-x);
+  zoom: var(--scale);
+}
+
+/* Five pills around the pentagon, one per side, as GameRadialMenu poses them. */
+.menu-fan button {
+  position: absolute;
+  top: -26px;
+  left: -58px;
+  display: flex;
+  width: 116px;
+  height: 52px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 26px;
+  background: var(--color);
+  color: #000;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 700;
+  transform: rotate(calc(var(--side) * 72deg)) translate(-30px, -86px) rotate(22deg);
+}
+
+.menu-fan button:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+
+.menu-fan svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* ---------- app screens ---------- */
+
+.app {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  width: 390px;
+  height: 845px;
+  flex-direction: column;
+  padding-top: 32px;
+  line-height: 24px;
+  font-size: 16px;
+  zoom: var(--scale);
+}
+
+.app button {
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  text-align: start;
+}
+
+.app button:focus-visible {
+  outline-offset: -2px;
+}
+
+.app h2,
+.app h3,
+.app h4 {
+  margin: 0;
+  letter-spacing: 0;
+}
+
+.app h2 {
+  margin-top: 12px;
+  font-size: 36px;
+  line-height: 44px;
+}
+
+.app h3 {
+  margin-top: 12px;
+  font-size: 24px;
+  line-height: 34px;
+}
+
+.app b {
+  font-weight: 500;
+}
+
+.app small,
+.a-meta {
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.app svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.a-head {
+  display: grid;
+  flex: none;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: 56px;
+  padding: 0 16px;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.a-head > b {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.a-head > span {
+  display: flex;
+  color: var(--tint);
+}
+
+.a-head > span:last-child {
+  justify-content: flex-end;
+}
+
+.a-head button {
+  display: flex;
+  height: 44px;
+  align-items: center;
+  padding: 0;
+  font-weight: 500;
+}
+
+.a-head span svg {
+  width: 22px;
+  height: 22px;
+}
+
+.a-page {
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px 16px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.a-meta b {
+  color: var(--tint);
+}
+
+.a-meta.big {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.a-meta.small {
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.a-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.app .a-buttons > * {
+  display: grid;
+  height: 46px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-weight: 500;
+}
+
+.app .a-buttons .primary {
+  border-color: var(--tint);
+  background: var(--tint);
+  color: #000;
+}
+
+.a-label {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  height: 36px;
+  padding-bottom: 6px;
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 18px;
+  text-transform: uppercase;
+}
+
+.app .a-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--raised);
+}
+
+.a-row img {
+  flex: none;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
+.a-row > span {
+  min-width: 0;
+  flex: 1;
+}
+
+.a-row b,
+.a-row small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.a-field {
+  display: flex;
+  height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0 8px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--mute);
+}
+
+.a-field svg {
+  width: 22px;
+  height: 22px;
+  color: var(--tint);
+}
+
+.a-views {
+  display: flex;
+  gap: 24px;
+  margin-top: 16px;
+  border-bottom: 1px solid var(--raised);
+  color: var(--dim);
+  font-weight: 500;
+}
+
+.a-views span {
+  padding: 9px 4px;
+}
+
+.a-views [aria-current] {
+  margin-bottom: -1px;
+  border-bottom: 2px solid var(--tint);
+  color: var(--text);
+}
+
+.a-bottom {
+  display: grid;
+  flex: none;
+  gap: 8px;
+  padding: 12px 16px 24px;
+  border-top: 1px solid var(--raised);
+}
+
+.app .a-primary {
+  display: grid;
+  height: 56px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--tint);
+  color: #000;
+  font-weight: 500;
+}
+
+.app .a-primary.off {
+  opacity: 0.42;
+}
+
+.a-tabs {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 5px 0 20px;
+  border-top: 1px solid var(--raised);
+}
+
+.a-tabs button {
+  display: grid;
+  height: 48px;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.a-tabs svg {
+  width: 22px;
+  height: 22px;
+}
+
+.a-tabs [aria-current] {
+  color: var(--tint);
+}
+
+.app .a-outline {
+  display: grid;
+  height: 46px;
+  padding: 0 14px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* ---------- scanner ---------- */
+
+.s-camera {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  padding: 0;
+  background: radial-gradient(circle at 40% 30%, #5b4a3c, #221b17 75%);
+}
+
+.app .s-camera {
+  background: radial-gradient(circle at 40% 30%, #5b4a3c, #221b17 75%);
+}
+
+.s-card {
+  position: absolute;
+  top: 224px;
+  left: 50%;
+  width: 312px;
+  translate: -50% 0;
+}
+
+.s-card img {
+  display: block;
+  width: 100%;
+  border-radius: 16px;
+  box-shadow: 0 18px 40px rgb(0 0 0 / 50%);
+  rotate: -1.5deg;
+}
+
+.s-readout {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  left: 12px;
+  display: flex;
+  height: 194px;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 62%);
+  color: #fff;
+}
+
+.s-readout > img {
+  width: 126px;
+  height: 174px;
+  padding: 1.5px;
+  border: 1.5px solid #34c759;
+  border-radius: 5px;
+  object-fit: cover;
+}
+
+.s-readout p {
+  display: grid;
+  width: 100%;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  color: rgb(255 255 255 / 72%);
+}
+
+.s-readout p span {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 16px;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 12%);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.s-readout p svg {
+  color: var(--tint);
+}
+
+.s-right {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.s-name {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.app .s-name b {
+  font-weight: 600;
+}
+
+.app .s-right small {
+  color: rgb(255 255 255 / 72%);
+}
+
+.s-into {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  margin-top: auto;
+  padding: 2px 7px;
+  border-radius: 11px;
+  background: rgb(255 255 255 / 8%);
+  color: rgb(255 255 255 / 72%);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.app .s-into svg {
+  width: 11px;
+  height: 11px;
+}
+
+.s-bar {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.s-bar span {
+  display: flex;
+  height: 40px;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 10%);
+  color: rgb(255 255 255 / 72%);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.app .s-bar svg {
+  width: 13px;
+  height: 13px;
+}
+
+.s-frame {
+  position: absolute;
+  top: 210px;
+  left: 50%;
+  width: 343px;
+  height: 479px;
+  border: 2px solid #fff;
+  border-radius: 12px;
+  translate: -50% 0;
+}
+
+.s-frame em {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  background: rgb(0 0 0 / 62%);
+  color: #fff;
+  font-size: 14px;
+  font-style: normal;
+  font-weight: 500;
+  line-height: 21px;
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+.s-frame em.added {
+  border-color: var(--tint);
+  color: var(--tint);
+}
+
+.s-rail {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  display: flex;
+  height: 44px;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 22px;
+  background: rgb(0 0 0 / 62%);
+  color: #fff;
+  font-size: 14px;
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+.s-rail > svg,
+.s-rail > b {
+  width: 22px;
+  height: 22px;
+  margin: 0 11px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.s-rail > i {
+  width: 1px;
+  height: 22px;
+  margin: 0 3px;
+  background: rgb(255 255 255 / 16%);
+}
+
+.s-log {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.s-log svg {
+  color: var(--tint);
+}
+
+/* ---------- my cards and decks ---------- */
+
+.app .place {
+  min-height: 52px;
+  padding: 14px 0;
+}
+
+.place > b {
+  flex: 1;
+}
+
+.place > span {
+  flex: none;
+  text-align: end;
+}
+
+.place > span + span {
+  min-width: 84px;
+}
+
+.place > svg,
+.deck-link > svg {
+  color: var(--dim);
+}
+
+.app .d-curve {
+  display: flex;
+  height: 46px;
+  align-items: end;
+  gap: 2px;
+  margin-top: 8px;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.d-curve i {
+  width: 6px;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(var(--tint) 45%, #72b8eb 45%);
+}
+
+.d-curve span {
+  margin-left: 12px;
+}
+
+.d-curve b {
+  color: var(--text);
+}
+
+.app .version {
+  position: relative;
+  justify-content: space-between;
+  min-height: 58px;
+  padding-left: 17px;
+}
+
+.version[aria-pressed="true"]::before {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  width: 5px;
+  border-radius: 3px;
+  background: var(--tint);
+  content: "";
+}
+
+.version > span {
+  flex: none;
+  text-align: end;
+}
+
+.version small,
+.app .deck-card small,
+.app .deck-link small {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.deck-card .strong {
+  font-weight: 500;
+}
+
+.deck-card em {
+  margin-left: 8px;
+  color: var(--tint);
+  font-style: normal;
+}
+
+/* ---------- history ---------- */
+
+.h-filters {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.app .h-filters button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--raised);
+  border-radius: 15px;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.app .h-filters [aria-pressed="true"] {
+  border-color: var(--tint);
+  background: var(--tint);
+  color: #000;
+}
+
+.h-day {
+  margin-top: 16px;
+  color: var(--dim);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.app .h-game {
+  min-height: 68px;
+}
+
+.h-game > i {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--tint);
+  border-radius: 50%;
+  color: var(--tint);
+  font-style: normal;
+  font-weight: 700;
+}
+
+.h-game > [data-result="L"] {
+  border-color: #c03403;
+  color: #c03403;
+}
+
+.app .h-game small {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.h-game em {
+  display: flex;
+  gap: 4px;
+}
+
+.h-game em i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* ---------- pull list ---------- */
+
+.p-card > i {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.p-card[aria-checked="true"] > i {
+  border-color: var(--tint);
+  background: var(--tint);
+  color: #000;
+}
+
+.p-card[aria-checked="true"] b,
+.p-card em {
+  color: var(--dim);
+}
+
+.p-card em {
+  font-style: normal;
+}
+
+/* ---------- event ---------- */
+
+.e-clock {
+  margin-top: 16px;
+  font-size: 36px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 44px;
+}
+
+.e-table > span {
+  flex: none;
+  width: 28px;
+  font-size: 14px;
+}
+
+.app .e-table {
+  min-height: 48px;
+}
+
+.e-table b {
+  flex: 1;
+}
+
+.e-table em {
+  font-size: 14px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.a-sheet {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  align-items: end;
+  background: rgb(0 0 0 / 50%);
+}
+
+.a-sheet > div {
+  display: grid;
+  gap: 8px;
+  padding: 24px 24px 32px;
+  border-top: 1px solid var(--raised);
+  border-radius: 24px 24px 0 0;
+  background: #000;
+}
+
+.app h4 {
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 32px;
+}
+
+.e-count {
+  display: grid;
+  height: 132px;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: center;
+  border-radius: 16px;
+  background: var(--raised);
+  text-align: center;
+}
+
+.app .e-count button {
+  height: 100%;
+  padding: 0 16px;
+  font-size: 32px;
+}
+
+.app .e-count button:last-child {
+  text-align: end;
+}
+
+.e-count span {
+  font-size: 12px;
+}
+
+.e-count strong {
+  display: block;
+  font-size: 60px;
+  line-height: 71px;
+}
+
+.a-sheet .a-primary {
+  height: 48px;
+}
+
+/* ---------- trade ---------- */
+
+.t-totals {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  color: var(--dim);
+  font-size: 14px;
+}
+
+.t-totals b {
+  display: block;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.t-verdict {
+  margin-top: 8px;
+  color: var(--tint);
+  font-weight: 500;
+}
+
+.t-verdict[data-behind="true"] {
+  color: #c03403;
+}
+
+.t-sides {
+  display: grid;
+  height: 44px;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 8px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+}
+
+.app .t-sides button {
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.app .t-sides [aria-pressed="true"] {
+  background: var(--tint);
+  color: #000;
+}
+
+.t-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+}
+
+.t-card > span {
+  min-width: 0;
+  flex: 1;
+}
+
+.t-card > span b,
+.t-card small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app .t-card button {
+  width: 36px;
+  height: 56px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: center;
+}
+
+.t-saved {
+  color: var(--tint);
+  font-size: 14px;
+}
+
+.t-add {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.app .t-add .a-field {
+  border: 1px solid var(--line);
+  background: var(--field);
+}
+
+.app .t-result {
+  display: flex;
+  width: 100%;
+  height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+}

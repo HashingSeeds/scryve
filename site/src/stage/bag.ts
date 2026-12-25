@@ -56,17 +56,13 @@ export function createBags(system: () => PlaySystemId) {
     const quick = items.length > 0
     const every = allDice.has(seat) || !quick
     const top = every
-      ? `<div class="bag-dice all">${DICE_TOOLS.map((tool) => toolHtml(seat, tool)).join("")}</div>`
+      ? `<div class="bag-dice">${DICE_TOOLS.map((tool) => toolHtml(seat, tool)).join("")}</div>`
       : `<div class="bag-items">${itemsHtml}</div>`
-    const more = quick
-      ? `<button type="button" data-bag="more" data-seat="${seat}" aria-label="${translate("board:dice.moreDice")}" aria-pressed="${allDice.has(seat)}">•••</button>`
-      : ""
+    const more = `<button type="button" data-bag="more" data-seat="${seat}" aria-label="${translate("board:dice.moreDice")}" aria-pressed="${allDice.has(seat)}">•••</button>`
     return `<div class="bag-sheet" role="group" aria-label="${translate("board:dice.openBag", { identity: name })}">
       ${top}
-      <div class="bag-row">
-        ${quick ? `<div class="bag-dice">${every ? "" : QUICK_DICE.map((tool) => toolHtml(seat, tool)).join("")}${more}</div>` : ""}
-        <button class="bag-close" type="button" data-bag="close" data-seat="${seat}" aria-label="${translate("board:menu.closeDice")}">${tableGlyphSvg("close")}</button>
-      </div>
+      ${quick ? `<div class="bag-quick">${every ? "" : QUICK_DICE.map((tool) => toolHtml(seat, tool)).join("")}${more}</div>` : ""}
+      <button class="bag-close" type="button" data-bag="close" data-seat="${seat}" aria-label="${translate("board:menu.closeDice")}">${tableGlyphSvg("close")}</button>
     </div>`
   }
 
