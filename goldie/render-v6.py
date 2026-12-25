@@ -197,14 +197,12 @@ def crop_seat(src_path: Path, quad: tuple[float, float, float, float], rot: int,
     x0 = 0 if menu_corner[0] == "l" else cw - m
     y0 = 0 if menu_corner[1] == "t" else ch - m
     d.rectangle((x0, y0, x0 + m, y0 + m), fill=bg)
-    # The seat's own rounded corners are black here, so grow the seat color into them past the soft edge.
     filled = crop.copy()
     for corner in ((0, 0), (cw - 1, 0), (0, ch - 1), (cw - 1, ch - 1)):
         if sum(crop.getpixel(corner)) < 60:
             ImageDraw.floodfill(filled, corner, (255, 0, 255), thresh=60)
     corners = ImageChops.difference(filled, crop).convert("L").point(lambda v: 255 if v else 0)
     crop.paste(bg, mask=corners.filter(ImageFilter.MaxFilter(9)))
-    # Trim the outermost pixels, where the seat's soft edge meets the black gutter.
     crop.crop((4, 4, cw - 4, ch - 4)).rotate(rot, expand=True).save(out_path)
     return "#%02x%02x%02x" % bg
 
@@ -267,7 +265,7 @@ def render_one(device: str, locale: str, lang: str, rtl: bool, captions: dict, o
             )
 
         p = spec["phones"]
-        # Each seat fits whole on its own color: cropping one to fill its box cuts off marks, names and dice bags.
+        # why: cropping a seat to fill its box cuts off marks, names and dice bags.
         seats_html = "".join(
             f'<div class="q" style="background:{seat_colors[i]};'
             f'left:{ins + (seats["w"] + seats["gap"]) * (i % seats["cols"])}px;'
