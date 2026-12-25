@@ -5,6 +5,7 @@ import { BottomSheet, Group, Host, RNHostView } from "@expo/ui/swift-ui"
 import {
   frame,
   interactiveDismissDisabled,
+  onGeometryChange,
   presentationBackground,
   presentationDetents,
   presentationDragIndicator,
@@ -18,7 +19,7 @@ import { useAppTheme } from "@/theme/context"
 import { $appDirection } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
 
-import { sheetDetents } from "./sheetDetents"
+import { sheetDetents, sheetHeights } from "./sheetDetents"
 import type { SheetProps } from "./sheetTypes"
 
 // why: the universal BottomSheet drops SwiftUI's onDismiss, and iOS can't present a Modal before it fires.
@@ -36,7 +37,8 @@ export function Sheet({
   children,
 }: SheetProps) {
   const { theme, themed } = useAppTheme()
-  const { height } = useWindowDimensions()
+  const { height, width } = useWindowDimensions()
+  const [presented, setPresented] = useState({ width: 0, height: 0, maxHeight: 0, bottom: 0 })
   const { top, bottom } = useSafeAreaInsets()
   const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0))
   const fit = size === "fit"
@@ -51,6 +53,7 @@ export function Sheet({
     if (!visible) {
       setTall(false)
       setContentHeight(0)
+      setPresented({ width: 0, height: 0, maxHeight: 0, bottom: 0 })
       setSheetExpanded(expanded)
     }
   }, [visible, expanded])
@@ -63,10 +66,23 @@ export function Sheet({
   const detents: PresentationDetent[] =
     onExpandedChange && !fitted.includes("large") ? [...fitted, "large"] : fitted
   const isExpanded = onExpandedChange ? expanded : sheetExpanded
+  const selectedDetent = isExpanded ? "large" : detents[0]
   const atMedium = (!fit || tall) && detents.includes("medium") && !isExpanded
-  const fullMaxHeight = height - top - Math.max(bottom, keyboard) - FIT_TOP_GAP
-  // why: at the medium detent, SwiftUI clips the bottom of a full-height hosted view, hiding pinned footers until dragged up.
-  const mediumMaxHeight = Math.floor(height / 2) - bottom
+  const { fullHeight, fullMaxHeight, mediumMaxHeight } = sheetHeights({
+    windowWidth: width,
+    windowHeight: height,
+    presentedWidth: presented.width,
+    presentedHeight: presented.height,
+    presentedMaxHeight: presented.maxHeight,
+    presentedBottom: presented.bottom,
+    top,
+    bottom,
+    keyboard,
+    selectedHeight:
+      typeof selectedDetent === "object" && "height" in selectedDetent
+        ? selectedDetent.height
+        : undefined,
+  })
   const onScreen = useRef(false)
   const visibleNow = useRef(visible)
   visibleNow.current = visible
@@ -113,7 +129,7 @@ export function Sheet({
             }),
             presentationDragIndicator("visible"),
             presentationDetents(detents, {
-              selection: isExpanded ? "large" : detents[0],
+              selection: selectedDetent,
               onSelectionChange: (detent) => {
                 const next = detent === "large"
                 setSheetExpanded(next)
@@ -122,6 +138,20 @@ export function Sheet({
             }),
             presentationBackground(theme.colors.surface),
             interactiveDismissDisabled(!dismissible),
+            onGeometryChange(({ width: nextWidth, height: nextHeight, y }) => {
+              const height = Math.round(nextHeight)
+              const width = Math.round(nextWidth)
+              const bottom = Math.round(y + nextHeight)
+              setPresented((current) => {
+                const maxHeight = Math.max(current.maxHeight, height)
+                return current.width === width &&
+                  current.height === height &&
+                  current.maxHeight === maxHeight &&
+                  current.bottom === bottom
+                  ? current
+                  : { width, height, maxHeight, bottom }
+              })
+            }),
           ]}
         >
           <RNHostView matchContents={fit ? { vertical: true } : false}>
@@ -147,7 +177,7 @@ export function Sheet({
                 fit
                   ? { maxHeight: atMedium ? mediumMaxHeight : fullMaxHeight }
                   : // why: SwiftUI gives the hosted view no height, so without the detent's own height its content runs past the bottom and the last row is cut off.
-                    { height: atMedium ? mediumMaxHeight : height - top - bottom },
+                    { height: atMedium ? mediumMaxHeight : fullHeight },
               ]}
             >
               {children}
@@ -159,7 +189,6 @@ export function Sheet({
   )
 }
 
-const FIT_TOP_GAP = 24
 const $host: ViewStyle = { position: "absolute" }
 const $padded: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   padding: spacing.lg,

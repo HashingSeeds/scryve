@@ -264,6 +264,7 @@ jest.mock("@expo/ui/swift-ui/modifiers", () => ({
   labelStyle: () => ({}),
   menuIndicator: () => ({}),
   menuStyle: () => ({}),
+  onGeometryChange: (callback: unknown) => ({ $type: "onGeometryChange", callback }),
   presentationBackground: () => ({}),
   presentationDetents: () => ({}),
   presentationDragIndicator: () => ({}),
