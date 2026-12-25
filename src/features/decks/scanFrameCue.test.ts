@@ -10,7 +10,7 @@ import {
   TOO_FAR_SHOW_DELAY_MS,
   UNREAD_HINT_DELAY_MS,
 } from "./scanFrameCue"
-import { IN_FRAME_UPGRADE_WINDOW_MS, sameCardName } from "./scanSession"
+import { holdRescan, IN_FRAME_UPGRADE_WINDOW_MS, newScanSession, sameCardName } from "./scanSession"
 
 const baseResolve = {
   status: "looking" as const,
@@ -230,6 +230,12 @@ describe("scanFrameCue", () => {
     expect(sameCardName("Boss's Orders", "Boss's Orders [Ghetsis]")).toBe(true)
     expect(sameCardName("Boss's Orders [Ghetsis]", "Boss's Orders")).toBe(true)
     expect(sameCardName("Boss's Orders [Ghetsis]", "Professor's Research")).toBe(false)
+
+    const scan = newScanSession()
+    scan.held = "Boss's Orders [Ghetsis]"
+    holdRescan(scan, "Boss's Orders [Ghetsis]", { id: 7, name: "Boss's Orders" }, 1_000)
+    expect(scan.held).toBe("Boss's Orders")
+    expect(scan.heldScanId).toBe(7)
   })
 
   test("resetFrameCueTiming prevents stale unsure or tooFar cues on the first frame after a pause", () => {

@@ -167,6 +167,7 @@ import type { PrintingEvidence } from "./scanReconcile"
 import {
   holdCameraAdd,
   holdCorrection,
+  holdRescan,
   IN_FRAME_UPGRADE_WINDOW_MS,
   isSymbolOnlyPrinting,
   newScanSession,
@@ -2053,7 +2054,7 @@ function ScanSession({
         evidence: judgment.evidence,
         acceptedAt: now,
       }
-      holdCameraAdd(scan, frameKey, existing.id)
+      holdRescan(scan, frameKey, existing, now)
       setUpgradeWindowEndsAt(
         confidence.printing === "amber" || confidence.printing === "red"
           ? now + IN_FRAME_UPGRADE_WINDOW_MS
