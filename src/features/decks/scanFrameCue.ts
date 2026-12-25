@@ -117,12 +117,18 @@ export function observeFrameCue(
   }
 }
 
-export function singletonStatus(
+export function heldStatus(
   name: string,
-  heldScanId: number | undefined,
-  added: readonly { id: number; name: string }[],
+  input: {
+    inDeck: boolean
+    heldScanId: number | undefined
+    added: readonly { id: number; name: string }[]
+    rescanName: string | undefined
+  },
 ): RawFrameStatus {
-  return added.some((card) => card.id === heldScanId && card.name === name)
+  if (input.rescanName !== undefined && input.rescanName !== name) return "looking"
+  if (!input.inDeck) return "same"
+  return input.added.some((card) => card.id === input.heldScanId && card.name === name)
     ? { added: name }
     : "alreadyInDeck"
 }

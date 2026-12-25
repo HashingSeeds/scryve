@@ -4,7 +4,7 @@ import {
   observeFrameCue,
   resetFrameCueTiming,
   resolveFrameCue,
-  singletonStatus,
+  heldStatus,
   type RawFrameStatus,
   TOO_FAR_CLEAR_DELAY_MS,
   TOO_FAR_SHOW_DELAY_MS,
@@ -216,10 +216,26 @@ describe("scanFrameCue", () => {
   })
 
   test("a singleton card reads as added while its own scan is held, and as in the deck when a second copy is", () => {
-    const added = [{ id: 7, name: "Sol Ring" }]
-    expect(singletonStatus("Sol Ring", 7, added)).toEqual({ added: "Sol Ring" })
-    expect(singletonStatus("Sol Ring", undefined, added)).toBe("alreadyInDeck")
-    expect(singletonStatus("Arcane Signet", 7, added)).toBe("alreadyInDeck")
+    const held = {
+      inDeck: true,
+      heldScanId: 7,
+      added: [{ id: 7, name: "Sol Ring" }],
+      rescanName: undefined,
+    }
+    expect(heldStatus("Sol Ring", held)).toEqual({ added: "Sol Ring" })
+    expect(heldStatus("Sol Ring", { ...held, heldScanId: undefined })).toBe("alreadyInDeck")
+    expect(heldStatus("Arcane Signet", held)).toBe("alreadyInDeck")
+  })
+
+  test("a different card held during a rescan never reads as added", () => {
+    const held = {
+      inDeck: false,
+      heldScanId: 7,
+      added: [{ id: 7, name: "Sol Ring" }],
+      rescanName: "Sol Ring",
+    }
+    expect(heldStatus("Arcane Signet", held)).toBe("looking")
+    expect(heldStatus("Sol Ring", { ...held, inDeck: true })).toEqual({ added: "Sol Ring" })
   })
 
   test("resetFrameCueTiming prevents stale unsure or tooFar cues on the first frame after a pause", () => {

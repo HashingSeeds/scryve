@@ -159,7 +159,7 @@ import {
   observeFrameCue,
   resetFrameCueTiming,
   resolveFrameCue,
-  singletonStatus,
+  heldStatus,
   type FrameCue,
   type RawFrameStatus,
 } from "./scanFrameCue"
@@ -1958,7 +1958,8 @@ function ScanSession({
     })
     const { frameKey, resolved, bottomHint, judgment } = step
     // why: the card counts as in the deck from here, before add() puts it in addedRef.
-    if (!onMatchScan) {
+    const rescanCard = rescanTarget()
+    if (!onMatchScan && (!rescanCard || rescanCard.name === step.match.name)) {
       setStatus(
         singleton && !BASIC_LANDS.has(step.match.name) ? { added: step.match.name } : "same",
       )
@@ -2011,12 +2012,8 @@ function ScanSession({
       peekingCount: frameRead.peeking.length,
       sublineSuspect: frameRead.sublineSuspect,
     })
-    const rescanId = rescanTargetIdRef.current
-    if (rescanId !== undefined) {
-      const existing =
-        pendingOfferRef.current?.card.id === rescanId
-          ? pendingOfferRef.current.card
-          : addedRef.current.find((item) => item.id === rescanId)
+    if (rescanTargetIdRef.current !== undefined) {
+      const existing = rescanCard
       if (!existing) {
         rescanTargetIdRef.current = undefined
         return
@@ -2200,6 +2197,13 @@ function ScanSession({
     )
   }
 
+  function rescanTarget() {
+    const id = rescanTargetIdRef.current
+    if (id === undefined) return undefined
+    const offered = pendingOfferRef.current?.card
+    return offered?.id === id ? offered : addedRef.current.find((card) => card.id === id)
+  }
+
   function heldCardStatus(name: string): ScanStatus {
     if (rejectedBySetLock.current.has(name))
       return {
@@ -2207,9 +2211,12 @@ function ScanSession({
           set: setLock.trim().toUpperCase(),
         }),
       }
-    return inDeckAlready(name)
-      ? singletonStatus(name, scanState.current.heldScanId, addedRef.current)
-      : "same"
+    return heldStatus(name, {
+      inDeck: inDeckAlready(name),
+      heldScanId: scanState.current.heldScanId,
+      added: addedRef.current,
+      rescanName: rescanTarget()?.name,
+    })
   }
 
   function showSameCard(name: string) {
