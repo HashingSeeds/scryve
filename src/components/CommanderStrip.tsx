@@ -56,6 +56,8 @@ export interface CommanderStripProps {
   /** why: the Watch board draws the grid at its screen's scale and places it in its tile itself, outside any seat corner. */
   standalone?: { cell: number }
   /** why: tapping the grid opens the seat's commander damage table. The table puts its Close on `center`, the grid's center on the card. */
+  /** why: a planted sword's controls sit right beside the grid, so the grid gives up the extra touch room that would cover their ×. */
+  crowded?: boolean
   onPress?: (center: { x: number; y: number }) => void
 }
 
@@ -99,6 +101,7 @@ export const CommanderStrip = memo(function CommanderStrip({
   lift,
   onBoundsChange,
   standalone,
+  crowded,
   onPress,
 }: CommanderStripProps) {
   const {
@@ -194,7 +197,7 @@ export const CommanderStrip = memo(function CommanderStrip({
         accessibilityRole={onPress ? "button" : undefined}
         accessibilityLabel={translate("board:counters.seatItem", { identity, label: sources })}
         accessibilityHint={onPress ? translate("board:commander.openTable") : undefined}
-        hitSlop={GRID_SLOP}
+        hitSlop={crowded ? 0 : GRID_SLOP}
         onLayout={
           from === undefined && onBoundsChange
             ? ({ nativeEvent: { layout } }) =>

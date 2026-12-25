@@ -817,6 +817,7 @@ export const LifeCard = memo(function LifeCard({
                 lifeShift ? { ...readoutInk, y: readoutInk.y + lifeShift / textScale } : readoutInk
               }
               targetInk={commanderDamage?.armedInk}
+              gridBounds={(commanderStripShown && stripBounds) || undefined}
               plantedAttack={commanderDamage?.plantedAttack}
               plantedOnly={plantedOnly}
               onChange={onChange}
@@ -855,6 +856,7 @@ export const LifeCard = memo(function LifeCard({
           from={team ? teamRow?.starts[1] : Number(identityCorner.position.left ?? 0)}
           lift={headMark || bottomInset > 0 ? footMin : undefined}
           onBoundsChange={setStripBounds}
+          crowded={!!commanderDamage.plantedAttack}
           onPress={commanderDamage.onOpenTable}
         />
       ) : null}

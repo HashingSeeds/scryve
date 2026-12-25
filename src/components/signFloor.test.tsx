@@ -4,7 +4,7 @@ import { fireEvent, render } from "@testing-library/react-native"
 import { ThemeProvider } from "@/theme/context"
 
 import { stackedReadoutPlacement } from "./LifeCard"
-import { LifeControls, signFloor } from "./LifeControls"
+import { LifeControls, plantedHalves, signFloor } from "./LifeControls"
 
 const compactSidewaysReach = (34 + 0.72 * 30) / 2
 
@@ -122,6 +122,68 @@ describe("LifeControls inset behavior", () => {
     expect(StyleSheet.flatten(screen.getByTestId("life-seat-1--1").props.style).paddingTop).toBe(
       style.paddingTop,
     )
+  })
+})
+
+describe("planted commander attack", () => {
+  it.each([
+    { name: "row", stacked: false, flipped: false },
+    { name: "stacked", stacked: true, flipped: false },
+    { name: "stacked upside down", stacked: true, flipped: true },
+  ])("keeps each $name touch target on its own side of the line", ({ stacked, flipped }) => {
+    const pill = stacked
+      ? { left: 4, top: 60, width: 33, height: 74 }
+      : { left: 4, top: 80, width: 80, height: 34 }
+    const { dismiss, hit } = plantedHalves({ pill, split: 26, stacked, flipped })
+    const [start, size] = stacked ? (["top", "height"] as const) : (["left", "width"] as const)
+    const [first, second] = flipped ? [hit, dismiss] : [dismiss, hit]
+    expect(first.target[start] + first.target[size]).toBe(second.target[start])
+    expect(dismiss.part[size]).toBe(26)
+    expect(dismiss.target.left).toBe(0)
+    expect(dismiss.target.height).toBeGreaterThanOrEqual(44)
+  })
+
+  it("keeps a fast run of taps dealing damage when the × lands under the finger", () => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(10_000)
+    const onHit = jest.fn()
+    const onDismiss = jest.fn()
+    const controls = (flying: boolean) => (
+      <ThemeProvider>
+        <LifeControls
+          playerName="Riley"
+          cardSize={{ width: 390, height: 200 }}
+          plantedAttack={{ attackerColor: "#C84E2B", flying, onHit, onDismiss }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>
+    )
+    const screen = render(controls(true))
+    fireEvent.press(screen.getByTestId("life-seat-1--1"))
+    screen.rerender(controls(false))
+    const pressDismissAt = (time: number) => {
+      now.mockReturnValue(time)
+      fireEvent.press(screen.getByTestId("life-seat-1-planted-dismiss"))
+    }
+
+    now.mockReturnValue(10_200)
+    fireEvent.press(screen.getByTestId("life-seat-1-planted-primary"))
+    pressDismissAt(10_300)
+    pressDismissAt(10_600)
+    expect(onHit).toHaveBeenCalledTimes(4)
+    expect(onDismiss).not.toHaveBeenCalled()
+
+    fireEvent.press(screen.getByTestId("life-seat-1-planted-primary"))
+    pressDismissAt(10_700)
+    expect(onHit).toHaveBeenCalledTimes(5)
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+
+    now.mockReturnValue(20_000)
+    screen.rerender(controls(true))
+    fireEvent.press(screen.getByTestId("life-seat-1--1"))
+    screen.rerender(controls(false))
+    pressDismissAt(20_500)
+    expect(onDismiss).toHaveBeenCalledTimes(2)
+    now.mockRestore()
   })
 })
 
