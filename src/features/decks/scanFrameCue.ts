@@ -123,10 +123,8 @@ export function heldStatus(
     inDeck: boolean
     heldScanId: number | undefined
     added: readonly { id: number; name: string }[]
-    rescanName: string | undefined
   },
 ): RawFrameStatus {
-  if (input.rescanName !== undefined && input.rescanName !== name) return "looking"
   if (!input.inDeck) return "same"
   return input.added.some((card) => card.id === input.heldScanId && card.name === name)
     ? { added: name }

@@ -220,22 +220,10 @@ describe("scanFrameCue", () => {
       inDeck: true,
       heldScanId: 7,
       added: [{ id: 7, name: "Sol Ring" }],
-      rescanName: undefined,
     }
     expect(heldStatus("Sol Ring", held)).toEqual({ added: "Sol Ring" })
     expect(heldStatus("Sol Ring", { ...held, heldScanId: undefined })).toBe("alreadyInDeck")
     expect(heldStatus("Arcane Signet", held)).toBe("alreadyInDeck")
-  })
-
-  test("a different card held during a rescan never reads as added", () => {
-    const held = {
-      inDeck: false,
-      heldScanId: 7,
-      added: [{ id: 7, name: "Sol Ring" }],
-      rescanName: "Sol Ring",
-    }
-    expect(heldStatus("Arcane Signet", held)).toBe("looking")
-    expect(heldStatus("Sol Ring", { ...held, inDeck: true })).toEqual({ added: "Sol Ring" })
   })
 
   test("resetFrameCueTiming prevents stale unsure or tooFar cues on the first frame after a pause", () => {

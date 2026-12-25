@@ -1958,8 +1958,7 @@ function ScanSession({
     })
     const { frameKey, resolved, bottomHint, judgment } = step
     // why: the card counts as in the deck from here, before add() puts it in addedRef.
-    const rescanCard = rescanTarget()
-    if (!onMatchScan && (!rescanCard || rescanCard.name === step.match.name)) {
+    if (!onMatchScan) {
       setStatus(
         singleton && !BASIC_LANDS.has(step.match.name) ? { added: step.match.name } : "same",
       )
@@ -2012,13 +2011,9 @@ function ScanSession({
       peekingCount: frameRead.peeking.length,
       sublineSuspect: frameRead.sublineSuspect,
     })
-    if (rescanTargetIdRef.current !== undefined) {
-      const existing = rescanCard
-      if (!existing) {
-        rescanTargetIdRef.current = undefined
-        return
-      }
-      if (existing.name !== step.match.name || !resolved.printing) return
+    const existing = rescanTarget()
+    if (existing?.name === step.match.name) {
+      if (!resolved.printing) return
       rescanTargetIdRef.current = undefined
       const rescanFoilFeatures = takeFoilAccumulator(step.match.name)
       const tally = cameraAdds.current.get(existing.id)
@@ -2067,6 +2062,8 @@ function ScanSession({
       flashFrame(SCAN_GREEN)
       return
     }
+    // why: a different card ends the rescan and scans normally; ignoring it would leave the user with no buzz and no hint.
+    rescanTargetIdRef.current = undefined
     const acceptedFoilFeatures = takeFoilAccumulator(step.match.name)
     const scanId = accept(
       {
@@ -2215,7 +2212,6 @@ function ScanSession({
       inDeck: inDeckAlready(name),
       heldScanId: scanState.current.heldScanId,
       added: addedRef.current,
-      rescanName: rescanTarget()?.name,
     })
   }
 
