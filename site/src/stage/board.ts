@@ -618,12 +618,6 @@ export function createCommanderDemo(
       active = true
       play()
     },
-    stop() {
-      active = false
-      script.cancel()
-      finish = undefined
-      layers().forEach(fadeOut)
-    },
   }
 }
 

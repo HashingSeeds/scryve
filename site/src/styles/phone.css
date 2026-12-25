@@ -34,6 +34,18 @@
   background: #000;
 }
 
+.phone .screen:focus {
+  outline: none;
+}
+
+.phone .screen:focus-visible {
+  outline: 2px solid var(--tint);
+}
+
+.app .a-primary:disabled {
+  opacity: 0.42;
+}
+
 .board-screen {
   position: absolute;
   inset: 0;

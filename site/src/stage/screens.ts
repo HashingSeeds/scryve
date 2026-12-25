@@ -172,7 +172,7 @@ export function createScreens() {
       ? `<img src="${shown.image}" alt=""/><div class="s-right"><div class="s-name"><b>${shown.name}</b><b>${money(shown.cents)}</b></div><small>#${shown.number}</small><span class="s-into">${ICONS.forward}Trade binder</span><div class="s-bar"><span>Nonfoil${ICONS.down}</span><span>${shown.set}${ICONS.down}</span></div></div>`
       : `<p>No cards scanned in this session yet.<span>Trade binder${ICONS.down}</span></p>`
     return `<div class="a-head"><span></span><b>Magic${ICONS.down}</b><span><button type="button" data-go="cards">Done</button></span></div>
-      <button class="s-camera" type="button" data-scan aria-label="Scan ${next.name}">
+      <button class="s-camera" type="button" data-scan aria-label="${shown ? `Added ${shown.name}, ${money(shown.cents)}. ${scanned.length} scanned, ${money(sum)}. ` : ""}Scan ${next.name}">
         <span class="s-card">${shown ? `<img src="${shown.image}" alt=""/>` : `<img src="${next.image}" alt=""/>`}</span>
         <span class="s-readout">${readout}</span>
         <span class="s-frame"><em class="${shown ? "added" : ""}">${shown ? `${ICONS.check}Added. Tap for another.` : "Hold a card inside the frame"}</em></span>
@@ -203,7 +203,7 @@ export function createScreens() {
         .slice(0, version === 0 ? 3 : 2)
         .map((item, index) => cardRow(item, index < 1))
         .join("")}</div>
-      ${versionsOpen ? `<div class="a-sheet" data-close><div><h4>Versions</h4>${VERSIONS.map(([label, wins], index) => `<button class="a-row version" type="button" data-version="${index}" aria-pressed="${index === version}"><b>${label}</b><span>${wins}<small>100 cards</small></span></button>`).join("")}<span class="a-outline">New version</span></div></div>` : ""}`
+      ${versionsOpen ? `<div class="a-sheet" data-close><div role="dialog" aria-label="Versions"><h4>Versions</h4>${VERSIONS.map(([label, wins], index) => `<button class="a-row version" type="button" data-version="${index}" aria-pressed="${index === version}"><b>${label}</b><span>${wins}<small>100 cards</small></span></button>`).join("")}<span class="a-outline">New version</span></div></div>` : ""}`
   }
 
   function cards() {
@@ -317,7 +317,7 @@ export function createScreens() {
       <div class="a-label"><span>Tables</span><span>${results.size}/${TABLES.length}</span></div>
       ${TABLES.map(([a, b], index) => `<button class="a-row e-table" type="button" data-table="${index + 1}"><span>${index + 1}</span><b>${a} vs ${b}</b><em>${results.get(index + 1) ?? "<small>Open</small>"}</em></button>`).join("")}
     </div><div class="a-bottom"${players ? " inert" : ""}>${open ? "<small>Enter every result first</small>" : ""}<span class="a-primary${open ? " off" : ""}">Start round 4</span></div>
-    ${players ? `<div class="a-sheet" data-close><div><h4>Table ${editing} result</h4>${counter(0, players[0])}${counter(1, players[1])}${counter(2, "Drawn games")}<button class="a-primary" type="button" data-save>Save</button></div></div>` : ""}`
+    ${players ? `<div class="a-sheet" data-close><div role="dialog" aria-label="Table ${editing} result"><h4>Table ${editing} result</h4>${counter(0, players[0])}${counter(1, players[1])}${counter(2, "Drawn games")}<button class="a-primary" type="button" data-save${games[0] === 2 && games[1] === 2 ? " disabled" : ""}>Save</button></div></div>` : ""}`
   }
 
   function tradeScreen() {
@@ -367,8 +367,8 @@ export function createScreens() {
     )
     if (!el) {
       if (!target.matches("[data-close]")) return false
+      if (editing === undefined) versionsOpen = false
       editing = undefined
-      versionsOpen = false
       return true
     }
     committed = false
@@ -385,11 +385,11 @@ export function createScreens() {
     } else if (count) {
       const [index, step] = count.split(":").map(Number)
       games = games.map((value, at) =>
-        at === index ? Math.min(2, Math.max(0, value + (step ?? 0))) : value,
+        at === index ? Math.min(at === 2 ? 3 : 2, Math.max(0, value + (step ?? 0))) : value,
       )
     } else if ("save" in el.dataset && editing !== undefined) {
       const [a = 0, b = 0, drawn = 0] = games
-      if (a + b + drawn) results.set(editing, [a, b, ...(drawn ? [drawn] : [])].join("-"))
+      results.set(editing, [a, b, ...(drawn ? [drawn] : [])].join("-"))
       editing = undefined
     } else if (side) trade.side = side === "give" ? "give" : "receive"
     else if ("search" in el.dataset) searching = !searching
@@ -439,13 +439,22 @@ export function createScreens() {
     const html = screens[screen]
     el.innerHTML = `<div class="app" data-screen="${screen}">${html()}</div>`
     const app = el.querySelector<HTMLElement>(".app")!
+    // The control that opened the sheet, for focus to return to.
+    let opener: string | undefined = "[data-versions]"
     app.addEventListener("click", (event) => {
+      const before = focusKey(document.activeElement)
+      const wasOpen = app.querySelector(".a-sheet")
       if (!tap(event.target as Element)) return
-      const focus = focusKey(document.activeElement)
       const scroll = app.querySelector(".a-page")?.scrollTop ?? 0
       app.innerHTML = html()
       app.querySelector(".a-page")?.scrollTo(0, scroll)
+      const isOpen = app.querySelector(".a-sheet")
+      if (isOpen && !wasOpen) opener = before
+      const focus = isOpen && !wasOpen ? ".a-sheet button" : isOpen || !wasOpen ? before : opener
       if (focus) app.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true })
+    })
+    app.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") app.querySelector<HTMLElement>(".a-sheet")?.click()
     })
   }
 }

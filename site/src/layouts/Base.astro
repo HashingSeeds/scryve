@@ -13,7 +13,8 @@ interface Props {
 }
 
 const { title, description } = Astro.props
-const canonical = new URL(Astro.url.pathname, Astro.site)
+// The build names pages magic.html, but they are served and linked as /magic.
+const canonical = new URL(Astro.url.pathname.replace(/(index)?\.html$/, ""), Astro.site)
 const requiredNotices = SYSTEM_IDS.flatMap((id) =>
   SYSTEMS[id].release === "general" ? SYSTEMS[id].integration.rights.requiredNotices : [],
 )

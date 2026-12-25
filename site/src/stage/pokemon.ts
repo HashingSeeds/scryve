@@ -8,7 +8,7 @@ import {
   getFourCardMenuJunction,
   type getPlayerGridLayout,
 } from "@/components/playerGridLayout"
-import { defaultStartingLife, playTableRules } from "@/features/game/playSystems"
+import { playTableRules } from "@/features/game/playSystems"
 
 import {
   findPokemon,
@@ -66,7 +66,6 @@ const SAMPLE_DAMAGE: readonly (readonly number[])[] = [
   [30, 50, 0],
   [150, 0],
 ]
-export const SAMPLE_PRIZES = [3, 4, 5, 6, 4, 5, 2, 6, 3, 5] as const
 
 const deckOf = (seat: number) => SAMPLE_DECKS[seat % SAMPLE_DECKS.length] ?? []
 
@@ -466,8 +465,7 @@ export interface PokemonDemoOptions {
   reducedMotion: MediaQueryList
 }
 
-// Plays the scripted Pokémon turn on `board`. A Pokémon table plays as it is; any other game turns
-// into Pokémon on the same seats and layout first.
+// Plays the scripted Pokémon turn on `board`.
 export function createPokemonDemo(
   board: HTMLElement,
   game: DemoGame,
@@ -517,17 +515,7 @@ export function createPokemonDemo(
   return {
     start() {
       active = true
-      if (game.setup.system === "pokemon") return script.later(0, play)
-      const count = game.setup.names.length
-      game.reset({
-        system: "pokemon",
-        startingLife: defaultStartingLife("pokemon", undefined, count),
-        values: SAMPLE_PRIZES.slice(0, count),
-      })
-    },
-    stop() {
-      active = false
-      script.cancel()
+      script.later(0, play)
     },
   }
 }

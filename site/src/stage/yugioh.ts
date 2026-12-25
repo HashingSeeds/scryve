@@ -383,9 +383,5 @@ export function createYugiohDemo(
         layout: "auto",
       })
     },
-    stop() {
-      active = false
-      script.cancel()
-    },
   }
 }

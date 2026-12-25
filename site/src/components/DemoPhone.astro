@@ -11,7 +11,7 @@ const { system, play } = Astro.props
 ---
 
 <div class="phones" data-phone data-screen="board" data-system={system} data-play={play}>
-  <div class="phone" role="group" aria-label="Live demo of the app"><div class="screen"></div></div>
+  <div class="phone" role="group" aria-label="Live demo of the app"><div class="screen" tabindex="-1"></div></div>
   <div class="phone second" role="group" aria-label="A second phone in the same game"><div class="screen"></div></div>
 </div>
 

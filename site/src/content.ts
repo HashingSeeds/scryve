@@ -96,11 +96,11 @@ export const plans = [
   ["Synced collection", "No", `${MAX_SYNC_RECORDS.toLocaleString("en")} cards`],
   ["Synced decks", `${FREE_DECK_LIMIT}`, `${MAX_PREMIUM_DECKS}`],
   ["Versions per deck", `${FREE_DECK_VERSIONS}`, `${MAX_DECK_VERSIONS}`],
-  ["Compare lists side by side", "No", "Yes"],
+  ["Compare lists in deck stats", "No", "Yes"],
 ] as const
 
 export const facts = [
-  ["No account for local play", "Sign in to sync decks or play over the internet."],
+  ["No account for local play", "Sign in to sync your decks and history."],
   ["No internet needed", "Local and nearby games work with no signal."],
   ["Seven languages", "Arabic reads right to left."],
   ["Open source, no ads", "MIT licensed on GitHub. Pro pays for the servers."],

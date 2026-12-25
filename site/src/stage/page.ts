@@ -50,7 +50,10 @@ function setUpPhone(root: HTMLElement) {
   // Tabs, menus, and back buttons inside the phone.
   root.addEventListener("click", (event) => {
     const link = (event.target as Element).closest<HTMLElement>("[data-go]")
-    if (link) go(link.dataset.go as Screen)
+    if (!link) return
+    go(link.dataset.go as Screen)
+    // The tapped control is gone, so focus moves to the screen it opened.
+    phones[0]!.focus({ preventScroll: true })
   })
   features.forEach((el) => el.addEventListener("click", () => go(el.dataset.demo as Screen)))
   select?.addEventListener("change", () => game.reset(table(select.value as PlaySystemId)))
@@ -77,7 +80,7 @@ function playDemo(root: HTMLElement, { board, game }: ReturnType<typeof setUpPho
   })
 }
 
-// Phones show only the store they can install from. styles/home.css hides the other badge.
+// Phones show only the store they can install from. styles/site.css hides the other badge.
 const { userAgent } = navigator
 if (/Android/.test(userAgent)) document.documentElement.dataset.store = "google"
 else if (/iPhone|iPad/.test(userAgent)) document.documentElement.dataset.store = "apple"
