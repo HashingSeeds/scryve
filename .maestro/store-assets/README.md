@@ -2,22 +2,20 @@
 
 ## App Store screenshots and preview (goldie)
 
-`scenes/` holds one Maestro flow per App Store screenshot, plus `preview.yaml` for the app preview video. goldie (the mchisolm0/goldie fork, checked out at `$GOLDIE_ROOT`, default `~/oss/goldie`) frames and captions them, with captions from `src/i18n/<language>/storefront.ts` (`screenshots`). Every language's captures show the app running in that language.
+`scenes/` holds one Maestro flow per store screenshot, plus `preview.yaml` for the app preview video. `goldie/render-v6.py` frames and captions the captures using device frames from goldie (the mchisolm0/goldie fork at `$GOLDIE_ROOT`, default `~/oss/goldie`) and captions from `src/i18n/<language>/storefront.ts` (`screenshots`). Every language's captures show the app running in that language.
+
+Place a local card photo at `goldie/scan-photo.jpg` (gitignored so third-party card art is never committed) before running the `scan` flow.
 
 ```bash
 pnpm convex:local                # in the background; the build bakes in its URL
-./goldie/build-ios.sh            # Release simulator app with prerelease features off
+./goldie/build-ios.sh            # Release iOS simulator app with prerelease features off
+./goldie/build-android.sh        # Release Android emulator APK with prerelease features off
 node goldie/seed.cjs             # riley's decks, games and named bots, then a snapshot
-bun goldie/maestro.ts            # every device and locale; --device, --locale, --scene, --no-scenes, --no-preview
-export GOLDIE_CONFIG="$PWD/goldie/goldie.config.ts" GOLDIE_ROOT="${GOLDIE_ROOT:-$HOME/oss/goldie}"
-bun "$GOLDIE_ROOT/src/cli.ts" frame && bun "$GOLDIE_ROOT/src/cli.ts" preview && bun "$GOLDIE_ROOT/src/cli.ts" verify
-# App Store Connect's 6.3" iPhone slot takes 1206x2622; the 6.9" tiles scale to it.
-for f in goldie/out/screenshots/iphone-6.9/*/*.png; do
-  out=${f/iphone-6.9/iphone-6.3}; mkdir -p "${out%/*}" && sips -z 2622 1206 "$f" --out "$out" >/dev/null
-done
+bun goldie/maestro.ts            # every device and locale; --device, --locale, --flow, --no-scenes, --no-preview
+mise x uv -- uv run --with pillow python3 goldie/render-v6.py
 ```
 
-`goldie/maestro.ts` signs riley+clerk_test@sow.care in once per simulator (`GOLDIE_STORE_PASSWORD`, from the shell or `~/.argent/secrets.env`), restores the seed snapshot before each language, and serves `goldie/table.mjs` so flows can seat and play bots. Output lands in `goldie/out/`.
+`goldie/maestro.ts` signs riley+clerk_test@sow.care in once per simulator or emulator (`GOLDIE_STORE_PASSWORD`, from the shell or `~/.argent/secrets.env`), restores the seed snapshot before each language, and serves `goldie/table.mjs` so flows can seat and play bots. `goldie/render-v6.py` writes the framed tiles for `iphone-6.9`, `iphone-6.3`, `ipad-13`, and `pixel-10-pro` (plus contact sheets in `goldie/out/strips/`) under `goldie/out/`.
 
 ## Board captures
 

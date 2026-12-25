@@ -122,5 +122,6 @@ store.config.json
 /store/
 scripts/replay/.*-spec.json
 
-# goldie renders store assets here
+# goldie renders store assets here, and scan-photo.jpg is a local card photo input
 goldie/out/
+goldie/scan-photo.jpg
