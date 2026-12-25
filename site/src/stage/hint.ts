@@ -20,26 +20,29 @@ const HAND = {
 
 type Point = { x: number; y: number }
 
-export const center = (el: Element): Point => {
+const center = (el: Element): Point => {
   const box = el.getBoundingClientRect()
   return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
 }
 
-// The angle of a seat's own x axis on screen, from − to +, including every rotation above it.
-export function seatAxis(seat: Element) {
-  const minus = seat.querySelector(".glyph.minus")
-  const plus = seat.querySelector(".glyph.plus")
-  if (!minus || !plus) return
-  const [from, to] = [center(minus), center(plus)]
+// A seat's two signs, in order along its own x axis.
+const signs = (seat: Element) =>
+  [...seat.querySelectorAll<HTMLElement>(".glyph")].sort((a, b) => a.offsetLeft - b.offsetLeft)
+
+// The angle of a seat's own x axis on screen, including every rotation above it.
+function seatAxis(seat: Element) {
+  const [first, last] = signs(seat)
+  if (!first || !last) return
+  const [from, to] = [center(first), center(last)]
   return (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI
 }
 
-// How much a seat is scaled on screen, from the distance between its − and + glyphs.
+// How much a seat is scaled on screen, from the distance between its signs.
 function seatScale(seat: Element) {
-  const [minus, plus] = seat.querySelectorAll<HTMLElement>(".glyph")
-  if (!minus || !plus) return
-  const span = Math.hypot(center(plus).x - center(minus).x, center(plus).y - center(minus).y)
-  return span / (plus.offsetLeft - minus.offsetLeft + (plus.offsetWidth - minus.offsetWidth) / 2)
+  const [first, last] = signs(seat)
+  if (!first || !last) return
+  const span = Math.hypot(center(last).x - center(first).x, center(last).y - center(first).y)
+  return span / (last.offsetLeft - first.offsetLeft + (last.offsetWidth - first.offsetWidth) / 2)
 }
 
 // Where a point on screen falls in an element's own unrotated, unscaled layout, given the
@@ -115,13 +118,28 @@ function lineFrames(presses: number, every: number, total: number): Keyframe[] {
 // the pentagon, so it stays put as the page scrolls without lifting its seat over the pentagon.
 // Its angle is set on screen: it reaches up and to the right, or mirrored on the left half of
 // the phone, so its wrist never hangs off the screen's side edge.
-export function showTapHint(target: Element, { presses = 1, every = 300 } = {}) {
-  const seat = target.closest<HTMLElement>(".seat")
+export function showTapHint(
+  target: Element,
+  {
+    presses = 1,
+    every = 300,
+    // The seat the hand turns and sizes to, for a target drawn over the seats.
+    seat = target.closest(".seat"),
+  }: { presses?: number; every?: number; seat?: Element | null } = {},
+) {
   const board = target.closest<HTMLElement>(".board")
   const screen = target.closest(".screen")
   const seatTurn = seat ? seatAxis(seat) : undefined
   const scale = seat ? seatScale(seat) : undefined
-  if (presses < 1 || !seat || !board || !screen || seatTurn === undefined || !scale) return
+  if (
+    presses < 1 ||
+    !(seat instanceof HTMLElement) ||
+    !board ||
+    !screen ||
+    seatTurn === undefined ||
+    !scale
+  )
+    return
   // The seat turns within the board, so the board's own angle on screen is the rest.
   const axis = seatTurn - Number(seat.dataset.rotation ?? 0)
   const spot = center(target)

@@ -1,0 +1,5 @@
+# why: the last change (−1000) holds still beside the total for 1.8s, so waitForAnimationToEnd returns before it clears.
+# Maestro has no sleep, so this waits out an id that never appears.
+appId: ${APP_ID}
+---
+- extendedWaitUntil: {visible: {id: never-on-screen}, timeout: 4000, optional: true}

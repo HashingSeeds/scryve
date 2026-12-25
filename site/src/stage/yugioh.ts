@@ -315,7 +315,7 @@ export interface YugiohDemoOptions {
   reducedMotion: MediaQueryList
 }
 
-// The tour's Yu-Gi-Oh! turn: a duel, so two seats at 8000. The seat facing the viewer opens its
+// The scripted Yu-Gi-Oh! turn: a duel, so two seats at 8000. The seat facing the viewer opens its
 // calculator, types an attack and taps Damage, then opens it again, where the trail shows that
 // change, and halves. Each tap clicks the real control, and the visitor's own tap ends the run.
 export function createYugiohDemo(
@@ -382,10 +382,6 @@ export function createYugiohDemo(
         values: [],
         layout: "auto",
       })
-    },
-    stop() {
-      active = false
-      script.cancel()
     },
   }
 }
