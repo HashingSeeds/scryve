@@ -4,6 +4,7 @@ import {
   observeFrameCue,
   resetFrameCueTiming,
   resolveFrameCue,
+  singletonStatus,
   type RawFrameStatus,
   TOO_FAR_CLEAR_DELAY_MS,
   TOO_FAR_SHOW_DELAY_MS,
@@ -212,6 +213,13 @@ describe("scanFrameCue", () => {
         status: { added: "Sol Ring" },
       }),
     ).toEqual({ kind: "added" })
+  })
+
+  test("a singleton card reads as added while its own scan is held, and as in the deck when a second copy is", () => {
+    const added = [{ id: 7, name: "Sol Ring" }]
+    expect(singletonStatus("Sol Ring", 7, added)).toEqual({ added: "Sol Ring" })
+    expect(singletonStatus("Sol Ring", undefined, added)).toBe("alreadyInDeck")
+    expect(singletonStatus("Arcane Signet", 7, added)).toBe("alreadyInDeck")
   })
 
   test("resetFrameCueTiming prevents stale unsure or tooFar cues on the first frame after a pause", () => {

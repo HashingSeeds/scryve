@@ -117,6 +117,17 @@ export function observeFrameCue(
   }
 }
 
+// Status for a held card the deck may hold only once: this scan's own copy, or a second one that was turned away.
+export function singletonStatus(
+  name: string,
+  heldScanId: number | undefined,
+  added: readonly { id: number; name: string }[],
+): RawFrameStatus {
+  return added.some((card) => card.id === heldScanId && card.name === name)
+    ? { added: name }
+    : "alreadyInDeck"
+}
+
 export function resolveFrameCue(
   state: FrameCueState,
   input: {

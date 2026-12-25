@@ -159,6 +159,7 @@ import {
   observeFrameCue,
   resetFrameCueTiming,
   resolveFrameCue,
+  singletonStatus,
   type FrameCue,
   type RawFrameStatus,
 } from "./scanFrameCue"
@@ -2206,10 +2207,9 @@ function ScanSession({
           set: setLock.trim().toUpperCase(),
         }),
       }
-    if (!inDeckAlready(name)) return "same"
-    // why: the copy this scan just added is in the deck too, and only a second copy was turned away.
-    const heldAdd = addedRef.current.find((card) => card.id === scanState.current.heldScanId)
-    return heldAdd?.name === name ? { added: name } : "alreadyInDeck"
+    return inDeckAlready(name)
+      ? singletonStatus(name, scanState.current.heldScanId, addedRef.current)
+      : "same"
   }
 
   function showSameCard(name: string) {
