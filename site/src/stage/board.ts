@@ -35,7 +35,7 @@ import {
   type MenuSpot,
   type PokemonTableEvent,
 } from "./pokemon"
-import { createCalculators, hasCalculator } from "./yugioh"
+import { calculatorButtonHtml, createCalculators, hasCalculator } from "./yugioh"
 
 // The game menu button, ported from the app's dark keystone shape
 // (src/components/GameMenuButtonShape.tsx) and three-bar glyph (GameRadialMenu.tsx).
@@ -624,17 +624,10 @@ function seatName(game: DemoGame, seat: number) {
   return game.setup.names[seat] ?? `Player ${seat + 1}`
 }
 
-function seatInnerHtml(
-  game: DemoGame,
-  seat: number,
-  interactive: boolean,
-  bag: { button: string; roll: string },
-) {
+function seatInnerHtml(game: DemoGame, seat: number, bag: { button: string; roll: string }) {
   const value = game.life[seat] ?? 0
   const name = seatName(game, seat)
-  const controls = interactive
-    ? `<button class="hit minus" data-seat="${seat}" data-dir="-1" aria-label="${name}, minus"></button><button class="hit plus" data-seat="${seat}" data-dir="1" aria-label="${name}, plus"></button>`
-    : ""
+  const controls = `<button class="hit minus" data-seat="${seat}" data-dir="-1" aria-label="${name}, minus"></button><button class="hit plus" data-seat="${seat}" data-dir="1" aria-label="${name}, plus"></button>`
   return `<span class="glyph minus" data-glyph="${seat}:-1">−</span>
       <span class="center"><span class="life" data-life="${seat}" data-digits="${String(value).length}">${value}</span></span>
       <span class="glyph plus" data-glyph="${seat}:1">+</span>
@@ -642,24 +635,24 @@ function seatInnerHtml(
       ${controls}${bag.button}`
 }
 
-export function mountBoard(el: HTMLElement, game: DemoGame, { interactive = true } = {}) {
-  const recent = new Map<number, { total: number; timer: number }>()
-  const placements = new Map<number, SeatPlacement>()
-  const pokemon = createPokemonSeats(game, (seat) => renderSeat(seat))
-  const calculators = createCalculators(el, game)
-  const bags = createBags(() => game.setup.system)
+type Calculators = ReturnType<typeof createCalculators>
+
+// A board's markup, from the game and what each seat has open.
+function createBoardView(
+  game: DemoGame,
+  pokemon: ReturnType<typeof createPokemonSeats>,
+  bags: ReturnType<typeof createBags>,
+  calculatorHtml: Calculators["html"],
+) {
   const isPokemon = () => game.setup.system === "pokemon"
-  // The board is the app's 390 point wide screen, scaled, so the calculator can size in points.
-  new ResizeObserver(() => el.style.setProperty("--app-pt", `${el.offsetWidth / 390}px`)).observe(
-    el,
-  )
 
   function pokemonHtml(placement: SeatPlacement) {
+    const name = seatName(game, placement.seat)
     return pokemon.html({
       ...placement,
-      name: seatName(game, placement.seat),
+      name,
       mark: croppedMarkSvg(seatShape(placement.seat), "#fff"),
-      bag: bags.buttonHtml(placement.seat, seatName(game, placement.seat)),
+      bag: bags.buttonHtml(placement.seat, name),
       roll: bags.chipHtml(placement.seat),
     })
   }
@@ -669,27 +662,22 @@ export function mountBoard(el: HTMLElement, game: DemoGame, { interactive = true
     const name = seatName(game, seat)
     const inner = isPokemon()
       ? pokemonHtml(placement)
-      : seatInnerHtml(game, seat, interactive, {
+      : seatInnerHtml(game, seat, {
           button: bags.buttonHtml(seat, name),
           roll: bags.chipHtml(seat),
         })
     const calculator =
-      interactive && !isPokemon() && hasCalculator(game.setup.system)
-        ? calculators.html({ ...placement, name: seatName(game, seat), color: seatColor(seat) })
+      !isPokemon() && hasCalculator(game.setup.system)
+        ? calculatorHtml({ ...placement, name, color: seatColor(seat) })
         : ""
-    return `<div class="seat${isPokemon() ? " pk-seat" : ""}" data-player="${seat}" data-rotation="${rotation}" style="--seat:${seatColor(seat)}"${interactive ? "" : " inert"}>
+    return `<div class="seat${isPokemon() ? " pk-seat" : ""}" data-player="${seat}" data-rotation="${rotation}" style="--seat:${seatColor(seat)}">
     <div class="seat-in">${inner}${calculator}${bags.sheetHtml(seat, name)}</div>
   </div>`
   }
 
-  function render() {
+  function boardHtml() {
     const { rows, menu } = phoneRows(game)
-    placements.clear()
-    rows.forEach((row) =>
-      row.seats.forEach((placement) => placement && placements.set(placement.seat, placement)),
-    )
-    el.classList.add("board")
-    el.innerHTML =
+    return (
       rows
         .map(
           (row) =>
@@ -701,6 +689,40 @@ export function mountBoard(el: HTMLElement, game: DemoGame, { interactive = true
         )
         .join("") +
       `<span class="pentagon" style="left:${menu.x * 100}%;top:${menu.y * 100}%" aria-hidden="true">${pentagonSvg()}</span>`
+    )
+  }
+
+  return { pokemonHtml, boardHtml }
+}
+
+// The board as it first appears. The build puts it in the page, so the phone is never empty while
+// the script loads.
+export function firstBoard(game: DemoGame) {
+  const { boardHtml } = createBoardView(
+    game,
+    createPokemonSeats(game, () => {}),
+    createBags(() => game.setup.system),
+    ({ seat, name }) => calculatorButtonHtml(seat, name),
+  )
+  return { html: boardHtml(), menu: phoneRows(game).menu }
+}
+
+export function mountBoard(el: HTMLElement, game: DemoGame) {
+  const recent = new Map<number, { total: number; timer: number }>()
+  const placements = new Map<number, SeatPlacement>()
+  const pokemon = createPokemonSeats(game, (seat) => renderSeat(seat))
+  const calculators = createCalculators(el, game)
+  const bags = createBags(() => game.setup.system)
+  const { pokemonHtml, boardHtml } = createBoardView(game, pokemon, bags, calculators.html)
+  const isPokemon = () => game.setup.system === "pokemon"
+
+  function render() {
+    placements.clear()
+    seatRows(game)
+      .flat()
+      .forEach((placement) => placements.set(placement.seat, placement))
+    el.classList.add("board")
+    el.innerHTML = boardHtml()
   }
 
   // Redraws one Pokémon seat, keeping keyboard focus on the same control.

@@ -1,3 +1,12 @@
+/* Rubik, latin subset, one variable file for every weight (license beside it). It ships inside this
+   stylesheet, so text never paints blank or in another font first. */
+@font-face {
+  font-family: "Rubik";
+  src: url("../assets/fonts/Rubik-latin.woff2?inline") format("woff2");
+  font-weight: 300 900;
+  font-display: block;
+}
+
 /* Tokens mirror the app's dark theme (src/theme/colorsDark.ts). */
 :root {
   color-scheme: dark;
@@ -128,7 +137,7 @@ figure {
     padding: 0 12px;
   }
 
-  /* Phones get their own store's badge beside the button (stage/page.ts finds which). */
+  /* Phones get their own store's badge beside the button (layouts/Base.astro finds which). */
   :root[data-store="apple"] .get [data-badge="google"],
   :root[data-store="google"] .get [data-badge="apple"] {
     display: none;

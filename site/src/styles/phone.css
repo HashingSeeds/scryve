@@ -3,6 +3,8 @@
 .phones {
   /* The screen inside the frame over 390 points. */
   --scale: 0.805;
+  /* One of the app's points, for the board's own controls (board.css). */
+  --app-pt: calc(var(--scale) * 1px);
   position: relative;
   width: 332px;
   aspect-ratio: 332 / 698;

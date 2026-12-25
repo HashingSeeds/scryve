@@ -3,27 +3,15 @@ import type { PlaySystemId } from "@/features/game/playSystems"
 import { createCommanderDemo, createDemoGame } from "./board"
 import { showTapHint } from "./hint"
 import { createPokemonDemo } from "./pokemon"
-import { createScreens, type Screen } from "./screens"
+import { createScreens, demoTable, type Screen } from "./screens"
 import { createDemoScript } from "./script"
-import { demoStartingLife, gameExtras } from "./systems"
 import { createYugiohDemo } from "./yugioh"
 
-const NAMES = ["Maya", "Devon", "Priya", "Jonas", "Sam", "Alex", "Rosa", "Theo", "Nia", "Kai"]
 // Commander damage the demo player deals to each successive opponent.
 const COMMANDER_DAMAGE = [3, 3]
 const FIRST_HINT_MS = 900
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
-
-function table(system: PlaySystemId, seats = gameExtras(system).seats ?? 2) {
-  return {
-    system,
-    startingLife: demoStartingLife(system),
-    names: NAMES.slice(0, seats),
-    values: (gameExtras(system).values ?? []).slice(0, seats),
-    layout: "auto" as const,
-  }
-}
 
 function setUpPhone(root: HTMLElement) {
   const system = root.dataset.system as PlaySystemId
@@ -31,8 +19,8 @@ function setUpPhone(root: HTMLElement) {
   const features = [...document.querySelectorAll<HTMLElement>("[data-demo]")]
   const copy = [...document.querySelectorAll<HTMLElement>("[data-copy]")]
   const select = document.querySelector<HTMLSelectElement>("[data-game-select]")
-  const game = createDemoGame(table(system))
-  const nearby = createDemoGame(table("mtg", 4))
+  const game = createDemoGame(demoTable(system))
+  const nearby = createDemoGame(demoTable("mtg", 4))
   const mount = createScreens()
 
   function go(screen: Screen) {
@@ -58,7 +46,7 @@ function setUpPhone(root: HTMLElement) {
     ;(sheet ?? phone).focus({ preventScroll: true })
   })
   features.forEach((el) => el.addEventListener("click", () => go(el.dataset.demo as Screen)))
-  select?.addEventListener("change", () => game.reset(table(select.value as PlaySystemId)))
+  select?.addEventListener("change", () => game.reset(demoTable(select.value as PlaySystemId)))
   go("board")
   return { board: phones[0]!.querySelector<HTMLElement>(".board-holder")!, game }
 }
@@ -81,11 +69,6 @@ function playDemo(root: HTMLElement, { board, game }: ReturnType<typeof setUpPho
     script.end()
   })
 }
-
-// Phones show only the store they can install from. styles/site.css hides the other badge.
-const { userAgent } = navigator
-if (/Android/.test(userAgent)) document.documentElement.dataset.store = "google"
-else if (/iPhone|iPad/.test(userAgent)) document.documentElement.dataset.store = "apple"
 
 const root = document.querySelector<HTMLElement>("[data-phone]")
 if (root) playDemo(root, setUpPhone(root))

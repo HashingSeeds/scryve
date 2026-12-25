@@ -1,6 +1,9 @@
+import type { PlaySystemId } from "@/features/game/playSystems"
+
 import type { Demo } from "../content"
-import { mountBoard, type DemoGame } from "./board"
+import { createDemoGame, firstBoard, mountBoard, type DemoGame } from "./board"
 import { demoCards } from "./deck-demo"
+import { demoStartingLife, gameExtras } from "./systems"
 
 // The phone's screens, drawn at the app's own point sizes on a 390 point wide screen (styles/phone.css
 // scales them to the phone). Each mirrors one app screen; when that screen changes, change it here:
@@ -108,11 +111,32 @@ const MENU = [
   { label: "Finish", icon: ICONS.flag, color: "#a33a52" },
 ] as const
 
-function board(el: HTMLElement, { game }: PhoneContext) {
-  el.innerHTML = `<div class="board-holder"></div><button class="menu-button" type="button" aria-label="Game options" aria-expanded="false"></button><div class="menu" hidden><div class="menu-fan">${MENU.map(
+const NAMES = ["Maya", "Devon", "Priya", "Jonas", "Sam", "Alex", "Rosa", "Theo", "Nia", "Kai"]
+
+export function demoTable(system: PlaySystemId, seats = gameExtras(system).seats ?? 2) {
+  return {
+    system,
+    startingLife: demoStartingLife(system),
+    names: NAMES.slice(0, seats),
+    values: (gameExtras(system).values ?? []).slice(0, seats),
+    layout: "auto" as const,
+  }
+}
+
+const boardScreenHtml = (board = "") =>
+  `<div class="board-holder board">${board}</div><button class="menu-button" type="button" aria-label="Game options" aria-expanded="false"></button><div class="menu" hidden><div class="menu-fan">${MENU.map(
     (item, side) =>
       `<button type="button" style="--side:${side};--color:${item.color}"${"go" in item ? ` data-go="${item.go}"` : " disabled"}>${item.icon}${item.label}</button>`,
   ).join("")}</div></div>`
+
+// The board screen as it first appears, for the build to put in the page.
+export function firstScreen(system: PlaySystemId) {
+  const { html, menu } = firstBoard(createDemoGame(demoTable(system)))
+  return `<div class="board-screen" style="--menu-x:${menu.x * 100}%;--menu-y:${menu.y * 100}%">${boardScreenHtml(html)}</div>`
+}
+
+function board(el: HTMLElement, { game }: PhoneContext) {
+  el.innerHTML = boardScreenHtml()
   const holder = el.querySelector<HTMLElement>(".board-holder")!
   const button = el.querySelector<HTMLElement>(".menu-button")!
   const menu = el.querySelector<HTMLElement>(".menu")!
