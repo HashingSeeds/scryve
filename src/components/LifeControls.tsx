@@ -68,8 +68,9 @@ export interface LifeControlsProps {
   contrastCheckedForeground?: string
   compact?: boolean
   contentRotation?: LifeCardContentRotation
-  /** why: the card's screen insets in box coords; a sign floors past the inset its own box edge carries, so the home bar band or a cutout never covers it. */
+  /** why: the card's screen insets in box coords; a sign floors past the inset its own box edge carries while the total leaves room (signFloor). */
   contentInsets?: LifeCardContentInsets
+  cardSize?: { width: number; height: number }
   system?: PlaySystemId
   recentDelta?: RecentDelta
   pendingDelta?: number
@@ -127,6 +128,21 @@ export function glyphSlide(
   return {
     [SLIDE_PADDING[alongY ? "y" : "x"][gridAtFarEnd ? 1 : 0]]: Math.min(padding, run - glyphSize),
   }
+}
+
+/** why: a sign clears the system UI at its card edge, but a short seat (ten players) hasn't the room, and a sign near the edge beats one hidden behind the total. */
+export function signFloor(input: {
+  edgeInset: number
+  minimum: number
+  gap: number
+  run: number
+  lifeWidth: number
+  signLength: number
+}) {
+  const { edgeInset, minimum, gap, run, lifeWidth, signLength } = input
+  const floor = edgeInset + gap
+  if (run <= 0 || lifeWidth <= 0) return Math.max(minimum, floor)
+  return Math.max(minimum, Math.min(floor, (run - lifeWidth) / 2 - signLength))
 }
 
 export function totalTargetBox(
@@ -400,6 +416,7 @@ export function LifeControls({
   compact,
   contentRotation = 0,
   contentInsets,
+  cardSize,
   system,
   recentDelta: recentDeltaStore = NO_RECENT_DELTA,
   pendingDelta = 0,
@@ -421,7 +438,7 @@ export function LifeControls({
   } = useAppTheme()
   const anchors = useFlingAnchors()
   const { fontScale } = useWindowDimensions()
-  const [zonesSize, setZonesSize] = useState({ width: 0, height: 0 })
+  const [zonesSize, setZonesSize] = useState(() => cardSize ?? { width: 0, height: 0 })
   const [plantedPrimarySize, setPlantedPrimarySize] = useState<{
     width: number
     height: number
@@ -451,6 +468,7 @@ export function LifeControls({
   const sideways = Math.abs(contentRotation) === 90
   const glyphSize = compact ? COMPACT_GLYPH_SIZE : GLYPH_SIZE
   const glyphScale = Math.min(fontScale, LIFE_MAX_FONT_SCALE)
+  const glyphInk = DIGIT_INK_HEIGHT * glyphSize * glyphScale
   const lineHeight =
     (compact ? COMPACT_LIFE_GLYPH_LINE_HEIGHT : LIFE_GLYPH_LINE_HEIGHT) * glyphScale
   // why: matching the glyph's line height keeps the ring even and scaled with system text without shifting sideways controls when it turns on.
@@ -641,7 +659,11 @@ export function LifeControls({
         testID="life-control-zones"
         pointerEvents="box-none"
         onLayout={({ nativeEvent: { layout } }) =>
-          setZonesSize({ width: layout.width, height: layout.height })
+          setZonesSize((current) =>
+            current.width === layout.width && current.height === layout.height
+              ? current
+              : { width: layout.width, height: layout.height },
+          )
         }
         style={zonesStyle}
       >
@@ -651,12 +673,29 @@ export function LifeControls({
           const zoneEdge = sideways ? sidewaysZoneEdge(pinsToTopEdge) : edge
           const showingDelta = direction * recentDelta > 0
           const feedback = showingDelta ? formatSigned(recentDelta) : glyph
+          // why: a delta wider than the glyph would cross the ring, so the ring shows only around the − glyph.
+          const outlined = !!targetInk && direction === -1 && !disabled && !locked && !showingDelta
+          // why: zoneEdge is the box edge every rotation pins the glyph to.
+          const edgeInset = contentInsets?.[zoneEdge] ?? 0
+          const restReach = outlined
+            ? targetOutlineSize
+            : sideways
+              ? (lineHeight + glyphInk) / 2
+              : glyphInk
+          const glyphFloor = signFloor({
+            edgeInset,
+            minimum: spacing.xs,
+            gap: spacing.xxs,
+            run,
+            lifeWidth,
+            signLength: restReach,
+          })
           const deltaSize = showingDelta
             ? getDeltaFontSizeThatFits({
                 text: feedback,
                 baseSize: glyphSize,
-                run: sideways ? zonesSize.height : zonesSize.width,
-                inset: spacing.xs,
+                run,
+                inset: glyphFloor,
                 lifeFontSize,
                 lifeDigits,
                 fontScale,
@@ -665,15 +704,8 @@ export function LifeControls({
           // why: a sideways glyph turns inside its unturned box, so a delta wider than the line height would reach past the card edge; move it inward by that overhang.
           const slide =
             obstacle?.edge === zoneEdge
-              ? glyphSlide(
-                  obstacle,
-                  zonesSize,
-                  DIGIT_INK_HEIGHT * glyphSize * glyphScale,
-                  spacing.xxs,
-                )
+              ? glyphSlide(obstacle, zonesSize, glyphInk, spacing.xxs)
               : undefined
-          // why: a delta wider than the glyph would cross the ring, so the ring shows only around the − glyph.
-          const outlined = !!targetInk && direction === -1 && !disabled && !locked && !showingDelta
           const overhang =
             sideways && deltaSize
               ? Math.max((getDeltaTextWidth(feedback, deltaSize, fontScale) - lineHeight) / 2, 0)
@@ -682,8 +714,6 @@ export function LifeControls({
           const plantedReserved =
             direction === -1 && !!plantedAttack && !locked && (plantedOnly || !disabled)
           const plantedHere = plantedReserved && plantedLanded
-          // why: a sign floors past the inset its own box edge carries (the home bar band, a cutout), so it never sits under system UI; zoneEdge is the box edge every rotation pins the glyph to.
-          const glyphFloor = Math.max(spacing.xs, (contentInsets?.[zoneEdge] ?? 0) + spacing.xxs)
           const zoneBaseStyle = [
             themed($zone),
             sideways
