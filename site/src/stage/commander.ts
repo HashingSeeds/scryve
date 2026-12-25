@@ -54,6 +54,9 @@ function pickerHtml(game: DemoGame, rows: Rows, source: number) {
 // The planted sword's edge and total gaps, and how far a hit jabs it, in app points.
 const PLANT_GAP = 4
 const STAB = 10
+// × lands where the − was. Someone tapping − through the landing is still dealing damage until they
+// pause this long.
+const BURST_MS = 500
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
@@ -69,6 +72,8 @@ function plant(board: HTMLElement, target: number, color: string) {
   )
   const pill = inner.querySelector<HTMLElement>(".cmd-plant")
   if (!pill) return
+  // A bag opened during the flight covers it until it closes.
+  pill.inert = !!inner.querySelector(".bag-sheet")
   const edge = (PLANT_GAP * board.offsetWidth) / APP_WIDTH
   const room = (inner.clientWidth - life.offsetWidth) / 2 - pill.offsetWidth
   const left = Math.max(edge, room / 2)
@@ -106,6 +111,9 @@ function stab(board: HTMLElement, target: number) {
 export function createCommander(board: HTMLElement, game: DemoGame, rows: () => Rows) {
   let attack: { source: number; target?: number } | undefined
   let callOff = () => {}
+  let flying = false
+  // When the last tap of a burst that began in flight landed.
+  let burst = -Infinity
 
   const markOf = (seat: number) =>
     board.querySelector<HTMLElement>(`[data-cmd="mark"][data-seat="${seat}"]`)
@@ -132,6 +140,8 @@ export function createCommander(board: HTMLElement, game: DemoGame, rows: () => 
     attack = next
     callOff()
     callOff = () => {}
+    flying = false
+    burst = -Infinity
     board.querySelectorAll(".cmd-picker, .cmd-plant").forEach((el) => el.remove())
     board.querySelectorAll(".cmd-mark.thrown").forEach((el) => el.classList.remove("thrown"))
     if (!attack) return
@@ -145,9 +155,15 @@ export function createCommander(board: HTMLElement, game: DemoGame, rows: () => 
     const mark = markOf(source)
     const minus = board.querySelector<HTMLElement>(`[data-glyph="${target}:-1"]`)
     const color = seatColor(source)
-    const onLand = () => plant(board, target, color)
+    const onLand = () => {
+      flying = false
+      // The visitor may have left the board while the sword flew.
+      if (board.isConnected) plant(board, target, color)
+      else set(undefined)
+    }
     mark?.classList.add("thrown")
     if (!mark || !minus || reducedMotion()) return onLand()
+    flying = true
     callOff = throwSword({ board, mark, minus, color, onLand })
   }
 
@@ -160,6 +176,7 @@ export function createCommander(board: HTMLElement, game: DemoGame, rows: () => 
         const hit = tapped.closest<HTMLElement>(".hit")
         if (!hit || !attack) return false
         if (hit.matches(".minus") && Number(hit.dataset.seat) === attack.target) {
+          burst = flying ? performance.now() : -Infinity
           stab(board, attack.target)
           game.strike(attack.source, attack.target)
           return true
@@ -169,6 +186,17 @@ export function createCommander(board: HTMLElement, game: DemoGame, rows: () => 
         return false
       }
       const { source, target } = attack ?? {}
+      if (
+        control.dataset.cmd === "done" &&
+        source !== undefined &&
+        target !== undefined &&
+        performance.now() - burst < BURST_MS
+      ) {
+        burst = performance.now()
+        stab(board, target)
+        game.strike(source, target)
+        return true
+      }
       let next: string | undefined
       if (control.dataset.cmd === "mark") {
         set(source === seat ? undefined : { source: seat })
