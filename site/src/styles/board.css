@@ -141,6 +141,25 @@
   right: calc(var(--pt) * 8);
 }
 
+/* A life seat across the table keeps − on the screen's left, as the app's LifeControls does. */
+.seat[data-rotation="180"]:not(.pk-seat) :is(.glyph.minus, .hit.minus) {
+  right: calc(var(--pt) * 8);
+  left: auto;
+}
+
+.seat[data-rotation="180"]:not(.pk-seat) :is(.glyph.plus, .hit.plus) {
+  right: auto;
+  left: calc(var(--pt) * 8);
+}
+
+.seat[data-rotation="180"]:not(.pk-seat) .hit.minus {
+  right: 0;
+}
+
+.seat[data-rotation="180"]:not(.pk-seat) .hit.plus {
+  left: 0;
+}
+
 .who {
   position: absolute;
   bottom: var(--edge);

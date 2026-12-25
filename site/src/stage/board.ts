@@ -104,9 +104,10 @@ function fitDeltas(root: Element) {
     const parent = glyph.parentElement
     const total = parent?.querySelector<HTMLElement>(".life, .pk-hp")
     if (!glyph.classList.contains("delta") || !parent || !total) continue
-    const inset = glyph.classList.contains("plus")
-      ? parent.clientWidth - glyph.offsetLeft - glyph.offsetWidth
-      : glyph.offsetLeft
+    const inset = Math.min(
+      glyph.offsetLeft,
+      parent.clientWidth - glyph.offsetLeft - glyph.offsetWidth,
+    )
     const room = (parent.clientWidth - total.offsetWidth) / 2 - inset - DELTA_LIFE_GAP_PX
     if (glyph.offsetWidth <= room) continue
     const size = parseFloat(getComputedStyle(glyph).fontSize)

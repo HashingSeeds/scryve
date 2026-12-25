@@ -25,21 +25,24 @@ const center = (el: Element): Point => {
   return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
 }
 
-// The angle of a seat's own x axis on screen, from − to +, including every rotation above it.
+// A seat's two signs, in order along its own x axis.
+const signs = (seat: Element) =>
+  [...seat.querySelectorAll<HTMLElement>(".glyph")].sort((a, b) => a.offsetLeft - b.offsetLeft)
+
+// The angle of a seat's own x axis on screen, including every rotation above it.
 function seatAxis(seat: Element) {
-  const minus = seat.querySelector(".glyph.minus")
-  const plus = seat.querySelector(".glyph.plus")
-  if (!minus || !plus) return
-  const [from, to] = [center(minus), center(plus)]
+  const [first, last] = signs(seat)
+  if (!first || !last) return
+  const [from, to] = [center(first), center(last)]
   return (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI
 }
 
-// How much a seat is scaled on screen, from the distance between its − and + glyphs.
+// How much a seat is scaled on screen, from the distance between its signs.
 function seatScale(seat: Element) {
-  const [minus, plus] = seat.querySelectorAll<HTMLElement>(".glyph")
-  if (!minus || !plus) return
-  const span = Math.hypot(center(plus).x - center(minus).x, center(plus).y - center(minus).y)
-  return span / (plus.offsetLeft - minus.offsetLeft + (plus.offsetWidth - minus.offsetWidth) / 2)
+  const [first, last] = signs(seat)
+  if (!first || !last) return
+  const span = Math.hypot(center(last).x - center(first).x, center(last).y - center(first).y)
+  return span / (last.offsetLeft - first.offsetLeft + (last.offsetWidth - first.offsetWidth) / 2)
 }
 
 // Where a point on screen falls in an element's own unrotated, unscaled layout, given the
