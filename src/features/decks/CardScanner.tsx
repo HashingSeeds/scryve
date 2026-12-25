@@ -377,6 +377,7 @@ function confidenceBorderStyle(level: ConfidenceLevel, darkSurface: boolean): Vi
 
 const FRAME_WIDTH = 0.88
 const FRAME_FLASH_MS = 400
+const LANDED_COVER_MS = 250
 const SESSION_PULSE_DELAY_MS = Math.round(SCAN_FLIGHT_MS * 0.65)
 const READOUT_PADDING = 10
 const PILL_HIT_SLOP = { top: spacing.xs, bottom: spacing.xs }
@@ -948,6 +949,7 @@ function ScanSession({
     name: string
     initialImageUrl?: string
     previousCard?: ScannedCard
+    landed?: boolean
     from?: ReturnType<typeof outlinedCardInView>
   }>()
   const flightTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -1375,10 +1377,11 @@ function ScanSession({
       previousCard: previousCard?.id !== card.id ? previousCard : undefined,
       from: outlinedCard.current,
     })
-    flightTimer.current = setTimeout(
-      () => setFlight((current) => (current?.id === card.id ? undefined : current)),
-      SCAN_FLIGHT_MS,
-    )
+    flightTimer.current = setTimeout(() => {
+      setFlight((current) => current && { ...current, landed: true })
+      // why: the landed card covers the thumbnail while its art fades in, so the slot never blinks empty.
+      flightTimer.current = setTimeout(() => setFlight(undefined), LANDED_COVER_MS)
+    }, SCAN_FLIGHT_MS)
   }
 
   function count({ cardCorners, detection, processingMs, acquisition }: CardPhotoText) {
@@ -2662,7 +2665,7 @@ function ScanSession({
   const displayCard = pendingOffer?.card ?? last
   const flyingCard = flight ? added.find((card) => card.id === flight.id) : undefined
   const flightImageUrl = flyingCard?.imageUrl ?? flight?.initialImageUrl
-  const displayInFlight = Boolean(flight && displayCard && flight.id === displayCard.id)
+  const displayInFlight = Boolean(flight && !flight.landed && flight.id === displayCard?.id)
   // why: the art and its confidence border must describe one card, so the last card keeps both until the new one lands.
   const thumbCard = displayInFlight ? flight?.previousCard : displayCard
   const failedCount = added.filter((card) => card.state === "failed").length
