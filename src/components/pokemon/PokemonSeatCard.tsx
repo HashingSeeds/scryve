@@ -210,6 +210,11 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
   const padding = cramped ? spacing.xxs : spacing.xs
   const benchChip = benchChipMetrics(cramped, fontScale)
   const identityMetrics = seatIdentityMetrics(cramped)
+  // why: an inset already keeps clear of the camera and home indicator, so it replaces the rows' edge gap instead of adding to it.
+  const sidePadding = {
+    left: padding + Math.max(insets.left - identityMetrics.edge, 0),
+    right: padding + Math.max(insets.right - identityMetrics.edge, 0),
+  }
   const prizeRowHeight = seatMarkArt(shape ?? shapeForSeat(seatNumber), cramped).height
   const edges = CONTENT_EDGES[contentRotation]
   // why: boards hide the status bar and a cutout ends at least 11pt above its inset, so a full-width row rises until its name line meets that line. A roll chip and the stale line are taller than the name, so they keep it put.
@@ -464,7 +469,7 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
   const ownershipLabel = ownership ? translate(`board:seat.ownership.${ownership}`) : undefined
   const heroDigits = shown ? String(pokemonReadout(shown)).length : 1
   const fontSize = heroFontSize({
-    width: layer.width - padding * 2 - insets.left - insets.right,
+    width: layer.width - sidePadding.left - sidePadding.right,
     height:
       layer.height -
       padding * 2 -
@@ -488,6 +493,8 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
     themed($bar),
     {
       backgroundColor: ink === "#FFFFFF" ? BAR_ON_DARK : BAR_ON_LIGHT,
+      left: Math.max(spacing.xs, insets.left),
+      right: Math.max(spacing.xs, insets.right),
       bottom: padding * 2 + insets.bottom + bottomRowLift + prizeRowHeight + benchChip.height,
     },
   ]
@@ -534,8 +541,8 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
           {
             paddingTop: Math.max(padding + insets.top, clearance.top),
             paddingBottom: padding + insets.bottom,
-            paddingLeft: padding + insets.left,
-            paddingRight: padding + insets.right,
+            paddingLeft: sidePadding.left,
+            paddingRight: sidePadding.right,
           },
           !readyToLayout && $hidden,
         ]}
@@ -1637,9 +1644,6 @@ const $prizes: ThemedStyle<ViewStyle> = ({ spacing, radius }) => ({
 const $prizesSlot: ViewStyle = { maxWidth: "100%", marginLeft: "auto" }
 const $bar: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   position: "absolute",
-  left: spacing.xs,
-  right: spacing.xs,
-  bottom: spacing.xs,
   borderRadius: 14,
   padding: spacing.xs,
   gap: spacing.xs,
