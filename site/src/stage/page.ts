@@ -52,8 +52,10 @@ function setUpPhone(root: HTMLElement) {
     const link = (event.target as Element).closest<HTMLElement>("[data-go]")
     if (!link) return
     go(link.dataset.go as Screen)
-    // The tapped control is gone, so focus moves to the screen it opened.
-    phones[0]!.focus({ preventScroll: true })
+    // The tapped control is gone, so focus moves to the screen it opened, or the sheet over it.
+    const phone = phones[0]!
+    const sheet = phone.querySelector<HTMLElement>(".a-sheet button")
+    ;(sheet ?? phone).focus({ preventScroll: true })
   })
   features.forEach((el) => el.addEventListener("click", () => go(el.dataset.demo as Screen)))
   select?.addEventListener("change", () => game.reset(table(select.value as PlaySystemId)))

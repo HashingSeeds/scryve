@@ -436,6 +436,7 @@ export function createScreens() {
   return function mount(el: HTMLElement, phone: number, screen: Screen, context: PhoneContext) {
     if (screen === "board" || screen === "nearby")
       return el.replaceChildren(boardScreen(screen, phone, context))
+    editing = undefined
     const html = screens[screen]
     el.innerHTML = `<div class="app" data-screen="${screen}">${html()}</div>`
     const app = el.querySelector<HTMLElement>(".app")!
@@ -451,7 +452,9 @@ export function createScreens() {
       const isOpen = app.querySelector(".a-sheet")
       if (isOpen && !wasOpen) opener = before
       const focus = isOpen && !wasOpen ? ".a-sheet button" : isOpen || !wasOpen ? before : opener
-      if (focus) app.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true })
+      const target = focus ? app.querySelector<HTMLElement>(focus) : undefined
+      // A control that left with its row hands focus to the screen.
+      ;(target ?? el).focus({ preventScroll: true })
     })
     app.addEventListener("keydown", (event) => {
       if (event.key === "Escape") app.querySelector<HTMLElement>(".a-sheet")?.click()

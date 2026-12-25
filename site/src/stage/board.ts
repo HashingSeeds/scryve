@@ -457,9 +457,8 @@ export interface CommanderDemoOptions {
   reducedMotion: MediaQueryList
 }
 
-// Plays the commander damage sequence on `board` while armed with `start()`, and puts the
-// board back with `stop()`. It layers markup over the board's seats instead of re-rendering,
-// so everything can fade. It replays whenever the game resets (the pickers change the board),
+// Plays the commander damage sequence on `board` once `start()` runs. It layers markup over
+// the board's seats instead of re-rendering, so everything can fade. It replays whenever the game resets (the pickers change the board),
 // and hands back the life it took so replaying always starts from the same board. The visitor's
 // own tap ends assign mode where it stands, with the damage dealt so far on each seat's strip.
 export function createCommanderDemo(
