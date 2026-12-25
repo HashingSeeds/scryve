@@ -202,12 +202,6 @@ export function createDemoGame(initial: DemoGameSetup) {
     lifeChanges(seat: number) {
       return history.flatMap((change) => (change.seat === seat ? change.delta : []))
     },
-    undo() {
-      const last = history.pop()
-      if (!last) return
-      life = life.map((value, index) => (index === last.seat ? value - last.delta : value))
-      emit({ type: "change", seat: last.seat, delta: -last.delta })
-    },
     // Runs a table action through the app's reducer, so Pokémon damage, knockouts, and the
     // prizes they take work as they do in the app. False when the table rejects the action.
     act(action: TableAction) {
@@ -246,20 +240,6 @@ export function createDemoGame(initial: DemoGameSetup) {
       life = startingValues(setup)
       table = startingTable(setup)
       history.length = 0
-      emit({ type: "reset" })
-    },
-    // The whole game as it stands, for `restore` to put back after a demo borrows the board.
-    snapshot() {
-      return { setup, life, table, history: [...history] }
-    },
-    restore(saved: {
-      setup: typeof setup
-      life: typeof life
-      table: typeof table
-      history: typeof history
-    }) {
-      ;({ setup, life, table } = saved)
-      history.splice(0, history.length, ...saved.history)
       emit({ type: "reset" })
     },
   }

@@ -20,13 +20,13 @@ const HAND = {
 
 type Point = { x: number; y: number }
 
-export const center = (el: Element): Point => {
+const center = (el: Element): Point => {
   const box = el.getBoundingClientRect()
   return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
 }
 
 // The angle of a seat's own x axis on screen, from − to +, including every rotation above it.
-export function seatAxis(seat: Element) {
+function seatAxis(seat: Element) {
   const minus = seat.querySelector(".glyph.minus")
   const plus = seat.querySelector(".glyph.plus")
   if (!minus || !plus) return

@@ -57,7 +57,7 @@ const SAMPLE_DECKS: readonly (readonly PokemonCard[])[] = [
   [card("Dragonite ex", 330), card("Dratini", 70), card("Dragonair", 90), card("Snorlax", 150)],
 ]
 // Damage on each seat's Active (its deck's first card), then on its bench, in deck order.
-// Maya's first bench Pokémon is two hits from a knockout for the tour's demo.
+// Maya's first bench Pokémon is two hits from a knockout for its demo.
 const SAMPLE_DAMAGE: readonly (readonly number[])[] = [
   [120, 50, 30],
   [60, 20, 0],
@@ -450,7 +450,7 @@ const inSeat = (seat: number, selector: string) => `.seat[data-player="${seat}"]
 const damageIn = (seat: number) => inSeat(seat, '[data-pk="damage"][data-dir="-1"]')
 const firstBench = (seat: number) => inSeat(seat, '[data-pk="bench"]')
 
-// The tour's Pokémon turn, on whatever seats the visitor's table has. It plays on Maya, the seat
+// The scripted Pokémon turn, on whatever seats the visitor's table has. It plays on Maya, the seat
 // facing a phone on its side: she damages her Active, then taps a bench Pokémon and knocks it
 // out. With more than one opponent she picks Devon to take the prize. Each tap clicks the real
 // control, and a tap whose control isn't there (the visitor's own board may differ) does nothing.
@@ -466,7 +466,7 @@ export interface PokemonDemoOptions {
   reducedMotion: MediaQueryList
 }
 
-// Plays the tour's Pokémon turn on `board`. A Pokémon table plays as it is; any other game turns
+// Plays the scripted Pokémon turn on `board`. A Pokémon table plays as it is; any other game turns
 // into Pokémon on the same seats and layout first.
 export function createPokemonDemo(
   board: HTMLElement,

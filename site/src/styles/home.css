@@ -1,0 +1,425 @@
+@import "./board.css";
+@import "./phone.css";
+
+/* The home page and each game's page: copy on the left, the live phone on the right. */
+.page {
+  display: grid;
+  width: min(1040px, 100% - 2 * var(--gutter));
+  gap: 72px;
+  margin: 0 auto;
+  padding: 24px 0 56px;
+}
+
+.page h1 {
+  font-size: clamp(33px, 4.6vw, 56px);
+  letter-spacing: -0.03em;
+  line-height: 1.02;
+  text-wrap: balance;
+}
+
+.page h2 {
+  font-size: 24px;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.page section > h2,
+.below h2 {
+  margin-bottom: 16px;
+}
+
+.sub {
+  margin: 14px 0 20px;
+  color: var(--dim);
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 332px;
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  column-gap: 64px;
+}
+
+/* The phone sits beside the copy and, on a game's page, the specs under it. */
+.split > .phones {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+/* ---------- features ---------- */
+
+.features {
+  margin-top: 28px;
+  border-top: 1px solid var(--raised);
+}
+
+.features button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 20px 84px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  height: 46px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--raised);
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+  font-size: 15px;
+  text-align: left;
+}
+
+.features svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.features b {
+  color: var(--text);
+}
+
+.features button:hover {
+  background: var(--field);
+}
+
+.features button[aria-pressed="true"],
+.features button[aria-pressed="true"] b {
+  background: var(--tint);
+  color: var(--surface);
+}
+
+/* Every highlight's copy shares one cell, so the phone below never moves as they swap. */
+.copies {
+  display: grid;
+  margin-top: 18px;
+}
+
+.copies > div {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+
+.copies > [data-on] {
+  visibility: visible;
+}
+
+.copies h2 {
+  display: none;
+}
+
+.copies p {
+  color: var(--dim);
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+.game-select {
+  position: relative;
+  display: block;
+  margin-top: 14px;
+}
+
+.game-select select {
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  appearance: none;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  /* 16px or iOS zooms the page when the menu opens. */
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.game-select::after {
+  position: absolute;
+  top: 17px;
+  right: 18px;
+  width: 7px;
+  height: 7px;
+  border: solid var(--dim);
+  border-width: 0 2px 2px 0;
+  content: "";
+  pointer-events: none;
+  rotate: 45deg;
+}
+
+/* ---------- games ---------- */
+
+.game-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  color: var(--color);
+}
+
+.game-rows {
+  border-top: 1px solid var(--raised);
+}
+
+.game-rows a {
+  display: grid;
+  grid-template-columns: 24px 110px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--raised);
+  font-size: 16px;
+}
+
+/* A game without an icon still lines up with the ones that have one. */
+.game-rows b {
+  grid-column: 2;
+}
+
+.game-rows span {
+  color: var(--dim);
+  font-size: 15px;
+}
+
+.game-rows a:hover,
+.game-tiles a:hover {
+  background: var(--field);
+}
+
+.game-tiles {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 8px;
+}
+
+.game-tiles a {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  height: 68px;
+  border: 1.5px solid transparent;
+  border-radius: 9px;
+  background: var(--field);
+  font-size: 14px;
+}
+
+.game-tiles a[aria-current] {
+  border-color: var(--tint);
+}
+
+.specs {
+  margin: 28px 0 0;
+  border-top: 1px solid var(--raised);
+}
+
+.specs div {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--raised);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.specs dt {
+  color: var(--dim);
+}
+
+.specs dd,
+.facts dd {
+  margin: 0;
+}
+
+/* ---------- plans and facts ---------- */
+
+.below {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 64px;
+}
+
+.plans {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.plans th,
+.plans td {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--raised);
+  font-weight: 400;
+  text-align: left;
+}
+
+.plans thead th {
+  font-weight: 700;
+}
+
+.plans td,
+.plans thead th + th {
+  padding-left: 16px;
+}
+
+.plans td {
+  color: var(--dim);
+}
+
+.plans td:last-child {
+  color: var(--text);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.facts.wide {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px 36px;
+}
+
+.facts dt {
+  font-weight: 700;
+}
+
+.facts dd {
+  margin-top: 4px;
+  color: var(--dim);
+}
+
+.qr {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 36px;
+  color: var(--dim);
+  font-size: 14px;
+}
+
+.qr svg {
+  display: block;
+  width: 104px;
+  height: 104px;
+  border-radius: 8px;
+}
+
+@media (max-width: 860px) {
+  .page {
+    gap: 56px;
+    padding-top: 12px;
+  }
+
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .split > .phones {
+    grid-area: auto;
+    justify-self: center;
+  }
+
+  .specs {
+    margin-top: 0;
+  }
+
+  /* Four equal tiles a row: nothing scrolls sideways and nothing wraps unevenly. */
+  .features {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 20px;
+    border: 0;
+  }
+
+  .features button {
+    grid-template-columns: auto;
+    align-content: center;
+    justify-items: center;
+    gap: 5px;
+    height: 60px;
+    padding: 0;
+    border: 0;
+    border-radius: 9px;
+    background: var(--field);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .features svg {
+    color: var(--text);
+  }
+
+  .features button[aria-pressed="true"] svg {
+    color: inherit;
+  }
+
+  .features b {
+    font-weight: 500;
+  }
+
+  .features span {
+    display: none;
+  }
+
+  .copies h2 {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 21px;
+  }
+
+  .below {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+
+  .facts.wide {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .qr {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .header-nav a:not(:last-child) {
+    display: none;
+  }
+
+  .sub {
+    margin: 10px 0 16px;
+    font-size: 16px;
+  }
+
+  .game-rows a {
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 2px 14px;
+    padding: 10px 0;
+  }
+
+  .game-rows .game-icon {
+    grid-row: 1 / 3;
+  }
+
+  .game-rows span {
+    grid-column: 2;
+  }
+
+  .specs div {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+}
