@@ -315,8 +315,8 @@ export function PokemonSheet({
   const padding = {
     paddingTop: (compact ? 6 : 10) + insets.top + clearance.top,
     paddingBottom: (compact ? 6 : 10) + insets.bottom,
-    paddingLeft: (compact ? 8 : 12) + insets.left,
-    paddingRight: (compact ? 8 : 12) + insets.right,
+    paddingLeft: Math.max(compact ? 8 : 12, insets.left),
+    paddingRight: Math.max(compact ? 8 : 12, insets.right),
   }
   const contentHeight = layer.height - padding.paddingTop - padding.paddingBottom
   const keypadBeside = keypadBesideForm(layer, contentHeight, compact)
