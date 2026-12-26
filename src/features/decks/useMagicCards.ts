@@ -33,8 +33,9 @@ export async function fetchMagicCards(fetcher: typeof fetch = fetch): Promise<Ma
   const readSaved = meta && savedMagicCards()
   if (readSaved && Date.now() - meta.checkedAt < MAX_AGE_MS) {
     const saved = parseMagicCards(await readSaved())
-    // why: a file saved before legality or card text were added keeps those searches off the device, so look for a newer one now.
-    if (saved.knowsLegality && saved.textCards.length > 0) return saved
+    // why: a file saved before legality, card text or effects were added keeps those searches off the device, so look for a newer one now.
+    if (saved.knowsLegality && saved.textCards.length > 0 && saved.effectIndex.size > 0)
+      return saved
   }
   const response = await fetcher(
     MAGIC_DATASET_URL,
