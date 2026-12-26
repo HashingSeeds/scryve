@@ -330,15 +330,13 @@ export const localCardDb: LocalCardDb = {
           const moved: MovedCards = { binders: [], entries: [] }
           const places = new Set(this.listBinders(undefined, toScope).map(({ id }) => id))
           for (const binder of binders) {
-            const isLive = () => isSameRecord(this.getBinder(binder.id), binder)
-            if (!isLive()) continue
+            if (!isSameRecord(this.getBinder(binder.id), binder)) continue
             const dest = this.getBinder(binder.id, toScope)
             if (!dest || dest.updatedAt < binder.updatedAt) {
               this.upsertBinder(binder, toScope)
               places.add(binder.id)
               moved.binders.push(binder)
             }
-            if (isLive()) this.deleteBinder(binder.id)
           }
           for (const offered of entries) {
             const isLive = () => isSameRecord(this.getCollectionEntry(offered.id), offered)
@@ -359,6 +357,11 @@ export const localCardDb: LocalCardDb = {
             // why: Web Storage has no compare-and-delete, so re-reading right before the delete is as close as this gets to keeping another tab's edit.
             if (isLive()) this.dropCollectionEntry(offered.id)
           }
+          // why: a card another tab changed stays signed out, so its place stays with it.
+          const used = new Set(this.listCollectionEntries().map(({ binderId }) => binderId))
+          for (const binder of binders)
+            if (!used.has(binder.id) && isSameRecord(this.getBinder(binder.id), binder))
+              this.deleteBinder(binder.id)
           afterMove(moved)
         })
         return false

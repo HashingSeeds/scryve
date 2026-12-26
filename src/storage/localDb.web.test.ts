@@ -383,6 +383,37 @@ describe("web local card database", () => {
     },
   )
 
+  it("keeps a place signed out while a card another tab changed is still in it", () => {
+    const place = { kind: "binder" as const, game: "mtg", createdAt: 1, updatedAt: 1 }
+    const card = {
+      id: "ring",
+      game: "mtg",
+      cardId: "ring",
+      printingId: "ring",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "1",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 1,
+      binderId: "box",
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    localCardDb.upsertBinder({ ...place, id: "box", name: "Box" })
+    localCardDb.upsertBinder({ ...place, id: "empty", name: "Empty" })
+    localCardDb.upsertCollectionEntry(card)
+    offerCollectionClaim("scope-place", jest.fn())
+    const claim = currentCollectionClaim()
+    localCardDb.upsertCollectionEntry({ ...card, quantity: 2, updatedAt: 2 })
+    decideCollectionClaim(claim!, "add")
+
+    expect(localCardDb.listCollectionEntries()).toMatchObject([{ quantity: 2, binderId: "box" }])
+    expect(localCardDb.listBinders()).toMatchObject([{ name: "Box" }])
+    decideCollectionClaim(currentCollectionClaim()!, "later")
+  })
+
   it("keeps a place and a card another tab edits in the middle of the move", () => {
     const place = { id: "box", kind: "binder" as const, game: "mtg", createdAt: 1 }
     const ring = {
