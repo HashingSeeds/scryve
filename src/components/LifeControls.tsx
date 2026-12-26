@@ -691,7 +691,8 @@ export function LifeControls({
                   gap: 0,
                   run,
                   lifeWidth: lifeWidth + 2 * TOTAL_TARGET_PAD,
-                  signLength: signSize,
+                  // why: the ring takes no touches, so only the − inside it has to stop there.
+                  signLength: (signSize + glyphInk) / 2,
                 }) - sign.left
               : 0
           const deltaSize = showingDelta
