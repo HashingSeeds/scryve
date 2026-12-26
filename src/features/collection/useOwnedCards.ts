@@ -8,7 +8,12 @@ import type {
   PricedCollectionEntry,
 } from "@/storage/localDbTypes"
 
-import { collectionNames, collectionPage, ownedPrintings } from "./collectionView"
+import {
+  collectionNames,
+  collectionPage,
+  collectionPricesSettling,
+  ownedPrintings,
+} from "./collectionView"
 
 const PAGE = 200
 const FILTER_BATCH = 500
@@ -123,6 +128,11 @@ export function useOwnedCards(owned: OwnedCards | undefined, filter: OwnedFilter
   function loadMore() {
     const { next, matching } = current
     if (!owned || !filter || next === undefined) return
+    // why: prices still loading reorder the rows already shown, so an offset would repeat some cards and skip others.
+    if (collectionPricesSettling(owned.places.map(({ game }) => game))) {
+      setSaved(openOwned(owned, filter, current.rows.length + PAGE))
+      return
+    }
     const page = readOwnedPage(owned, matching, filter.matchesCard, next, PAGE)
     setSaved({ ...current, rows: [...current.rows, ...page.rows], next: page.next })
   }

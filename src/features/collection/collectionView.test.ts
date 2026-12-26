@@ -184,6 +184,7 @@ describe("collection view", () => {
     raw.execSync(`
       DROP TRIGGER collection_entry_added; DROP TRIGGER collection_entry_removed;
       DROP TRIGGER collection_entry_counted; DROP TRIGGER collection_entry_named;
+      DROP TRIGGER collection_entry_replaced;
       DROP TABLE collection_totals; DROP TABLE collection_names; DROP TABLE collection_pricing;
       ${SORTS.map((sort) => `DROP INDEX idx_collection_sort_${sort};`).join("")}
       DROP INDEX idx_collection_unpriced; DROP INDEX idx_collection_unkeyed;
@@ -209,6 +210,21 @@ describe("collection view", () => {
       SELECT owner_scope, id, game, card_id, printing_id, name, set_code, collector_number, finish,
         condition, language, quantity + 5, created_at, updated_at
       FROM collection_entries WHERE id < 'entry-00010';
+    `)
+    resetLocalCardDbConnection()
+    expectSameView()
+  })
+
+  it("forgets a card an older app version changed and then deleted", () => {
+    localCardDb.upsertCollectionEntries(Array.from({ length: 10 }, (_, i) => entry(i)))
+    openDatabaseSync("scryve-cards.db").execSync(`
+      INSERT OR REPLACE INTO collection_entries
+        (owner_scope, id, game, card_id, printing_id, name, set_code, collector_number, finish,
+         condition, language, quantity, created_at, updated_at)
+      SELECT owner_scope, id, game, card_id, printing_id, name, set_code, collector_number, finish,
+        condition, language, quantity, created_at, updated_at
+      FROM collection_entries WHERE id = 'entry-00001';
+      DELETE FROM collection_entries WHERE id = 'entry-00001';
     `)
     resetLocalCardDbConnection()
     expectSameView()

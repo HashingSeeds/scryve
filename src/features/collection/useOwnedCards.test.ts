@@ -1,9 +1,11 @@
 import { act, renderHook } from "@testing-library/react-native"
 
+import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 import type { StoredCollectionEntry } from "@/storage/localDbTypes"
 
 import { LOCAL_COLLECTION_SCOPE, setCollectionScope } from "./collectionStore"
+import { collectionPricesSettling, collectionTotals } from "./collectionView"
 import { ownedAmong, useOwnedCards, type OwnedCards, type OwnedFilter } from "./useOwnedCards"
 
 const card = (i: number, name: string): StoredCollectionEntry => ({
@@ -69,6 +71,39 @@ describe("owned cards", () => {
     act(() => view.result.current.loadMore())
     expect(new Set(ids(view.result.current.rows)).size).toBe(225)
     expect(view.result.current.hasMore).toBe(false)
+  })
+
+  it("repeats no card when prices reorder the list between pages", () => {
+    jest.useFakeTimers({ doNotFake: ["performance"] })
+    const realNow = performance.now
+    let clock = 0
+    performance.now = () => (clock += 4)
+    try {
+      catalogDb.replacePrices(
+        "mtg",
+        Array.from({ length: 450 }, (_, i) => ({
+          game: "mtg",
+          printingId: `p-${i}`,
+          finish: "nonfoil",
+          source: "tcgplayer",
+          currency: "USD",
+          retailCents: 100 + i,
+          updatedAt: "2026-12-01T00:00:00Z",
+        })),
+      )
+      collectionTotals(["mtg"])
+      const owned: OwnedCards = { ...everything(), sort: "value" }
+      const filter: OwnedFilter = {}
+      const view = renderHook(() => useOwnedCards(owned, filter))
+      jest.advanceTimersToNextTimer(10)
+      expect(collectionPricesSettling(["mtg"])).toBe(true)
+      act(() => view.result.current.loadMore())
+      expect(new Set(ids(view.result.current.rows)).size).toBe(400)
+    } finally {
+      performance.now = realNow
+      jest.useRealTimers()
+      catalogDb.clearAll()
+    }
   })
 
   it("leaves a catalog result alone when its owned copy is not in the owned rows", () => {
