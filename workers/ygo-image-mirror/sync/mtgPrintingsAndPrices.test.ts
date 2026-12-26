@@ -17,6 +17,7 @@ describe("MTG printings and prices sync", () => {
         set: "cmm",
         set_name: "Commander Masters",
         released_at: "2023-08-04",
+        border_color: "black",
         collector_number: "410",
         rarity: "uncommon",
         finishes: ["nonfoil", "foil"],
@@ -193,6 +194,7 @@ describe("MTG printings and prices sync", () => {
     ).toEqual(["Treasure Token"])
     expect(decodeMtgPrintingsPack(printingsRaw).splitCardIds).toEqual(["ora-fire-ice"])
     expect(decodeMtgPrintingsPack(printingsRaw).setYears).toEqual({ cmm: 2023 })
+    expect(decodeMtgPrintingsPack(printingsRaw).setBorders).toEqual({ cmm: ["black"] })
     expect(decodeMtgPricesPack(pricesRaw).ckOutOfStock).toEqual(["scry-sol-1:foil"])
     expect(decodeMtgPricesPack(pricesRaw).ckNames).toEqual({ "ora-wgp": "With Great Power..." })
     expect(decodeMtgPrintingsPack(printingsRaw).printings.slice(0, 1)).toEqual([

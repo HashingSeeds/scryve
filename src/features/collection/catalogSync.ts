@@ -57,6 +57,7 @@ const META_PRICES_ETAG = `prices_${PRICES_PACK_REVISION}_etag`
 const META_PRICES_CHECKED_AT = `prices_${PRICES_PACK_REVISION}_checked_at`
 const META_SPLIT_CARD_IDS = "split_card_ids"
 const META_SET_YEARS = "set_years"
+const META_SET_BORDERS = "set_borders"
 const META_CK_OUT_OF_STOCK = "ck_out_of_stock"
 const META_PRICES_AS_OF = "prices_as_of"
 const META_CK_NAMES = "ck_names"
@@ -204,31 +205,45 @@ export function catalogSplitCardIds(game: string): Set<string> {
   return metaList(game, META_SPLIT_CARD_IDS)
 }
 
-const setYearsCache = new Map<string, { raw: string | undefined; map: Map<string, number> }>()
+const setMetaCache = new Map<string, { raw: string | undefined; map: Map<string, unknown> }>()
+
+function setMeta<T>(
+  game: string,
+  suffix: string,
+  isValue: (value: unknown) => value is T,
+): Map<string, T> {
+  const key = metaKey(game, suffix)
+  const raw = catalogDb.getMeta(key)
+  const cached = setMetaCache.get(key)
+  if (cached && cached.raw === raw) return cached.map as Map<string, T>
+  const map = new Map<string, T>()
+  if (raw) {
+    try {
+      for (const [code, value] of Object.entries(JSON.parse(raw) as Record<string, unknown>)) {
+        if (isValue(value)) map.set(code.toLowerCase(), value)
+      }
+    } catch {
+      map.clear()
+    }
+  }
+  setMetaCache.set(key, { raw, map })
+  return map
+}
 
 export function storeCatalogSetYears(game: string, setYears: Record<string, number>) {
   catalogDb.setMeta(metaKey(game, META_SET_YEARS), JSON.stringify(setYears))
 }
 
 export function catalogSetYears(game: string): Map<string, number> {
-  const raw = catalogDb.getMeta(metaKey(game, META_SET_YEARS))
-  const cached = setYearsCache.get(game)
-  if (cached && cached.raw === raw) return cached.map
-  const map = new Map<string, number>()
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw) as Record<string, unknown>
-      for (const [code, year] of Object.entries(parsed)) {
-        if (typeof year === "number" && Number.isFinite(year)) {
-          map.set(code.toLowerCase(), year)
-        }
-      }
-    } catch {
-      map.clear()
-    }
-  }
-  setYearsCache.set(game, { raw, map })
-  return map
+  return setMeta(game, META_SET_YEARS, (year): year is number => Number.isFinite(year))
+}
+
+export function storeCatalogSetBorders(game: string, setBorders: Record<string, string[]>) {
+  catalogDb.setMeta(metaKey(game, META_SET_BORDERS), JSON.stringify(setBorders))
+}
+
+export function catalogSetBorders(game: string): Map<string, string[]> {
+  return setMeta(game, META_SET_BORDERS, (colors): colors is string[] => Array.isArray(colors))
 }
 
 // why: printing ids Card Kingdom prices but has none of, with ":foil" for the foil finish.
@@ -355,7 +370,7 @@ async function storePrintingsPack(game: string, data: unknown) {
   const pack = decodeMtgPrintingsPack(data)
   const version = pack.version
   const splitCardIds = pack.splitCardIds
-  const setYears = pack.setYears
+  const { setYears, setBorders } = pack
   const rows: CatalogPrinting[] = pack.printings.map((item) => ({
     game,
     printingId: item.printingId,
@@ -381,6 +396,7 @@ async function storePrintingsPack(game: string, data: unknown) {
   rows.length = 0
   catalogDb.setMeta(metaKey(game, META_SPLIT_CARD_IDS), JSON.stringify(splitCardIds))
   storeCatalogSetYears(game, setYears)
+  storeCatalogSetBorders(game, setBorders)
   updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
 }
 
@@ -981,6 +997,14 @@ export function landWordingFits(wording: CollectorHint["landWording"], setCode: 
   return !wording || LAND_WORDING_SETS[wording].has(setCode)
 }
 
+export function borderCheck(game: string, border: CollectorHint["border"]) {
+  const setBorders = border && catalogSetBorders(game)
+  return (setCode: string) => {
+    const printed = setBorders?.get(setCode)
+    return !border || !printed || printed.includes(border)
+  }
+}
+
 export function scanHintForCard(
   game: string,
   name: string,
@@ -1075,10 +1099,13 @@ export function resolveScannedPrinting(
     Boolean(collector && hintDenominator && sameNumber(candidate) && sameDenominator(candidate))
   const setYears = hint.copyrightYear ? catalogSetYears(game) : undefined
 
-  // why: what the card reads (artist, copyright year) outranks the sets this session already read, which outrank base-set, priced-set, and finish preferences; without a session set, an unread card falls to the first set code that sorts.
+  const borderFits = borderCheck(game, hint.border)
+
+  // why: what the card reads (artist, then copyright year, then a border that can be misread) outranks the sets this session already read, which outrank base-set, priced-set, and finish preferences; without a session set, an unread card falls to the first set code that sorts.
   const readOrder = (candidate: CatalogPrinting) =>
-    (hint.artist && candidate.artist === hint.artist ? 0 : 2) +
-    (hint.copyrightYear && setYears?.get(candidate.setCode) === hint.copyrightYear ? 0 : 1)
+    (hint.artist && candidate.artist === hint.artist ? 0 : 4) +
+    (hint.copyrightYear && setYears?.get(candidate.setCode) === hint.copyrightYear ? 0 : 2) +
+    (borderFits(candidate.setCode) ? 0 : 1)
   const finishOrder = (candidate: CatalogPrinting) =>
     options.finishKnown && !supportsFinish(candidate, requestedFinish) ? 1 : 0
   const sessionOrder = (candidate: CatalogPrinting) => {

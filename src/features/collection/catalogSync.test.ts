@@ -14,6 +14,7 @@ import {
   ensureCatalogSynced,
   ensureCheckoutPricesFresh,
   resolveScannedPrinting,
+  storeCatalogSetBorders,
   storeCatalogSetYears,
   scanHintForCard,
   syncCatalogPrintingsAndPrices,
@@ -21,6 +22,7 @@ import {
 import { systemCommerceCapabilities } from "./systemCapabilities"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
 import { cardTypeSection } from "../../../convex/lib/games/deckSections"
+import type { CollectorHint } from "../decks/cardScan"
 import {
   encodeFaceSignature,
   FACE_SIGNATURE_COLS,
@@ -522,6 +524,25 @@ describe("catalogSync", () => {
         1998,
         undefined,
       ])
+    })
+
+    it("let a border pick only among printings the text leaves open", () => {
+      catalogDb.replacePrintings(
+        "mtg",
+        ["2ed", "3ed", "4ed", "cmm", "lea"].map((set, index) =>
+          swamp(set, String(index + 1), "Dan Frazier"),
+        ),
+        "v1",
+      )
+      storeCatalogSetYears("mtg", { "4ed": 1995, "cmm": 2023, "lea": 1993 })
+      storeCatalogSetBorders("mtg", { "2ed": ["white"], "4ed": ["white"], "lea": ["black"] })
+      const set = (hint: CollectorHint) =>
+        resolveScannedPrinting("mtg", "Swamp", hint).printing?.setCode
+      expect(set({ border: "black", landWording: "tapWords" })).toBe("lea")
+      expect(set({ border: "white", landWording: "tapWords" })).toBe("2ed")
+      expect(set({ border: "black", copyrightYear: 1995 })).toBe("4ed")
+      expect(set({ border: "white", candidateSetCodes: ["LEA"] })).toBe("lea")
+      expect(set({ border: "white", collectorNumber: "5" })).toBe("lea")
     })
 
     it("guess an unread printing from the sets this scan already read", () => {

@@ -5,6 +5,7 @@ import {
 } from "@/features/collection/cardPricing"
 import {
   catalogSetYears,
+  borderCheck,
   landWordingFits,
   resolveScannedPrinting,
   tokenSetHint,
@@ -81,11 +82,12 @@ export type LastAccepted = {
   acceptedAt: number
 }
 
-type PrintedEra = Pick<CollectorHint, "landWording" | "copyrightYear">
+type PrintedEra = Pick<CollectorHint, "landWording" | "copyrightYear" | "border">
 
-const printedEra = ({ landWording, copyrightYear }: PrintedEra): PrintedEra => ({
+const printedEra = ({ landWording, copyrightYear, border }: PrintedEra): PrintedEra => ({
   ...(landWording ? { landWording } : {}),
   ...(copyrightYear ? { copyrightYear } : {}),
+  ...(border ? { border } : {}),
 })
 
 // why: the live scanner and session replay both advance this with stepScanSession, so a replayed session decides exactly like a live one.
@@ -371,17 +373,19 @@ export function planUpgrade(
       next !== "none" &&
       PRINTING_EVIDENCE_RANK[next] >= PRINTING_EVIDENCE_RANK[last.evidence],
     )
-  const wrongEra = (printing: CatalogPrinting | undefined) => {
-    if (!printing || !printed || lockedSet) return false
+  const borderFits = borderCheck(game, printed?.border)
+  // why: a border can be misread, so a set that only misses it still beats one that misses the wording or year.
+  const eraMisses = (printing: CatalogPrinting | undefined) => {
+    if (!printing || !printed || lockedSet) return 0
     const setYear = catalogSetYears(game).get(printing.setCode)
-    return (
+    const missesText =
       !landWordingFits(printed.landWording, printing.setCode) ||
       Boolean(printed.copyrightYear && setYear && setYear !== printed.copyrightYear)
-    )
+    return (missesText ? 2 : 0) + (borderFits(printing.setCode) ? 0 : 1)
   }
   const wantsEraRefine =
     PRINTING_EVIDENCE_RANK[last.evidence] < PRINTING_EVIDENCE_RANK.setOrNumber &&
-    wrongEra(lastPrinting)
+    eraMisses(lastPrinting) > 0
   const wantsPrintingRefine = refinesEvidence(evidence) || wantsEraRefine
   // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
   const wantsArtRefine = Boolean(
@@ -435,7 +439,8 @@ export function planUpgrade(
       : last.evidence
   const readImproved =
     wantsPrintingRefine &&
-    (refinesEvidence(readEvidence) || (wantsEraRefine && !wrongEra(nextPrinting)))
+    (refinesEvidence(readEvidence) ||
+      (wantsEraRefine && eraMisses(nextPrinting) < eraMisses(lastPrinting)))
   const variantMatchedNext = Boolean(
     wantsVariantUpgrade &&
     effectiveVariantHint &&

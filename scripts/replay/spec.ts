@@ -21,6 +21,7 @@ writeFileSync(
     cardAspect: spec.cardAspect,
     bands: scanOcrBands(spec, "ios", landText),
     artBand: spec.artBand,
+    colorRegions: spec.colorRegions,
     foilLanguages: systemCommerceCapabilities(catalogGame(profile)).foilStarDetection
       ? COLLECTOR_LANGUAGES
       : undefined,

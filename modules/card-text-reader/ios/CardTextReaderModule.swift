@@ -99,6 +99,10 @@ public class CardTextReaderModule: Module {
       Prop("energySymbols") { (view: CardTextCameraView, enabled: Bool?) in
         view.setEnergySymbols(enabled ?? false)
       }
+
+      Prop("colorRegions") { (view: CardTextCameraView, regions: [[String: Any]]?) in
+        view.setColorRegions(regions)
+      }
     }
   }
 }
