@@ -94,6 +94,23 @@ test("colorless and keyword filters narrow the cards, and one letter beside a fi
   ])
 })
 
+test("without a name every match is listed, most played first, and typing stops at its limit", () => {
+  const cards = Array.from({ length: 300 }, (_, i) =>
+    card(`Bear ${String(i).padStart(3, "0")}`, { colorIdentity: "G", edhrecRank: 300 - i }),
+  )
+  const bears = parseMagicCards(JSON.stringify({ version: "1", cards }))
+  const green = (limit?: number) =>
+    localMagicSearch(
+      bears,
+      undefined,
+      { text: "", commander: false, colors: ["G"], colorMatch: "exact", filters: {} },
+      limit,
+    )?.found.map((found) => found.name)
+  expect(green()).toHaveLength(300)
+  expect(green()?.[0]).toBe("Bear 299")
+  expect(green(60)).toEqual(green()?.slice(0, 60))
+})
+
 const typed = parseMagicCards(
   JSON.stringify({
     version: "2",
@@ -145,7 +162,7 @@ test.each<[string, Partial<MagicSearch>, string[]]>([
   [
     "creatures",
     { filters: { type: ["Creature"] } },
-    ["Gisela, Blade of Goldnight", "Goblin Guide", "Grave Titan"],
+    ["Gisela, Blade of Goldnight", "Grave Titan", "Goblin Guide"],
   ],
   [
     "legendary creatures",
@@ -167,7 +184,7 @@ test.each<[string, Partial<MagicSearch>, string[]]>([
   [
     "legal in Legacy",
     { text: "g", filters: { format: ["legacy"] } },
-    ["Gitaxian Probe", "Goblin Guide"],
+    ["Goblin Guide", "Gitaxian Probe"],
   ],
 ])("filters the card file by %s", (_name, search, expected) => {
   expect(searchTyped(search)).toEqual(expected)
