@@ -3214,7 +3214,11 @@ function ScanSession({
 
   return (
     <>
-      <GestureHandlerRootView style={$screen}>
+      <GestureHandlerRootView
+        style={$screen}
+        accessibilityElementsHidden={choosingGame}
+        importantForAccessibility={choosingGame ? "no-hide-descendants" : "auto"}
+      >
         <Screen
           preset="fixed"
           safeAreaEdges={[]}

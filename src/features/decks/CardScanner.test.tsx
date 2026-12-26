@@ -314,8 +314,10 @@ it("picks another system from the menu under the title, again after a dismissal"
       />
     </ThemeProvider>,
   )
+  expect(view.queryByRole("button", { name: "Done" })).toBeNull()
   fireEvent.press(view.getByTestId("card-scan-system-backdrop"))
   expect(view.queryByTestId("card-scan-system-sheet")).toBeNull()
+  expect(view.getByRole("button", { name: "Done" })).toBeTruthy()
   fireEvent.press(view.getByTestId("card-scan-system"))
   fireEvent.press(within(view.getByTestId("card-scan-system-sheet")).getByText("Pokémon"))
   expect(onGameChange).toHaveBeenCalledWith("pokemon")
