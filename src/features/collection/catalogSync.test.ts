@@ -494,7 +494,7 @@ describe("catalogSync", () => {
         "mtg",
         [
           swamp("10e", "372", "Dan Frazier"),
-          { ...swamp("40k", "181", "Jung Park"), finishes: ["foil"] },
+          { ...swamp("40k", "181", "Jung Park"), finishes: ["foil"], tcgplayerId: 1 },
           swamp("zen", "238", "Jung Park"),
         ],
         "v1",
@@ -506,6 +506,7 @@ describe("catalogSync", () => {
       expect(guess({ sessionSets: ["40k", "zen"] }, { finish: "nonfoil", finishKnown: true })).toBe(
         "zen",
       )
+      expect(guess({ sessionSets: ["40k"] }, { finish: "nonfoil", finishKnown: true })).toBe("10e")
     })
 
     it("leave the artist out once a set code reads", () => {

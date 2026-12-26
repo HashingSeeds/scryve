@@ -929,7 +929,7 @@ export function resolveScannedPrinting(
   options: {
     setLock?: string
     finish?: string
-    // why: a locked or read finish rules out a guessed set whose printing lacks it, where the default finish does not.
+    // why: a guess must come in a locked or read finish, where the default finish only breaks ties.
     finishKnown?: boolean
     condition?: string
     artHash?: string
@@ -994,10 +994,9 @@ export function resolveScannedPrinting(
   const readOrder = (candidate: CatalogPrinting) =>
     (hint.artist && candidate.artist === hint.artist ? 0 : 2) +
     (hint.copyrightYear && setYears?.get(candidate.setCode) === hint.copyrightYear ? 0 : 1)
+  const finishOrder = (candidate: CatalogPrinting) =>
+    options.finishKnown && !supportsFinish(candidate, requestedFinish) ? 1 : 0
   const sessionOrder = (candidate: CatalogPrinting) => {
-    if (options.finishKnown && !supportsFinish(candidate, requestedFinish)) {
-      return Number.MAX_SAFE_INTEGER
-    }
     const index = hint.sessionSets?.indexOf(candidate.setCode) ?? -1
     return index < 0 ? Number.MAX_SAFE_INTEGER : index
   }
@@ -1110,6 +1109,7 @@ export function resolveScannedPrinting(
     [...candidates].sort(
       (a, b) =>
         readOrder(a) - readOrder(b) ||
+        finishOrder(a) - finishOrder(b) ||
         sessionOrder(a) - sessionOrder(b) ||
         preferenceOrder(a) - preferenceOrder(b),
     ),

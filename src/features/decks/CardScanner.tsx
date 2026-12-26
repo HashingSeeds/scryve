@@ -2363,9 +2363,11 @@ function ScanSession({
       setUpgradeWindowEndsAt(undefined)
     }
     const tally = cameraAdds.current.get(target.id)
-    if (edit.fromUser !== false && printingChanged) {
+    if (edit.fromUser !== false && (printingChanged || edit.confirmed?.printing)) {
       rememberPickedSet(scanState.current, scanProfile, printing.setCode)
-      if (tally) tally.autoFinishLabel = undefined
+    }
+    if (edit.fromUser !== false && printingChanged && tally) {
+      tally.autoFinishLabel = undefined
     }
     const nextConfidence = resolveConfidenceAfterEdit(
       tally?.confidence ?? target.confidence ?? CONFIDENT_SCAN,
