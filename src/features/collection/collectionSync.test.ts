@@ -250,13 +250,18 @@ describe("collection sync", () => {
   it("resumes a first download cut short instead of starting over", async () => {
     const server = await backend()
     const owner = await server.account("owner-a")
-    const phone = newDevice()
-    phone.store.setCollectionScope("scope-a")
-    phone.store.addCollectionCards(
-      Array.from({ length: 1_600 }, (_, index) => ({ ...bolt, printingId: `bolt-${index}` })),
-    )
-    startSync(phone, server.connect(owner.actor, phone).client, owner.subject, "scope-a")
-    await settle()
+    const card = { ...bolt, finish: "nonfoil", condition: "NM", language: "en", quantity: 1 }
+    for (const [push, size] of [500, 500, 1].entries())
+      await owner.actor.mutation(api.sync.push, {
+        expectedOwnerId: owner.subject,
+        records: Array.from({ length: size }, (_, index) => ({
+          ...card,
+          type: "collectionEntry" as const,
+          id: `${push}-${index}`,
+          createdAt: 1,
+          updatedAt: 1,
+        })),
+      })
 
     const tablet = newDevice()
     const own = tablet.store.addCollectionCard(solRing)
@@ -276,9 +281,11 @@ describe("collection sync", () => {
     await settle()
     expect(pulls.slice(0, 3)).toEqual([0, 0, 0])
     expect(Math.min(...pulls.slice(3))).toBeGreaterThan(0)
-    expect(shelf(tablet)).toEqual(shelf(phone))
-    expect(shelf(phone).entries).toHaveLength(1_601)
-    expect(shelf(phone).entries.map(({ id }) => id)).toContain(own.id)
+    const { entries } = shelf(tablet)
+    expect(entries).toHaveLength(1_002)
+    expect(entries.map(({ id }) => id)).toContain(own.id)
+    const head = await owner.actor.query(api.sync.head, { expectedOwnerId: owner.subject })
+    expect(head).toBe(4)
   })
 
   it("sends a card deleted before the first sync when the account still has it", async () => {
