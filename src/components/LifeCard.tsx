@@ -370,11 +370,12 @@ export const LifeCard = memo(function LifeCard({
   // why: the drawn ink grows linearly with the font, plus a fixed line under an out seat's total, so the largest font that fits solves that line.
   const inkPerPoint = (inkAt(200).height - inkAt(100).height) / 100
   const inkFixed = inkAt(100).height - 100 * inkPerPoint
+  // why: a seat reused by a smaller board first draws at its old card size, which can leave no room, and Android throws on a font of 0.
   const resolvedLifeFontSize = Math.min(
     uncappedLife,
     lifeRoom === undefined
       ? Number.POSITIVE_INFINITY
-      : Math.max((lifeRoom - inkFixed) / inkPerPoint, team ? LIFE_FONT_MIN : 0),
+      : Math.max((lifeRoom - inkFixed) / inkPerPoint, LIFE_FONT_MIN),
   )
 
   const [editorOpen, setEditorOpen] = useState(false)
