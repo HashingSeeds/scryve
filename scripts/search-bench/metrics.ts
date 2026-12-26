@@ -10,11 +10,14 @@ export function percentile(values: readonly number[], p: number) {
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? 0
 }
 
-export function rankScores(zeroBasedRanks: readonly number[]) {
+export function rankScores(
+  zeroBasedRanks: readonly number[],
+  firsts: readonly boolean[] = zeroBasedRanks.map((rank) => rank === 0),
+) {
   const within = (depth: number) =>
     zeroBasedRanks.map((rank) => (rank >= 0 && rank < depth ? 1 : 0))
   return {
-    first: within(1),
+    first: firsts.map((first) => (first ? 1 : 0)),
     top3: within(TOP),
     mrr10: zeroBasedRanks.map((rank) => (rank >= 0 && rank < 10 ? 1 / (rank + 1) : 0)),
     recall50: within(50),

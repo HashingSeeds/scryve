@@ -89,6 +89,20 @@ export function rankOf(screens: ReadonlySet<string>[], wanted: RuleCase["rules"]
   return ranks.includes(-1) ? -1 : Math.max(...ranks)
 }
 
+export function answerRank(
+  screens: ReadonlySet<string>[],
+  wanted: RuleCase["rules"],
+  accepted: number,
+) {
+  const labelled = rankOf(screens, wanted)
+  const answers = wanted.flat()
+  const leads =
+    labelled >= 0 &&
+    screens.slice(0, labelled + 1).every((screen) => answers.some((id) => screen.has(id)))
+  const found = [labelled, accepted].filter((rank) => rank >= 0)
+  return { rank: found.length ? Math.min(...found) : -1, first: leads || accepted === 0 }
+}
+
 export async function loadMagicCards(file?: string) {
   const text = file
     ? readFileSync(file, "utf8")

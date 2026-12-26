@@ -5,6 +5,7 @@ import { performance } from "node:perf_hooks"
 import { parseArgs } from "node:util"
 
 import {
+  answerRank,
   loadMagicCards,
   loadRules,
   openedId,
@@ -121,26 +122,18 @@ async function ruleSystems() {
 
 type Shown = { screen: ReadonlySet<string>; key?: string }[]
 
-function rankAmong(shown: Shown, entry: RuleCase, verdict: Verdict | undefined) {
-  const rank = rankOf(
+const rankAmong = (shown: Shown, entry: RuleCase, verdict: Verdict | undefined) =>
+  answerRank(
     shown.map(({ screen }) => screen),
     entry.rules,
+    shown.findIndex(({ key }) => key !== undefined && verdict?.yes.includes(key)),
   )
-  const needed = shown
-    .slice(0, rank + 1)
-    .every(({ screen }) => entry.rules.flat().some((id) => screen.has(id)))
-  // why: a question needing two rules cannot show both first, so it counts as first when nothing else comes before the last of them.
-  const labelled = rank < 0 ? Infinity : needed ? 0 : rank
-  const accepted = shown.findIndex(({ key }) => key !== undefined && verdict?.yes.includes(key))
-  const best = Math.min(labelled, accepted < 0 ? Infinity : accepted)
-  return best === Infinity ? -1 : best
-}
 
 const answersAlone = (screen: ReadonlySet<string>, entry: RuleCase) =>
   rankOf([screen], entry.rules) === 0
 
 async function benchRules() {
-  const judgments = readJudgments()
+  const judgments = values.sealed ? readJudgments() : {}
   const systems = await ruleSystems()
   const pooled = new Map<string, Scores>()
   let pooledCases = 0
@@ -153,6 +146,7 @@ async function benchRules() {
       for (const { name, searcher, buildMs } of built) {
         const timings: number[] = []
         const ranks: number[] = []
+        const firsts: boolean[] = []
         const typing: number[] = []
         const misses: string[] = []
         let unjudged = 0
@@ -161,8 +155,9 @@ async function benchRules() {
           const { value, ms } = await timed(() => searcher.search(entry.query, DEPTH))
           timings.push(ms)
           const shown = show(value)
-          const rank = rankAmong(shown, entry, verdict)
+          const { rank, first } = rankAmong(shown, entry, verdict)
           ranks.push(rank)
+          firsts.push(first)
           for (const { screen, key } of shown.slice(0, TOP))
             if (key && !answersAlone(screen, entry) && !verdict?.no.includes(key))
               if (!verdict?.yes.includes(key)) unjudged++
@@ -179,11 +174,11 @@ async function benchRules() {
             const typed = entry.query.slice(0, end)
             if (typed.endsWith(" ")) continue
             const early = rankAmong(show(await searcher.search(typed, TOP)), entry, verdict)
-            hits.push(early >= 0 ? 1 : 0)
+            hits.push(early.rank >= 0 ? 1 : 0)
           }
           typing.push(mean(hits))
         }
-        const scores: Scores = rankScores(ranks)
+        const scores: Scores = rankScores(ranks, firsts)
         if (set.typed) scores.keystrokes = typing
         const all = pooled.get(name) ?? {}
         if (pools) {
