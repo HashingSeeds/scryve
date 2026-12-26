@@ -154,7 +154,8 @@ export function Sheet({
             }),
           ]}
         >
-          <RNHostView matchContents={fit ? { vertical: true } : false}>
+          {/* why: changing matchContents remounts the hosted view, and in an open sheet the new one gets no touches. */}
+          <RNHostView matchContents={{ vertical: true }}>
             {/* why: sheet content renders outside the app's root view, so its gestures need their own root. */}
             <GestureHandlerRootView
               testID={testID}
