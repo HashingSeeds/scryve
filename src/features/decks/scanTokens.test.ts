@@ -168,6 +168,7 @@ describe("Magic tokens", () => {
   it.each([
     ["its own star", "013/017 T", "foil"],
     ["not the star of a card sharing its number", "013/281 C", "nonfoil"],
+    ["not that card's star when its rarity letter is unread", "013/281", "nonfoil"],
   ])("takes its finish from a star seen just before its title: %s", (_, numberBefore, finish) => {
     catalogDb.replacePrintings(
       "mtg",
