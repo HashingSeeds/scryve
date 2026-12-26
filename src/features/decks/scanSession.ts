@@ -5,6 +5,7 @@ import {
 } from "@/features/collection/cardPricing"
 import {
   catalogSetYears,
+  landWordingFits,
   resolveScannedPrinting,
   tokenSetHint,
   type ResolvedScanPrinting,
@@ -75,9 +76,17 @@ export type LastAccepted = {
   foilStar?: boolean
   // why: a symbol names only the type, so its printing is a default that no face match may confirm and any later read may replace.
   symbolOnly?: true
+  printed?: PrintedEra
   language: string
   acceptedAt: number
 }
+
+type PrintedEra = Pick<CollectorHint, "landWording" | "copyrightYear">
+
+const printedEra = ({ landWording, copyrightYear }: PrintedEra): PrintedEra => ({
+  ...(landWording ? { landWording } : {}),
+  ...(copyrightYear ? { copyrightYear } : {}),
+})
 
 // why: the live scanner and session replay both advance this with stepScanSession, so a replayed session decides exactly like a live one.
 export type ScanSessionState = {
@@ -105,6 +114,7 @@ export type ScanSessionState = {
     collectorNumber?: string
     finish: CardFinish
   }
+  acceptedEra?: PrintedEra
   lastAccepted?: LastAccepted
 }
 
@@ -214,9 +224,12 @@ export function noteAccepted(
     card.finish === starred.finish,
   )
   state.starredAccept = undefined
+  const printed = state.acceptedEra
+  state.acceptedEra = undefined
   const { symbolOnly, ...rest } = card
   state.lastAccepted = {
     ...rest,
+    ...(printed ? { printed } : {}),
     acceptedAt: now,
     ...(symbolOnly && card.evidence !== "setAndNumber" ? { symbolOnly: true as const } : {}),
     ...(foilStar || card.foilStar ? { foilStar: true } : {}),
@@ -293,6 +306,17 @@ function isVariantDowngrade(heldVariant: string | undefined, hint: string): bool
   return false
 }
 
+function noteHeldEra(
+  state: ScanSessionState,
+  profile: ScanSessionContext["profile"],
+  name: string,
+  hint: CollectorHint,
+) {
+  const last = state.lastAccepted
+  if (profile !== "magic" || last?.name !== name) return
+  last.printed = { ...printedEra(hint), ...last.printed }
+}
+
 export function planUpgrade(
   state: ScanSessionState,
   ctx: ScanSessionContext,
@@ -309,9 +333,11 @@ export function planUpgrade(
   },
 ): ScanUpgrade | undefined {
   const { game } = ctx
-  const { bottomHint, lockedSet } = input
+  const { lockedSet } = input
   const last = state.lastAccepted
   if (!last || last.name !== input.name) return
+  const { printed } = last
+  const bottomHint = { ...input.bottomHint, ...printed }
   if (input.now - last.acceptedAt > IN_FRAME_UPGRADE_WINDOW_MS) return
   const gameFinishes = systemCommerceCapabilities(game).finishes
   const lastPrinting = last.printingId ? catalogDb.getPrinting(game, last.printingId) : undefined
@@ -345,7 +371,18 @@ export function planUpgrade(
       next !== "none" &&
       PRINTING_EVIDENCE_RANK[next] >= PRINTING_EVIDENCE_RANK[last.evidence],
     )
-  const wantsPrintingRefine = refinesEvidence(evidence)
+  const wrongEra = (printing: CatalogPrinting | undefined) => {
+    if (!printing || !printed || lockedSet) return false
+    const setYear = catalogSetYears(game).get(printing.setCode)
+    return (
+      !landWordingFits(printed.landWording, printing.setCode) ||
+      Boolean(printed.copyrightYear && setYear && setYear !== printed.copyrightYear)
+    )
+  }
+  const wantsEraRefine =
+    PRINTING_EVIDENCE_RANK[last.evidence] < PRINTING_EVIDENCE_RANK.setOrNumber &&
+    wrongEra(lastPrinting)
+  const wantsPrintingRefine = refinesEvidence(evidence) || wantsEraRefine
   // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
   const wantsArtRefine = Boolean(
     (input.artHash || input.faceSignature) && last.printingId && !last.symbolOnly,
@@ -396,7 +433,9 @@ export function planUpgrade(
     wantsPrintingRefine && nextPrinting
       ? printingEvidence(game, hint, lockedSet, nextPrinting)
       : last.evidence
-  const readImproved = wantsPrintingRefine && refinesEvidence(readEvidence)
+  const readImproved =
+    wantsPrintingRefine &&
+    (refinesEvidence(readEvidence) || (wantsEraRefine && !wrongEra(nextPrinting)))
   const variantMatchedNext = Boolean(
     wantsVariantUpgrade &&
     effectiveVariantHint &&
@@ -555,6 +594,7 @@ export function stepScanSession(
   const upgrade = (
     input: Omit<Parameters<typeof planUpgrade>[2], "artHash" | "faceSignature" | "now" | "lookup">,
   ) => {
+    noteHeldEra(state, profile, input.name, input.bottomHint)
     const planned = planUpgrade(state, ctx, {
       ...input,
       artHash: frameRead.artHash,
@@ -859,6 +899,7 @@ export function stepScanSession(
       finish: resolved.finish,
     }
   }
+  state.acceptedEra = profile === "magic" ? printedEra(bottomHint) : undefined
   return {
     kind: "accept",
     match,

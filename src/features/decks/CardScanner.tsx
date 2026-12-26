@@ -50,6 +50,7 @@ import {
 import { listCardPrintings, lookupPrintingPrice } from "@/features/collection/cardPricing"
 import {
   createScanCatalogLookup,
+  isBasicLandName,
   resolveScannedPrinting,
   syncCatalogPrintingsAndPrices,
   useCatalogAvailable,
@@ -889,8 +890,9 @@ function ScanSession({
   const [cueNow, setCueNow] = useState(() => Date.now())
   const [upgradeWindowEndsAt, setUpgradeWindowEndsAt] = useState<number>()
   const rescanTargetIdRef = useRef<number>(undefined)
+  const [readsLandText, setReadsLandText] = useState(false)
   const scanBands = useMemo(() => {
-    const base = scanOcrBands(scanSpec, Platform.OS)
+    const base = scanOcrBands(scanSpec, Platform.OS, readsLandText)
     const bands = applyPokemonScanBandLanguages(base, {
       platform: Platform.OS,
       pokemonLanguageMode: hasPokemonLanguagePicker,
@@ -902,6 +904,7 @@ function ScanSession({
     return cardUpsideDown ? flippedScanBands(bands) : bands
   }, [
     scanSpec,
+    readsLandText,
     cardUpsideDown,
     hasPokemonLanguagePicker,
     supportsJaCatalog,
@@ -1807,8 +1810,10 @@ function ScanSession({
       foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
     }
     const { match } = step
+    if (match) setReadsLandText(isBasicLandName(match.name) && !frameRead.frameHint.setCode)
     const torchOn = torchLevel > 0.001
     if (step.kind === "empty" && !scan.held) {
+      setReadsLandText(false)
       foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
     } else if (photo.signature) {
       if (scan.held && scan.heldScanId !== undefined && step.kind === "held") {
@@ -2061,18 +2066,21 @@ function ScanSession({
         fromUser: false,
       })
       updateCard(existing.id, { confidence })
-      scan.lastAccepted = {
-        id: existing.id,
-        name: existing.name,
-        printingId: resolved.printing.printingId,
-        setCode: resolved.printing.setCode,
-        collectorNumber: resolved.printing.collectorNumber,
-        finish: resolved.finish,
-        condition: existing.condition,
-        language: acceptedLanguage,
-        evidence: judgment.evidence,
-        acceptedAt: now,
-      }
+      noteAccepted(
+        scan,
+        {
+          id: existing.id,
+          name: existing.name,
+          printingId: resolved.printing.printingId,
+          setCode: resolved.printing.setCode,
+          collectorNumber: resolved.printing.collectorNumber,
+          finish: resolved.finish,
+          condition: existing.condition,
+          language: acceptedLanguage,
+          evidence: judgment.evidence,
+        },
+        now,
+      )
       holdRescan(scan, frameKey, existing, now)
       setUpgradeWindowEndsAt(
         confidence.printing === "amber" || confidence.printing === "red"

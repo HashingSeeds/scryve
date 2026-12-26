@@ -3,6 +3,7 @@ import {
   catalogSetYears,
   createScanCatalogLookup,
   printsSetNumber,
+  landWordingFits,
   scanHintForCard,
   uniqueFuzzySetMatch,
   type ResolvedScanPrinting,
@@ -434,7 +435,11 @@ export function printingCertainty(input: {
   }
   const lockedSet = input.lockedSet.toLowerCase()
   const viablePrintings = resolved.alternates
-    .filter((row) => (!lockedSet || row.setCode === lockedSet) && rank(row) >= floor)
+    .filter(
+      (row) =>
+        (lockedSet ? row.setCode === lockedSet : landWordingFits(read.landWording, row.setCode)) &&
+        rank(row) >= floor,
+    )
     .map((row) => row.printingId)
   if (viablePrintings.length > 1) return { printing: "ambiguous" as const, viablePrintings }
   return { printing: floor > 0 ? ("confirmed" as const) : ("default" as const), viablePrintings }

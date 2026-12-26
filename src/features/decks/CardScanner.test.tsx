@@ -110,6 +110,70 @@ it("checks the printing of an owned card", async () => {
   expect(view.getByText("FDN")).toBeTruthy()
 })
 
+const named = (name: string, ...bottom: string[]): CardPhotoText => ({
+  ...solRing,
+  lines: [line(name, 180)],
+  bottomLines: bottom.map((text, index) => line(text, 600 + index * 25)),
+})
+const blank: CardPhotoText = { ...solRing, lines: [], bottomLines: [] }
+
+async function sendFrame(frame: CardPhotoText) {
+  await act(async () => {
+    mockCamera.onText({ nativeEvent: frame })
+    await jest.advanceTimersByTimeAsync(200)
+  })
+}
+
+it("reads the rules text only while a basic land with no set code is in view", async () => {
+  await scanFrames(false, [], { nameIndex: cardNameIndex(["Sol Ring", "Plains"]) })
+  const land = named("Plains", "Illus. © Jesper Myrfors")
+  const steps: [CardPhotoText[], boolean][] = [
+    [[named("Sol Ring")], false],
+    [[land, land], true],
+    [[blank], true],
+    [Array.from({ length: 12 }, () => blank), false],
+    [[land], true],
+    [[named("Plains", "C 0259", "FDN • EN")], false],
+  ]
+  for (const [frames, readsLandText] of steps) {
+    for (const frame of frames) await sendFrame(frame)
+    expect(mockCamera.ocrBands).toHaveLength(readsLandText ? 3 : 2)
+    expect(mockCamera.ocrBands?.at(-1)?.bottom).toBe(1)
+  }
+})
+
+it("keeps a rescanned land's set when the next land slides in with other wording", async () => {
+  catalogDb.replacePrintings(
+    "mtg",
+    ["2ed", "3ed"].map((setCode) => ({
+      game: "mtg",
+      printingId: `${setCode}-plains`,
+      cardId: "oracle-plains",
+      name: "Plains",
+      nameNormalized: "plains",
+      setCode,
+      collectorNumber: "1",
+      finishes: ["nonfoil"],
+    })),
+    "v3",
+  )
+  const onUpdatePrinting = jest.fn()
+  const tapWords = named("Plains", "Tap to add * to")
+  const { view, addCards } = await scanFrames(false, [tapWords, tapWords], {
+    nameIndex: cardNameIndex(["Plains"]),
+    onUpdatePrinting,
+  })
+  expect(addCards.mock.calls[0][1]?.[0]).toMatchObject({ setCode: "2ed" })
+  for (let frame = 0; frame < 20; frame += 1) await sendFrame(tapWords)
+  fireEvent.press(view.getByTestId("card-scan-rescan"))
+  for (let frame = 0; frame < 2; frame += 1) await sendFrame(tapWords)
+  await sendFrame(named("Plains", "2: Add * to"))
+  expect(onUpdatePrinting).not.toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ setCode: "3ed" }),
+  )
+})
+
 it("takes only the name of a card for a list, with no printing to check", async () => {
   const { view, addCards } = await scanSolRing(true)
   expect(addCards).toHaveBeenCalledTimes(1)

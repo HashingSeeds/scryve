@@ -104,6 +104,9 @@ const STANDALONE_COLLECTOR = /\b(0\d{2,3}[a-z]?)\b/i
 const BARE_COLLECTOR_LINE = /^([1-9]\d{0,3}[a-z]?)(?:\s+[CURMSLTBP])?$/i
 const RARITY_PREFIXED_COLLECTOR = /^[CURMSLTBP]\s+0*([1-9]\d{0,3}[a-z]?)\b/i
 const FOIL_STAR = /[★☆]/
+const MAGIC_UNNUMBERED_YEAR = /(199[5-8])\s*W[il1]z/i
+const LAND_TAP_WORDS = /\bTap\s*to\s*add/i
+const LAND_TAP_SYMBOL = /[:;]\s*Add\b/i
 const IGNORED_SET_TOKENS = new Set<string>([
   "TM",
   "WOTC",
@@ -161,6 +164,7 @@ export type CollectorHint = {
   isFirstEdition?: boolean
   isToken?: boolean
   variantHint?: string
+  landWording?: "tapWords" | "tapSymbol"
   // why: set by scanHintForCard from the card's own printings (Magic) or parsed from "Illus. <name>" (Pokémon).
   artist?: string
 }
@@ -181,6 +185,7 @@ export interface CardScanSpec {
   readonly cardAspect: number
   readonly ocrBands: readonly CardScanOcrBand[]
   readonly androidOcrBands?: readonly CardScanOcrBand[]
+  readonly landTextBand?: CardScanOcrBand
   readonly artBand?: CardScanOcrBand
   readonly stopWords: readonly string[]
   readonly exactStopWords?: readonly string[]
@@ -243,6 +248,12 @@ function stripPokemonTitleNoise(line: string): string {
   return cleaned
 }
 
+export function landWordingRead(lines: readonly string[]): CollectorHint["landWording"] {
+  const line = lines.findLast((text) => LAND_TAP_WORDS.test(text) || LAND_TAP_SYMBOL.test(text))
+  if (!line) return undefined
+  return LAND_TAP_WORDS.test(line) ? "tapWords" : "tapSymbol"
+}
+
 function extractMagicHint(raw: readonly string[]): CollectorHint {
   const joined = raw.join("\n")
   let setCode: string | undefined
@@ -250,6 +261,7 @@ function extractMagicHint(raw: readonly string[]): CollectorHint {
   let collectorNumber: string | undefined
   let language: string | undefined
   const isFoilStar = FOIL_STAR.test(joined) || undefined
+  const copyrightYear = Number(MAGIC_UNNUMBERED_YEAR.exec(joined)?.[1]) || undefined
   let isToken: true | undefined
 
   for (const line of raw) {
@@ -309,6 +321,7 @@ function extractMagicHint(raw: readonly string[]): CollectorHint {
       : {}),
     ...(collectorNumber ? { collectorNumber } : {}),
     ...(language ? { language } : {}),
+    ...(copyrightYear ? { copyrightYear } : {}),
     ...(isFoilStar ? { isFoilStar } : {}),
     ...(isToken ? { isToken } : {}),
   }
@@ -673,6 +686,7 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
       { top: 0, bottom: 0.3 },
       { top: 0.69, bottom: 1 },
     ],
+    landTextBand: { top: 0.6, bottom: 0.8 },
     stopWords: [
       "artifact",
       "battle",
@@ -953,10 +967,17 @@ export function codeInTitleBand(
 const TITLE_BAND_OCR = { level: "fast", fallback: true } as const
 const SMALL_PRINT_OCR = { level: "accurate" } as const
 
-export function scanOcrBands(spec: CardScanSpec, platform: string): readonly CardScanOcrBand[] {
+export function scanOcrBands(
+  spec: CardScanSpec,
+  platform: string,
+  landText = false,
+): readonly CardScanOcrBand[] {
   const bands =
     platform === "android" && spec.androidOcrBands ? spec.androidOcrBands : spec.ocrBands
-  return bands.map((band, index) => ({
+  // why: Android checks foil stars only in the last band, so the collector strip has to stay last.
+  const read =
+    landText && spec.landTextBand ? [bands[0], spec.landTextBand, ...bands.slice(1)] : bands
+  return read.map((band, index) => ({
     ...(index === 0 ? TITLE_BAND_OCR : SMALL_PRINT_OCR),
     ...band,
   }))
