@@ -267,8 +267,15 @@ describe("Magic tokens", () => {
     ).toEqual([])
     expect(magicAdds([koth, "138/271 M", "ONE • EN"])).toEqual(["koth"])
     expect(
-      magicAdds(["GOBLIN"], ["GOBLIN", "007/014 T", "DMR • EN"], ["GOBLIN"], ["GOBLIN"]),
+      magicAdds(
+        ["GOBLIN"],
+        ["GOBLIN"],
+        ["GOBLIN", "007/014 T", "DMR • EN"],
+        ["GOBLIN"],
+        ["GOBLIN"],
+      ),
     ).toEqual(["goblin"])
+    expect(magicAdds(["GOBLIN", "107/244 C", "UNF • EN"])).toEqual(["blank-goblin"])
   })
 
   it("adds the next token of the same name, but not on one misread digit", () => {

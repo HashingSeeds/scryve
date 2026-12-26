@@ -778,7 +778,7 @@ export function stepScanSession(
     collectorKey(last.collectorNumber) === collectorKey(bottomHint.collectorNumber) &&
     resolved.printing?.collectorNumber === last.collectorNumber,
   )
-  if (held && (sameScanFrame(profile, held, frameKey) || heldUnderOtherName)) {
+  if (held && (sameScanFrame(held, frameKey) || heldUnderOtherName)) {
     const refinedFrameKey = frameKey === match.name || heldUnderOtherName ? held : frameKey
     if (held !== refinedFrameKey) {
       state.seenAt.delete(held)
@@ -827,7 +827,7 @@ export function stepScanSession(
     const votes = state.votes.filter((entry) => entry === frameKey).length
     if (votes < 2 || !judgment.voteSafe || languageUnresolved) {
       state.candidate = {
-        key: frameKey,
+        key: tokenKey ? match.name : frameKey,
         bottomLines: combinedBottomLines.slice(-12),
         foilStar: detectedFoilStar,
       }

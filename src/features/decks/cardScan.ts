@@ -829,11 +829,7 @@ export function scanFrameName(frameKey: string | undefined): string | undefined 
   return frameKey?.split("\u0000")[0]
 }
 
-export function sameScanFrame(
-  profile: CollectorScanProfile,
-  held: string | undefined,
-  next: string,
-): boolean {
+export function sameScanFrame(held: string | undefined, next: string): boolean {
   if (held === next) return true
   if (!held) return false
   const [heldName, heldCode] = held.split("\u0000")

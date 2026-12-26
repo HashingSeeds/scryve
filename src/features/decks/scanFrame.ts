@@ -212,10 +212,12 @@ export function readScanFrame(input: {
     game !== "pokemon-ja" || Boolean(topRead) || allLines.some((line) => KANA_SCRIPT.test(line))
   const { read, usedCollectorFallback, recoveredHint } = reconcileReadWithHint(
     game,
-    // why: glare can hide everything but the title, and "GOBLIN" names both a token and the card "_____ Goblin", so one such frame never adds the card.
-    topRead && (sharedTitle || wrongNumber)
-      ? { ...topRead, similarity: Math.min(topRead.similarity, 0.99) }
-      : topRead,
+    // why: glare can hide everything but a title that a token and a card share, so one such frame never adds the card, and a bare "GOBLIN" never adds "_____ Goblin", which prints its blank.
+    sharedTitle && topRead?.name.startsWith("_")
+      ? undefined
+      : topRead && (sharedTitle || wrongNumber)
+        ? { ...topRead, similarity: Math.min(topRead.similarity, 0.99) }
+        : topRead,
     allowCollectorFallback ? frameHint : { isToken: frameHint.isToken },
     {
       profile,
