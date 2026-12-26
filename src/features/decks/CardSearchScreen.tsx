@@ -494,7 +494,6 @@ export function CardSearch({
   const removedScannedEntries = useRef(new Map<number, ListEntry>())
   // why: the deck is a place only once it is built; the extras choice lasts for one scan session.
   const [scanDeck, setScanDeck] = useState<{ place: string; extra: string | undefined }>()
-  // why: where one name covers several different cards, the set and number say which card it is, so a list needs them too.
   const namesOnly = scansByName || (!scanDeck && !scanCapabilities.printingLevelIdentity)
   const deckScans = useRef(new Map<number, DeckScan>())
   const removedDeckScans = useRef(

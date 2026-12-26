@@ -470,7 +470,6 @@ type CardScannerProps = {
   onAddOffList?: (scan: ScannedPrintingPayload) => ScanMatchFeedback | undefined
   onReplaceMatch?: (scan: ScannedPrintingPayload, targetId: string) => ScanMatchFeedback | undefined
   onUpdatePrinting?: (id: number, update: ScannedPrintingUpdate) => boolean | void
-  /** why: a deck that is only a list takes the card's name, so a printing is neither kept nor asked about. */
   namesOnly?: boolean
   editsLanguage?: boolean
   instantLocalLookup?: boolean
