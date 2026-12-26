@@ -57,6 +57,22 @@ describe("MTG printings and prices sync", () => {
           prices: {},
         }),
       ),
+      ...[
+        ["scry-treasure", "Treasure", "Token Artifact — Treasure"],
+        ["scry-helper", "Day // Night", "Card // Card"],
+      ].map(([id, name, typeLine]) =>
+        JSON.stringify({
+          id,
+          oracle_id: `ora-${id}`,
+          name,
+          type_line: typeLine,
+          set: "tsnc",
+          collector_number: "13",
+          finishes: ["nonfoil"],
+          layout: "token",
+          prices: { usd: "0.26" },
+        }),
+      ),
       JSON.stringify({
         id: "scry-digital",
         oracle_id: "ora-dig",
@@ -159,8 +175,8 @@ describe("MTG printings and prices sync", () => {
       report: () => {},
     })
 
-    expect(result.printings).toBe(5)
-    expect(result.prices).toBe(5)
+    expect(result.printings).toBe(6)
+    expect(result.prices).toBe(6)
 
     const printingsRaw = JSON.parse(
       gunzipSync(uploads.get("https://preview.example/datasets/mtg/printings.json")!).toString(),
@@ -169,6 +185,11 @@ describe("MTG printings and prices sync", () => {
       gunzipSync(uploads.get("https://preview.example/datasets/mtg/prices.json")!).toString(),
     )
 
+    expect(
+      decodeMtgPrintingsPack(printingsRaw)
+        .printings.filter((row) => row.setCode === "tsnc")
+        .map((row) => row.name),
+    ).toEqual(["Treasure Token"])
     expect(decodeMtgPrintingsPack(printingsRaw).splitCardIds).toEqual(["ora-fire-ice"])
     expect(decodeMtgPricesPack(pricesRaw).ckOutOfStock).toEqual(["scry-sol-1:foil"])
     expect(decodeMtgPricesPack(pricesRaw).ckNames).toEqual({ "ora-wgp": "With Great Power..." })

@@ -97,6 +97,7 @@ export interface CatalogDb {
     cardIds: readonly string[],
   ): Map<string, CatalogPrinting[]>
   listPrintingNames(game: string): string[]
+  listTokenNames(game: string): string[]
   getPricesForPrinting(game: string, printingId: string): CatalogPrice[]
   getPricesBatch(game: string, printingIds: readonly string[]): Map<string, CatalogPrice[]>
   getStoreConditionsForPrinting(game: string, printingId: string): CatalogStoreCondition[]

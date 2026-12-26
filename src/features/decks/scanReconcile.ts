@@ -173,6 +173,7 @@ export function reconcileReadWithHint(
   context?: {
     profile?: CollectorScanProfile
     bottomLines?: readonly string[]
+    rarityRead?: boolean
     lookup?: ScanCatalogLookup
   },
 ): {
@@ -319,6 +320,15 @@ export function reconcileReadWithHint(
   }
 
   if (context?.profile === "gundam" && /^(ST|EB)\d{2}-/i.test(hint.collectorNumber ?? "")) {
+    return { read: undefined, usedCollectorFallback: false }
+  }
+  if (
+    context?.profile === "magic" &&
+    hint.setCode &&
+    hint.collectorNumber &&
+    !context.rarityRead &&
+    catalogDb.findPrintingBySetNumber(game, `t${hint.setCode}`, hint.collectorNumber)
+  ) {
     return { read: undefined, usedCollectorFallback: false }
   }
   const matches = candidatePrintings()

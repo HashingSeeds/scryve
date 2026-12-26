@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 
 import { catalogGame } from "./game"
-import { catalogIndex, hydrateCatalog, toPhoto, type ReplayRecord } from "./match"
+import { catalogIndex, hydrateCatalog, tokenNameIndex, toPhoto, type ReplayRecord } from "./match"
 import { createScanCatalogLookup } from "../../src/features/collection/catalogSync"
 import type { CollectorScanProfile } from "../../src/features/decks/cardScan"
 import { readScanFrame } from "../../src/features/decks/scanFrame"
@@ -87,6 +87,8 @@ export function replaySession(
       game,
       profile,
       nameIndex,
+      tokenIndex: tokenNameIndex(game),
+      scanTokens: true,
       photo,
       framing: {
         view: { width: frame.width, height: frame.height },

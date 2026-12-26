@@ -127,6 +127,7 @@ import {
   querySuggestions,
   type CardQuery,
 } from "./cardQuery"
+import { isGundamTokenCode } from "./cardScan"
 import {
   CardScanner,
   type CardScan,
@@ -521,7 +522,8 @@ export function CardSearch({
   const { width: windowWidth, height: windowHeight } = useWindowDimensions()
   const gridContentWidth = Math.min(windowWidth, 720) - theme.spacing.md * 2
   const gridTileWidth = Math.max(80, Math.floor((gridContentWidth - theme.spacing.sm) / 2))
-  const showCardMeta = !collection
+  const inCollection = Boolean(collection)
+  const showCardMeta = !inCollection
   const collectionRevision = useCollectionRevision(showCardMeta)
   const catalogSync = useCatalogSync(
     game,
@@ -1006,6 +1008,7 @@ export function CardSearch({
       const cards = new Map<string, PrintingCard>()
       for (const name of names) {
         for (const printing of catalogDb.findPrintingsByName(game, normalizePrintingName(name))) {
+          if (!inCollection && isGundamTokenCode(printing.collectorNumber)) continue
           if (!cards.has(printing.cardId)) cards.set(printing.cardId, printingCard(game, printing))
         }
       }
@@ -1199,6 +1202,7 @@ export function CardSearch({
   }, [
     convex,
     game,
+    inCollection,
     format,
     pauperCommander,
     backgroundPairing,

@@ -1,7 +1,12 @@
-import { lookupPrintingPrice, preferredFinish } from "@/features/collection/cardPricing"
+import {
+  lookupPrintingPrice,
+  normalizePrintingName,
+  preferredFinish,
+} from "@/features/collection/cardPricing"
 import {
   catalogSetYears,
   resolveScannedPrinting,
+  tokenSetHint,
   type ResolvedScanPrinting,
   type ScanCatalogLookup,
 } from "@/features/collection/catalogSync"
@@ -29,7 +34,11 @@ import {
   type ScanFrameRead,
 } from "./scanFrame"
 import { PRINTING_EVIDENCE_RANK, printingEvidence, type PrintingEvidence } from "./scanReconcile"
-import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
+import {
+  tokenPrintedName,
+  type CardCondition,
+  type CardFinish,
+} from "../../../convex/lib/cardPricing"
 import type { CardPhotoText, CardTextLine } from "../../../modules/card-text-reader"
 
 export const REACCEPT_COOLDOWN_MS = 4_500
@@ -583,7 +592,11 @@ export function stepScanSession(
     const hint = collectorHintFromCardBottom(frameBottomLines, profile)
     const setCode = (hint.setCode || lockedSet).toLowerCase()
     if (setCode && hint.collectorNumber) {
-      state.starSeen = { setCode, collectorNumber: collectorKey(hint.collectorNumber), at: now }
+      state.starSeen = {
+        setCode: hint.isToken ? `t${setCode}` : setCode,
+        collectorNumber: collectorKey(hint.collectorNumber),
+        at: now,
+      }
       const last = state.lastAccepted
       if (last?.finish === "nonfoil" && !ctx.finishLocked && starMatches(state, last, now))
         upgrade({
@@ -635,10 +648,17 @@ export function stepScanSession(
   const languageHint: CollectorHint = state.languageRead?.agreed
     ? { ...parsedBottomHint, language: state.languageRead.agreed }
     : parsedBottomHint
-  const bottomHint =
+  const sessionHint: CollectorHint =
     profile === "magic" && state.readSets.length
       ? { ...languageHint, sessionSets: state.readSets }
       : languageHint
+  const tokenPrintings =
+    profile === "magic" && tokenPrintedName(match.name) !== undefined
+      ? (lookup ?? catalogDb).findPrintingsByName(game, normalizePrintingName(match.name))
+      : undefined
+  const bottomHint = tokenPrintings ? tokenSetHint(sessionHint, tokenPrintings) : sessionHint
+  const cardLock =
+    (tokenPrintings && tokenSetHint({ setCode: lockedSet }, tokenPrintings).setCode) ?? lockedSet
   const detectedFoilStar = frameHasFoilStar || Boolean(candidate?.foilStar)
   const effectiveFinish: CardFinish = ctx.finishLocked
     ? ctx.finish
@@ -696,7 +716,7 @@ export function stepScanSession(
     frame: { ...frameRead, energyType },
     match,
     bottomHint,
-    lockedSet,
+    lockedSet: cardLock,
     resolved,
     detected: Boolean(photo.cardCorners),
   })
@@ -706,7 +726,7 @@ export function stepScanSession(
       name,
       bottomHint,
       frameHasFoilStar,
-      lockedSet,
+      lockedSet: cardLock,
       contradicted: judgment.artRefuted || judgment.codeInTitleBand,
     })
   const rememberConfirmedHeldSet = () => {

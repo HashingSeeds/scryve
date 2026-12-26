@@ -13,6 +13,7 @@ import {
   type MtgPrintingsPack,
   type MtgPrintingTuple,
   parsePriceCents,
+  tokenPrintingName,
   trimPriceTuple,
 } from "../../../convex/lib/cardPricing"
 import { objectRecord, SCRYFALL_BASE_URL, SCRYFALL_HEADERS } from "../../../convex/lib/scryfall"
@@ -27,15 +28,9 @@ const MIN_PRICES = 40_000
 
 const SPLIT_LAYOUTS = new Set(["split", "aftermath"])
 
-const NON_DECK_LAYOUTS = new Set([
-  "token",
-  "double_faced_token",
-  "emblem",
-  "art_series",
-  "vanguard",
-  "scheme",
-  "planar",
-])
+const TOKEN_LAYOUTS = new Set(["token", "double_faced_token"])
+
+const SKIPPED_LAYOUTS = new Set(["emblem", "art_series", "vanguard", "scheme", "planar"])
 
 type Fetch = typeof fetch
 
@@ -486,7 +481,10 @@ export async function buildMtgPrintingsAndPrices(
     if (!raw) continue
     if (raw.digital === true) continue
     if (raw.set_type === "memorabilia") continue
-    if (typeof raw.layout === "string" && NON_DECK_LAYOUTS.has(raw.layout)) continue
+    if (typeof raw.layout === "string" && SKIPPED_LAYOUTS.has(raw.layout)) continue
+    const isToken = typeof raw.layout === "string" && TOKEN_LAYOUTS.has(raw.layout)
+    // why: Scryfall also files helper cards ("Card", "Event") under the token layout.
+    if (isToken && !(typeof raw.type_line === "string" && /\bToken\b/.test(raw.type_line))) continue
 
     const scryfallId = typeof raw.id === "string" ? raw.id : undefined
     const oracleId =
@@ -496,7 +494,8 @@ export async function buildMtgPrintingsAndPrices(
             typeof objectRecord(raw.card_faces[0])?.oracle_id === "string"
           ? (objectRecord(raw.card_faces[0])?.oracle_id as string)
           : scryfallId
-    const name = typeof raw.name === "string" ? raw.name : undefined
+    const printedName = typeof raw.name === "string" ? raw.name : undefined
+    const name = printedName && isToken ? tokenPrintingName(printedName) : printedName
     const setCode = typeof raw.set === "string" ? raw.set.toLowerCase() : undefined
     const collectorNumber =
       typeof raw.collector_number === "string" ? raw.collector_number : undefined
@@ -564,7 +563,7 @@ export async function buildMtgPrintingsAndPrices(
     const split = typeof raw.layout === "string" && SPLIT_LAYOUTS.has(raw.layout)
     if (split) splitCardIds.add(oracleId)
     // why: Card Kingdom's price list names some split cards by front face (Hide) while its builder takes only the full name (Hide // Seek), so a front-face title is no different spelling.
-    if (ck?.name) {
+    if (ck?.name && !isToken) {
       const title = builderTitleKey(ck.name)
       if (title === builderTitleKey(name) || title === builderTitleKey(name.split(" // ")[0])) {
         ckTitleMatches.add(oracleId)

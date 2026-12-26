@@ -4,6 +4,7 @@ import type {
   CatalogPrinting,
   CatalogStoreCondition,
 } from "./catalogDbTypes"
+import { tokenPrintedName } from "../../convex/lib/cardPricing"
 
 // why: web keeps catalog printings and daily prices in memory (repopulated via HTTP ETag cache) instead of localStorage or COOP/COEP-gated SQLite WASM.
 const metaMap = new Map<string, string>()
@@ -247,6 +248,10 @@ export const catalogDb: CatalogDb = {
       if (entry.game === game) names.add(entry.name)
     }
     return [...names]
+  },
+
+  listTokenNames(game) {
+    return catalogDb.listPrintingNames(game).flatMap((name) => tokenPrintedName(name) ?? [])
   },
 
   getPricesForPrinting(game, printingId) {
