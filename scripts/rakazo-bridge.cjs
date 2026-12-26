@@ -11,6 +11,7 @@
  *   RAKAZO_BRIDGE_SECRET   the same value as that deployment's RAKAZO_BRIDGE_SECRET env var
  *   RAKAZO_WEBHOOK_URL     http://127.0.0.1:<port>/api/v1/bots/<bot id>/webhook
  *   RAKAZO_WEBHOOK_SECRET  the bot's webhook secret
+ *   TRIAGE_WEBHOOK_URL     optional: also sends each request to the agent that files and fixes it
  */
 const { ConvexClient } = require("convex/browser")
 const { anyApi: api } = require("convex/server")
@@ -57,21 +58,32 @@ function createBridge({ deliver, markDelivered, log }) {
   }
 }
 
-async function postToRakazo({ url, secret }, item, key) {
-  const response = await fetch(url, {
+function post(url, item, key, headers = {}) {
+  return fetch(url, {
     method: "POST",
     headers: {
-      "Authorization": `Bearer ${secret}`,
+      ...headers,
       "Content-Type": "application/json",
       "Idempotency-Key": `scryve-feedback:${key}`,
     },
     body: JSON.stringify(item),
     signal: globalThis.AbortSignal.timeout(TIMEOUT_MS),
   })
+}
+
+async function postToRakazo({ url, secret }, item, key) {
+  const response = await post(url, item, key, { Authorization: `Bearer ${secret}` })
   const result = await response.json().catch(() => ({}))
   // why: Rakazo answers 200 with `ignored` when the bot has no active webhook routine, dropping the event.
   if (result.ignored) throw new Error("the Rakazo bot has no active webhook routine")
   if (!response.ok) throw new Error(`Rakazo answered ${response.status}`)
+}
+
+async function postToTriage(url, item, key) {
+  // why: fetch puts a malformed URL, and the token in it, in its error.
+  if (!globalThis.URL.canParse(url)) throw new Error("TRIAGE_WEBHOOK_URL is not a URL")
+  const response = await post(url, item, key)
+  if (!response.ok) throw new Error(`triage answered ${response.status}`)
 }
 
 function settings() {
@@ -139,10 +151,15 @@ function main() {
   const config = settings()
   const secret = config.RAKAZO_BRIDGE_SECRET
   const rakazo = { url: config.RAKAZO_WEBHOOK_URL, secret: config.RAKAZO_WEBHOOK_SECRET }
+  const triageUrl = process.env.TRIAGE_WEBHOOK_URL
   const client = new ConvexClient(config.SCRYVE_CONVEX_URL)
   const log = (line) => console.log(`${new Date().toISOString()} ${line}`)
   const bridge = createBridge({
-    deliver: (item, key) => postToRakazo(rakazo, item, key),
+    // why: a failure in either retries both, and both drop a repeated Idempotency-Key.
+    deliver: async (item, key) => {
+      await postToRakazo(rakazo, item, key)
+      if (triageUrl) await postToTriage(triageUrl, item, key)
+    },
     markDelivered: ({ requestId, turn }) =>
       client.mutation(api.feedback.rakazoDelivered, { secret, requestId, turn }),
     log,
