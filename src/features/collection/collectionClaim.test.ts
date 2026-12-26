@@ -151,6 +151,13 @@ describe("claiming a large signed-out collection", () => {
     addCollectionCard({ ...card(9_000), quantity: 4 })
     offerCollectionClaim("big", jest.fn())
     expect(currentCollectionClaim()).toMatchObject({ cards: 4 })
+    decide("keep")
+    offerCollectionClaim("big", jest.fn())
+    expect(currentCollectionClaim()).toBeUndefined()
+
+    offerCollectionClaim("big", jest.fn(), { includeMigrated: true })
+    expect(currentCollectionClaim()).toMatchObject({ cards: 1 })
+    decide("later")
     offerCollectionClaim("another", jest.fn())
     expect(currentCollectionClaim()).toMatchObject({ scope: "another", cards: 303 })
     decide("later")

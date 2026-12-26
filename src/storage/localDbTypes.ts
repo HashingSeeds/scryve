@@ -107,7 +107,14 @@ export interface UnclaimedCards {
   cards: number
   /** why: `afterMove` runs inside the batch's transaction, so a moved card and its queued upload are saved together. Returns whether more are left. */
   moveBatch(toScope: string, limit: number, afterMove: (moved: MovedCards) => void): boolean
-  markDecided(decidedKey: string): void
+  decline(): void
+}
+
+export interface ClaimKeys {
+  declined: string
+  migrated?: string
+  /** why: a marker only this version writes; the list above is what older versions read. */
+  declinedThrough: string
 }
 
 export interface LocalCardDb {
@@ -146,7 +153,7 @@ export interface LocalCardDb {
     ownerScope?: string
   }): StoredCollectionEntry[]
   listStoredEntriesById(ownerScope: string, afterId: string, limit: number): StoredCollectionEntry[]
-  unclaimedCards(decidedKeys: readonly string[]): UnclaimedCards
+  unclaimedCards(keys: ClaimKeys): UnclaimedCards
   findCollectionEntries(
     game: string,
     by: "cardId" | "printingId",

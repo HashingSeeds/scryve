@@ -315,9 +315,9 @@ export const localCardDb: LocalCardDb = {
   },
 
   // why: another tab can add or change signed-out cards while the prompt is open, so a decision covers only what this offer saw.
-  unclaimedCards(decidedKeys) {
+  unclaimedCards({ declined, migrated }) {
     const keysAt = (key: string) => parseStoredJson<string[]>(this.getKv(key)) ?? []
-    const decided = new Set(decidedKeys.flatMap(keysAt))
+    const decided = new Set([...keysAt(declined), ...(migrated ? keysAt(migrated) : [])])
     const binders = this.listBinders().filter(({ id }) => !decided.has(`binder:${id}`))
     const entries = this.listCollectionEntries().filter(
       ({ id }) => !decided.has(`collectionEntry:${id}`),
@@ -366,7 +366,7 @@ export const localCardDb: LocalCardDb = {
         taken += limit
         return taken < entries.length
       },
-      markDecided: (decidedKey) => {
+      decline: () => {
         const unchanged = [
           ...binders
             .filter((binder) => isSameRecord(this.getBinder(binder.id), binder))
@@ -375,7 +375,7 @@ export const localCardDb: LocalCardDb = {
             .filter((entry) => isSameRecord(this.getCollectionEntry(entry.id), entry))
             .map(({ id }) => `collectionEntry:${id}`),
         ]
-        this.setKv(decidedKey, JSON.stringify([...new Set([...keysAt(decidedKey), ...unchanged])]))
+        this.setKv(declined, JSON.stringify([...new Set([...keysAt(declined), ...unchanged])]))
       },
     }
   },

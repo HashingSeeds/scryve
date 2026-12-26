@@ -379,6 +379,10 @@ const MOVED_VALUES: Record<string, string> = {
     WHERE owner_scope = ?1 AND id = source.binder_id AND archived_at IS NULL)`,
 }
 
+const lastEntryRow = (db: SQLiteDatabase) =>
+  db.getFirstSync<{ last: number | null }>("SELECT max(rowid) AS last FROM collection_entries")
+    ?.last ?? 0
+
 function moveUnclaimedBinders(db: SQLiteDatabase, toScope: string): StoredBinder[] {
   const binders = db
     .getAllSync<RawBinderRow>(`SELECT * FROM binders WHERE ${UNCLAIMED_BINDER}`)
@@ -938,8 +942,20 @@ export const localCardDb: LocalCardDb = {
   },
 
   // why: a shop's signed-out collection holds 500,000 rows; reading them all into JS killed the app on every signed-in launch.
-  unclaimedCards(decidedKeys) {
+  unclaimedCards({ declined, migrated, declinedThrough }) {
     const db = openNativeDb()
+    // why: at 500,000 declined cards, checking the list took 6 seconds of every signed-in launch. A new card always gets a higher rowid, unless the newest rows were deleted, which leaves the highest below the marker.
+    const through = migrated ? Number(this.getKv(declinedThrough) ?? 0) : 0
+    if (
+      through > 0 &&
+      lastEntryRow(db) >= through &&
+      !db.getFirstSync(
+        `SELECT 1 FROM collection_entries
+         WHERE rowid > ? AND +owner_scope = ? AND deleted_at IS NULL LIMIT 1`,
+        [through, LOCAL_COLLECTION_SCOPE],
+      )
+    )
+      return { cards: 0, moveBatch: () => false, decline() {} }
     db.execSync(`
       CREATE TEMP TABLE IF NOT EXISTS decided_keys (key TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
       DELETE FROM temp.decided_keys;
@@ -947,8 +963,8 @@ export const localCardDb: LocalCardDb = {
     db.runSync(
       `INSERT OR IGNORE INTO temp.decided_keys
        SELECT item.value FROM kv_entries, json_each(kv_entries.value) AS item
-       WHERE kv_entries.key IN (SELECT value FROM json_each(?))`,
-      [JSON.stringify(decidedKeys)],
+       WHERE kv_entries.key IN (?, ?)`,
+      [declined, migrated ?? null],
     )
     let afterId = ""
     let bindersMoved = false
@@ -1009,17 +1025,20 @@ export const localCardDb: LocalCardDb = {
         bindersMoved = true
         return more
       },
-      markDecided(decidedKey) {
-        db.runSync(
-          `INSERT OR REPLACE INTO kv_entries (key, value, updated_at)
-           SELECT ?, json_group_array(key), ? FROM (
-             SELECT item.value AS key FROM kv_entries, json_each(kv_entries.value) AS item
-             WHERE kv_entries.key = ?
-             UNION SELECT 'binder:' || id FROM binders WHERE ${UNCLAIMED_BINDER}
-             UNION SELECT 'collectionEntry:' || id FROM collection_entries WHERE ${UNCLAIMED_ENTRY}
-           )`,
-          [decidedKey, Date.now(), decidedKey],
-        )
+      decline() {
+        localCardDb.transaction(() => {
+          db.runSync(
+            `INSERT OR REPLACE INTO kv_entries (key, value, updated_at)
+             SELECT ?1, json_group_array(key), ?2 FROM (
+               SELECT item.value AS key FROM kv_entries, json_each(kv_entries.value) AS item
+               WHERE kv_entries.key = ?1
+               UNION ALL SELECT 'binder:' || id FROM binders WHERE ${UNCLAIMED_BINDER}
+               UNION ALL SELECT 'collectionEntry:' || id FROM collection_entries WHERE ${UNCLAIMED_ENTRY}
+             )`,
+            [declined, Date.now()],
+          )
+          localCardDb.setKv(declinedThrough, String(lastEntryRow(db)))
+        })
       },
     }
   },

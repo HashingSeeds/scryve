@@ -4,7 +4,7 @@ import { AppState } from "react-native"
 import type { UnclaimedCards } from "@/storage/localDbTypes"
 import { ErrorType, reportCrash } from "@/utils/crashReporting"
 
-import { declineUnclaimedCards, openUnclaimedCards } from "./collectionOutbox"
+import { openUnclaimedCards } from "./collectionOutbox"
 import { claimLegacyIntoLocal, currentCollectionScope, moveUnclaimedBatch } from "./collectionStore"
 
 // why: one batch is one transaction on the JS thread, so it has to stay short enough on a phone that taps still land between batches.
@@ -124,7 +124,7 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
     return
   }
   if (decision === "later") deferred.add(claim.scope)
-  else declineUnclaimedCards(claim.scope, claim.unclaimed)
+  else claim.unclaimed.decline()
   // why: deciding later must not stall an already-synced account, so its session still starts.
   claim.onDecided()
   reoffer(claim)
