@@ -308,6 +308,33 @@ describe("catalogSync", () => {
     expect(catalogDb.getMeta(`pokemon:printings_${revision}_etag`)).toBe('"new"')
   })
 
+  it("brings new prices with new printings, retrying a failed download, though prices were checked an hour ago", async () => {
+    let pricesDown = true
+    const mockFetch = jest.fn(async (input: string | URL | Request) => {
+      if (String(input).includes("/prices.json")) {
+        return pricesDown
+          ? new Response(null, { status: 503 })
+          : Response.json({ version: "v2", asOf: 2000, prices: { "tone-11": [30] } })
+      }
+      return Response.json({
+        version: "v2",
+        sets: { tone: "Phyrexia: All Will Be One Tokens" },
+        rows: [["tone-11", "ora-mite", "Phyrexian Mite Token", "tone", "11", "c", 1, 0, ""]],
+      })
+    }) as unknown as typeof fetch
+    const now = 100 * 86_400_000
+    catalogDb.setMeta("mtg:prices_cond1_checked_at", String(now - 3_600_000))
+
+    await expect(syncCatalogPrintingsAndPrices("mtg", { fetcher: mockFetch, now })).rejects.toThrow(
+      "503",
+    )
+    pricesDown = false
+    await expect(
+      syncCatalogPrintingsAndPrices("mtg", { fetcher: mockFetch, now: now + 60_000 }),
+    ).resolves.toEqual({ printingsUpdated: false, pricesUpdated: true })
+    expect(lookupPrintingPrice("mtg", "tone-11").retailCents).toBe(30)
+  })
+
   it("falls back to preview origin when prod returns 404 in prerelease builds", async () => {
     const requestedUrls: string[] = []
     const mockFetch = jest.fn(async (input: string | URL | Request) => {

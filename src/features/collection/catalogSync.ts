@@ -747,6 +747,7 @@ async function fetchStaleCatalog(
           try {
             await storePrintingsPack(game, response.data)
             catalogDb.setMeta(metaKey(game, META_PACK_ID.printings), "")
+            catalogDb.setMeta(metaKey(game, META_PRICES_CHECKED_AT), "0")
             if (response.etag) {
               catalogDb.setMeta(metaKey(game, printingsMetaSuffix(game, "etag")), response.etag)
             }
@@ -761,7 +762,7 @@ async function fetchStaleCatalog(
       }
     }
 
-    if (options.pricesStale) {
+    if (options.pricesStale || printingsUpdated) {
       const prevEtag =
         !options.force && catalogDb.hasPrices(game)
           ? catalogDb.getMeta(metaKey(game, META_PRICES_ETAG))
