@@ -80,6 +80,8 @@ async function postToRakazo({ url, secret }, item, key) {
 }
 
 async function postToTriage(url, item, key) {
+  // why: fetch puts a malformed URL, and the token in it, in its error.
+  if (!globalThis.URL.canParse(url)) throw new Error("TRIAGE_WEBHOOK_URL is not a URL")
   const response = await post(url, item, key)
   if (!response.ok) throw new Error(`triage answered ${response.status}`)
 }
@@ -149,8 +151,7 @@ function main() {
   const config = settings()
   const secret = config.RAKAZO_BRIDGE_SECRET
   const rakazo = { url: config.RAKAZO_WEBHOOK_URL, secret: config.RAKAZO_WEBHOOK_SECRET }
-  const triageUrl =
-    process.env.TRIAGE_WEBHOOK_URL && new globalThis.URL(process.env.TRIAGE_WEBHOOK_URL)
+  const triageUrl = process.env.TRIAGE_WEBHOOK_URL
   const client = new ConvexClient(config.SCRYVE_CONVEX_URL)
   const log = (line) => console.log(`${new Date().toISOString()} ${line}`)
   const bridge = createBridge({
