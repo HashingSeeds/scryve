@@ -174,6 +174,7 @@ import {
   nextUpsideDown,
   noteAccepted,
   releaseHeld,
+  rememberPickedSet,
   sameCardName,
   stepScanSession,
   visualPickOf,
@@ -2362,8 +2363,9 @@ function ScanSession({
       setUpgradeWindowEndsAt(undefined)
     }
     const tally = cameraAdds.current.get(target.id)
-    if (edit.fromUser !== false && printingChanged && tally) {
-      tally.autoFinishLabel = undefined
+    if (edit.fromUser !== false && printingChanged) {
+      rememberPickedSet(scanState.current, scanProfile, printing.setCode)
+      if (tally) tally.autoFinishLabel = undefined
     }
     const nextConfidence = resolveConfidenceAfterEdit(
       tally?.confidence ?? target.confidence ?? CONFIDENT_SCAN,

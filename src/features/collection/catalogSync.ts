@@ -929,6 +929,8 @@ export function resolveScannedPrinting(
   options: {
     setLock?: string
     finish?: string
+    // why: a locked or read finish rules out a guessed set whose printing lacks it, where the default finish does not.
+    finishKnown?: boolean
     condition?: string
     artHash?: string
     faceSignature?: string
@@ -988,10 +990,18 @@ export function resolveScannedPrinting(
     Boolean(collector && hintDenominator && sameNumber(candidate) && sameDenominator(candidate))
   const setYears = hint.copyrightYear ? catalogSetYears(game) : undefined
 
-  // why: what the card reads (artist, copyright year) outranks base-set, priced-set, and finish preferences, which only break ties.
-  const tieOrder = (candidate: CatalogPrinting) =>
-    (hint.artist && candidate.artist === hint.artist ? 0 : 16) +
-    (hint.copyrightYear && setYears?.get(candidate.setCode) === hint.copyrightYear ? 0 : 8) +
+  // why: what the card reads (artist, copyright year) outranks the sets this session already read, which outrank base-set, priced-set, and finish preferences; without a session set, an unread card falls to the first set code that sorts.
+  const readOrder = (candidate: CatalogPrinting) =>
+    (hint.artist && candidate.artist === hint.artist ? 0 : 2) +
+    (hint.copyrightYear && setYears?.get(candidate.setCode) === hint.copyrightYear ? 0 : 1)
+  const sessionOrder = (candidate: CatalogPrinting) => {
+    if (options.finishKnown && !supportsFinish(candidate, requestedFinish)) {
+      return Number.MAX_SAFE_INTEGER
+    }
+    const index = hint.sessionSets?.indexOf(candidate.setCode) ?? -1
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index
+  }
+  const preferenceOrder = (candidate: CatalogPrinting) =>
     (candidate.variant ? 4 : 0) +
     (candidate.tcgplayerId ? 0 : 2) +
     (supportsFinish(candidate, requestedFinish) ? 0 : 1)
@@ -1096,7 +1106,14 @@ export function resolveScannedPrinting(
     return found
   }
 
-  const printing = pickFrom([...candidates].sort((a, b) => tieOrder(a) - tieOrder(b)))
+  const printing = pickFrom(
+    [...candidates].sort(
+      (a, b) =>
+        readOrder(a) - readOrder(b) ||
+        sessionOrder(a) - sessionOrder(b) ||
+        preferenceOrder(a) - preferenceOrder(b),
+    ),
+  )
 
   const finish = preferredFinish(printing, requestedFinish)
   const price = printing
