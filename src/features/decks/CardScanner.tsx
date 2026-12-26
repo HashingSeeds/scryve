@@ -692,6 +692,7 @@ function ScanSession({
   const hasPokemonLanguagePicker = jaCatalogGame !== game
   const supportsJaCatalog = hasPokemonLanguagePicker && supportsJapaneseCardText()
   const pokemonJaAvailable = useCatalogAvailable(jaCatalogGame, supportsJaCatalog)
+  const baseCatalogSync = useCatalogSync(game, false)
   const jaCatalogSync = useCatalogSync(jaCatalogGame, false)
   const jaCatalogReady =
     supportsJaCatalog && jaCatalogSync.version >= 0 && catalogDb.hasPrintings(jaCatalogGame)
@@ -1133,7 +1134,7 @@ function ScanSession({
         return { ...card, retailCents, buylistCents }
       }),
     )
-  }, [game, catalogSync.version, jaCatalogSync.version])
+  }, [game, baseCatalogSync.version, jaCatalogSync.version])
 
   function updateCard(id: number, change: Partial<ScannedCard>) {
     setAdded((current) => current.map((card) => (card.id === id ? { ...card, ...change } : card)))
