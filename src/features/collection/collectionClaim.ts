@@ -65,10 +65,14 @@ export function offerCollectionClaim(
   options?: { includeMigrated?: boolean },
 ): () => void {
   claimLegacyIntoLocal()
+  // why: a reoffer replaces the pending claim object, so this clears whatever the scope has pending, or sign-out would leave a stale prompt that can still adopt.
+  const withdraw = () => {
+    if (pending?.scope === scope) setPending(undefined)
+  }
   if (moving?.claim.scope === scope && moving.scopeChanges === collectionScopeChanges()) {
     // why: returning to the app mid-move offers again; the cards still waiting to move are already decided.
     moving.onDecided = onDecided
-    return () => {}
+    return withdraw
   }
   if (deferred.has(scope)) {
     // why: a deferred decision must not stall an already-synced account on a revisit, so its session still starts.
@@ -83,18 +87,22 @@ export function offerCollectionClaim(
   }
   // why: asked whenever undecided signed-out cards exist, even with sync state, since only this prompt moves them into the account.
   setPending({ scope, cards: unclaimed.cards, unclaimed, onDecided, includeMigrated })
-  // why: a reoffer replaces the pending claim object, so the cleanup must clear whatever this scope has pending, or sign-out would leave a stale prompt that can still adopt.
-  return () => {
-    if (pending?.scope === scope) setPending(undefined)
-  }
+  return withdraw
 }
 
-function reoffer(claim: CollectionClaim): void {
-  if (deferred.has(claim.scope)) return
+function reoffer(claim: CollectionClaim): boolean {
+  if (deferred.has(claim.scope)) return false
   claimLegacyIntoLocal()
   const unclaimed = openUnclaimedCards(claim.scope, { includeMigrated: claim.includeMigrated })
   // why: cards that arrived or changed after the offer need their own decision, so the prompt opens again for them.
-  if (unclaimed.cards > 0) setPending({ ...claim, cards: unclaimed.cards, unclaimed })
+  if (unclaimed.cards === 0) return false
+  setPending({ ...claim, cards: unclaimed.cards, unclaimed })
+  return true
+}
+
+function finishMove({ claim, onDecided }: NonNullable<typeof moving>): void {
+  if (claim.includeMigrated) setRecoveringMigrated(claim.scope, false)
+  onDecided()
 }
 
 function moveCards(move: NonNullable<typeof moving>): void {
@@ -106,7 +114,7 @@ function moveCards(move: NonNullable<typeof moving>): void {
     // why: a failed batch rolls its writes back; asking again for what is left lets the player retry instead of losing the decision.
     moving = undefined
     notifyCollection()
-    reoffer({ ...claim, onDecided: move.onDecided })
+    if (!reoffer({ ...claim, onDecided: move.onDecided })) finishMove(move)
     reportCrash(error instanceof Error ? error : new Error(String(error)), ErrorType.HANDLED)
     return
   }
@@ -119,8 +127,7 @@ function moveCards(move: NonNullable<typeof moving>): void {
     return
   }
   moving = undefined
-  if (claim.includeMigrated) setRecoveringMigrated(claim.scope, false)
-  move.onDecided()
+  finishMove(move)
   reoffer({ ...claim, onDecided: move.onDecided })
 }
 

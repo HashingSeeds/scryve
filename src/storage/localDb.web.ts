@@ -331,12 +331,12 @@ export const localCardDb: LocalCardDb = {
         const more = taken + limit < entries.length
         const batchPlaces = new Set(batch.map(({ binderId }) => binderId))
         // why: a place goes with the first card in it, so a move cut short leaves the account no place it has no cards for.
-        const due = binders.filter(({ id }) => !placed.has(id) && (!more || batchPlaces.has(id)))
+        const due = binders.filter(({ id }) => !more || batchPlaces.has(id))
         this.transaction(() => {
           const moved: MovedCards = { binders: [], entries: [] }
           const places = new Set(this.listBinders(undefined, toScope).map(({ id }) => id))
           for (const binder of due) {
-            if (!isSameRecord(this.getBinder(binder.id), binder)) continue
+            if (placed.has(binder.id) || !isSameRecord(this.getBinder(binder.id), binder)) continue
             const dest = this.getBinder(binder.id, toScope)
             if (!dest || dest.updatedAt < binder.updatedAt) {
               this.upsertBinder(binder, toScope)
@@ -363,10 +363,12 @@ export const localCardDb: LocalCardDb = {
             // why: Web Storage has no compare-and-delete, so re-reading right before the delete is as close as this gets to keeping another tab's edit.
             if (isLive()) this.dropCollectionEntry(offered.id)
           }
-          // why: signed-out cards keep their place until the last of them has moved, or a move cut short leaves the rest pointing at a missing one.
-          if (!more) {
+          // why: a place stays signed out until its last card has moved, or a move cut short leaves the rest pointing at a missing one.
+          const ahead = new Set(entries.slice(taken + limit).map(({ binderId }) => binderId))
+          const emptied = due.filter(({ id }) => !ahead.has(id))
+          if (emptied.length > 0) {
             const used = new Set(this.listCollectionEntries().map(({ binderId }) => binderId))
-            for (const binder of binders)
+            for (const binder of emptied)
               if (!used.has(binder.id) && isSameRecord(this.getBinder(binder.id), binder))
                 this.deleteBinder(binder.id)
           }

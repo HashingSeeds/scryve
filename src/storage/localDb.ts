@@ -971,7 +971,13 @@ export const localCardDb: LocalCardDb = {
               WHERE key LIKE 'collectionEntry:%' AND deleted_at IS NULL) AS cards`,
         [LOCAL_COLLECTION_SCOPE],
       )?.cards ?? 0
-    if (migrated && cards === 0) this.setKv(settled, "1")
+    if (migrated && cards === 0) {
+      try {
+        this.setKv(settled, "1")
+      } catch {
+        // why: this only saves the next launch a check, so a full disk must not break signing in.
+      }
+    }
     let afterId = ""
     const placed = new Set<string>()
     return {
@@ -980,7 +986,7 @@ export const localCardDb: LocalCardDb = {
         let more = false
         applyOwnExclusions()
         let nextAfterId = afterId
-        const places: StoredBinder[] = []
+        let places: StoredBinder[] = []
         localCardDb.transaction(() => {
           const last = db.getFirstSync<{ id: string | null; entries: number }>(
             `SELECT max(id) AS id, count(*) AS entries FROM (
@@ -990,21 +996,19 @@ export const localCardDb: LocalCardDb = {
           )
           more = last?.entries === limit
           // why: a place goes with the first card in it, so a move cut short leaves the account no place it has no cards for.
-          places.push(
-            ...db
-              .getAllSync<RawBinderRow>(
-                more
-                  ? `SELECT * FROM binders WHERE ${UNCLAIMED_BINDER} AND id IN (
+          places = db
+            .getAllSync<RawBinderRow>(
+              more
+                ? `SELECT * FROM binders WHERE ${UNCLAIMED_BINDER} AND id IN (
                        SELECT binder_id FROM collection_entries
                        WHERE ${UNCLAIMED_ENTRY} AND id > ? AND id <= ?
                      )`
-                  : `SELECT * FROM binders WHERE ${UNCLAIMED_BINDER}`,
-                more ? [afterId, last?.id ?? ""] : [],
-              )
-              .map(hydrateBinder)
-              .filter(({ id }) => !placed.has(id)),
-          )
+                : `SELECT * FROM binders WHERE ${UNCLAIMED_BINDER}`,
+              more ? [afterId, last?.id ?? ""] : [],
+            )
+            .map(hydrateBinder)
           const binders = places.filter((binder) => {
+            if (placed.has(binder.id)) return false
             const dest = localCardDb.getBinder(binder.id, toScope)
             return !dest || dest.updatedAt < binder.updatedAt
           })
@@ -1035,15 +1039,16 @@ export const localCardDb: LocalCardDb = {
             )
             nextAfterId = last.id
           }
-          // why: signed-out cards keep their place until the last of them has moved, or a move cut short leaves the rest pointing at a missing one.
-          if (!more)
-            db.runSync(
-              `DELETE FROM binders WHERE ${UNCLAIMED_BINDER} AND id NOT IN (
-                 SELECT binder_id FROM collection_entries
-                 WHERE owner_scope = ? AND deleted_at IS NULL AND binder_id IS NOT NULL
+          // why: a place stays signed out until its last card has moved, or a move cut short leaves the rest pointing at a missing one.
+          db.runSync(
+            `DELETE FROM binders WHERE ${UNCLAIMED_BINDER}
+               AND id IN (SELECT value FROM json_each(?)) AND NOT EXISTS (
+                 SELECT 1 FROM collection_entries AS held
+                 WHERE held.owner_scope = ? AND held.binder_id = binders.id
+                   AND held.deleted_at IS NULL
                )`,
-              [LOCAL_COLLECTION_SCOPE],
-            )
+            [JSON.stringify(places.map(({ id }) => id)), LOCAL_COLLECTION_SCOPE],
+          )
           afterMove({ binders, entries })
         })
         // why: a batch that rolls back has to start from the same card when it is tried again.

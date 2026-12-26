@@ -42,6 +42,19 @@ function decide(decision: ClaimDecision) {
   decideCollectionClaim(claim, decision)
 }
 
+function failNextSaves(run: () => void) {
+  const full = jest.spyOn(localCardDb, "setKv").mockImplementation(() => {
+    throw new Error("disk full")
+  })
+  const reported = jest.spyOn(console, "error").mockImplementation(() => {})
+  try {
+    run()
+  } finally {
+    full.mockRestore()
+    reported.mockRestore()
+  }
+}
+
 describe("claiming a large signed-out collection", () => {
   beforeEach(() => {
     jest.useFakeTimers()
@@ -203,6 +216,48 @@ describe("claiming a large signed-out collection", () => {
     decide("later")
   })
 
+  it("takes the retry prompt away at sign-out, even after returning to the app mid-move", () => {
+    addCollectionCards(cards(300))
+    setCollectionScope("retry")
+    writeSyncState("retry", { cursor: 1, uploaded: true })
+    offerCollectionClaim("retry", jest.fn())
+    decide("add")
+    const signOut = offerCollectionClaim("retry", jest.fn())
+    failNextSaves(() => jest.runAllTimers())
+    expect(currentCollectionClaim()).toBeDefined()
+    signOut()
+    expect(currentCollectionClaim()).toBeUndefined()
+  })
+
+  it("still starts sync when only an empty place fails to move", () => {
+    createBinder({ kind: "binder", name: "Empty", game: "mtg" })
+    addCollectionCards(cards(50))
+    setCollectionScope("empty-place")
+    writeSyncState("empty-place", { cursor: 1, uploaded: true })
+    const decided = jest.fn()
+    offerCollectionClaim("empty-place", decided)
+    decide("add")
+    expect(entriesIn("empty-place")).toHaveLength(50)
+    failNextSaves(() => jest.runAllTimers())
+    expect(currentCollectionClaim()).toBeUndefined()
+    expect(decided).toHaveBeenCalledTimes(1)
+  })
+
+  it("gives a place only to the account its cards went to", () => {
+    const box = createBinder({ kind: "binder", name: "Box", game: "mtg" })
+    const [first, second] = cards(2).map((input) => addCollectionCard(input))
+    localCardDb.dropCollectionEntry(first.id)
+    localCardDb.dropCollectionEntry(second.id)
+    localCardDb.upsertCollectionEntry({ ...first, id: "1", binderId: box.id })
+    localCardDb.upsertCollectionEntry({ ...second, id: "2" })
+    openUnclaimedCards("a").moveBatch("a", 1, () => {})
+    expect(localCardDb.listBinders(undefined, "a")).toHaveLength(1)
+    const rest = openUnclaimedCards("b")
+    while (rest.moveBatch("b", 1, () => {}));
+    expect(localCardDb.listBinders(undefined, "b")).toEqual([])
+    expect(entriesIn("b")).toHaveLength(1)
+  })
+
   it("remembers a lapsed account's recovery until every card is back", () => {
     addCollectionCards(cards(300))
     addMigratedSyncKeys(entriesIn(LOCAL_COLLECTION_SCOPE).map(({ id }) => `collectionEntry:${id}`))
@@ -229,17 +284,11 @@ describe("claiming a large signed-out collection", () => {
     offerCollectionClaim("big", decided)
     decide("add")
     const moved = entriesIn("big").length
-    const full = jest.spyOn(localCardDb, "setKv").mockImplementation(() => {
-      throw new Error("disk full")
-    })
-    const reported = jest.spyOn(console, "error").mockImplementation(() => {})
     const redraw = jest.fn()
     const stop = subscribeCollection(redraw)
-    jest.runAllTimers()
+    failNextSaves(() => jest.runAllTimers())
     stop()
     expect(redraw).toHaveBeenCalled()
-    full.mockRestore()
-    reported.mockRestore()
 
     expect(decided).not.toHaveBeenCalled()
     expect(currentCollectionClaim()).toMatchObject({ cards: 500 - moved })
