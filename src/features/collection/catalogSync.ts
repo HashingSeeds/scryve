@@ -921,6 +921,7 @@ export function tokenSetHint(
     ...hint,
     ...(hint.setCode ? { setCode: tokenSet(hint.setCode) } : {}),
     ...(hint.candidateSetCodes ? { candidateSetCodes: hint.candidateSetCodes.map(tokenSet) } : {}),
+    ...(hint.sessionSets ? { sessionSets: hint.sessionSets.map(tokenSet) } : {}),
   }
 }
 

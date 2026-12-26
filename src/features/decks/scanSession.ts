@@ -1,7 +1,12 @@
-import { lookupPrintingPrice, preferredFinish } from "@/features/collection/cardPricing"
+import {
+  lookupPrintingPrice,
+  normalizePrintingName,
+  preferredFinish,
+} from "@/features/collection/cardPricing"
 import {
   catalogSetYears,
   resolveScannedPrinting,
+  tokenSetHint,
   type ResolvedScanPrinting,
   type ScanCatalogLookup,
 } from "@/features/collection/catalogSync"
@@ -29,7 +34,11 @@ import {
   type ScanFrameRead,
 } from "./scanFrame"
 import { PRINTING_EVIDENCE_RANK, printingEvidence, type PrintingEvidence } from "./scanReconcile"
-import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
+import {
+  tokenPrintedName,
+  type CardCondition,
+  type CardFinish,
+} from "../../../convex/lib/cardPricing"
 import type { CardPhotoText, CardTextLine } from "../../../modules/card-text-reader"
 
 export const REACCEPT_COOLDOWN_MS = 4_500
@@ -635,10 +644,17 @@ export function stepScanSession(
   const languageHint: CollectorHint = state.languageRead?.agreed
     ? { ...parsedBottomHint, language: state.languageRead.agreed }
     : parsedBottomHint
-  const bottomHint =
+  const sessionHint: CollectorHint =
     profile === "magic" && state.readSets.length
       ? { ...languageHint, sessionSets: state.readSets }
       : languageHint
+  const bottomHint =
+    profile === "magic" && tokenPrintedName(match.name) !== undefined
+      ? tokenSetHint(
+          sessionHint,
+          (lookup ?? catalogDb).findPrintingsByName(game, normalizePrintingName(match.name)),
+        )
+      : sessionHint
   const detectedFoilStar = frameHasFoilStar || Boolean(candidate?.foilStar)
   const effectiveFinish: CardFinish = ctx.finishLocked
     ? ctx.finish

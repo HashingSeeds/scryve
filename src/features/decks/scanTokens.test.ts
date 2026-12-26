@@ -39,7 +39,7 @@ function scan(
   game: "mtg" | "gundam",
   title: string[],
   bottom: string[],
-  options: { scanTokens?: boolean; artHash?: string; lockedSet?: string } = {},
+  options: { scanTokens?: boolean; artHash?: string; lockedSet?: string; readSets?: string[] } = {},
 ) {
   const corners = [
     { x: 0, y: 0 },
@@ -73,6 +73,7 @@ function scan(
     upsideDown: false,
   })
   const state = newScanSession()
+  state.readSets = options.readSets ?? []
   const ctx = {
     game,
     profile,
@@ -135,6 +136,18 @@ describe("Magic tokens", () => {
     const bottom = ["013/017 T", "SNC • EN"]
     expect(scan("mtg", ["TREASURE"], bottom, { lockedSet: "SNC" })).toBe("treasure")
     expect(scan("mtg", ["TREASURE"], bottom, { lockedSet: "DOM" })).toBeUndefined()
+  })
+
+  it("picks the token of a set already scanned when its own set is unread", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        printing("mtg", "other", "Treasure Token", "tfra", "13"),
+        printing("mtg", "treasure", "Treasure Token", "tsnc", "13"),
+      ],
+      "v2",
+    )
+    expect(scan("mtg", ["TREASURE"], ["013/017 T"], { readSets: ["snc"] })).toBe("treasure")
   })
 
   it("keeps cards and tokens of one name apart", () => {
