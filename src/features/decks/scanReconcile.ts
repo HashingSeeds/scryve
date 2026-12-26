@@ -7,6 +7,7 @@ import { matchKey, type CardNameMatch } from "./cardNameMatch"
 import {
   collectorDenominatorKey,
   collectorKey,
+  printsMagicRarity,
   recoverCollectorCandidates,
   type CollectorScanProfile,
 } from "./cardScan"
@@ -321,12 +322,12 @@ export function reconcileReadWithHint(
   if (context?.profile === "gundam" && /^(ST|EB)\d{2}-/i.test(hint.collectorNumber ?? "")) {
     return { read: undefined, usedCollectorFallback: false }
   }
-  // why: a token's number repeats a card's in its parent set (Treasure and Gathering Throng are both SNC 13), and OCR often drops the T that tells them apart, so a number both carry needs a title.
+  // why: a token's number repeats a card's in its parent set (Treasure and Gathering Throng are both SNC 13), and OCR often drops the T that tells them apart, so a number both carry needs a title or a rarity letter.
   if (
     context?.profile === "magic" &&
     hint.setCode &&
     hint.collectorNumber &&
-    (hint.language ?? "en") === "en" &&
+    !printsMagicRarity(context.bottomLines ?? []) &&
     catalogDb.findPrintingBySetNumber(game, `t${hint.setCode}`, hint.collectorNumber)
   ) {
     return { read: undefined, usedCollectorFallback: false }

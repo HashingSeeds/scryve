@@ -39,7 +39,7 @@ function scan(
   game: "mtg" | "gundam",
   title: string[],
   bottom: string[],
-  options: { scanTokens?: boolean; artHash?: string } = {},
+  options: { scanTokens?: boolean; artHash?: string; lockedSet?: string } = {},
 ) {
   const corners = [
     { x: 0, y: 0 },
@@ -77,7 +77,7 @@ function scan(
     game,
     profile,
     hasNameIndex: true,
-    lockedSet: "",
+    lockedSet: options.lockedSet ?? "",
     finish: "nonfoil",
     finishLocked: false,
     condition: "NM",
@@ -117,8 +117,24 @@ describe("Magic tokens", () => {
     expect(scan("mtg", ["TREASURE"], bottom)).toBe("treasure")
   })
 
-  it("adds nothing when the title is unread and a token shares the number", () => {
-    expect(scan("mtg", [], ["013/017", "SNC • EN"])).toBeUndefined()
+  it.each(["EN", "DE"])(
+    "adds nothing when the title is unread and a token shares the number (%s)",
+    (language) => {
+      expect(scan("mtg", [], ["013/017 1", `SNC • ${language}`])).toBeUndefined()
+    },
+  )
+
+  it.each([
+    ["013/281 C", "SNC • EN"],
+    ["C 0013", "SNC • DE"],
+  ])("still adds a card with an unread title by its rarity letter from %s", (...bottom) => {
+    expect(scan("mtg", [], bottom)).toBe("throng")
+  })
+
+  it("adds a token under its parent set's lock only", () => {
+    const bottom = ["013/017 T", "SNC • EN"]
+    expect(scan("mtg", ["TREASURE"], bottom, { lockedSet: "SNC" })).toBe("treasure")
+    expect(scan("mtg", ["TREASURE"], bottom, { lockedSet: "DOM" })).toBeUndefined()
   })
 
   it("keeps cards and tokens of one name apart", () => {

@@ -958,7 +958,11 @@ export function resolveScannedPrinting(
 ): ResolvedScanPrinting {
   const normalized = normalizePrintingName(name)
   const allCandidates = (lookup ?? catalogDb).findPrintingsByName(game, normalized)
-  const lockedSet = options.setLock?.trim().toLowerCase()
+  const setLock = options.setLock?.trim().toLowerCase()
+  const lockedSet =
+    tokenPrintedName(name) === undefined
+      ? setLock
+      : tokenSetHint({ setCode: setLock }, allCandidates).setCode
   const candidates = lockedSet
     ? allCandidates.filter((candidate) => candidate.setCode === lockedSet)
     : allCandidates

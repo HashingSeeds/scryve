@@ -1773,7 +1773,7 @@ function ScanSession({
       photo.detection?.rectangles.some((rect) => rect.rejected === "size") ||
       (outlinedCard.current && outlinedCard.current.width < frame.width * 0.72),
     )
-    if (frameRead.frameHint.isToken) session.current.tokenSkipped += 1
+    if (frameRead.frameHint.isToken && !scanTokens) session.current.tokenSkipped += 1
     const now = Date.now()
     const lockedSet = setLock.trim().toUpperCase()
     const scan = scanState.current

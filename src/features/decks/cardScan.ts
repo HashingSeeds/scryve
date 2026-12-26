@@ -129,6 +129,13 @@ export function printsTokenTypeLine(lines: readonly string[]): boolean {
   return lines.some((line) => TOKEN_TYPE_LINE.test(line))
 }
 
+// why: a token prints T where a card prints its rarity, so any other rarity letter beside the number marks a card.
+const MAGIC_RARITY = /\d\/\d+\s*[CURM]\b|^\W*[CURM]\s+\d/
+
+export function printsMagicRarity(lines: readonly string[]): boolean {
+  return lines.some((line) => MAGIC_RARITY.test(line))
+}
+
 const GUNDAM_TOKEN_SIDE = /\bUNIT\W{0,3}TOKEN\b/
 
 export function printsGundamTokenSide(lines: readonly string[]): boolean {
