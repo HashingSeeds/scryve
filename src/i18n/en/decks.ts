@@ -721,6 +721,16 @@ const decks = {
     finishLabel: "Finish",
     // Button label to inspect the selected printing's artwork larger.
     zoomArt: "Zoom art",
+    // Shown where a card's price would be, when no store we read has a price for it.
+    noPrice: "No price",
+    // Button beside "No price" that downloads the newest price list now.
+    refreshPrices: "Refresh prices",
+    // Replaces the Refresh prices button after the newest price list downloaded and still has no price for this card.
+    noPriceInLatest: "Not in the latest prices",
+    // Replaces the Refresh prices button when the download failed. Tapping it tries again.
+    refreshPricesFailed: "Couldn't refresh. Try again",
+    // Link beside "No price" that opens this card on TCGplayer, a card store, to see what it sells for there. Keep TCGplayer as is.
+    findPriceOnTcgplayer: "Find on TCGplayer",
     // Placeholder for the field that filters a long printing list by set name, set code, or collector number.
     filterPrintings: "Filter by set or number",
     conditionLabel: "Condition",

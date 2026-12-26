@@ -23,6 +23,7 @@ import { CardFinishOverlay } from "./CardFinishOverlay"
 import { listCardPrintings, summarizePrintingPrices } from "./cardPricing"
 import { CardSearchPane, type CardSearchPaneProps } from "./CardSearchPane"
 import { useCatalogSync } from "./catalogSync"
+import { NoPriceActions } from "./NoPriceActions"
 import {
   groupPrintingsByFinish,
   copyVariant,
@@ -112,7 +113,7 @@ export function PrintingPickerSheet({
   children?: ReactElement
 }) {
   const { themed, theme } = useAppTheme()
-  const { version } = useCatalogSync(game, visible)
+  const { version, syncing } = useCatalogSync(game, visible)
   const isSearching = Boolean(cardSearch?.active)
   const systemCaps = systemCommerceCapabilities(game)
   const finishes = systemCaps.finishes
@@ -398,7 +399,14 @@ export function PrintingPickerSheet({
                   style={$tabular}
                   text={formatCurrency(previewPriceCents, "USD")}
                 />
-              ) : null}
+              ) : (
+                <Text
+                  testID="printing-picker-no-price"
+                  size="sm"
+                  tone="dim"
+                  tx="decks:collection.noPrice"
+                />
+              )}
               {previewImageUrl ? (
                 <TouchableOpacity
                   testID="printing-picker-preview"
@@ -416,6 +424,9 @@ export function PrintingPickerSheet({
             </View>
           ) : null}
         </View>
+        {previewPrinting && previewPriceCents === undefined ? (
+          <NoPriceActions game={game} printing={previewPrinting} syncing={syncing} />
+        ) : null}
         {error ? <AlertNote text={error} /> : null}
 
         {choosesCopy ? (
