@@ -19,6 +19,7 @@ import {
   collectorHintFromCardBottom,
   collectorKey,
   matchesVariantHint,
+  printsMagicRarity,
   sameScanFrame,
   scanFrameKey,
   scanFrameName,
@@ -95,6 +96,8 @@ export type ScanSessionState = {
   lastFrameKey?: string
   starSeen?: { setCode: string; collectorNumber: string; at: number }
   languageRead?: { key: string; last?: string; agreed?: string }
+  tokenTitle?: { name: string; at: number }
+  rivalToken?: string
   readSets: string[]
   starredAccept?: {
     name: string
@@ -548,7 +551,7 @@ export function stepScanSession(
   state.starredAccept = undefined
   const { game, profile, lockedSet } = ctx
   const { read: frameRead, photo, upsideDown, now, lookup } = frame
-  const { rowsFromCardTop, bottomLines: frameBottomLines, frameHint, read } = frameRead
+  const { rowsFromCardTop, bottomLines: frameBottomLines, frameHint } = frameRead
   const upgrade = (
     input: Omit<Parameters<typeof planUpgrade>[2], "artHash" | "faceSignature" | "now" | "lookup">,
   ) => {
@@ -574,6 +577,15 @@ export function stepScanSession(
     }
   }
   const corrected = state.corrected
+  if (frameRead.tokenTitle) state.tokenTitle = { name: frameRead.tokenTitle, at: now }
+  const tokenTitle = state.tokenTitle
+  const read =
+    tokenTitle &&
+    tokenTitle.name === frameRead.read?.name &&
+    now - tokenTitle.at < REACCEPT_COOLDOWN_MS &&
+    !printsMagicRarity(frameBottomLines)
+      ? undefined
+      : frameRead.read
   const match =
     read && corrected?.misread === read.name
       ? { ...read, name: corrected.name, printedName: undefined }
@@ -720,8 +732,25 @@ export function stepScanSession(
     resolved,
     detected: Boolean(photo.cardCorners),
   })
-  const frameKey = scanFrameKey(profile, match.name, judgment.confirmedCode ? bottomHint : {})
+  const tokenKey =
+    tokenPrintings && judgment.evidence === "setAndNumber" && resolved.printing
+      ? `${match.name}\u0000${resolved.printing.printingId}`
+      : undefined
+  if (tokenKey) state.lastFrameKey = tokenKey
+  const heldPrinting = state.held?.startsWith(`${match.name}\u0000`) ? state.held : undefined
+  const rivalToken = heldPrinting !== tokenKey ? heldPrinting && tokenKey : undefined
+  const misreadToken = rivalToken !== undefined && state.rivalToken !== rivalToken
+  if (tokenKey) state.rivalToken = rivalToken
+  const frameKey =
+    heldPrinting && misreadToken
+      ? heldPrinting
+      : (tokenKey ?? scanFrameKey(profile, match.name, judgment.confirmedCode ? bottomHint : {}))
+  const readsOtherToken =
+    tokenKey !== undefined &&
+    state.lastAccepted?.evidence === "setAndNumber" &&
+    state.lastAccepted.printingId !== resolved.printing?.printingId
   const upgradeHeld = (name = match.name) =>
+    !readsOtherToken &&
     upgrade({
       name,
       bottomHint,
@@ -753,7 +782,7 @@ export function stepScanSession(
     collectorKey(last.collectorNumber) === collectorKey(bottomHint.collectorNumber) &&
     resolved.printing?.collectorNumber === last.collectorNumber,
   )
-  if (held && (sameScanFrame(profile, held, frameKey) || heldUnderOtherName)) {
+  if (held && (sameScanFrame(held, frameKey) || heldUnderOtherName)) {
     const refinedFrameKey = frameKey === match.name || heldUnderOtherName ? held : frameKey
     if (held !== refinedFrameKey) {
       state.seenAt.delete(held)
@@ -776,7 +805,7 @@ export function stepScanSession(
   const withinCooldown = lastSeenAt !== undefined && now - lastSeenAt < REACCEPT_COOLDOWN_MS
   // why: a green outline isolates the front card from peeking cards behind the stack, so once another card was scanned, a steady outlined copy can pass the 2-frame vote without waiting out the peeking cooldown.
   const outlinedNewCard =
-    Boolean(photo.cardCorners) && state.held !== undefined && state.held !== frameKey
+    Boolean(photo.cardCorners) && state.held !== undefined && state.held !== frameKey && !rivalToken
   if (withinCooldown && !outlinedNewCard) {
     state.seenAt.set(frameKey, now)
     upgradeHeld()
@@ -801,7 +830,7 @@ export function stepScanSession(
     const votes = state.votes.filter((entry) => entry === frameKey).length
     if (votes < 2 || !judgment.voteSafe || languageUnresolved) {
       state.candidate = {
-        key: frameKey,
+        key: tokenKey ? match.name : frameKey,
         bottomLines: combinedBottomLines.slice(-12),
         foilStar: detectedFoilStar,
       }

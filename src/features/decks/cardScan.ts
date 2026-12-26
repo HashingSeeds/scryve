@@ -122,13 +122,13 @@ const IGNORED_SET_TOKENS = new Set<string>([
 ])
 export const NAME_LINES_FROM_CARD_TOP = 2
 const TOKEN_TYPE_LINE =
-  /\bToken\s+(?:Legendary|Snow|Basic|Artifact|Creature|Enchantment|Land|Planeswalker)\b|^\W*Emblem\s*[-–—]/
+  /\bToken\s+(?:Legendary|Snow|Basic|Artifact|Creature|Enchantment|Land|Planeswalker)\b|^\W*Emblem\b(?!\s+[a-z])/
 
 export function printsTokenTypeLine(lines: readonly string[]): boolean {
   return lines.some((line) => TOKEN_TYPE_LINE.test(line))
 }
 
-const MAGIC_RARITY = /\d\/\d+\s*[CURM]\b|^\W*[CURM]\s+\d/
+const MAGIC_RARITY = /\d\/\d+\s*[CURMLSP]\b|^\W*[CURMLSP]\s+\d/
 
 export function printsMagicRarity(lines: readonly string[]): boolean {
   return lines.some((line) => MAGIC_RARITY.test(line))
@@ -667,11 +667,11 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
     cardAspect: 63 / 88,
     ocrBands: [
       { top: 0, bottom: 0.24 },
-      { top: 0.8, bottom: 1 },
+      { top: 0.69, bottom: 1 },
     ],
     androidOcrBands: [
       { top: 0, bottom: 0.3 },
-      { top: 0.78, bottom: 1 },
+      { top: 0.69, bottom: 1 },
     ],
     stopWords: [
       "artifact",
@@ -828,13 +828,9 @@ export function scanFrameName(frameKey: string | undefined): string | undefined 
   return frameKey?.split("\u0000")[0]
 }
 
-export function sameScanFrame(
-  profile: CollectorScanProfile,
-  held: string | undefined,
-  next: string,
-): boolean {
+export function sameScanFrame(held: string | undefined, next: string): boolean {
   if (held === next) return true
-  if (!usesCardCodes(profile) || !held) return false
+  if (!held) return false
   const [heldName, heldCode] = held.split("\u0000")
   const [nextName, nextCode] = next.split("\u0000")
   return heldName === nextName && (!heldCode || !nextCode)

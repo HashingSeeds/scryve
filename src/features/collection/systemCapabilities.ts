@@ -92,8 +92,8 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<
 > = {
   mtg: {
     printingsAndPrices: true,
-    // why: bumping this downloads the MTG pack again once on every install, past the CDN's day-long copy, for the foil-treatment variant column added in schema 11.
-    printingsPackRevision: "variants1",
+    // why: bumping this downloads the MTG pack again once on every install, past the CDN's day-long copy, so tokens reach players before the weekly check.
+    printingsPackRevision: "tokens1",
     scanning: true,
     scanProfile: "magic",
     foilStarDetection: true,

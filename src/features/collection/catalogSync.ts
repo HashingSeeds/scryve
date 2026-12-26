@@ -925,6 +925,32 @@ export function tokenSetHint(
   }
 }
 
+export function printsSetNumber(printings: readonly CatalogPrinting[], hint: CollectorHint) {
+  const { setCode, collectorNumber } = tokenSetHint(hint, printings)
+  return Boolean(
+    setCode &&
+    collectorNumber &&
+    printings.some(
+      (row) =>
+        row.setCode === setCode.toLowerCase() &&
+        collectorKey(row.collectorNumber) === collectorKey(collectorNumber),
+    ),
+  )
+}
+
+function tokenStripHint(
+  read: CollectorHint,
+  lines: readonly string[],
+  printings: readonly CatalogPrinting[],
+): CollectorHint {
+  if (printsSetNumber(printings, read)) return read
+  for (let index = 0; index + 1 < lines.length; index += 1) {
+    const strip = collectorHintFromCardBottom(lines.slice(index, index + 2), "magic")
+    if (printsSetNumber(printings, strip)) return { ...read, ...strip }
+  }
+  return read
+}
+
 export function scanHintForCard(
   game: string,
   name: string,
@@ -936,7 +962,7 @@ export function scanHintForCard(
   const token = profile === "magic" && tokenPrintedName(name) !== undefined
   if (read.setCode && !token) return read
   const printings = (lookup ?? catalogDb).findPrintingsByName(game, normalizePrintingName(name))
-  const hint = token ? tokenSetHint(read, printings) : read
+  const hint = token ? tokenSetHint(tokenStripHint(read, lines, printings), printings) : read
   if (hint.setCode) return hint
   const artist = artistOnCardBottom(printings, lines)
   return artist ? { ...hint, artist } : hint
