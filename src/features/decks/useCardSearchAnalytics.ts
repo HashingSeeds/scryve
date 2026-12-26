@@ -33,6 +33,8 @@ export function useCardSearchAnalytics(
     captureAnalytics("card_search", {
       system: latest.current.system,
       result_count: settled.results.length,
+      // why: card names hold commas and slashes, so a bar separates them.
+      top_cards: settled.results.slice(0, 3).join("|"),
       query: settled.query,
       mid_game: latest.current.midGame,
       search_surface: latest.current.searchSurface,
