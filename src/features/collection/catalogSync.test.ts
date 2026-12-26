@@ -514,9 +514,14 @@ describe("catalogSync", () => {
           "G: Add @ to your mana pool.",
         ]),
       ).toBe("4ed")
-      expect(
-        scanHintForCard("mtg", "Swamp", ["© 1993-1999 Wizards of the Coast"]).copyrightYear,
-      ).toBeUndefined()
+      const year = (printed: string) =>
+        scanHintForCard("mtg", "Swamp", [`© ${printed} Wizards of the Coast`]).copyrightYear
+      expect(["1994", "1995", "1998", "1993-1999"].map(year)).toEqual([
+        undefined,
+        1995,
+        1998,
+        undefined,
+      ])
     })
 
     it("guess an unread printing from the sets this scan already read", () => {
