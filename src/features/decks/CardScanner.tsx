@@ -470,6 +470,8 @@ type CardScannerProps = {
   onAddOffList?: (scan: ScannedPrintingPayload) => ScanMatchFeedback | undefined
   onReplaceMatch?: (scan: ScannedPrintingPayload, targetId: string) => ScanMatchFeedback | undefined
   onUpdatePrinting?: (id: number, update: ScannedPrintingUpdate) => boolean | void
+  /** why: a deck that is only a list takes the card's name, so a printing is neither kept nor asked about. */
+  namesOnly?: boolean
   editsLanguage?: boolean
   instantLocalLookup?: boolean
   defaultShowPrices?: boolean
@@ -644,6 +646,7 @@ function ScanSession({
   onAddOffList,
   onReplaceMatch,
   onUpdatePrinting,
+  namesOnly = false,
   editsLanguage = false,
   instantLocalLookup = false,
   defaultShowPrices = true,
@@ -1156,7 +1159,7 @@ function ScanSession({
     const batch = waiting.current.splice(0)
     if (!batch.length) return
     const sendOverrides =
-      Boolean(onUpdatePrinting) || batch.some((card) => Boolean(card.printingId))
+      namesOnly || Boolean(onUpdatePrinting) || batch.some((card) => Boolean(card.printingId))
     const results = sendOverrides
       ? await addCardsRef.current(
           batch.map((card) => card.name),
@@ -1485,6 +1488,10 @@ function ScanSession({
     bottomHint: CollectorHint,
   ) {
     const scan = scanState.current
+    if (namesOnly) {
+      scan.lastAccepted = next
+      return
+    }
     const confirmedPrinting = refined?.printing === "confirmed" || next.evidence === "setAndNumber"
     const noteRefined = (
       finishUpgraded = false,
@@ -1999,7 +2006,7 @@ function ScanSession({
       finishChoiceCount,
       printingConfirmed: judgment.printing === "confirmed" || resolved.alternates.length <= 1,
     })
-    const confidence = assessScanConfidence({
+    const assessed = assessScanConfidence({
       judgment,
       bottomHint,
       printing: resolved.printing,
@@ -2013,6 +2020,9 @@ function ScanSession({
       peekingCount: frameRead.peeking.length,
       sublineSuspect: frameRead.sublineSuspect,
     })
+    const confidence: ScanConfidence = namesOnly
+      ? { ...CONFIDENT_SCAN, card: assessed.card }
+      : assessed
     const existing = rescanTarget()
     if (existing && sameCardName(existing.name, step.match.name)) {
       if (!resolved.printing) return
@@ -2477,7 +2487,22 @@ function ScanSession({
       skip()
       return undefined
     }
-    return add(card, options)
+    return add(
+      namesOnly
+        ? {
+            ...card,
+            cardId: undefined,
+            printingId: undefined,
+            setCode: undefined,
+            collectorNumber: undefined,
+            finish: "nonfoil",
+            imageUrl: undefined,
+            retailCents: undefined,
+            buylistCents: undefined,
+          }
+        : card,
+      options,
+    )
   }
 
   function correct(wrong: ScannedCard, name?: string) {
@@ -2785,10 +2810,11 @@ function ScanSession({
   )
 
   function canEditPrinting(card: ScannedCard) {
-    return Boolean(onUpdatePrinting) || card.state !== "added"
+    return !namesOnly && (Boolean(onUpdatePrinting) || card.state !== "added")
   }
 
   function finishLabelFor(card: ScannedCard) {
+    if (namesOnly) return ""
     const printing = card.printingId
       ? catalogDb.getPrinting(localizedCatalogGame(game, card.language), card.printingId)
       : undefined
@@ -3600,7 +3626,7 @@ function ScanSession({
                   onLanguage={
                     hasPokemonLanguagePicker ? () => setChoosingCatalogLanguage(true) : undefined
                   }
-                  onSettings={() => setSettingsSheet("defaults")}
+                  onSettings={namesOnly ? undefined : () => setSettingsSheet("defaults")}
                 />
               ) : null}
               {flight && frame && readoutRect ? (

@@ -205,7 +205,7 @@ export function ScanRail({
   onZoom?: (next: number) => void
   language?: { code: string; active: boolean; accessibilityLabel: string }
   onLanguage?: () => void
-  onSettings: () => void
+  onSettings?: () => void
 }) {
   const { theme } = useAppTheme()
   const steps = torchStepsFor(torchLevels)
@@ -311,15 +311,17 @@ export function ScanRail({
             />
           </TouchableOpacity>
         ) : null}
-        <TouchableOpacity
-          testID="card-scan-settings"
-          accessibilityRole="button"
-          accessibilityLabel={translate("decks:cardScan.newScans")}
-          style={$railButton}
-          onPress={onSettings}
-        >
-          <Icon icon="settings" size={22} color={ON_CAMERA} />
-        </TouchableOpacity>
+        {onSettings ? (
+          <TouchableOpacity
+            testID="card-scan-settings"
+            accessibilityRole="button"
+            accessibilityLabel={translate("decks:cardScan.newScans")}
+            style={$railButton}
+            onPress={onSettings}
+          >
+            <Icon icon="settings" size={22} color={ON_CAMERA} />
+          </TouchableOpacity>
+        ) : null}
       </View>
     </View>
   )

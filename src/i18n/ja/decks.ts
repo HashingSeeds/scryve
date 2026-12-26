@@ -677,6 +677,13 @@ export default {
     missing: "不足",
     build_other: "組み上げ済み · {{count}}枚をデッキに移す",
   },
+  scanIntent: {
+    title: "このデッキは何ですか？",
+    list: "リストのみ",
+    listDetail: "デッキにのみカードを追加します",
+    own: "所持カード",
+    ownDetail: "収録版を確認してコレクションに追加し、デッキを構築済みにします",
+  },
   checkout: {
     cartTab: "カート",
     pricesJustNow: "先ほど価格を更新",

@@ -735,6 +735,13 @@ export default {
     build_many: "Monté · déplacer {{count}} cartes vers le deck",
     build_other: "Monté · déplacer {{count}} cartes vers le deck",
   },
+  scanIntent: {
+    title: "Qu’est-ce que ce deck ?",
+    list: "Juste une liste",
+    listDetail: "Ajoute les cartes au deck uniquement",
+    own: "Cartes que je possède",
+    ownDetail: "Vérifie les éditions, ajoute à votre collection, marque le deck comme Construit",
+  },
   checkout: {
     cartTab: "Panier",
     pricesJustNow: "Prix tout juste mis à jour",

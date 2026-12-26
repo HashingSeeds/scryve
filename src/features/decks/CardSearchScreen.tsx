@@ -25,7 +25,7 @@ import { Button } from "@/components/Button"
 import type { BuyPrinting, FocusedCardDetails } from "@/components/CardFocusDialog"
 import { CardFocusDialog, cardColorIdentityLabel, colorLabel } from "@/components/CardFocusDialog"
 import { CardImage } from "@/components/CardImage"
-import type { DeckAction } from "@/components/DeckActionsSheet"
+import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
 import { DialogCard, $dialogActions, $dialogButton } from "@/components/DialogCard"
 import { FilterButton, FilterPill, FilterGroup } from "@/components/FilterPill"
 import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
@@ -51,6 +51,7 @@ import { catalogPrintingsAsOf, useCatalogSync } from "@/features/collection/cata
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
 import {
   currentCollectionScope,
+  buildDeck,
   deckPlace,
   listCollectionEntries,
   useCollectionRevision,
@@ -153,6 +154,7 @@ import {
   type DeckCard,
 } from "./deckCards"
 import { isCommanderPick, sideboardSection } from "./deckDraft"
+import { hasDeckScanIntent, saveDeckScanIntent } from "./deckScanIntent"
 import {
   deckReplaceCandidates,
   deckScanSlot,
@@ -396,6 +398,7 @@ type CardSearchProps = {
   headerUtility?: ReactNode
   collection?: CardSearchCollection
   deckKey?: string
+  deckName?: string
 }
 
 const GAME_OPTIONS = VISIBLE_SYSTEM_IDS.map((id) => ({ id, label: playSystemShortLabel(id) }))
@@ -434,6 +437,7 @@ export function CardSearch({
   headerUtility,
   collection,
   deckKey,
+  deckName = "",
 }: CardSearchProps) {
   const convex = useConvex()
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
@@ -483,11 +487,15 @@ export function CardSearch({
   const scanCapabilities = systemCommerceCapabilities(game)
   // why: a deck-only scan system has no printings pack, so a scan adds the card by its name alone and never touches a collection.
   const scansByName = !scanCapabilities.scanning && Boolean(scanCapabilities.deckNameScanning)
+  const [askingIntent, setAskingIntent] = useState(false)
+  const scanAnswered = useRef(false)
   const scannedEntries = useRef(new Map<string, ListEntry>())
   const scannedEntriesById = useRef(new Map<number, ListEntry>())
   const removedScannedEntries = useRef(new Map<number, ListEntry>())
   // why: the deck is a place only once it is built; the extras choice lasts for one scan session.
   const [scanDeck, setScanDeck] = useState<{ place: string; extra: string | undefined }>()
+  // why: where one name covers several different cards, the set and number say which card it is, so a list needs them too.
+  const namesOnly = scansByName || (!scanDeck && !scanCapabilities.printingLevelIdentity)
   const deckScans = useRef(new Map<number, DeckScan>())
   const removedDeckScans = useRef(
     new Map<number, Omit<DeckScan, "copyId"> & { copy: RemovedScannedCopy }>(),
@@ -1473,7 +1481,16 @@ export function CardSearch({
         if (!printing) {
           return { error: translate("decks:cardScan.notFound", { card: name }) }
         }
-        const catalogCard = printingCard(system, printing)
+        const printed = printingCard(system, printing)
+        const catalogCard = namesOnly
+          ? {
+              ...printed,
+              printingId: undefined,
+              setCode: undefined,
+              collectorNumber: undefined,
+              rarity: undefined,
+            }
+          : printed
         try {
           return addScanned(name, catalogCard, override)
         } catch (cause) {
@@ -1671,7 +1688,20 @@ export function CardSearch({
   }
 
   function startScanning() {
+    const asks = deckKey && !scansByName && !deckPlace(deckKey) && !hasDeckScanIntent(deckKey)
+    if (asks) setAskingIntent(true)
+    else openScanner()
+  }
+
+  function answerIntent(own: boolean) {
+    if (own && deckKey) buildDeck({ deckKey, name: deckName, game }, [])
+    scanAnswered.current = true
+    setAskingIntent(false)
+  }
+
+  function openScanner() {
     const place = deckKey && !scansByName ? deckPlace(deckKey)?.id : undefined
+    if (deckKey && !scansByName) saveDeckScanIntent(deckKey, place ? "own" : "list")
     // why: scanning into a deck with no cards yet builds its list, so extras go to the main deck.
     const extra = deckCards?.length
       ? undefined
@@ -2723,6 +2753,32 @@ export function CardSearch({
           </View>
         </DialogCard>
       ) : null}
+      <DeckActionsSheet
+        testID="deck-scan-intent-sheet"
+        visible={askingIntent}
+        header={<Text preset="subheading" tx="decks:scanIntent.title" />}
+        actions={[
+          {
+            id: "scan-list",
+            label: translate("decks:scanIntent.list"),
+            detail: translate("decks:scanIntent.listDetail"),
+            onPress: () => answerIntent(false),
+          },
+          {
+            id: "scan-own",
+            label: translate("decks:scanIntent.own"),
+            detail: translate("decks:scanIntent.ownDetail"),
+            onPress: () => answerIntent(true),
+          },
+        ]}
+        onClose={() => setAskingIntent(false)}
+        // why: iOS drops a scanner presented while the sheet is still closing.
+        onDismissed={() => {
+          if (!scanAnswered.current) return
+          scanAnswered.current = false
+          openScanner()
+        }}
+      />
       {scanning ? (
         <CardScanner
           game={game}
@@ -2742,7 +2798,8 @@ export function CardSearch({
           instantLocalLookup={Boolean(magicCards) || !filtersCards}
           removeCard={onRemove ? removeScannedCard : undefined}
           restoreCard={onRemove && onAdd ? restoreScannedCard : undefined}
-          onUpdatePrinting={onRemove && !scansByName ? updateScannedPrinting : undefined}
+          onUpdatePrinting={onRemove && !namesOnly ? updateScannedPrinting : undefined}
+          namesOnly={namesOnly}
           onRead={__DEV__ ? recordScanRead : undefined}
           editsLanguage={Boolean(scanDeck)}
           defaultShowPrices={false}

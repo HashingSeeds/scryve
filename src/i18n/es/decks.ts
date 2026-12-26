@@ -727,6 +727,13 @@ export default {
     build_many: "Armado · mover {{count}} cartas al mazo",
     build_other: "Armado · mover {{count}} cartas al mazo",
   },
+  scanIntent: {
+    title: "¿Qué es este mazo?",
+    list: "Solo una lista",
+    listDetail: "Añade cartas solo al mazo",
+    own: "Cartas que tengo",
+    ownDetail: "Comprueba ediciones, añade a tu colección, marca el mazo como «Armado»",
+  },
   checkout: {
     cartTab: "Carrito",
     pricesJustNow: "Precios recién actualizados",

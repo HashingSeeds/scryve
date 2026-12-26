@@ -27,7 +27,9 @@ import { isCommanderPick } from "./deckDraft"
 import { DeckPageHeader } from "./DeckPageHeader"
 import { useHostDeckSearch, type DeckSearchHost } from "./deckSearchHost"
 
-type CardSearch = Omit<DeckSearchHost, "game" | "format" | "deckKey"> & { deckId: string }
+type CardSearch = Omit<DeckSearchHost, "game" | "format" | "deckKey" | "deckName"> & {
+  deckId: string
+}
 
 export type DeckMultiSelectProps = {
   selectedKeys?: ReadonlySet<string>
@@ -130,6 +132,7 @@ export function DeckView({
           game,
           format,
           deckKey,
+          deckName: name,
           onReplaceCompleted: () => setReplaceCompleted((count) => count + 1),
         }
       : undefined,

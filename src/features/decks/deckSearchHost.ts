@@ -10,6 +10,7 @@ export type DeckSearchHost = {
   game: string
   format: string
   deckKey?: string
+  deckName: string
   onAdd: (card: SearchCard) => string | undefined
   onRemove: (card: SearchCard) => void
   onReplace?: (previous: SearchCard, next: SearchCard) => string | undefined

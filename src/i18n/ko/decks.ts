@@ -668,6 +668,13 @@ export default {
     missing: "없음",
     build_other: "조립됨 · 카드 {{count}}장을 덱으로 이동",
   },
+  scanIntent: {
+    title: "어떤 덱인가요?",
+    list: "덱 리스트만",
+    listDetail: "카드를 덱에만 추가합니다",
+    own: "보유 카드",
+    ownDetail: "판본을 확인하고 컬렉션에 추가하며 덱을 구축됨으로 표시합니다",
+  },
   checkout: {
     cartTab: "장바구니",
     pricesJustNow: "가격 방금 업데이트됨",
