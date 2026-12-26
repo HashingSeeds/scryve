@@ -321,6 +321,16 @@ export function reconcileReadWithHint(
   if (context?.profile === "gundam" && /^(ST|EB)\d{2}-/i.test(hint.collectorNumber ?? "")) {
     return { read: undefined, usedCollectorFallback: false }
   }
+  // why: a token's number repeats a card's in its parent set (Treasure and Gathering Throng are both SNC 13), and OCR often drops the T that tells them apart, so a number both carry needs a title.
+  if (
+    context?.profile === "magic" &&
+    hint.setCode &&
+    hint.collectorNumber &&
+    (hint.language ?? "en") === "en" &&
+    catalogDb.findPrintingBySetNumber(game, `t${hint.setCode}`, hint.collectorNumber)
+  ) {
+    return { read: undefined, usedCollectorFallback: false }
+  }
   const matches = candidatePrintings()
   const uniqueNames = [...new Set(matches.map((printing) => printing.name))]
   if (uniqueNames.length === 1) {

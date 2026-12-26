@@ -22,6 +22,7 @@ import {
   decodeMtgPrintingsPack,
   pricesPackPath,
   printingsPackPath,
+  tokenPrintedName,
   type CardFinish,
 } from "../../../convex/lib/cardPricing"
 import {
@@ -907,18 +908,36 @@ export function artistOnCardBottom(
   return tied ? undefined : best
 }
 
+// why: a token prints its parent set's code (SNC) while Scryfall lists it in that set's token set (tsnc).
+export function tokenSetHint(
+  hint: CollectorHint,
+  printings: readonly CatalogPrinting[],
+): CollectorHint {
+  const tokenSet = (code: string) => {
+    const listed = `t${code.toLowerCase()}`
+    return printings.some((printing) => printing.setCode === listed) ? listed : code
+  }
+  return {
+    ...hint,
+    ...(hint.setCode ? { setCode: tokenSet(hint.setCode) } : {}),
+    ...(hint.candidateSetCodes ? { candidateSetCodes: hint.candidateSetCodes.map(tokenSet) } : {}),
+  }
+}
+
 export function scanHintForCard(
   game: string,
   name: string,
   lines: readonly string[],
   lookup?: ScanCatalogLookup,
 ) {
-  const hint = collectorHintFromCardBottom(lines, systemCommerceCapabilities(game).scanProfile)
+  const profile = systemCommerceCapabilities(game).scanProfile
+  const read = collectorHintFromCardBottom(lines, profile)
+  const token = profile === "magic" && tokenPrintedName(name) !== undefined
+  if (read.setCode && !token) return read
+  const printings = (lookup ?? catalogDb).findPrintingsByName(game, normalizePrintingName(name))
+  const hint = token ? tokenSetHint(read, printings) : read
   if (hint.setCode) return hint
-  const artist = artistOnCardBottom(
-    (lookup ?? catalogDb).findPrintingsByName(game, normalizePrintingName(name)),
-    lines,
-  )
+  const artist = artistOnCardBottom(printings, lines)
   return artist ? { ...hint, artist } : hint
 }
 

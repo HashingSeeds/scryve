@@ -414,6 +414,7 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
           restoreCard={restoreScannedIntoPlace}
           onScanPrinting={scanIntoPlace}
           onUpdatePrinting={updateScannedPrinting}
+          scanTokens
           editsLanguage
           sessionTotalCents={scannedTotalCents}
           initialSetLock={into?.defaultSetCode}

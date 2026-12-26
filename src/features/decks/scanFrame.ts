@@ -1,6 +1,9 @@
+import { normalizePrintingName } from "@/features/collection/cardPricing"
 import {
   catalogSetYears,
+  createScanCatalogLookup,
   scanHintForCard,
+  tokenSetHint,
   uniqueFuzzySetMatch,
   type ResolvedScanPrinting,
   type ScanCatalogLookup,
@@ -20,6 +23,9 @@ import {
   collectorHintFromCardBottom,
   collectorHintLines,
   collectorKey,
+  isGundamTokenCode,
+  printsGundamTokenSide,
+  printsTokenTypeLine,
   usesCardCodes,
   type CollectorHint,
   type CollectorScanProfile,
@@ -39,6 +45,7 @@ import {
   safeVoteAdd,
   type PrintingEvidence,
 } from "./scanReconcile"
+import { tokenPrintingName } from "../../../convex/lib/cardPricing"
 import type { CardPhotoText } from "../../../modules/card-text-reader"
 
 export type ScanFrameRead = ReturnType<typeof readScanFrame>
@@ -78,16 +85,64 @@ function printedOutsideCatalog(
   )
 }
 
+// why: glare can hide both the printed T and the type line, so a token's name with a number its token set carries also names it, unless a card of the name already read carries that number.
+function readMagicToken(input: {
+  game: string
+  tokenIndex: CardNameIndex
+  rowsFromCardTop: string[][]
+  hint: CollectorHint
+  cardRead: CardNameMatch | undefined
+  lookup: ScanCatalogLookup
+}): CardNameMatch | undefined {
+  const { game, hint, cardRead, lookup } = input
+  const title = namesFromCardTop(input.tokenIndex, input.rowsFromCardTop).match
+  if (!title) return undefined
+  const token = { ...title, name: tokenPrintingName(title.name) }
+  if (hint.isToken) return token
+  const { setCode, collectorNumber } = hint
+  if (!setCode || !collectorNumber) return undefined
+  const carriesNumber = (name: string) => {
+    const printings = lookup.findPrintingsByName(game, normalizePrintingName(name))
+    const readSet = tokenSetHint(hint, printings).setCode
+    return printings.some(
+      (row) =>
+        row.setCode === readSet &&
+        collectorKey(row.collectorNumber) === collectorKey(collectorNumber),
+    )
+  }
+  if (cardRead && carriesNumber(cardRead.name)) return undefined
+  return carriesNumber(token.name) ? token : undefined
+}
+
+// why: foil glare hides a Gundam token's small code far more often than its name and "UNIT TOKEN" side strip, and no two token codes share a name.
+function gundamTokenHint(
+  game: string,
+  name: string,
+  lookup: ScanCatalogLookup,
+): CollectorHint | undefined {
+  const tokens = lookup
+    .findPrintingsByName(game, normalizePrintingName(name))
+    .filter((row) => isGundamTokenCode(row.collectorNumber))
+  const [token] = tokens
+  if (!token || tokens.some((row) => row.collectorNumber !== token.collectorNumber))
+    return undefined
+  return { setCode: token.setCode, collectorNumber: token.collectorNumber }
+}
+
 export function readScanFrame(input: {
   game: string
   profile: CollectorScanProfile
   nameIndex?: CardNameIndex
+  tokenIndex?: CardNameIndex
+  /** why: only the collection keeps tokens, so elsewhere a token reads as no card at all. */
+  scanTokens?: boolean
   photo: CardPhotoText
   framing: ScanFraming
   upsideDown: boolean
   lookup?: ScanCatalogLookup
 }) {
-  const { game, profile, nameIndex, photo, framing } = input
+  const { game, profile, nameIndex, tokenIndex, photo, framing } = input
+  const lookup = input.lookup ?? createScanCatalogLookup()
   const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
   const framedBottomLines = photo.bottomLines?.length
     ? photo.bottomLines
@@ -98,7 +153,7 @@ export function readScanFrame(input: {
   const bottomLineObjects = outsideCatalog ? [] : framedBottomLines
   const bottomLines = bottomLineObjects.map((line) => line.text)
   const hintLines = collectorHintLines(profile, rowsFromCardTop, bottomLines)
-  const frameHint = collectorHintFromCardBottom(hintLines, profile)
+  const printedHint = collectorHintFromCardBottom(hintLines, profile)
   const {
     match: topRead,
     peeking,
@@ -106,16 +161,43 @@ export function readScanFrame(input: {
   } = nameIndex
     ? namesFromCardTop(nameIndex, rowsFromCardTop, profile)
     : { match: undefined, peeking: [], sublineSuspect: false }
+  const tokenTyped = profile === "magic" && (printedHint.isToken || printsTokenTypeLine(allLines))
+  const magicToken = tokenIndex
+    ? readMagicToken({
+        game,
+        tokenIndex,
+        rowsFromCardTop,
+        hint: tokenTyped ? { ...printedHint, isToken: true } : printedHint,
+        cardRead: topRead,
+        lookup,
+      })
+    : undefined
+  const sideHint =
+    profile === "gundam" &&
+    topRead &&
+    !printedHint.collectorNumber &&
+    printsGundamTokenSide(allLines)
+      ? gundamTokenHint(game, topRead.name, lookup)
+      : undefined
+  const gundamToken = isGundamTokenCode((sideHint ?? printedHint).collectorNumber)
+  const isToken =
+    tokenTyped || Boolean(magicToken) || (profile === "gundam" && gundamToken && !input.scanTokens)
+  const frameHint: CollectorHint = {
+    ...printedHint,
+    ...sideHint,
+    ...(isToken ? { isToken } : {}),
+  }
   const allowCollectorFallback =
     game !== "pokemon-ja" || Boolean(topRead) || allLines.some((line) => KANA_SCRIPT.test(line))
   const { read, usedCollectorFallback, recoveredHint } = reconcileReadWithHint(
     game,
     topRead,
     allowCollectorFallback ? frameHint : { isToken: frameHint.isToken },
-    { profile, bottomLines: hasBottomLines ? hintLines : undefined, lookup: input.lookup },
+    { profile, bottomLines: hasBottomLines ? hintLines : undefined, lookup },
   )
   const textRead =
     read ??
+    (input.scanTokens ? magicToken : undefined) ??
     (profile === "yugioh" && nameIndex ? nameFromYugiohEffect(nameIndex, bottomLines) : undefined)
   // why: the printed symbol names only the type, so it stands in for text only when no text read a card, and an upside-down card samples the wrong end.
   const energyType =
@@ -179,7 +261,7 @@ export function judgeScanFrame(input: {
     ScanFrameRead,
     "frameHint" | "rowsFromCardTop" | "hasBottomLines" | "artHash" | "peeking" | "sublineSuspect"
   > &
-    Partial<Pick<ScanFrameRead, "energyType">>
+    Partial<Pick<ScanFrameRead, "energyType" | "usedCollectorFallback">>
   match: Pick<CardNameMatch, "similarity" | "matchedOneFace">
   bottomHint: CollectorHint
   lockedSet: string
@@ -203,11 +285,18 @@ export function judgeScanFrame(input: {
     profile,
     frame.hasBottomLines,
   )
-  const artRefuted = artRefutesCode({
-    artHash: frame.artHash,
-    printing: resolved.printing,
-    alternates: resolved.alternates,
-  })
+  // why: no two Gundam token codes share a name, so a name and code that agree settle the card, and foil glare changes a token's art hash enough to refute every printing.
+  const tokenNameAndCode =
+    confirmedCode &&
+    !frame.usedCollectorFallback &&
+    isGundamTokenCode(resolved.printing?.collectorNumber)
+  const artRefuted =
+    !tokenNameAndCode &&
+    artRefutesCode({
+      artHash: frame.artHash,
+      printing: resolved.printing,
+      alternates: resolved.alternates,
+    })
   const certainty = printingCertainty({
     game,
     hint: bottomHint,

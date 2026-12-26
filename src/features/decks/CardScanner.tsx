@@ -472,6 +472,7 @@ type CardScannerProps = {
   onReplaceMatch?: (scan: ScannedPrintingPayload, targetId: string) => ScanMatchFeedback | undefined
   onUpdatePrinting?: (id: number, update: ScannedPrintingUpdate) => boolean | void
   namesOnly?: boolean
+  scanTokens?: boolean
   editsLanguage?: boolean
   instantLocalLookup?: boolean
   defaultShowPrices?: boolean
@@ -647,6 +648,7 @@ function ScanSession({
   onReplaceMatch,
   onUpdatePrinting,
   namesOnly = false,
+  scanTokens = false,
   editsLanguage = false,
   instantLocalLookup = false,
   defaultShowPrices = true,
@@ -746,6 +748,11 @@ function ScanSession({
     const names = catalogSync.version >= 0 ? catalogDb.listPrintingNames(catalogGame) : []
     return names.length > 0 ? cardNameIndex(names) : undefined
   }, [catalogGame, catalogSync.version, game, nameIndex])
+  const tokenIndex = useMemo(() => {
+    if (scanProfile !== "magic" || catalogSync.version < 0) return undefined
+    const names = catalogDb.listTokenNames(game)
+    return names.length > 0 ? cardNameIndex(names) : undefined
+  }, [catalogSync.version, game, scanProfile])
   const catalogUnavailable =
     !effectiveNameIndex &&
     catalogSync.supported &&
@@ -1753,6 +1760,8 @@ function ScanSession({
       game: catalogGame,
       profile: scanProfile,
       nameIndex: effectiveNameIndex,
+      tokenIndex,
+      scanTokens,
       photo,
       framing,
       upsideDown,

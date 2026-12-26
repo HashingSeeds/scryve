@@ -13,6 +13,15 @@ export function pricesPackPath(game: string): string {
   return `/datasets/${game}/prices.json`
 }
 
+const TOKEN_SUFFIX = " Token"
+
+// why: some tokens share a name with a real card (Llanowar Elves), so the Magic pack names tokens apart and name lookups never mix the two.
+export const tokenPrintingName = (printedName: string) => `${printedName}${TOKEN_SUFFIX}`
+
+export function tokenPrintedName(name: string): string | undefined {
+  return name.endsWith(TOKEN_SUFFIX) ? name.slice(0, -TOKEN_SUFFIX.length) : undefined
+}
+
 export type CardCondition = "NM" | "LP" | "MP" | "HP" | "DMG"
 export type CheckoutCondition = "NM" | "LP+" | "Any"
 export type CardFinish = "nonfoil" | "foil" | "etched" | "reverse_holo" | "first_ed"

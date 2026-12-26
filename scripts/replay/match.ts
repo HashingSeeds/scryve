@@ -6,7 +6,11 @@ import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import { catalogGame } from "./game"
-import { decodeMtgPricesPack, decodeMtgPrintingsPack } from "../../convex/lib/cardPricing"
+import {
+  decodeMtgPricesPack,
+  decodeMtgPrintingsPack,
+  tokenPrintedName,
+} from "../../convex/lib/cardPricing"
 import type { CardEnergySample, CardPhotoText } from "../../modules/card-text-reader"
 import { normalizePrintingName } from "../../src/features/collection/cardPricing"
 import {
@@ -66,6 +70,7 @@ export type PhotoDecision = ScanDecision & {
 const PROFILES = Object.keys(CARD_SCAN_SPECS) as CollectorScanProfile[]
 
 const indexes = new Map<string, CardNameIndex>()
+const tokenIndexes = new Map<string, CardNameIndex>()
 const catalogReady = new Set<string>()
 const catalogFailed = new Set<string>()
 
@@ -131,6 +136,7 @@ function hydrateFromDir(game: string, dir: string) {
 }
 
 export const catalogIndex = (game: string) => indexes.get(game)
+export const tokenNameIndex = (game: string) => tokenIndexes.get(game)
 
 export async function hydrateCatalog(game: string, catalogDir?: string) {
   if (catalogReady.has(game) || catalogFailed.has(game)) return
@@ -142,7 +148,11 @@ export async function hydrateCatalog(game: string, catalogDir?: string) {
     }
     const names = catalogDb.listPrintingNames(game)
     if (names.length === 0) throw new Error("no printings")
-    indexes.set(game, cardNameIndex(names))
+    // why: live Magic names come from Scryfall's card list, which leaves tokens out.
+    const cardNames = names.filter((name) => tokenPrintedName(name) === undefined)
+    const tokenNames = catalogDb.listTokenNames(game)
+    indexes.set(game, cardNameIndex(cardNames))
+    if (tokenNames.length > 0) tokenIndexes.set(game, cardNameIndex(tokenNames))
     catalogReady.add(game)
   } catch (error) {
     console.error(`catalog ${game}: ${error instanceof Error ? error.message : error}`)
@@ -208,6 +218,8 @@ export async function decide(
     game,
     profile,
     nameIndex: index,
+    tokenIndex: tokenNameIndex(game),
+    scanTokens: true,
     photo,
     framing: {
       view: { width: record.width, height: record.height },

@@ -121,6 +121,25 @@ const IGNORED_SET_TOKENS = new Set<string>([
   ...COLLECTOR_LANGUAGES,
 ])
 export const NAME_LINES_FROM_CARD_TOP = 2
+// why: rules text can wrap onto a line that starts "token with flying", so the capitalized type word after it is what marks a type line.
+const TOKEN_TYPE_LINE =
+  /\bToken\s+(?:Legendary|Snow|Basic|Artifact|Creature|Enchantment|Land|Planeswalker)\b|^\W*Emblem\s*[-–—]/
+
+export function printsTokenTypeLine(lines: readonly string[]): boolean {
+  return lines.some((line) => TOKEN_TYPE_LINE.test(line))
+}
+
+const GUNDAM_TOKEN_SIDE = /\bUNIT\W{0,3}TOKEN\b/
+
+export function printsGundamTokenSide(lines: readonly string[]): boolean {
+  return lines.some((line) => GUNDAM_TOKEN_SIDE.test(line))
+}
+
+const GUNDAM_TOKEN_CODE = /^T-\d{3}$/i
+
+export function isGundamTokenCode(collectorNumber: string | undefined): boolean {
+  return Boolean(collectorNumber && GUNDAM_TOKEN_CODE.test(collectorNumber))
+}
 
 export type CollectorHint = {
   setCode?: string
@@ -751,6 +770,8 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
     ocrBands: [
       { top: 0.56, bottom: 0.8 },
       { top: 0, bottom: 0.11 },
+      // why: tokens print "UNIT TOKEN" down the left edge here.
+      { top: 0.26, bottom: 0.54 },
     ],
     artBand: CODE_CARD_ART_BAND,
     codeNumberLength: 3,

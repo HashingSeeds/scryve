@@ -7,6 +7,7 @@ import type {
   CatalogPrinting,
   CatalogStoreCondition,
 } from "./catalogDbTypes"
+import { tokenPrintedName } from "../../convex/lib/cardPricing"
 import { decodeCardRulingsEntry } from "../../convex/lib/cardRulings"
 import type { LocalCard } from "../../convex/lib/localCards"
 
@@ -910,6 +911,15 @@ const nativeCatalogDb: CatalogDb = {
     return openCatalogNativeDb()
       .getAllSync<{ name: string }>("SELECT DISTINCT name FROM printings WHERE game = ?", [game])
       .map((row) => row.name)
+  },
+
+  listTokenNames(game) {
+    return openCatalogNativeDb()
+      .getAllSync<{ name: string }>(
+        "SELECT DISTINCT name FROM printings WHERE game = ? AND name LIKE '% Token'",
+        [game],
+      )
+      .flatMap((row) => tokenPrintedName(row.name) ?? [])
   },
 
   getPricesForPrinting(game, printingId) {
