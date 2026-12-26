@@ -297,3 +297,31 @@ it("closing the grid pulls the guessed printing in a finish it comes in", async 
   expect(onMatchScan).toHaveBeenCalledTimes(1)
   expect(onMatchScan).toHaveBeenCalledWith(expect.objectContaining({ finish: "nonfoil" }))
 })
+
+it("says a scanned card has no price, then shows the price a refresh brings", async () => {
+  catalogDb.replacePrices("mtg", [])
+  const fetcher = jest
+    .spyOn(global, "fetch")
+    .mockImplementation(async () => new Response(null, { status: 503 }))
+  const { view } = await scanFrames(false, [solRing, solRing, solRing, solRing])
+  const press = (target: Parameters<typeof fireEvent.press>[0]) =>
+    act(async () => {
+      fireEvent.press(target)
+      await jest.advanceTimersByTimeAsync(200)
+    })
+  await press(view.getByLabelText(/^Review/))
+  const row = () => within(view.getByTestId(/^card-scan-review-row-/))
+  expect(row().getByText("No price")).toBeTruthy()
+
+  await press(row().getByText("Sol Ring"))
+  await press(view.getByTestId("no-price-refresh"))
+  expect(view.getByText("Couldn't refresh. Try again")).toBeTruthy()
+
+  fetcher.mockImplementation(async () =>
+    Response.json({ version: "v2", asOf: Date.now(), prices: { "fdn-sol": [157] } }),
+  )
+  await press(view.getByTestId("no-price-refresh"))
+  expect(view.queryByTestId("no-price-actions")).toBeNull()
+  expect(row().getByText("$1.57")).toBeTruthy()
+  fetcher.mockRestore()
+})
