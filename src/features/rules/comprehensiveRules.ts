@@ -419,7 +419,7 @@ function phraseFollows(
     const rule = index.rules[at]
     if (textFollows(rule.text, lead, partial)) return true
     const asked = index.questions.get(rule.id)
-    if (asked && textFollows(asked, lead, partial)) return true
+    if (asked?.split("\t").some((question) => textFollows(question, lead, partial))) return true
     const said = source.phrasings?.[rule.id]
     if (said) for (const phrase of said) if (textFollows(phrase, lead, partial)) return true
   }

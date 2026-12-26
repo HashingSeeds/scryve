@@ -118,7 +118,6 @@ function sharedPlayerQuestions(game: NonNullable<RemoteTextRules["playerQuestion
   return read
 }
 
-/** why: the questions are a separate file, so callers show and search the rules first and swap these in when they arrive. */
 export async function withPlayerQuestions(
   source: TextRules,
   rules: ComprehensiveRules,
@@ -358,9 +357,9 @@ export function useComprehensiveRules(source: TextRules) {
   useEffect(() => {
     if (!rules) return
     let active = true
-    void withPlayerQuestions(source, rules).then((next) => {
+    void withPlayerQuestions(source, rules).then(async (next) => {
+      await prepareSearchIndex(next)
       if (active) setRules(next)
-      return prepareSearchIndex(next)
     })
     return () => {
       active = false

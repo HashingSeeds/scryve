@@ -14,7 +14,6 @@ import {
 } from "../src/features/rules/comprehensiveRules"
 import { finish } from "../src/features/rules/slices"
 
-// why: writes questions only for rules whose text has none yet, so a new rules release costs a few calls instead of all four thousand rules.
 const BATCH = 40
 const QUESTIONS = 7
 const GAMES = { mtg: "Magic: The Gathering", fab: "Flesh and Blood" }
@@ -64,7 +63,10 @@ function ask(game: Game, batch: ReturnType<typeof statements>) {
   )
   return batch.map(({ key }) => {
     if (answer[key]?.length !== QUESTIONS) throw new Error(`${key} came back without its questions`)
-    return [key, answer[key].join("\t")] satisfies [string, string]
+    return [
+      key,
+      answer[key].map((question) => question.trim().replace(/\s+/g, " ")).join("\t"),
+    ] satisfies [string, string]
   })
 }
 

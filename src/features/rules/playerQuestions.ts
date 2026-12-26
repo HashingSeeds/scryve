@@ -5,7 +5,6 @@ import { parsePlayerQuestions } from "./comprehensiveRules"
 import type { RemoteTextRules } from "./rulesCatalog"
 import { runInSlices } from "./slices"
 
-// why: an asset downloads once and stays cached, while in the JS bundle over a megabyte of questions would come down again with every update.
 const FILES: Record<NonNullable<RemoteTextRules["playerQuestions"]>, number> = {
   mtg: require("./playerQuestions.mtg.txt"),
   fab: require("./playerQuestions.fab.txt"),

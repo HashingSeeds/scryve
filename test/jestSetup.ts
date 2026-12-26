@@ -380,7 +380,6 @@ jest.mock("expo-screen-orientation", () => ({
 // why: Jest runs on Node 24, so backing expo-sqlite with built-in node:sqlite tests real SQL, indexes, and transactions.
 jest.mock("expo-sqlite", () => require("./support/mockExpoSqlite"))
 
-// why: the questions are asset files that only Metro and a device can read.
 jest.mock("../src/features/rules/playerQuestions", () => ({
   readPlayerQuestions: jest.fn(async () => undefined),
 }))

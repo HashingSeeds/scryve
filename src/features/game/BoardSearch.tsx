@@ -40,6 +40,7 @@ import { useCardRulingsSearch } from "@/features/rules/cardRulings"
 import {
   type ComprehensiveRules,
   excerptSegments,
+  prepareSearchIndex,
   RULE_PREVIEW_LINES,
   searchRules,
 } from "@/features/rules/comprehensiveRules"
@@ -771,7 +772,10 @@ function useRuleHits(
   useEffect(() => {
     if (!source || !loaded) return
     let active = true
-    void withPlayerQuestions(source, loaded).then((next) => active && setLoaded(next))
+    void withPlayerQuestions(source, loaded).then(async (next) => {
+      await prepareSearchIndex(next)
+      if (active) setLoaded(next)
+    })
     return () => {
       active = false
     }

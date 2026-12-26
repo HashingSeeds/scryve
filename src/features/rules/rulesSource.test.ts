@@ -538,4 +538,23 @@ describe("player questions", () => {
     expect(read).toHaveBeenCalledTimes(2)
     expect(loadStoredRules(MAGIC, store)?.rules).toBe(board)
   })
+
+  it("shows and searches the rules while the questions are still being read", async () => {
+    const source = { ...MAGIC, cacheKey: "scryve.rules.pending" }
+    const stored = new Map([
+      ["scryve.rules.pending.url.v1", MAGIC.url],
+      ["scryve.rules.pending.text.v1", SOURCE],
+    ])
+    jest.spyOn(storage, "getString").mockImplementation((key) => stored.get(key))
+    let arrive = (_: typeof questions) => {}
+    jest
+      .mocked(readPlayerQuestions)
+      .mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)))
+    const { result } = renderHook(() => useComprehensiveRules(source))
+    expect(comprehensiveRules.searchRules(result.current.rules!, "magic")).toHaveLength(1)
+    expect(found(result.current.rules!)).toBe(0)
+    arrive(questions)
+    await waitFor(() => expect(found(result.current.rules!)).toBe(1))
+    jest.restoreAllMocks()
+  })
 })
