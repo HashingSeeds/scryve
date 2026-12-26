@@ -7,6 +7,7 @@ import { storage } from "@/utils/storage"
 import { prepareSearchIndex, type ComprehensiveRules } from "./comprehensiveRules"
 import type { TextRules } from "./gameRules"
 import { extractPdfTextSliced } from "./pdfText"
+import { readPlayerQuestions } from "./playerQuestions"
 import type { RemoteTextRules } from "./rulesCatalog"
 import { finish, runInSlices, type Sliced } from "./slices"
 import { extractHttpValidator } from "../../../convex/lib/rulesSources"
@@ -106,6 +107,28 @@ function isCurrent(source: RemoteTextRules, store: RulesStore) {
   return !source.revalidate || entries(checked, store).has(source.cacheKey)
 }
 
+const playerQuestions = new Map<string, ComprehensiveRules["questions"]>()
+const completed = new WeakMap<ComprehensiveRules, ComprehensiveRules>()
+
+/** why: the questions are a separate file, so rules search still works before it is read or if the read fails. */
+export async function withPlayerQuestions(
+  source: TextRules,
+  rules: ComprehensiveRules,
+  store: RulesStore = storage,
+) {
+  const game = source.format === "bundled" ? undefined : source.playerQuestions
+  if (!game || rules.questions) return rules
+  const questions = playerQuestions.get(game) ?? (await readPlayerQuestions(game).catch(() => {}))
+  if (!questions) return rules
+  playerQuestions.set(game, questions)
+  const cache = entries(loaded, store)
+  const cached = cache.get(source.cacheKey)
+  const next = completed.get(rules) ?? { ...rules, questions }
+  completed.set(rules, next)
+  if (cached?.rules === rules) cache.set(source.cacheKey, { url: cached.url, rules: next })
+  return next
+}
+
 function* storedRules(source: RemoteTextRules, store: RulesStore): Sliced<Loaded | undefined> {
   const url = storedUrl(source, store)
   const cache = entries(loaded, store)
@@ -114,8 +137,10 @@ function* storedRules(source: RemoteTextRules, store: RulesStore): Sliced<Loaded
   try {
     const text = store.getString(`${source.cacheKey}.text.v1`)
     yield
-    const rules = url && text ? yield* source.parse(text) : undefined
-    if (!url || !rules) return undefined
+    const parsed = url && text ? yield* source.parse(text) : undefined
+    if (!url || !parsed) return undefined
+    const questions = source.playerQuestions && playerQuestions.get(source.playerQuestions)
+    const rules = questions ? { ...parsed, questions } : parsed
     // why: Rules may have read its own copy while a board was still parsing in slices.
     const meanwhile = cache.get(source.cacheKey)
     if (meanwhile?.url === url) return meanwhile
@@ -178,15 +203,16 @@ async function fetchRules(
       }
       entries(checked, store).set(source.cacheKey, true)
     }
-    return stored.rules
+    return withPlayerQuestions(source, stored.rules, store)
   }
   if (!response.ok) throw new Error(`Rules download failed with ${response.status}`)
   const text =
     source.format === "pdf"
       ? await runInSlices(extractPdfTextSliced(new Uint8Array(await response.arrayBuffer!())))
       : await response.text()
-  const rules = await runInSlices(source.parse(text))
-  if (!rules) throw new Error("Rules download was not the official rules")
+  const parsed = await runInSlices(source.parse(text))
+  if (!parsed) throw new Error("Rules download was not the official rules")
+  const rules = await withPlayerQuestions(source, parsed, store)
   if (isStalePointer(source, store, target)) return rules
   const responseValidator = response.headers ? extractHttpValidator(response.headers) : undefined
   const recordedVersion = source.revalidate ? responseValidator : target.version
@@ -283,7 +309,10 @@ export function prefetchRules(
 ) {
   if (source.format === "bundled" || !canDownload) return
   setTimeout(() => {
-    const stored = () => runInSlices(storedRules(source, store)).then((loaded) => loaded?.rules)
+    const stored = () =>
+      runInSlices(storedRules(source, store)).then(
+        (loaded) => loaded && withPlayerQuestions(source, loaded.rules, store),
+      )
     const rules = isCurrent(source, store)
       ? stored()
       : downloadRules(source, store, fetcher).catch(stored)
@@ -322,8 +351,16 @@ export function useComprehensiveRules(source: TextRules) {
   }, [source, attempt, live])
   // why: when no board prepared the index, it builds while the rules show instead of on the first keystroke.
   useEffect(() => {
-    if (rules) void prepareSearchIndex(rules)
-  }, [rules])
+    if (!rules) return
+    let active = true
+    void withPlayerQuestions(source, rules).then((next) => {
+      if (active) setRules(next)
+      return prepareSearchIndex(next)
+    })
+    return () => {
+      active = false
+    }
+  }, [rules, source])
   return {
     rules,
     failed,

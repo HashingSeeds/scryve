@@ -36,6 +36,7 @@ export type RemoteTextRules = BaseTextRules & {
   url: string
   parse: (text: string) => Sliced<ComprehensiveRules | undefined>
   revalidate?: true
+  playerQuestions?: "mtg" | "fab"
 }
 
 export type BundledTextRules = BaseTextRules & {
@@ -67,6 +68,7 @@ export const GAME_RULES = {
         phrasings: MAGIC_PHRASINGS,
         references: MAGIC_RULE_REFERENCE,
       }),
+    playerQuestions: "mtg",
     references: MAGIC_RULE_REFERENCE,
     keyword: magicKeyword,
     tableItemRules: {
@@ -118,6 +120,7 @@ export const GAME_RULES = {
     cacheKey: "scryve.rules.fab",
     parse: (text) =>
       searchable(parseFabRules(text), { slang: FAB_SLANG, references: FAB_RULE_REFERENCE }),
+    playerQuestions: "fab",
     references: FAB_RULE_REFERENCE,
     revalidate: true,
     keyword: fabKeyword,

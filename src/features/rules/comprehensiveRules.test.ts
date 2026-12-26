@@ -5,6 +5,7 @@ import {
   ruleContext,
   rulePreviewText,
   ruleReferences,
+  ruleTextHash,
   ruleTopic,
   prepareSearchIndex,
   searchIndex,
@@ -621,5 +622,21 @@ describe("searchRules ranking", () => {
 describe("stemRuleWord", () => {
   it("joins the irregular destruction to destroy", () => {
     expect(stemRuleWord("destruction")).toBe(stemRuleWord("destroy"))
+  })
+})
+
+describe("player questions", () => {
+  const parsed = finish(parseMagicRules(SOURCE))!
+  const asked = "Can my buddy join later?"
+  const opened = (text: string) =>
+    searchRules({ ...parsed, questions: { [ruleTextHash(text)]: asked } }, "buddy join")
+
+  it("finds a rule by a question it answers and shows only the rule's own text", () => {
+    const text = "Rule ten, double letter."
+    expect(opened(text)).toMatchObject([{ kind: "rule", rule: { id: "100.10aa", text } }])
+  })
+
+  it("drops a question once its rule is reworded", () => {
+    expect(opened("Rule ten, two letters.")).toEqual([])
   })
 })

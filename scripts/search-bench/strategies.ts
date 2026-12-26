@@ -69,6 +69,13 @@ export const RULE_STRATEGIES: Record<string, RuleStrategy> = {
       return { search: (query, limit) => searchRules(plain, query, limit) }
     },
   },
+  "current-no-questions": {
+    about: "What ships today without the AI-written player questions",
+    build: (rules) => {
+      const plain = { ...rules, questions: undefined }
+      return { search: (query, limit) => searchRules(plain, query, limit) }
+    },
+  },
   "textbook-bm25": {
     about: "Unmodified BM25 over rule text",
     build: ({ chapters }) => {

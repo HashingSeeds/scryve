@@ -1,5 +1,6 @@
-import { finish, runInSlices, type Sliced } from "./slices"
+import { finish, runInSlices, type Sliced, trimmedLines } from "./slices"
 
+export type RuleTextHash = string
 export type Rule = { id: string; text: string; examples: string[] }
 export type RuleSection = { id: string; title: string; rules: Rule[] }
 export type RuleChapter = { id: string; title: string; sections: RuleSection[] }
@@ -11,6 +12,7 @@ export type ComprehensiveRules = {
   notice: string[]
   slang?: Readonly<Record<string, string>>
   phrasings?: Readonly<Record<string, readonly string[]>>
+  questions?: Readonly<Record<RuleTextHash, string>>
   references?: RegExp
 }
 
@@ -87,6 +89,8 @@ const BM25_B = 0.5
 const TYPO_MIN_LENGTH = 6
 const INHERITED_WEIGHT = 0.5
 const TERM_WEIGHT = 0.4
+// why: a rule's questions add about forty words, which would drown the few hand-written phrasings that players are known to type.
+const PHRASING_WEIGHT = 3
 // why: a player who has typed a whole word means that word, so longer words it only starts ("block" in "blockers") still match while typing but rank below it.
 const COMPLETION_WEIGHT = 0.3
 // why: naming a glossary term, even with the last word still short, is the term itself, so it stays above ordinary rule text the way a finished name does.
@@ -128,6 +132,24 @@ function normalized(word: string) {
   return word.toLowerCase().replace(/[’']/g, "")
 }
 
+/** why: publishers renumber and reword rules between releases, so questions follow the exact text they were written for. */
+export function ruleTextHash(text: string): RuleTextHash {
+  let hash = 0x811c9dc5
+  for (let at = 0; at < text.length; at++) hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193)
+  return (hash >>> 0).toString(36)
+}
+
+/** why: over a megabyte of questions parsed at once would drop frames on a phone. */
+export function* parsePlayerQuestions(text: string): Sliced<Record<RuleTextHash, string>> {
+  const questions: Record<RuleTextHash, string> = {}
+  for (const line of yield* trimmedLines(text)) {
+    const end = line.indexOf("\t")
+    if (end > 0) questions[line.slice(0, end)] = line.slice(end + 1)
+    yield
+  }
+  return questions
+}
+
 export function ruleWords(text: string) {
   return (text.match(WORD) ?? []).map(normalized)
 }
@@ -142,6 +164,7 @@ type SearchIndex = {
   ruleIndexById: Map<string, number>
   sectionById: Map<string, RuleSection>
   phrasingRules: Set<number>
+  questions: Map<string, string>
   postings: Map<string, Postings>
   lengths: number[]
   average: number
@@ -201,8 +224,11 @@ function* buildSearchIndex(source: ComprehensiveRules): Sliced<SearchIndex> {
       return list
     })
   const texts = new Map<string, Postings[]>()
+  const questions = new Map<string, string>()
   for (const rule of rules) {
-    texts.set(rule.id, listsOf(rule.text))
+    const asked = source.questions?.[ruleTextHash(rule.text)]
+    if (asked) questions.set(rule.id, asked)
+    texts.set(rule.id, listsOf(asked ? `${rule.text}\n${asked}` : rule.text))
     yield
   }
   const phrasings = new Map(
@@ -237,7 +263,7 @@ function* buildSearchIndex(source: ComprehensiveRules): Sliced<SearchIndex> {
         [own, 1],
         [title, INHERITED_WEIGHT],
         [baseId === rule.id ? [] : (texts.get(baseId) ?? []), INHERITED_WEIGHT],
-        [rulePhrasings, 1],
+        [rulePhrasings, PHRASING_WEIGHT],
       ] as const)
         for (const list of found)
           if (list.rules[list.rules.length - 1] === index)
@@ -287,6 +313,7 @@ function* buildSearchIndex(source: ComprehensiveRules): Sliced<SearchIndex> {
     ruleIndexById,
     sectionById,
     phrasingRules,
+    questions,
     postings,
     lengths,
     average,
@@ -391,6 +418,8 @@ function phraseFollows(
   for (const at of list.rules) {
     const rule = index.rules[at]
     if (textFollows(rule.text, lead, partial)) return true
+    const asked = index.questions.get(rule.id)
+    if (asked && textFollows(asked, lead, partial)) return true
     const said = source.phrasings?.[rule.id]
     if (said) for (const phrase of said) if (textFollows(phrase, lead, partial)) return true
   }

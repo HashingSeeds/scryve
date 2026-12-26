@@ -18,6 +18,10 @@ Add an entry to `RULE_STRATEGIES` or `CARD_STRATEGIES` in `strategies.ts`. `buil
 - On Magic practice, pass `--against current-no-phrasings`. `current` was tuned on those questions and its lead there is mostly memory: 19 points on practice, 2 on heldout.
 - Search runs offline on a phone on every keystroke. Report latency, size and `keystrokes` along with quality.
 
+## Player questions
+
+`playerQuestions.<game>.txt` holds seven AI-written questions per rule, filed under a hash of the rule's text. A reworded rule loses its questions until someone writes new ones. After a rules release, run `pnpm rules:questions` to see how many rules need them, then add `--write`.
+
 ## Reading the numbers
 
 | Number          | Meaning                                                                              |

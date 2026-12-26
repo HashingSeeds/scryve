@@ -30,8 +30,8 @@ const SETS = {
 }
 type CaseSet = keyof typeof SETS
 const FLOOR = {
-  mtg: { "practice": 431, "heldout": 100, "easy": 206, "typing practice": 276, "typing": 114 },
-  fab: { "practice": 62, "heldout": 22, "easy": 55, "typing practice": 44, "typing": 24 },
+  mtg: { "practice": 446, "heldout": 120, "easy": 213, "typing practice": 291, "typing": 120 },
+  fab: { "practice": 70, "heldout": 21, "easy": 56, "typing practice": 47, "typing": 31 },
 } satisfies Record<string, Record<CaseSet, number>>
 type System = keyof typeof FLOOR
 const P95_BUDGET_MS = 10

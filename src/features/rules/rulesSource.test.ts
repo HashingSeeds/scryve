@@ -5,6 +5,7 @@ import { storage } from "@/utils/storage"
 
 import * as comprehensiveRules from "./comprehensiveRules"
 import { GAME_RULES } from "./gameRules"
+import { readPlayerQuestions } from "./playerQuestions"
 import {
   applyLiveRulesPointers,
   clearLiveRulesPointers,
@@ -12,6 +13,7 @@ import {
   loadStoredRules,
   prefetchRules,
   useComprehensiveRules,
+  withPlayerQuestions,
 } from "./rulesSource"
 
 const MAGIC = GAME_RULES.mtg
@@ -503,5 +505,30 @@ describe("applyLiveRulesPointers", () => {
     )
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
     expect(store.getString("scryve.rules.fab.version.v1")).toBe('"fab-v1"')
+  })
+})
+
+describe("player questions", () => {
+  const questions = {
+    [comprehensiveRules.ruleTextHash("These Magic rules apply to any Magic game.")]:
+      "Can my buddy join?",
+  }
+  const found = (rules: comprehensiveRules.ComprehensiveRules) =>
+    comprehensiveRules.searchRules(rules, "buddy").length
+
+  it("searches the rules alone when the questions can't be read, then adds them once they can", async () => {
+    const store = memoryStore()
+    jest.mocked(readPlayerQuestions).mockRejectedValueOnce(new Error("no file"))
+    const plain = await downloadRules(MAGIC, store, async () => ({
+      ok: true,
+      status: 200,
+      text: async () => SOURCE,
+    }))
+    expect(found(plain)).toBe(0)
+
+    jest.mocked(readPlayerQuestions).mockResolvedValueOnce(questions)
+    const complete = await withPlayerQuestions(MAGIC, plain, store)
+    expect(found(complete)).toBe(1)
+    expect(loadStoredRules(MAGIC, store)?.rules).toBe(complete)
   })
 })

@@ -45,7 +45,7 @@ import {
 } from "@/features/rules/comprehensiveRules"
 import { gameRules, type GameRules, openRules, RULES_TEXT_IN_APP } from "@/features/rules/gameRules"
 import { useLocalCardSearch } from "@/features/rules/localCards"
-import { downloadRules, loadStoredRules } from "@/features/rules/rulesSource"
+import { downloadRules, loadStoredRules, withPlayerQuestions } from "@/features/rules/rulesSource"
 import { useRulesSearchAnalytics } from "@/features/rules/useRulesSearchAnalytics"
 import {
   type OpenSettings,
@@ -759,11 +759,9 @@ function useRuleHits(
   useEffect(() => {
     if (!source || !needed || loaded) return
     const stored = loadStoredRules(source)?.rules
-    if (stored) return setLoaded(stored)
     let active = true
-    downloadRules(source)
-      .then((next) => active && setLoaded(next))
-      .catch(() => {})
+    const found = stored ? withPlayerQuestions(source, stored) : downloadRules(source)
+    found.then((next) => active && setLoaded(next)).catch(() => {})
     return () => {
       active = false
     }

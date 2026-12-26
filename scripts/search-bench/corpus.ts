@@ -11,6 +11,7 @@ import { parseMagicCards } from "../../src/features/decks/localMagicSearch"
 import {
   type ComprehensiveRules,
   findRules,
+  parsePlayerQuestions,
   ruleReferences,
   type RuleSearchResult,
 } from "../../src/features/rules/comprehensiveRules"
@@ -63,7 +64,15 @@ export async function loadRules(system: "mtg" | "fab") {
   )
   const rules = finish(source.parse(text))
   if (!rules) throw new Error(`${system}: the downloaded rules no longer parse`)
-  return { source, rules }
+  const questions = finish(
+    parsePlayerQuestions(
+      readFileSync(
+        path.join(__dirname, `../../src/features/rules/playerQuestions.${system}.txt`),
+        "utf8",
+      ),
+    ),
+  )
+  return { source, rules: { ...rules, questions } }
 }
 
 export function openedId(source: TextRules, result: RuleSearchResult) {

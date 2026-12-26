@@ -18,6 +18,7 @@ config.transformer.getTransformOptions = async () => ({
 })
 
 config.resolver.sourceExts.push("cjs")
+config.resolver.assetExts.push("txt")
 
 // why: obscenity's "import" export is an ESM shim Metro resolves to undefined on web.
 const OBSCENITY_CJS_ENTRY = require.resolve("obscenity")
