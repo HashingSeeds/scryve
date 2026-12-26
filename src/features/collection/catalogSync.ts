@@ -938,7 +938,6 @@ export function printsSetNumber(printings: readonly CatalogPrinting[], hint: Col
   )
 }
 
-// why: tokens are scanned from loose stacks where the card behind shows its own number and set lines, often read first, so the pair this token was printed with wins.
 function tokenStripHint(
   read: CollectorHint,
   lines: readonly string[],

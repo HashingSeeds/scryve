@@ -667,7 +667,6 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
     cardAspect: 63 / 88,
     ocrBands: [
       { top: 0, bottom: 0.24 },
-      // why: a token or emblem with a text box prints its type line at 0.72, the only text that tells a Koth emblem from the planeswalker.
       { top: 0.69, bottom: 1 },
     ],
     androidOcrBands: [

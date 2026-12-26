@@ -88,7 +88,6 @@ function printedOutsideCatalog(
   )
 }
 
-// why: title cleanup drops capitals of three letters or fewer as set codes, which hides CAT, BAT, ELF and every other short token.
 function shortTokenTitle(index: CardNameIndex, rows: string[][]): CardNameMatch | undefined {
   for (const text of rows.slice(0, NAME_LINES_FROM_CARD_TOP).flat().reverse()) {
     const key = matchKey(text)
@@ -170,7 +169,11 @@ export function readScanFrame(input: {
   } = nameIndex
     ? namesFromCardTop(nameIndex, rowsFromCardTop, profile)
     : { match: undefined, peeking: [], sublineSuspect: false }
-  const tokenTyped = profile === "magic" && (printedHint.isToken || printsTokenTypeLine(allLines))
+  const wholeRows = rowsFromCardTop.map((row) => row[0] ?? "")
+  const tokenTyped =
+    profile === "magic" &&
+    (printedHint.isToken ||
+      printsTokenTypeLine([...wholeRows, ...framedBottomLines.map((line) => line.text)]))
   const { token: magicToken, sharedTitle } = tokenIndex
     ? readMagicToken({
         game,
@@ -182,7 +185,6 @@ export function readScanFrame(input: {
       })
     : {}
   const rarityRead = printsMagicRarity(hintLines)
-  // why: an emblem prints its planeswalker's name over its own number, so a number no printing of the card carries, with no rarity letter to back it, leaves the title in doubt.
   const wrongNumber =
     profile === "magic" &&
     topRead &&
@@ -212,8 +214,7 @@ export function readScanFrame(input: {
     game !== "pokemon-ja" || Boolean(topRead) || allLines.some((line) => KANA_SCRIPT.test(line))
   const { read, usedCollectorFallback, recoveredHint } = reconcileReadWithHint(
     game,
-    // why: glare can hide everything but a title that a token and a card share, so one such frame never adds the card, and a bare "GOBLIN" never adds "_____ Goblin", which prints its blank.
-    sharedTitle && topRead?.name.startsWith("_")
+    sharedTitle && topRead?.name.startsWith("_") && !wholeRows.some((row) => row.includes("_"))
       ? undefined
       : topRead && (sharedTitle || wrongNumber)
         ? { ...topRead, similarity: Math.min(topRead.similarity, 0.99) }
@@ -249,7 +250,6 @@ export function readScanFrame(input: {
     bottomLines,
     frameHint,
     recoveredHint,
-    // why: the card name an emblem or token carries as its title, so a later frame that loses the rest of the text doesn't add that card.
     tokenTitle: tokenTyped || magicToken ? topRead?.name : undefined,
     peeking,
     sublineSuspect,

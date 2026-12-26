@@ -3,7 +3,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import { cardNameIndex } from "./cardNameMatch"
-import { printsTokenTypeLine } from "./cardScan"
+import { CARD_SCAN_SPECS, printsTokenTypeLine } from "./cardScan"
 import { readScanFrame } from "./scanFrame"
 import { newScanSession, stepScanSession } from "./scanSession"
 import type { CardPhotoText } from "../../../modules/card-text-reader"
@@ -44,6 +44,7 @@ type ScanOptions = {
   readSets?: string[]
   wholeFrame?: boolean
   bottomBefore?: string[]
+  titlePieces?: boolean
 }
 
 type Game = "mtg" | "gundam"
@@ -57,7 +58,12 @@ function frame(
   now: number,
   options: ScanOptions = {},
 ) {
-  const top = titleLines.map((text, index) => line(text, 20 + index * 40))
+  const top = options.titlePieces
+    ? [
+        { ...line("Emblem", 20), width: 80 },
+        { ...line("of the Warmind", 20), x: 110 },
+      ]
+    : titleLines.map((text, index) => line(text, 20 + index * 40))
   const strip = bottomLines.map((text, index) => line(text, 800 + index * 30))
   const photo: CardPhotoText = {
     width: 630,
@@ -118,15 +124,19 @@ function accepted(game: Game, title: string[], bottom: string[], options: ScanOp
   return undefined
 }
 
-// why: one frame every 125 ms, near the live scan rate, listing each printing added.
-function magicAdds(...reads: [title: string, ...bottom: string[]][]) {
+type MagicRead = [title: string, ...bottom: string[]]
+
+function magicSession(...reads: MagicRead[]) {
   const state = newScanSession()
-  return reads.flatMap(([title, ...bottom], index) => {
+  const adds = reads.flatMap(([title, ...bottom], index) => {
     const each = frame("mtg", [title], bottom, 1_000 + index * 125)
     const step = stepScanSession(state, context("mtg"), each, () => undefined)
     return step.kind === "accept" ? [step.resolved.printing?.printingId] : []
   })
+  return { adds, held: state.held }
 }
+
+const magicAdds = (...reads: MagicRead[]) => magicSession(...reads).adds
 
 const scan = (...input: Parameters<typeof accepted>) =>
   accepted(...input)?.resolved.printing?.printingId
@@ -205,6 +215,18 @@ describe("Magic tokens", () => {
     expect(step?.resolved.finish).toBe(finish)
   })
 
+  it("reads the strip of the card where an emblem prints its type line", () => {
+    const { ocrBands, androidOcrBands } = CARD_SCAN_SPECS.magic
+    for (const bands of [ocrBands, androidOcrBands ?? []])
+      expect(bands.some(({ top, bottom }) => top <= 0.7 && bottom >= 0.75)).toBe(true)
+  })
+
+  it("does not take part of a split card title for an emblem's type line", () => {
+    const split = frame("mtg", [], ["155/249 U", "M15 • EN"], 0, { titlePieces: true })
+    expect(split.read.rowsFromCardTop[0]).toEqual(["Emblem of the Warmind", "Emblem"])
+    expect(split.read.frameHint.isToken).toBeUndefined()
+  })
+
   it("does not take wrapped rules text for a type line", () => {
     expect(printsTokenTypeLine(["Token with flying."])).toBe(false)
   })
@@ -276,6 +298,7 @@ describe("Magic tokens", () => {
       ),
     ).toEqual(["goblin"])
     expect(magicAdds(["GOBLIN", "107/244 C", "UNF • EN"])).toEqual(["blank-goblin"])
+    expect(magicAdds(["_____ GOBLIN"], ["_____ GOBLIN"])).toEqual(["blank-goblin"])
   })
 
   it("adds the next token of the same name, but not on one misread digit", () => {
@@ -288,10 +311,13 @@ describe("Magic tokens", () => {
       ],
       "v2",
     )
-    const m19: [string, ...string[]] = ["ZOMBIE", "008/017 T", "M19 • EN"]
-    const m20: [string, ...string[]] = ["ZOMBIE", "006/012 T", "M20 • EN"]
-    const misread: [string, ...string[]] = ["ZOMBIE", "005/012 T", "M20 • EN"]
+    const m19: MagicRead = ["ZOMBIE", "008/017 T", "M19 • EN"]
+    const m20: MagicRead = ["ZOMBIE", "006/012 T", "M20 • EN"]
+    const misread: MagicRead = ["ZOMBIE", "005/012 T", "M20 • EN"]
     expect(magicAdds(m19, m19, m20, m20, misread, m20, m20)).toEqual(["m19", "m20"])
+    const returned = magicSession(m20, m19, m19, m20, m20)
+    expect(returned.adds).toEqual(["m20", "m19"])
+    expect(returned.held).toContain("m20")
   })
 
   it("adds no token to a deck", () => {

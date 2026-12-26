@@ -732,14 +732,13 @@ export function stepScanSession(
     resolved,
     detected: Boolean(photo.cardCorners),
   })
-  // why: tokens share names across sets, so a set and number read tell a new Zombie from the one already held.
   const tokenKey =
     tokenPrintings && judgment.evidence === "setAndNumber" && resolved.printing
       ? `${match.name}\u0000${resolved.printing.printingId}`
       : undefined
+  if (tokenKey) state.lastFrameKey = tokenKey
   const heldPrinting = state.held?.startsWith(`${match.name}\u0000`) ? state.held : undefined
   const rivalToken = heldPrinting !== tokenKey ? heldPrinting && tokenKey : undefined
-  // why: one misread digit names another printing of the held token, so it becomes a new card only when read again before the held one is.
   const misreadToken = rivalToken !== undefined && state.rivalToken !== rivalToken
   if (tokenKey) state.rivalToken = rivalToken
   const frameKey =
@@ -800,7 +799,6 @@ export function stepScanSession(
   const lastSeenAt = state.seenAt.get(frameKey)
   const withinCooldown = lastSeenAt !== undefined && now - lastSeenAt < REACCEPT_COOLDOWN_MS
   // why: a green outline isolates the front card from peeking cards behind the stack, so once another card was scanned, a steady outlined copy can pass the 2-frame vote without waiting out the peeking cooldown.
-  // why: a token peeking from behind another of its name is often read and added first, so reaching the front must not add it twice.
   const outlinedNewCard =
     Boolean(photo.cardCorners) && state.held !== undefined && state.held !== frameKey && !rivalToken
   if (withinCooldown && !outlinedNewCard) {
