@@ -330,35 +330,37 @@ function holdsWord(text: string, start: string) {
   return text.startsWith(start) || text.includes(` ${start}`)
 }
 
+function limitOf(word: string): ((card: MagicDatasetCard) => boolean) | undefined {
+  if (COLORS[word]) return (card) => Boolean(card.colorIdentity?.includes(COLORS[word]))
+  if (word === "colorless") return (card) => card.colorIdentity === ""
+  if (word === "cheap") return (card) => (card.manaValue ?? Infinity) <= CHEAP_MANA_VALUE
+  return undefined
+}
+
 function effectPositions(
   magicCards: MagicCards,
-  words: readonly string[],
+  effects: readonly string[],
+  details: readonly string[],
   keep: (position: number) => boolean,
 ) {
   const { cards, textCards, effectIndex } = magicCards
-  if (effectIndex.size === 0) return { effects: [], positions: [] }
-  const { effects, rest } = namedEffects(words)
-  if (effects.length === 0) return { effects, positions: [] }
-  const [first, ...others] = effects.map((id) => readList(magicCards, effectIndex, id))
+  const [first = [], ...others] = effects.map((id) => readList(magicCards, effectIndex, id))
   const shared = others.map((list) => new Set(list))
-  const details = rest.filter((word) => !FILLER.has(word))
+  const starts = details.map(stemRuleWord)
   const fits = (card: MagicDatasetCard) =>
-    details.every((word) => {
-      if (COLORS[word]) return Boolean(card.colorIdentity?.includes(COLORS[word]))
-      if (word === "colorless") return card.colorIdentity === ""
-      if (word === "cheap") return (card.manaValue ?? Infinity) <= CHEAP_MANA_VALUE
-      return (
-        holdsWord(card.textKey ?? "", word) ||
-        holdsWord(textSearchKey(`${card.typeLine ?? ""} ${card.name}`), word)
-      )
-    })
-  const positions = first
+    starts.every(
+      (start) =>
+        holdsWord(card.textKey ?? "", start) ||
+        holdsWord(textSearchKey(`${card.typeLine ?? ""} ${card.name}`), start),
+    )
+  return first
     .filter(
-      (position) => shared.every((list) => list.has(position)) && fits(cards[textCards[position]]),
+      (position) =>
+        shared.every((list) => list.has(position)) &&
+        fits(cards[textCards[position]]) &&
+        keep(position),
     )
     .sort((a, b) => a - b)
-    .filter(keep)
-  return { effects, positions }
 }
 
 function relatedPositions(
@@ -436,10 +438,18 @@ export function cardsWithText(
   if (key.length < MIN_TEXT_SEARCH || magicCards.textIndex.size === 0) return []
   const { cards, textCards } = magicCards
   const cardAt = (position: number) => cards[textCards[position]]
-  const keep = (position: number) =>
-    !shown.has(cardAt(position).name) && matchesSearch(cardAt(position), search)
   const words = key.split(" ")
-  const { effects, positions: doing } = effectPositions(magicCards, words, keep)
+  const { effects, rest } =
+    magicCards.effectIndex.size > 0 ? namedEffects(words) : { effects: [], rest: [] }
+  const limits = effects.length > 0 ? rest.flatMap((word) => limitOf(word) ?? []) : []
+  const details = rest.filter((word) => !FILLER.has(word) && !limitOf(word))
+  const keep = (position: number) => {
+    const card = cardAt(position)
+    return (
+      !shown.has(card.name) && limits.every((fits) => fits(card)) && matchesSearch(card, search)
+    )
+  }
+  const doing = effectPositions(magicCards, effects, details, keep)
   const { exact, others } = textPositions(magicCards, key, keep, Math.max(limit, RANKED_DEPTH))
   const ranked = combined([
     { positions: doing, weight: 1 },
@@ -513,7 +523,9 @@ export function localMagicSearch(
     new Set([...(guessed ? [] : named), ...found].map((card) => card.name)),
     limit,
   )
-  const printed = guessed ? text.filter((match) => match.printed).map(({ card }) => card) : []
+  const namesCard = named.length > 0 && textSearchKey(named[0].name) === textSearchKey(search.text)
+  const printed =
+    guessed && !namesCard ? text.filter((match) => match.printed).map(({ card }) => card) : []
   const lead = new Set(printed.map((card) => card.name))
   return { named: [...printed, ...named.filter((card) => !lead.has(card.name))], found, text }
 }

@@ -418,7 +418,21 @@ test.each([
   ["cheap sweeper", ["Pyroclasm"]],
 ])("%s finds the cards that do it, most played first", (query, names) => {
   const matches = searchText(query, magicTextIndex(wipes), wipes)?.text
-  expect(matches?.slice(0, names.length).map(({ card }) => card.name)).toEqual(names)
+  expect(matches?.map(({ card }) => card.name)).toEqual(names)
+})
+
+test("a card type named in the plural leads with cards of that type", () => {
+  const cards = [
+    card("Divination", { edhrecRank: 1, textKey: "draw two cards", typeLine: "Sorcery" }),
+    card("Elvish Visionary", {
+      edhrecRank: 2,
+      textKey: "when elvish visionary enters draw a card",
+      typeLine: "Creature - Elf Shaman",
+    }),
+  ]
+  expect(
+    searchText("creatures that draw cards", magicTextIndex(cards), cards)?.text[0].card.name,
+  ).toBe("Elvish Visionary")
 })
 
 test("a description lists the cards it describes instead of guessing a misspelled name", () => {

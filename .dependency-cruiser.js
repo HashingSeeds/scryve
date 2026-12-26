@@ -2,6 +2,7 @@ const metroConfig = require("./metro.config.js")
 
 const SRC_SHARED_RULES_ENTRIES = [
   "appearance.ts",
+  "cardEffects.ts",
   "cardPricing.ts",
   "cardRulings.ts",
   "catalogManifest.ts",
