@@ -50,7 +50,11 @@ SplashScreen.preventAutoHideAsync()
 setSplashScreenOptions({ duration: 0 })
 
 if (__DEV__) {
-  LogBox.ignoreLogs(["[CONVEX A(cards:search)]", "scryfall_rate_limited"])
+  LogBox.ignoreLogs([
+    "[CONVEX A(cards:search)]",
+    "[CONVEX A(cards:searchPage)]",
+    "scryfall_rate_limited",
+  ])
   installDevNetworkFetch()
   // Load Reactotron configuration in development. We don't want to
   // include this in our production bundle, so we are using `if (__DEV__)`

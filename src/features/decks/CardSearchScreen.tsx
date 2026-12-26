@@ -174,6 +174,7 @@ import {
   readsOnDevice,
   SCRYFALL_SYNTAX,
   splitSetTerm,
+  TYPING_RESULTS,
   type MagicCards,
 } from "./localMagicSearch"
 import { searchCardEntry, type PrintingCard, type SearchCard } from "./searchCardEntry"
@@ -235,7 +236,17 @@ export type CardSearchCollection = {
   priceOrder?: PriceOrder
 }
 type PriceOrder = "asc" | "desc"
-type ResultItem = SearchCard | { kind: "owned"; owned: OwnedCard } | { kind: "catalog" }
+type ResultItem =
+  SearchCard | { kind: "owned"; owned: OwnedCard } | { kind: "catalog"; count?: number }
+/** why: owned rows, metadata and analytics follow `first`, so scrolling in `later` pages never reorders the rows above them. */
+type FoundCards = {
+  first: SearchCard[]
+  later: SearchCard[]
+  remaining?: number
+}
+type MoreCards =
+  | { cards: SearchCard[] }
+  | { page: number; load: (page: number) => Promise<{ cards: SearchCard[]; hasMore: boolean }> }
 
 const SCRYFALL = "Scryfall"
 /** why: color identity sits beside the mana a card costs, so its section shows just above that group. */
@@ -248,6 +259,11 @@ const RESULT_HEIGHT = 84
 const TILE_HEIGHT = 240
 /** why: a filter's search field has its row of matches under it, which the keyboard must leave in view. */
 const SUGGESTIONS_BELOW_FIELD = 56
+const SETTLE_MS = 350
+/** why: Scryfall's own page size, so a search on the device scrolls the same way. */
+const PAGE = 175
+/** why: about half a page of rows, so the next page arrives before the player scrolls to it. */
+const LOAD_MORE_SCREENS = 8
 const NO_RESULTS = [] as const
 const NO_OPTIONS: readonly string[] = []
 const NO_CARD_FILTERS: readonly CardFilterDefinition[] = []
@@ -463,6 +479,8 @@ export function CardSearch({
     ? undefined
     : cardSource(systemDefinition(game)?.integration.capabilities.cardCatalog.provider)
   const filtersCards = source !== undefined
+  const searchesScryfall =
+    systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
   const showsColors = source === SCRYFALL_SOURCE
   const imageCredit = systemDefinition(game)?.integration.rights.imageCredit
   const [candidate, setCandidate] = useState<PreviewCard>()
@@ -500,7 +518,7 @@ export function CardSearch({
     new Map<number, Omit<DeckScan, "copyId"> & { copy: RemovedScannedCopy }>(),
   )
   const magicCards = useMagicCards(game)
-  const { width: windowWidth } = useWindowDimensions()
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions()
   const gridContentWidth = Math.min(windowWidth, 720) - theme.spacing.md * 2
   const gridTileWidth = Math.max(80, Math.floor((gridContentWidth - theme.spacing.sm) / 2))
   const showCardMeta = !collection
@@ -510,7 +528,11 @@ export function CardSearch({
     showCardMeta || (choosingCommander && format === "paupercommander"),
   )
   const reserveCardMetaSpace = showCardMeta && catalogSync.syncing
-  const [results, setResults] = useState<SearchCard[]>()
+  const [found, setFound] = useState<FoundCards>()
+  const results = found?.first
+  const moreCards = useRef<MoreCards | undefined>(undefined)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [moreError, setMoreError] = useState<{ message: string; retryAfterMs?: number }>()
   const [nameResults, setNameResults] = useState<SearchCard[]>()
   const [textExcerpts, setTextExcerpts] = useState<ReadonlyMap<string, string>>()
   const [resultsQuery, setResultsQuery] = useState<string>()
@@ -646,7 +668,7 @@ export function CardSearch({
       if (Platform.OS !== "web") setBar(({ build }) => ({ build: build + 1, focused: false }))
     }
     setColorMatchPick(startingFilters.colorMatch)
-    setResults(undefined)
+    setFound(undefined)
     setNameResults(undefined)
     setTextExcerpts(undefined)
     setResultsQuery(undefined)
@@ -931,20 +953,27 @@ export function CardSearch({
       (offline || localCatalog.cards.length > 0 || text.length < 2),
     )
     // why: looking up rules never adds a card, so offline it can search the card file, which lacks the full details an add needs.
+    const searchDevice = (limit?: number) =>
+      localMagicSearch(
+        magicCards,
+        nameIndex,
+        {
+          text: localText,
+          commander: choosingCommander,
+          commanderFormat: format,
+          colors: colorFilters,
+          colorMatch,
+          filters: picked,
+          names: setIndex,
+        },
+        limit,
+      )
     const local =
       !answeredByLocalCatalog &&
       searchRequested &&
       (!offline || lookup) &&
       (!setCode || (setIndex && (offline || setComplete)))
-        ? localMagicSearch(magicCards, nameIndex, {
-            text: localText,
-            commander: choosingCommander,
-            commanderFormat: format,
-            colors: colorFilters,
-            colorMatch,
-            filters: picked,
-            names: setIndex,
-          })
+        ? searchDevice(TYPING_RESULTS)
         : undefined
     const answered =
       local &&
@@ -957,13 +986,16 @@ export function CardSearch({
         : undefined
     if (searchError?.retryAfterMs && !offline && !answered && !answeredByLocalCatalog) return
     let active = true
+    moreCards.current = undefined
+    setLoadingMore(false)
+    setMoreError(undefined)
     setSearchError(undefined)
     setMessage(undefined)
     setAnsweredBySets(false)
     setAnsweredOffline(false)
     setBusy(searchRequested && !offline && !answeredByLocalCatalog)
     if (!searchRequested || offline) {
-      setResults(undefined)
+      setFound(undefined)
       setResultsRemoteQuery(undefined)
       setNameResults(undefined)
       setOfflineResults(undefined)
@@ -980,7 +1012,7 @@ export function CardSearch({
       setResultsQuery(text)
       setResultsRemoteQuery(remoteQuery)
       setNameResults(undefined)
-      setResults([...cards.values()])
+      setFound({ first: [...cards.values()], later: [] })
       setBusy(false)
       return
     }
@@ -1008,7 +1040,7 @@ export function CardSearch({
       setNameResults([])
       setResultsQuery(text)
       setResultsRemoteQuery(remoteQuery)
-      setResults(localCards)
+      setFound({ first: localCards, later: [] })
       setBusy(false)
       setAnsweredOffline(Boolean(offline))
       return
@@ -1036,18 +1068,8 @@ export function CardSearch({
       return
     }
     setOfflineResults(undefined)
-    const cachedDetails = answered?.text.length ? loadCardDetails() : undefined
-    setTextExcerpts(
-      answered &&
-        new Map(
-          answered.text.map(({ card, phrase, excerpt }) => {
-            const oracle =
-              cachedDetails?.[cardDetailsKey({ ...card, quantity: 1 }, game)]?.oracleText
-            return [card.name, (oracle && oracleExcerpt(oracle, phrase)) || excerpt] as const
-          }),
-        ),
-    )
     if (answered) {
+      const cachedDetails = answered.text.length ? loadCardDetails() : undefined
       const withSetPrinting = (cards: readonly SearchCard[]): SearchCard[] =>
         setIndex
           ? cards.map((card) => {
@@ -1066,15 +1088,38 @@ export function CardSearch({
               }
             })
           : [...cards]
-      setNameResults(withSetPrinting(answered.named))
+      const show = ({ named, found, text }: typeof answered) => {
+        const cards = withSetPrinting([...found, ...text.map(({ card }) => card)])
+        setTextExcerpts(
+          new Map(
+            text.map(({ card, phrase, excerpt }) => {
+              const oracle =
+                cachedDetails?.[cardDetailsKey({ ...card, quantity: 1 }, game)]?.oracleText
+              return [card.name, (oracle && oracleExcerpt(oracle, phrase)) || excerpt] as const
+            }),
+          ),
+        )
+        setNameResults(withSetPrinting(named))
+        setFound({ first: cards.slice(0, PAGE), later: [] })
+        return cards.slice(PAGE)
+      }
+      show(answered)
       setResultsQuery(text)
       setResultsRemoteQuery(remoteQuery)
-      setResults(withSetPrinting([...answered.found, ...answered.text.map(({ card }) => card)]))
       setBusy(false)
       setAnsweredBySets(Boolean(setIndex))
       setAnsweredOffline(Boolean(offline))
-      return
+      // why: finding every match reads the whole card file, too slow for each keystroke on a phone.
+      const timer = setTimeout(() => {
+        const all = searchDevice()
+        if (!all) return
+        const rest = show(all)
+        moreCards.current = { cards: rest }
+        setFound((shown) => shown && { ...shown, remaining: rest.length })
+      }, SETTLE_MS)
+      return () => clearTimeout(timer)
     }
+    setTextExcerpts(undefined)
     const timer = setTimeout(async () => {
       try {
         if (!convex) throw new Error("Card search unavailable")
@@ -1088,11 +1133,11 @@ export function CardSearch({
               )
             : []
         const [found, named] = await Promise.all([
-          convex.action(api.cards.search, {
-            game,
-            deviceId,
-            query: remoteQuery,
-          }),
+          searchesScryfall
+            ? convex.action(api.cards.searchPage, { deviceId, query: remoteQuery, page: 1 })
+            : convex
+                .action(api.cards.search, { game, deviceId, query: remoteQuery })
+                .then((cards) => ({ cards, total: undefined, hasMore: false })),
           names.length
             ? convex.action(api.cards.byNames, { names, deviceId }).then(
                 ({ cards }) => cards,
@@ -1110,17 +1155,34 @@ export function CardSearch({
           choosingCommander &&
           pauperCommander &&
           /(?:^|\s)is:paupercommander(?:\s|$)/.test(remoteQuery)
-        const taggedFound = provesUncommonPrinting
-          ? found.map((card) =>
-              "scryfallId" in card && !isBackground(card)
-                ? { ...card, hasUncommonPrinting: "true" as const }
-                : card,
-            )
-          : found
-        setResults(taggedFound)
+        const tagged = (cards: SearchCard[]) =>
+          provesUncommonPrinting
+            ? cards.map((card) =>
+                "scryfallId" in card && !isBackground(card)
+                  ? { ...card, hasUncommonPrinting: "true" as const }
+                  : card,
+              )
+            : cards
+        setFound({
+          first: tagged(found.cards),
+          later: [],
+          remaining: found.total === undefined ? undefined : found.total - found.cards.length,
+        })
+        if (found.hasMore)
+          moreCards.current = {
+            page: 2,
+            load: async (page) => {
+              const next = await convex.action(api.cards.searchPage, {
+                deviceId,
+                query: remoteQuery,
+                page,
+              })
+              return { cards: tagged(next.cards), hasMore: next.hasMore }
+            },
+          }
       } catch (cause) {
         if (!active) return
-        setResults(undefined)
+        setFound(undefined)
         setNameResults(undefined)
         setSearchError({
           message: convexErrorMessage(cause, translate("decks:cardSearch.searchFailed")),
@@ -1129,7 +1191,7 @@ export function CardSearch({
       } finally {
         if (active) setBusy(false)
       }
-    }, 350)
+    }, SETTLE_MS)
     return () => {
       active = false
       clearTimeout(timer)
@@ -1165,7 +1227,44 @@ export function CardSearch({
     localCatalog.ready,
     localCatalog.cards,
     lookup,
+    searchesScryfall,
   ])
+
+  async function loadMore() {
+    const more = moreCards.current
+    if (!more) return
+    const append = (cards: SearchCard[], hasMore: boolean) =>
+      setFound(
+        (shown) =>
+          shown && {
+            ...shown,
+            later: [...shown.later, ...cards],
+            remaining: hasMore ? Math.max(0, (shown.remaining ?? 0) - cards.length) : 0,
+          },
+      )
+    if ("cards" in more) {
+      const rest = more.cards.slice(PAGE)
+      moreCards.current = rest.length ? { cards: rest } : undefined
+      append(more.cards.slice(0, PAGE), rest.length > 0)
+      return
+    }
+    if (loadingMore) return
+    setLoadingMore(true)
+    setMoreError(undefined)
+    try {
+      const { cards, hasMore } = await more.load(more.page)
+      if (moreCards.current !== more) return
+      moreCards.current = hasMore ? { ...more, page: more.page + 1 } : undefined
+      append(cards, hasMore)
+    } catch (cause) {
+      if (moreCards.current !== more) return
+      setMoreError({
+        message: convexErrorMessage(cause, translate("decks:cardSearch.searchFailed")),
+        retryAfterMs: convexRetryAfterMs(cause),
+      })
+    }
+    setLoadingMore(false)
+  }
 
   function landingSection(card: SectionCard, to: string) {
     return (to === "main" && cardTypeSection(game, card)) || to
@@ -1749,6 +1848,9 @@ export function CardSearch({
   const knowsPickedFormats =
     !picked.format?.length ||
     (magicCards !== undefined && picked.format.every((id) => magicCards.knownFormats.has(id)))
+  const offered = (card: SearchCard) =>
+    !choosingCommander ||
+    ("scryfallId" in card && eligible(card, card) && matchesPickedColors(card) && !inDeck(card))
   const catalogResults = useMemo(() => {
     if (!results) return undefined
     const rankedResults = (picked.price?.length ? [] : (nameResults ?? [])).filter(
@@ -1760,12 +1862,7 @@ export function CardSearch({
     )
     const rankedNames = new Set(rankedResults.map((card) => card.name))
     return [...rankedResults, ...results.filter((card) => !rankedNames.has(card.name))].filter(
-      (card) =>
-        !choosingCommander ||
-        ("scryfallId" in card &&
-          eligible(card, card) &&
-          matchesPickedColors(card) &&
-          !inDeck(card)),
+      offered,
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- why: the filter helpers are re-created each render, so their reactive inputs are listed instead.
   }, [
@@ -1785,6 +1882,15 @@ export function CardSearch({
     picked,
     results,
   ])
+  const allResults = useMemo(() => {
+    if (!catalogResults || !found?.later.length) return catalogResults
+    const listed = new Set(catalogResults.map((card) => card.name))
+    return [
+      ...catalogResults,
+      ...found.later.filter((card) => !listed.has(card.name) && offered(card)),
+    ]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- why: `catalogResults` changes with everything `offered` reads.
+  }, [catalogResults, found?.later])
   // why: only a locally answered set query rides on the printing catalog, so its age warns when newer printings may be missing.
   const catalogStaleDays = useMemo(() => {
     void catalogSync.version
@@ -1872,35 +1978,37 @@ export function CardSearch({
   // why: most of the owned rows may not be loaded yet, so the catalog asks about its own cards.
   const ownedInCatalog = useMemo(
     () =>
-      owned && ownedFilter && catalogResults?.length && !collection?.ownedOnlySearch
+      owned && ownedFilter && allResults?.length && !collection?.ownedOnlySearch
         ? ownedAmong(
             owned,
             ownedFilter,
-            printingScoped && ownedFilter.names
-              ? ownedFilter.names
-              : catalogResults.map((card) => card.name),
+            // why: a syntax search lists owned copies of its first page only, so a later card keeps its catalog row.
+            ownedFilter.names ?? allResults.map((card) => card.name),
           )
         : [],
-    [owned, ownedFilter, catalogResults, collection?.ownedOnlySearch, printingScoped],
+    [owned, ownedFilter, allResults, collection?.ownedOnlySearch],
   )
-  // why: an owned row stands in for the card's catalog row only while it matches; an owned $20 printing doesn't hide a $3 one under `usd<=5`.
-  const catalogKey = (card: { name: string; cardId?: string }) =>
-    game === "gundam" ? card.cardId : card.name
-  const ownedKeys = new Set(ownedInCatalog.map(({ entry }) => catalogKey(entry)))
-  const shownCards = collection
-    ? collection.hideSearch || collection.ownedOnlySearch
-      ? undefined
-      : catalogResults?.filter((card) =>
-          printingScoped
-            ? !ownedInCatalog.some(({ entry }) => printingMatchesCatalogCard(card, entry))
-            : !ownedKeys.has(catalogKey(card)),
-        )
-    : catalogResults
+  const hidesCatalog = Boolean(collection?.hideSearch || collection?.ownedOnlySearch)
+  const shownCards = useMemo(() => {
+    if (hidesCatalog || !ownedInCatalog.length) return hidesCatalog ? undefined : allResults
+    if (printingScoped)
+      return allResults?.filter(
+        (card) => !ownedInCatalog.some(({ entry }) => printingMatchesCatalogCard(card, entry)),
+      )
+    // why: an owned row stands in for the card's catalog row only while it matches; an owned $20 printing doesn't hide a $3 one under `usd<=5`.
+    const catalogKey = (card: { name: string; cardId?: string }) =>
+      game === "gundam" ? card.cardId : card.name
+    const ownedKeys = new Set(ownedInCatalog.map(({ entry }) => catalogKey(entry)))
+    return allResults?.filter((card) => !ownedKeys.has(catalogKey(card)))
+  }, [allResults, game, hidesCatalog, ownedInCatalog, printingScoped])
+  const matchCount =
+    found?.remaining === undefined || !shownCards ? undefined : shownCards.length + found.remaining
+  const showsCatalog = Boolean(shownCards?.length) && !ownedCards.hasMore
   const listData: readonly ResultItem[] = collection
     ? [
         ...ownedItems,
-        ...(shownCards?.length && !ownedCards.hasMore
-          ? [{ kind: "catalog" as const }, ...shownCards]
+        ...(shownCards && showsCatalog
+          ? [{ kind: "catalog" as const, count: matchCount }, ...shownCards]
           : []),
       ]
     : (shownCards ?? NO_RESULTS)
@@ -1908,7 +2016,7 @@ export function CardSearch({
   const searchPicked = useCardSearchAnalytics(
     game,
     resultsQuery !== undefined && !busy && shownCards
-      ? { query: resultsQuery, results: shownCards.map((card) => card.name) }
+      ? { query: resultsQuery, results: shownCards.slice(0, PAGE).map((card) => card.name) }
       : undefined,
     { midGame: false, searchSurface: "cards" },
   )
@@ -2010,10 +2118,10 @@ export function CardSearch({
     void collectionRevision
     void catalogSync.version
     if (!showCardMeta) return undefined
-    const targets: SearchCard[] = [...(results ?? []), ...(nameResults ?? [])]
+    const targets = [...(nameResults ?? []), ...(found?.first ?? []), ...(found?.later ?? [])]
     if (targets.length === 0) return undefined
     return resolveCardRowMeta(game, targets)
-  }, [catalogSync.version, collectionRevision, game, nameResults, results, showCardMeta])
+  }, [catalogSync.version, collectionRevision, game, nameResults, found, showCardMeta])
 
   const headerCards = useMemo(() => {
     if (!showCardMeta) return undefined
@@ -2303,9 +2411,9 @@ export function CardSearch({
           columnWrapperStyle={collection ? undefined : themed($resultGap)}
           data={listData}
           // why: the list places its rows in effects, which a hidden tab doesn't run, so the first tap on Cards draws them; each row past the screen made that tap slower.
-          drawDistance={collection ? 0 : undefined}
-          onEndReached={collection ? ownedCards.loadMore : undefined}
-          onEndReachedThreshold={2}
+          drawDistance={showsCatalog ? windowHeight : collection ? 0 : undefined}
+          onEndReached={ownedCards.hasMore ? ownedCards.loadMore : loadMore}
+          onEndReachedThreshold={showsCatalog ? LOAD_MORE_SCREENS : 2}
           keyExtractor={(item, index) =>
             "kind" in item
               ? item.kind === "owned"
@@ -2430,7 +2538,9 @@ export function CardSearch({
               {choosingCommander ? (
                 <SectionHeader
                   label={offline ? translate("decks:cardSearch.cachedCards") : SCRYFALL}
-                  count={offline ? cachedCandidates?.length : catalogResults?.length}
+                  count={
+                    offline ? cachedCandidates?.length : (matchCount ?? catalogResults?.length)
+                  }
                 />
               ) : null}
               {choosingCommander && !searchRequested ? (
@@ -2502,6 +2612,9 @@ export function CardSearch({
                   </ResultRow>
                 )
               })}
+              {!collection && !choosingCommander && source && shownCards?.length ? (
+                <SectionHeader label={SCRYFALL} count={matchCount} />
+              ) : null}
               {offline && !offlineSyntax && cachedCandidates?.length === 0 ? (
                 <Text tx="decks:cardSearch.noCached" />
               ) : null}
@@ -2519,11 +2632,10 @@ export function CardSearch({
               return item.kind === "owned" ? (
                 (collection?.renderEntry(item.owned) ?? null)
               ) : (
-                <Text
-                  size="sm"
-                  weight="bold"
+                <SectionHeader
                   style={themed($catalogLabel)}
-                  tx="decks:collection.catalog"
+                  label={translate("decks:collection.catalog")}
+                  count={item.count}
                 />
               )
             }
@@ -2635,6 +2747,20 @@ export function CardSearch({
               !ownedItems.length &&
               !cachedCandidates?.length ? (
                 <Text tx="decks:cardSearch.noResults" />
+              ) : null}
+              {loadingMore ? (
+                <ActivityIndicator
+                  color={theme.colors.textDim}
+                  accessibilityLabel={translate("decks:cardSearch.searching")}
+                />
+              ) : null}
+              {moreError ? (
+                <RetryableError
+                  message={moreError.message}
+                  retryAfterMs={moreError.retryAfterMs}
+                  testID="retry-more-cards"
+                  onRetry={() => void loadMore()}
+                />
               ) : null}
               {showOfflineNotice ? (
                 <Text
@@ -2950,7 +3076,7 @@ const $queryRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   alignItems: "center",
   gap: spacing.xs,
 })
-const $catalogLabel: ThemedStyle<TextStyle> = ({ colors, spacing }) => ({
+const $catalogLabel: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   paddingTop: spacing.md,
   paddingBottom: spacing.xs,
   borderBottomWidth: 1,

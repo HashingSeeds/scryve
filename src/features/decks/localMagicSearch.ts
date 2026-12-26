@@ -13,8 +13,8 @@ import { MAGIC_CARD_FILTERS } from "../../../convex/lib/systems"
 
 export const SCRYFALL_SYNTAX = /[:=<>!"()]|(^|\s)-|(^|\s)(and|or)(\s|$)/i
 export const NAME_MATCHES = 20
-const LOCAL_RESULTS = 60
-const TEXT_RESULTS = 60
+/** why: a search on every keystroke drops frames on a phone unless it stops early. */
+export const TYPING_RESULTS = 60
 const MIN_TEXT_SEARCH = 3
 const EXCERPT_BEFORE = 24
 const EXCERPT_AFTER = 40
@@ -45,6 +45,7 @@ export type MagicCards = {
   knowsLegality: boolean
   knownFormats: ReadonlySet<string>
   knowsPopularity: boolean
+  byPopularity: Int32Array
   textCards: Int32Array
   textRank: Int32Array
   textIndex: ReadonlyMap<string, string>
@@ -113,9 +114,8 @@ export function parseMagicCards(text: string): MagicCards {
   keys.forEach((key, index) => (keyStarts[index + 1] = keyStarts[index] + key.length + 1))
   const knowsPopularity = cards.some((card) => card.edhrecRank !== undefined)
   const ranks = cards.map((card) => popularityRank(card, false))
-  const textCards = Int32Array.from(cards.keys())
-    .filter((index) => cards[index].textKey !== undefined)
-    .sort((a, b) => ranks[a] - ranks[b])
+  const byPopularity = Int32Array.from(cards.keys()).sort((a, b) => ranks[a] - ranks[b])
+  const textCards = byPopularity.filter((index) => cards[index].textKey !== undefined)
   const textRank = new Int32Array(cards.length)
   textCards.forEach((index, position) => (textRank[index] = position))
   // why: the index counts cards in the file's order, so it is dropped if the cards had to be sorted.
@@ -134,6 +134,7 @@ export function parseMagicCards(text: string): MagicCards {
     knowsLegality: cards.some((card) => card.legalFormats !== undefined),
     knownFormats,
     knowsPopularity,
+    byPopularity,
     textCards,
     textRank,
     textIndex,
@@ -175,8 +176,13 @@ export function readsOnDevice(
   )
 }
 
-function cardsHoldingWords(magicCards: MagicCards, words: string[], search: MagicSearch) {
-  const { cards, keys, keyText, keyStarts } = magicCards
+function cardsHoldingWords(
+  magicCards: MagicCards,
+  words: string[],
+  search: MagicSearch,
+  limit: number,
+) {
+  const { cards, keys, keyText, keyStarts, byPopularity } = magicCards
   const found: MagicDatasetCard[] = []
   const keep = (index: number) => {
     if (words.every((word) => keys[index].includes(word)) && matchesSearch(cards[index], search))
@@ -184,13 +190,13 @@ function cardsHoldingWords(magicCards: MagicCards, words: string[], search: Magi
   }
   const longest = words.reduce((best, word) => (word.length > best.length ? word : best), "")
   if (!longest) {
-    for (let index = 0; index < cards.length && found.length < LOCAL_RESULTS; index++) keep(index)
+    for (let at = 0; at < cards.length && found.length < limit; at++) keep(byPopularity[at])
     return found
   }
   let index = 0
   for (
     let at = keyText.indexOf(longest);
-    at >= 0 && found.length < LOCAL_RESULTS;
+    at >= 0 && found.length < limit;
     at = keyText.indexOf(longest, keyStarts[index])
   ) {
     while (keyStarts[index + 1] <= at) index++
@@ -224,6 +230,7 @@ function textPositions(
   phrase: string,
   keep: (position: number) => boolean,
   loose: boolean,
+  limit: number,
 ) {
   const { cards, textCards, textRank } = magicCards
   const words = phrase.split(" ")
@@ -244,7 +251,7 @@ function textPositions(
   const exact: number[] = []
   const others: number[] = []
   const count = positions ? positions.length : textCards.length
-  for (let at = 0; at < count && exact.length < TEXT_RESULTS; at++) {
+  for (let at = 0; at < count && exact.length < limit; at++) {
     const position = positions ? positions[at] : at
     if (positions && at > 0 && position === positions[at - 1]) continue
     const text = cards[textCards[position]].textKey ?? ""
@@ -252,7 +259,7 @@ function textPositions(
       if (keep(position)) exact.push(position)
     } else if (
       loose &&
-      others.length < TEXT_RESULTS &&
+      others.length < limit &&
       each.every((word) => holds(text, word)) &&
       keep(position)
     )
@@ -291,6 +298,7 @@ export function cardsWithText(
   magicCards: MagicCards,
   search: MagicSearch,
   shown: ReadonlySet<string>,
+  limit = TYPING_RESULTS,
 ): TextMatch[] {
   const key = textSearchKey(search.text)
   if (key.length < MIN_TEXT_SEARCH) return []
@@ -298,7 +306,7 @@ export function cardsWithText(
   const cardAt = (position: number) => cards[textCards[position]]
   const keep = (position: number) =>
     !shown.has(cardAt(position).name) && matchesSearch(cardAt(position), search)
-  const typed = textPositions(magicCards, key, keep, true)
+  const typed = textPositions(magicCards, key, keep, true, limit)
   const doubled = /\bdouble\b/.test(key) ? key.replace(/\bdouble\b/g, "twice") : undefined
   const quantityPhrases = new Map<number, string>()
   const requested = key.split(" ").filter((word) => word !== "double")
@@ -321,6 +329,7 @@ export function cardsWithText(
           return false
         },
         true,
+        limit,
       )
     : undefined
   const concepts = Object.entries(TEXT_CONCEPTS).flatMap(([concept, wordings]) =>
@@ -335,7 +344,7 @@ export function cardsWithText(
       phrase: quantityPhrases.get(position)!,
     })),
     ...concepts.flatMap((phrase) =>
-      textPositions(magicCards, phrase, keep, false).exact.map((position) => ({
+      textPositions(magicCards, phrase, keep, false, limit).exact.map((position) => ({
         position,
         phrase,
       })),
@@ -350,7 +359,7 @@ export function cardsWithText(
       listed.set(position, { phrase: quantityPhrases.get(position)!, printed: true })
   for (const position of typed.others)
     if (!listed.has(position)) listed.set(position, { phrase: longest, printed: false })
-  return [...listed].slice(0, TEXT_RESULTS).map(([position, { phrase, printed }]) => {
+  return [...listed].slice(0, limit).map(([position, { phrase, printed }]) => {
     const card = cardAt(position)
     return { card, excerpt: excerpt(card.textKey ?? "", phrase), phrase, printed }
   })
@@ -360,6 +369,7 @@ export function localMagicSearch(
   magicCards: MagicCards | undefined,
   nameIndex: CardNameIndex | undefined,
   search: MagicSearch,
+  limit = Infinity,
 ) {
   if (!readsOnDevice(magicCards, search)) return undefined
   const filtered =
@@ -380,12 +390,13 @@ export function localMagicSearch(
   )
     .flatMap((name) => magicCards.byName.get(name) ?? [])
     .filter((card) => matchesSearch(card, search))
-  const found = cardsHoldingWords(magicCards, words, search)
+  const found = cardsHoldingWords(magicCards, words, search, limit)
   const guessed = found.length === 0
   const text = cardsWithText(
     magicCards,
     search,
     new Set([...(guessed ? [] : named), ...found].map((card) => card.name)),
+    limit,
   )
   const printed = guessed ? text.filter((match) => match.printed).map(({ card }) => card) : []
   const lead = new Set(printed.map((card) => card.name))

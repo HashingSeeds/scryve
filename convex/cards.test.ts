@@ -1503,6 +1503,26 @@ describe("card search query limits", () => {
     )
   })
 
+  it("pages a search by popularity until a name is typed, and says how many cards match", async () => {
+    const t = makeConvexTest()
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(() =>
+      response({
+        total_cards: 60,
+        has_more: true,
+        data: Array.from({ length: 30 }, (_, i) => ({ id: `id-${i}`, name: `Card ${i}` })),
+      }),
+    )
+    const query = 'id=w (kw:"first strike" or o:"draw a card")'
+    const second = await t.action(api.cards.searchPage, { query, page: 2 })
+    expect(second).toMatchObject({ total: 60, hasMore: true })
+    expect(second.cards).toHaveLength(30)
+    await t.action(api.cards.searchPage, { query: "(bolt) id=r", page: 1 })
+    expect(fetchSpy.mock.calls.map(([url]) => String(url).split("&unique=cards")[1])).toEqual([
+      "&order=edhrec&page=2",
+      "&order=name",
+    ])
+  })
+
   it.each([undefined, "mtg"])(
     "rejects oversized Magic queries for game %s before fetching",
     async (game) => {

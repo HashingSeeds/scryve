@@ -51,6 +51,7 @@ jest.mock("@/components/List", () => ({
             {props.renderItem?.({ item, index } as never) as never}
           </Fragment>
         ))}
+        {props.ListFooterComponent as never}
       </Fragment>
     )
   },
@@ -84,6 +85,12 @@ function own(cards: readonly { name: string; setCode?: string }[]) {
   )
 }
 
+const page = (cards: readonly { name: string; scryfallId: string }[]) => ({
+  cards,
+  total: cards.length,
+  hasMore: false,
+})
+
 async function search(query: string) {
   const view = render(
     <ThemeProvider initialContext="dark">
@@ -112,7 +119,7 @@ afterEach(() => jest.useRealTimers())
 
 it("shows every owned copy of a card a rules search finds, and only the found printing of a set search", async () => {
   own([{ name: "Opt" }, { name: "Opt", setCode: "xln" }, { name: "Sol Ring" }])
-  mockSearch.mockResolvedValue([{ name: "Opt", scryfallId: "p-0" }])
+  mockSearch.mockResolvedValue(page([{ name: "Opt", scryfallId: "p-0" }]))
   const rules = await search("o:draw")
   expect(rules.getAllByText("owned Opt")).toHaveLength(2)
   expect(rules.queryByText("owned Sol Ring")).toBeNull()
@@ -137,17 +144,19 @@ it("filters owned cards by the price of the owned printing", async () => {
     })),
   )
   collectionTotals(["mtg"])
-  mockSearch.mockResolvedValue([])
+  mockSearch.mockResolvedValue(page([]))
   const view = await search("opt usd>=1 usd<=5")
   expect(view.getAllByText("owned Opt")).toHaveLength(1)
 })
 
 it("keeps every loaded owned row after a tap on a catalog card", async () => {
   own(Array.from({ length: 250 }, () => ({ name: "Opt" })))
-  mockSearch.mockResolvedValue([
-    { name: "Opt", scryfallId: "p-0" },
-    { name: "Brainstorm", scryfallId: "p-Brainstorm" },
-  ])
+  mockSearch.mockResolvedValue(
+    page([
+      { name: "Opt", scryfallId: "p-0" },
+      { name: "Brainstorm", scryfallId: "p-Brainstorm" },
+    ]),
+  )
   const view = await search("o:draw")
   expect(view.getByText("200 rows")).toBeTruthy()
   act(() => mockList.onEndReached?.({ distanceFromEnd: 0 }))
@@ -158,6 +167,56 @@ it("keeps every loaded owned row after a tap on a catalog card", async () => {
     await jest.advanceTimersByTimeAsync(1_000)
   })
   expect(view.getByText("252 rows")).toBeTruthy()
+})
+
+it("adds the next page below without moving owned rows, and offers a retry when it fails", async () => {
+  own([{ name: "Opt" }, { name: "Ponder" }])
+  mockSearch.mockResolvedValueOnce({
+    cards: [
+      { name: "Opt", scryfallId: "p-0" },
+      { name: "Brainstorm", scryfallId: "b" },
+    ],
+    total: 4,
+    hasMore: true,
+  })
+  const view = await search("o:draw")
+  expect(mockList.data).toMatchObject([{ kind: "owned" }, { count: 3 }, { name: "Brainstorm" }])
+  const reachEnd = () =>
+    act(async () => {
+      mockList.onEndReached?.({ distanceFromEnd: 0 })
+      await jest.advanceTimersByTimeAsync(0)
+    })
+
+  mockSearch.mockRejectedValueOnce(new Error("offline"))
+  await reachEnd()
+  expect(mockList.data).toHaveLength(3)
+  expect(view.getByTestId("retry-more-cards")).toBeTruthy()
+
+  mockSearch.mockResolvedValueOnce({
+    cards: [
+      { name: "Ponder", scryfallId: "p-1" },
+      { name: "Preordain", scryfallId: "c" },
+    ],
+    total: 4,
+    hasMore: false,
+  })
+  await reachEnd()
+  expect(mockSearch).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({ query: "o:draw", page: 2 }),
+  )
+  expect(mockList.data).toMatchObject([
+    { kind: "owned", owned: { entry: { name: "Opt" } } },
+    { count: 3 },
+    { name: "Brainstorm" },
+    { name: "Ponder" },
+    { name: "Preordain" },
+  ])
+  expect(view.queryByTestId("retry-more-cards")).toBeNull()
+
+  const calls = mockSearch.mock.calls.length
+  await reachEnd()
+  expect(mockSearch).toHaveBeenCalledTimes(calls)
 })
 
 describe("scanning into a deck", () => {

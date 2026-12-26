@@ -137,13 +137,25 @@ function scryfallSearchFailed(status: number): never {
   })
 }
 
-async function scryfallSearchData(ctx: ActionCtx, query: string): Promise<unknown[]> {
-  const path = `/cards/search?q=${encodeURIComponent(query)}&unique=cards&order=name`
+type ScryfallOrder = "name" | "edhrec"
+
+async function scryfallSearchData(
+  ctx: ActionCtx,
+  query: string,
+  order: ScryfallOrder = "name",
+  page = 1,
+): Promise<{ data: unknown[]; total: number; hasMore: boolean }> {
+  const path = `/cards/search?q=${encodeURIComponent(query)}&unique=cards&order=${order}${page > 1 ? `&page=${page}` : ""}`
   const response = await fetchScryfall(ctx, path)
-  if (response.status === 404) return []
+  if (response.status === 404) return { data: [], total: 0, hasMore: false }
   if (!response.ok) scryfallSearchFailed(response.status)
   const payload = objectRecord((await response.json()) as unknown)
-  return Array.isArray(payload?.data) ? payload.data : []
+  const data: unknown[] = Array.isArray(payload?.data) ? payload.data : []
+  return {
+    data,
+    total: typeof payload?.total_cards === "number" ? payload.total_cards : data.length,
+    hasMore: payload?.has_more === true,
+  }
 }
 
 const scryfallWords = (query: string) =>
@@ -182,54 +194,71 @@ async function searchScryfall(
   ctx: ActionCtx,
   query: string,
   deviceId: string | undefined,
-): Promise<CardReference[]> {
+  { order, page = 1 }: { order?: ScryfallOrder; page?: number } = {},
+): Promise<{ cards: CardReference[]; total: number; hasMore: boolean }> {
   if (query.length > 1024)
     throw new ConvexError({
       code: "query_too_long",
       message: "Choose fewer filters or shorten your search.",
     })
-  if (query.length < 2) return []
+  if (query.length < 2) return { cards: [], total: 0, hasMore: false }
   await requireActionCapability(ctx, "mtg", "cardCatalog")
   await limitCardLookup(ctx, deviceId)
   const words = scryfallWords(query)
-  let data: unknown[]
+  let found: Awaited<ReturnType<typeof scryfallSearchData>>
   try {
-    data = await scryfallSearchData(ctx, query)
+    found = await scryfallSearchData(ctx, query, order, page)
   } catch (error) {
     if (!(error instanceof ConvexError) || SCRYFALL_SYNTAX.test(query)) throw error
     const saved: CardReference[] = await ctx
       .runQuery(internal.cards.searchSaved, { query })
       .catch(() => [])
-    if (!saved.length) throw error
-    return saved
+    if (!saved.length || page > 1) throw error
+    return { cards: saved, total: saved.length, hasMore: false }
   }
-  if (!data.length && !/\blang:/i.test(query) && /[^\p{ASCII}]/u.test(words)) {
+  if (!found.data.length && page === 1 && !/\blang:/i.test(query) && /[^\p{ASCII}]/u.test(words)) {
     const printed = await scryfallSearchData(ctx, `(${query}) lang:any`)
-    data = await englishPrintings(
+    const data = await englishPrintings(
       ctx,
-      rankByName(printed, words, printedName).slice(0, MAX_SEARCH_RESULTS),
+      rankByName(printed.data, words, printedName).slice(0, MAX_SEARCH_RESULTS),
     )
+    found = { data, total: data.length, hasMore: false }
   }
-  const cards = data
+  const cards = found.data
     .map(normalizeScryfallCard)
     .filter((card): card is CardReference => card !== null)
-    .slice(0, MAX_SEARCH_RESULTS)
-  if (cards.length > 0) await ctx.runMutation(internal.cards.cacheMany, { cards })
-  const catalogCards = data
+  const result = { cards, total: found.total, hasMore: found.hasMore }
+  if (page > 1) return result
+  if (cards.length > 0)
+    await ctx.runMutation(internal.cards.cacheMany, { cards: cards.slice(0, MAX_SEARCH_RESULTS) })
+  const catalogCards = found.data
     .map(normalizeScryfallCatalogCard)
     .filter((card): card is NormalizedCard => card !== null)
     .slice(0, MAX_SEARCH_RESULTS)
   if (catalogCards.length > 0)
     await ctx.runMutation(internal.cardCatalog.cacheMany, { cards: catalogCards })
-  return cards
+  return result
 }
+
+export const searchPage = action({
+  args: { query: v.string(), page: v.number(), deviceId: v.optional(v.string()) },
+  handler: async (
+    ctx,
+    { query, page, deviceId },
+  ): Promise<{ cards: CardReference[]; total: number; hasMore: boolean }> =>
+    await searchScryfall(ctx, query.trim(), deviceId, {
+      order: scryfallWords(query) ? "name" : "edhrec",
+      page,
+    }),
+})
 
 export const search = action({
   args: { query: v.string(), game: v.optional(v.string()), deviceId: v.optional(v.string()) },
   handler: async (ctx, args): Promise<CardReference[] | CatalogCard[]> => {
     const query = args.query.trim()
     const game = assertGameSystem(args.game ?? "mtg")
-    if (!isProviderGame(game)) return await searchScryfall(ctx, query, args.deviceId)
+    if (!isProviderGame(game))
+      return (await searchScryfall(ctx, query, args.deviceId)).cards.slice(0, MAX_SEARCH_RESULTS)
     if (query.length < 2 || query.length > MAX_CATALOG_QUERY_LENGTH) return []
     await requireActionCapability(ctx, game, "cardCatalog")
     const includeImages = await actionCapabilityEnabled(ctx, game, "images")
