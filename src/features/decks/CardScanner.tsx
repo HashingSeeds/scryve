@@ -336,6 +336,17 @@ const BASIC_LANDS = new Set([
 const SCAN_GREEN = "#34C759"
 const SCAN_RED = "#FF5C5C"
 
+function repriced(game: string, card: ScannedCard): ScannedCard {
+  if (!card.printingId) return card
+  const { retailCents, buylistCents } = lookupPrintingPrice(
+    localizedCatalogGame(game, card.language),
+    card.printingId,
+    card.finish,
+    card.condition,
+  )
+  return { ...card, retailCents, buylistCents }
+}
+
 function cardConfidenceLabel(card: ScannedCard) {
   const base = cardLabel(card)
   if (!card.confidence) return base
@@ -1122,18 +1133,7 @@ function ScanSession({
   }, [])
 
   useEffect(() => {
-    setAdded((current) =>
-      current.map((card) => {
-        if (!card.printingId) return card
-        const { retailCents, buylistCents } = lookupPrintingPrice(
-          localizedCatalogGame(game, card.language),
-          card.printingId,
-          card.finish,
-          card.condition,
-        )
-        return { ...card, retailCents, buylistCents }
-      }),
-    )
+    setAdded((current) => current.map((card) => repriced(game, card)))
   }, [game, baseCatalogSync.version, jaCatalogSync.version])
 
   function updateCard(id: number, change: Partial<ScannedCard>) {
@@ -2774,7 +2774,7 @@ function ScanSession({
     setAdded((current) => {
       if (current.some((entry) => entry.id === pending.card.id)) return current
       const next = [...current]
-      next.splice(Math.min(pending.index, next.length), 0, pending.card)
+      next.splice(Math.min(pending.index, next.length), 0, repriced(game, pending.card))
       return next
     })
   }

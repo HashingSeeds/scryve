@@ -325,3 +325,44 @@ it("says a scanned card has no price, then shows the price a refresh brings", as
   expect(row().getByText("$1.57")).toBeTruthy()
   fetcher.mockRestore()
 })
+
+it("restores a removed card at the price that arrived while it was gone", async () => {
+  catalogDb.replacePrices("mtg", [])
+  const fetcher = jest
+    .spyOn(global, "fetch")
+    .mockImplementation(async () => new Response(null, { status: 503 }))
+  const { view } = await scanFrames(false, [solRing, solRing, solRing, solRing], {
+    restoreCard: () => true,
+  })
+  const settle = (action: () => void) =>
+    act(async () => {
+      action()
+      await jest.advanceTimersByTimeAsync(200)
+    })
+  await settle(() => fireEvent.press(view.getByLabelText(/^Review/)))
+  await settle(() =>
+    fireEvent(
+      within(view.getByTestId(/^card-scan-review-row-/)).getByText("Sol Ring"),
+      "accessibilityAction",
+      {
+        nativeEvent: { actionName: "delete" },
+      },
+    ),
+  )
+  expect(view.queryByTestId(/^card-scan-review-row-/)).toBeNull()
+
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "fdn-sol",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 157,
+      updatedAt: "2026-12-26T00:00:00Z",
+    },
+  ])
+  await settle(() => fireEvent.press(view.getByTestId("card-scan-undo")))
+  expect(within(view.getByTestId(/^card-scan-review-row-/)).getByText("$1.57")).toBeTruthy()
+  fetcher.mockRestore()
+})
