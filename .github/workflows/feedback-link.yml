@@ -13,9 +13,10 @@ concurrency:
 
 jobs:
   link:
-    # why: the repo is public, and only issues we file may reach the production deploy key.
+    # why: the repo is public, and only issues we file may reach the production deploy key. GitHub
+    # calls a member whose org membership is private a CONTRIBUTOR here, so this checks the login.
     if: >-
-      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association)
+      github.event.issue.user.login == 'mchisolm0'
       && (github.event.action == 'opened' || github.event.changes.body)
     environment: release
     runs-on: ubuntu-latest
