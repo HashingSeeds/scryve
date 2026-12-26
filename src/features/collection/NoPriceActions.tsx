@@ -22,25 +22,26 @@ export function NoPriceActions({
   syncing: boolean
 }) {
   const { themed } = useAppTheme()
-  const [refreshed, setRefreshed] = useState<"latest" | "failed">()
+  const [refresh, setRefresh] = useState<"pending" | "latest" | "failed">()
   return (
     <View testID="no-price-actions" style={themed($actions)}>
-      {syncing ? (
+      {syncing || refresh === "pending" ? (
         <Text size="sm" tone="dim" tx="decks:checkout.refreshingPrices" />
-      ) : refreshed === "latest" ? (
+      ) : refresh === "latest" ? (
         <Text size="sm" tone="dim" tx="decks:collection.noPriceInLatest" />
       ) : (
         <TextAction
           testID="no-price-refresh"
           tx={
-            refreshed === "failed"
+            refresh === "failed"
               ? "decks:collection.refreshPricesFailed"
               : "decks:collection.refreshPrices"
           }
           onPress={() => {
+            setRefresh("pending")
             ensureCheckoutPricesFresh(game, true).then(
-              () => setRefreshed("latest"),
-              () => setRefreshed("failed"),
+              () => setRefresh("latest"),
+              () => setRefresh("failed"),
             )
           }}
         />
