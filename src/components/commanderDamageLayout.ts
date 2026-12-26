@@ -1,8 +1,8 @@
-import { Platform } from "react-native"
+import { Platform, type LayoutRectangle } from "react-native"
 
 import type { PlayerId } from "@/features/game/types"
 
-import { getLifeLineHeight } from "./playerCardTypes"
+import { getLifeLineHeight, type LifeCardContentRotation } from "./playerCardTypes"
 
 export interface CommanderBoardSeat {
   playerId: PlayerId
@@ -26,6 +26,36 @@ export function commanderBoardSeats(
     })
   })
   return { seats, rows: Math.max(gridRows.length, 1), columns: Math.max(columns, 1) }
+}
+
+export type Box = { left: number; top: number; width: number; height: number }
+
+/** why: a box on the card as the seat's reader sees it, so layout against the commander grid needs no case per rotation. */
+export function boxForReader(
+  { x, y, width, height }: LayoutRectangle,
+  card: { width: number; height: number },
+  rotation: LifeCardContentRotation,
+): Box {
+  const right = card.width - x - width
+  const bottom = card.height - y - height
+  if (rotation === 90) return { left: y, top: right, width: height, height: width }
+  if (rotation === -90) return { left: bottom, top: x, width: height, height: width }
+  if (rotation === 180) return { left: right, top: bottom, width, height }
+  return { left: x, top: y, width, height }
+}
+
+/** why: how far past its edges the commander grid takes touches. */
+export const GRID_SLOP = 8
+
+/** why: where a sign or chip starts so the commander grid doesn't cover it: past the grid and its touch slop when their boxes overlap, else where it already is. */
+export function startPastGrid(box: Box, grid: Box) {
+  const right = grid.left + grid.width
+  const covered =
+    box.left < right &&
+    box.left + box.width > grid.left &&
+    box.top < grid.top + grid.height &&
+    box.top + box.height > grid.top
+  return covered ? right + GRID_SLOP : box.left
 }
 
 /** why: the box a seat's readout inks, in its upright space; `y` is its center below the card's center. */

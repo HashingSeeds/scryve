@@ -1,9 +1,10 @@
 import { StyleSheet } from "react-native"
 import { fireEvent, render } from "@testing-library/react-native"
 
+import type { PlayerId } from "@/features/game/types"
 import { ThemeProvider } from "@/theme/context"
 
-import { stackedReadoutPlacement } from "./LifeCard"
+import { LifeCard, stackedReadoutPlacement } from "./LifeCard"
 import { LifeControls, plantedHalves, signFloor } from "./LifeControls"
 
 const compactSidewaysReach = (34 + 0.72 * 30) / 2
@@ -122,6 +123,99 @@ describe("LifeControls inset behavior", () => {
     expect(StyleSheet.flatten(screen.getByTestId("life-seat-1--1").props.style).paddingTop).toBe(
       style.paddingTop,
     )
+  })
+})
+
+describe("a commander grid beside a sign or chip", () => {
+  const wide = { width: 320, height: 112 }
+  const covering = { x: 8, y: 8, width: 54, height: 100 }
+
+  function signs(
+    contentRotation: 0 | 90 | 180,
+    cardSize: typeof wide,
+    gridBounds: typeof covering | undefined,
+  ) {
+    const screen = render(
+      <ThemeProvider>
+        <LifeControls
+          playerName="Riley"
+          compact
+          contentRotation={contentRotation}
+          cardSize={cardSize}
+          lifeFontSize={50}
+          lifeDigits={2}
+          gridBounds={gridBounds}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    const styleOf = (testID: string) => StyleSheet.flatten(screen.getByTestId(testID).props.style)
+    return {
+      minusZone: styleOf("life-seat-1--1"),
+      plusZone: styleOf("life-seat-1-1"),
+      minus: styleOf("life-seat-1--1-sign"),
+      plus: styleOf("life-seat-1-1-sign"),
+    }
+  }
+
+  it("moves only the covered sign, leaving both tap zones as they were", () => {
+    const bare = signs(0, wide, undefined)
+    const upright = signs(0, wide, covering)
+    expect(upright.minusZone).toEqual(bare.minusZone)
+    expect(upright.plusZone).toEqual(bare.plusZone)
+    expect(upright.plus).toEqual(bare.plus)
+    expect(Number(upright.minusZone.paddingLeft) + Number(upright.minus.marginLeft)).toBe(70)
+
+    const flipped = signs(180, wide, { ...covering, x: wide.width - 62, y: 4 })
+    expect(flipped.minus).toEqual(bare.minus)
+    expect(Number(flipped.plusZone.paddingRight) + Number(flipped.plus.marginRight)).toBe(70)
+  })
+
+  it.each([
+    { name: "sideways, below the −", rotation: 90, grid: { x: 8, y: 8, width: 54, height: 80 } },
+    { name: "under the total", rotation: 0, grid: { ...covering, x: 133 } },
+  ] as const)("leaves the signs alone when it sits $name", ({ rotation, grid }) => {
+    const card = rotation === 90 ? { width: 158, height: 198 } : wide
+    expect(signs(rotation, card, grid)).toEqual(signs(rotation, card, undefined))
+  })
+
+  it("moves the first player chip only when it covers it", () => {
+    const screen = render(
+      <ThemeProvider>
+        <LifeCard
+          playerName="Riley"
+          seatNumber={1}
+          life={40}
+          color="#41476E"
+          compact
+          commanderDamage={{
+            ownerPlayerId: "p1" as PlayerId,
+            seats: [],
+            incoming: {},
+            lethal: 21,
+          }}
+          dice={{
+            view: undefined,
+            chips: [{ kind: "first" }],
+            onPress: jest.fn(),
+            onChoose: jest.fn(),
+            onPressChip: jest.fn(),
+          }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    const layout = (testID: string, box: typeof covering) =>
+      fireEvent(screen.getByTestId(testID), "layout", { nativeEvent: { layout: box } })
+    const chipLeft = () =>
+      StyleSheet.flatten(screen.getByTestId("first-player-slot-seat-1").props.style).left
+    layout("life-card-seat-1", { x: 0, y: 0, ...wide })
+    layout("dice-chips-seat-1", { x: 0, y: 0, width: 45, height: 24 })
+    const rest = Number(chipLeft())
+    layout("commander-strip-seat-1", { ...covering, x: rest + 46 })
+    expect(chipLeft()).toBe(rest)
+    layout("commander-strip-seat-1", covering)
+    expect(chipLeft()).toBe(70)
   })
 })
 

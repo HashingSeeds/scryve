@@ -27,12 +27,14 @@ import { motionDuration, useReducedMotion } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
 import {
+  boxForReader,
   lifeInk,
   OUT_CAUSE,
   OUT_CAUSE_GAP,
   OUT_CAUSE_GLYPH,
   OUT_LABEL,
   outInk,
+  startPastGrid,
   type CommanderBoardSeat,
   type ReadoutInk,
 } from "./commanderDamageLayout"
@@ -264,6 +266,7 @@ export const LifeCard = memo(function LifeCard({
   const [identityRowAt, setIdentityRowAt] = useState<{ x: number; y: number; width: number }>()
   // why: a centered name row is wider than its name, so counter chips fit against what the row holds; computing from child widths instead of cached x stays accurate on web when a rename shifts sibling chips without resizing them.
   const [nameWidth, setNameWidth] = useState<number>()
+  const [firstChipWidth, setFirstChipWidth] = useState(0)
   const [turnChipWidth, setTurnChipWidth] = useState<number>()
   // why: a measurement belongs to the size it was laid out at, so a step down never judges the smaller chip by the larger one's width.
   const [shownChip, setShownChip] = useState<{ width: number; size: TurnChipSize }>({
@@ -520,6 +523,17 @@ export const LifeCard = memo(function LifeCard({
     cornerOffset(identityMetrics.edge, headEdges.left, headEdges.top, contentInsets, screenEdges),
     menuCornerStep(pentagon, menuCorner, headEdges.top, headEdges.left, headLeftTop),
   )
+  const headFirstLeft = stripBounds
+    ? startPastGrid(
+        {
+          left: headLeft,
+          top: headLeftTop,
+          width: firstChipWidth,
+          height: identityMetrics.icon,
+        },
+        boxForReader(stripBounds, cardSize, contentRotation),
+      )
+    : headLeft
   const teamFirstTop =
     menuEdgeCenter === headEdges.top
       ? Math.max(
@@ -1001,7 +1015,7 @@ export const LifeCard = memo(function LifeCard({
               style={
                 team
                   ? [$teamFirstChip, teamFirstAt]
-                  : [$headFirstChip, { top: headLeftTop, left: headLeft }]
+                  : [$headFirstChip, { top: headLeftTop, left: headFirstLeft }]
               }
             >
               <DiceChips
@@ -1011,12 +1025,13 @@ export const LifeCard = memo(function LifeCard({
                 compact={compact}
                 chips={diceChips}
                 onPress={dice.onPressChip}
+                onWidthChange={setFirstChipWidth}
                 bloomCenterInRow={
                   cardSize.width > 0
                     ? {
                         x:
                           (sidewaysContent ? cardSize.height : cardSize.width) / 2 -
-                          (team ? 0 : headLeft),
+                          (team ? 0 : headFirstLeft),
                         y:
                           (sidewaysContent ? cardSize.width : cardSize.height) / 2 -
                           (team ? teamFirstAt.top : headLeftTop),
