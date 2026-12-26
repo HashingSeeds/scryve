@@ -18,6 +18,7 @@ export interface OwnedCards {
   view: string
   places: readonly CollectionPlaceKey[]
   sort: CollectionPageQuery["sort"]
+  unconfirmedOnly?: boolean
 }
 
 export interface OwnedFilter {
@@ -36,21 +37,35 @@ interface OwnedPage {
 type RowQuery = Pick<CollectionPageQuery, "names" | "nameContains" | "retailCents">
 
 function readOwnedPage(
-  { places, sort }: OwnedCards,
+  { places, sort, unconfirmedOnly }: OwnedCards,
   matching: RowQuery,
   matchesCard: OwnedFilter["matchesCard"],
   start: number,
   limit: number,
 ): OwnedPage {
   if (!matchesCard) {
-    const rows = collectionPage({ places, sort, ...matching, offset: start, limit })
+    const rows = collectionPage({
+      places,
+      sort,
+      unconfirmedOnly,
+      ...matching,
+      offset: start,
+      limit,
+    })
     return { rows, next: rows.length < limit ? undefined : start + limit }
   }
   const rows: PricedCollectionEntry[] = []
   let offset = start
   const batchSize = Math.min(Math.max(limit, FILTER_BATCH), MAX_BATCH)
   while (rows.length < limit) {
-    const batch = collectionPage({ places, sort, ...matching, offset, limit: batchSize })
+    const batch = collectionPage({
+      places,
+      sort,
+      unconfirmedOnly,
+      ...matching,
+      offset,
+      limit: batchSize,
+    })
     for (const card of batch) {
       offset += 1
       if (matchesCard(card)) rows.push(card)
@@ -79,6 +94,7 @@ export function ownedAmong(
   const key = collectionNameKey(needle ?? "")
   const printings = ownedPrintings({
     places: owned.places,
+    unconfirmedOnly: owned.unconfirmedOnly,
     retailCents,
     names: names.filter(
       (name) => collectionNameKey(name).includes(key) && (!matchesName || matchesName(name)),

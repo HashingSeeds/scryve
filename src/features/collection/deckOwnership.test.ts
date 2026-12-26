@@ -1,3 +1,4 @@
+import type { DeckCard } from "@/features/decks/deckCards"
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 
@@ -687,5 +688,29 @@ describe("deckOwnership", () => {
     expect(listCollectionEntries({ game: "mtg", binderId: "deck-idemp" })).toEqual([
       expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
     ])
+  })
+
+  it("marks added copies whose printing the deck never named", () => {
+    const printing = (setCode: string) => ({
+      game: "mtg",
+      printingId: `${setCode}-opt`,
+      cardId: "ora-opt",
+      name: "Opt",
+      nameNormalized: "opt",
+      setCode,
+      collectorNumber: "1",
+      finishes: ["nonfoil"],
+    })
+    const added = (card: Partial<DeckCard>) =>
+      planDeckCollectionAdd("mtg", [{ name: "Opt", quantity: 1, ...card }]).allInputs[0]
+        .printingUnconfirmed
+
+    catalogDb.replacePrintings("mtg", [printing("fdn"), printing("xln")], "v1")
+    expect(added({})).toBe(true)
+    expect(added({ oracleId: "ora-opt" })).toBe(true)
+    expect(added({ scryfallId: "xln-opt" })).toBeUndefined()
+
+    catalogDb.replacePrintings("mtg", [printing("fdn")], "v2")
+    expect(added({})).toBeUndefined()
   })
 })

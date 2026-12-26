@@ -242,13 +242,10 @@ export function importCollectionText(
       exactCandidate && exactCandidate.nameNormalized === normalized ? exactCandidate : undefined
     const byName = exact ? [] : catalogDb.findPrintingsByName(game, normalized)
 
-    let matched = exact
-    if (!matched && row.setCode && !row.collectorNumber) {
-      matched = byName.find((item) => item.setCode === row.setCode)
-    }
-    if (!matched && !row.setCode && !row.collectorNumber) {
-      matched = byName[0]
-    }
+    const candidates = row.collectorNumber
+      ? []
+      : byName.filter((item) => !row.setCode || item.setCode === row.setCode)
+    const matched = exact ?? candidates[0]
 
     const cardId = matched?.cardId ?? byName[0]?.cardId ?? `name:${normalized}`
     const printingId =
@@ -261,6 +258,7 @@ export function importCollectionText(
       game,
       cardId,
       printingId,
+      ...(candidates.length > 1 ? { printingUnconfirmed: true } : {}),
       name: matched?.name ?? row.name,
       setCode: matched?.setCode ?? row.setCode,
       collectorNumber: matched?.collectorNumber ?? row.collectorNumber,

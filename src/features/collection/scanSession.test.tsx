@@ -1,4 +1,5 @@
-import { act, render } from "@testing-library/react-native"
+import type { ReactNode } from "react"
+import { act, fireEvent, render } from "@testing-library/react-native"
 
 import type { ScannedPrintingPayload, ScannedPrintingUpdate } from "@/features/decks/CardScanner"
 import { catalogDb } from "@/storage/catalogDb"
@@ -13,6 +14,7 @@ import {
   addCollectionCard,
   createBinder,
   getCollectionEntry,
+  listCollectionEntries,
   LOCAL_COLLECTION_SCOPE,
   setCollectionScope,
 } from "./collectionStore"
@@ -23,6 +25,7 @@ import {
   restoreScannedCopy,
 } from "./scannedCopies"
 import * as scanSessionModule from "./scanSession"
+import { addToToBuy, listToBuy, setToBuyDone } from "./toBuyStore"
 
 type CapturedScannerProps = {
   game: string
@@ -68,7 +71,10 @@ jest.mock("@/features/decks/useCardNameIndex", () => ({
   useCardNameIndex: () => undefined,
 }))
 jest.mock("@/features/decks/CardSearchScreen", () => ({
-  CardSearch: () => null,
+  CardSearch: ({ collection }: { collection?: { tabs?: ReactNode; summary?: ReactNode } }) => [
+    collection?.tabs,
+    collection?.summary,
+  ],
 }))
 jest.mock("./CollectionClaimPrompt", () => ({
   CollectionClaimPrompt: () => null,
@@ -273,6 +279,57 @@ describe("scanSession incremental tracking", () => {
     expect(session.items.size).toBe(0)
     expect(session.totalCents).toBe(0)
     expect(session.countsByBinder.size).toBe(0)
+  })
+
+  it("keeps guessed printings unconfirmed through scan undo and moving bought cards, until one is named", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [...printings, { ...printings[0], printingId: "cmm-410", setCode: "cmm" }],
+      "v2",
+    )
+    const scan = { name: "Sol Ring", finish: "nonfoil", condition: "NM", language: "en" } as const
+    const scanned = addScannedCopy("mtg", scan, undefined)
+    expect(getCollectionEntry(scanned)?.printingUnconfirmed).toBe(true)
+    const restored = restoreScannedCopy(removeScannedCopy(scanned)!)
+    expect(getCollectionEntry(restored)?.printingUnconfirmed).toBe(true)
+
+    addToToBuy("mtg", { name: "Sol Ring", quantity: 2 })
+    setToBuyDone("mtg", listToBuy("mtg")[0].id, true)
+    const view = render(
+      <ThemeProvider>
+        <CardsCollection
+          game="mtg"
+          active
+          back={{ label: "Back", onPress: jest.fn() }}
+          onGameChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByText("To buy"))
+    fireEvent.press(view.getByTestId("collection-move-bought"))
+    view.unmount()
+    const entries = listCollectionEntries({ game: "mtg" })
+    expect(entries).toEqual([expect.objectContaining({ quantity: 3, printingUnconfirmed: true })])
+
+    changeScannedCopy("mtg", entries[0].id, {
+      name: "Sol Ring",
+      printingId: "fdn-259",
+      setCode: "fdn",
+      collectorNumber: "259",
+      finish: "nonfoil",
+      condition: "NM",
+    })
+    expect(
+      listCollectionEntries({ game: "mtg" }).map(({ quantity, printingUnconfirmed }) => ({
+        quantity,
+        printingUnconfirmed,
+      })),
+    ).toEqual(
+      expect.arrayContaining([
+        { quantity: 1, printingUnconfirmed: undefined },
+        { quantity: 2, printingUnconfirmed: true },
+      ]),
+    )
   })
 
   it("wires incremental totals, live binder counts, and one-shot price-pack recompute in CardsCollection", () => {

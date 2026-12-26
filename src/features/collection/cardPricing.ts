@@ -162,8 +162,15 @@ function summarizeLocalizedPrintingPrice(
 
 export function unitRetailCents(
   game: string,
-  entry: { printingId: string; finish: string; condition: string; language?: string },
+  entry: {
+    printingId: string
+    finish: string
+    condition: string
+    language?: string
+    printingUnconfirmed?: boolean
+  },
 ): number {
+  if (entry.printingUnconfirmed) return 0
   return (
     summarizeLocalizedPrintingPrice(game, entry, (catalogGame, printingId) =>
       catalogDb.getPricesForPrinting(catalogGame, printingId),
@@ -232,6 +239,7 @@ export function valueCollectionEntries<
     condition: string
     quantity: number
     language?: string
+    printingUnconfirmed?: boolean
   },
 >(
   game: string,
@@ -276,8 +284,8 @@ export function valueCollectionEntries<
       )
       summaryCache.set(cacheKey, summary)
     }
-    const unitRetail = summary.retailCents ?? 0
-    const unitBuylist = summary.buylistCents ?? 0
+    const unitRetail = entry.printingUnconfirmed ? 0 : (summary.retailCents ?? 0)
+    const unitBuylist = entry.printingUnconfirmed ? 0 : (summary.buylistCents ?? 0)
     items[i] = { entry, retailCents: unitRetail, buylistCents: unitBuylist }
     cards += entry.quantity
     retailCents += unitRetail * entry.quantity
@@ -307,6 +315,7 @@ export type PrintingMatch = "nameWhenMissing" | "keepStated" | "statedOnly"
 
 export interface ResolvedCardPrinting {
   printing?: CatalogPrinting
+  guessed: boolean
   statedId?: string
   nameKey: string
 }
@@ -364,7 +373,13 @@ export function resolveCardPrintings(
         )
       : []
     const printing = fromId ?? coded.find((row) => !row.variant) ?? coded[0] ?? named[0]
-    return { printing, statedId, nameKey: nameKeys[i] }
+    const pinned = Boolean(fromId) || coded.length === 1 || (coded.length > 1 && Boolean(setCode))
+    return {
+      printing,
+      guessed: !pinned && named.length > 1,
+      statedId,
+      nameKey: nameKeys[i],
+    }
   })
 }
 

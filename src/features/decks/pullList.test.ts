@@ -173,6 +173,25 @@ describe("pullList exact pulled copies", () => {
     })
   })
 
+  it.each([
+    ["a name", {}, true],
+    ["a set with two printings", { setCode: "cmm" }, true],
+    ["a set and number", { setCode: "cmm", collectorNumber: "410" }, undefined],
+    ["a set with one printing", { setCode: "fdn" }, undefined],
+  ])("marks the printing unconfirmed when %s leaves a choice", (_, stated, unconfirmed) => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [cmmSolRing, { ...cmmSolRing, printingId: "cmm-703", collectorNumber: "703" }, fdnSolRing],
+      "v2",
+    )
+    const row = { id: "sol", name: "Sol Ring", quantity: 1, pulled: 1 }
+    const inputs = resolvePullListCollectionInputs("mtg", [
+      { item: { ...row, ...stated }, quantity: 1 },
+      { item: { ...row, pulledCopies: [{ copyId: "copy-1", ...stated }] }, quantity: 1 },
+    ])
+    expect(inputs.map((input) => input.printingUnconfirmed)).toEqual([unconfirmed, unconfirmed])
+  })
+
   it("resolves legacy items without pulledCopies using the requested printing and nonfoil", () => {
     const legacyItem: PullListItem = {
       id: "legacy-1",

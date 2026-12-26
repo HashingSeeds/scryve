@@ -20,7 +20,7 @@ import {
 } from "./localDbTypes"
 
 const DATABASE_NAME = "scryve-cards.db"
-const SCHEMA_VERSION = 6
+const SCHEMA_VERSION = 7
 const MAX_TRANSFER_RECEIPTS = 128
 const SYNC_STATE_PREFIX = "scryve.collectionSync.v1.state."
 const SYNC_OUTBOX_PREFIX = "scryve.collectionSync.v1.outbox."
@@ -55,6 +55,7 @@ const ENTRY_COLUMNS = [
   "game",
   "card_id",
   "printing_id",
+  "printing_unconfirmed",
   "name",
   "set_code",
   "collector_number",
@@ -73,7 +74,14 @@ const ENTRY_COLUMNS = [
   "deleted_at",
   "name_key",
 ]
-const SAME_PRICE = ["game", "printing_id", "finish", "condition", "language"]
+const SAME_PRICE = [
+  "game",
+  "printing_id",
+  "printing_unconfirmed",
+  "finish",
+  "condition",
+  "language",
+]
   .map((column) => `${column} = excluded.${column}`)
   .join(" AND ")
 
@@ -99,6 +107,7 @@ function insertCollectionEntryRow(
     entry.game,
     entry.cardId,
     entry.printingId,
+    entry.printingUnconfirmed ? 1 : 0,
     entry.name,
     entry.setCode,
     entry.collectorNumber,
@@ -325,6 +334,7 @@ function createScopedCollectionEntriesTable(db: SQLiteDatabase) {
       game TEXT NOT NULL,
       card_id TEXT NOT NULL,
       printing_id TEXT NOT NULL,
+      printing_unconfirmed INTEGER NOT NULL DEFAULT 0,
       name TEXT NOT NULL,
       set_code TEXT NOT NULL,
       collector_number TEXT NOT NULL,
@@ -395,6 +405,10 @@ function createCollectionReadModel(db: SQLiteDatabase) {
       ALTER TABLE collection_entries ADD COLUMN priced INTEGER NOT NULL DEFAULT 0;
     `)
   }
+  if (!columns.some((column) => column.name === "printing_unconfirmed"))
+    db.execSync(
+      "ALTER TABLE collection_entries ADD COLUMN printing_unconfirmed INTEGER NOT NULL DEFAULT 0",
+    )
   // why: SQLite's lower() only folds ASCII.
   for (const row of db.getAllSync<{ rowid: number; name: string }>(
     "SELECT rowid, name FROM collection_entries WHERE name_key = '' AND name GLOB '*[^ -~]*'",
@@ -415,6 +429,9 @@ function createCollectionReadModel(db: SQLiteDatabase) {
     ${sortIndexes}
     CREATE INDEX IF NOT EXISTS idx_collection_unpriced
       ON collection_entries (owner_scope, game) WHERE priced = 0;
+    CREATE INDEX IF NOT EXISTS idx_collection_unconfirmed
+      ON collection_entries (owner_scope, game, binder_id)
+      WHERE printing_unconfirmed = 1 AND deleted_at IS NULL;
     CREATE INDEX IF NOT EXISTS idx_collection_unkeyed
       ON collection_entries (name) WHERE name_key = '';
     CREATE TABLE IF NOT EXISTS collection_pricing (
@@ -579,6 +596,11 @@ function openNativeDb(): SQLiteDatabase {
     "SELECT 1 FROM collection_entries WHERE name_key = '' AND name > '' LIMIT 1",
   )
   if (writtenByOlderApp) db.withTransactionSync(() => createCollectionReadModel(db))
+  // why: an older bundle also prices guessed printings, and the saved price revision would keep those prices.
+  db.execSync(`
+    UPDATE collection_entries SET retail_cents = 0, buylist_cents = 0
+    WHERE printing_unconfirmed = 1 AND deleted_at IS NULL AND (retail_cents <> 0 OR buylist_cents <> 0)
+  `)
   cachedDb = db
   return db
 }
@@ -599,6 +621,7 @@ interface RawCollectionEntryRow {
   game: string
   card_id: string
   printing_id: string
+  printing_unconfirmed: number
   name: string
   set_code: string
   collector_number: string
@@ -636,6 +659,7 @@ function hydrateCollectionEntry(row: RawCollectionEntryRow): StoredCollectionEnt
     game: row.game,
     cardId: row.card_id,
     printingId: row.printing_id,
+    ...(row.printing_unconfirmed ? { printingUnconfirmed: true } : {}),
     name: row.name,
     setCode: row.set_code,
     collectorNumber: row.collector_number,
@@ -1071,7 +1095,10 @@ const NAME_LOOKUP_LIMIT = 200
 // why: SQLite rejects more than 500 queries in one UNION.
 const MAX_MERGED_PLACES = 400
 
-type PlacesQuery = Pick<CollectionPageQuery, "places" | "names" | "nameContains" | "retailCents">
+type PlacesQuery = Pick<
+  CollectionPageQuery,
+  "places" | "names" | "nameContains" | "retailCents" | "unconfirmedOnly"
+>
 
 // why: a page joins one query per place, and SQLite would rebuild an inline name list for each of them.
 function fillWantedNames(ownerScope: string, { places, names, nameContains }: PlacesQuery): number {
@@ -1097,7 +1124,7 @@ function fillWantedNames(ownerScope: string, { places, names, nameContains }: Pl
 }
 
 function placesQuery(ownerScope: string, query: PlacesQuery, columns: string, sorted: boolean) {
-  const { places, names, nameContains, retailCents } = query
+  const { places, names, nameContains, retailCents, unconfirmedOnly } = query
   if (places.length === 0) return undefined
   const wanted = names || nameContains ? fillWantedNames(ownerScope, query) : undefined
   if (wanted === 0) return undefined
@@ -1105,7 +1132,10 @@ function placesQuery(ownerScope: string, query: PlacesQuery, columns: string, so
   const nameColumn = sorted && (wanted ?? 0) > NAME_LOOKUP_LIMIT ? "+name_key" : "name_key"
   const nameClause = wanted ? `AND ${nameColumn} IN (SELECT name_key FROM temp.wanted_names)` : ""
   const priceClause = retailCents ? "AND retail_cents BETWEEN ? AND ?" : ""
-  const select = `SELECT ${columns} FROM collection_entries WHERE owner_scope = ? AND deleted_at IS NULL ${nameClause} ${priceClause}`
+  const unconfirmedClause = unconfirmedOnly ? "AND printing_unconfirmed = 1" : ""
+  // why: guessed copies are worth 0, so the value sort index would walk every priced card to reach them.
+  const index = unconfirmedOnly ? "INDEXED BY idx_collection_unconfirmed" : ""
+  const select = `SELECT ${columns} FROM collection_entries ${index} WHERE owner_scope = ? AND deleted_at IS NULL ${nameClause} ${priceClause} ${unconfirmedClause}`
   const selectParams = retailCents ? [ownerScope, retailCents.min, retailCents.max] : [ownerScope]
   if (places.length > MAX_MERGED_PLACES)
     return {
@@ -1123,6 +1153,17 @@ function placesQuery(ownerScope: string, query: PlacesQuery, columns: string, so
 
 export const collectionDb = {
   totals(ownerScope: string, games: readonly string[]): CollectionPlaceTotal[] {
+    const unconfirmed = new Map(
+      openNativeDb()
+        .getAllSync<{ game: string; binder_id: string | null; cards: number }>(
+          `SELECT game, binder_id, sum(quantity) AS cards FROM collection_entries
+           WHERE owner_scope = ? AND printing_unconfirmed = 1 AND deleted_at IS NULL
+             AND game IN (SELECT value FROM json_each(?))
+           GROUP BY game, binder_id`,
+          [ownerScope, JSON.stringify(games)],
+        )
+        .map((row) => [`${row.game}/${row.binder_id ?? ""}`, row.cards]),
+    )
     return openNativeDb()
       .getAllSync<{
         game: string
@@ -1141,6 +1182,7 @@ export const collectionDb = {
         binderId: row.binder_id || undefined,
         entries: row.entries,
         cards: row.cards,
+        unconfirmedCards: unconfirmed.get(`${row.game}/${row.binder_id}`) ?? 0,
         retailCents: row.retail_cents,
         buylistCents: row.buylist_cents,
       }))
@@ -1184,7 +1226,7 @@ export const collectionDb = {
 
   printings(
     ownerScope: string,
-    query: Pick<CollectionPageQuery, "places" | "names" | "retailCents">,
+    query: Pick<CollectionPageQuery, "places" | "names" | "retailCents" | "unconfirmedOnly">,
   ): OwnedPrinting[] {
     const source = placesQuery(
       ownerScope,
@@ -1259,10 +1301,15 @@ export const collectionDb = {
     localCardDb.transaction(() => {
       // why: compiling this update and its triggers for every printing took most of the pricing time on a phone.
       const update = openNativeDb().prepareSync(
-        `UPDATE collection_entries SET retail_cents = ?, buylist_cents = ?, priced = 1
+        `UPDATE collection_entries SET
+           retail_cents = iif(printing_unconfirmed, 0, ?),
+           buylist_cents = iif(printing_unconfirmed, 0, ?),
+           priced = 1
          WHERE owner_scope = ? AND game = ?
            AND printing_id = ? AND finish = ? AND condition = ? AND language = ?
-           AND (priced = 0 OR retail_cents <> ? OR buylist_cents <> ?)`,
+           AND (priced = 0
+             OR retail_cents <> iif(printing_unconfirmed, 0, ?)
+             OR buylist_cents <> iif(printing_unconfirmed, 0, ?))`,
       )
       try {
         for (const { group, retailCents, buylistCents } of prices)

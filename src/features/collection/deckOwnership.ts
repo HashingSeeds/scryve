@@ -282,18 +282,18 @@ function resolveDeckCollectionRow(game: string, card: DeckCard) {
   const byName = exactPrinting ? [] : catalogDb.findPrintingsByName(game, normalized)
   const cardId =
     card.oracleId ?? card.cardId ?? exactPrinting?.cardId ?? byName[0]?.cardId ?? nameKey
-  const fallbackPrinting =
-    exactPrinting ??
-    (rawPrintingId
-      ? undefined
-      : (((card.oracleId ?? card.cardId)
-          ? catalogDb.findPrintingsByCardId(game, cardId)[0]
-          : undefined) ?? byName[0]))
+  const byCardId =
+    !rawPrintingId && (card.oracleId ?? card.cardId)
+      ? catalogDb.findPrintingsByCardId(game, cardId)
+      : []
+  const candidates = rawPrintingId ? [] : byCardId.length > 0 ? byCardId : byName
+  const fallbackPrinting = exactPrinting ?? candidates[0]
 
   const input: AddCollectionCardInput = {
     game,
     cardId,
     printingId: fallbackPrinting?.printingId ?? rawPrintingId ?? `deck:${normalized}`,
+    ...(candidates.length > 1 ? { printingUnconfirmed: true } : {}),
     name: fallbackPrinting?.name ?? card.name,
     setCode: fallbackPrinting?.setCode ?? "",
     collectorNumber: fallbackPrinting?.collectorNumber ?? "",

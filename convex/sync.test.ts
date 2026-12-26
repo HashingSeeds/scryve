@@ -75,6 +75,17 @@ describe("sync", () => {
     })
   })
 
+  it("carries an unconfirmed printing to the account's other devices", async () => {
+    const t = makeConvexTest()
+    const owner = await syncClient(t, "guesser")
+    await owner.push([entry("guess", 10, { printingUnconfirmed: true }), entry("known", 10)])
+    const { page } = await owner.pull(0)
+    expect(page.map((record) => "printingUnconfirmed" in record && record.id)).toEqual([
+      "guess",
+      false,
+    ])
+  })
+
   it("stamps one revision per batch and pages changes after a cursor", async () => {
     const t = makeConvexTest()
     const owner = await syncClient(t, "pager")

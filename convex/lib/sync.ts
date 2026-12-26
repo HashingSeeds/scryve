@@ -32,6 +32,7 @@ const collectionEntryRecord = v.object({
   game: v.string(),
   cardId: v.string(),
   printingId: v.string(),
+  printingUnconfirmed: v.optional(v.boolean()),
   name: v.string(),
   setCode: v.string(),
   collectorNumber: v.string(),

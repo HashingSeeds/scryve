@@ -4,7 +4,11 @@ import * as Clipboard from "expo-clipboard"
 import { randomUUID } from "expo-crypto"
 
 import { readPublicCloudConfig } from "@/features/auth/config"
-import { normalizePrintingName, resolveCardPrintings } from "@/features/collection/cardPricing"
+import {
+  normalizePrintingName,
+  resolveCardPrintings,
+  type ResolvedCardPrinting,
+} from "@/features/collection/cardPricing"
 import { COLLECTION_GAMES } from "@/features/collection/collectionGames"
 import {
   addCardsToDeck,
@@ -799,7 +803,7 @@ function findExactSetCollectorPrinting(
   candidates: readonly CatalogPrinting[],
   setCode: string | undefined,
   collectorNumber: string | undefined,
-): CatalogPrinting | undefined {
+): { printing: CatalogPrinting; guessed: boolean } | undefined {
   const wantedSet = setCode?.trim().toLowerCase()
   const wantedCollector = collectorNumber?.trim().toLowerCase()
   if (!wantedSet && !wantedCollector) return undefined
@@ -810,7 +814,9 @@ function findExactSetCollectorPrinting(
     }
     return true
   })
-  return matches.find((candidate) => !candidate.variant) ?? matches[0]
+  const printing = matches.find((candidate) => !candidate.variant) ?? matches[0]
+  if (!printing) return undefined
+  return { printing, guessed: matches.length > 1 && !(wantedSet && wantedCollector) }
 }
 
 function resolveFallbackItemInput(
@@ -818,7 +824,7 @@ function resolveFallbackItemInput(
   item: PullListItem,
   quantity: number,
   capabilities: SystemCommerceCapabilities,
-  match: { printing?: CatalogPrinting; statedId?: string; nameKey: string },
+  match: ResolvedCardPrinting,
   byNameForStated: ReadonlyMap<string, CatalogPrinting[]>,
   overrides?: {
     finish?: CardFinish
@@ -835,12 +841,14 @@ function resolveFallbackItemInput(
 
   if (hasStatedSetOrCollector) {
     const candidates = byNameForStated.get(match.nameKey) ?? []
-    const exact = findExactSetCollectorPrinting(candidates, item.setCode, item.collectorNumber)
-    if (exact) {
+    const found = findExactSetCollectorPrinting(candidates, item.setCode, item.collectorNumber)
+    if (found) {
+      const exact = found.printing
       return {
         game,
         cardId: exact.cardId,
         printingId: exact.printingId,
+        ...(found.guessed ? { printingUnconfirmed: true } : {}),
         name: exact.name,
         setCode: exact.setCode,
         collectorNumber: exact.collectorNumber,
@@ -877,6 +885,7 @@ function resolveFallbackItemInput(
     game,
     cardId: printing?.cardId ?? item.cardId ?? `name:${fallbackNameKey}`,
     printingId: printing?.printingId ?? match.statedId ?? `name:${fallbackNameKey}`,
+    ...(match.guessed ? { printingUnconfirmed: true } : {}),
     name: printing?.name ?? item.name,
     setCode: printing?.setCode ?? item.setCode ?? "",
     collectorNumber: printing?.collectorNumber ?? item.collectorNumber ?? "",
@@ -928,12 +937,14 @@ function resolvePulledCopyInput(
           .findPrintingsByNamesBatch(catalogGame, [copyResolved.nameKey])
           .get(copyResolved.nameKey) ?? [])
       : []
-    const exact = findExactSetCollectorPrinting(candidates, copy.setCode, copy.collectorNumber)
-    if (exact) {
+    const found = findExactSetCollectorPrinting(candidates, copy.setCode, copy.collectorNumber)
+    if (found) {
+      const exact = found.printing
       return {
         game,
         cardId: exact.cardId,
         printingId: exact.printingId,
+        ...(found.guessed ? { printingUnconfirmed: true } : {}),
         name: exact.name,
         setCode: exact.setCode,
         collectorNumber: exact.collectorNumber,
@@ -968,6 +979,7 @@ function resolvePulledCopyInput(
     game,
     cardId: printing?.cardId ?? cardId ?? `name:${fallbackNameKey}`,
     printingId: printing?.printingId ?? copyResolved.statedId ?? `name:${fallbackNameKey}`,
+    ...(copyResolved.guessed ? { printingUnconfirmed: true } : {}),
     name: printing?.name ?? cardName,
     setCode: printing?.setCode ?? copy.setCode ?? fallbackSetCode,
     collectorNumber: printing?.collectorNumber ?? copy.collectorNumber ?? fallbackCollectorNumber,

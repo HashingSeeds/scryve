@@ -30,6 +30,7 @@ export function addScannedCopy(game: string, scan: ScannedCopy, binderId: string
     game,
     cardId: printing?.cardId ?? scan.cardId ?? `name:${resolved.nameKey}`,
     printingId: printing?.printingId ?? resolved.statedId ?? `scan:${resolved.nameKey}`,
+    ...(resolved.guessed ? { printingUnconfirmed: true } : {}),
     name: printing?.name ?? scan.name,
     setCode: printing?.setCode ?? scan.setCode ?? "",
     collectorNumber: printing?.collectorNumber ?? scan.collectorNumber ?? "",
@@ -99,6 +100,7 @@ export type RemovedScannedCopy = {
   game: string
   cardId: string
   printingId: string
+  printingUnconfirmed?: boolean
   name: string
   setCode: string
   collectorNumber: string
@@ -117,6 +119,7 @@ export function removeScannedCopy(entryId: string): RemovedScannedCopy | undefin
     game: entry.game,
     cardId: entry.cardId,
     printingId: entry.printingId,
+    printingUnconfirmed: entry.printingUnconfirmed,
     name: entry.name,
     setCode: entry.setCode,
     collectorNumber: entry.collectorNumber,

@@ -335,6 +335,7 @@ export interface AddCollectionCardInput {
   game: string
   cardId: string
   printingId: string
+  printingUnconfirmed?: boolean
   name: string
   setCode: string
   collectorNumber: string
@@ -417,6 +418,7 @@ function putCollectionCard(
         game: input.game,
         cardId: input.cardId,
         printingId: input.printingId,
+        ...(input.printingUnconfirmed ? { printingUnconfirmed: true } : {}),
         name: input.name,
         setCode: input.setCode.toLowerCase(),
         collectorNumber: input.collectorNumber.toLowerCase(),
@@ -471,6 +473,8 @@ export function updateCollectionEntry(
   const updated: StoredCollectionEntry = {
     ...current,
     ...patch,
+    // why: only a person or a scan of the card changes a saved printing, so naming one confirms it.
+    ...(patch.printingId !== undefined ? { printingUnconfirmed: undefined } : {}),
     ...(patch.setCode !== undefined ? { setCode: patch.setCode.toLowerCase() } : {}),
     ...(patch.collectorNumber !== undefined
       ? { collectorNumber: patch.collectorNumber.toLowerCase() }
@@ -491,7 +495,14 @@ export function removeCollectionEntry(id: string, now = Date.now()): void {
 
 type CopyKey = Pick<
   StoredCollectionEntry,
-  "printingId" | "finish" | "condition" | "language" | "edition" | "acquiredCents" | "notes"
+  | "printingId"
+  | "printingUnconfirmed"
+  | "finish"
+  | "condition"
+  | "language"
+  | "edition"
+  | "acquiredCents"
+  | "notes"
 >
 
 function copyIdentity(
@@ -506,6 +517,7 @@ function copyIdentity(
     binderId ?? null,
     cardId,
     copy.printingId,
+    Boolean(copy.printingUnconfirmed),
     copy.finish,
     copy.condition,
     copy.language,
@@ -546,6 +558,7 @@ function findSameCopy(
     .find((entry) => {
       if (
         entry.printingId !== copy.printingId ||
+        Boolean(entry.printingUnconfirmed) !== Boolean(copy.printingUnconfirmed) ||
         entry.finish !== copy.finish ||
         entry.condition !== copy.condition ||
         entry.language !== copy.language ||
