@@ -205,3 +205,95 @@ it.each([
     })
   expect(addCards.mock.calls[1][1]?.[0]).toMatchObject({ setCode: picked })
 })
+
+async function searchFor(view: Awaited<ReturnType<typeof scanFrames>>["view"], name: string) {
+  fireEvent.changeText(view.getByTestId("card-search-input"), name)
+  await act(async () => {
+    fireEvent.press(within(view.getByTestId("card-search-list")).getByText(name))
+  })
+}
+
+it("adds a searched card once, even if the camera reads it afterwards", async () => {
+  const { view, addCards } = await scanFrames(false, [])
+  fireEvent.press(view.getByTestId("card-scan-search"))
+  expect(mockCamera.active).toBe(false)
+  await searchFor(view, "Sol Ring")
+  expect(addCards.mock.calls[0][0]).toEqual(["Sol Ring"])
+  expect(view.getByText("Change card")).toBeTruthy()
+
+  fireEvent.press(view.getByTestId("sheet-swipe-down"))
+  expect(mockCamera.active).toBe(true)
+  for (let frame = 0; frame < 4; frame += 1)
+    await act(async () => {
+      mockCamera.onText({ nativeEvent: solRing })
+      await jest.advanceTimersByTimeAsync(200)
+    })
+  expect(addCards).toHaveBeenCalledTimes(1)
+})
+
+it("replaces a misread card with a searched one", async () => {
+  const removeCard = jest.fn()
+  const { view, addCards } = await scanFrames(false, [solRing, solRing, solRing, solRing], {
+    removeCard,
+  })
+  fireEvent.press(view.getByTestId("card-scan-preview"))
+  fireEvent.press(view.getByText("Change card"))
+  await searchFor(view, "Lightning Bolt")
+  expect(removeCard).toHaveBeenCalledWith("Sol Ring", expect.any(Number))
+  expect(addCards.mock.calls.map(([names]) => names)).toEqual([["Sol Ring"], ["Lightning Bolt"]])
+  expect(view.queryByTestId("printing-picker-sheet")).toBeNull()
+})
+
+it("adds a searched card that is not in the locked set", async () => {
+  const { view, addCards } = await scanFrames(false, [], { initialSetLock: "neo" })
+  fireEvent.press(view.getByTestId("card-scan-search"))
+  await searchFor(view, "Sol Ring")
+  expect(addCards.mock.calls[0][1]?.[0]).toMatchObject({ printingId: expect.any(String) })
+})
+
+it("matches a searched card to a pull list only by the printing the player picks", async () => {
+  const onMatchScan = jest.fn<
+    ReturnType<NonNullable<ComponentProps<typeof CardScanner>["onMatchScan"]>>,
+    Parameters<NonNullable<ComponentProps<typeof CardScanner>["onMatchScan"]>>
+  >(() => ({ kind: "matched", message: "Pulled" }))
+  const { view } = await scanFrames(false, [], { onMatchScan })
+  fireEvent.press(view.getByTestId("card-scan-search"))
+  await searchFor(view, "Sol Ring")
+  expect(onMatchScan).not.toHaveBeenCalled()
+  await act(async () => {
+    fireEvent.press(view.getByTestId("printing-option-fdn-sol"))
+  })
+  expect(onMatchScan).toHaveBeenCalledTimes(1)
+  expect(onMatchScan).toHaveBeenCalledWith(expect.objectContaining({ printingId: "fdn-sol" }))
+  expect(view.getByText("Pulled")).toBeTruthy()
+})
+
+it("closing the grid pulls the guessed printing in a finish it comes in", async () => {
+  catalogDb.replacePrintings(
+    "mtg",
+    ["fdn", "c21"].map((setCode) => ({
+      game: "mtg",
+      printingId: `${setCode}-sol`,
+      cardId: "oracle-sol",
+      name: "Sol Ring",
+      nameNormalized: "sol ring",
+      setCode,
+      collectorNumber: "259",
+      finishes: ["nonfoil"],
+    })),
+    "v3",
+  )
+  const onMatchScan = jest.fn(() => ({ kind: "matched" as const, message: "Pulled" }))
+  const { view } = await scanFrames(false, [], { onMatchScan })
+  fireEvent.press(view.getByTestId("card-scan-settings"))
+  fireEvent.press(view.getByTestId("card-scan-finish-foil"))
+  fireEvent.press(view.getByTestId("sheet-swipe-down"))
+  fireEvent.press(view.getByTestId("card-scan-search"))
+  await searchFor(view, "Sol Ring")
+  expect(onMatchScan).not.toHaveBeenCalled()
+  await act(async () => {
+    fireEvent.press(view.getByTestId("sheet-swipe-down"))
+  })
+  expect(onMatchScan).toHaveBeenCalledTimes(1)
+  expect(onMatchScan).toHaveBeenCalledWith(expect.objectContaining({ finish: "nonfoil" }))
+})

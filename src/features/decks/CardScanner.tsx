@@ -32,7 +32,6 @@ import { BottomActionBar } from "@/components/BottomActionBar"
 import { Button } from "@/components/Button"
 import { CardImage } from "@/components/CardImage"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
-import { DialogCard } from "@/components/DialogCard"
 import { Header } from "@/components/Header"
 import { Icon, type IconTypes } from "@/components/Icon"
 import { List } from "@/components/List"
@@ -309,6 +308,7 @@ type AcceptOptions = {
 }
 
 const ALTERNATE_COUNT = 5
+const UNLOGGED_DRAFT_ID = -1
 const ADD_BATCH_SIZE = 10
 const ADD_BATCH_WAIT_MS = 1500
 // why: a tap meant for the readout or a button just after a card is added should not add it again.
@@ -837,11 +837,14 @@ function ScanSession({
   useEffect(() => {
     if (effectiveNameIndex && status === "loading") setStatus("looking")
   }, [effectiveNameIndex, status])
-  const [fixing, setFixing] = useState<ScannedCard>()
+  const [searching, setSearching] = useState<{ replacing?: ScannedCard }>()
+  const pickingFor = useRef<typeof searching>(undefined)
   const [previewing, setPreviewing] = useState<ScannedCard>()
   const [pickingPrinting, setPickingPrinting] = useState<{
     card: ScannedCard
     likely?: string[]
+    draft?: boolean
+    finish?: CardFinish
   }>()
   const [pickingFinish, setPickingFinish] = useState<ScannedCard>()
   const [reviewing, setReviewing] = useState(false)
@@ -959,7 +962,7 @@ function ScanSession({
   const scanningRef = useRef(false)
   const printingEditRevision = useRef(new Map<number, number>())
   const pendingEdits = useRef(new Map<number, Partial<ScannedCard>>())
-  const corrections = useRef(new Set<Promise<void>>())
+  const corrections = useRef(new Set<Promise<unknown>>())
   const [closing, setClosing] = useState(false)
   const closingRef = useRef(false)
   // why: native emits frames on its own clock; when JS falls behind, only the newest frame is worth reading.
@@ -1295,7 +1298,7 @@ function ScanSession({
       setStatus({ feedback: outcome.message, tone: outcome.kind })
       if (outcome.kind === "matched") {
         commitMatchedScan(candidate, outcome)
-        return id
+        return candidate
       }
       if (symbolOnly) unmatchedSymbolScans.current.set(id, card)
       if (supportsOffListOffer) updatePendingOffer({ card: candidate, feedback: outcome })
@@ -1375,14 +1378,14 @@ function ScanSession({
         buylistCents: card.buylistCents,
       })
       lookups.current.set(id, Promise.resolve({ imageUrl: card.imageUrl }))
-      return id
+      return scanned
     }
     lookups.current.set(
       scanned.id,
       new Promise((resolve) => settleLookup.current.set(scanned.id, resolve)),
     )
     queue(scanned)
-    return id
+    return scanned
   }
 
   function playHaptic(kind: ScanHaptic) {
@@ -2108,7 +2111,7 @@ function ScanSession({
         visualPick: visualPickOf(resolved),
         symbolOnly: isSymbolOnlyPrinting(judgment),
       },
-    )
+    )?.id
     holdCameraAdd(scan, frameKey, scanId)
     setUpgradeWindowEndsAt(
       confidence.printing === "amber" || confidence.printing === "red"
@@ -2155,8 +2158,24 @@ function ScanSession({
 
   function pickPrinting(pick: PrintingPickResult) {
     if (!pickingPrinting) return
-    const { card, likely } = pickingPrinting
+    const { card, likely, draft } = pickingPrinting
     setPickingPrinting(undefined)
+    if (draft) {
+      const { printing } = pick
+      acceptSearched({
+        ...card,
+        cardId: printing.cardId ?? card.cardId,
+        printingId: printing.printingId,
+        setCode: printing.setCode,
+        collectorNumber: printing.collectorNumber,
+        finish: pick.finish,
+        condition: pick.condition,
+        imageUrl: printing.smallImageUrl ?? printing.imageUrl,
+        retailCents: pick.retailCents,
+        buylistCents: pick.buylistCents,
+      })
+      return
+    }
     // why: a refinement that settled after the picker opened changed the row, so the edit compares against what is shown now.
     const target =
       pendingOfferRef.current?.card.id === card.id
@@ -2188,6 +2207,8 @@ function ScanSession({
   }
 
   function closePrintingPicker() {
+    // why: closing the grid keeps the guessed printing, but closing a search opened from it rejects the card.
+    if (pickingPrinting?.draft && !searching) acceptSearched(pickingPrinting.card)
     if (pickingPrinting?.likely) {
       captureAnalytics("card_scan_printing_review", {
         system: game,
@@ -2197,6 +2218,12 @@ function ScanSession({
       finishActivePrompt(pickingPrinting.card.id, "printing", "dismissed")
     }
     setPickingPrinting(undefined)
+  }
+
+  function closeSearch() {
+    pickingFor.current = undefined
+    if (searching?.replacing) finishActivePrompt(searching.replacing.id, "card", "dismissed")
+    setSearching(undefined)
   }
 
   function inDeckAlready(name: string) {
@@ -2517,6 +2544,96 @@ function ScanSession({
     )
   }
 
+  function resolveNamedPrinting(
+    name: string,
+    { finish: copyFinish, condition: copyCondition }: Pick<ScannedCard, "finish" | "condition">,
+  ) {
+    const copy = { finish: copyFinish, condition: copyCondition }
+    const lockedSet = setLock.trim().toUpperCase()
+    const locked = lockedSet
+      ? resolveScannedPrinting(catalogGame, name, {}, { ...copy, setLock: lockedSet })
+      : undefined
+    return locked?.printing ? locked : resolveScannedPrinting(catalogGame, name, {}, copy)
+  }
+
+  function namedCard(
+    name: string,
+    copy: Pick<ScannedCard, "finish" | "condition" | "language">,
+  ): Omit<ScannedCard, "id" | "state"> {
+    const { printing, finish: resolvedFinish, price } = resolveNamedPrinting(name, copy)
+    return {
+      name,
+      similarity: 1,
+      alternates: [],
+      cardId: printing?.cardId,
+      printingId: printing?.printingId,
+      setCode: printing?.setCode,
+      collectorNumber: printing?.collectorNumber,
+      finish: resolvedFinish,
+      condition: copy.condition,
+      language:
+        localizedCatalogGame(game, copy.language) === catalogGame
+          ? copy.language
+          : defaultCatalogLanguage,
+      imageUrl: printing?.smallImageUrl ?? printing?.imageUrl,
+      retailCents: price.retailCents,
+      buylistCents: price.buylistCents,
+    }
+  }
+
+  function acceptSearched(card: Omit<ScannedCard, "id" | "state">) {
+    const accepted = accept(card)
+    const scan = scanState.current
+    // why: the card in view may be the one the camera could not read, and a late read of it would add it again.
+    if (accepted && !scan.held)
+      holdRescan(scan, accepted.name, { id: accepted.id, name: accepted.name }, Date.now())
+    return accepted
+  }
+
+  async function pickSearchedCard(name: string) {
+    if (!searching || pickingFor.current) return
+    const { replacing } = searching
+    if (name === replacing?.name) {
+      closeSearch()
+      return
+    }
+    pickingFor.current = searching
+    const copy = replacing ?? { finish, condition, language: defaultCatalogLanguage }
+    const card = namedCard(name, copy)
+    const choosesPrinting = Boolean(onUpdatePrinting) && hasOtherPrintings(card)
+    // why: a pull list matches by printing, so a guessed one could mark the wrong row as pulled.
+    const draft = choosesPrinting && Boolean(onMatchScan)
+    let picked: ScannedCard | undefined
+    if (replacing) {
+      finishActivePrompt(
+        replacing.id,
+        "card",
+        "changed",
+        replacing.alternates.indexOf(name) + 1 || undefined,
+      )
+      picked = await correct(replacing, draft ? undefined : name)
+    } else if (!draft) picked = acceptSearched(card)
+    // why: replacing waits on the wrong card's lookup, and the player may close the search meanwhile.
+    if (pickingFor.current !== searching) return
+    pickingFor.current = undefined
+    setSearching(undefined)
+    const shown = draft ? { ...card, id: UNLOGGED_DRAFT_ID, state: "adding" as const } : picked
+    // why: the guessed printing may not come in the finish asked for, while the one the player chooses does.
+    setPickingPrinting(
+      shown && choosesPrinting ? { card: shown, draft, finish: copy.finish } : undefined,
+    )
+  }
+
+  function hasOtherPrintings(card: Pick<ScannedCard, "name" | "cardId" | "language">) {
+    return (
+      listCardPrintings(
+        localizedCatalogGame(game, card.language),
+        printingLevelIdentity ? { name: card.name } : { name: card.name, cardId: card.cardId },
+        { cardIdMayBePrinting: true },
+      ).length > 1
+    )
+  }
+
   function correct(wrong: ScannedCard, name?: string) {
     session.current.fixed += 1
     // why: a wrong card's printing was never the question, and fixed_count already counts it.
@@ -2526,33 +2643,13 @@ function ScanSession({
       corrections.current.delete(correction),
     )
     corrections.current.add(correction)
+    return correction
   }
 
   async function replace(wrong: ScannedCard, name?: string, tally?: CameraAddTally) {
-    setFixing(undefined)
     const scan = scanState.current
     const held = wrong.id === scan.heldScanId && wrong.name === scanFrameName(scan.held)
-    const lockedSet = setLock.trim().toUpperCase()
-    const replacement = name
-      ? resolveScannedPrinting(
-          catalogGame,
-          name,
-          {},
-          {
-            setLock: lockedSet || undefined,
-            finish: wrong.finish,
-            condition: wrong.condition,
-          },
-        )
-      : undefined
-    if (name && lockedSet && !replacement?.printing) {
-      session.current.skipped += 1
-      reject()
-      setStatus({
-        error: translate("decks:cardScan.notInLockedSet", { set: lockedSet }),
-      })
-      return
-    }
+    const replacement = name ? resolveNamedPrinting(name, wrong) : undefined
     reportScanError({
       card: wrong,
       kind: "wrong_card",
@@ -2568,6 +2665,7 @@ function ScanSession({
       setStatus(heldCardStatus(correction.name))
     }
     matchedScanIds.current.delete(wrong.id)
+    if (pendingOfferRef.current?.card.id === wrong.id) updatePendingOffer(undefined)
     if (scan.lastAccepted?.id === wrong.id) {
       scan.lastAccepted = undefined
       setUpgradeWindowEndsAt(undefined)
@@ -2585,26 +2683,11 @@ function ScanSession({
       const result = await lookups.current.get(wrong.id)
       if (result && !("error" in result)) removeCard?.(wrong.name, wrong.id)
     }
-    if (name) {
-      const id = accept({
-        name,
-        similarity: 1,
-        alternates: [],
-        cardId: replacement?.printing?.cardId,
-        printingId: replacement?.printing?.printingId,
-        setCode: replacement?.printing?.setCode,
-        collectorNumber: replacement?.printing?.collectorNumber,
-        finish: replacement?.finish ?? wrong.finish,
-        condition: wrong.condition,
-        language: wrong.language,
-        imageUrl: replacement?.printing?.smallImageUrl ?? replacement?.printing?.imageUrl,
-        retailCents: replacement?.price.retailCents,
-        buylistCents: replacement?.price.buylistCents,
-      })
-      // why: blank frames or another card in view end the fix, and whatever is in frame then keeps its own scan.
-      if (correction && id !== undefined && scan.corrected === correction)
-        holdCameraAdd(scan, name, id)
-    }
+    if (!name) return undefined
+    const added = accept(namedCard(name, wrong))
+    // why: blank frames or another card in view end the fix, and whatever is in frame then keeps its own scan.
+    if (correction && added && scan.corrected === correction) holdCameraAdd(scan, name, added.id)
+    return added
   }
 
   function removeFromReview(card: ScannedCard) {
@@ -2772,7 +2855,7 @@ function ScanSession({
         : joinParts([translate("decks:cardScan.log"), formatNumber(confirmedCount)])
   const scanning =
     Boolean(permission?.granted) &&
-    !fixing &&
+    !searching &&
     !previewing &&
     !pickingPrinting &&
     !pickingFinish &&
@@ -3638,6 +3721,7 @@ function ScanSession({
                   onLanguage={
                     hasPokemonLanguagePicker ? () => setChoosingCatalogLanguage(true) : undefined
                   }
+                  onSearch={() => setSearching({})}
                   onSettings={namesOnly ? undefined : () => setSettingsSheet("defaults")}
                 />
               ) : null}
@@ -3989,7 +4073,7 @@ function ScanSession({
                                 style={themed($reviewPopoverAction)}
                                 onPress={() => {
                                   setReviewMenu(undefined)
-                                  setFixing(target)
+                                  setSearching({ replacing: target })
                                 }}
                               >
                                 <Text size="sm" weight="medium" tx="decks:cardScan.wrongCard" />
@@ -4078,38 +4162,6 @@ function ScanSession({
             </View>
           </View>
         </Sheet>
-      ) : null}
-      {fixing ? (
-        <DialogCard
-          visible
-          onClose={() => {
-            finishActivePrompt(fixing.id, "card", "dismissed")
-            setFixing(undefined)
-          }}
-          dialogTestID="card-scan-alternates"
-          backdropAccessibilityLabel={translate("common:close")}
-        >
-          <Text preset="subheading" tx="decks:cardScan.whichCard" />
-          <View style={$alternates}>
-            {fixing.alternates.map((name, index) => (
-              <Button
-                key={name}
-                text={name}
-                onPress={() => {
-                  finishActivePrompt(fixing.id, "card", "changed", index + 1)
-                  correct(fixing, name)
-                }}
-              />
-            ))}
-            <Button
-              tx="decks:cardScan.removeIt"
-              onPress={() => {
-                finishActivePrompt(fixing.id, "card", "changed")
-                correct(fixing)
-              }}
-            />
-          </View>
-        </DialogCard>
       ) : null}
       {pickingFinish ? (
         <>
@@ -4217,19 +4269,62 @@ function ScanSession({
           </Animated.View>
         </>
       ) : null}
-      {pickingPrinting ? (
+      {pickingPrinting || searching ? (
         <PrintingPickerSheet
           visible
-          game={localizedCatalogGame(game, pickingPrinting.card.language)}
-          cardName={pickingPrinting.card.name}
-          cardId={pickingPrinting.card.cardId}
-          selectedPrintingId={pickingPrinting.card.printingId}
-          likelyPrintingIds={pickingPrinting.likely}
-          initialFinish={pickingPrinting.card.finish}
-          initialCondition={pickingPrinting.card.condition}
+          game={
+            searching || !pickingPrinting
+              ? catalogGame
+              : localizedCatalogGame(game, pickingPrinting.card.language)
+          }
+          cardName={pickingPrinting?.card.name ?? ""}
+          cardId={pickingPrinting?.card.cardId}
+          selectedPrintingId={pickingPrinting?.card.printingId}
+          likelyPrintingIds={pickingPrinting?.likely}
+          initialFinish={pickingPrinting?.finish ?? pickingPrinting?.card.finish}
+          initialCondition={pickingPrinting?.card.condition}
           commitOnSelect
+          cardSearch={{
+            active: Boolean(searching),
+            title: searching?.replacing
+              ? "decks:cardScan.changeCard"
+              : "decks:cardScan.addCardTitle",
+            nameIndex: effectiveNameIndex,
+            suggestions: searching?.replacing
+              ? {
+                  heading: "decks:cardScan.closestReads",
+                  names: searching.replacing.alternates,
+                }
+              : {
+                  heading: "decks:cardScan.recentCards",
+                  names: added.filter((card) => card.state !== "failed").map((card) => card.name),
+                },
+            setLock,
+            onClearSetLock: () => applySetLock(""),
+            confidence: pickingPrinting?.card.confidence?.card,
+            onOpen:
+              pickingPrinting && (pickingPrinting.draft || removeCard)
+                ? () =>
+                    setSearching(pickingPrinting.draft ? {} : { replacing: pickingPrinting.card })
+                : undefined,
+            onBack: pickingPrinting ? closeSearch : undefined,
+            onPickCard: (name) => void pickSearchedCard(name),
+            onRemoveCard: searching?.replacing
+              ? () => {
+                  const wrong = searching.replacing
+                  if (!wrong || pickingFor.current) return
+                  finishActivePrompt(wrong.id, "card", "changed")
+                  setSearching(undefined)
+                  setPickingPrinting(undefined)
+                  void correct(wrong)
+                }
+              : undefined,
+          }}
           onPick={pickPrinting}
-          onClose={closePrintingPicker}
+          onClose={() => {
+            closeSearch()
+            closePrintingPicker()
+          }}
         />
       ) : null}
       {onGameChange && scannableSystems.length > 1 ? (

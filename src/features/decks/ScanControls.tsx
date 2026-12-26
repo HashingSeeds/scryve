@@ -185,6 +185,7 @@ export function ScanRail({
   onZoom,
   language,
   onLanguage,
+  onSearch,
   onSettings,
 }: {
   bottom: number
@@ -205,6 +206,7 @@ export function ScanRail({
   onZoom?: (next: number) => void
   language?: { code: string; active: boolean; accessibilityLabel: string }
   onLanguage?: () => void
+  onSearch: () => void
   onSettings?: () => void
 }) {
   const { theme } = useAppTheme()
@@ -311,6 +313,15 @@ export function ScanRail({
             />
           </TouchableOpacity>
         ) : null}
+        <TouchableOpacity
+          testID="card-scan-search"
+          accessibilityRole="button"
+          accessibilityLabel={translate("decks:cardScan.addCardTitle")}
+          style={$railButton}
+          onPress={onSearch}
+        >
+          <Icon icon="search" size={22} color={ON_CAMERA} />
+        </TouchableOpacity>
         {onSettings ? (
           <TouchableOpacity
             testID="card-scan-settings"

@@ -568,8 +568,6 @@ const decks = {
       retrying: "Retrying",
       failed: "Not added",
     },
-    whichCard: "Which card is it?",
-    removeIt: "Remove it",
     addFailed: "Couldn't add the scanned cards. Check your connection.",
     // Short in-frame reason the scanner skipped the card in view: this deck already holds it, such as a second copy in Commander.
     alreadyInDeck: "Already in deck",
@@ -678,6 +676,18 @@ const decks = {
     moveCloserForSet: "Move closer",
     // In-frame button to re-read the card in view and replace the last scanned printing in place.
     rescan: "Rescan",
+    // Button in the scanner's printing picker header to search for a different card when the camera misread it.
+    changeCard: "Change card",
+    // Sheet title and scanner rail button label for manually searching to add a card to the scan session.
+    addCardTitle: "Add card",
+    // Short heading above the scanner's top OCR guesses before the user types a card name.
+    closestReads: "Closest reads",
+    // Short heading above cards recently scanned in this session for quick repeats.
+    recentCards: "Recent",
+    // Button at the bottom of replace-card search to remove the misread card from the scan session.
+    removeCardAction: "Remove card",
+    // One-tap chip in manual card search showing the active set lock; tapping clears it.
+    setLockChip: "Set: {{set}}",
     // Technical card detection details shown over the camera with "Stats for nerds" on. Keep labels very short.
     stats: {
       // {{state}} is one of the words below.
