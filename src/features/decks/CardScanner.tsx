@@ -62,6 +62,7 @@ import {
 } from "@/features/collection/PrintingPickerSheet"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
 import {
+  supportsCardPricing,
   supportsCardScanning,
   systemCommerceCapabilities,
 } from "@/features/collection/systemCapabilities"
@@ -334,6 +335,17 @@ const BASIC_LANDS = new Set([
 // why: the brand tint is close to red, so scan results use their own green and red.
 const SCAN_GREEN = "#34C759"
 const SCAN_RED = "#FF5C5C"
+
+function repriced(game: string, card: ScannedCard): ScannedCard {
+  if (!card.printingId) return card
+  const { retailCents, buylistCents } = lookupPrintingPrice(
+    localizedCatalogGame(game, card.language),
+    card.printingId,
+    card.finish,
+    card.condition,
+  )
+  return { ...card, retailCents, buylistCents }
+}
 
 function cardConfidenceLabel(card: ScannedCard) {
   const base = cardLabel(card)
@@ -691,6 +703,7 @@ function ScanSession({
   const hasPokemonLanguagePicker = jaCatalogGame !== game
   const supportsJaCatalog = hasPokemonLanguagePicker && supportsJapaneseCardText()
   const pokemonJaAvailable = useCatalogAvailable(jaCatalogGame, supportsJaCatalog)
+  const baseCatalogSync = useCatalogSync(game, false)
   const jaCatalogSync = useCatalogSync(jaCatalogGame, false)
   const jaCatalogReady =
     supportsJaCatalog && jaCatalogSync.version >= 0 && catalogDb.hasPrintings(jaCatalogGame)
@@ -1118,6 +1131,10 @@ function ScanSession({
       for (const timer of timers.values()) clearTimeout(timer)
     }
   }, [])
+
+  useEffect(() => {
+    setAdded((current) => current.map((card) => repriced(game, card)))
+  }, [game, baseCatalogSync.version, jaCatalogSync.version])
 
   function updateCard(id: number, change: Partial<ScannedCard>) {
     setAdded((current) => current.map((card) => (card.id === id ? { ...card, ...change } : card)))
@@ -2757,7 +2774,7 @@ function ScanSession({
     setAdded((current) => {
       if (current.some((entry) => entry.id === pending.card.id)) return current
       const next = [...current]
-      next.splice(Math.min(pending.index, next.length), 0, pending.card)
+      next.splice(Math.min(pending.index, next.length), 0, repriced(game, pending.card))
       return next
     })
   }
@@ -2828,6 +2845,11 @@ function ScanSession({
   }
 
   const canAsk = permission?.canAskAgain !== false
+  function priceText(card: ScannedCard) {
+    if (!showPrices) return ""
+    if (card.retailCents !== undefined) return formatCurrency(card.retailCents, "USD")
+    return card.printingId && supportsCardPricing(game) ? translate("decks:collection.noPrice") : ""
+  }
   const last = added[0]
   const displayCard = pendingOffer?.card ?? last
   const flyingCard = flight ? added.find((card) => card.id === flight.id) : undefined
@@ -3358,14 +3380,12 @@ function ScanSession({
                                   style={[$onCamera, $readoutName]}
                                   text={cardLabel(displayCard)}
                                 />
-                                {showPrices &&
-                                displayCard.retailCents !== undefined &&
-                                !displaySlot ? (
+                                {priceText(displayCard) && !displaySlot ? (
                                   <Text
                                     size="sm"
                                     weight="semiBold"
                                     style={[$onCamera, $tabular, $readoutPrice]}
-                                    text={formatCurrency(displayCard.retailCents, "USD")}
+                                    text={priceText(displayCard)}
                                   />
                                 ) : null}
                               </View>
@@ -3959,12 +3979,13 @@ function ScanSession({
                               />
                             ) : null}
                           </View>
-                          {showPrices && item.retailCents !== undefined ? (
+                          {priceText(item) ? (
                             <Text
                               size="sm"
                               weight="medium"
+                              tone={item.retailCents === undefined ? "dim" : undefined}
                               style={$tabular}
-                              text={formatCurrency(item.retailCents, "USD")}
+                              text={priceText(item)}
                             />
                           ) : null}
                         </TouchableOpacity>
@@ -4141,9 +4162,7 @@ function ScanSession({
                   finishLabelFor(previewing),
                   namesOnly ? "" : previewing.condition,
                   namesOnly ? "" : previewing.language.toUpperCase(),
-                  showPrices && previewing.retailCents !== undefined
-                    ? formatCurrency(previewing.retailCents, "USD")
-                    : "",
+                  priceText(previewing),
                   previewing.matchDetail ?? "",
                   previewing.slot?.kind === "extra" && previewing.slot.replaced
                     ? translate("decks:cardScan.replacedCard", {

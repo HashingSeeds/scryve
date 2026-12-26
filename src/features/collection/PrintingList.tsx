@@ -7,6 +7,7 @@ import { List } from "@/components/List"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import { formatCurrency, joinParts } from "@/i18n/format"
+import { translate } from "@/i18n/translate"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
@@ -171,6 +172,13 @@ export function PrintingList({
     return out
   }, [sections, printings, layout])
 
+  function priceText(item: CatalogPrinting) {
+    const cents = priceCents(item)
+    return cents === undefined
+      ? { text: translate("decks:collection.noPrice"), tone: "dim" as const }
+      : { text: formatCurrency(cents, "USD") }
+  }
+
   function renderGridTile(
     item: CatalogPrinting,
     finish: CardFinish | undefined,
@@ -178,7 +186,7 @@ export function PrintingList({
     muted: boolean | undefined,
   ) {
     const off = disabled?.(item) ?? false
-    const cents = off ? undefined : priceCents(item)
+    const price = off ? undefined : priceText(item)
     const selected = item.printingId === selectedPrintingId
     return (
       <TouchableOpacity
@@ -229,9 +237,7 @@ export function PrintingList({
               item.collectorNumber ? `#${item.collectorNumber}` : undefined,
             ])}
           />
-          {cents !== undefined ? (
-            <Text size="xs" weight="semiBold" style={$price} text={formatCurrency(cents, "USD")} />
-          ) : null}
+          {price ? <Text size="xs" weight="semiBold" style={$price} {...price} /> : null}
         </View>
       </TouchableOpacity>
     )
@@ -300,7 +306,7 @@ export function PrintingList({
         if (row.kind === "single") {
           const item = row.printing
           const off = disabled?.(item) ?? false
-          const cents = off ? undefined : priceCents(item)
+          const price = off ? undefined : priceText(item)
           const selected = item.printingId === selectedPrintingId
           return (
             <TouchableOpacity
@@ -347,14 +353,7 @@ export function PrintingList({
                     item.rarity ?? "",
                   ])}
                 />
-                {cents !== undefined ? (
-                  <Text
-                    size="md"
-                    weight="semiBold"
-                    style={$price}
-                    text={formatCurrency(cents, "USD")}
-                  />
-                ) : null}
+                {price ? <Text size="md" weight="semiBold" style={$price} {...price} /> : null}
                 {row.finishLabel ? (
                   <Text
                     size="xs"
@@ -369,7 +368,7 @@ export function PrintingList({
         }
         const item = row.printing
         const off = disabled?.(item) ?? false
-        const cents = off ? undefined : priceCents(item)
+        const price = off ? undefined : priceText(item)
         return (
           <TouchableOpacity
             testID={`printing-option-${item.printingId}`}
@@ -407,11 +406,9 @@ export function PrintingList({
                 ])}
               />
             </View>
-            {cents !== undefined || row.finishLabel ? (
+            {price || row.finishLabel ? (
               <View style={$trailing}>
-                {cents !== undefined ? (
-                  <Text weight="medium" style={$price} text={formatCurrency(cents, "USD")} />
-                ) : null}
+                {price ? <Text weight="medium" style={$price} {...price} /> : null}
                 {row.finishLabel ? (
                   <Text
                     size="xxs"

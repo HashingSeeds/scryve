@@ -1440,7 +1440,7 @@ function CollectionView({
       return joinParts([
         printing.setCode.toUpperCase(),
         printing.collectorNumber ? `#${printing.collectorNumber}` : "",
-        retailCents ? formatCurrency(retailCents, "USD") : "",
+        retailCents ? formatCurrency(retailCents, "USD") : translate("decks:collection.noPrice"),
       ])
     },
     catalogAction: (card) => (
@@ -1660,7 +1660,7 @@ function CollectionView({
               <View key={copy.id} style={themed($whereRow)}>
                 <View style={$flex1}>
                   <Text size="sm" numberOfLines={1} text={nameOf(copy.binderId)} />
-                  <Text size="meta" tone="dim" numberOfLines={1} text={entryDetail(copy, 0)} />
+                  <Text size="meta" tone="dim" numberOfLines={1} text={entryDetail(copy)} />
                 </View>
                 <TrailingNumber size="sm" value={copy.quantity} />
                 <TextAction

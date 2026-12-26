@@ -36,9 +36,15 @@ export function resolveCollectionEntryThumbnail(
 export function entryDetail(
   entry: Pick<
     StoredCollectionEntry,
-    "printingUnconfirmed" | "setCode" | "collectorNumber" | "finish" | "condition" | "language"
+    | "game"
+    | "printingUnconfirmed"
+    | "setCode"
+    | "collectorNumber"
+    | "finish"
+    | "condition"
+    | "language"
   >,
-  retailCents: number,
+  retailCents?: number,
   place?: string,
 ) {
   const { finish, condition } = entry
@@ -51,7 +57,10 @@ export function entryDetail(
       ? translate(`decks:cardScan.condition.${condition as CardCondition}`)
       : "",
     entry.language !== "en" ? entry.language.toUpperCase() : "",
-    retailCents > 0 ? formatCurrency(retailCents, "USD") : "",
+    retailCents ? formatCurrency(retailCents, "USD") : "",
+    retailCents === 0 && !entry.printingUnconfirmed && supportsCardPricing(entry.game)
+      ? translate("decks:collection.noPrice")
+      : "",
     place ?? "",
   ])
 }
