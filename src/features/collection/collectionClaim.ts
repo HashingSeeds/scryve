@@ -4,7 +4,7 @@ import { AppState } from "react-native"
 import type { UnclaimedCards } from "@/storage/localDbTypes"
 import { ErrorType, reportCrash } from "@/utils/crashReporting"
 
-import { openUnclaimedCards } from "./collectionOutbox"
+import { openUnclaimedCards, setRecoveringMigrated } from "./collectionOutbox"
 import { claimLegacyIntoLocal, currentCollectionScope, moveUnclaimedBatch } from "./collectionStore"
 
 // why: one batch is one transaction on the JS thread, so it has to stay short enough on a phone that taps still land between batches.
@@ -109,6 +109,7 @@ function moveCards(claim: CollectionClaim): void {
     reportCrash(error instanceof Error ? error : new Error(String(error)), ErrorType.HANDLED)
     return
   }
+  if (claim.includeMigrated) setRecoveringMigrated(claim.scope, false)
   const { onDecided } = moving ?? claim
   moving = undefined
   onDecided()
@@ -119,6 +120,7 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
   if (pending !== claim) return
   setPending(undefined)
   if (decision === "add") {
+    if (claim.includeMigrated) setRecoveringMigrated(claim.scope, true)
     moving = claim
     moveCards(claim)
     return

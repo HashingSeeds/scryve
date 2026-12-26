@@ -197,6 +197,17 @@ export function addDeclinedSyncKeys(scope: string, keys: readonly string[]): voi
   localCardDb.setKv(`${CLAIM_DECLINED_PREFIX}${scope}`, JSON.stringify([...declined]))
 }
 
+// why: a lapsed-Pro recovery is offered only to an empty account, which it stops being after its first batch, so one cut short is remembered until it finishes.
+const CLAIM_RECOVERING_PREFIX = "scryve.collectionSync.v1.claimRecovering."
+
+export const isRecoveringMigrated = (scope: string) =>
+  localCardDb.getKv(`${CLAIM_RECOVERING_PREFIX}${scope}`) !== undefined
+
+export function setRecoveringMigrated(scope: string, recovering: boolean): void {
+  if (recovering) localCardDb.setKv(`${CLAIM_RECOVERING_PREFIX}${scope}`, "1")
+  else localCardDb.deleteKv(`${CLAIM_RECOVERING_PREFIX}${scope}`)
+}
+
 /** why: rows migrated beside sync state may already be on some account's server, so only a lapsed-Pro recovery offers them. */
 export function openUnclaimedCards(scope: string, options?: { includeMigrated?: boolean }) {
   return localCardDb.unclaimedCards({

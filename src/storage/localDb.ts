@@ -29,6 +29,7 @@ const SYNC_CLAIM_MIGRATED_KEY = "scryve.collectionSync.v1.claimMigrated"
 
 let cachedDb: SQLiteDatabase | undefined
 let detailsRevision = 0
+let decidedKeysFor: object | undefined
 
 function insertBinderRow(db: SQLiteDatabase, ownerScope: string, binder: StoredBinder) {
   db.runSync(
@@ -383,17 +384,16 @@ const lastEntryRow = (db: SQLiteDatabase) =>
   db.getFirstSync<{ last: number | null }>("SELECT max(rowid) AS last FROM collection_entries")
     ?.last ?? 0
 
-function moveUnclaimedBinders(db: SQLiteDatabase, toScope: string): StoredBinder[] {
+function copyUnclaimedBinders(db: SQLiteDatabase, toScope: string): StoredBinder[] {
   const binders = db
     .getAllSync<RawBinderRow>(`SELECT * FROM binders WHERE ${UNCLAIMED_BINDER}`)
     .map(hydrateBinder)
-  const moved = binders.filter((binder) => {
+  const copied = binders.filter((binder) => {
     const dest = localCardDb.getBinder(binder.id, toScope)
     return !dest || dest.updatedAt < binder.updatedAt
   })
-  for (const binder of moved) insertBinderRow(db, toScope, binder)
-  db.runSync(`DELETE FROM binders WHERE ${UNCLAIMED_BINDER}`)
-  return moved
+  for (const binder of copied) insertBinderRow(db, toScope, binder)
+  return copied
 }
 
 const STACK_VALUE = "(retail_cents * quantity)"
@@ -956,18 +956,25 @@ export const localCardDb: LocalCardDb = {
       )
     )
       return { cards: 0, moveBatch: () => false, decline() {} }
-    db.execSync(`
-      CREATE TEMP TABLE IF NOT EXISTS decided_keys (key TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
-      DELETE FROM temp.decided_keys;
-    `)
-    db.runSync(
-      `INSERT OR IGNORE INTO temp.decided_keys
-       SELECT item.value FROM kv_entries, json_each(kv_entries.value) AS item
-       WHERE kv_entries.key IN (?, ?)`,
-      [declined, migrated ?? null],
-    )
+    const offer = {}
+    // why: offers share one temp table, so an older offer that carries on after a newer one has to put its own exclusions back or it moves cards it never offered.
+    const applyOwnExclusions = () => {
+      if (decidedKeysFor === offer) return
+      db.execSync(`
+        CREATE TEMP TABLE IF NOT EXISTS decided_keys (key TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
+        DELETE FROM temp.decided_keys;
+      `)
+      db.runSync(
+        `INSERT OR IGNORE INTO temp.decided_keys
+         SELECT item.value FROM kv_entries, json_each(kv_entries.value) AS item
+         WHERE kv_entries.key IN (?, ?)`,
+        [declined, migrated ?? null],
+      )
+      decidedKeysFor = offer
+    }
+    applyOwnExclusions()
     let afterId = ""
-    let bindersMoved = false
+    let bindersCopied = false
     return {
       // why: adding up every row froze a phone for 2 seconds per sign-in at 500,000 entries.
       cards:
@@ -982,9 +989,10 @@ export const localCardDb: LocalCardDb = {
         )?.cards ?? 0,
       moveBatch(toScope, limit, afterMove) {
         let more = false
+        applyOwnExclusions()
         let nextAfterId = afterId
         localCardDb.transaction(() => {
-          const binders = bindersMoved ? [] : moveUnclaimedBinders(db, toScope)
+          const binders = bindersCopied ? [] : copyUnclaimedBinders(db, toScope)
           const last = db.getFirstSync<{ id: string | null; entries: number }>(
             `SELECT max(id) AS id, count(*) AS entries FROM (
                SELECT id FROM collection_entries WHERE ${UNCLAIMED_ENTRY} AND id > ? ORDER BY id LIMIT ?
@@ -1017,15 +1025,25 @@ export const localCardDb: LocalCardDb = {
             )
             nextAfterId = last.id
           }
-          afterMove({ binders, entries })
           more = last?.entries === limit
+          // why: signed-out cards keep their place until the last of them has moved, or a move cut short leaves the rest pointing at a missing one.
+          if (!more)
+            db.runSync(
+              `DELETE FROM binders WHERE ${UNCLAIMED_BINDER} AND id NOT IN (
+                 SELECT binder_id FROM collection_entries
+                 WHERE owner_scope = ? AND deleted_at IS NULL AND binder_id IS NOT NULL
+               )`,
+              [LOCAL_COLLECTION_SCOPE],
+            )
+          afterMove({ binders, entries })
         })
         // why: a batch that rolls back has to start from the same card when it is tried again.
         afterId = nextAfterId
-        bindersMoved = true
+        bindersCopied = true
         return more
       },
       decline() {
+        applyOwnExclusions()
         localCardDb.transaction(() => {
           db.runSync(
             `INSERT OR REPLACE INTO kv_entries (key, value, updated_at)

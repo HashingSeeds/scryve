@@ -6,11 +6,17 @@ import {
   offerCollectionClaim,
   type ClaimDecision,
 } from "./collectionClaim"
-import { addMigratedSyncKeys, pendingSyncRecords, writeSyncState } from "./collectionOutbox"
+import {
+  addMigratedSyncKeys,
+  isRecoveringMigrated,
+  pendingSyncRecords,
+  writeSyncState,
+} from "./collectionOutbox"
 import {
   addCollectionCard,
   addCollectionCards,
   createBinder,
+  listBinders,
   listCollectionEntries,
   LOCAL_COLLECTION_SCOPE,
   setCollectionScope,
@@ -90,6 +96,67 @@ describe("claiming a large signed-out collection", () => {
     setCollectionScope("big")
     offerCollectionClaim("big", decided)
     expect(currentCollectionClaim()).toMatchObject({ cards: 1_001 - moved })
+  })
+
+  it("keeps the place of every signed-out card a cut-short move left behind", () => {
+    const box = createBinder({ kind: "binder", name: "Box", game: "mtg" })
+    addCollectionCards(cards(300).map((input) => ({ ...input, binderId: box.id })))
+    setCollectionScope("big")
+    offerCollectionClaim("big", jest.fn())
+    decide("add")
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
+    jest.runAllTimers()
+    expect(listBinders()).toMatchObject([{ id: box.id }])
+
+    setCollectionScope("other")
+    offerCollectionClaim("other", jest.fn())
+    decide("add")
+    jest.runAllTimers()
+    expect(listBinders()).toMatchObject([{ id: box.id }])
+    expect(listCollectionEntries({ binderId: null })).toEqual([])
+    expect(localCardDb.listBinders()).toEqual([])
+  })
+
+  it("never moves a card the running move did not offer, whatever another account was asked since", () => {
+    addCollectionCards(cards(300))
+    const migrated = entriesIn(LOCAL_COLLECTION_SCOPE)
+      .map(({ id }) => id)
+      .sort()
+      .slice(-20)
+    addMigratedSyncKeys(migrated.map((id) => `collectionEntry:${id}`))
+    setCollectionScope("big")
+    offerCollectionClaim("big", jest.fn())
+    expect(currentCollectionClaim()).toMatchObject({ cards: 280 })
+    decide("add")
+
+    setCollectionScope("lapsed")
+    offerCollectionClaim("lapsed", jest.fn(), { includeMigrated: true })()
+    setCollectionScope("big")
+    jest.runAllTimers()
+    expect(entriesIn("big")).toHaveLength(280)
+    expect(
+      entriesIn(LOCAL_COLLECTION_SCOPE)
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual(migrated)
+  })
+
+  it("remembers a lapsed account's recovery until every card is back", () => {
+    addCollectionCards(cards(300))
+    addMigratedSyncKeys(entriesIn(LOCAL_COLLECTION_SCOPE).map(({ id }) => `collectionEntry:${id}`))
+    setCollectionScope("lapsed")
+    offerCollectionClaim("lapsed", jest.fn(), { includeMigrated: true })
+    decide("add")
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
+    jest.runAllTimers()
+    expect(isRecoveringMigrated("lapsed")).toBe(true)
+
+    setCollectionScope("lapsed")
+    offerCollectionClaim("lapsed", jest.fn(), { includeMigrated: isRecoveringMigrated("lapsed") })
+    decide("add")
+    jest.runAllTimers()
+    expect(entriesIn("lapsed")).toHaveLength(300)
+    expect(isRecoveringMigrated("lapsed")).toBe(false)
   })
 
   it("asks again for the rest when a batch cannot be saved, without losing a card", () => {
