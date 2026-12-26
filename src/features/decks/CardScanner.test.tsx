@@ -297,3 +297,26 @@ it("closing the grid pulls the guessed printing in a finish it comes in", async 
   expect(onMatchScan).toHaveBeenCalledTimes(1)
   expect(onMatchScan).toHaveBeenCalledWith(expect.objectContaining({ finish: "nonfoil" }))
 })
+
+it("picks another system from the menu under the title, again after a dismissal", () => {
+  const onGameChange = jest.fn()
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardScanner
+        game="mtg"
+        openGamePicker
+        onGameChange={onGameChange}
+        nameIndex={cardNameIndex(["Sol Ring"])}
+        singleton={false}
+        copiesInDeck={() => 0}
+        addCards={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.press(view.getByTestId("card-scan-system-backdrop"))
+  expect(view.queryByTestId("card-scan-system-sheet")).toBeNull()
+  fireEvent.press(view.getByTestId("card-scan-system"))
+  fireEvent.press(within(view.getByTestId("card-scan-system-sheet")).getByText("Pokémon"))
+  expect(onGameChange).toHaveBeenCalledWith("pokemon")
+})
