@@ -1,18 +1,14 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { readFileSync } from "node:fs"
 import path from "node:path"
 import { performance } from "node:perf_hooks"
-import { setTimeout as wait } from "node:timers/promises"
 import { parseArgs } from "node:util"
 
-import { fetchCardNameCatalog } from "../convex/lib/cardNameCatalog"
+import { loadMagicCards } from "./search-bench/corpus"
 import { MAGIC_DATASET_URL } from "../convex/lib/magicDataset"
-import { objectRecord, SCRYFALL_BASE_URL, SCRYFALL_HEADERS } from "../convex/lib/scryfall"
-import { type CardNameIndex, catalogNameIndex } from "../src/features/decks/cardNameMatch"
+import type { CardNameIndex } from "../src/features/decks/cardNameMatch"
 import {
   localMagicSearch,
   type MagicCards,
-  parseMagicCards,
   readsOnDevice,
   type MagicSearch,
 } from "../src/features/decks/localMagicSearch"
@@ -26,9 +22,6 @@ const SETS = [
 ]
 const P95_BUDGET_MS = 10
 const TOP = 3
-const CACHE_HOURS = 12
-// why: Scryfall asks API clients to wait 50 to 100ms between requests.
-const SCRYFALL_GAP_MS = 100
 
 const { values } = parseArgs({
   options: {
@@ -37,37 +30,6 @@ const { values } = parseArgs({
     cards: { type: "string" },
   },
 })
-
-async function cached(name: string, load: () => Promise<string>) {
-  const dir = path.join(tmpdir(), "scryve-card-search-eval")
-  const file = path.join(dir, name)
-  if (existsSync(file) && Date.now() - statSync(file).mtimeMs < CACHE_HOURS * 3_600_000)
-    return readFileSync(file, "utf8")
-  const text = await load()
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(file, text)
-  return text
-}
-
-async function download(url: string, headers?: Record<string, string>) {
-  const response = await fetch(url, { headers })
-  if (!response.ok) throw new Error(`${url} answered ${response.status}`)
-  return response
-}
-
-async function nameCatalog() {
-  const text = await cached("card-names.json", async () =>
-    JSON.stringify(
-      await fetchCardNameCatalog(async (route) => {
-        await wait(SCRYFALL_GAP_MS)
-        const response = await download(`${SCRYFALL_BASE_URL}${route}`, SCRYFALL_HEADERS)
-        return objectRecord(await response.json())
-      }),
-    ),
-  )
-  const catalog: { names: string; alternateNames: string } = JSON.parse(text)
-  return catalog
-}
 
 function percentile(sorted: number[], p: number) {
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))]
@@ -160,12 +122,7 @@ function evaluate(
 }
 
 async function main() {
-  const magicCards = parseMagicCards(
-    values.cards
-      ? readFileSync(values.cards, "utf8")
-      : await cached("cards.json", async () => (await download(MAGIC_DATASET_URL)).text()),
-  )
-  const nameIndex = catalogNameIndex(await nameCatalog())
+  const { magicCards, nameIndex } = await loadMagicCards(values.cards)
   const sets = values.cases
     ? [
         {

@@ -1,36 +1,20 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { performance } from "node:perf_hooks"
 import { parseArgs } from "node:util"
 
+import { loadRules, rankOf, type RuleCase as Case, screenOpenedBy } from "./search-bench/corpus"
 import {
   excerptSegments,
   findRules,
   ruleContext,
   RULE_PREVIEW_CHARS,
   rulePreviewText,
-  ruleReferences,
   searchRules,
   type ComprehensiveRules,
   type RuleSearchResult,
 } from "../src/features/rules/comprehensiveRules"
-import {
-  GAME_RULES,
-  type RemoteTextRules,
-  type TextRules,
-} from "../src/features/rules/rulesCatalog"
-import { finish } from "../src/features/rules/slices"
-
-type Source = "app" | "web" | "written"
-type Case = {
-  query: string
-  rules: (string | string[])[]
-  source: Source
-  url?: string
-  asked?: string
-  excerpt?: string
-}
+import type { RemoteTextRules, TextRules } from "../src/features/rules/rulesCatalog"
 
 // why: nobody tunes search against the held-out cases, so their score shows whether a change helps questions it never saw. Reading them to fix a miss turns them into practice cases.
 // why: a player types two or three words and starts over the moment the list is empty or wrong, so the typing cases (held-out questions cut to what a player types, written without seeing results) are scored at every keystroke, and their floor counts searches that survive the whole way.
@@ -52,7 +36,6 @@ const FLOOR = {
 type System = keyof typeof FLOOR
 const P95_BUDGET_MS = 10
 const TOP = 3
-const CACHE_HOURS = 12
 
 const { values } = parseArgs({
   options: {
@@ -69,36 +52,6 @@ const before: Record<string, string[]> = values.against
   ? JSON.parse(readFileSync(values.against, "utf8"))
   : {}
 const answered: Record<string, string[]> = {}
-
-async function rulesText(source: RemoteTextRules) {
-  const dir = path.join(tmpdir(), "scryve-rules-search-eval")
-  const file = path.join(dir, encodeURIComponent(source.url))
-  if (existsSync(file) && Date.now() - statSync(file).mtimeMs < CACHE_HOURS * 3_600_000)
-    return readFileSync(file, "utf8")
-  const response = await fetch(source.url)
-  if (!response.ok) throw new Error(`${source.url} answered ${response.status}`)
-  const text = await response.text()
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(file, text)
-  return text
-}
-
-function screenOpenedBy(rules: ComprehensiveRules, source: TextRules, result: RuleSearchResult) {
-  const id =
-    result.kind === "rule"
-      ? result.rule.id
-      : ruleReferences(result.entry.text, source.references).find(
-          (part) => typeof part !== "string",
-        )?.id
-  return new Set(id ? (findRules(rules, id)?.rules.map((rule) => rule.id) ?? []) : [])
-}
-
-function rankOf(screens: Set<string>[], wanted: Case["rules"]) {
-  const ranks = wanted.map((answer) =>
-    screens.findIndex((screen) => [answer].flat().some((id) => screen.has(id))),
-  )
-  return ranks.includes(-1) ? -1 : Math.max(...ranks)
-}
 
 function instantQuery(query: string) {
   const parts = query.trim().split(/\s+/)
@@ -294,9 +247,7 @@ async function main() {
   )
   let ok = true
   for (const system of systems) {
-    const source = GAME_RULES[system]
-    const rules = finish(source.parse(await rulesText(source)))
-    if (!rules) throw new Error(`${system}: the downloaded rules no longer parse`)
+    const { source, rules } = await loadRules(system)
     const sets = (Object.keys(SETS) as CaseSet[]).filter(
       (set) => !values.cases || set === "practice",
     )
