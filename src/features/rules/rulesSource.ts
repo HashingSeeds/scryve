@@ -118,17 +118,23 @@ function sharedPlayerQuestions(game: NonNullable<RemoteTextRules["playerQuestion
   return read
 }
 
-export async function withPlayerQuestions(
-  source: TextRules,
-  rules: ComprehensiveRules,
-  store: RulesStore = storage,
-) {
+async function withQuestions(source: TextRules, rules: ComprehensiveRules) {
   const game = source.format === "bundled" ? undefined : source.playerQuestions
   if (!game || rules.questions) return rules
   const questions = await sharedPlayerQuestions(game).catch(() => undefined)
   if (!questions) return rules
   const next = completed.get(rules) ?? { ...rules, questions }
   completed.set(rules, next)
+  return next
+}
+
+export async function prepareRulesSearch(
+  source: TextRules,
+  rules: ComprehensiveRules,
+  store: RulesStore = storage,
+) {
+  const next = await withQuestions(source, rules)
+  await prepareSearchIndex(next)
   const cache = entries(loaded, store)
   const cached = cache.get(source.cacheKey)
   if (cached?.rules === rules) cache.set(source.cacheKey, { url: cached.url, rules: next })
@@ -292,9 +298,8 @@ export function applyLiveRulesPointers(
     void downloadRules(source, store, fetcher)
       .then((next) => {
         notifyLiveListeners()
-        return withPlayerQuestions(source, next, store)
+        return prepareRulesSearch(source, next, store)
       })
-      .then(prepareSearchIndex)
       .catch(() => {})
   }
 }
@@ -317,10 +322,7 @@ export function prefetchRules(
     const rules = isCurrent(source, store)
       ? stored()
       : downloadRules(source, store, fetcher).catch(stored)
-    rules
-      .then((next) => next && withPlayerQuestions(source, next, store))
-      .then((next) => next && prepareSearchIndex(next))
-      .catch(() => {})
+    rules.then((next) => next && prepareRulesSearch(source, next, store)).catch(() => {})
   }, BOARD_SETTLE_MS)
 }
 
@@ -357,10 +359,7 @@ export function useComprehensiveRules(source: TextRules) {
   useEffect(() => {
     if (!rules) return
     let active = true
-    void withPlayerQuestions(source, rules).then(async (next) => {
-      await prepareSearchIndex(next)
-      if (active) setRules(next)
-    })
+    void prepareRulesSearch(source, rules).then((next) => active && setRules(next))
     return () => {
       active = false
     }

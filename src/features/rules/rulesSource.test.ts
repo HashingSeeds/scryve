@@ -13,7 +13,7 @@ import {
   loadStoredRules,
   prefetchRules,
   useComprehensiveRules,
-  withPlayerQuestions,
+  prepareRulesSearch,
 } from "./rulesSource"
 
 const MAGIC = GAME_RULES.mtg
@@ -525,13 +525,13 @@ describe("player questions", () => {
     }))
     const read = jest.mocked(readPlayerQuestions).mockClear()
     read.mockRejectedValueOnce(new Error("no file"))
-    expect(await withPlayerQuestions(MAGIC, plain, store)).toBe(plain)
+    expect(await prepareRulesSearch(MAGIC, plain, store)).toBe(plain)
     expect(found(plain)).toBe(0)
 
     read.mockResolvedValueOnce(questions)
     const [board, screen] = await Promise.all([
-      withPlayerQuestions(MAGIC, plain, store),
-      withPlayerQuestions(MAGIC, plain, store),
+      prepareRulesSearch(MAGIC, plain, store),
+      prepareRulesSearch(MAGIC, plain, store),
     ])
     expect(found(board)).toBe(1)
     expect(screen).toBe(board)

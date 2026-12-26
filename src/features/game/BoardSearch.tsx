@@ -40,13 +40,12 @@ import { useCardRulingsSearch } from "@/features/rules/cardRulings"
 import {
   type ComprehensiveRules,
   excerptSegments,
-  prepareSearchIndex,
   RULE_PREVIEW_LINES,
   searchRules,
 } from "@/features/rules/comprehensiveRules"
 import { gameRules, type GameRules, openRules, RULES_TEXT_IN_APP } from "@/features/rules/gameRules"
 import { useLocalCardSearch } from "@/features/rules/localCards"
-import { downloadRules, loadStoredRules, withPlayerQuestions } from "@/features/rules/rulesSource"
+import { downloadRules, loadStoredRules, prepareRulesSearch } from "@/features/rules/rulesSource"
 import { useRulesSearchAnalytics } from "@/features/rules/useRulesSearchAnalytics"
 import {
   type OpenSettings,
@@ -772,10 +771,7 @@ function useRuleHits(
   useEffect(() => {
     if (!source || !loaded) return
     let active = true
-    void withPlayerQuestions(source, loaded).then(async (next) => {
-      await prepareSearchIndex(next)
-      if (active) setLoaded(next)
-    })
+    void prepareRulesSearch(source, loaded).then((next) => active && setLoaded(next))
     return () => {
       active = false
     }
