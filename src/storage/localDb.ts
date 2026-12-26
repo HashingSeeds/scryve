@@ -366,6 +366,32 @@ function createScopedCollectionEntriesTable(db: SQLiteDatabase) {
   `)
 }
 
+const UNCLAIMED_BINDER = `owner_scope = '${LOCAL_COLLECTION_SCOPE}' AND archived_at IS NULL
+  AND 'binder:' || id NOT IN (SELECT key FROM temp.decided_keys)`
+const UNCLAIMED_ENTRY = `owner_scope = '${LOCAL_COLLECTION_SCOPE}' AND deleted_at IS NULL
+  AND 'collectionEntry:' || id NOT IN (SELECT key FROM temp.decided_keys)`
+
+const MOVED_COLUMNS = [...ENTRY_COLUMNS, "retail_cents", "buylist_cents", "priced"]
+const MOVED_VALUES: Record<string, string> = {
+  owner_scope: "?1",
+  // why: a card whose binder is not in the account would point at nothing, so it lands in Unsorted.
+  binder_id: `(SELECT id FROM binders
+    WHERE owner_scope = ?1 AND id = source.binder_id AND archived_at IS NULL)`,
+}
+
+function moveUnclaimedBinders(db: SQLiteDatabase, toScope: string): StoredBinder[] {
+  const binders = db
+    .getAllSync<RawBinderRow>(`SELECT * FROM binders WHERE ${UNCLAIMED_BINDER}`)
+    .map(hydrateBinder)
+  const moved = binders.filter((binder) => {
+    const dest = localCardDb.getBinder(binder.id, toScope)
+    return !dest || dest.updatedAt < binder.updatedAt
+  })
+  for (const binder of moved) insertBinderRow(db, toScope, binder)
+  db.runSync(`DELETE FROM binders WHERE ${UNCLAIMED_BINDER}`)
+  return moved
+}
+
 const STACK_VALUE = "(retail_cents * quantity)"
 const SORT_ORDER = {
   value: `${STACK_VALUE} DESC, name_key, id`,
@@ -900,6 +926,102 @@ export const localCardDb: LocalCardDb = {
         params,
       )
       .map(hydrateCollectionEntry)
+  },
+
+  listStoredEntriesById(ownerScope, afterId, limit) {
+    return openNativeDb()
+      .getAllSync<RawCollectionEntryRow>(
+        "SELECT * FROM collection_entries WHERE owner_scope = ? AND id > ? ORDER BY id LIMIT ?",
+        [ownerScope, afterId, limit],
+      )
+      .map(hydrateCollectionEntry)
+  },
+
+  // why: a shop's signed-out collection holds 500,000 rows; reading them all into JS killed the app on every signed-in launch.
+  unclaimedCards(decidedKeys) {
+    const db = openNativeDb()
+    db.execSync(`
+      CREATE TEMP TABLE IF NOT EXISTS decided_keys (key TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
+      DELETE FROM temp.decided_keys;
+    `)
+    db.runSync(
+      `INSERT OR IGNORE INTO temp.decided_keys
+       SELECT item.value FROM kv_entries, json_each(kv_entries.value) AS item
+       WHERE kv_entries.key IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(decidedKeys)],
+    )
+    let afterId = ""
+    let bindersMoved = false
+    return {
+      // why: adding up every row froze a phone for 2 seconds per sign-in at 500,000 entries.
+      cards:
+        db.getFirstSync<{ cards: number }>(
+          `SELECT
+             (SELECT ifnull(sum(cards), 0) FROM collection_totals WHERE owner_scope = ?1)
+             - (SELECT ifnull(sum(quantity), 0) FROM temp.decided_keys
+                CROSS JOIN collection_entries ON owner_scope = ?1
+                  AND id = substr(key, length('collectionEntry:') + 1)
+                WHERE key LIKE 'collectionEntry:%' AND deleted_at IS NULL) AS cards`,
+          [LOCAL_COLLECTION_SCOPE],
+        )?.cards ?? 0,
+      moveBatch(toScope, limit, afterMove) {
+        let more = false
+        let nextAfterId = afterId
+        localCardDb.transaction(() => {
+          const binders = bindersMoved ? [] : moveUnclaimedBinders(db, toScope)
+          const last = db.getFirstSync<{ id: string | null; entries: number }>(
+            `SELECT max(id) AS id, count(*) AS entries FROM (
+               SELECT id FROM collection_entries WHERE ${UNCLAIMED_ENTRY} AND id > ? ORDER BY id LIMIT ?
+             )`,
+            [afterId, limit],
+          )
+          let entries: StoredCollectionEntry[] = []
+          if (last?.id) {
+            entries = db
+              .getAllSync<RawCollectionEntryRow>(
+                `INSERT INTO collection_entries (${MOVED_COLUMNS.join(",")})
+                 SELECT ${MOVED_COLUMNS.map((column) => MOVED_VALUES[column] ?? column).join(",")}
+                 FROM collection_entries AS source
+                 WHERE ${UNCLAIMED_ENTRY} AND id > ?2 AND id <= ?3 AND NOT EXISTS (
+                   SELECT 1 FROM collection_entries AS dest
+                   WHERE dest.owner_scope = ?1 AND dest.id = source.id
+                     AND dest.updated_at >= source.updated_at
+                 )
+                 ON CONFLICT (owner_scope, id) DO UPDATE SET
+                   ${MOVED_COLUMNS.slice(2)
+                     .map((column) => `${column} = excluded.${column}`)
+                     .join(",")}
+                 RETURNING *`,
+                [toScope, afterId, last.id],
+              )
+              .map(hydrateCollectionEntry)
+            db.runSync(
+              `DELETE FROM collection_entries WHERE ${UNCLAIMED_ENTRY} AND id > ? AND id <= ?`,
+              [afterId, last.id],
+            )
+            nextAfterId = last.id
+          }
+          afterMove({ binders, entries })
+          more = last?.entries === limit
+        })
+        // why: a batch that rolls back has to start from the same card when it is tried again.
+        afterId = nextAfterId
+        bindersMoved = true
+        return more
+      },
+      markDecided(decidedKey) {
+        db.runSync(
+          `INSERT OR REPLACE INTO kv_entries (key, value, updated_at)
+           SELECT ?, json_group_array(key), ? FROM (
+             SELECT item.value AS key FROM kv_entries, json_each(kv_entries.value) AS item
+             WHERE kv_entries.key = ?
+             UNION SELECT 'binder:' || id FROM binders WHERE ${UNCLAIMED_BINDER}
+             UNION SELECT 'collectionEntry:' || id FROM collection_entries WHERE ${UNCLAIMED_ENTRY}
+           )`,
+          [decidedKey, Date.now(), decidedKey],
+        )
+      },
+    }
   },
 
   findCollectionEntries(game, by, ids, ownerScope = LOCAL_COLLECTION_SCOPE) {

@@ -4,6 +4,8 @@ import { act, render } from "@testing-library/react-native"
 
 import {
   currentCollectionClaim,
+  decideCollectionClaim,
+  offerCollectionClaim,
   watchForegroundForLegacyClaim,
 } from "@/features/collection/collectionClaim"
 import { CollectionSyncSession } from "@/features/collection/CollectionSyncSession"
@@ -339,15 +341,95 @@ describe("web local card database", () => {
     expect(storage.getString("scryve.cardDb.collection.v1.e-big")).toBeUndefined()
     expect(currentCollectionClaim()).toMatchObject({
       scope: "scope-owner-a",
-      records: expect.arrayContaining([
-        expect.objectContaining({ id: "e-small" }),
-        expect.objectContaining({ id: "e-big" }),
-      ]),
+      cards: 2,
     })
     view.unmount()
     expect(currentCollectionClaim()).toBeUndefined()
     setSpy.mockRestore()
     removeSpy.mockRestore()
+  })
+
+  it.each(["add", "keep"] as const)(
+    "applies %s only to cards another tab left alone since the offer",
+    (decision) => {
+      const entry = (id: string, quantity: number, updatedAt: number) => ({
+        id,
+        game: "mtg",
+        cardId: id,
+        printingId: id,
+        name: id,
+        setCode: "cmm",
+        collectorNumber: "1",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "en",
+        quantity,
+        createdAt: 1,
+        updatedAt,
+      })
+      localCardDb.upsertCollectionEntries([entry("same", 1, 1), entry("edited", 1, 1)])
+      offerCollectionClaim(`scope-tab-${decision}`, jest.fn())
+      const claim = currentCollectionClaim()
+      localCardDb.upsertCollectionEntries([entry("edited", 5, 2), entry("added", 7, 2)])
+      decideCollectionClaim(claim!, decision)
+
+      expect(currentCollectionClaim()).toMatchObject({ cards: 12 })
+      expect(
+        localCardDb
+          .listCollectionEntries({ ownerScope: `scope-tab-${decision}` })
+          .map(({ id }) => id),
+      ).toEqual(decision === "add" ? ["same"] : [])
+      decideCollectionClaim(currentCollectionClaim()!, "later")
+    },
+  )
+
+  it("keeps a place and a card another tab edits in the middle of the move", () => {
+    const place = { id: "box", kind: "binder" as const, game: "mtg", createdAt: 1 }
+    const ring = {
+      id: "ring",
+      game: "mtg",
+      cardId: "ring",
+      printingId: "ring",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "1",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 1,
+      binderId: "box",
+      createdAt: 1,
+      updatedAt: 3,
+    }
+    localCardDb.upsertBinder({ ...place, name: "Stale", updatedAt: 3 })
+    localCardDb.upsertBinder({ ...place, name: "Account", updatedAt: 4 }, "scope-tab")
+    localCardDb.upsertCollectionEntry(ring)
+    localCardDb.upsertCollectionEntry({ ...ring, quantity: 5, updatedAt: 4 }, "scope-tab")
+    offerCollectionClaim("scope-tab", jest.fn())
+    const claim = currentCollectionClaim()
+
+    const getBinder = localCardDb.getBinder.bind(localCardDb)
+    jest.spyOn(localCardDb, "getBinder").mockImplementation((id, scope) => {
+      if (scope === "scope-tab")
+        localCardDb.upsertBinder({ ...place, name: "Tab rename", updatedAt: 5 })
+      return getBinder(id, scope)
+    })
+    const getEntry = localCardDb.getCollectionEntry.bind(localCardDb)
+    jest.spyOn(localCardDb, "getCollectionEntry").mockImplementation((id, options) => {
+      if (options?.ownerScope === "scope-tab")
+        localCardDb.upsertCollectionEntry({ ...ring, quantity: 2, updatedAt: 5 })
+      return getEntry(id, options)
+    })
+    decideCollectionClaim(claim!, "add")
+
+    expect(localCardDb.listBinders()).toMatchObject([{ name: "Tab rename" }])
+    expect(localCardDb.listBinders(undefined, "scope-tab")).toMatchObject([{ name: "Account" }])
+    expect(localCardDb.listCollectionEntries()).toMatchObject([{ quantity: 2 }])
+    expect(localCardDb.listCollectionEntries({ ownerScope: "scope-tab" })).toMatchObject([
+      { quantity: 5 },
+    ])
+    expect(currentCollectionClaim()).toMatchObject({ cards: 2 })
+    decideCollectionClaim(currentCollectionClaim()!, "later")
   })
 
   it("restores a later write's before-image before an older, larger value under quota", () => {

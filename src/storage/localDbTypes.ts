@@ -98,6 +98,18 @@ export interface CollectionPageQuery {
   limit: number
 }
 
+export interface MovedCards {
+  binders: StoredBinder[]
+  entries: StoredCollectionEntry[]
+}
+
+export interface UnclaimedCards {
+  cards: number
+  /** why: `afterMove` runs inside the batch's transaction, so a moved card and its queued upload are saved together. Returns whether more are left. */
+  moveBatch(toScope: string, limit: number, afterMove: (moved: MovedCards) => void): boolean
+  markDecided(decidedKey: string): void
+}
+
 export interface LocalCardDb {
   readonly sharesLegacyStorage: boolean
   getKv(key: string): string | undefined
@@ -133,6 +145,8 @@ export interface LocalCardDb {
     includeDeleted?: boolean
     ownerScope?: string
   }): StoredCollectionEntry[]
+  listStoredEntriesById(ownerScope: string, afterId: string, limit: number): StoredCollectionEntry[]
+  unclaimedCards(decidedKeys: readonly string[]): UnclaimedCards
   findCollectionEntries(
     game: string,
     by: "cardId" | "printingId",

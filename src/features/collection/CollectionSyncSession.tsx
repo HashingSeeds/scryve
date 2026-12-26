@@ -8,14 +8,10 @@ import {
   useConnectedProfile,
 } from "@/features/connected/useConnectedProfile"
 import { scopedOwnerId } from "@/features/decks/decksSync"
+import { localCardDb } from "@/storage/localDb"
 
 import { offerCollectionClaim } from "./collectionClaim"
-import {
-  clearLeakedSyncOutbox,
-  localSyncRecords,
-  readSyncState,
-  releaseSyncScope,
-} from "./collectionOutbox"
+import { clearLeakedSyncOutbox, readSyncState, releaseSyncScope } from "./collectionOutbox"
 import { startCollectionSync } from "./collectionSync"
 
 function ProCollectionSync({ ownerId, scope }: { ownerId: string; scope: string }) {
@@ -48,7 +44,8 @@ function ClaimThenSync({
       Platform.OS !== "web" &&
       confirmedFree &&
       Boolean(syncState && (syncState.uploaded || syncState.cursor > 0)) &&
-      localSyncRecords(scope).length === 0
+      localCardDb.listBinders(undefined, scope).length === 0 &&
+      localCardDb.listStoredEntriesById(scope, "", 1).length === 0
     let stopOffer = offerCollectionClaim(scope, () => setDecided(scope), { includeMigrated })
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {
