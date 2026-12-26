@@ -274,6 +274,11 @@ describe("searchRules ranking", () => {
     expect(ids("wrat")[0]).toBe("701.8b")
   })
 
+  it("reads a finished abbreviation as its meaning before a term it happens to start", () => {
+    const [first] = searchRules({ ...rules, slang: { dec: "destroy" } }, "dec")
+    expect(first).toMatchObject({ kind: "rule", rule: { id: "701.8" } })
+  })
+
   it("finds a rule by a player's phrasing that shares none of its words", () => {
     expect(ids("recast general")[0]).toBe("903.8")
   })
@@ -460,6 +465,35 @@ describe("searchRules ranking", () => {
         .filter((r) => r.kind === "rule")
         .map((r) => r.rule.id),
     ).toEqual(["702.2", "702.3", "702.2a"])
+  })
+
+  it("keeps a term first while its name is typed, even through a shorter real word", () => {
+    const deaths: ComprehensiveRules = {
+      chapters: [
+        {
+          id: "7",
+          title: "Additional Rules",
+          sections: [
+            {
+              id: "702",
+              title: "Keyword Abilities",
+              rules: [
+                rule("702.2", "Deathtouch"),
+                rule("702.2a", "Deathtouch is a static ability."),
+                rule("702.93", "Undying returns a creature after its death."),
+              ],
+            },
+          ],
+        },
+      ],
+      glossary: [{ term: "Deathtouch", text: "A keyword ability.", ruleId: "702.2" }],
+      notice: [],
+    }
+    for (const typed of ["dea", "deat", "death", "deatht", "deathtouch"])
+      expect(searchRules(deaths, typed)[0]).toMatchObject({
+        kind: "term",
+        entry: { term: "Deathtouch" },
+      })
   })
 
   it("ranks a glossary term while its last word is still being typed", () => {

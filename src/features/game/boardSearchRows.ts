@@ -48,6 +48,8 @@ export interface BoardSearchRow {
 export type BoardSearchHit = Omit<BoardSearchRow, "tag"> & {
   tag?: "rule" | "ruling"
   exact?: boolean
+  /** why: a glossary term that starts with the typed text. */
+  leads?: boolean
 }
 
 const MAX_ROWS = 5
@@ -80,6 +82,7 @@ const nothingRow = (tab: BoardSearchTab, query: string): BoardSearchRow =>
       }
     : { key: "nothing", title: translate("board:search.nothing", { query }) }
 
+// why: a source leads while its first name holds the typed text, so the lists swap only when that name stops matching.
 function rulesLeadAll(
   query: string,
   cards: readonly BoardSearchHit[],
@@ -87,7 +90,9 @@ function rulesLeadAll(
 ) {
   if (cards.length === 0) return true
   if (cards[0]?.exact) return false
-  return Boolean(rules[0]?.exact) || query.split(/\s+/).filter(Boolean).length >= 3
+  if (rules[0]?.exact) return true
+  if (` ${cards[0]?.title.toLowerCase()}`.includes(` ${query}`)) return false
+  return Boolean(rules[0]?.leads) || query.split(/\s+/).filter(Boolean).length >= 3
 }
 
 function fillAll(
@@ -134,6 +139,7 @@ export function boardRuleRows(
               detail: result.entry.text,
               detailSegments: excerptSegments(result.entry.text),
               exact: result.entry.term.toLowerCase() === needle,
+              leads: result.leads,
               target: { kind: "rule", ruleId: citedId },
             },
           ]
