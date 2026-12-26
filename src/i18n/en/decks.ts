@@ -956,6 +956,17 @@ const decks = {
     build_other: "Built · move {{count}} cards to the deck",
   },
 
+  // Asked once per deck, before the first camera scan into a deck that isn't marked Built.
+  scanIntent: {
+    title: "What is this deck?",
+    list: "Just a list",
+    // Under Just a list: scanned cards go in the deck list and never in the player's collection.
+    listDetail: "Adds cards to the deck only",
+    own: "Cards I own",
+    // Under Cards I own: the scanner checks each card's exact printing, and the deck's Built switch turns on.
+    ownDetail: "Checks printings, adds to your collection, marks the deck Built",
+  },
+
   // The Buy missing sheet: compares stores for the cards a deck needs, then opens the chosen store's cart.
   checkout: {
     // Tab that shows one store's cart for checkout.

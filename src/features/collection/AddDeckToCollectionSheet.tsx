@@ -79,7 +79,7 @@ export function AddDeckToCollectionSheet({
     void revision
     void catalogSync.version
     if (!visible) return undefined
-    const plan = planDeckCollectionAdd(deck.game, cards)
+    const plan = planDeckCollectionAdd(deck.game, cards, deck.deckKey)
     const counts = new Map(
       collectionTotals([deck.game]).map((place) => [place.binderId, place.cards]),
     )
@@ -359,8 +359,8 @@ export function useMarkCardOwned(
   const revision = useCollectionRevision(enabled)
   const plan = useMemo(() => {
     void revision
-    return enabled ? planDeckCollectionAdd(deck.game, [card]) : undefined
-  }, [card, deck.game, enabled, revision])
+    return enabled ? planDeckCollectionAdd(deck.game, [card], deck.deckKey) : undefined
+  }, [card, deck.game, deck.deckKey, enabled, revision])
   if (!plan?.missingCards) return undefined
   return () => {
     if (deck.deckKey && deckPlace(deck.deckKey))

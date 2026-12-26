@@ -1,12 +1,15 @@
+import type { ComponentProps } from "react"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import type { ListProps } from "@/components/List"
 import { Text } from "@/components/Text"
+import { deckPlace, listCollectionEntries } from "@/features/collection/collectionStore"
 import { collectionTotals } from "@/features/collection/collectionView"
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
 
+import type { CardScanner } from "./CardScanner"
 import { CardSearch, type CardSearchCollection } from "./CardSearchScreen"
 
 const mockSearch = jest.fn()
@@ -21,6 +24,17 @@ jest.mock("@/utils/analytics", () => ({
   captureAnalytics: jest.fn(),
 }))
 jest.mock("@/features/decks/useCardNameIndex", () => ({ useCardNameIndex: () => undefined }))
+jest.mock("../../../modules/card-text-reader", () => ({
+  ...jest.requireActual("../../../modules/card-text-reader"),
+  canReadCardText: true,
+}))
+let mockScanner: ComponentProps<typeof CardScanner> | undefined
+jest.mock("./CardScanner", () => ({
+  CardScanner: (props: ComponentProps<typeof CardScanner>) => {
+    mockScanner = props
+    return null
+  },
+}))
 jest.mock("@/features/decks/useMagicCards", () => ({ useMagicCards: () => undefined }))
 
 let mockList: ListProps<unknown>
@@ -144,4 +158,117 @@ it("keeps every loaded owned row after a tap on a catalog card", async () => {
     await jest.advanceTimersByTimeAsync(1_000)
   })
   expect(view.getByText("252 rows")).toBeTruthy()
+})
+
+describe("scanning into a deck", () => {
+  const onAdd = jest.fn<string | undefined, [unknown]>(() => undefined)
+
+  function openDeck(game: string, deckKey: string) {
+    mockScanner = undefined
+    onAdd.mockClear()
+    catalogDb.replacePrintings(
+      game,
+      ["lob", "sdk"].map((setCode) => ({
+        game,
+        printingId: `${setCode}-1`,
+        cardId: "card-1",
+        name: "Dark Magician",
+        nameNormalized: "dark magician",
+        setCode,
+        collectorNumber: "1",
+        finishes: ["nonfoil"],
+      })),
+      "v1",
+    )
+    return render(
+      <ThemeProvider initialContext="dark">
+        <CardSearch
+          game={game}
+          format="standard"
+          deckCards={[]}
+          deckKey={deckKey}
+          deckName="Spellcasters"
+          onAdd={onAdd}
+          onRemove={jest.fn()}
+          onReplace={jest.fn()}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+  }
+
+  async function tap(view: ReturnType<typeof openDeck>, testID: string) {
+    await act(async () => {
+      fireEvent.press(view.getByTestId(testID))
+      await jest.advanceTimersByTimeAsync(1_000)
+    })
+  }
+
+  const scanExact = () =>
+    act(async () => {
+      await mockScanner?.addCards(
+        ["Dark Magician"],
+        [{ scanId: 1, printingId: "sdk-1", finish: "nonfoil", condition: "NM", language: "en" }],
+      )
+    })
+
+  it("asks once, and a list takes the card without a printing or an owned copy", async () => {
+    const view = openDeck("ygo", "deck-list")
+    await tap(view, "card-scan-button")
+    expect(mockScanner).toBeUndefined()
+    await tap(view, "deck-action-scan-list")
+    expect(mockScanner).toMatchObject({ namesOnly: true, deck: undefined })
+
+    await act(async () => {
+      await mockScanner?.addCards(
+        ["Dark Magician"],
+        [{ scanId: 1, finish: "nonfoil", condition: "NM", language: "en" }],
+      )
+    })
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ cardId: "card-1", printingId: undefined }),
+    )
+    expect(listCollectionEntries({ game: "ygo" })).toEqual([])
+    expect(deckPlace("deck-list")).toBeUndefined()
+    view.unmount()
+
+    const again = openDeck("ygo", "deck-list")
+    await tap(again, "card-scan-button")
+    expect(mockScanner).toMatchObject({ namesOnly: true })
+  })
+
+  it("keeps the first answer when a second tap lands while the question closes", async () => {
+    const view = openDeck("ygo", "deck-twice")
+    await tap(view, "card-scan-button")
+    const own = view.getByTestId("deck-action-scan-own")
+    const list = view.getByTestId("deck-action-scan-list")
+    await act(async () => {
+      fireEvent.press(list)
+      fireEvent.press(own)
+      await jest.advanceTimersByTimeAsync(1_000)
+    })
+    expect(mockScanner).toMatchObject({ namesOnly: true, deck: undefined })
+    expect(deckPlace("deck-twice")).toBeUndefined()
+  })
+
+  it("marks the deck built for owned cards and keeps the scanned printing", async () => {
+    const view = openDeck("ygo", "deck-own")
+    await tap(view, "card-scan-button")
+    await tap(view, "deck-action-scan-own")
+    expect(mockScanner?.namesOnly).toBe(false)
+    expect(deckPlace("deck-own")).toMatchObject({ name: "Spellcasters", game: "ygo" })
+    await scanExact()
+    expect(listCollectionEntries({ game: "ygo" })).toEqual([
+      expect.objectContaining({ printingId: "sdk-1", binderId: "deck-own" }),
+    ])
+  })
+
+  it("keeps reading the printing in a list when one name covers several cards", async () => {
+    const view = openDeck("onepiece", "deck-op")
+    await tap(view, "card-scan-button")
+    await tap(view, "deck-action-scan-list")
+    expect(mockScanner?.namesOnly).toBe(false)
+    await scanExact()
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ printingId: "sdk-1" }))
+  })
 })

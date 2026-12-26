@@ -1,4 +1,5 @@
 import { printingKey, type DeckCard } from "@/features/decks/deckCards"
+import { isListDeck } from "@/features/decks/deckScanIntent"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
@@ -19,6 +20,7 @@ import {
   type StoredBinder,
   type StoredCollectionEntry,
 } from "./collectionStore"
+import { systemCommerceCapabilities } from "./systemCapabilities"
 
 export interface DeckOwnershipItem {
   name: string
@@ -274,7 +276,7 @@ function defaultFinish(printing: CatalogPrinting | undefined): string {
   return printing.finishes.includes("nonfoil") ? "nonfoil" : printing.finishes[0]
 }
 
-function resolveDeckCollectionRow(game: string, card: DeckCard) {
+function resolveDeckCollectionRow(game: string, card: DeckCard, listOnly: boolean) {
   const rawPrintingId = card.scryfallId ?? card.printingId
   const normalized = normalizePrintingName(card.name)
   const nameKey = `name:${normalized}`
@@ -288,12 +290,17 @@ function resolveDeckCollectionRow(game: string, card: DeckCard) {
       : []
   const candidates = rawPrintingId ? [] : byCardId.length > 0 ? byCardId : byName
   const fallbackPrinting = exactPrinting ?? candidates[0]
+  // why: Magic deck cards must carry a printing, so a card scanned by name holds a default nobody chose.
+  const guessed = rawPrintingId
+    ? listOnly &&
+      (!exactPrinting || catalogDb.findPrintingsByCardId(game, exactPrinting.cardId).length > 1)
+    : candidates.length > 1
 
   const input: AddCollectionCardInput = {
     game,
     cardId,
     printingId: fallbackPrinting?.printingId ?? rawPrintingId ?? `deck:${normalized}`,
-    ...(candidates.length > 1 ? { printingUnconfirmed: true } : {}),
+    ...(guessed ? { printingUnconfirmed: true } : {}),
     name: fallbackPrinting?.name ?? card.name,
     setCode: fallbackPrinting?.setCode ?? "",
     collectorNumber: fallbackPrinting?.collectorNumber ?? "",
@@ -308,7 +315,12 @@ function resolveDeckCollectionRow(game: string, card: DeckCard) {
 export function planDeckCollectionAdd(
   game: string,
   cards: readonly DeckCard[],
+  deckKey?: string,
 ): DeckCollectionAddPlan {
+  const listOnly =
+    deckKey !== undefined &&
+    !systemCommerceCapabilities(game).printingLevelIdentity &&
+    isListDeck(deckKey)
   const rows: {
     cardId: string
     nameKey: string
@@ -321,7 +333,7 @@ export function planDeckCollectionAdd(
 
   for (const [index, card] of cards.entries()) {
     if (card.quantity <= 0) continue
-    const resolved = resolveDeckCollectionRow(game, card)
+    const resolved = resolveDeckCollectionRow(game, card, listOnly)
     if (!resolved.hasPrinting) hasUnresolvedPrinting = true
     const row = { ...resolved, left: card.quantity, key: `${index}:${printingKey(card)}` }
     rows.push(row)
