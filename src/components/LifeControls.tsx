@@ -675,12 +675,11 @@ export function LifeControls({
             lifeWidth,
             signLength: restReach,
           })
-          const signSize = outlined ? targetOutlineSize : glyphInk
           const sign: Box = {
-            left: glyphFloor + restReach - signSize,
-            top: (crossRun - signSize) / 2,
-            width: signSize,
-            height: signSize,
+            left: glyphFloor + restReach - glyphInk,
+            top: (crossRun - glyphInk) / 2,
+            width: glyphInk,
+            height: glyphInk,
           }
           // why: the grid sits at the reader's left, so only the sign there can be under it. The sign stops short of the total's tap target, and moves by a margin because padding would also widen its tap zone.
           const signShift =
@@ -691,8 +690,7 @@ export function LifeControls({
                   gap: 0,
                   run,
                   lifeWidth: lifeWidth + 2 * TOTAL_TARGET_PAD,
-                  // why: the ring takes no touches, so only the − inside it has to stop there.
-                  signLength: (signSize + glyphInk) / 2,
+                  signLength: glyphInk,
                 }) - sign.left
               : 0
           const deltaSize = showingDelta
