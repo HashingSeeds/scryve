@@ -759,13 +759,23 @@ function useRuleHits(
   useEffect(() => {
     if (!source || !needed || loaded) return
     const stored = loadStoredRules(source)?.rules
+    if (stored) return setLoaded(stored)
     let active = true
-    const found = stored ? withPlayerQuestions(source, stored) : downloadRules(source)
-    found.then((next) => active && setLoaded(next)).catch(() => {})
+    downloadRules(source)
+      .then((next) => active && setLoaded(next))
+      .catch(() => {})
     return () => {
       active = false
     }
   }, [loaded, needed, source])
+  useEffect(() => {
+    if (!source || !loaded) return
+    let active = true
+    void withPlayerQuestions(source, loaded).then((next) => active && setLoaded(next))
+    return () => {
+      active = false
+    }
+  }, [loaded, source])
   const glossaryTerms = useMemo(
     () => new Set(loaded?.glossary?.map((entry) => entry.term.toLowerCase()) ?? []),
     [loaded],

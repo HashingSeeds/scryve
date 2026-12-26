@@ -516,19 +516,26 @@ describe("player questions", () => {
   const found = (rules: comprehensiveRules.ComprehensiveRules) =>
     comprehensiveRules.searchRules(rules, "buddy").length
 
-  it("searches the rules alone when the questions can't be read, then adds them once they can", async () => {
+  it("keeps the rules searchable when the questions can't be read, and adds them on the next try", async () => {
     const store = memoryStore()
-    jest.mocked(readPlayerQuestions).mockRejectedValueOnce(new Error("no file"))
     const plain = await downloadRules(MAGIC, store, async () => ({
       ok: true,
       status: 200,
       text: async () => SOURCE,
     }))
+    const read = jest.mocked(readPlayerQuestions).mockClear()
+    read.mockRejectedValueOnce(new Error("no file"))
+    expect(await withPlayerQuestions(MAGIC, plain, store)).toBe(plain)
     expect(found(plain)).toBe(0)
 
-    jest.mocked(readPlayerQuestions).mockResolvedValueOnce(questions)
-    const complete = await withPlayerQuestions(MAGIC, plain, store)
-    expect(found(complete)).toBe(1)
-    expect(loadStoredRules(MAGIC, store)?.rules).toBe(complete)
+    read.mockResolvedValueOnce(questions)
+    const [board, screen] = await Promise.all([
+      withPlayerQuestions(MAGIC, plain, store),
+      withPlayerQuestions(MAGIC, plain, store),
+    ])
+    expect(found(board)).toBe(1)
+    expect(screen).toBe(board)
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(loadStoredRules(MAGIC, store)?.rules).toBe(board)
   })
 })
