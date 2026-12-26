@@ -3181,6 +3181,7 @@ function ScanSession({
                 ocrBands={scanBands}
                 cardAspect={scanSpec.cardAspect}
                 artBand={scanSpec.artBand}
+                colorRegions={scanSpec.colorRegions}
                 faceSignatures={
                   Boolean(systemCaps.faceSignatures) || systemCaps.finishes.includes("foil")
                 }

@@ -107,6 +107,10 @@ class CardTextReaderModule : Module() {
         view.energySymbols = enabled ?: false
       }
 
+      Prop("colorRegions") { view: CardTextCameraView, regions: List<Map<String, Any>>? ->
+        view.setColorRegions(regions)
+      }
+
       OnViewDestroys { view -> view.release() }
     }
   }

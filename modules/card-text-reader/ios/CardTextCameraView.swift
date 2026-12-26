@@ -97,6 +97,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   private var artBand: OcrBand?
   private var faceSignatures = true
   private var energySymbols = false
+  private var colorRegions: [ColorRegion] = []
   private var accurateFallback = false
   private var foilMatcher = FoilMatcher.make(languages: defaultFoilLanguages)
   private var bulkMode = false
@@ -213,6 +214,13 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   func setEnergySymbols(_ enabled: Bool) {
     frames.async { [weak self] in
       self?.energySymbols = enabled
+    }
+  }
+
+  func setColorRegions(_ raw: [[String: Any]]?) {
+    let regions = parseColorRegions(raw)
+    frames.async { [weak self] in
+      self?.colorRegions = regions
     }
   }
 
@@ -501,6 +509,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let hashedBand = artBand
     let includeFaceSignatures = faceSignatures
     let includeEnergy = energySymbols
+    let regions = colorRegions
     let frameStartMs = ProcessInfo.processInfo.systemUptime * 1000.0
     let cycleId = acquisitionTimer.beginFrame(
       atMs: frameStartMs,
@@ -538,6 +547,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         artBand: hashedBand,
         faceSignatures: includeFaceSignatures,
         energySymbols: includeEnergy,
+        colorRegions: regions,
         startedAtMs: frameStartMs,
         cycleId: effectiveCycleId,
         newlyLatchedOutlineMs: newlyLatchedOutlineMs
@@ -877,6 +887,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     artBand: OcrBand?,
     faceSignatures: Bool,
     energySymbols: Bool,
+    colorRegions: [ColorRegion],
     startedAtMs: Double,
     cycleId: Int,
     newlyLatchedOutlineMs: Double?
@@ -958,6 +969,9 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       if energySymbols, let energy = sampleEnergy(buffer, card: card) {
         photo["energy"] = energy
       }
+      if !colorRegions.isEmpty, let cells = sampleColorRegions(buffer, card: card, regions: colorRegions) {
+        photo["regionColors"] = cells
+      }
     }
     let finishedAtMs = ProcessInfo.processInfo.systemUptime * 1000.0
     photo["processingMs"] = max(0, finishedAtMs - startedAtMs)
@@ -1007,6 +1021,40 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   }
 
   private func sampleEnergy(_ buffer: CVPixelBuffer, card: VNRectangleObservation) -> [String: String]? {
+    withCardPixels(buffer) { lumaAt, pixelAt in
+      energySample(
+        topLeft: card.topLeft,
+        topRight: card.topRight,
+        bottomLeft: card.bottomLeft,
+        bottomRight: card.bottomRight,
+        lumaAt: lumaAt,
+        pixelAt: pixelAt
+      )
+    }
+  }
+
+  private func sampleColorRegions(
+    _ buffer: CVPixelBuffer,
+    card: VNRectangleObservation,
+    regions: [ColorRegion]
+  ) -> [String: String]? {
+    withCardPixels(buffer) { _, pixelAt in
+      colorRegionCells(
+        regions,
+        topLeft: card.topLeft,
+        topRight: card.topRight,
+        bottomLeft: card.bottomLeft,
+        bottomRight: card.bottomRight,
+        pixelAt: pixelAt
+      )
+    }
+  }
+
+  /// Runs `body` with readers for the frame's full-range BT.601 colors at normalized Vision points.
+  private func withCardPixels<Result>(
+    _ buffer: CVPixelBuffer,
+    _ body: (_ lumaAt: (CGFloat, CGFloat) -> Int, _ pixelAt: (CGFloat, CGFloat) -> EnergyPixel) -> Result
+  ) -> Result? {
     let format = CVPixelBufferGetPixelFormatType(buffer)
     guard
       format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -1039,19 +1087,15 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       }
       return CFEqual(matrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
     }()
-    return energySample(
-      topLeft: card.topLeft,
-      topRight: card.topRight,
-      bottomLeft: card.bottomLeft,
-      bottomRight: card.bottomRight,
-      lumaAt: { vx, vy in
+    return body(
+      { vx, vy in
         let bx = max(0, min(bufW - 1, Int(((1 - vy) * CGFloat(bufW - 1)).rounded())))
         let by = max(0, min(bufH - 1, Int(((1 - vx) * CGFloat(bufH - 1)).rounded())))
         let rawY = Int(luma[by * lumaStride + bx])
         guard videoRange else { return rawY }
         return max(0, min(255, (rawY - 16) * 255 / 219))
       },
-      pixelAt: { vx, vy in
+      { vx, vy in
         let bx = max(0, min(bufW - 1, Int(((1 - vy) * CGFloat(bufW - 1)).rounded())))
         let by = max(0, min(bufH - 1, Int(((1 - vx) * CGFloat(bufH - 1)).rounded())))
         let cx = min(chromaW - 1, bx * chromaW / bufW)

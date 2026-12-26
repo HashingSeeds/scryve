@@ -16,6 +16,7 @@ import { normalizePrintingName } from "../../src/features/collection/cardPricing
 import {
   createScanCatalogLookup,
   resolveScannedPrinting,
+  storeCatalogSetBorders,
   storeCatalogSetYears,
   syncCatalogPrintingsAndPrices,
 } from "../../src/features/collection/catalogSync"
@@ -52,6 +53,7 @@ export type ReplayRecord = {
   artHash?: string
   signature?: string
   energy?: CardEnergySample
+  regionColors?: Record<string, string>
 }
 
 export type PhotoDecision = ScanDecision & {
@@ -105,6 +107,7 @@ function hydrateFromDir(game: string, dir: string) {
   catalogDb.replacePrintings(game, rows, pack.version)
   rows.length = 0
   storeCatalogSetYears(game, pack.setYears)
+  storeCatalogSetBorders(game, pack.setBorders)
   const pricePack = decodeMtgPricesPack(
     JSON.parse(gunzipIfPacked(readFileSync(join(dir, "prices.json"))).toString("utf8")),
   )
@@ -170,6 +173,7 @@ export function toPhoto(record: ReplayRecord): CardPhotoText {
     artHash: record.artHash,
     signature: record.signature,
     energy: record.energy,
+    regionColors: record.regionColors,
     nativeScan: 2,
   } as unknown as CardPhotoText
 }
