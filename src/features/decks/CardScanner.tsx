@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react"
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react"
 import {
   AppState,
   Linking,
@@ -11,7 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native"
-import type { ImageStyle, LayoutRectangle, TextStyle, ViewStyle } from "react-native"
+import type { ImageStyle, LayoutRectangle, StyleProp, TextStyle, ViewStyle } from "react-native"
 import { useCameraPermissions } from "expo-camera"
 import * as ScreenOrientation from "expo-screen-orientation"
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler"
@@ -32,7 +32,7 @@ import { BottomActionBar } from "@/components/BottomActionBar"
 import { Button } from "@/components/Button"
 import { CardImage } from "@/components/CardImage"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
-import { Header } from "@/components/Header"
+import { Header, HEADER_HEIGHT } from "@/components/Header"
 import { Icon, type IconTypes } from "@/components/Icon"
 import { List } from "@/components/List"
 import { Screen } from "@/components/Screen"
@@ -612,7 +612,6 @@ export function ScanReplacePickerSheet({
 // why: a game switch remounts only the session inside, so the Modal stays presented instead of sliding away and back.
 export function CardScanner(props: CardScannerProps) {
   const requestCloseRef = useRef<() => void>(undefined)
-  const [initialPickerOpen, setInitialPickerOpen] = useState(Boolean(props.openGamePicker))
   useEffect(() => {
     void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(
       () => undefined,
@@ -621,13 +620,7 @@ export function CardScanner(props: CardScannerProps) {
   }, [])
   return (
     <Modal visible animationType="slide" onRequestClose={() => requestCloseRef.current?.()}>
-      <ScanSession
-        key={props.game}
-        {...props}
-        openGamePicker={initialPickerOpen}
-        onGamePickerClosed={() => setInitialPickerOpen(false)}
-        requestCloseRef={requestCloseRef}
-      />
+      <ScanSession key={props.game} {...props} requestCloseRef={requestCloseRef} />
     </Modal>
   )
 }
@@ -655,7 +648,6 @@ function ScanSession({
   sessionTotalCents,
   initialSetLock,
   openGamePicker = false,
-  onGamePickerClosed,
   into,
   deck,
   replaceTargets,
@@ -663,7 +655,6 @@ function ScanSession({
   onClose,
   requestCloseRef,
 }: CardScannerProps & {
-  onGamePickerClosed?: () => void
   requestCloseRef: RefObject<(() => void) | undefined>
 }) {
   const insets = useSafeAreaInsets()
@@ -933,7 +924,6 @@ function ScanSession({
   const [choosingGame, setChoosingGame] = useState(
     Boolean(openGamePicker && onGameChange && scannableSystems.length > 1),
   )
-  const pendingGame = useRef<CollectionGame>(undefined)
   const systemLabel = collectionGameLabel(game)
   const [setLockDraft, setSetLockDraft] = useState(initialSetLock?.toUpperCase() ?? "")
   const scanState = useRef(newScanSession())
@@ -2806,6 +2796,10 @@ function ScanSession({
     onClose()
   }
   requestCloseRef.current = () => {
+    if (choosingGame) {
+      setChoosingGame(false)
+      return
+    }
     if (replacingCard) {
       setReplacingCard(undefined)
       return
@@ -3220,7 +3214,11 @@ function ScanSession({
 
   return (
     <>
-      <GestureHandlerRootView style={$screen}>
+      <GestureHandlerRootView
+        style={$screen}
+        accessibilityElementsHidden={choosingGame}
+        importantForAccessibility={choosingGame ? "no-hide-descendants" : "auto"}
+      >
         <Screen
           preset="fixed"
           safeAreaEdges={[]}
@@ -4164,110 +4162,99 @@ function ScanSession({
         </Sheet>
       ) : null}
       {pickingFinish ? (
-        <>
-          <Pressable
-            testID="card-scan-finish-backdrop"
-            style={$reviewMenuScrim}
-            accessibilityRole="button"
-            accessibilityLabel={translate("common:close")}
-            onPress={() => {
-              finishActivePrompt(pickingFinish.id, "finish", "dismissed")
-              setPickingFinish(undefined)
-            }}
-          />
-          <Animated.View
-            testID="card-scan-finish-sheet"
-            entering={reducedMotion ? undefined : FadeIn.duration(140)}
-            exiting={reducedMotion ? undefined : FadeOut.duration(110)}
-            style={[
-              themed($reviewPopover),
-              $barPopover,
-              (() => {
-                const top = readoutRect ? readoutRect.y + readoutRect.height + 6 : 220
-                const start = readoutRect ? readoutRect.x + PREVIEW_IMAGE.width + 16 : spacing.md
-                const maxHeight = Math.max(160, screenHeight - top - insets.bottom - 16)
-                return { top, start, maxHeight }
-              })(),
-            ]}
-          >
-            <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
-              {pickingFinishInfo.choices.map((choice, index) => {
-                const finishCatalogGame = localizedCatalogGame(game, pickingFinish.language)
-                const activeVariant =
-                  pickingFinishInfo.printing &&
-                  copyVariant(pickingFinishInfo.printing, pickingFinish.finish, game)
-                const selected = activeVariant
-                  ? choice.variant?.toLowerCase() === activeVariant.toLowerCase()
-                  : choice.printing.printingId === pickingFinish.printingId &&
-                    !choice.variant &&
-                    choice.finish === pickingFinish.finish
-                const price = lookupPrintingPrice(
-                  finishCatalogGame,
-                  choice.printing.printingId,
-                  choice.finish,
-                  pickingFinish.condition,
-                )
-                return (
-                  <TouchableOpacity
-                    key={choice.key}
-                    testID={`deck-action-${choice.key}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    style={[themed($reviewPopoverAction), $barPopoverRow]}
-                    onPress={() => {
-                      const target = pickingFinish
-                      setPickingFinish(undefined)
-                      finishActivePrompt(
-                        target.id,
-                        "finish",
-                        choice.finish === target.finish &&
-                          choice.printing.printingId === target.printingId
-                          ? "confirmed"
-                          : "changed",
-                        index + 1,
-                      )
-                      editCard(target, {
-                        printing: choice.printing,
-                        finish: choice.finish,
-                        condition: target.condition,
-                        language: target.language,
-                        retailCents: price.retailCents,
-                        buylistCents: price.buylistCents,
-                        confirmed: { finish: true },
-                      })
-                    }}
-                  >
-                    <View style={$finishOptionLeft}>
-                      <View style={$finishSwatch}>
-                        <CardFinishIcon
-                          kind={finishMarkKind(choice.finish, choice.variant)}
-                          size={22}
-                        />
-                      </View>
-                      <Text
-                        size="sm"
-                        weight={selected ? "semiBold" : "medium"}
-                        style={selected ? { color: theme.colors.tint } : undefined}
-                        text={choice.variant ?? translate(`decks:cardScan.finish.${choice.finish}`)}
+        <ScanPopover
+          name="finish"
+          onClose={() => {
+            finishActivePrompt(pickingFinish.id, "finish", "dismissed")
+            setPickingFinish(undefined)
+          }}
+          style={[
+            $barPopover,
+            (() => {
+              const top = readoutRect ? readoutRect.y + readoutRect.height + 6 : 220
+              const start = readoutRect ? readoutRect.x + PREVIEW_IMAGE.width + 16 : spacing.md
+              const maxHeight = Math.max(160, screenHeight - top - insets.bottom - 16)
+              return { top, start, maxHeight }
+            })(),
+          ]}
+        >
+          <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
+            {pickingFinishInfo.choices.map((choice, index) => {
+              const finishCatalogGame = localizedCatalogGame(game, pickingFinish.language)
+              const activeVariant =
+                pickingFinishInfo.printing &&
+                copyVariant(pickingFinishInfo.printing, pickingFinish.finish, game)
+              const selected = activeVariant
+                ? choice.variant?.toLowerCase() === activeVariant.toLowerCase()
+                : choice.printing.printingId === pickingFinish.printingId &&
+                  !choice.variant &&
+                  choice.finish === pickingFinish.finish
+              const price = lookupPrintingPrice(
+                finishCatalogGame,
+                choice.printing.printingId,
+                choice.finish,
+                pickingFinish.condition,
+              )
+              return (
+                <TouchableOpacity
+                  key={choice.key}
+                  testID={`deck-action-${choice.key}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  style={[themed($reviewPopoverAction), $barPopoverRow]}
+                  onPress={() => {
+                    const target = pickingFinish
+                    setPickingFinish(undefined)
+                    finishActivePrompt(
+                      target.id,
+                      "finish",
+                      choice.finish === target.finish &&
+                        choice.printing.printingId === target.printingId
+                        ? "confirmed"
+                        : "changed",
+                      index + 1,
+                    )
+                    editCard(target, {
+                      printing: choice.printing,
+                      finish: choice.finish,
+                      condition: target.condition,
+                      language: target.language,
+                      retailCents: price.retailCents,
+                      buylistCents: price.buylistCents,
+                      confirmed: { finish: true },
+                    })
+                  }}
+                >
+                  <View style={$finishOptionLeft}>
+                    <View style={$finishSwatch}>
+                      <CardFinishIcon
+                        kind={finishMarkKind(choice.finish, choice.variant)}
+                        size={22}
                       />
                     </View>
-                    <View style={$finishOptionRight}>
-                      {price.retailCents !== undefined ? (
-                        <Text
-                          size="xs"
-                          tone="dim"
-                          style={$tabular}
-                          text={formatCurrency(price.retailCents, "USD")}
-                        />
-                      ) : null}
-                      {selected ? <Icon icon="check" size={14} color={theme.colors.tint} /> : null}
-                    </View>
-                  </TouchableOpacity>
-                )
-              })}
-            </ScrollView>
-          </Animated.View>
-        </>
+                    <Text
+                      size="sm"
+                      weight={selected ? "semiBold" : "medium"}
+                      style={selected ? { color: theme.colors.tint } : undefined}
+                      text={choice.variant ?? translate(`decks:cardScan.finish.${choice.finish}`)}
+                    />
+                  </View>
+                  <View style={$finishOptionRight}>
+                    {price.retailCents !== undefined ? (
+                      <Text
+                        size="xs"
+                        tone="dim"
+                        style={$tabular}
+                        text={formatCurrency(price.retailCents, "USD")}
+                      />
+                    ) : null}
+                    {selected ? <Icon icon="check" size={14} color={theme.colors.tint} /> : null}
+                  </View>
+                </TouchableOpacity>
+              )
+            })}
+          </ScrollView>
+        </ScanPopover>
       ) : null}
       {pickingPrinting || searching ? (
         <PrintingPickerSheet
@@ -4327,30 +4314,28 @@ function ScanSession({
           }}
         />
       ) : null}
-      {onGameChange && scannableSystems.length > 1 ? (
-        <DeckActionsSheet
-          testID="card-scan-system-sheet"
-          visible={choosingGame}
-          actions={scannableSystems.map((id) => ({
-            id: `scan-system-${id}`,
-            label: collectionGameLabel(id),
-            selected: id === game,
-            onPress: () => {
-              if (id !== game) pendingGame.current = id
-              setChoosingGame(false)
-              onGamePickerClosed?.()
-            },
-          }))}
-          onClose={() => {
-            setChoosingGame(false)
-            onGamePickerClosed?.()
-          }}
-          onDismissed={() => {
-            const next = pendingGame.current
-            pendingGame.current = undefined
-            if (next) switchGame(next)
-          }}
-        />
+      {choosingGame ? (
+        <ScanPopover
+          name="system"
+          onClose={() => setChoosingGame(false)}
+          style={[
+            $systemPopover,
+            { top: insets.top + HEADER_HEIGHT, start: (screenWidth - SYSTEM_POPOVER_WIDTH) / 2 },
+          ]}
+        >
+          {scannableSystems.map((id) => (
+            <ScanPopoverRow
+              key={id}
+              testID={`card-scan-system-${id}`}
+              label={collectionGameLabel(id)}
+              selected={id === game}
+              onPress={() => {
+                setChoosingGame(false)
+                if (id !== game) switchGame(id)
+              }}
+            />
+          ))}
+        </ScanPopover>
       ) : null}
       {hasPokemonLanguagePicker ? (
         <DeckActionsSheet
@@ -4558,62 +4543,105 @@ function ScanSession({
         </View>
       </Sheet>
       {pickingLanguage ? (
-        <>
-          <Pressable
-            testID="card-scan-language-backdrop"
-            style={$reviewMenuScrim}
-            accessibilityRole="button"
-            accessibilityLabel={translate("common:close")}
-            onPress={() => setPickingLanguage(undefined)}
-          />
-          <Animated.View
-            testID="card-scan-language-sheet"
-            entering={reducedMotion ? undefined : FadeIn.duration(140)}
-            exiting={reducedMotion ? undefined : FadeOut.duration(110)}
-            style={[
-              themed($reviewPopover),
-              $languagePopover,
-              (() => {
-                const top = readoutRect ? readoutRect.y + readoutRect.height + 6 : 220
-                const maxHeight = Math.min(
-                  280,
-                  Math.max(160, screenHeight - top - insets.bottom - 16),
-                )
-                return { top, end: spacing.md, maxHeight }
-              })(),
-            ]}
-          >
-            <ScrollView bounces={false} showsVerticalScrollIndicator>
-              {COLLECTOR_LANGUAGES.map((code) => {
-                const selected = code === pickingLanguage.language
-                return (
-                  <TouchableOpacity
-                    key={code}
-                    testID={`scan-language-${code}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    style={[themed($reviewPopoverAction), $barPopoverRow]}
-                    onPress={() => {
-                      const target = pickingLanguage
-                      setPickingLanguage(undefined)
-                      editCopy(target, { language: code })
-                    }}
-                  >
-                    <Text
-                      size="sm"
-                      weight={selected ? "semiBold" : "medium"}
-                      style={selected ? { color: theme.colors.tint } : undefined}
-                      text={code.toUpperCase()}
-                    />
-                    {selected ? <Icon icon="check" size={14} color={theme.colors.tint} /> : null}
-                  </TouchableOpacity>
-                )
-              })}
-            </ScrollView>
-          </Animated.View>
-        </>
+        <ScanPopover
+          name="language"
+          onClose={() => setPickingLanguage(undefined)}
+          style={[
+            $languagePopover,
+            (() => {
+              const top = readoutRect ? readoutRect.y + readoutRect.height + 6 : 220
+              const maxHeight = Math.min(
+                280,
+                Math.max(160, screenHeight - top - insets.bottom - 16),
+              )
+              return { top, end: spacing.md, maxHeight }
+            })(),
+          ]}
+        >
+          <ScrollView bounces={false} showsVerticalScrollIndicator>
+            {COLLECTOR_LANGUAGES.map((code) => (
+              <ScanPopoverRow
+                key={code}
+                testID={`scan-language-${code}`}
+                label={code.toUpperCase()}
+                selected={code === pickingLanguage.language}
+                onPress={() => {
+                  const target = pickingLanguage
+                  setPickingLanguage(undefined)
+                  editCopy(target, { language: code })
+                }}
+              />
+            ))}
+          </ScrollView>
+        </ScanPopover>
       ) : null}
     </>
+  )
+}
+
+// why: iOS refuses a native sheet while another is coming or going, and its button then does nothing, so these menus are plain views.
+function ScanPopover({
+  name,
+  style,
+  onClose,
+  children,
+}: {
+  name: "finish" | "language" | "system"
+  style: StyleProp<ViewStyle>
+  onClose: () => void
+  children: ReactNode
+}) {
+  const { themed } = useAppTheme()
+  const reducedMotion = useReducedMotion()
+  return (
+    <>
+      <Pressable
+        testID={`card-scan-${name}-backdrop`}
+        style={$reviewMenuScrim}
+        accessibilityRole="button"
+        accessibilityLabel={translate("common:close")}
+        onPress={onClose}
+      />
+      <Animated.View
+        testID={`card-scan-${name}-sheet`}
+        entering={reducedMotion ? undefined : FadeIn.duration(140)}
+        exiting={reducedMotion ? undefined : FadeOut.duration(110)}
+        style={[themed($reviewPopover), style]}
+      >
+        {children}
+      </Animated.View>
+    </>
+  )
+}
+
+function ScanPopoverRow({
+  testID,
+  label,
+  selected,
+  onPress,
+}: {
+  testID: string
+  label: string
+  selected: boolean
+  onPress: () => void
+}) {
+  const { theme, themed } = useAppTheme()
+  return (
+    <TouchableOpacity
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      style={[themed($reviewPopoverAction), $barPopoverRow]}
+      onPress={onPress}
+    >
+      <Text
+        size="sm"
+        weight={selected ? "semiBold" : "medium"}
+        style={selected ? { color: theme.colors.tint } : undefined}
+        text={label}
+      />
+      {selected ? <Icon icon="check" size={14} color={theme.colors.tint} /> : null}
+    </TouchableOpacity>
   )
 }
 
@@ -4772,6 +4800,8 @@ const $barPopover: ViewStyle = {
   minWidth: 210,
   maxWidth: 260,
 }
+const SYSTEM_POPOVER_WIDTH = 210
+const $systemPopover: ViewStyle = { width: SYSTEM_POPOVER_WIDTH }
 const $languagePopover: ViewStyle = {
   width: 112,
 }
