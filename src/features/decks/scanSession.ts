@@ -19,6 +19,7 @@ import {
   collectorHintFromCardBottom,
   collectorKey,
   matchesVariantHint,
+  printsMagicRarity,
   sameScanFrame,
   scanFrameKey,
   scanFrameName,
@@ -93,7 +94,7 @@ export type ScanSessionState = {
   scanIdByKey: Map<string, number>
   seenAt: Map<string, number>
   lastFrameKey?: string
-  starSeen?: { setCode: string; collectorNumber: string; at: number }
+  starSeen?: { setCodes: string[]; collectorNumber: string; at: number }
   languageRead?: { key: string; last?: string; agreed?: string }
   readSets: string[]
   starredAccept?: {
@@ -265,7 +266,7 @@ function starMatches(
     printing?.setCode &&
     printing.collectorNumber &&
     now - star.at <= IN_FRAME_UPGRADE_WINDOW_MS &&
-    [star.setCode, `t${star.setCode}`].includes(printing.setCode.toLowerCase()) &&
+    star.setCodes.includes(printing.setCode.toLowerCase()) &&
     collectorKey(printing.collectorNumber) === star.collectorNumber,
   )
 }
@@ -592,7 +593,11 @@ export function stepScanSession(
     const hint = collectorHintFromCardBottom(frameBottomLines, profile)
     const setCode = (hint.setCode || lockedSet).toLowerCase()
     if (setCode && hint.collectorNumber) {
-      state.starSeen = { setCode, collectorNumber: collectorKey(hint.collectorNumber), at: now }
+      state.starSeen = {
+        setCodes: printsMagicRarity(frameBottomLines) ? [setCode] : [setCode, `t${setCode}`],
+        collectorNumber: collectorKey(hint.collectorNumber),
+        at: now,
+      }
       const last = state.lastAccepted
       if (last?.finish === "nonfoil" && !ctx.finishLocked && starMatches(state, last, now))
         upgrade({

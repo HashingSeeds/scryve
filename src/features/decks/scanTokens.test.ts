@@ -165,7 +165,10 @@ describe("Magic tokens", () => {
     expect(step?.judgment.printing).toBe("ambiguous")
   })
 
-  it("adds a foil token when its star shows in the frame before its title", () => {
+  it.each([
+    ["its own star", "013/017 T", "foil"],
+    ["not the star of a card sharing its number", "013/281 C", "nonfoil"],
+  ])("takes its finish from a star seen just before its title: %s", (_, numberBefore, finish) => {
     catalogDb.replacePrintings(
       "mtg",
       [
@@ -176,9 +179,9 @@ describe("Magic tokens", () => {
       "v2",
     )
     const step = accepted("mtg", ["TREASURE"], ["013/017 T", "SNC • EN"], {
-      bottomBefore: ["013/017 T", "SNC ★ EN"],
+      bottomBefore: [numberBefore, "SNC ★ EN"],
     })
-    expect(step?.resolved.finish).toBe("foil")
+    expect(step?.resolved.finish).toBe(finish)
   })
 
   it("does not take wrapped rules text for a type line", () => {
