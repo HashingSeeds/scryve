@@ -489,6 +489,26 @@ describe("catalogSync", () => {
       expect(resolveScannedPrinting("mtg", "Swamp", {}).printing?.setCode).toBe("10e")
     })
 
+    it("guess an unread printing from the sets this scan already read", () => {
+      catalogDb.replacePrintings(
+        "mtg",
+        [
+          swamp("10e", "372", "Dan Frazier"),
+          { ...swamp("40k", "181", "Jung Park"), finishes: ["foil"], tcgplayerId: 1 },
+          swamp("zen", "238", "Jung Park"),
+        ],
+        "v1",
+      )
+      const guess = (hint: object, options?: object) =>
+        resolveScannedPrinting("mtg", "Swamp", hint, options).printing?.setCode
+      expect(guess({ sessionSets: ["fdn", "40k", "zen"] })).toBe("40k")
+      expect(guess({ sessionSets: ["40k"], artist: "Dan Frazier" })).toBe("10e")
+      expect(guess({ sessionSets: ["40k", "zen"] }, { finish: "nonfoil", finishKnown: true })).toBe(
+        "zen",
+      )
+      expect(guess({ sessionSets: ["40k"] }, { finish: "nonfoil", finishKnown: true })).toBe("10e")
+    })
+
     it("leave the artist out once a set code reads", () => {
       expect(scanHintForCard("mtg", "Swamp", ["238/249 L", "ZEN • EN Lars Grant-West"])).toEqual({
         setCode: "zen",

@@ -370,6 +370,7 @@ export function planUpgrade(
     {
       setLock: lockedSet || undefined,
       finish: targetFinish,
+      finishKnown: ctx.finishLocked || targetFinish !== ctx.finish,
       condition: last.condition,
       artHash: visualMatch ? input.artHash : undefined,
       faceSignature: visualMatch ? input.faceSignature : undefined,
@@ -487,7 +488,7 @@ export function planUpgrade(
   }
 }
 
-// why: records the set of a card added or corrected on a set or number read, so later Magic frames can weigh a bare number against it.
+// why: records the set of a card added or corrected on a set or number read, so later Magic frames can weigh a bare number against it and guess an unread printing from it.
 function rememberReadSet(
   state: ScanSessionState,
   profile: ScanSessionContext["profile"],
@@ -500,6 +501,15 @@ function rememberReadSet(
     return
   }
   state.readSets = [setCode, ...state.readSets.filter((code) => code !== setCode)]
+}
+
+// why: a printing the player picked by hand names the set as surely as a read, so the next cards guess from it.
+export function rememberPickedSet(
+  state: ScanSessionState,
+  profile: ScanSessionContext["profile"],
+  setCode: string,
+) {
+  rememberReadSet(state, profile, "none", setCode, true)
 }
 
 function newestSetYear(game: string, printings: readonly CatalogPrinting[]) {
@@ -647,6 +657,7 @@ export function stepScanSession(
       {
         setLock: lockedSet || undefined,
         finish,
+        finishKnown: ctx.finishLocked || finish !== ctx.finish,
         condition: ctx.condition,
         artHash: frameRead.artHash,
         faceSignature: frameRead.faceSignature,
