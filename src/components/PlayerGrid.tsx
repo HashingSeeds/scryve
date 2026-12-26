@@ -524,8 +524,10 @@ export function PlayerGrid({
     attack?.kind === "planted" ? damageOf(attack, attack.defender) - attack.damageBefore : 0
   // why: two taps can land before a render, so each + counts from the last tap's remainder rather than the rendered one.
   const takeBackLeft = useRef(0)
+  // why: another device can add damage to the same pair, which this attack must not take back.
+  const attackHits = useRef(0)
   useLayoutEffect(() => {
-    takeBackLeft.current = Math.max(attackDamage, 0)
+    takeBackLeft.current = Math.max(Math.min(attackDamage, attackHits.current), 0)
   })
   const attackPower = attack ? attackCommanders[attack.commander ? 1 : 0]?.power : undefined
   if (
@@ -550,7 +552,8 @@ export function PlayerGrid({
   }
   function hitPlanted(amount: number) {
     if (attack?.kind !== "planted") return
-    takeBackLeft.current = Math.max(takeBackLeft.current + amount, 0)
+    takeBackLeft.current += amount
+    attackHits.current += amount
     commanderDamage?.commit(attack.attacker, [
       {
         toPlayerId: attack.defender,
@@ -799,15 +802,18 @@ export function PlayerGrid({
         }
         onPhone={panel?.phone?.kind === "held"}
         onPlayStart={onPlayStart && stable("playStart", onPlayStart)}
-        onChange={stable(`change:${player.id}`, (change: LifeDelta) => {
+        onChange={stable(`change:${player.id}`, (delta: LifeDelta) => {
           if (attack?.kind === "picking") setAttack(undefined)
-          const takenBack =
-            attack?.kind === "planted" && attack.defender === player.id
-              ? Math.max(Math.min(change, takeBackLeft.current), 0)
-              : 0
-          if (takenBack > 0) hitPlanted(-takenBack)
-          const delta = change - takenBack
-          if (delta === 0) return
+          // why: a gain larger than the attack's damage stays one plain change, so one Undo reverses it.
+          if (
+            attack?.kind === "planted" &&
+            attack.defender === player.id &&
+            delta > 0 &&
+            delta <= takeBackLeft.current
+          ) {
+            hitPlanted(-delta)
+            return
+          }
           if (commanderDamage) {
             commanderWho.dispatch({
               type: "life",
@@ -948,6 +954,7 @@ export function PlayerGrid({
       ),
       onPick: (defenderId) => {
         nextPlantId.current += 1
+        attackHits.current = 0
         setAttack({
           kind: "planted",
           attacker: attacker.id,
