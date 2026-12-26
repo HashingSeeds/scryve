@@ -1,3 +1,4 @@
+import { normalizePrintingName } from "@/features/collection/cardPricing"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
@@ -19,7 +20,7 @@ const printing = (
   printingId,
   cardId: collectorNumber.includes("-") ? collectorNumber : printingId,
   name,
-  nameNormalized: name.toLowerCase(),
+  nameNormalized: normalizePrintingName(name),
   setCode,
   collectorNumber,
   finishes: ["nonfoil"],
@@ -45,67 +46,86 @@ type ScanOptions = {
   bottomBefore?: string[]
 }
 
-function accepted(
-  game: "mtg" | "gundam",
-  title: string[],
-  bottom: string[],
+type Game = "mtg" | "gundam"
+
+const profileOf = (game: Game) => (game === "mtg" ? "magic" : "gundam")
+
+function frame(
+  game: Game,
+  titleLines: string[],
+  bottomLines: string[],
+  now: number,
   options: ScanOptions = {},
 ) {
-  const profile = game === "mtg" ? "magic" : "gundam"
-  const frame = (titleLines: string[], bottomLines: string[], now: number) => {
-    const top = titleLines.map((text, index) => line(text, 20 + index * 40))
-    const strip = bottomLines.map((text, index) => line(text, 800 + index * 30))
-    const photo: CardPhotoText = {
-      width: 630,
-      height: 880,
-      lines: options.wholeFrame ? [...top, ...strip] : top,
-      bottomLines: options.wholeFrame ? undefined : strip,
-      cardCorners: [
-        { x: 0, y: 0 },
-        { x: 630, y: 0 },
-        { x: 630, y: 880 },
-        { x: 0, y: 880 },
-      ],
-      artHash: options.artHash,
-    }
-    const read = readScanFrame({
-      game,
-      profile,
-      nameIndex: cardNameIndex(
-        game === "mtg" ? ["Gathering Throng", "Llanowar Elves"] : ["Red Gundam"],
-      ),
-      tokenIndex: game === "mtg" ? cardNameIndex(catalogDb.listTokenNames(game)) : undefined,
-      scanTokens: options.scanTokens ?? true,
-      photo,
-      framing: {
-        view: { width: 630, height: 880 },
-        frame: { x: 0, y: 0, width: 630, height: 880 },
-      },
-      upsideDown: false,
-    })
-    return { read, photo, upsideDown: false, now }
+  const top = titleLines.map((text, index) => line(text, 20 + index * 40))
+  const strip = bottomLines.map((text, index) => line(text, 800 + index * 30))
+  const photo: CardPhotoText = {
+    width: 630,
+    height: 880,
+    lines: options.wholeFrame ? [...top, ...strip] : top,
+    bottomLines: options.wholeFrame ? undefined : strip,
+    cardCorners: [
+      { x: 0, y: 0 },
+      { x: 630, y: 0 },
+      { x: 630, y: 880 },
+      { x: 0, y: 880 },
+    ],
+    artHash: options.artHash,
   }
-  const state = newScanSession()
-  state.readSets = options.readSets ?? []
-  const ctx = {
+  const read = readScanFrame({
     game,
-    profile,
+    profile: profileOf(game),
+    nameIndex: cardNameIndex(
+      game === "mtg"
+        ? ["Gathering Throng", "Llanowar Elves", "_____ Goblin", "Koth, Fire of Resistance"]
+        : ["Red Gundam"],
+    ),
+    tokenIndex: game === "mtg" ? cardNameIndex(catalogDb.listTokenNames(game)) : undefined,
+    scanTokens: options.scanTokens ?? true,
+    photo,
+    framing: {
+      view: { width: 630, height: 880 },
+      frame: { x: 0, y: 0, width: 630, height: 880 },
+    },
+    upsideDown: false,
+  })
+  return { read, photo, upsideDown: false, now }
+}
+
+const context = (game: Game, lockedSet = "") =>
+  ({
+    game,
+    profile: profileOf(game),
     hasNameIndex: true,
-    lockedSet: options.lockedSet ?? "",
+    lockedSet,
     finish: "nonfoil",
     finishLocked: false,
     condition: "NM",
-  } as const
+  }) as const
+
+function accepted(game: Game, title: string[], bottom: string[], options: ScanOptions = {}) {
+  const state = newScanSession()
+  state.readSets = options.readSets ?? []
   const frames = [
-    ...(options.bottomBefore ? [frame([], options.bottomBefore, 750)] : []),
-    frame(title, bottom, 1_000),
-    frame(title, bottom, 1_250),
+    ...(options.bottomBefore ? [frame(game, [], options.bottomBefore, 750, options)] : []),
+    frame(game, title, bottom, 1_000, options),
+    frame(game, title, bottom, 1_250, options),
   ]
   for (const each of frames) {
-    const step = stepScanSession(state, ctx, each, () => undefined)
+    const step = stepScanSession(state, context(game, options.lockedSet), each, () => undefined)
     if (step.kind === "accept") return step
   }
   return undefined
+}
+
+// why: one frame every 125 ms, near the live scan rate, listing each printing added.
+function magicAdds(...reads: [title: string, ...bottom: string[]][]) {
+  const state = newScanSession()
+  return reads.flatMap(([title, ...bottom], index) => {
+    const each = frame("mtg", [title], bottom, 1_000 + index * 125)
+    const step = stepScanSession(state, context("mtg"), each, () => undefined)
+    return step.kind === "accept" ? [step.resolved.printing?.printingId] : []
+  })
 }
 
 const scan = (...input: Parameters<typeof accepted>) =>
@@ -210,6 +230,61 @@ describe("Magic tokens", () => {
   it("keeps cards and tokens of one name apart", () => {
     expect(scan("mtg", ["Llanowar Elves"], ["168/269 C", "DOM • EN"])).toBe("elves")
     expect(scan("mtg", ["Llanowar Elves"], ["011/016 T", "DOM • EN"])).toBe("elves-token")
+  })
+
+  it("reads a three-letter title", () => {
+    catalogDb.replacePrintings("mtg", [printing("mtg", "cat", "Cat Token", "tm19", "3")], "v2")
+    expect(magicAdds(["CAT", "003/017 T", "M19 • EN"])).toEqual(["cat"])
+  })
+
+  it("takes the set and number printed on this token over those of the card behind it", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        printing("mtg", "behind", "Treasure Token", "tmh2", "20"),
+        printing("mtg", "treasure", "Treasure Token", "tfin", "23"),
+      ],
+      "v2",
+    )
+    const bottom = ["003/021 T", "MH2 • EN", "T 0023", "FIN • EN"]
+    expect(scan("mtg", ["TREASURE"], bottom)).toBe("treasure")
+  })
+
+  it("never adds the card a token or emblem shares its title with", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        printing("mtg", "helm", "Goldwarden's Helm", "one", "13"),
+        printing("mtg", "koth", "Koth, Fire of Resistance", "one", "138"),
+        printing("mtg", "blank-goblin", "_____ Goblin", "unf", "107"),
+        printing("mtg", "goblin", "Goblin Token", "tdmr", "7"),
+      ],
+      "v2",
+    )
+    const koth = "KOTH, FIRE OF RESISTANCE"
+    expect(
+      magicAdds(["NCE", "013", "ONE • EN"], [koth, "013", "ONE • EN"], [koth, "Emblem"], [koth]),
+    ).toEqual([])
+    expect(magicAdds([koth, "138/271 M", "ONE • EN"])).toEqual(["koth"])
+    expect(
+      magicAdds(["GOBLIN"], ["GOBLIN", "007/014 T", "DMR • EN"], ["GOBLIN"], ["GOBLIN"]),
+    ).toEqual(["goblin"])
+  })
+
+  it("adds the next token of the same name, but not on one misread digit", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        printing("mtg", "m19", "Zombie Token", "tm19", "8"),
+        printing("mtg", "m20", "Zombie Token", "tm20", "6"),
+        printing("mtg", "m20-other", "Zombie Token", "tm20", "5"),
+      ],
+      "v2",
+    )
+    const m19: [string, ...string[]] = ["ZOMBIE", "008/017 T", "M19 • EN"]
+    const m20: [string, ...string[]] = ["ZOMBIE", "006/012 T", "M20 • EN"]
+    const misread: [string, ...string[]] = ["ZOMBIE", "005/012 T", "M20 • EN"]
+    expect(magicAdds(m19, m19, m20, m20, misread, m20, m20)).toEqual(["m19", "m20"])
   })
 
   it("adds no token to a deck", () => {

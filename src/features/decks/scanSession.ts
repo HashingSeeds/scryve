@@ -19,6 +19,7 @@ import {
   collectorHintFromCardBottom,
   collectorKey,
   matchesVariantHint,
+  printsMagicRarity,
   sameScanFrame,
   scanFrameKey,
   scanFrameName,
@@ -95,6 +96,8 @@ export type ScanSessionState = {
   lastFrameKey?: string
   starSeen?: { setCode: string; collectorNumber: string; at: number }
   languageRead?: { key: string; last?: string; agreed?: string }
+  tokenTitle?: { name: string; at: number }
+  rivalToken?: string
   readSets: string[]
   starredAccept?: {
     name: string
@@ -548,7 +551,7 @@ export function stepScanSession(
   state.starredAccept = undefined
   const { game, profile, lockedSet } = ctx
   const { read: frameRead, photo, upsideDown, now, lookup } = frame
-  const { rowsFromCardTop, bottomLines: frameBottomLines, frameHint, read } = frameRead
+  const { rowsFromCardTop, bottomLines: frameBottomLines, frameHint } = frameRead
   const upgrade = (
     input: Omit<Parameters<typeof planUpgrade>[2], "artHash" | "faceSignature" | "now" | "lookup">,
   ) => {
@@ -574,6 +577,15 @@ export function stepScanSession(
     }
   }
   const corrected = state.corrected
+  if (frameRead.tokenTitle) state.tokenTitle = { name: frameRead.tokenTitle, at: now }
+  const tokenTitle = state.tokenTitle
+  const read =
+    tokenTitle &&
+    tokenTitle.name === frameRead.read?.name &&
+    now - tokenTitle.at < REACCEPT_COOLDOWN_MS &&
+    !printsMagicRarity(frameBottomLines)
+      ? undefined
+      : frameRead.read
   const match =
     read && corrected?.misread === read.name
       ? { ...read, name: corrected.name, printedName: undefined }
@@ -720,7 +732,20 @@ export function stepScanSession(
     resolved,
     detected: Boolean(photo.cardCorners),
   })
-  const frameKey = scanFrameKey(profile, match.name, judgment.confirmedCode ? bottomHint : {})
+  // why: tokens share names across sets, so a set and number read tell a new Zombie from the one already held.
+  const tokenKey =
+    tokenPrintings && judgment.evidence === "setAndNumber" && resolved.printing
+      ? `${match.name}\u0000${resolved.printing.printingId}`
+      : undefined
+  const heldPrinting = state.held?.startsWith(`${match.name}\u0000`) ? state.held : undefined
+  const rivalToken = heldPrinting !== tokenKey ? heldPrinting && tokenKey : undefined
+  // why: one misread digit names another printing of the held token, so it becomes a new card only when read again before the held one is.
+  const misreadToken = rivalToken !== undefined && state.rivalToken !== rivalToken
+  if (tokenKey) state.rivalToken = rivalToken
+  const frameKey =
+    heldPrinting && misreadToken
+      ? heldPrinting
+      : (tokenKey ?? scanFrameKey(profile, match.name, judgment.confirmedCode ? bottomHint : {}))
   const upgradeHeld = (name = match.name) =>
     upgrade({
       name,
@@ -775,8 +800,9 @@ export function stepScanSession(
   const lastSeenAt = state.seenAt.get(frameKey)
   const withinCooldown = lastSeenAt !== undefined && now - lastSeenAt < REACCEPT_COOLDOWN_MS
   // why: a green outline isolates the front card from peeking cards behind the stack, so once another card was scanned, a steady outlined copy can pass the 2-frame vote without waiting out the peeking cooldown.
+  // why: a token peeking from behind another of its name is often read and added first, so reaching the front must not add it twice.
   const outlinedNewCard =
-    Boolean(photo.cardCorners) && state.held !== undefined && state.held !== frameKey
+    Boolean(photo.cardCorners) && state.held !== undefined && state.held !== frameKey && !rivalToken
   if (withinCooldown && !outlinedNewCard) {
     state.seenAt.set(frameKey, now)
     upgradeHeld()

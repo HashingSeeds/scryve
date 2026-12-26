@@ -2,8 +2,8 @@ import { normalizePrintingName } from "@/features/collection/cardPricing"
 import {
   catalogSetYears,
   createScanCatalogLookup,
+  printsSetNumber,
   scanHintForCard,
-  tokenSetHint,
   uniqueFuzzySetMatch,
   type ResolvedScanPrinting,
   type ScanCatalogLookup,
@@ -12,6 +12,7 @@ import { systemCommerceCapabilities } from "@/features/collection/systemCapabili
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import {
+  matchKey,
   nameFromYugiohEffect,
   namesFromCardTop,
   type CardNameIndex,
@@ -24,6 +25,7 @@ import {
   collectorHintLines,
   collectorKey,
   isGundamTokenCode,
+  NAME_LINES_FROM_CARD_TOP,
   printsGundamTokenSide,
   printsMagicRarity,
   printsTokenTypeLine,
@@ -86,6 +88,16 @@ function printedOutsideCatalog(
   )
 }
 
+// why: title cleanup drops capitals of three letters or fewer as set codes, which hides CAT, BAT, ELF and every other short token.
+function shortTokenTitle(index: CardNameIndex, rows: string[][]): CardNameMatch | undefined {
+  for (const text of rows.slice(0, NAME_LINES_FROM_CARD_TOP).flat().reverse()) {
+    const key = matchKey(text)
+    const face = key.length <= 3 ? index.faces[index.exactByKey?.get(key) ?? -1] : undefined
+    if (face?.wholeName) return { name: index.names[face.nameIndex], similarity: 1 }
+  }
+  return undefined
+}
+
 function readMagicToken(input: {
   game: string
   tokenIndex: CardNameIndex
@@ -93,25 +105,24 @@ function readMagicToken(input: {
   hint: CollectorHint
   cardRead: CardNameMatch | undefined
   lookup: ScanCatalogLookup
-}): CardNameMatch | undefined {
+}): { token?: CardNameMatch; sharedTitle?: true } {
   const { game, hint, cardRead, lookup } = input
-  const title = namesFromCardTop(input.tokenIndex, input.rowsFromCardTop).match
-  if (!title) return undefined
+  const title =
+    namesFromCardTop(input.tokenIndex, input.rowsFromCardTop).match ??
+    shortTokenTitle(input.tokenIndex, input.rowsFromCardTop)
+  if (!title) return {}
   const token = { ...title, name: tokenPrintingName(title.name) }
-  if (hint.isToken) return token
+  if (hint.isToken) return { token }
   const { setCode, collectorNumber } = hint
-  if (!setCode || !collectorNumber) return undefined
-  const carriesNumber = (name: string) => {
-    const printings = lookup.findPrintingsByName(game, normalizePrintingName(name))
-    const readSet = tokenSetHint(hint, printings).setCode
-    return printings.some(
-      (row) =>
-        row.setCode === readSet &&
-        collectorKey(row.collectorNumber) === collectorKey(collectorNumber),
-    )
-  }
-  if (cardRead && carriesNumber(cardRead.name)) return undefined
-  return carriesNumber(token.name) ? token : undefined
+  const sharedTitle =
+    cardRead && matchKey(cardRead.name) === matchKey(title.name)
+      ? { sharedTitle: true as const }
+      : {}
+  if (!setCode || !collectorNumber) return sharedTitle
+  const carriesNumber = (name: string) =>
+    printsSetNumber(lookup.findPrintingsByName(game, normalizePrintingName(name)), hint)
+  if (cardRead && carriesNumber(cardRead.name)) return {}
+  return carriesNumber(token.name) ? { token } : sharedTitle
 }
 
 function gundamTokenHint(
@@ -160,7 +171,7 @@ export function readScanFrame(input: {
     ? namesFromCardTop(nameIndex, rowsFromCardTop, profile)
     : { match: undefined, peeking: [], sublineSuspect: false }
   const tokenTyped = profile === "magic" && (printedHint.isToken || printsTokenTypeLine(allLines))
-  const magicToken = tokenIndex
+  const { token: magicToken, sharedTitle } = tokenIndex
     ? readMagicToken({
         game,
         tokenIndex,
@@ -169,7 +180,19 @@ export function readScanFrame(input: {
         cardRead: topRead,
         lookup,
       })
-    : undefined
+    : {}
+  const rarityRead = printsMagicRarity(hintLines)
+  // why: an emblem prints its planeswalker's name over its own number, so a number no printing of the card carries, with no rarity letter to back it, leaves the title in doubt.
+  const wrongNumber =
+    profile === "magic" &&
+    topRead &&
+    !rarityRead &&
+    printedHint.setCode &&
+    printedHint.collectorNumber &&
+    !printsSetNumber(
+      lookup.findPrintingsByName(game, normalizePrintingName(topRead.name)),
+      printedHint,
+    )
   const sideHint =
     profile === "gundam" &&
     topRead &&
@@ -189,12 +212,15 @@ export function readScanFrame(input: {
     game !== "pokemon-ja" || Boolean(topRead) || allLines.some((line) => KANA_SCRIPT.test(line))
   const { read, usedCollectorFallback, recoveredHint } = reconcileReadWithHint(
     game,
-    topRead,
+    // why: glare can hide everything but the title, and "GOBLIN" names both a token and the card "_____ Goblin", so one such frame never adds the card.
+    topRead && (sharedTitle || wrongNumber)
+      ? { ...topRead, similarity: Math.min(topRead.similarity, 0.99) }
+      : topRead,
     allowCollectorFallback ? frameHint : { isToken: frameHint.isToken },
     {
       profile,
       bottomLines: hasBottomLines ? hintLines : undefined,
-      rarityRead: printsMagicRarity(hintLines),
+      rarityRead,
       lookup,
     },
   )
@@ -221,6 +247,8 @@ export function readScanFrame(input: {
     bottomLines,
     frameHint,
     recoveredHint,
+    // why: the card name an emblem or token carries as its title, so a later frame that loses the rest of the text doesn't add that card.
+    tokenTitle: tokenTyped || magicToken ? topRead?.name : undefined,
     peeking,
     sublineSuspect,
     usedCollectorFallback,
