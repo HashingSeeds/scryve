@@ -265,7 +265,7 @@ function starMatches(
     printing?.setCode &&
     printing.collectorNumber &&
     now - star.at <= IN_FRAME_UPGRADE_WINDOW_MS &&
-    printing.setCode.toLowerCase() === star.setCode &&
+    [star.setCode, `t${star.setCode}`].includes(printing.setCode.toLowerCase()) &&
     collectorKey(printing.collectorNumber) === star.collectorNumber,
   )
 }
@@ -648,13 +648,13 @@ export function stepScanSession(
     profile === "magic" && state.readSets.length
       ? { ...languageHint, sessionSets: state.readSets }
       : languageHint
-  const bottomHint =
+  const tokenPrintings =
     profile === "magic" && tokenPrintedName(match.name) !== undefined
-      ? tokenSetHint(
-          sessionHint,
-          (lookup ?? catalogDb).findPrintingsByName(game, normalizePrintingName(match.name)),
-        )
-      : sessionHint
+      ? (lookup ?? catalogDb).findPrintingsByName(game, normalizePrintingName(match.name))
+      : undefined
+  const bottomHint = tokenPrintings ? tokenSetHint(sessionHint, tokenPrintings) : sessionHint
+  const cardLock =
+    (tokenPrintings && tokenSetHint({ setCode: lockedSet }, tokenPrintings).setCode) ?? lockedSet
   const detectedFoilStar = frameHasFoilStar || Boolean(candidate?.foilStar)
   const effectiveFinish: CardFinish = ctx.finishLocked
     ? ctx.finish
@@ -712,7 +712,7 @@ export function stepScanSession(
     frame: { ...frameRead, energyType },
     match,
     bottomHint,
-    lockedSet,
+    lockedSet: cardLock,
     resolved,
     detected: Boolean(photo.cardCorners),
   })
@@ -722,7 +722,7 @@ export function stepScanSession(
       name,
       bottomHint,
       frameHasFoilStar,
-      lockedSet,
+      lockedSet: cardLock,
       contradicted: judgment.artRefuted || judgment.codeInTitleBand,
     })
   const rememberConfirmedHeldSet = () => {

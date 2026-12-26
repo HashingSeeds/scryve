@@ -2,6 +2,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import { cardNameIndex } from "./cardNameMatch"
+import { printsTokenTypeLine } from "./cardScan"
 import { readScanFrame } from "./scanFrame"
 import { newScanSession, stepScanSession } from "./scanSession"
 import type { CardPhotoText } from "../../../modules/card-text-reader"
@@ -35,43 +36,55 @@ const line = (text: string, y: number) => ({
   confidence: 1,
 })
 
-function scan(
+type ScanOptions = {
+  scanTokens?: boolean
+  artHash?: string
+  lockedSet?: string
+  readSets?: string[]
+  wholeFrame?: boolean
+  bottomBefore?: string[]
+}
+
+function accepted(
   game: "mtg" | "gundam",
   title: string[],
   bottom: string[],
-  options: { scanTokens?: boolean; artHash?: string; lockedSet?: string; readSets?: string[] } = {},
+  options: ScanOptions = {},
 ) {
-  const corners = [
-    { x: 0, y: 0 },
-    { x: 630, y: 0 },
-    { x: 630, y: 880 },
-    { x: 0, y: 880 },
-  ]
-  const photo: CardPhotoText = {
-    width: 630,
-    height: 880,
-    lines: title.map((text, index) => line(text, 20 + index * 40)),
-    bottomLines: bottom.map((text, index) => line(text, 760 + index * 30)),
-    cardCorners: corners,
-    artHash: options.artHash,
-  }
   const profile = game === "mtg" ? "magic" : "gundam"
-  const nameIndex = cardNameIndex(
-    game === "mtg" ? ["Gathering Throng", "Llanowar Elves"] : ["Red Gundam"],
-  )
-  const read = readScanFrame({
-    game,
-    profile,
-    nameIndex,
-    tokenIndex: game === "mtg" ? cardNameIndex(catalogDb.listTokenNames(game)) : undefined,
-    scanTokens: options.scanTokens ?? true,
-    photo,
-    framing: {
-      view: { width: 630, height: 880 },
-      frame: { x: 0, y: 0, width: 630, height: 880 },
-    },
-    upsideDown: false,
-  })
+  const frame = (titleLines: string[], bottomLines: string[], now: number) => {
+    const top = titleLines.map((text, index) => line(text, 20 + index * 40))
+    const strip = bottomLines.map((text, index) => line(text, 800 + index * 30))
+    const photo: CardPhotoText = {
+      width: 630,
+      height: 880,
+      lines: options.wholeFrame ? [...top, ...strip] : top,
+      bottomLines: options.wholeFrame ? undefined : strip,
+      cardCorners: [
+        { x: 0, y: 0 },
+        { x: 630, y: 0 },
+        { x: 630, y: 880 },
+        { x: 0, y: 880 },
+      ],
+      artHash: options.artHash,
+    }
+    const read = readScanFrame({
+      game,
+      profile,
+      nameIndex: cardNameIndex(
+        game === "mtg" ? ["Gathering Throng", "Llanowar Elves"] : ["Red Gundam"],
+      ),
+      tokenIndex: game === "mtg" ? cardNameIndex(catalogDb.listTokenNames(game)) : undefined,
+      scanTokens: options.scanTokens ?? true,
+      photo,
+      framing: {
+        view: { width: 630, height: 880 },
+        frame: { x: 0, y: 0, width: 630, height: 880 },
+      },
+      upsideDown: false,
+    })
+    return { read, photo, upsideDown: false, now }
+  }
   const state = newScanSession()
   state.readSets = options.readSets ?? []
   const ctx = {
@@ -83,17 +96,20 @@ function scan(
     finishLocked: false,
     condition: "NM",
   } as const
-  for (const now of [1_000, 1_250]) {
-    const step = stepScanSession(
-      state,
-      ctx,
-      { read, photo, upsideDown: false, now },
-      () => undefined,
-    )
-    if (step.kind === "accept") return step.resolved.printing?.printingId
+  const frames = [
+    ...(options.bottomBefore ? [frame([], options.bottomBefore, 750)] : []),
+    frame(title, bottom, 1_000),
+    frame(title, bottom, 1_250),
+  ]
+  for (const each of frames) {
+    const step = stepScanSession(state, ctx, each, () => undefined)
+    if (step.kind === "accept") return step
   }
   return undefined
 }
+
+const scan = (...input: Parameters<typeof accepted>) =>
+  accepted(...input)?.resolved.printing?.printingId
 
 describe("Magic tokens", () => {
   beforeEach(() => {
@@ -130,6 +146,43 @@ describe("Magic tokens", () => {
     ["C 0013", "SNC • DE"],
   ])("still adds a card with an unread title by its rarity letter from %s", (...bottom) => {
     expect(scan("mtg", [], bottom)).toBe("throng")
+  })
+
+  it("reads the rarity letter when the reader gives no separate bottom strip", () => {
+    expect(scan("mtg", [], ["013/281 C", "SNC • EN"], { wholeFrame: true })).toBe("throng")
+  })
+
+  it("leaves the printing uncertain when a locked set holds several and no number is read", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        printing("mtg", "treasure", "Treasure Token", "tsnc", "13"),
+        printing("mtg", "treasure-2", "Treasure Token", "tsnc", "14"),
+      ],
+      "v2",
+    )
+    const step = accepted("mtg", ["TREASURE"], ["Token Artifact - Treasure"], { lockedSet: "SNC" })
+    expect(step?.judgment.printing).toBe("ambiguous")
+  })
+
+  it("adds a foil token when its star shows in the frame before its title", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        printing("mtg", "treasure", "Treasure Token", "tsnc", "13", {
+          finishes: ["nonfoil", "foil"],
+        }),
+      ],
+      "v2",
+    )
+    const step = accepted("mtg", ["TREASURE"], ["013/017 T", "SNC • EN"], {
+      bottomBefore: ["013/017 T", "SNC ★ EN"],
+    })
+    expect(step?.resolved.finish).toBe("foil")
+  })
+
+  it("does not take wrapped rules text for a type line", () => {
+    expect(printsTokenTypeLine(["Token with flying."])).toBe(false)
   })
 
   it("adds a token under its parent set's lock only", () => {

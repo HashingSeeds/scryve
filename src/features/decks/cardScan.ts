@@ -121,7 +121,6 @@ const IGNORED_SET_TOKENS = new Set<string>([
   ...COLLECTOR_LANGUAGES,
 ])
 export const NAME_LINES_FROM_CARD_TOP = 2
-// why: rules text can wrap onto a line that starts "token with flying", so the capitalized type word after it is what marks a type line.
 const TOKEN_TYPE_LINE =
   /\bToken\s+(?:Legendary|Snow|Basic|Artifact|Creature|Enchantment|Land|Planeswalker)\b|^\W*Emblem\s*[-–—]/
 
@@ -129,7 +128,6 @@ export function printsTokenTypeLine(lines: readonly string[]): boolean {
   return lines.some((line) => TOKEN_TYPE_LINE.test(line))
 }
 
-// why: a token prints T where a card prints its rarity, so any other rarity letter beside the number marks a card.
 const MAGIC_RARITY = /\d\/\d+\s*[CURM]\b|^\W*[CURM]\s+\d/
 
 export function printsMagicRarity(lines: readonly string[]): boolean {
@@ -777,7 +775,7 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
     ocrBands: [
       { top: 0.56, bottom: 0.8 },
       { top: 0, bottom: 0.11 },
-      // why: tokens print "UNIT TOKEN" down the left edge here.
+      // why: without the "UNIT TOKEN" side strip here, a foil token whose code is lost to glare never adds, and only real recordings show it.
       { top: 0.26, bottom: 0.54 },
     ],
     artBand: CODE_CARD_ART_BAND,

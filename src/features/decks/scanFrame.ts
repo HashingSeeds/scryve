@@ -25,6 +25,7 @@ import {
   collectorKey,
   isGundamTokenCode,
   printsGundamTokenSide,
+  printsMagicRarity,
   printsTokenTypeLine,
   usesCardCodes,
   type CollectorHint,
@@ -85,7 +86,6 @@ function printedOutsideCatalog(
   )
 }
 
-// why: glare can hide both the printed T and the type line, so a token's name with a number its token set carries also names it, unless a card of the name already read carries that number.
 function readMagicToken(input: {
   game: string
   tokenIndex: CardNameIndex
@@ -114,7 +114,6 @@ function readMagicToken(input: {
   return carriesNumber(token.name) ? token : undefined
 }
 
-// why: foil glare hides a Gundam token's small code far more often than its name and "UNIT TOKEN" side strip, and no two token codes share a name.
 function gundamTokenHint(
   game: string,
   name: string,
@@ -134,7 +133,6 @@ export function readScanFrame(input: {
   profile: CollectorScanProfile
   nameIndex?: CardNameIndex
   tokenIndex?: CardNameIndex
-  /** why: only the collection keeps tokens, so elsewhere a token reads as no card at all. */
   scanTokens?: boolean
   photo: CardPhotoText
   framing: ScanFraming
@@ -193,7 +191,12 @@ export function readScanFrame(input: {
     game,
     topRead,
     allowCollectorFallback ? frameHint : { isToken: frameHint.isToken },
-    { profile, bottomLines: hasBottomLines ? hintLines : undefined, lookup },
+    {
+      profile,
+      bottomLines: hasBottomLines ? hintLines : undefined,
+      rarityRead: printsMagicRarity(hintLines),
+      lookup,
+    },
   )
   const textRead =
     read ??
@@ -285,7 +288,6 @@ export function judgeScanFrame(input: {
     profile,
     frame.hasBottomLines,
   )
-  // why: no two Gundam token codes share a name, so a name and code that agree settle the card, and foil glare changes a token's art hash enough to refute every printing.
   const tokenNameAndCode =
     confirmedCode &&
     !frame.usedCollectorFallback &&
