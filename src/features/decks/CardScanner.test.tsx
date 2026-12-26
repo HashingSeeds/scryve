@@ -110,6 +110,28 @@ it("checks the printing of an owned card", async () => {
   expect(view.getByText("FDN")).toBeTruthy()
 })
 
+it("reads the rules text only while a basic land with no set code is in view", async () => {
+  const named = (name: string, ...bottom: string[]): CardPhotoText => ({
+    ...solRing,
+    lines: [line(name, 180)],
+    bottomLines: bottom.map((text, index) => line(text, 600 + index * 25)),
+  })
+  const frames = [
+    named("Sol Ring"),
+    named("Plains", "Illus. © Jesper Myrfors"),
+    named("Plains", "C 0259", "FDN • EN"),
+  ]
+  const bandCounts: (number | undefined)[] = []
+  for (const frame of frames) {
+    const { view } = await scanFrames(false, [frame], {
+      nameIndex: cardNameIndex(["Sol Ring", "Plains"]),
+    })
+    bandCounts.push(mockCamera.ocrBands?.length)
+    view.unmount()
+  }
+  expect(bandCounts).toEqual([2, 3, 2])
+})
+
 it("takes only the name of a card for a list, with no printing to check", async () => {
   const { view, addCards } = await scanSolRing(true)
   expect(addCards).toHaveBeenCalledTimes(1)

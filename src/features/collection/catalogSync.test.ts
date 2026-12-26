@@ -14,6 +14,7 @@ import {
   ensureCatalogSynced,
   ensureCheckoutPricesFresh,
   resolveScannedPrinting,
+  storeCatalogSetYears,
   scanHintForCard,
   syncCatalogPrintingsAndPrices,
 } from "./catalogSync"
@@ -487,6 +488,32 @@ describe("catalogSync", () => {
       expect(scanHintForCard("mtg", "Swamp", ["Lars G"]).artist).toBeUndefined()
       expect(scanHintForCard("mtg", "Swamp", ["John"]).artist).toBeUndefined()
       expect(resolveScannedPrinting("mtg", "Swamp", {}).printing?.setCode).toBe("10e")
+    })
+
+    it("tell early basics apart by their tap wording and copyright year", () => {
+      catalogDb.replacePrintings(
+        "mtg",
+        ["2ed", "30a", "3ed", "4ed", "cma", "lea"].map((set) => swamp(set, "1", "Dan Frazier")),
+        "v1",
+      )
+      storeCatalogSetYears("mtg", { "2ed": 1993, "3ed": 1994, "4ed": 1995, "lea": 1993 })
+      const set = (lines: string[], sessionSets?: string[]) =>
+        resolveScannedPrinting("mtg", "Swamp", {
+          ...scanHintForCard("mtg", "Swamp", lines),
+          sessionSets,
+        }).printing?.setCode
+      const artist = "Illus. © Dan Frazier"
+      expect(set([artist, "Tap to add * to", "your mana pool."])).toBe("2ed")
+      expect(set([artist, "Tap to add * to"], ["lea"])).toBe("lea")
+      expect(set(["2: Add * to", "your mana pool."])).toBe("3ed")
+      expect(set([artist, "2: Add * to"], ["lea"])).toBe("3ed")
+      expect(
+        set([
+          "Illus. Dan Frazier",
+          "© 1995 Wizards of the Coast, Ine. All rights reserved.",
+          "G: Add @ to your mana pool.",
+        ]),
+      ).toBe("4ed")
     })
 
     it("guess an unread printing from the sets this scan already read", () => {

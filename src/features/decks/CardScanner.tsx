@@ -50,6 +50,7 @@ import {
 import { listCardPrintings, lookupPrintingPrice } from "@/features/collection/cardPricing"
 import {
   createScanCatalogLookup,
+  isBasicLandName,
   resolveScannedPrinting,
   syncCatalogPrintingsAndPrices,
   useCatalogAvailable,
@@ -889,8 +890,9 @@ function ScanSession({
   const [cueNow, setCueNow] = useState(() => Date.now())
   const [upgradeWindowEndsAt, setUpgradeWindowEndsAt] = useState<number>()
   const rescanTargetIdRef = useRef<number>(undefined)
+  const [readsLandText, setReadsLandText] = useState(false)
   const scanBands = useMemo(() => {
-    const base = scanOcrBands(scanSpec, Platform.OS)
+    const base = scanOcrBands(scanSpec, Platform.OS, readsLandText)
     const bands = applyPokemonScanBandLanguages(base, {
       platform: Platform.OS,
       pokemonLanguageMode: hasPokemonLanguagePicker,
@@ -902,6 +904,7 @@ function ScanSession({
     return cardUpsideDown ? flippedScanBands(bands) : bands
   }, [
     scanSpec,
+    readsLandText,
     cardUpsideDown,
     hasPokemonLanguagePicker,
     supportsJaCatalog,
@@ -1807,6 +1810,8 @@ function ScanSession({
       foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
     }
     const { match } = step
+    // why: only a basic land with no set code needs its rules text, so every other card skips the extra text pass.
+    if (match) setReadsLandText(isBasicLandName(match.name) && !frameRead.frameHint.setCode)
     const torchOn = torchLevel > 0.001
     if (step.kind === "empty" && !scan.held) {
       foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
