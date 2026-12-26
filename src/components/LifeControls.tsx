@@ -202,6 +202,17 @@ function boxInFrame(
   return { left: x, top: y, width, height }
 }
 
+/** why: on a short wide seat the commander grid reaches up over a sign's line. This is where it starts and ends, measured in from that sign's edge, or undefined when it stays off the line. */
+function signGridReach(
+  grid: Box,
+  direction: -1 | 1,
+  { run, crossRun, lineHeight }: { run: number; crossRun: number; lineHeight: number },
+) {
+  if (Math.abs(grid.top + grid.height / 2 - crossRun / 2) >= (grid.height + lineHeight) / 2) return
+  const end = grid.left + grid.width
+  return direction === -1 ? { start: grid.left, end } : { start: run - end, end: run - grid.left }
+}
+
 /** why: on a short seat the commander grid reaches up beside the total, so the pill moves toward the reader's top until it clears the grid, as far as `room` allows. */
 export function plantedLift(pill: Box, grid: Box | undefined, room: number) {
   if (!grid || pill.left >= grid.left + grid.width || pill.left + pill.width <= grid.left) return 0
@@ -532,14 +543,15 @@ export function LifeControls({
   }
   // why: on the reader's top side, clear of the commander grid at the foot; a stacked pill has its × there, so the option goes by the amount and the pair lifts together.
   const plantedOneAbove = plantStacked === flipped
+  const grid = gridBounds && boxInFrame(gridBounds, zonesSize, contentRotation)
   // why: a seat read upside down keeps its grid by the +, out of the pill's way.
   const plantedLifted =
-    gridBounds && !flipped
+    grid && !flipped
       ? plantedLift(
           plantedOneAbove
             ? centeredPill
             : { ...centeredPill, height: centeredPill.height + plantedOneRoom },
-          boxInFrame(gridBounds, zonesSize, contentRotation),
+          grid,
           centeredPill.top - (plantedOneAbove ? plantedOneRoom : 0) - PLANT_TIGHT_EDGE_INSET,
         )
       : 0
@@ -666,21 +678,28 @@ export function LifeControls({
           const feedback = showingDelta ? formatSigned(recentDelta) : glyph
           // why: a delta wider than the glyph would cross the ring, so the ring shows only around the − glyph.
           const outlined = !!targetInk && direction === -1 && !disabled && !locked && !showingDelta
-          // why: zoneEdge is the box edge every rotation pins the glyph to.
-          const edgeInset = contentInsets?.[zoneEdge] ?? 0
           const restReach = outlined
             ? targetOutlineSize
             : sideways
               ? (lineHeight + glyphInk) / 2
               : glyphInk
-          const glyphFloor = signFloor({
-            edgeInset,
-            minimum: spacing.xs,
-            gap: spacing.xxs,
-            run,
-            lifeWidth,
-            signLength: restReach,
-          })
+          const floorPast = (edgeInset: number) =>
+            signFloor({
+              edgeInset,
+              minimum: spacing.xs,
+              gap: spacing.xxs,
+              run,
+              lifeWidth,
+              signLength: restReach,
+            })
+          // why: zoneEdge is the box edge every rotation pins the glyph to.
+          const edgeFloor = floorPast(contentInsets?.[zoneEdge] ?? 0)
+          // why: the grid takes touches a little past its cells, so the sign clears that too.
+          const gridReach = grid && signGridReach(grid, direction, { run, crossRun, lineHeight })
+          const glyphFloor =
+            gridReach && gridReach.start < edgeFloor + restReach
+              ? Math.max(edgeFloor, floorPast(gridReach.end + spacing.xxs))
+              : edgeFloor
           const deltaSize = showingDelta
             ? getDeltaFontSizeThatFits({
                 text: feedback,

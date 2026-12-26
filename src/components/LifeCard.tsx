@@ -519,6 +519,15 @@ export const LifeCard = memo(function LifeCard({
     cornerOffset(identityMetrics.edge, headEdges.left, headEdges.top, contentInsets, screenEdges),
     menuCornerStep(pentagon, menuCorner, headEdges.top, headEdges.left, headLeftTop),
   )
+  // why: on a short wide seat the grid reaches up into this corner, so the first player chip starts past it.
+  const gridTop = contentHigh - (footMin - spacing.xxs) - gridDepth
+  const headFirstLeft =
+    gridAlong > 0 && gridTop < headLeftTop + identityMetrics.icon + identityMetrics.gap
+      ? Math.max(
+          headLeft,
+          Number(identityCorner.position.left ?? 0) + gridAlong + identityMetrics.gap,
+        )
+      : headLeft
   const teamFirstTop =
     menuEdgeCenter === headEdges.top
       ? Math.max(
@@ -1000,7 +1009,7 @@ export const LifeCard = memo(function LifeCard({
               style={
                 team
                   ? [$teamFirstChip, teamFirstAt]
-                  : [$headFirstChip, { top: headLeftTop, left: headLeft }]
+                  : [$headFirstChip, { top: headLeftTop, left: headFirstLeft }]
               }
             >
               <DiceChips
@@ -1015,7 +1024,7 @@ export const LifeCard = memo(function LifeCard({
                     ? {
                         x:
                           (sidewaysContent ? cardSize.height : cardSize.width) / 2 -
-                          (team ? 0 : headLeft),
+                          (team ? 0 : headFirstLeft),
                         y:
                           (sidewaysContent ? cardSize.width : cardSize.height) / 2 -
                           (team ? teamFirstAt.top : headLeftTop),

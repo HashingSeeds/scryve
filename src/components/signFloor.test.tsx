@@ -1,9 +1,10 @@
 import { StyleSheet } from "react-native"
 import { fireEvent, render } from "@testing-library/react-native"
 
+import type { PlayerId } from "@/features/game/types"
 import { ThemeProvider } from "@/theme/context"
 
-import { stackedReadoutPlacement } from "./LifeCard"
+import { LifeCard, stackedReadoutPlacement } from "./LifeCard"
 import { LifeControls, plantedHalves, signFloor } from "./LifeControls"
 
 const compactSidewaysReach = (34 + 0.72 * 30) / 2
@@ -122,6 +123,76 @@ describe("LifeControls inset behavior", () => {
     expect(StyleSheet.flatten(screen.getByTestId("life-seat-1--1").props.style).paddingTop).toBe(
       style.paddingTop,
     )
+  })
+})
+
+describe("a commander grid on a short wide seat", () => {
+  const seat = { width: 427, height: 157 }
+  const grid = { x: 12, y: 23, width: 50, height: 122 }
+  const inset = (contentRotation: 0 | 180, gridBounds: typeof grid, cardSize = seat) => {
+    const screen = render(
+      <ThemeProvider>
+        <LifeControls
+          playerName="Riley"
+          compact
+          contentRotation={contentRotation}
+          cardSize={cardSize}
+          lifeFontSize={64}
+          lifeDigits={2}
+          gridBounds={gridBounds}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    const style = (delta: number) =>
+      StyleSheet.flatten(screen.getByTestId(`life-seat-1-${delta}`).props.style)
+    return { minus: style(-1).paddingLeft, plus: style(1).paddingRight }
+  }
+
+  it("moves the sign it covers past it", () => {
+    expect(inset(0, grid)).toEqual({ minus: 70, plus: 8 })
+    const upsideDown = { ...grid, x: seat.width - 62, y: 12 }
+    expect(inset(180, upsideDown)).toEqual({ minus: 8, plus: 70 })
+  })
+
+  it("leaves the signs alone when it sits below them or under the total", () => {
+    const tall = { width: 427, height: 317 }
+    expect(inset(0, { ...grid, y: 183 }, tall)).toEqual({ minus: 8, plus: 8 })
+    expect(inset(0, { ...grid, x: 188 })).toEqual({ minus: 8, plus: 8 })
+  })
+
+  it("starts the first player chip past the grid", () => {
+    const screen = render(
+      <ThemeProvider>
+        <LifeCard
+          playerName="Riley"
+          seatNumber={1}
+          life={40}
+          color="#41476E"
+          compact
+          commanderDamage={{
+            ownerPlayerId: "p1" as PlayerId,
+            seats: [],
+            incoming: {},
+            lethal: 21,
+          }}
+          dice={{
+            view: undefined,
+            chips: [{ kind: "first" }],
+            onPress: jest.fn(),
+            onChoose: jest.fn(),
+            onPressChip: jest.fn(),
+          }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    const layout = (testID: string, box: typeof grid) =>
+      fireEvent(screen.getByTestId(testID), "layout", { nativeEvent: { layout: box } })
+    layout("life-card-seat-1", { x: 0, y: 0, ...seat })
+    layout("commander-strip-seat-1", grid)
+    const chip = StyleSheet.flatten(screen.getByTestId("first-player-slot-seat-1").props.style)
+    expect(chip.left).toBeGreaterThanOrEqual(grid.x + grid.width)
   })
 })
 
