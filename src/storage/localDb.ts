@@ -376,6 +376,8 @@ const UNCLAIMED_ENTRY = `owner_scope = '${LOCAL_COLLECTION_SCOPE}' AND deleted_a
 const MOVED_COLUMNS = [...ENTRY_COLUMNS, "retail_cents", "buylist_cents", "priced"]
 const MOVED_VALUES: Record<string, string> = {
   owner_scope: "?1",
+  // why: the account may have been priced from a newer catalog than the signed-out collection was.
+  priced: "0",
   // why: a card whose binder is not in the account would point at nothing, so it lands in Unsorted.
   binder_id: `(SELECT id FROM binders
     WHERE owner_scope = ?1 AND id = source.binder_id AND archived_at IS NULL)`,

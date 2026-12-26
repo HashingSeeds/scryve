@@ -109,6 +109,7 @@ function moveCards(move: NonNullable<typeof moving>): void {
   const { claim } = move
   let more = false
   try {
+    if (claim.includeMigrated) setRecoveringMigrated(claim.scope, true)
     more = moveUnclaimedBatch(claim.scope, claim.unclaimed, MOVE_BATCH)
   } catch (error) {
     // why: a failed batch rolls its writes back; asking again for what is left lets the player retry instead of losing the decision.
@@ -135,7 +136,6 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
   if (pending !== claim) return
   setPending(undefined)
   if (decision === "add") {
-    if (claim.includeMigrated) setRecoveringMigrated(claim.scope, true)
     moving = { claim, onDecided: claim.onDecided, scopeChanges: collectionScopeChanges() }
     moveCards(moving)
     return

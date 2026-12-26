@@ -322,29 +322,25 @@ export const localCardDb: LocalCardDb = {
     const entries = this.listCollectionEntries().filter(
       ({ id }) => !decided.has(`collectionEntry:${id}`),
     )
-    let taken = 0
-    const placed = new Set<string>()
     return {
       cards: entries.reduce((sum, entry) => sum + entry.quantity, 0),
-      moveBatch: (toScope, limit, afterMove) => {
-        const batch = entries.slice(taken, taken + limit)
-        const more = taken + limit < entries.length
-        const batchPlaces = new Set(batch.map(({ binderId }) => binderId))
-        // why: a place goes with the first card in it, so a move cut short leaves the account no place it has no cards for.
-        const due = binders.filter(({ id }) => !more || batchPlaces.has(id))
+      // why: browser storage holds a few megabytes, so one step is quick, and a pause between batches would let another tab decide about cards still waiting to move.
+      moveBatch: (toScope, _limit, afterMove) => {
         this.transaction(() => {
           const moved: MovedCards = { binders: [], entries: [] }
           const places = new Set(this.listBinders(undefined, toScope).map(({ id }) => id))
-          for (const binder of due) {
-            if (placed.has(binder.id) || !isSameRecord(this.getBinder(binder.id), binder)) continue
+          for (const binder of binders) {
+            const isLive = () => isSameRecord(this.getBinder(binder.id), binder)
+            if (!isLive()) continue
             const dest = this.getBinder(binder.id, toScope)
             if (!dest || dest.updatedAt < binder.updatedAt) {
               this.upsertBinder(binder, toScope)
               places.add(binder.id)
               moved.binders.push(binder)
             }
+            if (isLive()) this.deleteBinder(binder.id)
           }
-          for (const offered of batch) {
+          for (const offered of entries) {
             const isLive = () => isSameRecord(this.getCollectionEntry(offered.id), offered)
             if (!isLive()) continue
             const dest = this.getCollectionEntry(offered.id, {
@@ -363,20 +359,9 @@ export const localCardDb: LocalCardDb = {
             // why: Web Storage has no compare-and-delete, so re-reading right before the delete is as close as this gets to keeping another tab's edit.
             if (isLive()) this.dropCollectionEntry(offered.id)
           }
-          // why: a place stays signed out until its last card has moved, or a move cut short leaves the rest pointing at a missing one.
-          const ahead = new Set(entries.slice(taken + limit).map(({ binderId }) => binderId))
-          const emptied = due.filter(({ id }) => !ahead.has(id))
-          if (emptied.length > 0) {
-            const used = new Set(this.listCollectionEntries().map(({ binderId }) => binderId))
-            for (const binder of emptied)
-              if (!used.has(binder.id) && isSameRecord(this.getBinder(binder.id), binder))
-                this.deleteBinder(binder.id)
-          }
           afterMove(moved)
         })
-        for (const { id } of due) placed.add(id)
-        taken += limit
-        return more
+        return false
       },
       decline: () => {
         const unchanged = [

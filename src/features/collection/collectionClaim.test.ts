@@ -1,4 +1,4 @@
-import { localCardDb } from "@/storage/localDb"
+import { collectionDb, localCardDb } from "@/storage/localDb"
 
 import {
   currentCollectionClaim,
@@ -256,6 +256,26 @@ describe("claiming a large signed-out collection", () => {
     while (rest.moveBatch("b", 1, () => {}));
     expect(localCardDb.listBinders(undefined, "b")).toEqual([])
     expect(entriesIn("b")).toHaveLength(1)
+  })
+
+  it("asks again when a lapsed account's recovery cannot even start", () => {
+    addCollectionCards(cards(3))
+    addMigratedSyncKeys(entriesIn(LOCAL_COLLECTION_SCOPE).map(({ id }) => `collectionEntry:${id}`))
+    setCollectionScope("full")
+    offerCollectionClaim("full", jest.fn(), { includeMigrated: true })
+    failNextSaves(() => decide("add"))
+    expect(entriesIn(LOCAL_COLLECTION_SCOPE)).toHaveLength(3)
+    expect(currentCollectionClaim()).toMatchObject({ scope: "full", cards: 3 })
+  })
+
+  it("prices moved cards again, since the account may be on a newer catalog", () => {
+    const { finish, condition, language, printingId } = addCollectionCard(card(0))
+    collectionDb.setPrices(LOCAL_COLLECTION_SCOPE, "mtg", [
+      { group: { finish, condition, language, printingId }, retailCents: 100, buylistCents: 50 },
+    ])
+    expect(collectionDb.unpricedGroups(LOCAL_COLLECTION_SCOPE, "mtg", 10)).toEqual([])
+    openUnclaimedCards("a").moveBatch("a", 10, () => {})
+    expect(collectionDb.unpricedGroups("a", "mtg", 10)).toHaveLength(1)
   })
 
   it("remembers a lapsed account's recovery until every card is back", () => {
