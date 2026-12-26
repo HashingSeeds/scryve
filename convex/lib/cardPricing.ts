@@ -62,6 +62,8 @@ export interface MtgPrintingsPack {
   version: string
   sets: Record<string, string>
   setYears?: Record<string, number>
+  // why: the border colors each set printed, so a scanner that reads a border can rule sets out.
+  setBorders?: Record<string, string[]>
   rows: MtgPrintingTuple[]
   // why: stores list split and aftermath cards (Fire // Ice) by full name and every other multi-face card by front face, and the rows carry no layout.
   splitCardIds?: string[]
@@ -292,6 +294,7 @@ export function decodeMtgPrintingsPack(value: unknown): {
   printings: DecodedPrinting[]
   splitCardIds: string[]
   setYears: Record<string, number>
+  setBorders: Record<string, string[]>
 } {
   const record = objectRecord(value)
   if (!record || typeof record.version !== "string" || !Array.isArray(record.rows)) {
@@ -358,6 +361,11 @@ export function decodeMtgPrintingsPack(value: unknown): {
     printings,
     splitCardIds: stringList(record.splitCardIds),
     setYears: numberRecord(record.setYears),
+    setBorders: Object.fromEntries(
+      Object.entries(objectRecord(record.setBorders) ?? {})
+        .map(([code, colors]) => [code, stringList(colors)] as const)
+        .filter(([, colors]) => colors.length > 0),
+    ),
   }
 }
 

@@ -23,6 +23,18 @@ export type CardRectangle = {
 
 export type CardEnergySample = { center: string; body: string; lower: string }
 
+// why: edges are fractions of the detected outline and may run past 0 to 1, because the outline often follows the frame inside the border.
+export type CardColorRegion = {
+  key: string
+  left: number
+  right: number
+  top: number
+  bottom: number
+  cols: number
+  rows: number
+  subsamples?: number
+}
+
 export type CardScanBand = {
   top: number
   bottom: number
@@ -51,6 +63,8 @@ export type CardPhotoText = {
   signatureRows?: number
   // why: binaries from before the Basic Energy matcher omit this, so their frames stay OCR-only.
   energy?: CardEnergySample
+  // why: row-major full-range BT.601 YCbCr cells (3 bytes each, as hex) by region key; binaries from before color regions omit this.
+  regionColors?: Record<string, string>
   // why: binaries from before configurable crops omit this, so a custom band is not treated as read.
   nativeScan?: number
   // why: binaries from before camera timing omit this, so processing latency has no sample there.
@@ -86,6 +100,7 @@ type CardTextCameraProps = ViewProps & {
   artBand?: CardScanBand
   faceSignatures?: boolean
   energySymbols?: boolean
+  colorRegions?: readonly CardColorRegion[]
   onText: (event: { nativeEvent: CardPhotoText }) => void
   onCapabilities?: (event: { nativeEvent: CardCameraCapabilities }) => void
 }

@@ -440,6 +440,19 @@ function builderTitleKey(name: string) {
   return name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
 }
 
+const MIN_BORDER_SHARE = 0.1
+
+// why: Scryfall files a few stray black-bordered cards under white-bordered sets such as Fourth Edition, and counting them would let every black-bordered card match that set.
+function setBorderColors(borderCounts: ReadonlyMap<string, ReadonlyMap<string, number>>) {
+  return Object.fromEntries(
+    [...borderCounts].map(([setCode, counts]) => {
+      const total = [...counts.values()].reduce((sum, count) => sum + count, 0)
+      const colors = [...counts].filter(([, count]) => count >= total * MIN_BORDER_SHARE)
+      return [setCode, colors.map(([color]) => color).sort()]
+    }),
+  )
+}
+
 export async function buildMtgPrintingsAndPrices(
   fetcher: Fetch = fetch,
   report: (entry: Record<string, unknown>) => void = () => {},
@@ -470,6 +483,7 @@ export async function buildMtgPrintingsAndPrices(
 
   const sets: Record<string, string> = {}
   const setYears: Record<string, number> = {}
+  const borderCounts = new Map<string, Map<string, number>>()
   const rows: MtgPrintingTuple[] = []
   const prices: Record<string, MtgPriceTuple> = {}
   const splitCardIds = new Set<string>()
@@ -509,6 +523,11 @@ export async function buildMtgPrintingsAndPrices(
       typeof raw.released_at === "string" ? raw.released_at.slice(0, 4) : NaN,
     )
     if (releaseYear && !setYears[setCode]) setYears[setCode] = releaseYear
+    if (typeof raw.border_color === "string" && raw.border_color !== "borderless") {
+      const counts = borderCounts.get(setCode) ?? new Map<string, number>()
+      counts.set(raw.border_color, (counts.get(raw.border_color) ?? 0) + 1)
+      borderCounts.set(setCode, counts)
+    }
     const finishes = Array.isArray(raw.finishes)
       ? raw.finishes.filter((entry): entry is string => typeof entry === "string")
       : []
@@ -577,7 +596,14 @@ export async function buildMtgPrintingsAndPrices(
   }
 
   return {
-    printingsPack: { version, sets, setYears, rows, splitCardIds: [...splitCardIds].sort() },
+    printingsPack: {
+      version,
+      sets,
+      setYears,
+      setBorders: setBorderColors(borderCounts),
+      rows,
+      splitCardIds: [...splitCardIds].sort(),
+    },
     pricesPack: {
       version,
       asOf: Date.now(),

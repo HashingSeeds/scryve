@@ -105,6 +105,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   @Volatile var artBand: ScanBand? = null
   @Volatile var faceSignatures = true
   @Volatile var energySymbols = false
+  @Volatile private var colorRegions: List<ColorRegion> = emptyList()
 
   /** why: in view points, as React Native lays it out, not pixels. */
   @Volatile var guide: Box? = null
@@ -190,6 +191,10 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
 
   fun setArtBand(raw: Map<String, Double>?) {
     artBand = if (raw == null) null else parseScanBands(listOf(raw))?.singleOrNull()
+  }
+
+  fun setColorRegions(raw: List<Map<String, Any>>?) {
+    colorRegions = parseColorRegions(raw)
   }
 
   private fun applyZoom() {
@@ -454,9 +459,23 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
         )
       }
       val energy = if (energySymbols) {
-        runCatching { sampleEnergy(image, frame.width, frame.height, rotation, card.corners) }.getOrNull()
+        runCatching {
+          readCardPixels(image, frame.width, frame.height, rotation)?.let { (luma, pixels) ->
+            energySample(card.corners, luma, pixels)
+          }
+        }.getOrNull()
       } else {
         null
+      }
+      val regions = colorRegions
+      val regionColors = if (regions.isEmpty()) {
+        null
+      } else {
+        runCatching {
+          readCardPixels(image, frame.width, frame.height, rotation)?.let { (_, pixels) ->
+            colorRegionCells(regions, card.corners, pixels)
+          }
+        }.getOrNull()
       }
       Tasks.whenAllComplete(jobs.map { it.third })
         .addOnCompleteListener {
@@ -505,6 +524,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
             if (artHash != null) photo["artHash"] = artHash
             if (faceSignatureFields != null) photo.putAll(faceSignatureFields)
             if (energy != null) photo["energy"] = energy
+            if (regionColors != null) photo["regionColors"] = regionColors
             if (pendingSceneChanged) {
               photo["sceneChanged"] = true
               pendingSceneChanged = false
@@ -552,14 +572,13 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     }
   }
 
-  // why: reads the luma copy and the frame's own chroma planes, so it must run before the frame closes.
-  private fun sampleEnergy(
+  // why: these read the luma copy and the frame's own chroma planes, so they must run before the frame closes.
+  private fun readCardPixels(
     image: android.media.Image,
     sensorWidth: Int,
     sensorHeight: Int,
     rotation: Int,
-    corners: List<Point>,
-  ): Map<String, String>? {
+  ): Pair<EnergyLuma, EnergyPixels>? {
     if (
       image.planes.size < 3 ||
       sensorWidth < 2 ||
@@ -602,15 +621,14 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       }
       return sy.toFloat().roundToInt().coerceIn(0, maxY)
     }
-    return energySample(
-      corners,
-      luma = { x, y ->
+    return Pair(
+      EnergyLuma { x, y ->
         val px = sensorX(x, y)
         val py = sensorY(x, y)
         val lumaIndex = py * lumaStride + px
         if (lumaIndex in 0 until lumaSize) lumaPlane[lumaIndex].toInt() and 0xff else 0
       },
-      pixels = { x, y, out ->
+      EnergyPixels { x, y, out ->
         val px = sensorX(x, y)
         val py = sensorY(x, y)
         val lumaIndex = py * lumaStride + px
