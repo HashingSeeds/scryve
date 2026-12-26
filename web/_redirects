@@ -14,6 +14,8 @@
 /deck/:token /play/deck/:token  302
 # Watch links stay public at /watch/<code>; the web app lives at /play.
 /watch/:code /play/watch/:code  302
+# Event store-screen links stay public at /e/<code>; the web app lives at /play.
+/e/:code /play/e/:code  302
 
 # Old web app URLs (also linked from store listings and legal text)
 /history /play/history  301
@@ -48,6 +50,7 @@
 /play/join/* /play/  200
 /play/deck/* /play/  200
 /play/watch/* /play/  200
+/play/e/* /play/  200
 /play/history /play/  200
 /play/history/* /play/  200
 /play/game/* /play/  200
