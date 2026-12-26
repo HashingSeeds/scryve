@@ -5,7 +5,12 @@ import type { UnclaimedCards } from "@/storage/localDbTypes"
 import { ErrorType, reportCrash } from "@/utils/crashReporting"
 
 import { openUnclaimedCards, setRecoveringMigrated } from "./collectionOutbox"
-import { claimLegacyIntoLocal, currentCollectionScope, moveUnclaimedBatch } from "./collectionStore"
+import {
+  claimLegacyIntoLocal,
+  collectionScopeChanges,
+  moveUnclaimedBatch,
+  notifyCollection,
+} from "./collectionStore"
 
 // why: one batch is one transaction on the JS thread, so it has to stay short enough on a phone that taps still land between batches.
 const MOVE_BATCH = 50
@@ -24,7 +29,8 @@ let pending: CollectionClaim | undefined
 // why: kept in memory, so Decide later holds through a reconnect and asks again only on the next launch.
 const deferred = new Set<string>()
 const listeners = new Set<() => void>()
-let moving: CollectionClaim | undefined
+// why: signing out and back in ends a move too, since cards added in between were never offered.
+let moving: { claim: CollectionClaim; onDecided: () => void; scopeChanges: number } | undefined
 
 function setPending(next: CollectionClaim | undefined) {
   pending = next
@@ -59,9 +65,9 @@ export function offerCollectionClaim(
   options?: { includeMigrated?: boolean },
 ): () => void {
   claimLegacyIntoLocal()
-  if (moving?.scope === scope) {
+  if (moving?.claim.scope === scope && moving.scopeChanges === collectionScopeChanges()) {
     // why: returning to the app mid-move offers again; the cards still waiting to move are already decided.
-    moving = { ...moving, onDecided }
+    moving.onDecided = onDecided
     return () => {}
   }
   if (deferred.has(scope)) {
@@ -91,29 +97,31 @@ function reoffer(claim: CollectionClaim): void {
   if (unclaimed.cards > 0) setPending({ ...claim, cards: unclaimed.cards, unclaimed })
 }
 
-function moveCards(claim: CollectionClaim): void {
+function moveCards(move: NonNullable<typeof moving>): void {
+  const { claim } = move
+  let more = false
   try {
-    if (moveUnclaimedBatch(claim.scope, claim.unclaimed, MOVE_BATCH)) {
-      setTimeout(() => {
-        // why: once signed out, new cards land in the collection being moved, and those were never offered.
-        if (currentCollectionScope() === claim.scope) moveCards(claim)
-        else moving = undefined
-      }, 0)
-      return
-    }
+    more = moveUnclaimedBatch(claim.scope, claim.unclaimed, MOVE_BATCH)
   } catch (error) {
     // why: a failed batch rolls its writes back; asking again for what is left lets the player retry instead of losing the decision.
-    const stopped = moving ?? claim
     moving = undefined
-    reoffer(stopped)
+    notifyCollection()
+    reoffer({ ...claim, onDecided: move.onDecided })
     reportCrash(error instanceof Error ? error : new Error(String(error)), ErrorType.HANDLED)
     return
   }
-  if (claim.includeMigrated) setRecoveringMigrated(claim.scope, false)
-  const { onDecided } = moving ?? claim
+  if (more) {
+    setTimeout(() => {
+      if (moving !== move) return
+      if (move.scopeChanges === collectionScopeChanges()) moveCards(move)
+      else moving = undefined
+    }, 0)
+    return
+  }
   moving = undefined
-  onDecided()
-  reoffer({ ...claim, onDecided })
+  if (claim.includeMigrated) setRecoveringMigrated(claim.scope, false)
+  move.onDecided()
+  reoffer({ ...claim, onDecided: move.onDecided })
 }
 
 export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDecision): void {
@@ -121,8 +129,8 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
   setPending(undefined)
   if (decision === "add") {
     if (claim.includeMigrated) setRecoveringMigrated(claim.scope, true)
-    moving = claim
-    moveCards(claim)
+    moving = { claim, onDecided: claim.onDecided, scopeChanges: collectionScopeChanges() }
+    moveCards(moving)
     return
   }
   if (decision === "later") deferred.add(claim.scope)

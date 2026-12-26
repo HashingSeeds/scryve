@@ -323,15 +323,19 @@ export const localCardDb: LocalCardDb = {
       ({ id }) => !decided.has(`collectionEntry:${id}`),
     )
     let taken = 0
+    const placed = new Set<string>()
     return {
       cards: entries.reduce((sum, entry) => sum + entry.quantity, 0),
       moveBatch: (toScope, limit, afterMove) => {
-        const moveBinders = taken === 0
         const batch = entries.slice(taken, taken + limit)
+        const more = taken + limit < entries.length
+        const batchPlaces = new Set(batch.map(({ binderId }) => binderId))
+        // why: a place goes with the first card in it, so a move cut short leaves the account no place it has no cards for.
+        const due = binders.filter(({ id }) => !placed.has(id) && (!more || batchPlaces.has(id)))
         this.transaction(() => {
           const moved: MovedCards = { binders: [], entries: [] }
           const places = new Set(this.listBinders(undefined, toScope).map(({ id }) => id))
-          for (const binder of moveBinders ? binders : []) {
+          for (const binder of due) {
             if (!isSameRecord(this.getBinder(binder.id), binder)) continue
             const dest = this.getBinder(binder.id, toScope)
             if (!dest || dest.updatedAt < binder.updatedAt) {
@@ -360,7 +364,7 @@ export const localCardDb: LocalCardDb = {
             if (isLive()) this.dropCollectionEntry(offered.id)
           }
           // why: signed-out cards keep their place until the last of them has moved, or a move cut short leaves the rest pointing at a missing one.
-          if (taken + limit >= entries.length) {
+          if (!more) {
             const used = new Set(this.listCollectionEntries().map(({ binderId }) => binderId))
             for (const binder of binders)
               if (!used.has(binder.id) && isSameRecord(this.getBinder(binder.id), binder))
@@ -368,8 +372,9 @@ export const localCardDb: LocalCardDb = {
           }
           afterMove(moved)
         })
+        for (const { id } of due) placed.add(id)
         taken += limit
-        return taken < entries.length
+        return more
       },
       decline: () => {
         const unchanged = [

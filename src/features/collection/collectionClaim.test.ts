@@ -9,6 +9,7 @@ import {
 import {
   addMigratedSyncKeys,
   isRecoveringMigrated,
+  openUnclaimedCards,
   pendingSyncRecords,
   writeSyncState,
 } from "./collectionOutbox"
@@ -20,6 +21,7 @@ import {
   listCollectionEntries,
   LOCAL_COLLECTION_SCOPE,
   setCollectionScope,
+  subscribeCollection,
 } from "./collectionStore"
 
 const card = (index: number) => ({
@@ -117,28 +119,88 @@ describe("claiming a large signed-out collection", () => {
     expect(localCardDb.listBinders()).toEqual([])
   })
 
-  it("never moves a card the running move did not offer, whatever another account was asked since", () => {
+  it("moves only what an offer covered, even after another offer opened", () => {
     addCollectionCards(cards(300))
-    const migrated = entriesIn(LOCAL_COLLECTION_SCOPE)
-      .map(({ id }) => id)
-      .sort()
-      .slice(-20)
-    addMigratedSyncKeys(migrated.map((id) => `collectionEntry:${id}`))
-    setCollectionScope("big")
-    offerCollectionClaim("big", jest.fn())
-    expect(currentCollectionClaim()).toMatchObject({ cards: 280 })
-    decide("add")
-
-    setCollectionScope("lapsed")
-    offerCollectionClaim("lapsed", jest.fn(), { includeMigrated: true })()
-    setCollectionScope("big")
-    jest.runAllTimers()
+    const migrated = entriesIn(LOCAL_COLLECTION_SCOPE).slice(-20)
+    addMigratedSyncKeys(migrated.map(({ id }) => `collectionEntry:${id}`))
+    const offer = openUnclaimedCards("big")
+    expect(offer.cards).toBe(280)
+    expect(openUnclaimedCards("lapsed", { includeMigrated: true }).cards).toBe(300)
+    while (offer.moveBatch("big", 100, () => {}));
     expect(entriesIn("big")).toHaveLength(280)
-    expect(
-      entriesIn(LOCAL_COLLECTION_SCOPE)
-        .map(({ id }) => id)
-        .sort(),
-    ).toEqual(migrated)
+    expect(entriesIn(LOCAL_COLLECTION_SCOPE)).toHaveLength(20)
+  })
+
+  it("ends a move on any account change, so a quick return or another account starts clean", () => {
+    addCollectionCards(cards(300))
+    setCollectionScope("a")
+    offerCollectionClaim("a", jest.fn())
+    decide("add")
+    const movedToA = entriesIn("a").length
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
+    const late = addCollectionCard(card(5_000))
+    setCollectionScope("a")
+    jest.runAllTimers()
+    expect(entriesIn("a")).toHaveLength(movedToA)
+    expect(localCardDb.getCollectionEntry(late.id)).toBeDefined()
+
+    offerCollectionClaim("a", jest.fn())
+    decide("add")
+    setCollectionScope("b")
+    const decided = jest.fn()
+    offerCollectionClaim("b", decided)
+    decide("add")
+    jest.runOnlyPendingTimers()
+    offerCollectionClaim("b", decided)
+    expect(currentCollectionClaim()).toBeUndefined()
+    jest.runAllTimers()
+    expect(decided).toHaveBeenCalledTimes(1)
+    expect(entriesIn(LOCAL_COLLECTION_SCOPE)).toEqual([])
+    expect(entriesIn("a").length + entriesIn("b").length).toBe(301)
+  })
+
+  it("leaves no copy of a place in an account none of its cards reached", () => {
+    const box = createBinder({ kind: "binder", name: "Box", game: "mtg" })
+    const loose = addCollectionCard(card(0))
+    localCardDb.upsertCollectionEntry({ ...loose, id: "0-first" })
+    localCardDb.dropCollectionEntry(loose.id)
+    const offer = openUnclaimedCards("a")
+    addCollectionCard({ ...card(1), binderId: box.id })
+    expect(offer.moveBatch("a", 1, () => {})).toBe(true)
+    expect(localCardDb.listBinders(undefined, "a")).toEqual([])
+
+    const other = openUnclaimedCards("b")
+    while (other.moveBatch("b", 1, () => {}));
+    expect(localCardDb.listBinders(undefined, "b")).toMatchObject([{ id: box.id }])
+    expect(localCardDb.listBinders()).toEqual([])
+  })
+
+  it("offers a card added after the newest declined ones left for another account", () => {
+    addCollectionCards(cards(3))
+    setCollectionScope("a")
+    offerCollectionClaim("a", jest.fn())
+    decide("keep")
+    setCollectionScope("b")
+    offerCollectionClaim("b", jest.fn())
+    decide("add")
+    localCardDb.dropCollectionEntry(entriesIn("b")[0].id, "b")
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
+    addCollectionCard(card(8_000))
+
+    offerCollectionClaim("a", jest.fn())
+    expect(currentCollectionClaim()).toMatchObject({ cards: 1 })
+    decide("later")
+  })
+
+  it("offers a card deleted before the decision once it is restored", () => {
+    const gone = addCollectionCard(card(0))
+    localCardDb.deleteCollectionEntry(gone.id, gone.updatedAt + 1)
+    offerCollectionClaim("restored", jest.fn())
+    expect(currentCollectionClaim()).toBeUndefined()
+    localCardDb.upsertCollectionEntry(gone)
+    offerCollectionClaim("restored", jest.fn())
+    expect(currentCollectionClaim()).toMatchObject({ cards: 1 })
+    decide("later")
   })
 
   it("remembers a lapsed account's recovery until every card is back", () => {
@@ -171,7 +233,11 @@ describe("claiming a large signed-out collection", () => {
       throw new Error("disk full")
     })
     const reported = jest.spyOn(console, "error").mockImplementation(() => {})
+    const redraw = jest.fn()
+    const stop = subscribeCollection(redraw)
     jest.runAllTimers()
+    stop()
+    expect(redraw).toHaveBeenCalled()
     full.mockRestore()
     reported.mockRestore()
 
@@ -213,6 +279,11 @@ describe("claiming a large signed-out collection", () => {
     offerCollectionClaim("big", jest.fn())
     expect(currentCollectionClaim()).toMatchObject({ cards: 299 })
     decide("keep")
+    expect(currentCollectionClaim()).toBeUndefined()
+
+    const kept = entriesIn(LOCAL_COLLECTION_SCOPE)[0]
+    localCardDb.upsertCollectionEntry({ ...kept, quantity: 1, updatedAt: kept.updatedAt + 1 })
+    offerCollectionClaim("big", jest.fn())
     expect(currentCollectionClaim()).toBeUndefined()
 
     addCollectionCard({ ...card(9_000), quantity: 4 })

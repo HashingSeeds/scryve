@@ -110,11 +110,13 @@ export interface UnclaimedCards {
   decline(): void
 }
 
+export const CLAIM_SETTLED_PREFIX = "scryve.collectionSync.v1.claimSettled."
+
 export interface ClaimKeys {
   declined: string
   migrated?: string
-  /** why: a marker only this version writes; the list above is what older versions read. */
-  declinedThrough: string
+  /** why: says this account has decided about every signed-out card. The database clears it when one is added, even by an older app version. */
+  settled: string
 }
 
 export interface LocalCardDb {

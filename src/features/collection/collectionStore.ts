@@ -37,6 +37,7 @@ export { LOCAL_COLLECTION_SCOPE }
 const listeners = new Set<() => void>()
 let revision = 0
 let activeScope = LOCAL_COLLECTION_SCOPE
+let scopeChanges = 0
 
 export function notifyCollection() {
   revision += 1
@@ -50,8 +51,13 @@ export function currentCollectionScope(): string {
 export function setCollectionScope(scope: string): void {
   const changed = activeScope !== scope
   activeScope = scope
-  if (changed) notifyCollection()
+  if (changed) {
+    scopeChanges += 1
+    notifyCollection()
+  }
 }
+
+export const collectionScopeChanges = () => scopeChanges
 
 /** why: legacy rows are unattributed, so every confirmed auth state gathers them into the signed-out collection; the claim prompt handles any move into an account. */
 export function claimLegacyIntoLocal(): void {

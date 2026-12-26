@@ -4,6 +4,7 @@ import { onStorageClear } from "@/utils/storage"
 
 import { collectionNameKey } from "./collectionNameKey"
 import {
+  CLAIM_SETTLED_PREFIX,
   LOCAL_COLLECTION_SCOPE,
   type BinderKind,
   type CardDetailUpsert,
@@ -380,21 +381,16 @@ const MOVED_VALUES: Record<string, string> = {
     WHERE owner_scope = ?1 AND id = source.binder_id AND archived_at IS NULL)`,
 }
 
-const lastEntryRow = (db: SQLiteDatabase) =>
-  db.getFirstSync<{ last: number | null }>("SELECT max(rowid) AS last FROM collection_entries")
-    ?.last ?? 0
-
-function copyUnclaimedBinders(db: SQLiteDatabase, toScope: string): StoredBinder[] {
-  const binders = db
-    .getAllSync<RawBinderRow>(`SELECT * FROM binders WHERE ${UNCLAIMED_BINDER}`)
-    .map(hydrateBinder)
-  const copied = binders.filter((binder) => {
-    const dest = localCardDb.getBinder(binder.id, toScope)
-    return !dest || dest.updatedAt < binder.updatedAt
-  })
-  for (const binder of copied) insertBinderRow(db, toScope, binder)
-  return copied
-}
+const CLEAR_SETTLED = `DELETE FROM kv_entries
+  WHERE key >= '${CLAIM_SETTLED_PREFIX}' AND key < '${kvPrefixUpperBound(CLAIM_SETTLED_PREFIX)}';`
+const CLAIM_REOPENED_TRIGGERS = `
+  CREATE TRIGGER IF NOT EXISTS collection_claim_card_added AFTER INSERT ON collection_entries
+    WHEN NEW.owner_scope = '${LOCAL_COLLECTION_SCOPE}' BEGIN ${CLEAR_SETTLED} END;
+  CREATE TRIGGER IF NOT EXISTS collection_claim_card_restored
+    AFTER UPDATE OF deleted_at ON collection_entries
+    WHEN NEW.owner_scope = '${LOCAL_COLLECTION_SCOPE}'
+      AND NEW.deleted_at IS NULL AND OLD.deleted_at IS NOT NULL BEGIN ${CLEAR_SETTLED} END;
+`
 
 const STACK_VALUE = "(retail_cents * quantity)"
 const SORT_ORDER = {
@@ -631,6 +627,7 @@ function openNativeDb(): SQLiteDatabase {
     UPDATE collection_entries SET retail_cents = 0, buylist_cents = 0
     WHERE printing_unconfirmed = 1 AND deleted_at IS NULL AND (retail_cents <> 0 OR buylist_cents <> 0)
   `)
+  db.execSync(CLAIM_REOPENED_TRIGGERS)
   cachedDb = db
   return db
 }
@@ -942,20 +939,10 @@ export const localCardDb: LocalCardDb = {
   },
 
   // why: a shop's signed-out collection holds 500,000 rows; reading them all into JS killed the app on every signed-in launch.
-  unclaimedCards({ declined, migrated, declinedThrough }) {
+  unclaimedCards({ declined, migrated, settled }) {
     const db = openNativeDb()
-    // why: at 500,000 declined cards, checking the list took 6 seconds of every signed-in launch. A new card always gets a higher rowid, unless the newest rows were deleted, which leaves the highest below the marker.
-    const through = migrated ? Number(this.getKv(declinedThrough) ?? 0) : 0
-    if (
-      through > 0 &&
-      lastEntryRow(db) >= through &&
-      !db.getFirstSync(
-        `SELECT 1 FROM collection_entries
-         WHERE rowid > ? AND +owner_scope = ? AND deleted_at IS NULL LIMIT 1`,
-        [through, LOCAL_COLLECTION_SCOPE],
-      )
-    )
-      return { cards: 0, moveBatch: () => false, decline() {} }
+    // why: at 500,000 declined cards, checking the list took 6 seconds of every signed-in launch.
+    if (migrated && this.getKv(settled)) return { cards: 0, moveBatch: () => false, decline() {} }
     const offer = {}
     // why: offers share one temp table, so an older offer that carries on after a newer one has to put its own exclusions back or it moves cards it never offered.
     const applyOwnExclusions = () => {
@@ -973,32 +960,55 @@ export const localCardDb: LocalCardDb = {
       decidedKeysFor = offer
     }
     applyOwnExclusions()
+    // why: adding up every row froze a phone for 2 seconds per sign-in at 500,000 entries.
+    const cards =
+      db.getFirstSync<{ cards: number }>(
+        `SELECT
+           (SELECT ifnull(sum(cards), 0) FROM collection_totals WHERE owner_scope = ?1)
+           - (SELECT ifnull(sum(quantity), 0) FROM temp.decided_keys
+              CROSS JOIN collection_entries ON owner_scope = ?1
+                AND id = substr(key, length('collectionEntry:') + 1)
+              WHERE key LIKE 'collectionEntry:%' AND deleted_at IS NULL) AS cards`,
+        [LOCAL_COLLECTION_SCOPE],
+      )?.cards ?? 0
+    if (migrated && cards === 0) this.setKv(settled, "1")
     let afterId = ""
-    let bindersCopied = false
+    const placed = new Set<string>()
     return {
-      // why: adding up every row froze a phone for 2 seconds per sign-in at 500,000 entries.
-      cards:
-        db.getFirstSync<{ cards: number }>(
-          `SELECT
-             (SELECT ifnull(sum(cards), 0) FROM collection_totals WHERE owner_scope = ?1)
-             - (SELECT ifnull(sum(quantity), 0) FROM temp.decided_keys
-                CROSS JOIN collection_entries ON owner_scope = ?1
-                  AND id = substr(key, length('collectionEntry:') + 1)
-                WHERE key LIKE 'collectionEntry:%' AND deleted_at IS NULL) AS cards`,
-          [LOCAL_COLLECTION_SCOPE],
-        )?.cards ?? 0,
+      cards,
       moveBatch(toScope, limit, afterMove) {
         let more = false
         applyOwnExclusions()
         let nextAfterId = afterId
+        const places: StoredBinder[] = []
         localCardDb.transaction(() => {
-          const binders = bindersCopied ? [] : copyUnclaimedBinders(db, toScope)
           const last = db.getFirstSync<{ id: string | null; entries: number }>(
             `SELECT max(id) AS id, count(*) AS entries FROM (
                SELECT id FROM collection_entries WHERE ${UNCLAIMED_ENTRY} AND id > ? ORDER BY id LIMIT ?
              )`,
             [afterId, limit],
           )
+          more = last?.entries === limit
+          // why: a place goes with the first card in it, so a move cut short leaves the account no place it has no cards for.
+          places.push(
+            ...db
+              .getAllSync<RawBinderRow>(
+                more
+                  ? `SELECT * FROM binders WHERE ${UNCLAIMED_BINDER} AND id IN (
+                       SELECT binder_id FROM collection_entries
+                       WHERE ${UNCLAIMED_ENTRY} AND id > ? AND id <= ?
+                     )`
+                  : `SELECT * FROM binders WHERE ${UNCLAIMED_BINDER}`,
+                more ? [afterId, last?.id ?? ""] : [],
+              )
+              .map(hydrateBinder)
+              .filter(({ id }) => !placed.has(id)),
+          )
+          const binders = places.filter((binder) => {
+            const dest = localCardDb.getBinder(binder.id, toScope)
+            return !dest || dest.updatedAt < binder.updatedAt
+          })
+          for (const binder of binders) insertBinderRow(db, toScope, binder)
           let entries: StoredCollectionEntry[] = []
           if (last?.id) {
             entries = db
@@ -1025,7 +1035,6 @@ export const localCardDb: LocalCardDb = {
             )
             nextAfterId = last.id
           }
-          more = last?.entries === limit
           // why: signed-out cards keep their place until the last of them has moved, or a move cut short leaves the rest pointing at a missing one.
           if (!more)
             db.runSync(
@@ -1039,7 +1048,7 @@ export const localCardDb: LocalCardDb = {
         })
         // why: a batch that rolls back has to start from the same card when it is tried again.
         afterId = nextAfterId
-        bindersCopied = true
+        for (const { id } of places) placed.add(id)
         return more
       },
       decline() {
@@ -1055,7 +1064,7 @@ export const localCardDb: LocalCardDb = {
              )`,
             [declined, Date.now()],
           )
-          localCardDb.setKv(declinedThrough, String(lastEntryRow(db)))
+          localCardDb.setKv(settled, "1")
         })
       },
     }

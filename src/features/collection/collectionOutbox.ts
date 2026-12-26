@@ -5,6 +5,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
 import {
+  CLAIM_SETTLED_PREFIX,
   LOCAL_COLLECTION_SCOPE,
   type StoredBinder,
   type StoredCollectionEntry,
@@ -171,7 +172,6 @@ export function clearLeakedSyncOutbox(scope: string, options?: { force?: boolean
 // why: rows migrated from the shared pre-scoping table cannot be attributed to an account, so they never join one through the claim prompt.
 const CLAIM_MIGRATED_KEY = "scryve.collectionSync.v1.claimMigrated"
 const CLAIM_DECLINED_PREFIX = "scryve.collectionSync.v1.claimDeclined."
-const CLAIM_DECLINED_THROUGH_PREFIX = "scryve.collectionSync.v1.claimThrough."
 
 export function readMigratedSyncKeys(): Set<string> {
   const raw = localCardDb.getKv(CLAIM_MIGRATED_KEY)
@@ -213,7 +213,7 @@ export function openUnclaimedCards(scope: string, options?: { includeMigrated?: 
   return localCardDb.unclaimedCards({
     declined: `${CLAIM_DECLINED_PREFIX}${scope}`,
     migrated: options?.includeMigrated ? undefined : CLAIM_MIGRATED_KEY,
-    declinedThrough: `${CLAIM_DECLINED_THROUGH_PREFIX}${scope}`,
+    settled: `${CLAIM_SETTLED_PREFIX}${scope}`,
   })
 }
 
