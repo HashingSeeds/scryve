@@ -60,6 +60,7 @@ import {
   getLifeFontSizeThatFits,
   getLifeLineHeight,
   getLifeTargetTextSpace,
+  LIFE_FONT_MIN,
   LIFE_FONT_SIZE,
   LIFE_MAX_FONT_SCALE,
   LIFE_GLYPH_LINE_HEIGHT,
@@ -354,12 +355,18 @@ export const LifeCard = memo(function LifeCard({
           })
   const uncappedLife = fontSizeFor(shownDigits)
   const overGrid = inkAt(uncappedLife).width / 2 + stackGap > zoneRun / 2 - cornerReach
-  const underLife = overGrid ? footRow : (identityRowHeight + markArt.height) / 2
+  // why: a team zone centers its grid under the total, so the total always clears it. The strip starts its padding below `footMin`.
+  const teamGrid = !!team && gridDepth > 0
+  const underLife = teamGrid
+    ? gridDepth - spacing.xxs
+    : overGrid
+      ? footRow
+      : (identityRowHeight + markArt.height) / 2
+  const pairBottom = contentHigh - footMin - underLife - stackGap
+  const stacked = (headMark || teamGrid) && cardSize.width > 0
+  const stackMark = headMark ? { height: markArt.height, gap: markGap } : { height: 0, gap: 0 }
   // why: the total gets whatever the mark, the gaps and what sits under it leave.
-  const lifeRoom =
-    headMark && cardSize.width > 0
-      ? contentHigh - headMarkTop - footMin - underLife - markArt.height - markGap - stackGap
-      : undefined
+  const lifeRoom = stacked ? pairBottom - headMarkTop - stackMark.height - stackMark.gap : undefined
   // why: the drawn ink grows linearly with the font, plus a fixed line under an out seat's total, so the largest font that fits solves that line.
   const inkPerPoint = (inkAt(200).height - inkAt(100).height) / 100
   const inkFixed = inkAt(100).height - 100 * inkPerPoint
@@ -367,7 +374,7 @@ export const LifeCard = memo(function LifeCard({
     uncappedLife,
     lifeRoom === undefined
       ? Number.POSITIVE_INFINITY
-      : Math.max((lifeRoom - inkFixed) / inkPerPoint, 0),
+      : Math.max((lifeRoom - inkFixed) / inkPerPoint, team ? LIFE_FONT_MIN : 0),
   )
 
   const [editorOpen, setEditorOpen] = useState(false)
@@ -409,21 +416,28 @@ export const LifeCard = memo(function LifeCard({
   // why: LifeControls scales the total's target by the text size itself, so it takes the unscaled ink.
   const readoutInk = inkAt(resolvedLifeFontSize, 1)
   const drawnInk = inkAt(resolvedLifeFontSize)
-  const stacked = headMark && cardSize.width > 0
-  const pairBottom = contentHigh - footMin - underLife - stackGap
   const stackedPlacement = stacked
     ? stackedReadoutPlacement({
         contentHigh,
         headMarkTop,
-        markHeight: markArt.height,
-        markGap,
+        markHeight: stackMark.height,
+        markGap: stackMark.gap,
         pairBottom,
         inkHeight: drawnInk.height,
         inkY: drawnInk.y,
       })
     : undefined
   const markTop = stackedPlacement ? stackedPlacement.markTop : headMarkTop
-  const lifeShift = stackedPlacement ? stackedPlacement.lifeShift : 0
+  // why: a team total only moves up off its grid; one that already clears it stays put.
+  const lifeShift = !stackedPlacement
+    ? 0
+    : team
+      ? Math.min(stackedPlacement.lifeShift, 0)
+      : stackedPlacement.lifeShift
+  const liftedLife =
+    team && stackedPlacement && lifeShift < 0
+      ? { top: stackedPlacement.inkTop, width: drawnInk.width }
+      : undefined
   // why: the name row is taller than its text, centered on a mark-high box, so that box is what rests on the shared bottom.
   const nameBottom = footMin - (identityRowHeight - markArt.height) / 2
   const trailingBottom = headMark ? footMin : identityCorner.trailing.bottom
@@ -513,6 +527,11 @@ export const LifeCard = memo(function LifeCard({
             identityMetrics.gap,
         )
       : headTop
+  // why: a total its grid lifted into this chip's spot sends the chip beside the grid, level with the − and +.
+  const teamFirstAt =
+    liftedLife && liftedLife.top < teamFirstTop + identityMetrics.icon + identityMetrics.gap
+      ? { top: (contentHigh - identityMetrics.icon) / 2, right: zoneRun / 2 }
+      : { top: teamFirstTop, right: 0 }
   const headRoom =
     cardSize.width > 0
       ? zoneRun -
@@ -980,7 +999,7 @@ export const LifeCard = memo(function LifeCard({
               pointerEvents="box-none"
               style={
                 team
-                  ? [$teamFirstChip, { top: teamFirstTop }]
+                  ? [$teamFirstChip, teamFirstAt]
                   : [$headFirstChip, { top: headLeftTop, left: headLeft }]
               }
             >
@@ -999,7 +1018,7 @@ export const LifeCard = memo(function LifeCard({
                           (team ? 0 : headLeft),
                         y:
                           (sidewaysContent ? cardSize.width : cardSize.height) / 2 -
-                          (team ? teamFirstTop : headLeftTop),
+                          (team ? teamFirstAt.top : headLeftTop),
                       }
                     : undefined
                 }
@@ -1104,6 +1123,7 @@ export const LifeCard = memo(function LifeCard({
           menuEdgeCenter={menuEdgeCenter}
           compact={compact}
           row={{ start: teamRow.start, end: teamRow.end, bottom: teamBagBottom }}
+          liftedLife={liftedLife}
           namesHidden={tableSheetOpen || diceCovers}
           countersShown={!diceCovers && !editorOpen}
           sheetOwner={sheetOwner}
@@ -1232,7 +1252,7 @@ const $chipWithMode: ViewStyle = { flexDirection: "row", alignItems: "center", g
 const $chipRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $headChip: ViewStyle = { ...$chipRow, position: "absolute" }
 const $headFirstChip: ViewStyle = { ...$chipRow, position: "absolute" }
-const $teamFirstChip: ViewStyle = { position: "absolute", left: 0, right: 0, alignItems: "center" }
+const $teamFirstChip: ViewStyle = { position: "absolute", left: 0, alignItems: "center" }
 // why: below this the head corner beside a commander grid can't hold even a stepped-down clock chip.
 const HEAD_CHIP_MIN = 72
 const RING_LIFE_GAP = 2
