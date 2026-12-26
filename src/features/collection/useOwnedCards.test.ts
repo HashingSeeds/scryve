@@ -95,8 +95,9 @@ describe("owned cards", () => {
       const owned: OwnedCards = { ...everything(), sort: "value" }
       const filter: OwnedFilter = {}
       const view = renderHook(() => useOwnedCards(owned, filter))
-      jest.advanceTimersToNextTimer(10)
       expect(collectionPricesSettling(["mtg"])).toBe(true)
+      jest.runAllTimers()
+      expect(collectionPricesSettling(["mtg"])).toBe(false)
       act(() => view.result.current.loadMore())
       expect(new Set(ids(view.result.current.rows)).size).toBe(400)
     } finally {

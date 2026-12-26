@@ -108,13 +108,16 @@ export function ownedAmong(
   return matchesCard ? printings.filter(matchesCard) : printings
 }
 
+const pricesSettling = (owned: OwnedCards | undefined) =>
+  collectionPricesSettling(owned?.places.map(({ game }) => game) ?? [])
+
 function openOwned(owned: OwnedCards | undefined, filter: OwnedFilter | undefined, limit: number) {
   const matching = owned && filter ? rowQuery(owned, filter) : {}
   const page: OwnedPage =
     owned && filter
       ? readOwnedPage(owned, matching, filter.matchesCard, 0, limit)
       : { rows: [], next: undefined }
-  return { owned, filter, matching, ...page }
+  return { owned, filter, matching, settling: pricesSettling(owned), ...page }
 }
 
 export function useOwnedCards(owned: OwnedCards | undefined, filter: OwnedFilter | undefined) {
@@ -129,7 +132,7 @@ export function useOwnedCards(owned: OwnedCards | undefined, filter: OwnedFilter
     const { next, matching } = current
     if (!owned || !filter || next === undefined) return
     // why: prices still loading reorder the rows already shown, so an offset would repeat some cards and skip others.
-    if (collectionPricesSettling(owned.places.map(({ game }) => game))) {
+    if (current.settling || pricesSettling(owned)) {
       setSaved(openOwned(owned, filter, current.rows.length + PAGE))
       return
     }
