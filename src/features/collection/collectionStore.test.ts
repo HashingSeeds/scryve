@@ -20,7 +20,6 @@ import {
   addCardsToDeck,
   addCollectionCard,
   addCollectionCards,
-  adoptLocalCollection,
   buildDeck,
   createBinder,
   deckPlace,
@@ -242,103 +241,6 @@ describe("collectionStore", () => {
     expect(claimRestrictionOf(keptByB.id)).toBe("scope-b")
   })
 
-  it("leaves a row a tab edits after the offer for a fresh decision", () => {
-    setCollectionScope("scope-h")
-    const theirs = addCollectionCard({ ...solRing, quantity: 5, now: 400 })
-    setCollectionScope(LOCAL_COLLECTION_SCOPE)
-    localCardDb.upsertCollectionEntry(
-      { ...theirs, quantity: 1, updatedAt: 300 },
-      LOCAL_COLLECTION_SCOPE,
-    )
-    const decided = jest.fn()
-    act(() => {
-      offerCollectionClaim("scope-h", decided)
-    })
-    const claim = currentCollectionClaim()
-    expect(claim).not.toBeUndefined()
-
-    // why: a tab can rewrite the signed-out row between the decision's check and the adopt's read.
-    const originalGet = localCardDb.getCollectionEntry.bind(localCardDb)
-    const reads = jest
-      .spyOn(localCardDb, "getCollectionEntry")
-      .mockImplementation((id, options) => {
-        if (id === theirs.id && options?.ownerScope === "scope-h") {
-          localCardDb.upsertCollectionEntry(
-            { ...theirs, quantity: 2, notes: "tab edit", updatedAt: 500 },
-            LOCAL_COLLECTION_SCOPE,
-          )
-        }
-        return originalGet(id, options)
-      })
-    act(() => {
-      decideCollectionClaim(claim!, "add")
-    })
-    reads.mockRestore()
-
-    setCollectionScope("scope-h")
-    expect(listCollectionEntries({ game: "mtg" })).toMatchObject([{ id: theirs.id, quantity: 5 }])
-    setCollectionScope(LOCAL_COLLECTION_SCOPE)
-    expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
-      { id: theirs.id, quantity: 2, notes: "tab edit" },
-    ])
-    // why: the surviving edit was never decided about, so the prompt re-opens for it.
-    expect(currentCollectionClaim()).toMatchObject({ scope: "scope-h" })
-  })
-
-  it("leaves a binder a tab edits after the offer intact instead of deleting it", () => {
-    setCollectionScope("scope-i")
-    const dest = createBinder({ kind: "binder", name: "Account place", game: "mtg", now: 400 })
-    setCollectionScope(LOCAL_COLLECTION_SCOPE)
-    localCardDb.upsertBinder(
-      {
-        id: dest.id,
-        kind: "binder",
-        name: "Stale place",
-        game: "mtg",
-        createdAt: 100,
-        updatedAt: 300,
-      },
-      LOCAL_COLLECTION_SCOPE,
-    )
-    addCollectionCard({ ...solRing, binderId: dest.id, now: 300 })
-    const decided = jest.fn()
-    act(() => {
-      offerCollectionClaim("scope-i", decided)
-    })
-    const claim = currentCollectionClaim()
-    expect(claim).toMatchObject({ scope: "scope-i", cards: 1 })
-
-    const originalList = localCardDb.listBinders.bind(localCardDb)
-    const lists = jest.spyOn(localCardDb, "listBinders").mockImplementation((kind, ownerScope) => {
-      if (ownerScope === "scope-i") {
-        localCardDb.upsertBinder(
-          {
-            id: dest.id,
-            kind: "binder",
-            name: "Tab rename",
-            game: "mtg",
-            createdAt: 100,
-            updatedAt: 500,
-          },
-          LOCAL_COLLECTION_SCOPE,
-        )
-      }
-      return originalList(kind, ownerScope)
-    })
-    act(() => {
-      decideCollectionClaim(claim!, "add")
-    })
-    lists.mockRestore()
-
-    expect(localCardDb.listBinders(undefined, "scope-i")).toMatchObject([
-      { id: dest.id, name: "Account place" },
-    ])
-    expect(localCardDb.listBinders(undefined, LOCAL_COLLECTION_SCOPE)).toMatchObject([
-      { id: dest.id, name: "Tab rename" },
-    ])
-    expect(currentCollectionClaim()).toBeUndefined()
-  })
-
   it("skips claim restriction KV scans when signed in, hoists them per batch when signed out, and batches outbox notifications", () => {
     const scope = "scope-perf"
     writeSyncState(scope, { cursor: 1, uploaded: true })
@@ -407,22 +309,6 @@ describe("collectionStore", () => {
     prefixKvKeyScans.mockRestore()
   })
 
-  it("checks adopted local binders via point lookups instead of rescanning listBinders per binder", () => {
-    const binders = Array.from({ length: 10 }, (_, i) =>
-      createBinder({ kind: "binder", name: `Binder ${i}`, game: "mtg", now: 100 + i }),
-    )
-    addCollectionCard({ ...solRing, binderId: binders[0].id, now: 200 })
-
-    const listSpy = jest.spyOn(localCardDb, "listBinders")
-    const offered = binders.map((binder) => ({ type: "binder" as const, ...binder }))
-    adoptLocalCollection("scope-adopt-binders", offered)
-
-    // why: listBinders runs once for localRecordVersions and once for destBinders, never once per binder in the loop.
-    expect(listSpy).toHaveBeenCalledTimes(2)
-    expect(localCardDb.listBinders(undefined, "scope-adopt-binders")).toHaveLength(10)
-    expect(localCardDb.listBinders(undefined, LOCAL_COLLECTION_SCOPE)).toEqual([])
-    listSpy.mockRestore()
-  })
   it("keeps the account's newer copy when adoption meets a same-id conflict", () => {
     setCollectionScope("scope-g")
     const theirs = addCollectionCard({ ...solRing, quantity: 5, now: 400 })

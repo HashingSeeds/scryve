@@ -2,13 +2,15 @@ import { useSyncExternalStore } from "react"
 import type { ConvexReactClient } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 
+import { localCardDb } from "@/storage/localDb"
 import { convexErrorCode, convexRetryAfterMs } from "@/utils/convexError"
 
 import {
   activateSyncScope,
   activeSyncScope,
+  binderRecord,
   enqueueSyncRecords,
-  localSyncRecords,
+  entryRecord,
   onSyncRecordsQueued,
   pendingSyncRecords,
   readSyncState,
@@ -88,7 +90,7 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
 
   async function pull(state: SyncState) {
     const since = state.cursor
-    const seen = new Set<string>()
+    const outdated = new Set<string>()
     const matched = new Set<string>()
     let top = since
     let cursor: string | null = null
@@ -100,16 +102,16 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
           paginationOpts: { numItems: BATCH, cursor },
         }),
       )
-      for (const record of page.page) {
-        seen.add(syncKey(record))
-        top = Math.max(top, record.revision)
-      }
       for (const key of applySyncedRecords(scope, page.page)) matched.add(key)
+      for (const record of page.page) {
+        top = Math.max(top, record.revision)
+        if (!matched.has(syncKey(record))) outdated.add(syncKey(record))
+      }
       if (page.isDone) break
       cursor = page.continueCursor
     }
     state.cursor = top
-    return { seen, matched }
+    return { outdated, matched }
   }
 
   async function push(state: SyncState, records: SyncRecord[]) {
@@ -131,14 +133,26 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
   async function upload(state: SyncState) {
     setStatus("syncing")
     state.cursor = 0
-    const { seen, matched } = await pull(state)
-    enqueueSyncRecords(
-      scope,
-      localSyncRecords(scope).filter((record) => {
-        const key = syncKey(record)
-        return !matched.has(key) && (record.deletedAt === undefined || seen.has(key))
-      }),
-    )
+    const { outdated, matched } = await pull(state)
+    const queue = (records: SyncRecord[]) =>
+      enqueueSyncRecords(
+        scope,
+        records.filter((record) => {
+          const key = syncKey(record)
+          return !matched.has(key) && (record.deletedAt === undefined || outdated.has(key))
+        }),
+      )
+    queue(localCardDb.listBinders(undefined, scope).map(binderRecord))
+    // why: a shop's collection holds 500,000 entries, too many to read or queue in one step on a phone.
+    let afterId = ""
+    for (;;) {
+      const entries = localCardDb.listStoredEntriesById(scope, afterId, BATCH)
+      queue(entries.map(entryRecord))
+      if (entries.length < BATCH) break
+      afterId = entries[entries.length - 1].id
+      await live(new Promise((resolve) => setTimeout(resolve, 0)))
+      currentState()
+    }
     state.uploaded = true
   }
 

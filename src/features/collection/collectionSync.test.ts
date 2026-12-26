@@ -224,6 +224,27 @@ describe("collection sync", () => {
     ).toEqual(["Lightning Bolt", "Sol Ring"])
   })
 
+  it("uploads a first collection larger than one page without missing a card", async () => {
+    const server = await backend()
+    const owner = await server.account("owner-a")
+    const phone = newDevice()
+    phone.store.setCollectionScope("scope-a")
+    phone.store.addCollectionCards(
+      Array.from({ length: 1_100 }, (_, index) => ({ ...bolt, printingId: `bolt-${index}` })),
+    )
+    startSync(phone, server.connect(owner.actor, phone).client, owner.subject, "scope-a")
+    await settle()
+
+    const head = await owner.actor.query(api.sync.head, { expectedOwnerId: owner.subject })
+    expect(head).toBe(3)
+    expect(phone.outbox.pendingSyncRecords("scope-a", 10)).toEqual([])
+    const tablet = newDevice()
+    startSync(tablet, server.connect(owner.actor, tablet).client, owner.subject, "scope-a")
+    await settle()
+    expect(shelf(tablet)).toEqual(shelf(phone))
+    expect(shelf(tablet).entries).toHaveLength(1_100)
+  })
+
   it("pushes edits and deletes in one batch, and the newest edit wins everywhere", async () => {
     const server = await backend()
     const owner = await server.account("owner-a")

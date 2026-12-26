@@ -8,6 +8,7 @@ import {
   type BinderKind,
   type StoredBinder,
   type StoredCollectionEntry,
+  type UnclaimedCards,
 } from "@/storage/localDbTypes"
 import { onStorageClear } from "@/utils/storage"
 
@@ -20,8 +21,6 @@ import {
   dropPendingSyncRecord,
   enqueueSyncRecords,
   entryRecord,
-  localRecordMatches,
-  localRecordVersions,
   pendingSyncRecord,
   readClaimRestrictions,
   readSyncState,
@@ -38,6 +37,7 @@ export { LOCAL_COLLECTION_SCOPE }
 const listeners = new Set<() => void>()
 let revision = 0
 let activeScope = LOCAL_COLLECTION_SCOPE
+let scopeChanges = 0
 
 export function notifyCollection() {
   revision += 1
@@ -51,8 +51,13 @@ export function currentCollectionScope(): string {
 export function setCollectionScope(scope: string): void {
   const changed = activeScope !== scope
   activeScope = scope
-  if (changed) notifyCollection()
+  if (changed) {
+    scopeChanges += 1
+    notifyCollection()
+  }
 }
+
+export const collectionScopeChanges = () => scopeChanges
 
 /** why: legacy rows are unattributed, so every confirmed auth state gathers them into the signed-out collection; the claim prompt handles any move into an account. */
 export function claimLegacyIntoLocal(): void {
@@ -65,81 +70,26 @@ export function claimLegacyIntoLocal(): void {
   }
 }
 
-export function adoptLocalCollection(
+const MOVE_REDRAW_MS = 1_000
+let movedRedrawAt = 0
+
+export function moveUnclaimedBatch(
   scope: string,
-  offered: readonly SyncRecord[],
-  afterMove?: (written: readonly SyncRecord[]) => void,
+  unclaimed: UnclaimedCards,
+  limit: number,
 ): boolean {
-  const versions = localRecordVersions()
-  const destBinders = new Map(
-    localCardDb.listBinders(undefined, scope).map((binder) => [binder.id, binder]),
+  const more = unclaimed.moveBatch(scope, limit, ({ binders, entries }) =>
+    // why: an existing sync keeps its cursor and queues only moved records; unsynced free and web accounts stay unarmed until Pro sync starts.
+    enqueueSyncRecords(scope, [...binders.map(binderRecord), ...entries.map(entryRecord)]),
   )
-  const written: SyncRecord[] = []
-  localCardDb.transaction(() => {
-    for (const record of offered) {
-      // why: another tab can rewrite the row between the offer and the adopt; only move the version this adopt read.
-      if (!localRecordMatches(record, versions)) continue
-      if (record.type === "binder") {
-        const { type: _type, ...binder } = record
-        // why: the pushed record type widens kind to string; the row came from a StoredBinder on this device.
-        const stored = { ...binder, kind: binder.kind as BinderKind }
-        const dest = destBinders.get(record.id)
-        if (dest && dest.updatedAt >= stored.updatedAt) {
-          deleteAdoptedLocal(record)
-          continue
-        }
-        localCardDb.upsertBinder(stored, scope)
-        destBinders.set(record.id, stored)
-        deleteAdoptedLocal(record)
-        written.push(binderRecord(stored))
-      } else {
-        // why: an entry whose binder is not joining the account would carry an unresolved binderId; land it in Unsorted instead.
-        const { type: _type, ...stored } = record
-        const entry: StoredCollectionEntry =
-          stored.binderId && !destBinders.has(stored.binderId)
-            ? { ...stored, binderId: undefined }
-            : stored
-        const dest = localCardDb.getCollectionEntry(record.id, {
-          ownerScope: scope,
-          includeDeleted: true,
-        })
-        if (dest && dest.updatedAt >= entry.updatedAt) {
-          deleteAdoptedLocal(record)
-          continue
-        }
-        localCardDb.upsertCollectionEntry(entry, scope)
-        deleteAdoptedLocal(record)
-        written.push(entryRecord(entry))
-      }
-    }
-    afterMove?.(written)
-  })
-  if (written.length > 0 && scope === activeScope) notifyCollection()
-  return written.length > 0
+  // why: re-reading and redrawing the collection after each of 10,000 batches took longer than moving them.
+  if (scope === activeScope && (!more || Date.now() - movedRedrawAt >= MOVE_REDRAW_MS)) {
+    movedRedrawAt = Date.now()
+    notifyCollection()
+  }
+  return more
 }
 
-/** why: the version check and the move are separate steps on web, where another tab writes between them; the delete only removes a row that still holds the version this adopt read, and a write after that re-read can still be removed, since Web Storage has no compare-and-delete. */
-function deleteAdoptedLocal(record: SyncRecord): void {
-  if (!liveLocalRowMatches(record)) return
-  if (record.type === "binder") {
-    localCardDb.deleteBinder(record.id, LOCAL_COLLECTION_SCOPE)
-  } else {
-    // why: the content moved to the account, so the signed-out row is removed outright — a larger tombstone write could fail on a full store and strand the entry.
-    localCardDb.dropCollectionEntry(record.id, LOCAL_COLLECTION_SCOPE)
-  }
-}
-
-function liveLocalRowMatches(record: SyncRecord): boolean {
-  if (record.type === "binder") {
-    const binder = localCardDb.getBinder(record.id, LOCAL_COLLECTION_SCOPE)
-    return binder !== undefined && JSON.stringify(binderRecord(binder)) === JSON.stringify(record)
-  }
-  const entry = localCardDb.getCollectionEntry(record.id, {
-    includeDeleted: true,
-    ownerScope: LOCAL_COLLECTION_SCOPE,
-  })
-  return entry !== undefined && JSON.stringify(entryRecord(entry)) === JSON.stringify(record)
-}
 // why: clearing storage empties the collection tables without a write here, so shelves and valuedCollection kept showing the old cards.
 onStorageClear(notifyCollection)
 // why: on web another tab writes the collection to localStorage without a write here, so a cached list would let a stepper tap overwrite that tab's newer quantity.
