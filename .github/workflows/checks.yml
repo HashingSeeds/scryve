@@ -56,6 +56,7 @@ jobs:
               - 'src/features/rules/**'
               - 'scripts/rules-search-eval.ts'
               - 'scripts/rules-search/**'
+              - 'scripts/search-bench/corpus.ts'
               - '.github/workflows/checks.yml'
               - 'package.json'
             cards:
@@ -70,6 +71,7 @@ jobs:
               - 'convex/lib/systems/**'
               - 'scripts/card-search-eval.ts'
               - 'scripts/card-search/**'
+              - 'scripts/search-bench/corpus.ts'
               - '.github/workflows/checks.yml'
               - 'package.json'
             exportable:
