@@ -25,7 +25,6 @@ const READING_GAP_MS = 10 * 60_000
 const continues = (before: string, after: string) =>
   before.startsWith(after) || after.startsWith(before)
 
-// why: board search reports its rules and its cards separately for one query, so counting events would count each board search twice.
 export function searchAttempts(events: readonly SearchEvent[]) {
   const attempts: Attempt[] = []
   const latest = new Map<string, Attempt>()
@@ -37,7 +36,6 @@ export function searchAttempts(events: readonly SearchEvent[]) {
     const opens = event.event === "rules_opened" || event.event === "card_picked"
     const same = open?.query === query
     const typing = open?.opens.length === 0 && quiet < TYPING_GAP_MS
-    // why: one search settles once, so the same report after an open means the player searched again.
     const searchedAgain = same && open.opens.length > 0 && open.results.has(event.event)
     const joins = same
       ? quiet < READING_GAP_MS && !searchedAgain

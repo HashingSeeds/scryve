@@ -21,7 +21,6 @@ export function rankScores(zeroBasedRanks: readonly number[]) {
   }
 }
 
-// why: a fixed seed gives the same interval for the same scores, so a rerun never flips a verdict.
 function seededRandom(seed: number) {
   let state = seed
   return () => {
@@ -32,7 +31,6 @@ function seededRandom(seed: number) {
   }
 }
 
-// why: two wordings of one need win or lose together, so cases sharing a cluster are resampled together; counted apart they would make luck look like proof.
 export function pairedChange(
   before: readonly number[],
   after: readonly number[],

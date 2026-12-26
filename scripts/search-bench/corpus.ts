@@ -102,7 +102,6 @@ export async function loadMagicCards(file?: string) {
   return { magicCards: parseMagicCards(text), nameIndex: catalogNameIndex(catalog) }
 }
 
-// why: people tag what each card does on Scryfall Tagger, which labels far more cards than we could by hand. Tags change slowly, and a month-long cache keeps strategies on one machine scored against the same labels.
 export async function taggedCards(tag: string) {
   const text = await cached(
     "scryve-card-search-eval",

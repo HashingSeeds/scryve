@@ -126,8 +126,11 @@ function rankAmong(shown: Shown, entry: RuleCase, verdict: Verdict | undefined) 
     shown.map(({ screen }) => screen),
     entry.rules,
   )
-  // why: a question needing two rules cannot show both first, so it counts as first when they fill the top two. Any later rank counts as it stands.
-  const labelled = rank < 0 ? Infinity : rank < entry.rules.length ? 0 : rank
+  const needed = shown
+    .slice(0, rank + 1)
+    .every(({ screen }) => entry.rules.flat().some((id) => screen.has(id)))
+  // why: a question needing two rules cannot show both first, so it counts as first when nothing else comes before the last of them.
+  const labelled = rank < 0 ? Infinity : needed ? 0 : rank
   const accepted = shown.findIndex(({ key }) => key !== undefined && verdict?.yes.includes(key))
   const best = Math.min(labelled, accepted < 0 ? Infinity : accepted)
   return best === Infinity ? -1 : best
@@ -226,16 +229,16 @@ async function benchCards() {
   const nameRuns: Run[] = []
   for (const { name, strategy } of chosen(CARD_STRATEGIES)) {
     const { value: searcher, ms: buildMs } = await timed(() => strategy.build(corpus))
-    const timings: number[] = []
-    const search = async (query: string) => {
+    const search = async (query: string, timings: number[]) => {
       const { value, ms } = await timed(() => searcher.search(query, DEPTH))
       timings.push(ms)
       return value
     }
+    const functionTimings: number[] = []
     const scores: Scores = { first: [], [`precision${FIRST_SCREEN}`]: [], staples: [] }
     const misses: string[] = []
     for (const { query, does } of functions) {
-      const shown = await search(query)
+      const shown = await search(query, functionTimings)
       const right = shown.slice(0, FIRST_SCREEN).filter((card) => does.has(card)).length
       scores.first.push(shown[0] !== undefined && does.has(shown[0]) ? 1 : 0)
       scores[`precision${FIRST_SCREEN}`].push(right / FIRST_SCREEN)
@@ -249,13 +252,14 @@ async function benchCards() {
       if (right < FIRST_SCREEN / 2)
         misses.push(`      ${query}  ${right}/${FIRST_SCREEN}  got ${shown.slice(0, 5).join(", ")}`)
     }
-    const note = costNote(timings, buildMs, searcher.shippedBytes)
-    functionRuns.push({ name, scores, note })
+    const note = (timings: number[]) => costNote(timings, buildMs, searcher.shippedBytes)
+    functionRuns.push({ name, scores, note: note(functionTimings) })
     if (values.misses && !values.sealed) console.log([`\n  ${name} misses`, ...misses].join("\n"))
+    const nameTimings: number[] = []
     const ranks: number[] = []
     for (const { query, cards } of names)
-      ranks.push((await search(query)).findIndex((card) => cards.includes(card)))
-    if (names.length) nameRuns.push({ name, scores: rankScores(ranks), note })
+      ranks.push((await search(query, nameTimings)).findIndex((card) => cards.includes(card)))
+    if (names.length) nameRuns.push({ name, scores: rankScores(ranks), note: note(nameTimings) })
   }
   report(
     `cards by what they do, ${split}`,
@@ -360,6 +364,11 @@ function mergeVerdicts() {
   // why: a judge who rejects known answers or accepts random rules would bend every later score.
   const [labelYes, labelNo] = tally.label
   const [randomYes, randomNo] = tally.distractor
+  if (labelYes + labelNo === 0 || randomYes + randomNo === 0) {
+    console.log("fail: the pool has no known answers or no random rules; use a larger --sample")
+    process.exitCode = 1
+    return
+  }
   if (labelYes < 0.8 * (labelYes + labelNo) || randomYes > 0.05 * (randomYes + randomNo)) {
     console.log("fail: the judge missed too many known answers or accepted random rules; not saved")
     process.exitCode = 1

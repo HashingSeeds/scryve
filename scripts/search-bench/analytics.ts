@@ -41,7 +41,8 @@ function readEvents(): SearchEvent[] {
       maxBuffer: 64 * 2 ** 20,
     }),
   )
-  if (answer.results.length === ROWS) console.log(`Only the latest ${ROWS} events fit; use --days`)
+  if (answer.results.length === ROWS)
+    console.error(`Only the latest ${ROWS} events fit; use --days`)
   return answer.results
     .map(([event, person, at, system, surface, query, rank, opened, results]) => ({
       event,
