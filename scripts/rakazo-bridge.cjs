@@ -149,7 +149,8 @@ function main() {
   const config = settings()
   const secret = config.RAKAZO_BRIDGE_SECRET
   const rakazo = { url: config.RAKAZO_WEBHOOK_URL, secret: config.RAKAZO_WEBHOOK_SECRET }
-  const triageUrl = process.env.TRIAGE_WEBHOOK_URL
+  const triageUrl =
+    process.env.TRIAGE_WEBHOOK_URL && new globalThis.URL(process.env.TRIAGE_WEBHOOK_URL)
   const client = new ConvexClient(config.SCRYVE_CONVEX_URL)
   const log = (line) => console.log(`${new Date().toISOString()} ${line}`)
   const bridge = createBridge({
