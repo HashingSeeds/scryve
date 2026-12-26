@@ -1811,7 +1811,7 @@ function ScanSession({
             usedTorch: torchOn,
           })
         }
-      } else if (!scan.held) {
+      } else if (!scan.held || step.kind === "accept") {
         if (match?.name && foilAccumulatorRef.current.key !== match.name) {
           foilAccumulatorRef.current = { key: match.name, acc: newFoilFeatureAccumulator() }
         }
