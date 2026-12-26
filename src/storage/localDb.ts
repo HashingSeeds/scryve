@@ -167,7 +167,6 @@ function normalizeLegacyEntry(entry: StoredCollectionEntry): StoredCollectionEnt
     game: entry.game,
     cardId: entry.cardId,
     printingId: entry.printingId,
-    ...(entry.printingUnconfirmed ? { printingUnconfirmed: true } : {}),
     name: entry.name,
     setCode: entry.setCode,
     collectorNumber: entry.collectorNumber,
@@ -597,6 +596,11 @@ function openNativeDb(): SQLiteDatabase {
     "SELECT 1 FROM collection_entries WHERE name_key = '' AND name > '' LIMIT 1",
   )
   if (writtenByOlderApp) db.withTransactionSync(() => createCollectionReadModel(db))
+  // why: an older bundle also prices guessed printings, and the saved price revision would keep those prices.
+  db.execSync(`
+    UPDATE collection_entries SET retail_cents = 0, buylist_cents = 0
+    WHERE printing_unconfirmed = 1 AND deleted_at IS NULL AND (retail_cents <> 0 OR buylist_cents <> 0)
+  `)
   cachedDb = db
   return db
 }
@@ -1129,7 +1133,9 @@ function placesQuery(ownerScope: string, query: PlacesQuery, columns: string, so
   const nameClause = wanted ? `AND ${nameColumn} IN (SELECT name_key FROM temp.wanted_names)` : ""
   const priceClause = retailCents ? "AND retail_cents BETWEEN ? AND ?" : ""
   const unconfirmedClause = unconfirmedOnly ? "AND printing_unconfirmed = 1" : ""
-  const select = `SELECT ${columns} FROM collection_entries WHERE owner_scope = ? AND deleted_at IS NULL ${nameClause} ${priceClause} ${unconfirmedClause}`
+  // why: guessed copies are worth 0, so the value sort index would walk every priced card to reach them.
+  const index = unconfirmedOnly ? "INDEXED BY idx_collection_unconfirmed" : ""
+  const select = `SELECT ${columns} FROM collection_entries ${index} WHERE owner_scope = ? AND deleted_at IS NULL ${nameClause} ${priceClause} ${unconfirmedClause}`
   const selectParams = retailCents ? [ownerScope, retailCents.min, retailCents.max] : [ownerScope]
   if (places.length > MAX_MERGED_PLACES)
     return {

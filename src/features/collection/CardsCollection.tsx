@@ -576,20 +576,20 @@ function CollectionView({
       sum.retailCents += row.retailCents
       sum.buylistCents += row.buylistCents
     }
-    // why: confirming the last card empties the filtered list, so the whole place shows again.
-    const unconfirmedOnly = showsUnconfirmed && sum.unconfirmedCards > 0
     return {
       placeTotals: byPlace,
       totals: sum,
       owned: {
-        view: `${sort}/${unconfirmedOnly}/${openPlace ? `place:${openPlace.binderId ?? ""}` : "all"}`,
+        view: `${sort}/${showsUnconfirmed}/${openPlace ? `place:${openPlace.binderId ?? ""}` : "all"}`,
         places: shown,
         sort,
-        unconfirmedOnly,
+        unconfirmedOnly: showsUnconfirmed,
       },
       settling: collectionPricesSettling(activeGames),
     }
   }, [revision, sync.version, activeGames, placeOf, openPlace, sort, showsUnconfirmed])
+  // why: confirming the last card empties the filtered list, so the whole place shows again.
+  if (showsUnconfirmed && totals.unconfirmedCards === 0) setShowsUnconfirmed(false)
   const syncingPrices = sync.syncing || settling
 
   function exportEntries(exportGame: CollectionGame) {

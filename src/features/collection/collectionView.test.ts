@@ -213,4 +213,14 @@ describe("collection view", () => {
     resetLocalCardDbConnection()
     expectSameView()
   })
+
+  it("drops the prices an older app version gave guessed printings", () => {
+    localCardDb.upsertCollectionEntries(Array.from({ length: 100 }, (_, i) => entry(i)))
+    expectSameView()
+    openDatabaseSync("scryve-cards.db").execSync(
+      "UPDATE collection_entries SET retail_cents = 900, buylist_cents = 400 WHERE printing_unconfirmed = 1",
+    )
+    resetLocalCardDbConnection()
+    expectSameView()
+  })
 })

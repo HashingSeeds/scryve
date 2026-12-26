@@ -803,7 +803,7 @@ function findExactSetCollectorPrinting(
   candidates: readonly CatalogPrinting[],
   setCode: string | undefined,
   collectorNumber: string | undefined,
-): CatalogPrinting | undefined {
+): { printing: CatalogPrinting; guessed: boolean } | undefined {
   const wantedSet = setCode?.trim().toLowerCase()
   const wantedCollector = collectorNumber?.trim().toLowerCase()
   if (!wantedSet && !wantedCollector) return undefined
@@ -814,7 +814,9 @@ function findExactSetCollectorPrinting(
     }
     return true
   })
-  return matches.find((candidate) => !candidate.variant) ?? matches[0]
+  const printing = matches.find((candidate) => !candidate.variant) ?? matches[0]
+  if (!printing) return undefined
+  return { printing, guessed: matches.length > 1 && !(wantedSet && wantedCollector) }
 }
 
 function resolveFallbackItemInput(
@@ -839,12 +841,14 @@ function resolveFallbackItemInput(
 
   if (hasStatedSetOrCollector) {
     const candidates = byNameForStated.get(match.nameKey) ?? []
-    const exact = findExactSetCollectorPrinting(candidates, item.setCode, item.collectorNumber)
-    if (exact) {
+    const found = findExactSetCollectorPrinting(candidates, item.setCode, item.collectorNumber)
+    if (found) {
+      const exact = found.printing
       return {
         game,
         cardId: exact.cardId,
         printingId: exact.printingId,
+        ...(found.guessed ? { printingUnconfirmed: true } : {}),
         name: exact.name,
         setCode: exact.setCode,
         collectorNumber: exact.collectorNumber,
@@ -933,12 +937,14 @@ function resolvePulledCopyInput(
           .findPrintingsByNamesBatch(catalogGame, [copyResolved.nameKey])
           .get(copyResolved.nameKey) ?? [])
       : []
-    const exact = findExactSetCollectorPrinting(candidates, copy.setCode, copy.collectorNumber)
-    if (exact) {
+    const found = findExactSetCollectorPrinting(candidates, copy.setCode, copy.collectorNumber)
+    if (found) {
+      const exact = found.printing
       return {
         game,
         cardId: exact.cardId,
         printingId: exact.printingId,
+        ...(found.guessed ? { printingUnconfirmed: true } : {}),
         name: exact.name,
         setCode: exact.setCode,
         collectorNumber: exact.collectorNumber,
