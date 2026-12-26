@@ -134,6 +134,7 @@ describe("a commander grid beside a sign or chip", () => {
     contentRotation: 0 | 90 | 180,
     cardSize: typeof wide,
     gridBounds: typeof covering | undefined,
+    targetInk?: string,
   ) {
     const screen = render(
       <ThemeProvider>
@@ -145,6 +146,7 @@ describe("a commander grid beside a sign or chip", () => {
           lifeFontSize={50}
           lifeDigits={2}
           gridBounds={gridBounds}
+          targetInk={targetInk}
           onChange={jest.fn()}
         />
       </ThemeProvider>,
@@ -165,6 +167,11 @@ describe("a commander grid beside a sign or chip", () => {
     expect(upright.plusZone).toEqual(bare.plusZone)
     expect(upright.plus).toEqual(bare.plus)
     expect(Number(upright.minusZone.paddingLeft) + Number(upright.minus.marginLeft)).toBe(70)
+
+    // why: during an attack the − wears a ring, which has to clear the grid too.
+    const ringed = signs(0, wide, covering, "#FFFFFF")
+    expect(ringed.minusZone).toEqual(bare.minusZone)
+    expect(Number(ringed.minusZone.paddingLeft) + Number(ringed.minus.marginLeft)).toBe(70)
 
     const flipped = signs(180, wide, { ...covering, x: wide.width - 62, y: 4 })
     expect(flipped.minus).toEqual(bare.minus)
