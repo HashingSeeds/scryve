@@ -155,8 +155,8 @@ function main() {
   const bridge = createBridge({
     // why: a failure in either retries both, and both drop a repeated Idempotency-Key.
     deliver: async (item, key) => {
-      if (triageUrl) await postToTriage(triageUrl, item, key)
       await postToRakazo(rakazo, item, key)
+      if (triageUrl) await postToTriage(triageUrl, item, key)
     },
     markDelivered: ({ requestId, turn }) =>
       client.mutation(api.feedback.rakazoDelivered, { secret, requestId, turn }),
