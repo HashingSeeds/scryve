@@ -1810,10 +1810,10 @@ function ScanSession({
       foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
     }
     const { match } = step
-    // why: only a basic land with no set code needs its rules text, so every other card skips the extra text pass.
     if (match) setReadsLandText(isBasicLandName(match.name) && !frameRead.frameHint.setCode)
     const torchOn = torchLevel > 0.001
     if (step.kind === "empty" && !scan.held) {
+      setReadsLandText(false)
       foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
     } else if (photo.signature) {
       if (scan.held && scan.heldScanId !== undefined && step.kind === "held") {
@@ -2066,18 +2066,21 @@ function ScanSession({
         fromUser: false,
       })
       updateCard(existing.id, { confidence })
-      scan.lastAccepted = {
-        id: existing.id,
-        name: existing.name,
-        printingId: resolved.printing.printingId,
-        setCode: resolved.printing.setCode,
-        collectorNumber: resolved.printing.collectorNumber,
-        finish: resolved.finish,
-        condition: existing.condition,
-        language: acceptedLanguage,
-        evidence: judgment.evidence,
-        acceptedAt: now,
-      }
+      noteAccepted(
+        scan,
+        {
+          id: existing.id,
+          name: existing.name,
+          printingId: resolved.printing.printingId,
+          setCode: resolved.printing.setCode,
+          collectorNumber: resolved.printing.collectorNumber,
+          finish: resolved.finish,
+          condition: existing.condition,
+          language: acceptedLanguage,
+          evidence: judgment.evidence,
+        },
+        now,
+      )
       holdRescan(scan, frameKey, existing, now)
       setUpgradeWindowEndsAt(
         confidence.printing === "amber" || confidence.printing === "red"

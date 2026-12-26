@@ -514,6 +514,9 @@ describe("catalogSync", () => {
           "G: Add @ to your mana pool.",
         ]),
       ).toBe("4ed")
+      expect(
+        scanHintForCard("mtg", "Swamp", ["© 1993-1999 Wizards of the Coast"]).copyrightYear,
+      ).toBeUndefined()
     })
 
     it("guess an unread printing from the sets this scan already read", () => {

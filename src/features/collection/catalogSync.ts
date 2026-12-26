@@ -953,7 +953,6 @@ function tokenStripHint(
 }
 
 const BASIC_LANDS = new Set(["plains", "island", "swamp", "mountain", "forest"])
-// why: most later basics print only a large mana symbol, so a modern reprint by the same artist fits neither wording.
 const LAND_WORDING_SETS = {
   tapWords: new Set(["lea", "leb", "2ed", "arn"]),
   tapSymbol: new Set([
