@@ -91,7 +91,9 @@ function rulesLeadAll(
   if (cards.length === 0) return true
   if (cards[0]?.exact) return false
   if (rules[0]?.exact) return true
-  if (` ${cards[0]?.title.toLowerCase()}`.includes(` ${query}`)) return false
+  // why: card search reads a hyphen as a space, so "blood to" finds Blood-Toll Harpy.
+  const spaced = (text: string) => ` ${text.toLowerCase().replaceAll("-", " ")}`
+  if (spaced(cards[0].title).includes(spaced(query))) return false
   return Boolean(rules[0]?.leads) || query.split(/\s+/).filter(Boolean).length >= 3
 }
 
