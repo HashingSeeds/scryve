@@ -1,0 +1,165 @@
+import { Dimensions, StyleSheet, type ViewStyle } from "react-native"
+import { act, fireEvent, render } from "@testing-library/react-native"
+
+import { createLocalGame } from "@/features/game/domain"
+import { ThemeProvider } from "@/theme/context"
+import { spacing } from "@/theme/spacing"
+
+import { lifeInk } from "./commanderDamageLayout"
+import { LIFE_MAX_FONT_SCALE } from "./playerCardTypes"
+import { PlayerGrid } from "./PlayerGrid"
+import type { PlayerGridLayoutVariant } from "../../convex/lib/layouts"
+
+const PHONE = { width: 375, height: 667 }
+const SMALLEST_READABLE_INK = 30
+
+/** why: Jest lays nothing out, so each zone reports the size an iPhone SE gives it, read from the app. */
+function renderZone(input: {
+  teams: number
+  lead: number
+  layout: PlayerGridLayoutVariant
+  card: { width: number; height: number }
+  life: number
+  fontScale: number
+  stale?: boolean
+}) {
+  const { teams, lead, layout, card, life, fontScale, stale } = input
+  act(() => Dimensions.set({ window: { ...PHONE, scale: 2, fontScale } }))
+  const { players } = createLocalGame({
+    players: Array.from({ length: teams * 2 }, (_, seat) => ({
+      name: `Player ${seat + 1}`,
+      color: "#41476E",
+    })),
+    startingLife: life,
+    system: "mtg",
+    format: "commander",
+    now: 1,
+  })
+  const view = render(
+    <ThemeProvider>
+      <PlayerGrid
+        players={players}
+        teams={Array.from({ length: teams }, (_, team) =>
+          players.slice(team * 2, team * 2 + 2).map(({ id }) => id),
+        )}
+        layoutVariant={layout}
+        commanderDamage={{ incomingFor: () => ({}), lethal: 21, commit: jest.fn() }}
+        getStaleSince={stale ? () => 1 : undefined}
+        onChange={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  const layOut = (testID: string, size: { width: number; height: number }) =>
+    fireEvent(view.getByTestId(testID), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, ...size } },
+    })
+  const styleOf = (testID: string): ViewStyle & { fontSize?: number } =>
+    StyleSheet.flatten(view.getByTestId(testID).props.style)
+
+  layOut("player-grid", PHONE)
+  layOut(`life-card-seat-${lead}`, card)
+  const cell = teams > 2 ? 22 : 26
+  const rows = view
+    .getByTestId(`commander-map-seat-${lead}`)
+    .children.flatMap((row) => (typeof row === "string" ? [] : [row.children.length]))
+  const span = (cells: number) => cells * cell + (cells - 1) * spacing.xxxs + 2 * spacing.xxs
+  const grid = { width: span(Math.max(...rows)), height: span(rows.length) }
+  layOut(`commander-strip-seat-${lead}`, grid)
+
+  const [foot, high, depth, down] = (
+    {
+      "0": ["bottom", card.height, grid.height, 1],
+      "180deg": ["top", card.height, grid.height, -1],
+      "90deg": ["left", card.width, grid.width, -1],
+      "-90deg": ["right", card.width, grid.width, 1],
+    } as const
+  )[rotationOf(styleOf(`life-upright-seat-${lead}`))]
+  const strip = styleOf(`commander-strip-seat-${lead}`)
+  const shift = (styleOf(`life-readout-seat-${lead}`).transform ?? []) as readonly {
+    translateX?: number
+    translateY?: number
+  }[]
+  const [x = 0, y = 0] = [shift[0]?.translateX, shift[1]?.translateY]
+  const ink = lifeInk(
+    (styleOf(`life-total-seat-${lead}`).fontSize ?? 0) * Math.min(fontScale, LIFE_MAX_FONT_SCALE),
+    String(life).length,
+  )
+  const top = high / 2 + (x + y) * down + ink.y - ink.height / 2
+  const name = styleOf(`team-identity-seat-${lead}`)
+  return {
+    nameEnd: Number(name.left) + Number(name.maxWidth),
+    lifeStart: (card.width - ink.width) / 2,
+    ink: { top, bottom: top + ink.height, height: ink.height },
+    gridTop: high - Number(strip[foot]) - depth + spacing.xxs,
+  }
+}
+
+function rotationOf({ transform }: ViewStyle) {
+  const [turn] = (transform ?? []) as readonly { rotate: "90deg" | "-90deg" | "180deg" }[]
+  return turn?.rotate ?? "0"
+}
+
+const HALF = (PHONE.width - 4) / 2
+const ZONES = [
+  {
+    zone: "upright, five teams",
+    teams: 5,
+    lead: 9,
+    layout: "auto",
+    card: { width: 375, height: 188 },
+  },
+  {
+    zone: "upright, four teams",
+    teams: 4,
+    lead: 7,
+    layout: "tabletop",
+    card: { width: 375, height: 203 },
+  },
+  {
+    zone: "upside down, four teams",
+    teams: 4,
+    lead: 1,
+    layout: "tabletop",
+    card: { width: 375, height: 203 },
+  },
+  {
+    zone: "sideways, two teams",
+    teams: 2,
+    lead: 1,
+    layout: "auto",
+    card: { width: HALF, height: 667 },
+  },
+  {
+    zone: "other sideways, two teams",
+    teams: 2,
+    lead: 3,
+    layout: "auto",
+    card: { width: HALF, height: 667 },
+  },
+] as const
+
+describe("a team zone's total and its commander damage grid", () => {
+  it.each(
+    ZONES.flatMap((zone) =>
+      [60, 125].flatMap((life) => [1, 3].map((fontScale) => ({ ...zone, life, fontScale }))),
+    ),
+  )("$zone: $life at $fontScale× text stays readable above the grid", (input) => {
+    const { ink, gridTop } = renderZone(input)
+    expect(gridTop - ink.bottom).toBeGreaterThanOrEqual(spacing.xs)
+    expect(ink.top).toBeGreaterThanOrEqual(spacing.xs)
+    expect(ink.height).toBeGreaterThanOrEqual(SMALLEST_READABLE_INK)
+  })
+
+  it.each([
+    { ...ZONES[0], stale: false, fontScale: 1 },
+    { ...ZONES[1], stale: false, fontScale: 3 },
+    { ...ZONES[1], stale: true, fontScale: 1 },
+    { ...ZONES[1], stale: true, fontScale: 3 },
+  ])(
+    "$zone: names stop short of a total lifted beside them (stale: $stale, $fontScale× text)",
+    (input) => {
+      const { nameEnd, lifeStart } = renderZone({ ...input, life: 60 })
+      expect(nameEnd).toBeLessThan(lifeStart)
+    },
+  )
+})

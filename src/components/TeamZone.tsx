@@ -25,7 +25,13 @@ import {
   type LifeCardScreenEdges,
 } from "./playerCardTypes"
 import { CONTENT_EDGES } from "./playerGridLayout"
-import { SeatIdentity, seatIdentityLabel, seatIdentityMetrics, seatMarkArt } from "./SeatIdentity"
+import {
+  SeatIdentity,
+  seatIdentityLabel,
+  seatIdentityMetrics,
+  seatMarkArt,
+  useSeatIdentityHeights,
+} from "./SeatIdentity"
 import { isProMarkShape, shapeForSeat, type PlayerMarkShape } from "../../convex/lib/appearance"
 
 export interface TeamHead {
@@ -60,6 +66,7 @@ export function TeamCorners({
   menuEdgeCenter,
   compact,
   row,
+  liftedLife,
   namesHidden,
   countersShown,
   sheetOwner,
@@ -75,12 +82,15 @@ export function TeamCorners({
   menuEdgeCenter?: LifeCardMenuEdge
   compact?: boolean
   row: { start: number; end: number; bottom: number }
+  /** why: a tall commander grid lifts the total into the names' row, where the names stop short of it. */
+  liftedLife?: { top: number; width: number }
   namesHidden: boolean
   countersShown: boolean
   sheetOwner?: TeamSheetOwner
   onSheetFor: (owner: TeamSheetOwner, open: boolean) => void
 }) {
   const pentagon = useContext(MenuPentagonContext)
+  const nameHeight = useSeatIdentityHeights(compact)
   const firstSheet = useCallback((open: boolean) => onSheetFor(0, open), [onSheetFor])
   const secondSheet = useCallback((open: boolean) => onSheetFor(1, open), [onSheetFor])
   if (cardSize.width === 0 || cardSize.height === 0) return null
@@ -105,14 +115,19 @@ export function TeamCorners({
       menuCornerStep(pentagon, menuCorner, edges[end], edges[side], depth),
     )
   const nameAlong = SIDES.map((side, index) => inset(side, "top", nameTop[index], reach[index].x))
+  const nameBottom = heads.map(
+    ({ staleSince }, index) =>
+      nameTop[index] + (staleSince === undefined ? nameHeight.fresh : nameHeight.stale),
+  )
   // why: a pentagon centered on the top edge stops each name short of the middle by its drawn reach at the name's depth.
   const nameEnd = SIDES.map((side, index) =>
-    menuEdgeCenter === edges.top
-      ? Math.max(
-          gap,
-          pentagonReach(pentagon, edges[side], { edge: edges.top, depth: nameTop[index] }),
-        )
-      : gap,
+    Math.max(
+      gap,
+      menuEdgeCenter === edges.top
+        ? pentagonReach(pentagon, edges[side], { edge: edges.top, depth: nameTop[index] })
+        : 0,
+      liftedLife && liftedLife.top < nameBottom[index] ? liftedLife.width / 2 + gap : 0,
+    ),
   )
   return (
     <>

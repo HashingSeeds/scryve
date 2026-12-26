@@ -160,3 +160,48 @@ it("reports a finish sample when a card added from one outlined frame is correct
   )
   capture.mockRestore()
 })
+
+it.each([
+  ["confirmed", "c21"],
+  ["changed to", "fdn"],
+])("guesses the next unread card from the set the player %s", async (_, picked) => {
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      ["Sol Ring", "c21"],
+      ["Sol Ring", "fdn"],
+      ["Lightning Bolt", "2ed"],
+      ["Lightning Bolt", "c21"],
+      ["Lightning Bolt", "fdn"],
+    ].map(([name, setCode]) => ({
+      game: "mtg",
+      printingId: `${setCode}-${name}`,
+      cardId: name,
+      name,
+      nameNormalized: name.toLowerCase(),
+      setCode,
+      setName: `Set ${setCode}`,
+      collectorNumber: "1",
+      finishes: ["nonfoil"],
+    })),
+    "v2",
+  )
+  const nameOnly = (name: string): CardPhotoText => ({
+    ...solRing,
+    lines: [line(name, 180)],
+    bottomLines: [],
+  })
+  const { view, addCards } = await scanFrames(false, [nameOnly("Sol Ring"), nameOnly("Sol Ring")])
+  expect(addCards.mock.calls[0][1]?.[0]).toMatchObject({ setCode: "c21" })
+  fireEvent.press(view.getByTestId("card-scan-preview"))
+  const picker = within(view.getByTestId("printing-picker-sheet"))
+  await act(async () => {
+    fireEvent.press(picker.getByText(new RegExp(`Set ${picked}`)))
+  })
+  for (let frame = 0; frame < 2; frame += 1)
+    await act(async () => {
+      mockCamera.onText({ nativeEvent: nameOnly("Lightning Bolt") })
+      await jest.advanceTimersByTimeAsync(200)
+    })
+  expect(addCards.mock.calls[1][1]?.[0]).toMatchObject({ setCode: picked })
+})

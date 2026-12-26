@@ -52,6 +52,15 @@ export function useSeatIdentityRowHeight(compact?: boolean) {
   return seatIdentityRowHeight(compact, useWindowDimensions().fontScale)
 }
 
+/** why: a stale seat's identity adds an "updated ago" line under its name. */
+export function useSeatIdentityHeights(compact?: boolean) {
+  const { icon, name } = seatIdentityMetrics(compact)
+  const scale = Math.min(useWindowDimensions().fontScale, NAME_MAX_SCALE)
+  const line = Math.ceil($sizeStyles[name].lineHeight * scale)
+  const status = Math.ceil($sizeStyles.xxs.lineHeight * scale)
+  return { fresh: Math.max(icon, line), stale: Math.max(icon, line + status) }
+}
+
 // why: a safe-area inset already keeps clear of the home indicator's swipe strip or a camera cutout, so the pair sits right on it, as the HIG places a bottom toolbar.
 export function seatIdentityBottomGap(edge: number, inset: number) {
   return inset === 0 ? edge : 0
