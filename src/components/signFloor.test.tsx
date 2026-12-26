@@ -126,10 +126,15 @@ describe("LifeControls inset behavior", () => {
   })
 })
 
-describe("a commander grid on a short wide seat", () => {
-  const seat = { width: 427, height: 157 }
-  const grid = { x: 12, y: 23, width: 50, height: 122 }
-  const inset = (contentRotation: 0 | 180, gridBounds: typeof grid, cardSize = seat) => {
+describe("a commander grid beside a sign or chip", () => {
+  const wide = { width: 320, height: 112 }
+  const covering = { x: 8, y: 8, width: 54, height: 100 }
+
+  function signs(
+    contentRotation: 0 | 90 | 180,
+    cardSize: typeof wide,
+    gridBounds: typeof covering | undefined,
+  ) {
     const screen = render(
       <ThemeProvider>
         <LifeControls
@@ -137,31 +142,44 @@ describe("a commander grid on a short wide seat", () => {
           compact
           contentRotation={contentRotation}
           cardSize={cardSize}
-          lifeFontSize={64}
+          lifeFontSize={50}
           lifeDigits={2}
           gridBounds={gridBounds}
           onChange={jest.fn()}
         />
       </ThemeProvider>,
     )
-    const style = (delta: number) =>
-      StyleSheet.flatten(screen.getByTestId(`life-seat-1-${delta}`).props.style)
-    return { minus: style(-1).paddingLeft, plus: style(1).paddingRight }
+    const styleOf = (testID: string) => StyleSheet.flatten(screen.getByTestId(testID).props.style)
+    return {
+      minusZone: styleOf("life-seat-1--1"),
+      plusZone: styleOf("life-seat-1-1"),
+      minus: styleOf("life-seat-1--1-sign"),
+      plus: styleOf("life-seat-1-1-sign"),
+    }
   }
 
-  it("moves the sign it covers past it", () => {
-    expect(inset(0, grid)).toEqual({ minus: 70, plus: 8 })
-    const upsideDown = { ...grid, x: seat.width - 62, y: 12 }
-    expect(inset(180, upsideDown)).toEqual({ minus: 8, plus: 70 })
+  it("moves only the covered sign, leaving both tap zones as they were", () => {
+    const bare = signs(0, wide, undefined)
+    const upright = signs(0, wide, covering)
+    expect(upright.minusZone).toEqual(bare.minusZone)
+    expect(upright.plusZone).toEqual(bare.plusZone)
+    expect(upright.plus).toEqual(bare.plus)
+    expect(Number(upright.minusZone.paddingLeft) + Number(upright.minus.marginLeft)).toBe(70)
+
+    const flipped = signs(180, wide, { ...covering, x: wide.width - 62, y: 4 })
+    expect(flipped.minus).toEqual(bare.minus)
+    expect(Number(flipped.plusZone.paddingRight) + Number(flipped.plus.marginRight)).toBe(70)
   })
 
-  it("leaves the signs alone when it sits below them or under the total", () => {
-    const tall = { width: 427, height: 317 }
-    expect(inset(0, { ...grid, y: 183 }, tall)).toEqual({ minus: 8, plus: 8 })
-    expect(inset(0, { ...grid, x: 188 })).toEqual({ minus: 8, plus: 8 })
+  it.each([
+    { name: "sideways, below the −", rotation: 90, grid: { x: 8, y: 8, width: 54, height: 80 } },
+    { name: "under the total", rotation: 0, grid: { ...covering, x: 133 } },
+  ] as const)("leaves the signs alone when it sits $name", ({ rotation, grid }) => {
+    const card = rotation === 90 ? { width: 158, height: 198 } : wide
+    expect(signs(rotation, card, grid)).toEqual(signs(rotation, card, undefined))
   })
 
-  it("starts the first player chip past the grid", () => {
+  it("moves the first player chip only when it covers it", () => {
     const screen = render(
       <ThemeProvider>
         <LifeCard
@@ -187,12 +205,17 @@ describe("a commander grid on a short wide seat", () => {
         />
       </ThemeProvider>,
     )
-    const layout = (testID: string, box: typeof grid) =>
+    const layout = (testID: string, box: typeof covering) =>
       fireEvent(screen.getByTestId(testID), "layout", { nativeEvent: { layout: box } })
-    layout("life-card-seat-1", { x: 0, y: 0, ...seat })
-    layout("commander-strip-seat-1", grid)
-    const chip = StyleSheet.flatten(screen.getByTestId("first-player-slot-seat-1").props.style)
-    expect(chip.left).toBeGreaterThanOrEqual(grid.x + grid.width)
+    const chipLeft = () =>
+      StyleSheet.flatten(screen.getByTestId("first-player-slot-seat-1").props.style).left
+    layout("life-card-seat-1", { x: 0, y: 0, ...wide })
+    layout("dice-chips-seat-1", { x: 0, y: 0, width: 45, height: 24 })
+    const rest = Number(chipLeft())
+    layout("commander-strip-seat-1", { ...covering, x: rest + 46 })
+    expect(chipLeft()).toBe(rest)
+    layout("commander-strip-seat-1", covering)
+    expect(chipLeft()).toBe(70)
   })
 })
 
