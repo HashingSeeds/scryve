@@ -524,10 +524,8 @@ export function PlayerGrid({
     attack?.kind === "planted" ? damageOf(attack, attack.defender) - attack.damageBefore : 0
   // why: two taps can land before a render, so each + counts from the last tap's remainder rather than the rendered one.
   const takeBackLeft = useRef(0)
-  // why: another device can add damage to the same pair, which this attack must not take back.
-  const attackHits = useRef(0)
   useLayoutEffect(() => {
-    takeBackLeft.current = Math.max(Math.min(attackDamage, attackHits.current), 0)
+    takeBackLeft.current = Math.max(attackDamage, 0)
   })
   const attackPower = attack ? attackCommanders[attack.commander ? 1 : 0]?.power : undefined
   if (
@@ -553,7 +551,6 @@ export function PlayerGrid({
   function hitPlanted(amount: number) {
     if (attack?.kind !== "planted") return
     takeBackLeft.current += amount
-    attackHits.current += amount
     commanderDamage?.commit(attack.attacker, [
       {
         toPlayerId: attack.defender,
@@ -954,7 +951,6 @@ export function PlayerGrid({
       ),
       onPick: (defenderId) => {
         nextPlantId.current += 1
-        attackHits.current = 0
         setAttack({
           kind: "planted",
           attacker: attacker.id,

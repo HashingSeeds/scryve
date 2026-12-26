@@ -91,17 +91,6 @@ function renderAttack() {
       attacker: attacker.life,
     }
   }
-  const hitFromElsewhere = (delta: number) => {
-    const [attacker, defender] = game.players
-    act(() =>
-      send({
-        type: "commanderDamage.assign",
-        fromPlayerId: attacker.id,
-        toPlayerId: defender.id,
-        delta,
-      }),
-    )
-  }
   const gain = (step: number) => {
     fireEvent(view.getByTestId("life-seat-2-1"), "longPress")
     tap(`life-editor-step-2-${step}`)
@@ -109,7 +98,6 @@ function renderAttack() {
   return {
     tap,
     hit,
-    hitFromElsewhere,
     gain,
     totals,
     undo: () => act(() => send({ type: "life.undo" })),
@@ -144,15 +132,14 @@ describe("a planted commander attack", () => {
     expect(totals()).toEqual({ life: 36, damage: 5, attacker: 40 })
   })
 
-  it("leaves damage from another device alone", () => {
-    const { tap, hit, hitFromElsewhere, totals } = renderAttack()
-    hitFromElsewhere(3)
-    tap("life-seat-2-1")
-    expect(totals()).toEqual({ life: 33, damage: 8, attacker: 40 })
+  it("takes damage back again after its correction is undone", () => {
+    const { tap, hit, totals, undo } = renderAttack()
     hit()
     tap("life-seat-2-1")
+    undo()
+    expect(totals()).toEqual({ life: 34, damage: 6, attacker: 40 })
     tap("life-seat-2-1")
-    expect(totals()).toEqual({ life: 34, damage: 8, attacker: 40 })
+    expect(totals()).toEqual({ life: 35, damage: 5, attacker: 40 })
   })
 
   it("undoes a larger gain in one step", () => {
