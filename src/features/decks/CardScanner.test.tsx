@@ -1,11 +1,13 @@
 import type { ComponentProps } from "react"
-import { act, fireEvent, render } from "@testing-library/react-native"
+import { act, fireEvent, render, within } from "@testing-library/react-native"
 
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
+import * as analytics from "@/utils/analytics"
 
 import { cardNameIndex } from "./cardNameMatch"
 import { CardScanner } from "./CardScanner"
+import { FACE_SIGNATURE_COLS, FACE_SIGNATURE_ROWS } from "./faceSignature"
 import type { CardPhotoText, CardTextCamera } from "../../../modules/card-text-reader"
 
 jest.mock("convex/react", () => ({
@@ -40,7 +42,11 @@ const solRing: CardPhotoText = {
   bottomLines: [line("C 0259", 600), line("FDN • EN", 625)],
 }
 
-async function scanFrames(namesOnly: boolean, frames: CardPhotoText[]) {
+async function scanFrames(
+  namesOnly: boolean,
+  frames: CardPhotoText[],
+  props?: Partial<ComponentProps<typeof CardScanner>>,
+) {
   const addCards = jest.fn<
     ReturnType<ComponentProps<typeof CardScanner>["addCards"]>,
     Parameters<ComponentProps<typeof CardScanner>["addCards"]>
@@ -58,6 +64,7 @@ async function scanFrames(namesOnly: boolean, frames: CardPhotoText[]) {
         namesOnly={namesOnly}
         instantLocalLookup
         onClose={jest.fn()}
+        {...props}
       />
     </ThemeProvider>,
   )
@@ -121,4 +128,35 @@ it("does not wait for language reads to agree on a card for a list", async () =>
   }
   const { addCards } = await scanFrames(true, [frame("FR"), frame("DE")])
   expect(addCards).toHaveBeenCalledTimes(1)
+})
+
+it("reports a finish sample when a card added from one outlined frame is corrected", async () => {
+  const capture = jest.spyOn(analytics, "captureAnalytics").mockImplementation(() => {})
+  const outlined: CardPhotoText = {
+    ...solRing,
+    signature: "80".repeat(FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS),
+    cardCorners: [
+      { x: 50, y: 170 },
+      { x: 350, y: 170 },
+      { x: 350, y: 640 },
+      { x: 50, y: 640 },
+    ],
+  }
+  const onScanPrinting = jest.fn()
+  const { view } = await scanFrames(false, [outlined], { onScanPrinting })
+  expect(onScanPrinting).toHaveBeenCalledTimes(1)
+  fireEvent.press(view.getByText("Nonfoil"))
+  await act(async () => {
+    fireEvent.press(within(view.getByTestId("card-scan-finish-sheet")).getByText("Foil"))
+  })
+  expect(capture).toHaveBeenCalledWith(
+    "card_scan_finish_sample",
+    expect.objectContaining({
+      predicted_finish: "nonfoil",
+      final_finish: "foil",
+      label_source: "changed",
+      sample_frames: 1,
+    }),
+  )
+  capture.mockRestore()
 })
