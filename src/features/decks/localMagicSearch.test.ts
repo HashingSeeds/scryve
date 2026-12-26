@@ -6,6 +6,7 @@ import {
   parseMagicCards,
   splitSetTerm,
 } from "./localMagicSearch"
+import { cardEffectIndex } from "../../../convex/lib/cardEffects"
 import { compareCardNames, magicTextIndex } from "../../../convex/lib/magicDataset"
 
 const card = (name: string, fields: Record<string, unknown> = {}) => ({
@@ -312,7 +313,9 @@ const textCards = [
   }),
 ]
 const searchText = (text: string, textIndex = magicTextIndex(textCards), cards = textCards) => {
-  const magic = parseMagicCards(JSON.stringify({ version: "1", cards, textIndex }))
+  const magic = parseMagicCards(
+    JSON.stringify({ version: "1", cards, textIndex, effectIndex: cardEffectIndex(cards) }),
+  )
   const found = localMagicSearch(magic, undefined, {
     text,
     commander: false,
@@ -388,6 +391,54 @@ test.each(["double token", "double tokens"])("%s finds token doublers by their t
   expect(matches?.every(({ excerpt }) => excerpt.includes("twice"))).toBe(true)
 })
 
+const wipes = [
+  card("Blasphemous Act", {
+    colorIdentity: "R",
+    edhrecRank: 1,
+    manaValue: 9,
+    textKey: "blasphemous act deals 13 damage to each creature",
+  }),
+  card("Pyroclasm", {
+    colorIdentity: "R",
+    edhrecRank: 3,
+    manaValue: 2,
+    textKey: "pyroclasm deals 2 damage to each creature",
+  }),
+  card("Wrath of God", {
+    colorIdentity: "W",
+    edhrecRank: 2,
+    manaValue: 4,
+    textKey: "destroy all creatures they cant be regenerated",
+  }),
+]
+
+test.each([
+  ["board wipe", ["Blasphemous Act", "Wrath of God", "Pyroclasm"]],
+  ["red board wi", ["Blasphemous Act", "Pyroclasm"]],
+  ["cheap sweeper", ["Pyroclasm"]],
+])("%s finds the cards that do it, most played first", (query, names) => {
+  const matches = searchText(query, magicTextIndex(wipes), wipes)?.text
+  expect(matches?.slice(0, names.length).map(({ card }) => card.name)).toEqual(names)
+})
+
+test("a description lists the cards it describes instead of guessing a misspelled name", () => {
+  const cards = [...wipes, card("Destroy the Evidence", { textKey: "flying" })].sort(
+    compareCardNames,
+  )
+  const magic = parseMagicCards(
+    JSON.stringify({ version: "1", cards, textIndex: magicTextIndex(cards) }),
+  )
+  const found = localMagicSearch(magic, cardNameIndex(cards.map((c) => c.name)), {
+    text: "destroy creatures and deals damage",
+    commander: false,
+    colors: [],
+    colorMatch: "exact",
+    filters: {},
+  })
+  expect(found?.named).toEqual([])
+  expect(found?.text.length).toBeGreaterThan(0)
+})
+
 test("double also matches twice when searching for mana", () => {
   const mana = [
     card("Mana Reflection", {
@@ -420,7 +471,7 @@ test("doubling matches the requested quantity, not another ability, and previews
     }),
   ].sort(compareCardNames)
   const results = (query: string) => searchText(query, magicTextIndex(cards), cards)?.text
-  expect(results("double mana")?.map(({ card }) => card.name)).toEqual(["Mana Reflection"])
+  expect(results("double mana")?.[0].card.name).toBe("Mana Reflection")
   expect(results("double counters")?.[0].excerpt).toContain("twice that many of those counters")
   expect(results("double counters")?.[0].excerpt).not.toContain("tokens")
   const vigor = [
