@@ -745,7 +745,12 @@ export function stepScanSession(
     heldPrinting && misreadToken
       ? heldPrinting
       : (tokenKey ?? scanFrameKey(profile, match.name, judgment.confirmedCode ? bottomHint : {}))
+  const readsOtherToken =
+    tokenKey !== undefined &&
+    state.lastAccepted?.evidence === "setAndNumber" &&
+    state.lastAccepted.printingId !== resolved.printing?.printingId
   const upgradeHeld = (name = match.name) =>
+    !readsOtherToken &&
     upgrade({
       name,
       bottomHint,

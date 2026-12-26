@@ -5,7 +5,7 @@ import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { cardNameIndex } from "./cardNameMatch"
 import { CARD_SCAN_SPECS, printsTokenTypeLine } from "./cardScan"
 import { readScanFrame } from "./scanFrame"
-import { newScanSession, stepScanSession } from "./scanSession"
+import { newScanSession, noteAccepted, stepScanSession, type ScanUpgrade } from "./scanSession"
 import type { CardPhotoText } from "../../../modules/card-text-reader"
 
 const printing = (
@@ -128,12 +128,30 @@ type MagicRead = [title: string, ...bottom: string[]]
 
 function magicSession(...reads: MagicRead[]) {
   const state = newScanSession()
+  const upgrades: ScanUpgrade[] = []
   const adds = reads.flatMap(([title, ...bottom], index) => {
     const each = frame("mtg", [title], bottom, 1_000 + index * 125)
-    const step = stepScanSession(state, context("mtg"), each, () => undefined)
-    return step.kind === "accept" ? [step.resolved.printing?.printingId] : []
+    const step = stepScanSession(state, context("mtg"), each, (upgrade) => upgrades.push(upgrade))
+    if (step.kind !== "accept") return []
+    const { printing: added, finish } = step.resolved
+    noteAccepted(
+      state,
+      {
+        id: index,
+        name: step.match.name,
+        printingId: added?.printingId,
+        setCode: added?.setCode,
+        collectorNumber: added?.collectorNumber,
+        finish,
+        condition: "NM",
+        evidence: step.judgment.evidence,
+        language: "en",
+      },
+      each.now,
+    )
+    return [added?.printingId]
   })
-  return { adds, held: state.held }
+  return { adds, held: state.held, upgrades }
 }
 
 const magicAdds = (...reads: MagicRead[]) => magicSession(...reads).adds
@@ -318,6 +336,24 @@ describe("Magic tokens", () => {
     const returned = magicSession(m20, m19, m19, m20, m20)
     expect(returned.adds).toEqual(["m20", "m19"])
     expect(returned.held).toContain("m20")
+  })
+
+  it("keeps another token's foil star and language off the one just added", () => {
+    const finishes: CatalogPrinting["finishes"] = ["nonfoil", "foil"]
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        printing("mtg", "m19", "Zombie Token", "tm19", "8", { finishes }),
+        printing("mtg", "m20", "Zombie Token", "tm20", "6", { finishes }),
+      ],
+      "v2",
+    )
+    const m19: MagicRead = ["ZOMBIE", "008/017 T", "M19 • EN"]
+    const m20: MagicRead = ["ZOMBIE", "006/012 T", "M20 • EN"]
+    const m19Foil: MagicRead = ["ZOMBIE", "008/017 T", "M19 ★ DE"]
+    const { adds, upgrades } = magicSession(m19, m20, m20, m19Foil, m19Foil, m19Foil)
+    expect(adds).toEqual(["m19", "m20"])
+    expect(upgrades.filter(({ change, language }) => change || language)).toEqual([])
   })
 
   it("adds no token to a deck", () => {
