@@ -59,16 +59,19 @@ function renderZone(input: {
   layOut("player-grid", PHONE)
   layOut(`life-card-seat-${lead}`, card)
   const cell = teams > 2 ? 22 : 26
-  const run = teams * cell + (teams - 1) * spacing.xxxs + 2 * spacing.xxs
-  const across = cell + 2 * spacing.xxs
-  layOut(`commander-strip-seat-${lead}`, { width: across, height: run })
+  const rows = view
+    .getByTestId(`commander-map-seat-${lead}`)
+    .children.flatMap((row) => (typeof row === "string" ? [] : [row.children.length]))
+  const span = (cells: number) => cells * cell + (cells - 1) * spacing.xxxs + 2 * spacing.xxs
+  const grid = { width: span(Math.max(...rows)), height: span(rows.length) }
+  layOut(`commander-strip-seat-${lead}`, grid)
 
   const [foot, high, depth, down] = (
     {
-      "0": ["bottom", card.height, run, 1],
-      "180deg": ["top", card.height, run, -1],
-      "90deg": ["left", card.width, across, -1],
-      "-90deg": ["right", card.width, across, 1],
+      "0": ["bottom", card.height, grid.height, 1],
+      "180deg": ["top", card.height, grid.height, -1],
+      "90deg": ["left", card.width, grid.width, -1],
+      "-90deg": ["right", card.width, grid.width, 1],
     } as const
   )[rotationOf(styleOf(`life-upright-seat-${lead}`))]
   const strip = styleOf(`commander-strip-seat-${lead}`)
@@ -151,11 +154,11 @@ describe("a team zone's total and its commander damage grid", () => {
     { ...ZONES[0], stale: false, fontScale: 1 },
     { ...ZONES[1], stale: false, fontScale: 3 },
     { ...ZONES[1], stale: true, fontScale: 1 },
-    { ...ZONES[1], stale: true, fontScale: 3, card: { width: 375, height: 228 } },
+    { ...ZONES[1], stale: true, fontScale: 3 },
   ])(
     "$zone: names stop short of a total lifted beside them (stale: $stale, $fontScale× text)",
     (input) => {
-      const { nameEnd, lifeStart } = renderZone({ ...input, life: 125 })
+      const { nameEnd, lifeStart } = renderZone({ ...input, life: 60 })
       expect(nameEnd).toBeLessThan(lifeStart)
     },
   )

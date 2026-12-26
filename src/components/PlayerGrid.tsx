@@ -85,7 +85,7 @@ import {
 } from "./playerGridLayout"
 import { PokemonSeatCard } from "./pokemon/PokemonSeatCard"
 import { SeatPanel, type SeatPanelContent } from "./SeatPanel"
-import { panelBoxes, teamPanelCompact, teamSeatRows } from "./teamGridGeometry"
+import { panelBoxes, teamPanelCompact } from "./teamGridGeometry"
 import type { TeamHead } from "./TeamZone"
 import { usePlayerGridLayout } from "./usePlayerGridLayout"
 import { outReason, type OutReason, type OutState } from "../../convex/lib/outReason"
@@ -480,8 +480,6 @@ export function PlayerGrid({
     reportOpen?.(true)
     return () => reportOpen?.(false)
   }, [panelOpen, reportOpen])
-  const rotationAt = (rowIndex: number, columnIndex: number) =>
-    frames[rowIndex]?.[columnIndex]?.rotation ?? 0
   const playerIndexOf = new Map<string, number>(players.map(({ id }, index) => [id, index]))
   const teamIndexes = (teams ?? []).map(([first, second]): readonly [number, number] => [
     playerIndexOf.get(first) ?? 0,
@@ -489,15 +487,10 @@ export function PlayerGrid({
   ])
   const rowFlexes = rows.map((row) => getPlayerGridRowFlex(row, layout))
   const displayRadii = useBoardCornerRadii()
-  const seated = teams
-    ? teamSeatRows(rows, rowFlexes, rotationAt, (slot) => teamIndexes[slot])
-    : {
-        rows: rows.map((row) =>
-          row.map((slot) => (slot === null ? null : (seatOrder?.[slot] ?? slot))),
-        ),
-        flexes: rowFlexes,
-      }
-  const seatedRows = seated.rows
+  const seatAt = teams ? teamIndexes.map(([lead]) => lead) : seatOrder
+  const seatedRows = rows.map((row) =>
+    row.map((slot) => (slot === null ? null : (seatAt?.[slot] ?? slot))),
+  )
   const panelBoxMap = teams ? panelBoxes(rows, rowFlexes) : undefined
   const zoneLifeFontSizeFor = (slot: number) =>
     stable(`zone-font:${slot}`, (digits: number) => {
@@ -648,7 +641,7 @@ export function PlayerGrid({
       first: firstIncoming,
       partner: partnerIncoming,
       seats: commanderSeats,
-    } = commanderView(owner, team)
+    } = commanderView(owner)
     const staleSince =
       teammate && getStaleSince?.(teammate) === undefined ? undefined : getStaleSince?.(player)
     const panel = zone ? undefined : seatPanel?.contentFor(player)
@@ -808,7 +801,7 @@ export function PlayerGrid({
   }
 
   /** why: what a seat's grid and table show: each opponent's total from either commander, and, on a 2HG board, the seat's own team and one cell per opposing team, with the head that cell stands for. */
-  function commanderView(owner: GamePlayer, team: readonly GamePlayer[] | undefined) {
+  function commanderView(owner: GamePlayer) {
     const own = {
       first: commanderDamage?.incomingFor(owner.id) ?? NO_INCOMING,
       partner: commanderDamage?.incomingFor(owner.id, PARTNER_COMMANDER) ?? NO_INCOMING,
@@ -822,13 +815,7 @@ export function PlayerGrid({
           own.partner,
         )
       : own
-    const teamIds = team?.map(({ id }) => id)
-    return {
-      ...shown,
-      seats: boardSeats?.seats.filter(
-        ({ playerId }) => !teamIds || playerId in shown.first || playerId === owner.id,
-      ),
-    }
+    return { ...shown, seats: boardSeats?.seats }
   }
 
   function renderCommanderTable() {
@@ -836,13 +823,11 @@ export function PlayerGrid({
     const index = players.findIndex(({ id }) => id === openTable.playerId)
     const team = teams ? teamIndexes.find((members) => members.includes(index)) : undefined
     const lead = team?.[0] ?? index
-    const slot = team ? teamIndexes.indexOf(team) : index
-    const row = (teams ? rows : seatedRows).findIndex((cells) => cells.includes(slot))
-    const frame = frames[row]?.[(teams ? rows : seatedRows)[row]?.indexOf(slot) ?? -1]
+    const row = seatedRows.findIndex((cells) => cells.includes(lead))
+    const frame = frames[row]?.[seatedRows[row]?.indexOf(lead) ?? -1]
     const player = players[lead]
     if (!commanderDamage || !frame || !player) return null
-    const members = team?.map((member) => players[member])
-    const view = commanderView(player, members)
+    const view = commanderView(player)
     if (!view.seats) return null
     // why: CommanderTable pads its tiles by TABLE_PAD on every side, so subtract TABLE_PAD from the home-bar edge before applying a larger corner cutout.
     const tableBaseInsets =
