@@ -1689,11 +1689,13 @@ export function CardSearch({
 
   function startScanning() {
     const asks = deckKey && !scansByName && !deckPlace(deckKey) && !hasDeckScanIntent(deckKey)
+    scanAnswered.current = false
     if (asks) setAskingIntent(true)
     else openScanner()
   }
 
   function answerIntent(own: boolean) {
+    if (scanAnswered.current) return
     if (own && deckKey) buildDeck({ deckKey, name: deckName, game }, [])
     scanAnswered.current = true
     setAskingIntent(false)

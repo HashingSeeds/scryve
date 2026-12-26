@@ -237,6 +237,20 @@ describe("scanning into a deck", () => {
     expect(mockScanner).toMatchObject({ namesOnly: true })
   })
 
+  it("keeps the first answer when a second tap lands while the question closes", async () => {
+    const view = openDeck("ygo", "deck-twice")
+    await tap(view, "card-scan-button")
+    const own = view.getByTestId("deck-action-scan-own")
+    const list = view.getByTestId("deck-action-scan-list")
+    await act(async () => {
+      fireEvent.press(list)
+      fireEvent.press(own)
+      await jest.advanceTimersByTimeAsync(1_000)
+    })
+    expect(mockScanner).toMatchObject({ namesOnly: true, deck: undefined })
+    expect(deckPlace("deck-twice")).toBeUndefined()
+  })
+
   it("marks the deck built for owned cards and keeps the scanned printing", async () => {
     const view = openDeck("ygo", "deck-own")
     await tap(view, "card-scan-button")

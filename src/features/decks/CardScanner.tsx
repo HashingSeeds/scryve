@@ -1780,7 +1780,7 @@ function ScanSession({
         finish,
         finishLocked,
         condition,
-        canUpdateLanguage: Boolean(onUpdatePrinting),
+        canUpdateLanguage: namesOnly || Boolean(onUpdatePrinting),
       },
       { read: frameRead, photo, upsideDown, now, lookup },
       (upgrade) =>
@@ -4043,8 +4043,8 @@ function ScanSession({
                   previewing.setCode ? previewing.setCode.toUpperCase() : "",
                   previewing.collectorNumber ? `#${previewing.collectorNumber}` : "",
                   finishLabelFor(previewing),
-                  previewing.condition,
-                  previewing.language.toUpperCase(),
+                  namesOnly ? "" : previewing.condition,
+                  namesOnly ? "" : previewing.language.toUpperCase(),
                   showPrices && previewing.retailCents !== undefined
                     ? formatCurrency(previewing.retailCents, "USD")
                     : "",

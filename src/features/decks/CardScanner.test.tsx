@@ -40,7 +40,7 @@ const solRing: CardPhotoText = {
   bottomLines: [line("C 0259", 600), line("FDN • EN", 625)],
 }
 
-async function scanSolRing(namesOnly: boolean) {
+async function scanFrames(namesOnly: boolean, frames: CardPhotoText[]) {
   const addCards = jest.fn<
     ReturnType<ComponentProps<typeof CardScanner>["addCards"]>,
     Parameters<ComponentProps<typeof CardScanner>["addCards"]>
@@ -64,13 +64,16 @@ async function scanSolRing(namesOnly: boolean) {
   const layout = { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } } }
   fireEvent(view.getByTestId("camera"), "layout", layout)
   fireEvent(view.getByTestId("card-scan-frame-slot"), "layout", layout)
-  for (let frame = 0; frame < 4; frame += 1)
+  for (const frame of frames)
     await act(async () => {
-      mockCamera.onText({ nativeEvent: solRing })
+      mockCamera.onText({ nativeEvent: frame })
       await jest.advanceTimersByTimeAsync(200)
     })
   return { view, addCards }
 }
+
+const scanSolRing = (namesOnly: boolean) =>
+  scanFrames(namesOnly, [solRing, solRing, solRing, solRing])
 
 beforeEach(() => {
   jest.useFakeTimers()
@@ -109,4 +112,13 @@ it("takes only the name of a card for a list, with no printing to check", async 
   expect(overrides?.[0]).not.toHaveProperty("printingId")
   expect(view.queryByTestId("card-scan-settings")).toBeNull()
   expect(view.queryByText("FDN")).toBeNull()
+})
+
+it("does not wait for language reads to agree on a card for a list", async () => {
+  const frame = (language: string): CardPhotoText => {
+    const bottomLines = [line("C 0259", 600), line(`FDN • ${language}`, 625)]
+    return { ...solRing, lines: [line("Sol Ring", 180), ...bottomLines], bottomLines }
+  }
+  const { addCards } = await scanFrames(true, [frame("FR"), frame("DE")])
+  expect(addCards).toHaveBeenCalledTimes(1)
 })

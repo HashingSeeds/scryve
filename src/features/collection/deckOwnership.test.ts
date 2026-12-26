@@ -714,16 +714,18 @@ describe("deckOwnership", () => {
     saveDeckScanIntent("list-deck", "list")
     saveDeckScanIntent("list-deck", "own")
     saveDeckScanIntent("own-deck", "own")
-    const addedFrom = (deckKey: string) =>
-      planDeckCollectionAdd("mtg", [{ name: "Opt", quantity: 1, scryfallId: "xln-opt" }], deckKey)
-        .allInputs[0]
+    const addedFrom = (deckKey: string, scryfallId = "xln-opt") =>
+      planDeckCollectionAdd("mtg", [{ name: "Opt", quantity: 1, scryfallId }], deckKey).allInputs[0]
     expect(addedFrom("list-deck")).toMatchObject({
       printingId: "xln-opt",
       printingUnconfirmed: true,
     })
     expect(addedFrom("own-deck").printingUnconfirmed).toBeUndefined()
+    expect(addedFrom("list-deck", "not-in-catalog").printingUnconfirmed).toBe(true)
+    expect(addedFrom("own-deck", "not-in-catalog").printingUnconfirmed).toBeUndefined()
 
     catalogDb.replacePrintings("mtg", [printing("fdn")], "v2")
     expect(added({})).toBeUndefined()
+    expect(addedFrom("list-deck", "fdn-opt").printingUnconfirmed).toBeUndefined()
   })
 })

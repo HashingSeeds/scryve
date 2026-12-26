@@ -291,8 +291,9 @@ function resolveDeckCollectionRow(game: string, card: DeckCard, listOnly: boolea
   const candidates = rawPrintingId ? [] : byCardId.length > 0 ? byCardId : byName
   const fallbackPrinting = exactPrinting ?? candidates[0]
   // why: Magic deck cards must carry a printing, so a card scanned by name holds a default nobody chose.
-  const guessed = exactPrinting
-    ? listOnly && catalogDb.findPrintingsByCardId(game, exactPrinting.cardId).length > 1
+  const guessed = rawPrintingId
+    ? listOnly &&
+      (!exactPrinting || catalogDb.findPrintingsByCardId(game, exactPrinting.cardId).length > 1)
     : candidates.length > 1
 
   const input: AddCollectionCardInput = {
