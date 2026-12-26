@@ -1988,25 +1988,26 @@ export function CardSearch({
         : [],
     [owned, ownedFilter, allResults, collection?.ownedOnlySearch],
   )
-  // why: an owned row stands in for the card's catalog row only while it matches; an owned $20 printing doesn't hide a $3 one under `usd<=5`.
-  const catalogKey = (card: { name: string; cardId?: string }) =>
-    game === "gundam" ? card.cardId : card.name
-  const ownedKeys = new Set(ownedInCatalog.map(({ entry }) => catalogKey(entry)))
-  const shownCards = collection
-    ? collection.hideSearch || collection.ownedOnlySearch
-      ? undefined
-      : allResults?.filter((card) =>
-          printingScoped
-            ? !ownedInCatalog.some(({ entry }) => printingMatchesCatalogCard(card, entry))
-            : !ownedKeys.has(catalogKey(card)),
-        )
-    : allResults
+  const hidesCatalog = Boolean(collection?.hideSearch || collection?.ownedOnlySearch)
+  const shownCards = useMemo(() => {
+    if (hidesCatalog || !ownedInCatalog.length) return hidesCatalog ? undefined : allResults
+    if (printingScoped)
+      return allResults?.filter(
+        (card) => !ownedInCatalog.some(({ entry }) => printingMatchesCatalogCard(card, entry)),
+      )
+    // why: an owned row stands in for the card's catalog row only while it matches; an owned $20 printing doesn't hide a $3 one under `usd<=5`.
+    const catalogKey = (card: { name: string; cardId?: string }) =>
+      game === "gundam" ? card.cardId : card.name
+    const ownedKeys = new Set(ownedInCatalog.map(({ entry }) => catalogKey(entry)))
+    return allResults?.filter((card) => !ownedKeys.has(catalogKey(card)))
+  }, [allResults, game, hidesCatalog, ownedInCatalog, printingScoped])
   const matchCount =
     found?.remaining === undefined || !shownCards ? undefined : shownCards.length + found.remaining
+  const showsCatalog = Boolean(shownCards?.length) && !ownedCards.hasMore
   const listData: readonly ResultItem[] = collection
     ? [
         ...ownedItems,
-        ...(shownCards?.length && !ownedCards.hasMore
+        ...(shownCards && showsCatalog
           ? [{ kind: "catalog" as const, count: matchCount }, ...shownCards]
           : []),
       ]
@@ -2410,9 +2411,9 @@ export function CardSearch({
           columnWrapperStyle={collection ? undefined : themed($resultGap)}
           data={listData}
           // why: the list places its rows in effects, which a hidden tab doesn't run, so the first tap on Cards draws them; each row past the screen made that tap slower.
-          drawDistance={shownCards?.length ? windowHeight : collection ? 0 : undefined}
+          drawDistance={showsCatalog ? windowHeight : collection ? 0 : undefined}
           onEndReached={ownedCards.hasMore ? ownedCards.loadMore : loadMore}
-          onEndReachedThreshold={LOAD_MORE_SCREENS}
+          onEndReachedThreshold={showsCatalog ? LOAD_MORE_SCREENS : 2}
           keyExtractor={(item, index) =>
             "kind" in item
               ? item.kind === "owned"
