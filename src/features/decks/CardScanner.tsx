@@ -1,4 +1,13 @@
-import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react"
+import {
+  type ComponentProps,
+  Fragment,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import {
   AppState,
   Linking,
@@ -35,6 +44,7 @@ import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet
 import { Header, HEADER_HEIGHT } from "@/components/Header"
 import { Icon, type IconTypes } from "@/components/Icon"
 import { List } from "@/components/List"
+import { SectionHeader } from "@/components/NumberLane"
 import { Screen } from "@/components/Screen"
 import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
@@ -917,6 +927,7 @@ function ScanSession({
   const pendingReplace = useRef<ScannedCard>(undefined)
   const [replacingCard, setReplacingCard] = useState<ScannedCard>()
   const [choosingInto, setChoosingInto] = useState(false)
+  const intoTriggers = useRef<{ empty?: LayoutRectangle; review?: LayoutRectangle }>({})
   const scannableSystems = useMemo(
     () => COLLECTION_GAMES.filter((id) => supportsCardScanning(id)),
     [],
@@ -2795,9 +2806,23 @@ function ScanSession({
     )
     onClose()
   }
+  function dismissFinishMenu(card: ScannedCard) {
+    finishActivePrompt(card.id, "finish", "dismissed")
+    setPickingFinish(undefined)
+  }
+  const popoverOpen = Boolean(
+    pickingFinish || pickingLanguage || choosingInto || choosingGame || choosingCatalogLanguage,
+  )
+  const cardSheetOpen = Boolean(
+    searching || pickingPrinting || previewing || choosingExtra || replacingCard,
+  )
   requestCloseRef.current = () => {
-    if (choosingGame) {
+    if (popoverOpen) {
+      if (pickingFinish) dismissFinishMenu(pickingFinish)
+      setPickingLanguage(undefined)
+      setChoosingInto(false)
       setChoosingGame(false)
+      setChoosingCatalogLanguage(false)
       return
     }
     if (replacingCard) {
@@ -3175,6 +3200,13 @@ function ScanSession({
   }, [pendingOffer, replaceTargets, replacingCard])
   const railBottom = Math.max(insets.bottom + spacing.xxs, spacing.md)
   const overlayBottomPadding = railBottom + 44 + spacing.xs
+  const intoTrigger = reviewing ? intoTriggers.current.review : intoTriggers.current.empty
+  const intoTriggerParentTop = reviewing
+    ? Math.max(insets.top, theme.spacing.md) + theme.spacing.xs
+    : insets.top + HEADER_HEIGHT + (readoutRect?.y ?? 0)
+  const intoMenuTop =
+    intoTriggerParentTop + (intoTrigger ? intoTrigger.y + intoTrigger.height : 0) + spacing.xxs
+  const intoMenuMaxHeight = screenHeight - intoMenuTop - insets.bottom - spacing.md
   const lastPrintingUncertain = Boolean(
     last && (last.confidence?.printing === "amber" || last.confidence?.printing === "red"),
   )
@@ -3216,8 +3248,10 @@ function ScanSession({
     <>
       <GestureHandlerRootView
         style={$screen}
-        accessibilityElementsHidden={choosingGame}
-        importantForAccessibility={choosingGame ? "no-hide-descendants" : "auto"}
+        // why: iOS drops a second sheet asked for while the first slides in, so a quick second tap must not land.
+        pointerEvents={popoverOpen || cardSheetOpen || settingsSheet ? "none" : "auto"}
+        accessibilityElementsHidden={popoverOpen}
+        importantForAccessibility={popoverOpen ? "no-hide-descendants" : "auto"}
       >
         <Screen
           preset="fixed"
@@ -3500,6 +3534,9 @@ function ScanSession({
                           hasIntoOptions ? (
                             <TouchableOpacity
                               testID="card-scan-into-empty"
+                              onLayout={(event) => {
+                                intoTriggers.current.empty = event.nativeEvent.layout
+                              }}
                               accessibilityRole="button"
                               accessibilityLabel={into.title}
                               style={$emptyDestination}
@@ -3793,6 +3830,9 @@ function ScanSession({
                 hasIntoOptions ? (
                   <TouchableOpacity
                     testID="card-scan-into"
+                    onLayout={(event) => {
+                      intoTriggers.current.review = event.nativeEvent.layout
+                    }}
                     accessibilityRole="button"
                     accessibilityLabel={into.title}
                     style={themed($reviewDestination)}
@@ -4164,10 +4204,7 @@ function ScanSession({
       {pickingFinish ? (
         <ScanPopover
           name="finish"
-          onClose={() => {
-            finishActivePrompt(pickingFinish.id, "finish", "dismissed")
-            setPickingFinish(undefined)
-          }}
+          onClose={() => dismissFinishMenu(pickingFinish)}
           style={[
             $barPopover,
             (() => {
@@ -4318,10 +4355,7 @@ function ScanSession({
         <ScanPopover
           name="system"
           onClose={() => setChoosingGame(false)}
-          style={[
-            $systemPopover,
-            { top: insets.top + HEADER_HEIGHT, start: (screenWidth - SYSTEM_POPOVER_WIDTH) / 2 },
-          ]}
+          style={[$centeredPopover, { top: insets.top + HEADER_HEIGHT }]}
         >
           {scannableSystems.map((id) => (
             <ScanPopoverRow
@@ -4337,11 +4371,17 @@ function ScanSession({
           ))}
         </ScanPopover>
       ) : null}
-      {hasPokemonLanguagePicker ? (
-        <DeckActionsSheet
-          testID="card-scan-catalog-language-sheet"
-          visible={choosingCatalogLanguage}
-          header={<Text preset="subheading" tx="decks:cardScan.catalogLanguage" />}
+      {choosingCatalogLanguage ? (
+        <ScanActionsMenu
+          name="catalog-language"
+          onClose={() => setChoosingCatalogLanguage(false)}
+          style={[
+            $centeredPopover,
+            {
+              bottom: overlayBottomPadding,
+              maxHeight: screenHeight - insets.top - HEADER_HEIGHT - overlayBottomPadding,
+            },
+          ]}
           actions={[
             {
               id: "catalog-language-en",
@@ -4399,13 +4439,13 @@ function ScanSession({
               onPress: () => {},
             },
           ]}
-          onClose={() => setChoosingCatalogLanguage(false)}
         />
       ) : null}
-      {into ? (
-        <DeckActionsSheet
-          testID="card-scan-into-sheet"
-          visible={choosingInto}
+      {into && choosingInto ? (
+        <ScanActionsMenu
+          name="into"
+          onClose={() => setChoosingInto(false)}
+          style={[$centeredPopover, { top: intoMenuTop, maxHeight: intoMenuMaxHeight }]}
           actions={into.options.map((option) => ({
             ...option,
             onPress: () => {
@@ -4413,7 +4453,6 @@ function ScanSession({
               option.onPress()
             },
           }))}
-          onClose={() => setChoosingInto(false)}
         />
       ) : null}
       {deck && replaceTargets && onReplaceExtra ? (
@@ -4492,7 +4531,8 @@ function ScanSession({
         />
       ) : null}
       <Sheet
-        visible={Boolean(settingsSheet)}
+        // why: two fingers can still ask for both at once, so settings waits for the other sheet to close.
+        visible={Boolean(settingsSheet) && !cardSheetOpen}
         onClose={() => setSettingsSheet(undefined)}
         testID="card-scan-settings-sheet"
       >
@@ -4579,14 +4619,14 @@ function ScanSession({
   )
 }
 
-// why: iOS refuses a native sheet while another is coming or going, and its button then does nothing, so these menus are plain views.
+// why: iOS drops a native sheet asked for while another is up, and its button then does nothing, so these menus are plain views.
 function ScanPopover({
   name,
   style,
   onClose,
   children,
 }: {
-  name: "finish" | "language" | "system"
+  name: "finish" | "language" | "system" | "into" | "catalog-language"
   style: StyleProp<ViewStyle>
   onClose: () => void
   children: ReactNode
@@ -4614,32 +4654,59 @@ function ScanPopover({
   )
 }
 
+function ScanActionsMenu({
+  actions,
+  ...popover
+}: Omit<ComponentProps<typeof ScanPopover>, "children"> & { actions: readonly DeckAction[] }) {
+  const { themed } = useAppTheme()
+  return (
+    <ScanPopover {...popover}>
+      <ScrollView bounces={false}>
+        {actions.map(({ id, section, ...action }, index) => (
+          <Fragment key={id}>
+            {section && section !== actions[index - 1]?.section ? (
+              <SectionHeader label={section} style={themed($popoverSection)} />
+            ) : null}
+            <ScanPopoverRow testID={`deck-action-${id}`} {...action} />
+          </Fragment>
+        ))}
+      </ScrollView>
+    </ScanPopover>
+  )
+}
+
 function ScanPopoverRow({
   testID,
   label,
-  selected,
+  detail,
+  blocked,
+  selected = false,
   onPress,
-}: {
+}: Pick<DeckAction, "label" | "detail" | "blocked" | "selected" | "onPress"> & {
   testID: string
-  label: string
-  selected: boolean
-  onPress: () => void
 }) {
   const { theme, themed } = useAppTheme()
+  const note = blocked ?? detail
   return (
     <TouchableOpacity
       testID={testID}
       accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityHint={note}
+      accessibilityState={{ selected, disabled: Boolean(blocked) }}
+      disabled={Boolean(blocked)}
       style={[themed($reviewPopoverAction), $barPopoverRow]}
       onPress={onPress}
     >
-      <Text
-        size="sm"
-        weight={selected ? "semiBold" : "medium"}
-        style={selected ? { color: theme.colors.tint } : undefined}
-        text={label}
-      />
+      <View style={$popoverLabel}>
+        <Text
+          size="sm"
+          weight={selected ? "semiBold" : "medium"}
+          tone={blocked ? "dim" : undefined}
+          style={selected ? { color: theme.colors.tint } : undefined}
+          text={label}
+        />
+        {note ? <Text size="xs" tone="dim" text={note} /> : null}
+      </View>
       {selected ? <Icon icon="check" size={14} color={theme.colors.tint} /> : null}
     </TouchableOpacity>
   )
@@ -4800,8 +4867,12 @@ const $barPopover: ViewStyle = {
   minWidth: 210,
   maxWidth: 260,
 }
-const SYSTEM_POPOVER_WIDTH = 210
-const $systemPopover: ViewStyle = { width: SYSTEM_POPOVER_WIDTH }
+const $centeredPopover: ViewStyle = { width: 240, start: "50%", marginStart: -120 }
+const $popoverLabel: ViewStyle = { flexShrink: 1, paddingVertical: 4 }
+const $popoverSection: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  marginTop: spacing.xs,
+  paddingHorizontal: spacing.xs,
+})
 const $languagePopover: ViewStyle = {
   width: 112,
 }
