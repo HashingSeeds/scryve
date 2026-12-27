@@ -134,7 +134,7 @@ export function CollectionEntryRow({
                 printingId={entry.printingId}
                 finish={entry.finish}
                 quantity={entry.quantity}
-                countedCents={retailCents}
+                countedCents={otherCents * entry.quantity}
                 detail={entryDetail(entry, 0, place)}
               />
             ) : (

@@ -3,7 +3,13 @@ import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 import { storage } from "@/utils/storage"
 
-import { bestCardPrice, countedCents, unitPrice, unitRetailCents } from "./cardPricing"
+import {
+  bestCardPrice,
+  countedCents,
+  summaryPrice,
+  unitPrice,
+  unitRetailCents,
+} from "./cardPricing"
 import { cardPriceText } from "./MissingPrice"
 import { addToToBuy, listToBuy, setToBuyCondition, toBuyPrice } from "./toBuyStore"
 
@@ -58,7 +64,11 @@ it.each([
 ])("applies %s to trades, scans, decks and the To buy list alike", (choice, cents, text) => {
   choose(choice)
   expect(unitRetailCents("mtg", copy)).toBe(cents)
-  expect(unitPrice("mtg", copy).otherCents).toBe(400)
+  // why: the shown price is adjusted for condition whether or not it counts.
+  expect(summaryPrice(unitPrice("mtg", { ...copy, condition: "LP" }))).toEqual({
+    cents: 340,
+    store: "cardkingdom",
+  })
   expect(
     estimateDeckPrice("mtg", [
       { name: "Goblin Token", printingId: "token", quantity: 1, section: "main" },

@@ -184,18 +184,6 @@ export function otherStorePrice(game: string, printingId: string, finish: string
   )
 }
 
-/** why: a printing without a TCGplayer price must name its store or say it has no price, even when the player counts that store. */
-export function lacksTcgplayerPrice(
-  copy: { game: string; printingId: string; finish: string },
-  cents: number | undefined,
-): boolean {
-  if (!cents) return true
-  return (
-    countsOtherStores() &&
-    lookupPrintingPrice(copy.game, copy.printingId, copy.finish).otherCents !== undefined
-  )
-}
-
 export function lookupPrintingPrice(
   game: string,
   printingId: string,

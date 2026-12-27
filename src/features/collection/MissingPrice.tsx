@@ -56,22 +56,6 @@ export function PriceText({ price, stacked, style, ...rest }: PriceTextProps) {
   )
 }
 
-export function MissingPrice({
-  game,
-  printingId,
-  finish,
-  quantity,
-  countedCents,
-  ...rest
-}: UnpricedCopy & Omit<PriceTextProps, "price">) {
-  return (
-    <PriceText
-      {...rest}
-      price={missingPrice({ game, printingId, finish, quantity, countedCents })}
-    />
-  )
-}
-
 // why: the price leads so a one-line row that runs out of room never cuts off the store's name.
 export function PricedDetail({
   price,

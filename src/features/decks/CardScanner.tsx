@@ -57,9 +57,10 @@ import {
   finishMarkKind,
 } from "@/features/collection/CardFinishOverlay"
 import {
-  lacksTcgplayerPrice,
   listCardPrintings,
   lookupPrintingPrice,
+  summaryPrice,
+  type CardPrice,
 } from "@/features/collection/cardPricing"
 import {
   createScanCatalogLookup,
@@ -69,7 +70,7 @@ import {
   useCatalogSync,
 } from "@/features/collection/catalogSync"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
-import { MissingPrice, UnpricedDetail } from "@/features/collection/MissingPrice"
+import { PricedDetail, PriceText } from "@/features/collection/MissingPrice"
 import { useOtherStores } from "@/features/collection/otherStores"
 import { copyVariant, finishChoicesForPrinting } from "@/features/collection/printingFinishes"
 import {
@@ -2871,42 +2872,41 @@ function ScanSession({
   }
 
   const canAsk = permission?.canAskAgain !== false
-  function missingCopy(card: ScannedCard) {
-    if (!showPrices || !card.printingId || !supportsCardPricing(game)) return undefined
-    const copy = {
-      game: localizedCatalogGame(game, card.language),
-      printingId: card.printingId,
-      finish: card.finish,
-      countedCents: card.retailCents,
-    }
-    return lacksTcgplayerPrice(copy, card.retailCents) ? copy : undefined
-  }
-  function priceText(card: ScannedCard) {
-    return showPrices && card.retailCents !== undefined
-      ? formatCurrency(card.retailCents, "USD")
-      : ""
+  // why: undefined shows nothing; an empty price says there is none.
+  function shownPrice(card: ScannedCard): { price?: CardPrice } | undefined {
+    if (!showPrices) return undefined
+    // why: outside Count this can only be TCGplayer's price, so the row skips a lookup.
+    if (card.retailCents !== undefined && otherStores !== "count")
+      return { price: { cents: card.retailCents } }
+    if (!card.printingId || !supportsCardPricing(game)) return undefined
+    const summary = lookupPrintingPrice(
+      localizedCatalogGame(game, card.language),
+      card.printingId,
+      card.finish,
+      card.condition,
+    )
+    return { price: summaryPrice(summary) }
   }
   function renderPrice(card: ScannedCard, textProps: PriceTextProps) {
-    const missing = missingCopy(card)
-    if (missing) return <MissingPrice {...textProps} {...missing} stacked size="sm" />
-    const text = priceText(card)
-    return text ? <Text {...textProps} size="sm" text={text} /> : null
+    const shown = shownPrice(card)
+    return shown ? <PriceText {...textProps} price={shown.price} stacked size="sm" /> : null
   }
   function previewDetail(card: ScannedCard) {
-    const missing = missingCopy(card)
+    const shown = shownPrice(card)
+    const plain = shown?.price && !shown.price.store ? shown.price : undefined
     const detail = joinParts([
       card.setCode ? card.setCode.toUpperCase() : "",
       card.collectorNumber ? `#${card.collectorNumber}` : "",
       finishLabelFor(card),
       namesOnly ? "" : card.condition,
       namesOnly ? "" : card.language.toUpperCase(),
-      missing ? "" : priceText(card),
+      plain ? formatCurrency(plain.cents, "USD") : "",
       card.matchDetail ?? "",
       card.slot?.kind === "extra" && card.slot.replaced
         ? translate("decks:cardScan.replacedCard", { card: card.slot.replaced.name })
         : "",
     ])
-    return missing ? <UnpricedDetail size="sm" {...missing} detail={detail} /> : detail
+    return shown && !plain ? <PricedDetail size="sm" price={shown.price} detail={detail} /> : detail
   }
   const last = added[0]
   const displayCard = pendingOffer?.card ?? last
@@ -4305,22 +4305,14 @@ function ScanSession({
                     />
                   </View>
                   <View style={$finishOptionRight}>
-                    {price.retailCents !== undefined && price.otherCents === undefined ? (
-                      <Text
+                    {price.retailCents !== undefined ||
+                    (showPrices && supportsCardPricing(game)) ? (
+                      <PriceText
+                        stacked
                         size="xs"
                         tone="dim"
                         style={$tabular}
-                        text={formatCurrency(price.retailCents, "USD")}
-                      />
-                    ) : showPrices && supportsCardPricing(game) ? (
-                      <MissingPrice
-                        stacked
-                        size="xs"
-                        style={$tabular}
-                        game={finishCatalogGame}
-                        printingId={choice.printing.printingId}
-                        finish={choice.finish}
-                        countedCents={price.retailCents}
+                        price={summaryPrice(price)}
                       />
                     ) : null}
                     {selected ? <Icon icon="check" size={14} color={theme.colors.tint} /> : null}
