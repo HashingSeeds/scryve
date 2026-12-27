@@ -33,6 +33,7 @@ import {
   removeToBuyEntries,
   setToBuyCondition,
   setToBuyDone,
+  toBuyPrice,
   toBuyQuantity,
   useToBuyRevision,
   type ToBuyEntry,
@@ -67,6 +68,8 @@ import { convexErrorMessage } from "@/utils/convexError"
 import { storage } from "@/utils/storage"
 
 import {
+  bestCardPrice,
+  countedCents,
   lookupPrintingPrice,
   normalizeCardFinish,
   normalizePrintingName,
@@ -104,7 +107,7 @@ import {
 import { type CollectionSyncStatus, useCollectionSyncStatus } from "./collectionSync"
 import { collectionPage, collectionPricesSettling, collectionTotals } from "./collectionView"
 import type { DeckOwnershipItem } from "./deckOwnership"
-import { UnpricedDetail } from "./MissingPrice"
+import { cardPriceText, UnpricedDetail } from "./MissingPrice"
 import { useOtherStores } from "./otherStores"
 import { OtherStoresPrompt } from "./OtherStoresPrompt"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
@@ -243,10 +246,11 @@ export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: b
   const sync = useCatalogSync(scanGame, true)
   const jaCatalogGame = localizedCatalogGame(scanGame, "ja")
   const jaSync = useCatalogSync(jaCatalogGame, false)
+  const { choice: otherStores } = useOtherStores()
   const priceVersionKey =
     jaCatalogGame === scanGame
-      ? `${scanGame}:${sync.version}`
-      : `${scanGame}:${sync.version}:${jaSync.version}`
+      ? `${scanGame}:${otherStores}:${sync.version}`
+      : `${scanGame}:${otherStores}:${sync.version}:${jaSync.version}`
   const collectionScope = currentCollectionScope()
   const scanIntoKey =
     collectionScope === LOCAL_COLLECTION_SCOPE
@@ -882,7 +886,7 @@ function CollectionView({
   const boughtItems = useMemo(() => toBuyItems.filter(({ entry }) => entry.done), [toBuyItems])
   const toBuyCopies = toBuyRemaining.reduce((sum, { entry }) => sum + entry.quantity, 0)
   const toBuyTotal = toBuyRemaining.reduce(
-    (sum, { entry }) => sum + (entry.priceCents ?? 0) * entry.quantity,
+    (sum, { entry }) => sum + (countedCents(toBuyPrice(entry)) ?? 0) * entry.quantity,
     0,
   )
   const toBuyCopied = toBuyCopiedAt?.game === game && toBuyCopiedAt.revision === toBuyRevision
@@ -894,7 +898,7 @@ function CollectionView({
         entry.setCode ? entry.setCode.toUpperCase() : "",
         entry.collectorNumber ? `#${entry.collectorNumber}` : "",
         entry.condition ? translate(`decks:cardScan.condition.${entry.condition}`) : "",
-        entry.priceCents ? formatCurrency(entry.priceCents * entry.quantity, "USD") : "",
+        toBuyPriceText(entry),
       ]),
     )
     void Clipboard.setStringAsync(lines.join("\n")).then(
@@ -1058,15 +1062,10 @@ function CollectionView({
           printingId: entry.printingId,
         }).printing
       : undefined
-    const priceCents = printing
-      ? lookupPrintingPrice(
-          entryGame,
-          printing.printingId,
-          preferredFinish(printing),
-          nextCondition ?? "NM",
-        ).retailCents
+    const price = printing
+      ? bestCardPrice(catalogDb.getPricesForPrinting(entryGame, printing.printingId), nextCondition)
       : undefined
-    setToBuyCondition(entryGame, entry.id, nextCondition, priceCents)
+    setToBuyCondition(entryGame, entry.id, nextCondition, price)
     setConditionFocus(undefined)
   }
   function renderBuyRow(item: ScopedToBuy) {
@@ -1482,23 +1481,25 @@ function CollectionView({
     catalogDetail: (card) => {
       const printing = resolveCardPrinting(concreteGame, searchPrintingRef(card)).printing
       if (!printing) return undefined
-      const retailCents = lookupPrintingPrice(
+      const { retailCents, otherCents } = lookupPrintingPrice(
         concreteGame,
         printing.printingId,
         preferredFinish(printing),
         "NM",
-      ).retailCents
+      )
       const setAndNumber = [
         printing.setCode.toUpperCase(),
         printing.collectorNumber ? `#${printing.collectorNumber}` : "",
       ]
-      if (retailCents) return joinParts([...setAndNumber, formatCurrency(retailCents, "USD")])
+      if (retailCents && !otherCents)
+        return joinParts([...setAndNumber, formatCurrency(retailCents, "USD")])
       return (
         <UnpricedDetail
           size="meta"
           game={concreteGame}
           printingId={printing.printingId}
           finish={preferredFinish(printing)}
+          countedCents={retailCents}
           detail={joinParts(setAndNumber)}
         />
       )
@@ -1850,6 +1851,11 @@ function CollectionView({
   )
 }
 
+function toBuyPriceText(entry: ToBuyEntry) {
+  const price = toBuyPrice(entry)
+  return price && cardPriceText({ ...price, cents: price.cents * entry.quantity })
+}
+
 function ToBuyRow({
   entry,
   gameLabel,
@@ -1871,6 +1877,7 @@ function ToBuyRow({
     entry.setCode ? entry.setCode.toUpperCase() : "",
     entry.collectorNumber ? `#${entry.collectorNumber}` : "",
   ])
+  const priceText = toBuyPriceText(entry)
   const conditionLabel = entry.condition
     ? translate(`decks:cardScan.condition.${entry.condition}`)
     : translate("decks:collection.anyCondition")
@@ -1955,11 +1962,15 @@ function ToBuyRow({
         accessibilityLabel={translate("decks:cardRow.increase", { card: entry.name })}
         onPress={() => onChangeQuantity(1)}
       />
-      {entry.priceCents !== undefined && entry.priceCents > 0 ? (
+      {priceText ? (
         <Text
-          size="sm"
+          testID={`collection-to-buy-price-${entry.id}`}
+          size={entry.priceStore ? "xs" : "sm"}
           tone={entry.done ? "dim" : undefined}
-          text={formatCurrency(entry.priceCents * entry.quantity, "USD")}
+          style={
+            entry.priceStore && [$toBuyStorePrice, !entry.done && { color: theme.colors.warning }]
+          }
+          text={priceText}
         />
       ) : null}
     </View>
@@ -2049,6 +2060,7 @@ const $toBuyCheckDone: ThemedStyle<ViewStyle> = ({ colors }) => ({
   backgroundColor: colors.tint,
   borderColor: colors.tint,
 })
+const $toBuyStorePrice: TextStyle = { flexShrink: 1, maxWidth: 104, textAlign: "right" }
 const $toBuyInfo: ViewStyle = { flex: 1, minWidth: 0, gap: 4 }
 const $toBuyNameButton: ViewStyle = { paddingVertical: 2 }
 const $shrinkText: TextStyle = { flexShrink: 1 }

@@ -97,7 +97,7 @@ const account = {
       // ja: The button is 「含める」.
       // ko: The button is '포함'. Say 판매처 for store, as in the label above.
       helper:
-        "TCGplayer's price always comes first. Count adds the other store's price to your My cards total.",
+        "TCGplayer's price always comes first. Count adds the other store's price to your totals.",
     },
     notifications: {
       heading: "Notifications",

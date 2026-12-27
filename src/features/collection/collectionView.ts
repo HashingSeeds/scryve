@@ -36,7 +36,6 @@ function priceGroups(scope: string, game: string, groups: readonly PriceGroup[])
   const { items } = valueCollectionEntries(
     game,
     groups.map((group) => ({ ...group, quantity: 1 })),
-    countsOtherStores(),
   )
   collectionDb.setPrices(
     scope,

@@ -81,8 +81,7 @@ export default {
     prices: "카드 가격",
     otherStores: {
       label: "다른 판매처에만 가격이 있을 때",
-      helper:
-        "TCGplayer 가격이 항상 우선입니다. '포함'을 선택하면 다른 판매처 가격을 내 카드 총액에 합산합니다.",
+      helper: "TCGplayer 가격이 항상 우선합니다. '포함'은 다른 판매처의 가격을 합계에 더합니다.",
     },
     notifications: {
       heading: "알림",

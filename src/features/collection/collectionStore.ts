@@ -850,7 +850,6 @@ export function valuedCollection(game: string): ValuedCollectionEntry<StoredColl
   const items = valueCollectionEntries(
     game,
     localCardDb.listCollectionEntries({ game, ownerScope: activeScope }),
-    countOtherStores,
   ).items
   valuedCache = { game, revision, catalogVersion: version, countOtherStores, items }
   return items

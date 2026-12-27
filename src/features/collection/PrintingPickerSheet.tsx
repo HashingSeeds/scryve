@@ -25,6 +25,7 @@ import { CardSearchPane, type CardSearchPaneProps } from "./CardSearchPane"
 import { useCatalogSync } from "./catalogSync"
 import { MissingPrice } from "./MissingPrice"
 import { NoPriceActions } from "./NoPriceActions"
+import { useOtherStores } from "./otherStores"
 import {
   groupPrintingsByFinish,
   copyVariant,
@@ -242,6 +243,7 @@ export function PrintingPickerSheet({
     )
   }, [visible, game, printings, version])
 
+  const { choice: otherStores } = useOtherStores()
   const priceSummaryForPrinting = useCallback(
     (
       item: CatalogPrinting,
@@ -249,9 +251,11 @@ export function PrintingPickerSheet({
       targetCondition = condition,
     ) => {
       const rows = priceRowsByPrinting.get(item.printingId)
-      return rows ? summarizePrintingPrices(rows, targetFinish, targetCondition) : {}
+      return rows
+        ? summarizePrintingPrices(rows, targetFinish, targetCondition, otherStores === "count")
+        : {}
     },
-    [priceRowsByPrinting, resolveFinishForPrinting, condition],
+    [priceRowsByPrinting, resolveFinishForPrinting, condition, otherStores],
   )
 
   const priceCentsForPrinting = useCallback(
@@ -277,10 +281,12 @@ export function PrintingPickerSheet({
     })
   }, [finishGroups])
 
-  const previewPriceCents = useMemo(() => {
-    if (!previewPrinting) return undefined
-    return priceSummaryForPrinting(previewPrinting, previewFinish).retailCents
-  }, [previewPrinting, previewFinish, priceSummaryForPrinting])
+  const previewPrice = useMemo(
+    () => (previewPrinting ? priceSummaryForPrinting(previewPrinting, previewFinish) : {}),
+    [previewPrinting, previewFinish, priceSummaryForPrinting],
+  )
+  const previewPriceCents = previewPrice.retailCents
+  const previewLacksPrice = previewPriceCents === undefined || previewPrice.otherCents !== undefined
   const conditionPrices = useMemo(() => {
     const map = new Map<CardCondition, number | undefined>()
     if (!conditionOpen || !previewPrinting) return map
@@ -393,7 +399,7 @@ export function PrintingPickerSheet({
           </View>
           {previewPrinting ? (
             <View style={$headerRight}>
-              {previewPriceCents !== undefined ? (
+              {!previewLacksPrice ? (
                 <Text
                   size="md"
                   weight="semiBold"
@@ -408,6 +414,7 @@ export function PrintingPickerSheet({
                   game={game}
                   printingId={previewPrinting.printingId}
                   finish={previewFinish}
+                  countedCents={previewPriceCents}
                 />
               )}
               {previewImageUrl ? (
@@ -427,7 +434,7 @@ export function PrintingPickerSheet({
             </View>
           ) : null}
         </View>
-        {previewPrinting && previewPriceCents === undefined ? (
+        {previewPrinting && previewLacksPrice ? (
           <NoPriceActions
             game={game}
             printing={previewPrinting}

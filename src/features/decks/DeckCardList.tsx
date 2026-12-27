@@ -495,7 +495,7 @@ export function DeckCardList({
               editing={false}
               subtitle={analysis?.detailsFor(item)?.typeLine}
               issue={issueFilter?.reasons.get(item.name)}
-              priceCents={meta?.priceCents}
+              price={meta?.price}
               owned={tagsMissing ? meta?.owned : undefined}
               needed={tagsMissing ? meta?.needed : undefined}
               reserveMetaSpace={reserveMetaSpace}

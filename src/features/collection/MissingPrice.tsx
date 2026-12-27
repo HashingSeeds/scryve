@@ -5,8 +5,8 @@ import { formatCurrency, separator } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 
-import { otherStorePrice } from "./cardPricing"
-import { useOtherStores } from "./otherStores"
+import { otherStorePrice, type CardPrice } from "./cardPricing"
+import { otherStoresChoice, useOtherStores } from "./otherStores"
 import { STORES } from "./systemCapabilities"
 
 interface UnpricedCopy {
@@ -14,8 +14,16 @@ interface UnpricedCopy {
   printingId: string
   finish: string
   quantity?: number
-  /** why: what My Cards counts for these copies, by condition, so the row and the total agree. */
+  /** why: what the total counts for these copies, by condition, so the row and the total agree. */
   countedCents?: number
+}
+
+/** why: another store's price always names the store, and shows nothing when the player hides those. */
+export function cardPriceText({ cents, store }: CardPrice): string | undefined {
+  const price = formatCurrency(cents, "USD")
+  if (!store) return price
+  if (otherStoresChoice() === "hide") return undefined
+  return translate("decks:collection.otherStorePrice", { price, store: STORES[store] })
 }
 
 function missingPrice(

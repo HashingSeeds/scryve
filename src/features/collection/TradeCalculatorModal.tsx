@@ -28,7 +28,10 @@ import {
   normalizePrintingName,
   preferredFinish,
   resolveCardPrinting,
+  unitPrice,
+  unitRetailCents,
 } from "./cardPricing"
+import { useCatalogSync } from "./catalogSync"
 import {
   addCollectionCard,
   listBinders,
@@ -36,9 +39,11 @@ import {
   updateCollectionEntry,
 } from "./collectionStore"
 import { MissingPrice, UnpricedDetail } from "./MissingPrice"
+import { useOtherStores } from "./otherStores"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import { systemCommerceCapabilities } from "./systemCapabilities"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
+import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 import { DEFAULT_DECK_GAME } from "../../../convex/lib/deckGames"
 import { canReadCardText } from "../../../modules/card-text-reader"
 
@@ -56,7 +61,7 @@ interface TradeItem {
   finish: CardFinish
   condition: CardCondition
   quantity: number
-  unitPriceCents: number
+  language?: string
   imageUrl?: string
   smallImageUrl?: string
 }
@@ -74,17 +79,13 @@ const itemKey = (item: TradeItemDraft) => `${item.printingId}:${item.finish}:${i
 function withCopy(items: TradeItem[], item: TradeItemDraft): TradeItem[] {
   const key = itemKey(item)
   if (!items.some((entry) => entry.key === key)) return [{ ...item, key, quantity: 1 }, ...items]
-  // why: a row added before prices loaded shows $0, so a copy that arrives with a price reprices the row.
   return items.map((entry) =>
-    entry.key === key
-      ? {
-          ...entry,
-          quantity: entry.quantity + 1,
-          unitPriceCents: item.unitPriceCents || entry.unitPriceCents,
-        }
-      : entry,
+    entry.key === key ? { ...entry, quantity: entry.quantity + 1, language: item.language } : entry,
   )
 }
+
+const tradeTotal = (game: string, items: readonly TradeItem[]) =>
+  items.reduce((sum, item) => sum + unitRetailCents(game, item) * item.quantity, 0)
 
 function changeQuantity(items: TradeItem[], key: string, change: number): TradeItem[] {
   return items
@@ -99,6 +100,24 @@ function tradeItemDetail(item: TradeItem) {
     item.finish !== DEFAULT_FINISH && translate(`decks:cardScan.finish.${item.finish}`),
     item.condition !== DEFAULT_CONDITION && translate(`decks:cardScan.condition.${item.condition}`),
   ])
+}
+
+function TradeItemDetail({ game, item }: { game: string; item: TradeItem }) {
+  const { retailCents, otherCents } = unitPrice(game, item)
+  const detail = tradeItemDetail(item)
+  const total = retailCents && retailCents * item.quantity
+  if (total && !otherCents) return joinParts([detail, formatCurrency(total, "USD")])
+  return (
+    <UnpricedDetail
+      size="xs"
+      game={localizedCatalogGame(game, item.language)}
+      printingId={item.printingId}
+      finish={item.finish}
+      quantity={item.quantity}
+      countedCents={total}
+      detail={detail}
+    />
+  )
 }
 
 export function TradeCalculatorModal({
@@ -150,14 +169,14 @@ export function TradeCalculatorModal({
     return { printings, names }
   }, [game, nameIndex, search])
 
-  const giveTotal = useMemo(
-    () => giveItems.reduce((sum, item) => sum + item.unitPriceCents * item.quantity, 0),
-    [giveItems],
-  )
-  const receiveTotal = useMemo(
-    () => receiveItems.reduce((sum, item) => sum + item.unitPriceCents * item.quantity, 0),
-    [receiveItems],
-  )
+  // why: prices are read when shown, so a refresh or a new choice about other stores reaches cards already in the trade.
+  const { choice: otherStores } = useOtherStores()
+  const { version: pricesVersion } = useCatalogSync(game, false)
+  const [giveTotal, receiveTotal] = useMemo(() => {
+    void otherStores
+    void pricesVersion
+    return [tradeTotal(game, giveItems), tradeTotal(game, receiveItems)]
+  }, [game, giveItems, receiveItems, otherStores, pricesVersion])
   const delta = receiveTotal - giveTotal
 
   function setSideItems(targetSide: TradeSide, updater: (prev: TradeItem[]) => TradeItem[]) {
@@ -185,10 +204,6 @@ export function TradeCalculatorModal({
     )
     const printing = resolved.printing
     const printingId = printing?.printingId ?? resolved.statedId ?? `scan:${resolved.nameKey}`
-    const price =
-      scan.retailCents ??
-      lookupPrintingPrice(game, printingId, scan.finish, scan.condition).retailCents ??
-      0
     const draft: TradeItemDraft = {
       cardId: printing?.cardId ?? scan.cardId ?? `name:${resolved.nameKey}`,
       printingId,
@@ -197,7 +212,7 @@ export function TradeCalculatorModal({
       collectorNumber: printing?.collectorNumber ?? scan.collectorNumber ?? "",
       finish: scan.finish,
       condition: scan.condition,
-      unitPriceCents: price,
+      language: scan.language,
       imageUrl: printing?.imageUrl ?? scan.imageUrl,
       smallImageUrl: printing?.smallImageUrl ?? scan.imageUrl,
     }
@@ -224,10 +239,7 @@ export function TradeCalculatorModal({
       collectorNumber: update.collectorNumber,
       finish: update.finish,
       condition: update.condition,
-      unitPriceCents:
-        update.retailCents ??
-        lookupPrintingPrice(game, update.printingId, update.finish, update.condition).retailCents ??
-        0,
+      language: update.language,
       imageUrl: update.imageUrl ?? printing?.imageUrl,
       smallImageUrl: update.smallImageUrl ?? printing?.smallImageUrl ?? update.imageUrl,
     }
@@ -337,7 +349,6 @@ export function TradeCalculatorModal({
             collectorNumber: printing.collectorNumber,
             finish: rowFinish,
             condition: DEFAULT_CONDITION,
-            unitPriceCents: price.retailCents ?? 0,
             imageUrl: printing.imageUrl,
             smallImageUrl: printing.smallImageUrl,
           })
@@ -353,10 +364,16 @@ export function TradeCalculatorModal({
             `#${printing.collectorNumber}`,
           ])}
         />
-        {price.retailCents !== undefined ? (
+        {price.retailCents !== undefined && price.otherCents === undefined ? (
           <Text size="xs" text={formatCurrency(price.retailCents, "USD")} />
         ) : (
-          <MissingPrice size="xs" game={game} printingId={printing.printingId} finish={rowFinish} />
+          <MissingPrice
+            size="xs"
+            game={game}
+            printingId={printing.printingId}
+            finish={rowFinish}
+            countedCents={price.retailCents}
+          />
         )}
       </TouchableOpacity>
     )
@@ -491,7 +508,7 @@ export function TradeCalculatorModal({
                 testID="trade-search-results"
                 style={$results}
                 data={searchResults.printings}
-                extraData={side}
+                extraData={`${side}/${otherStores}/${pricesVersion}`}
                 keyExtractor={(printing) => printing.printingId}
                 estimatedItemSize={QUICK_ROW_HEIGHT}
                 renderItem={renderPrinting}
@@ -517,7 +534,7 @@ export function TradeCalculatorModal({
                 testID="trade-items-list"
                 style={$results}
                 data={activeItems}
-                extraData={side}
+                extraData={`${side}/${otherStores}/${pricesVersion}`}
                 keyExtractor={(item) => item.key}
                 estimatedItemSize={TRADE_ROW_HEIGHT}
                 contentContainerStyle={themed($listContent)}
@@ -530,21 +547,7 @@ export function TradeCalculatorModal({
                     >
                       <Text weight="medium" numberOfLines={1} text={item.name} />
                       <Text size="xs" style={{ color: theme.colors.textDim }}>
-                        {item.unitPriceCents ? (
-                          joinParts([
-                            tradeItemDetail(item),
-                            formatCurrency(item.unitPriceCents * item.quantity, "USD"),
-                          ])
-                        ) : (
-                          <UnpricedDetail
-                            size="xs"
-                            game={game}
-                            printingId={item.printingId}
-                            finish={item.finish}
-                            quantity={item.quantity}
-                            detail={tradeItemDetail(item)}
-                          />
-                        )}
+                        <TradeItemDetail game={game} item={item} />
                       </Text>
                     </TouchableOpacity>
                     <View style={$qtyRow}>
@@ -608,7 +611,7 @@ export function TradeCalculatorModal({
           selectedPrintingId={editingItem.item.printingId}
           initialFinish={editingItem.item.finish}
           initialCondition={editingItem.item.condition}
-          onPick={({ printing, finish, condition, retailCents }) => {
+          onPick={({ printing, finish, condition }) => {
             setTradeError(undefined)
             const nextKey = `${printing.printingId}:${finish}:${condition}`
             setSideItems(editingItem.side, (prev) => {
@@ -623,7 +626,7 @@ export function TradeCalculatorModal({
                 collectorNumber: printing.collectorNumber,
                 finish,
                 condition,
-                unitPriceCents: retailCents ?? 0,
+                language: undefined,
                 imageUrl: printing.imageUrl,
                 smallImageUrl: printing.smallImageUrl,
               }

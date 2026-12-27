@@ -56,7 +56,11 @@ import {
   CardFinishOverlay,
   finishMarkKind,
 } from "@/features/collection/CardFinishOverlay"
-import { listCardPrintings, lookupPrintingPrice } from "@/features/collection/cardPricing"
+import {
+  lacksTcgplayerPrice,
+  listCardPrintings,
+  lookupPrintingPrice,
+} from "@/features/collection/cardPricing"
 import {
   createScanCatalogLookup,
   resolveScannedPrinting,
@@ -66,6 +70,7 @@ import {
 } from "@/features/collection/catalogSync"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
 import { MissingPrice, UnpricedDetail } from "@/features/collection/MissingPrice"
+import { useOtherStores } from "@/features/collection/otherStores"
 import { copyVariant, finishChoicesForPrinting } from "@/features/collection/printingFinishes"
 import {
   PrintingPickerSheet,
@@ -1134,9 +1139,10 @@ function ScanSession({
     }
   }, [])
 
+  const { choice: otherStores } = useOtherStores()
   useEffect(() => {
     setAdded((current) => current.map((card) => repriced(game, card)))
-  }, [game, baseCatalogSync.version, jaCatalogSync.version])
+  }, [game, baseCatalogSync.version, jaCatalogSync.version, otherStores])
 
   function updateCard(id: number, change: Partial<ScannedCard>) {
     setAdded((current) => current.map((card) => (card.id === id ? { ...card, ...change } : card)))
@@ -2866,13 +2872,14 @@ function ScanSession({
 
   const canAsk = permission?.canAskAgain !== false
   function missingCopy(card: ScannedCard) {
-    if (!showPrices || card.retailCents !== undefined) return undefined
-    if (!card.printingId || !supportsCardPricing(game)) return undefined
-    return {
+    if (!showPrices || !card.printingId || !supportsCardPricing(game)) return undefined
+    const copy = {
       game: localizedCatalogGame(game, card.language),
       printingId: card.printingId,
       finish: card.finish,
+      countedCents: card.retailCents,
     }
+    return lacksTcgplayerPrice(copy, card.retailCents) ? copy : undefined
   }
   function priceText(card: ScannedCard) {
     return showPrices && card.retailCents !== undefined
@@ -2893,7 +2900,7 @@ function ScanSession({
       finishLabelFor(card),
       namesOnly ? "" : card.condition,
       namesOnly ? "" : card.language.toUpperCase(),
-      priceText(card),
+      missing ? "" : priceText(card),
       card.matchDetail ?? "",
       card.slot?.kind === "extra" && card.slot.replaced
         ? translate("decks:cardScan.replacedCard", { card: card.slot.replaced.name })
@@ -4298,7 +4305,7 @@ function ScanSession({
                     />
                   </View>
                   <View style={$finishOptionRight}>
-                    {price.retailCents !== undefined ? (
+                    {price.retailCents !== undefined && price.otherCents === undefined ? (
                       <Text
                         size="xs"
                         tone="dim"
@@ -4313,6 +4320,7 @@ function ScanSession({
                         game={finishCatalogGame}
                         printingId={choice.printing.printingId}
                         finish={choice.finish}
+                        countedCents={price.retailCents}
                       />
                     ) : null}
                     {selected ? <Icon icon="check" size={14} color={theme.colors.tint} /> : null}

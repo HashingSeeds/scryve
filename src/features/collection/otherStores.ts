@@ -4,14 +4,15 @@ import { storage } from "@/utils/storage"
 
 const OTHER_STORES_KEY = "collection.otherStorePrices"
 
-/** why: what a price from a store other than TCGplayer does, for every game: counts in My Cards totals, shows beside the store's name, or stays hidden. */
+/** why: what a price from a store other than TCGplayer does, for every game: counts in totals, shows beside the store's name, or stays hidden. */
 export const OTHER_STORES_CHOICES = ["count", "show", "hide"] as const
 export type OtherStoresChoice = (typeof OTHER_STORES_CHOICES)[number]
 
 const parseChoice = (saved: string | undefined) =>
   OTHER_STORES_CHOICES.find((choice) => choice === saved)
 
-export const countsOtherStores = () => storage.getString(OTHER_STORES_KEY) === "count"
+export const otherStoresChoice = () => parseChoice(storage.getString(OTHER_STORES_KEY)) ?? "show"
+export const countsOtherStores = () => otherStoresChoice() === "count"
 
 /** why: `asked` is false until the player picks, so My Cards asks only then. */
 export function useOtherStores() {

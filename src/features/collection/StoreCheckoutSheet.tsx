@@ -20,11 +20,12 @@ import {
   separator,
 } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
+import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { captureAnalytics } from "@/utils/analytics"
 
-import { pricesAreStale } from "./cardPricing"
+import { bestCardPrice, pricesAreStale } from "./cardPricing"
 import { catalogPricesAsOf, ensureCheckoutPricesFresh, useCatalogSync } from "./catalogSync"
 import type { DeckOwnershipItem } from "./deckOwnership"
 import { PrintingList } from "./PrintingList"
@@ -534,16 +535,21 @@ export function StoreCheckoutSheet({
           const rowKey = checkoutRowKey(line.item)
           const movedTo = activeMoves.get(rowKey)
           const destination = movedTo ? findStoreLine(offerLookup, movedTo, rowKey) : undefined
-          const { item, printing, unitCents, belowCondition } = destination ?? line
+          const { item, printing } = destination ?? line
+          const printingId = printing?.printingId ?? item.printingId
+          const price = printingId
+            ? bestCardPrice(catalogDb.getPricesForPrinting(game, printingId), desiredCondition)
+            : undefined
           return {
             name: item.name,
             cardId: item.cardId,
-            printingId: printing?.printingId ?? item.printingId,
+            printingId,
             setCode: printing?.setCode,
             collectorNumber: printing?.collectorNumber,
             quantity: item.missing,
             ...(desiredCondition ? { condition: desiredCondition } : {}),
-            priceCents: !belowCondition && unitCents && unitCents > 0 ? unitCents : undefined,
+            priceCents: price?.cents,
+            priceStore: price?.store,
           }
         }),
       ),

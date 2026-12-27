@@ -13,6 +13,7 @@ import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
 import { CardFinishOverlay } from "./CardFinishOverlay"
+import { lacksTcgplayerPrice } from "./cardPricing"
 import { MissingPrice } from "./MissingPrice"
 import type { CardFinish } from "../../../convex/lib/cardPricing"
 
@@ -183,19 +184,13 @@ export function PrintingList({
   function renderPrice(item: CatalogPrinting, textProps: PriceTextProps) {
     if (disabled?.(item)) return null
     const cents = priceCents(item)
+    if (finishOf) {
+      const copy = { game, printingId: item.printingId, finish: finishOf(item) }
+      if (lacksTcgplayerPrice(copy, cents))
+        return <MissingPrice {...textProps} {...copy} stacked style={$price} countedCents={cents} />
+    }
     if (cents !== undefined)
       return <Text {...textProps} style={$price} text={formatCurrency(cents, "USD")} />
-    if (finishOf)
-      return (
-        <MissingPrice
-          {...textProps}
-          stacked
-          style={$price}
-          game={game}
-          printingId={item.printingId}
-          finish={finishOf(item)}
-        />
-      )
     return <Text {...textProps} tone="dim" style={$price} tx="decks:collection.noPrice" />
   }
 

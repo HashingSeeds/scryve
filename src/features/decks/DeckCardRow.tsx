@@ -8,6 +8,8 @@ import { Icon } from "@/components/Icon"
 import { NUMBER_LANE_WIDTH, SectionHeader, TrailingNumber } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
+import type { CardPrice } from "@/features/collection/cardPricing"
+import { useOtherStores } from "@/features/collection/otherStores"
 import { formatCopies, formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -25,7 +27,7 @@ export function DeckCardRow({
   format,
   editing,
   subtitle,
-  priceCents,
+  price,
   owned,
   needed,
   reserveMetaSpace,
@@ -45,7 +47,7 @@ export function DeckCardRow({
   format: string
   editing: boolean
   subtitle?: string
-  priceCents?: number
+  price?: CardPrice
   owned?: number
   needed?: number
   reserveMetaSpace?: boolean
@@ -61,9 +63,10 @@ export function DeckCardRow({
   imageSource?: string
 }) {
   const { themed, theme } = useAppTheme()
+  useOtherStores()
   const selecting = selected !== undefined
   const hasMetaSpace = Boolean(
-    reserveMetaSpace || priceCents !== undefined || owned !== undefined || needed !== undefined,
+    reserveMetaSpace || price !== undefined || owned !== undefined || needed !== undefined,
   )
   const suppressNextPressRef = useRef(false)
   const rowLabel = withCardMetaLabel(
@@ -71,7 +74,7 @@ export function DeckCardRow({
       quantity: card.quantity,
       card: card.name,
     }),
-    { priceCents, owned, needed },
+    { price, owned, needed },
   )
   return (
     <View style={[themed($card), hasMetaSpace && $cardWithMeta]}>
@@ -118,7 +121,7 @@ export function DeckCardRow({
             <Text size="meta" tone="dim" text={subtitle} numberOfLines={1} />
           ) : null}
           <CardMetaStrip
-            priceCents={priceCents}
+            price={price}
             owned={owned}
             needed={needed}
             reserveSpace={reserveMetaSpace}
