@@ -9,7 +9,6 @@ const layout = (height: number) => ({
   nativeEvent: { layout: { x: 0, y: 0, width: 400, height } },
 })
 
-// why: opening a place in My cards swaps a tall list header for a short one.
 it("draws the rows a shrinking header makes room for", () => {
   render(
     <List
