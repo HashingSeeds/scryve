@@ -593,10 +593,11 @@ export default {
     savedOnAndroid:
       "Tu colección se guarda en este dispositivo. La copia de seguridad de Google del teléfono tiene un límite aproximado de cartas diferentes ({{limit}}).",
     savedOnAndroidFull:
-      "Tu colección se guarda en este dispositivo. Puede ser demasiado grande para la copia de seguridad de Google del teléfono, que tiene un límite aproximado de cartas diferentes ({{limit}}).",
-    proSyncs: "Pro sincroniza hasta {{limit}} con tu cuenta. También puedes exportar una copia.",
+      "Tu colección está guardada en este dispositivo, pero puede ser demasiado grande para la copia de seguridad de Google en el teléfono, en la que caben aproximadamente {{limit}} cartas distintas.",
+    proSyncs:
+      "Pro sincroniza hasta {{limit}} con tu cuenta. También puedes exportar una copia de cada juego.",
     vendorSyncs:
-      "Vendor sincroniza hasta {{limit}} con tu cuenta. También puedes exportar una copia.",
+      "Vendor sincroniza hasta {{limit}} con tu cuenta. También puedes exportar una copia de cada juego.",
     savedInBrowser: "Tu colección se guarda solo en este navegador.",
     collectionSyncFull: "Colección demasiado grande para sincronizar",
     claim: {

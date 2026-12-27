@@ -599,11 +599,11 @@ export default {
     savedOnAndroid:
       "Votre collection est enregistrée sur cet appareil. La sauvegarde Google du téléphone peut contenir environ {{limit}} cartes différentes.",
     savedOnAndroidFull:
-      "Votre collection est enregistrée sur cet appareil. Elle est peut-être trop volumineuse pour la sauvegarde Google du téléphone, qui peut contenir environ {{limit}} cartes différentes.",
+      "Votre collection est enregistrée sur cet appareil, mais elle est peut-être trop volumineuse pour la sauvegarde Google du téléphone, qui contient environ {{limit}} cartes différentes.",
     proSyncs:
-      "Pro en synchronise jusqu’à {{limit}} sur votre compte. Vous pouvez aussi exporter une copie.",
+      "Pro en synchronise jusqu’à {{limit}} sur votre compte. Vous pouvez aussi exporter une copie de chaque jeu.",
     vendorSyncs:
-      "Vendor en synchronise jusqu’à {{limit}} sur votre compte. Vous pouvez aussi exporter une copie.",
+      "Vendor en synchronise jusqu’à {{limit}} sur votre compte. Vous pouvez aussi exporter une copie de chaque jeu.",
     savedInBrowser: "Votre collection est enregistrée dans ce navigateur uniquement.",
     collectionSyncFull: "Collection trop volumineuse pour être synchronisée",
     claim: {

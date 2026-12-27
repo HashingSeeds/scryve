@@ -1235,7 +1235,7 @@ function CollectionView({
         showValue={showValue}
         onPress={() => openView({ kind: "all" })}
       />
-      {savedHereOnly && totals.entries > 0 ? <SavedHereNote entries={totals.entries} /> : null}
+      {savedHereOnly ? <SavedHereNote revision={revision} /> : null}
       {totals.unconfirmedCards > 0 ? (
         <TextAction
           testID="collection-confirm-printings"

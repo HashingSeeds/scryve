@@ -771,11 +771,11 @@ const decks = {
       "Your collection is saved on this device. Google's phone backup fits about {{limit}} different cards.",
     // Android only, once the collection has more cards than that.
     savedOnAndroidFull:
-      "Your collection is saved on this device. It may be too big for Google's phone backup, which fits about {{limit}} different cards.",
+      "Your collection is saved on this device, but it may be too big for Google's phone backup, which fits about {{limit}} different cards.",
     // Second line. {{limit}} is how many different cards a Pro subscription syncs.
-    proSyncs: "Pro syncs up to {{limit}} to your account. You can also export a copy.",
+    proSyncs: "Pro syncs up to {{limit}} to your account. You can also export a copy of each game.",
     // Second line instead, when the collection is too big for Pro. {{limit}} is how many different cards a Vendor subscription syncs.
-    vendorSyncs: "Vendor syncs up to {{limit}} to your account. You can also export a copy.",
+    vendorSyncs: "Vendor syncs up to {{limit}} to your account. You can also export a copy of each game.",
     // The same line in the web app, where collections never sync.
     savedInBrowser: "Your collection is saved in this browser only.",
     // The account holds too many cards to sync more.
