@@ -68,6 +68,8 @@ export function preferredFinish(
 
 export interface PrintingPriceSummary {
   retailCents?: number
+  /** why: another store's price, only when TCGplayer has none. */
+  otherCents?: number
   buylistCents?: number
   eurCents?: number
   updatedAt?: string
@@ -97,6 +99,14 @@ function pickPriceCents(
   )?.[field]
 }
 
+function pickOtherStore(rows: readonly CatalogPrice[], finish: CardFinish) {
+  for (const store of ["cardkingdom", "manapool"] as const) {
+    const cents = pickPriceCents(rows, store, finish, "retailCents")
+    if (cents !== undefined) return { store, cents }
+  }
+  return undefined
+}
+
 export function summarizePrintingPrices(
   rows: readonly CatalogPrice[],
   finish = "nonfoil",
@@ -113,6 +123,8 @@ export function summarizePrintingPrices(
   const eur = pickPriceCents(rows, "cardmarket", normalizedFinish, "retailCents")
   return {
     retailCents: scale(tcg),
+    otherCents:
+      tcg === undefined ? scale(pickOtherStore(rows, normalizedFinish)?.cents) : undefined,
     buylistCents: scale(ckBuylist),
     eurCents: scale(eur),
     updatedAt: rows[0]?.updatedAt,
@@ -131,14 +143,12 @@ export function bestRetailPriceCents(
   return undefined
 }
 
-// why: every price and total is TCGplayer's. This one is only ever shown beside the store's name, as that store lists it.
+// why: prices are TCGplayer's. This one is only ever shown beside the store's name, as that store lists it.
 export function otherStorePrice(game: string, printingId: string, finish: string) {
-  const rows = catalogDb.getPricesForPrinting(game, printingId)
-  for (const store of ["cardkingdom", "manapool"] as const) {
-    const cents = pickPriceCents(rows, store, normalizeCardFinish(finish), "retailCents")
-    if (cents !== undefined) return { store, cents }
-  }
-  return undefined
+  return pickOtherStore(
+    catalogDb.getPricesForPrinting(game, printingId),
+    normalizeCardFinish(finish),
+  )
 }
 
 export function lookupPrintingPrice(
@@ -236,6 +246,7 @@ export interface ValuedCollectionEntry<
 > {
   entry: T
   retailCents: number
+  otherCents: number
   buylistCents: number
 }
 
@@ -251,6 +262,7 @@ export function valueCollectionEntries<
 >(
   game: string,
   entries: readonly T[],
+  countOtherStores = false,
 ): {
   items: ValuedCollectionEntry<T>[]
   totals: { cards: number; retailCents: number; buylistCents: number }
@@ -291,9 +303,17 @@ export function valueCollectionEntries<
       )
       summaryCache.set(cacheKey, summary)
     }
-    const unitRetail = entry.printingUnconfirmed ? 0 : (summary.retailCents ?? 0)
+    const unitOther = entry.printingUnconfirmed ? 0 : (summary.otherCents ?? 0)
+    const unitRetail = entry.printingUnconfirmed
+      ? 0
+      : (summary.retailCents ?? (countOtherStores ? unitOther : 0))
     const unitBuylist = entry.printingUnconfirmed ? 0 : (summary.buylistCents ?? 0)
-    items[i] = { entry, retailCents: unitRetail, buylistCents: unitBuylist }
+    items[i] = {
+      entry,
+      retailCents: unitRetail,
+      otherCents: unitOther,
+      buylistCents: unitBuylist,
+    }
     cards += entry.quantity
     retailCents += unitRetail * entry.quantity
     buylistCents += unitBuylist * entry.quantity

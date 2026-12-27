@@ -83,12 +83,14 @@ function PendingCatalogThumbnail({
 export function CollectionEntryRow({
   entry,
   retailCents,
+  otherCents,
   place,
   selected,
   onPress,
 }: {
   entry: StoredCollectionEntry
   retailCents: number
+  otherCents: number
   place?: string
   selected?: boolean
   onPress: () => void
@@ -98,7 +100,9 @@ export function CollectionEntryRow({
   const thumbnail = resolveCollectionEntryThumbnail(entry)
   const catalogGame = localizedCatalogGame(entry.game, entry.language)
   const unpriced =
-    retailCents === 0 && !entry.printingUnconfirmed && supportsCardPricing(entry.game)
+    (retailCents === 0 || otherCents > 0) &&
+    !entry.printingUnconfirmed &&
+    supportsCardPricing(entry.game)
   const waitForCatalog =
     !thumbnail && (supportsCardPricing(catalogGame) || supportsCardPricing(entry.game))
   return (
@@ -130,7 +134,8 @@ export function CollectionEntryRow({
                 printingId={entry.printingId}
                 finish={entry.finish}
                 quantity={entry.quantity}
-                detail={entryDetail(entry, retailCents, place)}
+                countedCents={retailCents}
+                detail={entryDetail(entry, 0, place)}
               />
             ) : (
               entryDetail(entry, retailCents, place)

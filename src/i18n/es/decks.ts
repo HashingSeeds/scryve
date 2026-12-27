@@ -571,6 +571,20 @@ export default {
     otherStorePrice: "{{price}} en {{store}}",
     otherStoreNotice:
       "TCGplayer no tiene precio. En {{store}} está a {{price}}, pero no cuenta en los totales.",
+    otherStoreCounted:
+      "TCGplayer no tiene precio. {{store}} indica {{price}}, que cuenta en el total de «Mis cartas».",
+    otherStoresPrompt_one:
+      "TCGplayer no tiene precio para una de tus cartas. Otra tienda la valora en {{total}}. ¿Contarla en tu total? Puedes cambiar esto en «Ajustes».",
+    otherStoresPrompt_many:
+      "TCGplayer no tiene precio para {{count}} de tus cartas. Otras tiendas las valoran en {{total}}. ¿Contarlas en tu total? Puedes cambiar esto en «Ajustes».",
+    otherStoresPrompt_other:
+      "TCGplayer no tiene precio para {{count}} de tus cartas. Otras tiendas las valoran en {{total}}. ¿Contarlas en tu total? Puedes cambiar esto en «Ajustes».",
+    otherStoresIncluded: "{{total}} de otras tiendas",
+    otherStoresChoice: {
+      count: "Contar",
+      show: "Solo mostrar",
+      hide: "Ocultar",
+    },
     hideOtherStores: "Ocultar precios de otras tiendas",
     showOtherStores: "Mostrar precios de otras tiendas",
     refreshPricesFailed: "No se pudo actualizar. Intenta de nuevo",

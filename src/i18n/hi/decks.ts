@@ -547,6 +547,18 @@ export default {
     otherStorePrice: "{{store}} पर {{price}}",
     otherStoreNotice:
       "TCGplayer पर कोई कीमत नहीं है। {{store}} पर यह {{price}} में है, जो कुल कीमत में शामिल नहीं है।",
+    otherStoreCounted:
+      "TCGplayer पर कीमत नहीं है। {{store}} पर इसकी कीमत {{price}} है, जिसे आपके “मेरे कार्ड” के टोटल में गिना जाता है।",
+    otherStoresPrompt_one:
+      "आपके {{count}} कार्ड की कीमत TCGplayer पर नहीं है। दूसरे स्टोर पर इसकी कीमत {{total}} है। इसे अपने टोटल में गिनें? आप इसे “सेटिंग” में बदल सकते हैं।",
+    otherStoresPrompt_other:
+      "आपके {{count}} कार्ड की कीमत TCGplayer पर नहीं है। दूसरे स्टोर पर इनकी कीमत {{total}} है। इन्हें अपने टोटल में गिनें? आप इसे “सेटिंग” में बदल सकते हैं।",
+    otherStoresIncluded: "दूसरे स्टोर से {{total}}",
+    otherStoresChoice: {
+      count: "गिनें",
+      show: "सिर्फ़ दिखाएँ",
+      hide: "छिपाएँ",
+    },
     hideOtherStores: "दूसरे स्टोर की कीमतें छिपाएँ",
     showOtherStores: "दूसरे स्टोर की कीमतें दिखाएँ",
     refreshPricesFailed: "रीफ़्रेश नहीं हो सका। फिर कोशिश करें",

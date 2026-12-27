@@ -3,6 +3,7 @@ import { openDatabaseSync } from "expo-sqlite"
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb, resetLocalCardDbConnection } from "@/storage/localDb"
 import type { StoredCollectionEntry } from "@/storage/localDbTypes"
+import { storage } from "@/utils/storage"
 
 import { otherStorePrice } from "./cardPricing"
 import {
@@ -25,11 +26,11 @@ function setPrices(cents: (index: number) => number) {
   for (const game of GAMES)
     catalogDb.replacePrices(
       game,
-      Array.from({ length: 40 }, (_, i) => ({
+      Array.from({ length: 46 }, (_, i) => ({
         game,
         printingId: `p-${i}`,
         finish: i % 3 === 0 ? "foil" : "nonfoil",
-        source: "tcgplayer",
+        source: i < 40 ? "tcgplayer" : i % 2 ? "cardkingdom" : "manapool",
         currency: "USD" as const,
         retailCents: cents(i),
         updatedAt: "2026-12-01T00:00:00Z",
@@ -95,7 +96,10 @@ function expectSameView() {
       }
 }
 
+const chooseOtherStores = (choice: string) => storage.set("collection.otherStorePrices", choice)
+
 beforeEach(() => {
+  chooseOtherStores("show")
   localCardDb.clearAll()
   catalogDb.clearAll()
   setCollectionScope(LOCAL_COLLECTION_SCOPE)
@@ -176,6 +180,27 @@ describe("collection view", () => {
     }
   })
 
+  it("counts other stores' prices only while the player chooses to", () => {
+    localCardDb.upsertCollectionEntries(Array.from({ length: 100 }, (_, i) => entry(i)))
+    const sum = () => {
+      const totals = native.collectionTotals(GAMES)
+      return {
+        retail: totals.reduce((cents, total) => cents + total.retailCents, 0),
+        other: totals.reduce((cents, total) => cents + total.otherCents, 0),
+      }
+    }
+    const shown = sum()
+    expect(shown.other).toBeGreaterThan(0)
+
+    chooseOtherStores("count")
+    expect(sum()).toEqual({ retail: shown.retail + shown.other, other: shown.other })
+    expectSameView()
+
+    chooseOtherStores("hide")
+    expect(sum()).toEqual(shown)
+    expectSameView()
+  })
+
   it("keeps another store's price out of the value", () => {
     catalogDb.replacePrices("mtg", [
       {
@@ -189,7 +214,9 @@ describe("collection view", () => {
       },
     ])
     addCollectionCard({ ...entry(1), quantity: 1 })
-    expect(native.collectionTotals(["mtg"])).toMatchObject([{ cards: 1, retailCents: 0 }])
+    expect(native.collectionTotals(["mtg"])).toMatchObject([
+      { cards: 1, retailCents: 0, otherCards: 1, otherCents: 53_500 },
+    ])
     expect(otherStorePrice("mtg", "p-1", "nonfoil")).toEqual({
       store: "cardkingdom",
       cents: 53_500,
@@ -208,11 +235,12 @@ describe("collection view", () => {
       DROP TABLE collection_totals; DROP TABLE collection_names; DROP TABLE collection_pricing;
       ${SORTS.map((sort) => `DROP INDEX idx_collection_sort_${sort};`).join("")}
       DROP INDEX idx_collection_unpriced; DROP INDEX idx_collection_unkeyed;
-      DROP INDEX idx_collection_unconfirmed;
+      DROP INDEX idx_collection_unconfirmed; DROP INDEX idx_collection_other_store;
       ALTER TABLE collection_entries DROP COLUMN printing_unconfirmed;
       ALTER TABLE collection_entries DROP COLUMN name_key;
       ALTER TABLE collection_entries DROP COLUMN retail_cents;
       ALTER TABLE collection_entries DROP COLUMN buylist_cents;
+      ALTER TABLE collection_entries DROP COLUMN other_cents;
       ALTER TABLE collection_entries DROP COLUMN priced;
       PRAGMA user_version = 5;
     `)

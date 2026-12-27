@@ -21,7 +21,7 @@ import {
 } from "./localDbTypes"
 
 const DATABASE_NAME = "scryve-cards.db"
-const SCHEMA_VERSION = 7
+const SCHEMA_VERSION = 8
 const MAX_TRANSFER_RECEIPTS = 128
 const SYNC_STATE_PREFIX = "scryve.collectionSync.v1.state."
 const SYNC_OUTBOX_PREFIX = "scryve.collectionSync.v1.outbox."
@@ -94,6 +94,7 @@ const UPSERT_ENTRY_SQL = `INSERT INTO collection_entries (${ENTRY_COLUMNS.join("
     priced = priced AND ${SAME_PRICE},
     retail_cents = iif(${SAME_PRICE}, retail_cents, 0),
     buylist_cents = iif(${SAME_PRICE}, buylist_cents, 0),
+    other_cents = iif(${SAME_PRICE}, other_cents, 0),
     ${ENTRY_COLUMNS.slice(2)
       .map((column) => `${column} = excluded.${column}`)
       .join(",")}`
@@ -356,6 +357,7 @@ function createScopedCollectionEntriesTable(db: SQLiteDatabase) {
       name_key TEXT NOT NULL DEFAULT '',
       retail_cents INTEGER NOT NULL DEFAULT 0,
       buylist_cents INTEGER NOT NULL DEFAULT 0,
+      other_cents INTEGER NOT NULL DEFAULT 0,
       priced INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (owner_scope, id)
     );
@@ -373,7 +375,7 @@ const UNCLAIMED_BINDER = `owner_scope = '${LOCAL_COLLECTION_SCOPE}' AND archived
 const UNCLAIMED_ENTRY = `owner_scope = '${LOCAL_COLLECTION_SCOPE}' AND deleted_at IS NULL
   AND 'collectionEntry:' || id NOT IN (SELECT key FROM temp.decided_keys)`
 
-const MOVED_COLUMNS = [...ENTRY_COLUMNS, "retail_cents", "buylist_cents", "priced"]
+const MOVED_COLUMNS = [...ENTRY_COLUMNS, "retail_cents", "buylist_cents", "other_cents", "priced"]
 const MOVED_VALUES: Record<string, string> = {
   owner_scope: "?1",
   // why: the account may have been priced from a newer catalog than the signed-out collection was.
@@ -437,6 +439,8 @@ function createCollectionReadModel(db: SQLiteDatabase) {
     db.execSync(
       "ALTER TABLE collection_entries ADD COLUMN printing_unconfirmed INTEGER NOT NULL DEFAULT 0",
     )
+  if (!columns.some((column) => column.name === "other_cents"))
+    db.execSync("ALTER TABLE collection_entries ADD COLUMN other_cents INTEGER NOT NULL DEFAULT 0")
   // why: SQLite's lower() only folds ASCII.
   for (const row of db.getAllSync<{ rowid: number; name: string }>(
     "SELECT rowid, name FROM collection_entries WHERE name_key = '' AND name GLOB '*[^ -~]*'",
@@ -460,6 +464,9 @@ function createCollectionReadModel(db: SQLiteDatabase) {
     CREATE INDEX IF NOT EXISTS idx_collection_unconfirmed
       ON collection_entries (owner_scope, game, binder_id)
       WHERE printing_unconfirmed = 1 AND deleted_at IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_collection_other_store
+      ON collection_entries (owner_scope, game, binder_id, quantity, other_cents)
+      WHERE other_cents > 0 AND deleted_at IS NULL;
     CREATE INDEX IF NOT EXISTS idx_collection_unkeyed
       ON collection_entries (name) WHERE name_key = '';
     CREATE TABLE IF NOT EXISTS collection_pricing (
@@ -1263,7 +1270,11 @@ export const localCardDb: LocalCardDb = {
   },
 }
 
-type PricedRow = RawCollectionEntryRow & { retail_cents: number; buylist_cents: number }
+type PricedRow = RawCollectionEntryRow & {
+  retail_cents: number
+  buylist_cents: number
+  other_cents: number
+}
 
 // why: past this many names, walking the sort order until a page fills beats looking up every name.
 const NAME_LOOKUP_LIMIT = 200
@@ -1339,6 +1350,18 @@ export const collectionDb = {
         )
         .map((row) => [`${row.game}/${row.binder_id ?? ""}`, row.cards]),
     )
+    const otherStores = new Map(
+      openNativeDb()
+        .getAllSync<{ game: string; binder_id: string | null; cards: number; cents: number }>(
+          `SELECT game, binder_id, sum(quantity) AS cards, sum(quantity * other_cents) AS cents
+           FROM collection_entries INDEXED BY idx_collection_other_store
+           WHERE owner_scope = ? AND other_cents > 0 AND deleted_at IS NULL
+             AND game IN (SELECT value FROM json_each(?))
+           GROUP BY game, binder_id`,
+          [ownerScope, JSON.stringify(games)],
+        )
+        .map((row) => [`${row.game}/${row.binder_id ?? ""}`, row]),
+    )
     return openNativeDb()
       .getAllSync<{
         game: string
@@ -1359,6 +1382,8 @@ export const collectionDb = {
         cards: row.cards,
         unconfirmedCards: unconfirmed.get(`${row.game}/${row.binder_id}`) ?? 0,
         retailCents: row.retail_cents,
+        otherCards: otherStores.get(`${row.game}/${row.binder_id}`)?.cards ?? 0,
+        otherCents: otherStores.get(`${row.game}/${row.binder_id}`)?.cents ?? 0,
         buylistCents: row.buylist_cents,
       }))
   },
@@ -1395,6 +1420,7 @@ export const collectionDb = {
       .map((row) => ({
         entry: hydrateCollectionEntry(row),
         retailCents: row.retail_cents,
+        otherCents: row.other_cents,
         buylistCents: row.buylist_cents,
       }))
   },
@@ -1471,7 +1497,12 @@ export const collectionDb = {
   setPrices(
     ownerScope: string,
     game: string,
-    prices: readonly { group: PriceGroup; retailCents: number; buylistCents: number }[],
+    prices: readonly {
+      group: PriceGroup
+      retailCents: number
+      otherCents: number
+      buylistCents: number
+    }[],
   ) {
     localCardDb.transaction(() => {
       // why: compiling this update and its triggers for every printing took most of the pricing time on a phone.
@@ -1479,18 +1510,21 @@ export const collectionDb = {
         `UPDATE collection_entries SET
            retail_cents = iif(printing_unconfirmed, 0, ?),
            buylist_cents = iif(printing_unconfirmed, 0, ?),
+           other_cents = iif(printing_unconfirmed, 0, ?),
            priced = 1
          WHERE owner_scope = ? AND game = ?
            AND printing_id = ? AND finish = ? AND condition = ? AND language = ?
            AND (priced = 0
              OR retail_cents <> iif(printing_unconfirmed, 0, ?)
-             OR buylist_cents <> iif(printing_unconfirmed, 0, ?))`,
+             OR buylist_cents <> iif(printing_unconfirmed, 0, ?)
+             OR other_cents <> iif(printing_unconfirmed, 0, ?))`,
       )
       try {
-        for (const { group, retailCents, buylistCents } of prices)
+        for (const { group, retailCents, otherCents, buylistCents } of prices)
           update.executeSync([
             retailCents,
             buylistCents,
+            otherCents,
             ownerScope,
             game,
             group.printingId,
@@ -1499,6 +1533,7 @@ export const collectionDb = {
             group.language,
             retailCents,
             buylistCents,
+            otherCents,
           ])
       } finally {
         update.finalizeSync()

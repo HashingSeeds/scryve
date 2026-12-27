@@ -30,6 +30,7 @@ import {
   type PulledRecord,
   type SyncRecord,
 } from "./collectionOutbox"
+import { countsOtherStores } from "./otherStores"
 
 export type { BinderKind, StoredBinder, StoredCollectionEntry }
 export { LOCAL_COLLECTION_SCOPE }
@@ -828,6 +829,7 @@ let valuedCache:
   | {
       game: string
       revision: number
+      countOtherStores: boolean
       catalogVersion: number
       items: ValuedCollectionEntry<StoredCollectionEntry>[]
     }
@@ -836,18 +838,21 @@ let valuedCache:
 // why: DecksScreen remounts the shelf on every segment switch; without this one-slot cache each remount re-listed and re-valued the whole collection.
 export function valuedCollection(game: string): ValuedCollectionEntry<StoredCollectionEntry>[] {
   const version = catalogVersion(game)
+  const countOtherStores = countsOtherStores()
   if (
     valuedCache?.game === game &&
     valuedCache.revision === revision &&
-    valuedCache.catalogVersion === version
+    valuedCache.catalogVersion === version &&
+    valuedCache.countOtherStores === countOtherStores
   ) {
     return valuedCache.items
   }
   const items = valueCollectionEntries(
     game,
     localCardDb.listCollectionEntries({ game, ownerScope: activeScope }),
+    countOtherStores,
   ).items
-  valuedCache = { game, revision, catalogVersion: version, items }
+  valuedCache = { game, revision, catalogVersion: version, countOtherStores, items }
   return items
 }
 

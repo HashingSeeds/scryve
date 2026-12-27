@@ -582,6 +582,26 @@ export default {
     otherStorePrice: "لدى {{store}}: {{price}}",
     otherStoreNotice:
       "لا يوجد سعر لدى TCGplayer. يعرضها {{store}} بسعر {{price}}، ولا يُحتسب ضمن المجاميع.",
+    otherStoreCounted:
+      "لا يتوفر سعر على TCGplayer. يعرض متجر {{store}} سعر {{price}}، ويُحتسب في إجمالي بطاقاتي.",
+    otherStoresPrompt_zero:
+      "لا يتوفر على TCGplayer سعر {{count}} بطاقة من بطاقاتك. تبلغ قيمتها في متاجر أخرى {{total}}. احتسابها في الإجمالي؟ يمكنك تغيير هذا في الإعدادات.",
+    otherStoresPrompt_one:
+      "لا يتوفر على TCGplayer سعر بطاقة واحدة من بطاقاتك. تبلغ قيمتها في متجر آخر {{total}}. احتسابها في الإجمالي؟ يمكنك تغيير هذا في الإعدادات.",
+    otherStoresPrompt_two:
+      "لا يتوفر على TCGplayer سعر بطاقتين من بطاقاتك. تبلغ قيمتهما في متاجر أخرى {{total}}. احتسابهما في الإجمالي؟ يمكنك تغيير هذا في الإعدادات.",
+    otherStoresPrompt_few:
+      "لا يتوفر على TCGplayer سعر {{count}} بطاقات من بطاقاتك. تبلغ قيمتها في متاجر أخرى {{total}}. احتسابها في الإجمالي؟ يمكنك تغيير هذا في الإعدادات.",
+    otherStoresPrompt_many:
+      "لا يتوفر على TCGplayer سعر {{count}} بطاقةً من بطاقاتك. تبلغ قيمتها في متاجر أخرى {{total}}. احتسابها في الإجمالي؟ يمكنك تغيير هذا في الإعدادات.",
+    otherStoresPrompt_other:
+      "لا يتوفر على TCGplayer سعر {{count}} بطاقة من بطاقاتك. تبلغ قيمتها في متاجر أخرى {{total}}. احتسابها في الإجمالي؟ يمكنك تغيير هذا في الإعدادات.",
+    otherStoresIncluded: "من متاجر أخرى: {{total}}",
+    otherStoresChoice: {
+      count: "احتساب",
+      show: "عرض فقط",
+      hide: "إخفاء",
+    },
     hideOtherStores: "إخفاء أسعار المتاجر الأخرى",
     showOtherStores: "إظهار أسعار المتاجر الأخرى",
     refreshPricesFailed: "تعذّر التحديث. حاول مجددًا",

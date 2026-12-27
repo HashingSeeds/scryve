@@ -547,6 +547,16 @@ export default {
     otherStorePrice: "{{store}}で{{price}}",
     otherStoreNotice:
       "TCGplayerに価格がありません。{{store}}では{{price}}ですが、合計には含まれません。",
+    otherStoreCounted:
+      "TCGplayerに価格がありません。{{store}}の価格は{{price}}で、マイカードの合計に含まれます。",
+    otherStoresPrompt_other:
+      "TCGplayerに価格がないカードが{{count}}枚あります。他のストアでの価格は{{total}}です。合計に含めますか？設定で変更できます。",
+    otherStoresIncluded: "他のストア分{{total}}",
+    otherStoresChoice: {
+      count: "含める",
+      show: "表示のみ",
+      hide: "非表示",
+    },
     hideOtherStores: "他のストアの価格を非表示",
     showOtherStores: "他のストアの価格を表示",
     refreshPricesFailed: "更新できませんでした。再試行",

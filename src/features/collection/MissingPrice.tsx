@@ -1,33 +1,30 @@
 import type { TextStyle } from "react-native"
-import { useMMKVBoolean } from "react-native-mmkv"
 
 import { Text, type TextProps } from "@/components/Text"
 import { formatCurrency, separator } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
-import { storage } from "@/utils/storage"
 
 import { otherStorePrice } from "./cardPricing"
+import { useOtherStores } from "./otherStores"
 import { STORES } from "./systemCapabilities"
-
-const HIDE_OTHER_STORES_KEY = "collection.hideOtherStorePrices"
-
-export function useHideOtherStores() {
-  const [hidden = false, setHidden] = useMMKVBoolean(HIDE_OTHER_STORES_KEY, storage)
-  return [hidden, setHidden] as const
-}
 
 interface UnpricedCopy {
   game: string
   printingId: string
   finish: string
   quantity?: number
+  /** why: what My Cards counts for these copies, by condition, so the row and the total agree. */
+  countedCents?: number
 }
 
-function missingPrice({ game, printingId, finish, quantity = 1 }: UnpricedCopy, hidden = false) {
+function missingPrice(
+  { game, printingId, finish, quantity = 1, countedCents }: UnpricedCopy,
+  hidden: boolean,
+) {
   const other = hidden ? undefined : otherStorePrice(game, printingId, finish)
   if (!other) return { text: translate("decks:collection.noPrice") }
-  const price = formatCurrency(other.cents * quantity, "USD")
+  const price = formatCurrency(countedCents || other.cents * quantity, "USD")
   const store = STORES[other.store]
   return {
     text: translate("decks:collection.otherStorePrice", { price, store }),
@@ -40,13 +37,17 @@ export function MissingPrice({
   printingId,
   finish,
   quantity,
+  countedCents,
   stacked,
   style,
   ...rest
 }: UnpricedCopy & { stacked?: boolean } & Omit<TextProps, "text" | "tx" | "tone">) {
   const { theme } = useAppTheme()
-  const [hidden] = useHideOtherStores()
-  const shown = missingPrice({ game, printingId, finish, quantity }, hidden)
+  const { choice } = useOtherStores()
+  const shown = missingPrice(
+    { game, printingId, finish, quantity, countedCents },
+    choice === "hide",
+  )
   return (
     <Text
       {...rest}

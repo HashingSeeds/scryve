@@ -57,6 +57,8 @@ export interface StoredCollectionEntry {
 export interface PricedCollectionEntry {
   entry: StoredCollectionEntry
   retailCents: number
+  /** why: another store's price for a card TCGplayer has none for, whether or not `retailCents` counts it. */
+  otherCents: number
   buylistCents: number
 }
 
@@ -83,6 +85,8 @@ export interface CollectionPlaceTotal extends CollectionPlaceKey {
   cards: number
   unconfirmedCards: number
   retailCents: number
+  otherCards: number
+  otherCents: number
   buylistCents: number
 }
 

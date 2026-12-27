@@ -732,6 +732,24 @@ const decks = {
     // Warning on a card TCGplayer has no price for. {{store}} is Card Kingdom or Mana Pool; "totals" are the values of the player's collection and scans.
     otherStoreNotice:
       "TCGplayer has no price. {{store}} lists it at {{price}}, which isn't counted in totals.",
+    // The same warning when the player chose to count other stores' prices. "My Cards" is the tab with the player's collection.
+    otherStoreCounted:
+      "TCGplayer has no price. {{store}} lists it at {{price}}, which counts in your My Cards total.",
+    // Asked once in My Cards, above the three otherStoresChoice buttons. {{total}} is what those cards are worth at Card Kingdom or Mana Pool.
+    otherStoresPrompt_one:
+      "TCGplayer has no price for {{count}} of your cards. Another store lists it at {{total}}. Count it in your total? You can change this in Settings.",
+    otherStoresPrompt_other:
+      "TCGplayer has no price for {{count}} of your cards. Other stores list them at {{total}}. Count them in your total? You can change this in Settings.",
+    // Beside the collection's total value, when it counts prices from stores other than TCGplayer.
+    otherStoresIncluded: "{{total}} from other stores",
+    // Buttons that choose what a price from a store other than TCGplayer does. Keep them short; three share a row.
+    otherStoresChoice: {
+      // Count it in the collection's total value.
+      count: "Count",
+      // Show it beside the store's name without counting it.
+      show: "Show only",
+      hide: "Hide",
+    },
     // Button under that warning: from now on, every card without a TCGplayer price just says "No price".
     hideOtherStores: "Hide prices from other stores",
     // Button that brings those other stores' prices back.

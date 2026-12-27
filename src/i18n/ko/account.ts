@@ -78,6 +78,12 @@ export default {
         Holo: "홀로",
       },
     },
+    prices: "카드 가격",
+    otherStores: {
+      label: "다른 판매처에만 가격이 있을 때",
+      helper:
+        "TCGplayer 가격이 항상 우선입니다. '합산'은 다른 판매처의 가격을 내 카드 총액에 더합니다.",
+    },
     notifications: {
       heading: "알림",
       feedbackReplies: "피드백 답변",

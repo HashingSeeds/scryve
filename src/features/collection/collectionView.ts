@@ -10,6 +10,7 @@ import type {
 
 import { valueCollectionEntries } from "./cardPricing"
 import { currentCollectionScope, notifyCollection } from "./collectionStore"
+import { countsOtherStores } from "./otherStores"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 
 const PRICE_STEP = 10
@@ -20,13 +21,13 @@ const PROGRESS_MS = 1_000
 const pricingJobs = new Set<string>()
 const jobKey = (scope: string, game: string) => `${game}/${scope}`
 
-// why: stored collections were priced with other stores' prices mixed in; a new rule reprices them once.
-const PRICE_RULE = "tcgplayer"
+// why: stored prices include other stores' or not, so changing that choice reprices the collection.
+const priceRule = () => (countsOtherStores() ? "tcgplayer+other" : "tcgplayer")
 
 function pricesRevision(game: string): string | undefined {
   const revision = catalogPricesRevision(game)
   const japanese = localizedCatalogGame(game, "ja")
-  if (japanese === game) return revision && `${PRICE_RULE}|${revision}`
+  if (japanese === game) return revision && `${priceRule()}|${revision}`
   const localized = catalogPricesRevision(japanese)
   return revision || localized ? `${revision ?? ""}|${localized ?? ""}` : undefined
 }
@@ -35,13 +36,15 @@ function priceGroups(scope: string, game: string, groups: readonly PriceGroup[])
   const { items } = valueCollectionEntries(
     game,
     groups.map((group) => ({ ...group, quantity: 1 })),
+    countsOtherStores(),
   )
   collectionDb.setPrices(
     scope,
     game,
-    items.map(({ entry, retailCents, buylistCents }) => ({
+    items.map(({ entry, retailCents, otherCents, buylistCents }) => ({
       group: entry,
       retailCents,
+      otherCents,
       buylistCents,
     })),
   )

@@ -105,6 +105,8 @@ import { type CollectionSyncStatus, useCollectionSyncStatus } from "./collection
 import { collectionPage, collectionPricesSettling, collectionTotals } from "./collectionView"
 import type { DeckOwnershipItem } from "./deckOwnership"
 import { UnpricedDetail } from "./MissingPrice"
+import { useOtherStores } from "./otherStores"
+import { OtherStoresPrompt } from "./OtherStoresPrompt"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import {
   addScannedCopy,
@@ -556,9 +558,11 @@ function CollectionView({
     [view, placeOf],
   )
   const openBinder = places.find((binder) => binder.id === openPlace?.binderId)
+  const otherStores = useOtherStores()
   const { placeTotals, totals, owned, settling } = useMemo(() => {
     void revision
     void sync.version
+    void otherStores.choice
     const rows = collectionTotals(activeGames)
     const byPlace = new Map<string | undefined, PlaceSum>()
     for (const row of rows) {
@@ -570,12 +574,22 @@ function CollectionView({
       byPlace.set(place, total)
     }
     const shown = openPlace ? rows.filter((row) => placeOf(row) === openPlace.binderId) : rows
-    const sum = { entries: 0, cards: 0, unconfirmedCards: 0, retailCents: 0, buylistCents: 0 }
+    const sum = {
+      entries: 0,
+      cards: 0,
+      unconfirmedCards: 0,
+      retailCents: 0,
+      otherCards: 0,
+      otherCents: 0,
+      buylistCents: 0,
+    }
     for (const row of shown) {
       sum.entries += row.entries
       sum.cards += row.cards
       sum.unconfirmedCards += row.unconfirmedCards
       sum.retailCents += row.retailCents
+      sum.otherCards += row.otherCards
+      sum.otherCents += row.otherCents
       sum.buylistCents += row.buylistCents
     }
     return {
@@ -589,10 +603,33 @@ function CollectionView({
       },
       settling: collectionPricesSettling(activeGames),
     }
-  }, [revision, sync.version, activeGames, placeOf, openPlace, sort, showsUnconfirmed])
+  }, [
+    revision,
+    sync.version,
+    otherStores.choice,
+    activeGames,
+    placeOf,
+    openPlace,
+    sort,
+    showsUnconfirmed,
+  ])
   // why: confirming the last card empties the filtered list, so the whole place shows again.
   if (showsUnconfirmed && totals.unconfirmedCards === 0) setShowsUnconfirmed(false)
   const syncingPrices = sync.syncing || settling
+  const otherStoresIncluded =
+    showValue && otherStores.choice === "count" && totals.otherCents > 0
+      ? translate("decks:collection.otherStoresIncluded", {
+          total: formatCurrency(totals.otherCents, "USD"),
+        })
+      : ""
+  const otherStoresPrompt =
+    showValue && !otherStores.asked && !syncingPrices && totals.otherCards > 0 ? (
+      <OtherStoresPrompt
+        cards={totals.otherCards}
+        cents={totals.otherCents}
+        onChoose={otherStores.choose}
+      />
+    ) : null
 
   function exportEntries(exportGame: CollectionGame) {
     return collectionPage({
@@ -783,6 +820,7 @@ function CollectionView({
             text={joinParts([
               translate("decks:cardCount", { count: totals.cards }),
               showValue ? placeValue(totals) : "",
+              otherStoresIncluded,
               showValue && totals.buylistCents > 0
                 ? translate("decks:collection.buylistTotal", {
                     total: formatCurrency(totals.buylistCents, "USD"),
@@ -803,6 +841,7 @@ function CollectionView({
           />
         ) : null}
       </View>
+      {otherStoresPrompt}
       {totals.unconfirmedCards > 0 ? (
         <TextAction
           testID="collection-confirm-printings"
@@ -1207,11 +1246,16 @@ function CollectionView({
         testID="collection-place-all"
         name={allCardsHeading}
         detail={
-          !showValue || totals.buylistCents > 0 || syncingPrices || collectionSync
+          !showValue ||
+          otherStoresIncluded ||
+          totals.buylistCents > 0 ||
+          syncingPrices ||
+          collectionSync
             ? joinParts([
                 !showValue
                   ? translate("decks:collection.pricingUnavailable", { game: systemLabel })
                   : "",
+                otherStoresIncluded,
                 showValue && totals.buylistCents > 0
                   ? translate("decks:collection.buylistTotal", {
                       total: formatCurrency(totals.buylistCents, "USD"),
@@ -1227,6 +1271,7 @@ function CollectionView({
         showValue={showValue}
         onPress={() => openView({ kind: "all" })}
       />
+      {otherStoresPrompt}
       {totals.unconfirmedCards > 0 ? (
         <TextAction
           testID="collection-confirm-printings"
@@ -1404,7 +1449,7 @@ function CollectionView({
     onBuy: (card, printing) => addPrintingToBuy(concreteGame, card, printing),
     toBuyCount: (card, printing) => printingCount(concreteGame, card, printing),
     rowState: buying ? toBuyRevision : selection,
-    renderEntry: ({ entry, retailCents }) => {
+    renderEntry: ({ entry, retailCents, otherCents }) => {
       const entryGame = COLLECTION_GAMES.find((id) => id === entry.game)
       const placeLabel = openPlace
         ? isAll && entryGame
@@ -1418,6 +1463,7 @@ function CollectionView({
         <CollectionEntryRow
           entry={entry}
           retailCents={retailCents * entry.quantity}
+          otherCents={otherCents}
           place={placeLabel || undefined}
           selected={selection ? selection.has(entry.id) : undefined}
           onPress={() => {
