@@ -251,15 +251,15 @@ function stripPokemonTitleNoise(line: string): string {
   return cleaned
 }
 
+// why: the land strip overlaps the bottom strip, so one frame can hold a complete read and a cut-off copy of it.
 export function landWordingRead(lines: readonly string[]): CollectorHint["landWording"] {
-  const index = lines.findLastIndex((text) =>
-    [LAND_TAP_WORDS, LAND_TAP_SYMBOL, LAND_ONE_LINE].some((pattern) => pattern.test(text)),
-  )
-  const line = lines[index]
-  if (!line) return undefined
-  if (LAND_TAP_WORDS.test(line)) return "tapWords"
-  if (LAND_ONE_LINE.test(line)) return "tapSymbolOneLine"
-  return LAND_SECOND_LINE.test(lines[index + 1] ?? "") ? "tapSymbolTwoLines" : "tapSymbol"
+  const reads = lines.map((line, index): CollectorHint["landWording"] => {
+    if (LAND_TAP_WORDS.test(line)) return "tapWords"
+    if (LAND_ONE_LINE.test(line)) return "tapSymbolOneLine"
+    if (!LAND_TAP_SYMBOL.test(line)) return undefined
+    return LAND_SECOND_LINE.test(lines[index + 1] ?? "") ? "tapSymbolTwoLines" : "tapSymbol"
+  })
+  return reads.findLast((read) => read && read !== "tapSymbol") ?? reads.find(Boolean)
 }
 
 function extractMagicHint(raw: readonly string[]): CollectorHint {
