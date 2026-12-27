@@ -355,10 +355,11 @@ it("sends guests a long game in small messages, and each saves its own copy", ()
       (pages, message) => (message.type === "finished" ? addFinishedPage(pages, message) : pages),
       undefined,
     )
-  archiveLanGuestGame(received, "another-round", "guest")
+  archiveLanGuestGame(received, "another_game", "guest")
+  archiveLanGuestGame(received, "lan_game", "joined-later")
   expect(localGameRepository.loadHistoryDetail(id)).toBeNull()
 
-  archiveLanGuestGame(received, id, "guest")
+  archiveLanGuestGame(received, "lan_game", "guest")
   const saved = localGameRepository.loadHistoryDetail(id)?.game
   expect(saved).toMatchObject({
     account: { ownerId: localGameRepository.getDeviceId(), mePlayerId: "guest" },

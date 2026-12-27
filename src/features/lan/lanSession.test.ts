@@ -497,7 +497,7 @@ describe("nearby host", () => {
     expect(game.seats.map((seat) => seat.name)).toEqual(["a".repeat(23), "Alice", "Bob"])
   })
 
-  it("sends guests the finished game before the finished state, and again when one reconnects", async () => {
+  it("sends guests the finished game before the finished state, and again when one reconnects in the next round", async () => {
     const { session, alice } = await startedGame()
     const finished = {
       type: "finished",
@@ -506,11 +506,12 @@ describe("nearby host", () => {
     }
 
     await session.writes.finish()
-
     expect(alice.sent.slice(-2)).toEqual([
       finished,
       expect.objectContaining({ lobby: expect.objectContaining({ status: "finished" }) }),
     ])
+    session.start()
+    jest.advanceTimersByTime(50)
     const again = socket()
     again.send({ type: "join", protocol: LAN_PROTOCOL, name: "Alice", pass: alice.pass() })
     expect(again.sent).toContainEqual(finished)
@@ -744,7 +745,7 @@ describe("nearby guest", () => {
       projection: lanProjection(finished, "guest"),
     })
 
-    expect(archiveLanGuestGame).toHaveBeenCalledWith(game, "game-1", "guest")
+    expect(archiveLanGuestGame).toHaveBeenCalledWith(game, "game", "guest")
     expect(session.getState().lobby?.status).toBe("finished")
   })
 

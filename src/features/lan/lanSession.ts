@@ -197,7 +197,7 @@ export class LanSession {
   private claimedRound?: string
   private roundOwner?: string
   private finishedRound?: string
-  private finishedGame?: { roundId: string; messages: FinishedGameMessage[] }
+  private finishedGame?: FinishedGameMessage[]
   private receivedGame?: FinishedGameMessage["game"]
   private pendingWrites = new Map<string, PendingWrite>()
   private reconnectTimer?: ReturnType<typeof setTimeout>
@@ -428,8 +428,8 @@ export class LanSession {
             turnedConditions: true,
             skipFirst: true,
           })
-          if (game.status === "finished" && this.finishedGame?.roundId === lanRoundId(game))
-            peer.send(...this.finishedGame.messages)
+          // why: a guest who dropped out as the last round ended still gets it; one who has it ignores the copy.
+          if (this.finishedGame) peer.send(...this.finishedGame)
           return this.publish(admitted.game)
         }
         if (!seatKey) return
@@ -688,9 +688,9 @@ export class LanSession {
     }
     this.reconnectingSince = undefined
     const { seatKey } = this.state
-    if (message.lobby.status === "finished" && this.receivedGame && seatKey) {
+    if (this.receivedGame && seatKey) {
       // why: saved before the board hears the game ended, because it looks for the recap at once.
-      archiveLanGuestGame(this.receivedGame, lanRoundId(message.lobby), seatKey)
+      archiveLanGuestGame(this.receivedGame, message.lobby.id, seatKey)
       this.receivedGame = undefined
     }
     this.set({ lobby: message.lobby, projection: message.projection, status: "connected" })
@@ -855,8 +855,8 @@ export class LanSession {
       ...endLanRound(game, "finished", now),
       ...(losers.length === 1 ? { nextChooserKey: losers[0].key } : {}),
     }
-    this.finishedGame = { roundId: lanRoundId(game), messages: lanGameForGuests(finished) }
-    for (const peer of this.peers.values()) peer.send(...this.finishedGame.messages)
+    this.finishedGame = lanGameForGuests(finished)
+    for (const peer of this.peers.values()) peer.send(...this.finishedGame)
     this.publish(game.match ? { ...ended, match: lanMatchAfter(game.match, finished) } : ended)
     clearTimeout(this.flushTimer)
     this.flush()
@@ -890,6 +890,8 @@ export class LanSession {
     this.server = undefined
     this.advertisedStatus = undefined
     this.game = undefined
+    this.finishedGame = undefined
+    this.receivedGame = undefined
     this.peers.clear()
     this.accepted.clear()
     this.tokens.clear()

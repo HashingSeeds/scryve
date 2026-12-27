@@ -18,6 +18,8 @@ it("brings a player without an account back to their running game, but not a sig
   new ConnectedGameRepository(undefined, GUEST_OWNER_ID).syncResumeIndex([game], false)
   expect((await renderHook(useNewestResumeGame)).result.current?.publicId).toBe(game.publicId)
 
-  Object.assign(mockAuth, { isSignedIn: true, userId: "user-1" })
+  Object.assign(mockAuth, { isSignedIn: true })
+  expect((await renderHook(useNewestResumeGame)).result.current).toBeFalsy()
+  Object.assign(mockAuth, { userId: "user-1" })
   expect((await renderHook(useNewestResumeGame)).result.current).toBeNull()
 })

@@ -235,9 +235,11 @@ export function addFinishedPage(
 }
 
 /** why: the guest's own copy never uploads, since the host's upload and this guest's seat pass record the game in the cloud. */
-export function archiveLanGuestGame(received: unknown, roundId: string, seatKey: string) {
+export function archiveLanGuestGame(received: unknown, lobbyId: string, seatKey: string) {
   const game = parseStoredGame(received)
-  if (game?.status !== "finished" || game.id !== roundId) return
+  if (game?.status !== "finished" || !game.id.startsWith(`${lobbyId}-`)) return
+  // why: a player who joins for the next round was not in this game.
+  if (!game.players.some(({ id }) => id === seatKey)) return
   if (localGameRepository.loadHistoryDetail(game.id)) return
   localGameRepository.archiveGame({
     ...game,

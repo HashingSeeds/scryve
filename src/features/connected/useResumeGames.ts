@@ -39,8 +39,11 @@ export function useNewestResumeGame(): ReturnType<typeof loadNewestResumeGame> |
   const gaveUp = useRestoreGaveUp(unknownAccount)
   const waiting = unknownAccount && !gaveUp
   const ownerId = isSignedIn ? userId : (sessionHint?.userId ?? undefined)
+  // why: an account that is still loading is not a guest, and must not land in a game played on this phone without one.
+  const signedOut = isLoaded ? !isSignedIn : sessionHint?.userId === null
+  const resumeOwner = ownerId ?? (signedOut ? GUEST_OWNER_ID : undefined)
   return useMemo(() => {
     if (waiting) return { revision, game: hasAnyResumeGame() ? undefined : null }
-    return { revision, game: loadNewestResumeGame(ownerId ?? GUEST_OWNER_ID) }
-  }, [ownerId, waiting, revision]).game
+    return { revision, game: resumeOwner ? loadNewestResumeGame(resumeOwner) : null }
+  }, [resumeOwner, waiting, revision]).game
 }
