@@ -1,6 +1,6 @@
 import { useContext, useEffect, useReducer, useState, type ReactNode } from "react"
-import type { TextStyle, ViewStyle } from "react-native"
-import { View } from "react-native"
+import type { StyleProp, TextStyle, ViewStyle } from "react-native"
+import { StyleSheet, useWindowDimensions, View } from "react-native"
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated"
 import Svg, { Path } from "react-native-svg"
 
@@ -30,7 +30,7 @@ import {
 import { CONTENT_EDGES } from "./playerGridLayout"
 import { MarkArt } from "./PlayerMark"
 import { contentInsetsFor, rotatedLayerStyle } from "./pokemon/pokemonCardLayout"
-import { Text } from "./Text"
+import { Text, type TextProps } from "./Text"
 import { useTurnSpotlight } from "./TurnSpotlight"
 import { shapeForSeat } from "../../convex/lib/appearance"
 import { bankLeft, turnElapsed } from "../../convex/lib/turns"
@@ -114,6 +114,31 @@ export function TurnChipLayer({
   )
 }
 
+/** why: a team zone's foot holds a chip this tall between the card's edge and the team total. */
+export const TEAM_CHIP_MAX_HEIGHT = 40
+
+/** why: chip text grows with the system text size until the chip is `maxHeight` tall. Android caps the font at maxFontSizeMultiplier but not an explicit lineHeight, so past that height the text opts out of scaling and scales once here. */
+function ChipText({
+  maxHeight = Number.POSITIVE_INFINITY,
+  style,
+  ...props
+}: Omit<TextProps, "style"> & {
+  maxHeight?: number
+  style: StyleProp<TextStyle>
+}) {
+  const { fontScale } = useWindowDimensions()
+  const most = maxHeight / LINE
+  if (fontScale <= most) return <Text {...props} style={style} />
+  const { fontSize = 0, lineHeight = 0, ...rest } = StyleSheet.flatten(style)
+  return (
+    <Text
+      {...props}
+      allowFontScaling={false}
+      style={{ ...rest, fontSize: fontSize * most, lineHeight: lineHeight * most }}
+    />
+  )
+}
+
 /** why: the row steps a chip down as room runs out. A count goes "Turn 3 | Pass › mark", "3 › mark", "› mark"; a clock goes "19:57 | Pass › mark", "19:57 ›", "19m ›"; Start goes to just ▶ at its first step, since a step that looks the same never measures again. */
 export type TurnChipSize = "full" | "number" | "pass"
 
@@ -123,12 +148,14 @@ export function TurnChip({
   foreground,
   compact,
   size = "full",
+  maxHeight,
 }: {
   state: TurnChipState
   seatNumber: number
   foreground: string
   compact?: boolean
   size?: TurnChipSize
+  maxHeight?: number
 }) {
   const {
     themed,
@@ -183,7 +210,8 @@ export function TurnChip({
     split && nextSeat ? (
       <>
         {canPress && state.passLabelShown && size === "full" ? (
-          <Text
+          <ChipText
+            maxHeight={maxHeight}
             tx="board:turn.pass"
             weight="semiBold"
             style={[compact ? $compactWord : $word, { color: nextInk }]}
@@ -204,13 +232,19 @@ export function TurnChip({
     <>
       <PlayGlyph color={ink} />
       {size !== "full" ? null : (
-        <Text tx="board:turn.start" weight="bold" style={[themed($value), { color: ink }]} />
+        <ChipText
+          maxHeight={maxHeight}
+          tx="board:turn.start"
+          weight="bold"
+          style={[themed($value), { color: ink }]}
+        />
       )}
     </>
   ) : (
     <>
       {passOnly ? null : (
-        <Text
+        <ChipText
+          maxHeight={maxHeight}
           text={shownTime}
           testID={outOfTime ? "turn-chip-out-of-time" : "turn-chip-time"}
           weight="bold"
@@ -276,7 +310,8 @@ export function TurnChip({
             ) : tight ? null : (
               <PauseGlyph color={ink} />
             )}
-            <Text
+            <ChipText
+              maxHeight={maxHeight}
               text={shownTime}
               testID={outOfTime ? "turn-chip-out-of-time" : "turn-chip-time"}
               weight="bold"
@@ -337,12 +372,14 @@ export function PriorityChip({
   foreground,
   compact,
   size = "full",
+  maxHeight,
 }: {
   state: PriorityChipState
   seatNumber: number
   foreground: string
   compact?: boolean
   size?: TurnChipSize
+  maxHeight?: number
 }) {
   const {
     themed,
@@ -380,7 +417,8 @@ export function PriorityChip({
   const content = (
     <>
       {state.active ? <PauseGlyph color={ink} /> : tight ? null : <PlayGlyph color={ink} />}
-      <Text
+      <ChipText
+        maxHeight={maxHeight}
         text={shownTime}
         testID={`priority-chip-time-${seatNumber}`}
         weight="bold"
@@ -418,11 +456,13 @@ export function UndoPassChip({
   seatNumber,
   foreground,
   compact,
+  maxHeight,
   onUndo,
 }: {
   seatNumber: number
   foreground: string
   compact?: boolean
+  maxHeight?: number
   onUndo: () => void
 }) {
   return (
@@ -436,7 +476,8 @@ export function UndoPassChip({
         style={({ pressed }) => [compact ? $compactChip : $chip, pressed && $pressed]}
       >
         <UndoGlyph color={foreground} />
-        <Text
+        <ChipText
+          maxHeight={maxHeight}
           tx="common:undo"
           weight="semiBold"
           style={[compact ? $compactWord : $word, { color: foreground }]}
@@ -511,7 +552,9 @@ const $chip: ViewStyle = {
 }
 const $compactChip: ViewStyle = { ...$chip, minHeight: 32 }
 const $tightChipHeight: ViewStyle = { minHeight: 28 }
-const $value: ThemedStyle<TextStyle> = () => ({ fontSize: 15, lineHeight: 18 })
+// why: the tallest text a chip holds, so one cap keeps every chip inside its height.
+const LINE = 18
+const $value: ThemedStyle<TextStyle> = () => ({ fontSize: 15, lineHeight: LINE })
 const $compactValue: ThemedStyle<TextStyle> = () => ({ fontSize: 14, lineHeight: 17 })
 const $tightValue: ThemedStyle<TextStyle> = () => ({ fontSize: 12, lineHeight: 15 })
 const $digits: TextStyle = { fontVariant: ["tabular-nums"] }
