@@ -44,6 +44,7 @@ import { useOtherStores } from "./otherStores"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import { systemCommerceCapabilities } from "./systemCapabilities"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
+import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 import { DEFAULT_DECK_GAME } from "../../../convex/lib/deckGames"
 import { canReadCardText } from "../../../modules/card-text-reader"
 
@@ -161,7 +162,9 @@ export function TradeCalculatorModal({
 
   // why: prices are read when shown, so a refresh or a new choice about other stores reaches cards already in the trade.
   const { choice: otherStores } = useOtherStores()
-  const { version: pricesVersion } = useCatalogSync(game, false)
+  const { version } = useCatalogSync(game, false)
+  const { version: jaVersion } = useCatalogSync(localizedCatalogGame(game, "ja"), false)
+  const pricesVersion = `${version}/${jaVersion}`
   const [giveTotal, receiveTotal] = useMemo(() => {
     void otherStores
     void pricesVersion

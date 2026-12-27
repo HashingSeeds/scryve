@@ -107,7 +107,7 @@ import {
 import { type CollectionSyncStatus, useCollectionSyncStatus } from "./collectionSync"
 import { collectionPage, collectionPricesSettling, collectionTotals } from "./collectionView"
 import type { DeckOwnershipItem } from "./deckOwnership"
-import { cardPriceText, UnpricedDetail } from "./MissingPrice"
+import { cardPriceText, PriceText, UnpricedDetail } from "./MissingPrice"
 import { useOtherStores } from "./otherStores"
 import { OtherStoresPrompt } from "./OtherStoresPrompt"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
@@ -892,15 +892,16 @@ function CollectionView({
   const toBuyCopied = toBuyCopiedAt?.game === game && toBuyCopiedAt.revision === toBuyRevision
   const activeToBuyPullList = toBuyPullList?.game === game ? toBuyPullList : undefined
   const copyToBuyList = () => {
-    const lines = toBuyRemaining.map(({ entry }) =>
-      joinParts([
+    const lines = toBuyRemaining.map(({ entry }) => {
+      const price = toBuyRowPrice(entry)
+      return joinParts([
         entry.quantity > 1 ? `${formatCopies(entry.quantity)} ${entry.name}` : entry.name,
         entry.setCode ? entry.setCode.toUpperCase() : "",
         entry.collectorNumber ? `#${entry.collectorNumber}` : "",
         entry.condition ? translate(`decks:cardScan.condition.${entry.condition}`) : "",
-        toBuyPriceText(entry),
-      ]),
-    )
+        price && cardPriceText(price),
+      ])
+    })
     void Clipboard.setStringAsync(lines.join("\n")).then(
       (copied) => {
         if (copied) setToBuyCopiedAt({ game, revision: toBuyRevision })
@@ -1851,9 +1852,9 @@ function CollectionView({
   )
 }
 
-function toBuyPriceText(entry: ToBuyEntry) {
+function toBuyRowPrice(entry: ToBuyEntry) {
   const price = toBuyPrice(entry)
-  return price && cardPriceText({ ...price, cents: price.cents * entry.quantity })
+  return price && { ...price, cents: price.cents * entry.quantity }
 }
 
 function ToBuyRow({
@@ -1877,7 +1878,7 @@ function ToBuyRow({
     entry.setCode ? entry.setCode.toUpperCase() : "",
     entry.collectorNumber ? `#${entry.collectorNumber}` : "",
   ])
-  const priceText = toBuyPriceText(entry)
+  const price = toBuyRowPrice(entry)
   const conditionLabel = entry.condition
     ? translate(`decks:cardScan.condition.${entry.condition}`)
     : translate("decks:collection.anyCondition")
@@ -1962,15 +1963,14 @@ function ToBuyRow({
         accessibilityLabel={translate("decks:cardRow.increase", { card: entry.name })}
         onPress={() => onChangeQuantity(1)}
       />
-      {priceText ? (
-        <Text
+      {price && cardPriceText(price) ? (
+        <PriceText
           testID={`collection-to-buy-price-${entry.id}`}
-          size={entry.priceStore ? "xs" : "sm"}
+          stacked
+          size={price.store ? "xs" : "sm"}
           tone={entry.done ? "dim" : undefined}
-          style={
-            entry.priceStore && [$toBuyStorePrice, !entry.done && { color: theme.colors.warning }]
-          }
-          text={priceText}
+          style={entry.done && themed($dimText)}
+          price={price}
         />
       ) : null}
     </View>
@@ -2060,7 +2060,6 @@ const $toBuyCheckDone: ThemedStyle<ViewStyle> = ({ colors }) => ({
   backgroundColor: colors.tint,
   borderColor: colors.tint,
 })
-const $toBuyStorePrice: TextStyle = { flexShrink: 1, maxWidth: 104, textAlign: "right" }
 const $toBuyInfo: ViewStyle = { flex: 1, minWidth: 0, gap: 4 }
 const $toBuyNameButton: ViewStyle = { paddingVertical: 2 }
 const $shrinkText: TextStyle = { flexShrink: 1 }

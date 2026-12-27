@@ -637,7 +637,7 @@ export function PrintingPickerSheet({
                 {
                   top: conditionRowBottom + 6,
                   width: showFilter
-                    ? Math.min(264, Math.max(220, containerWidth || 264))
+                    ? Math.min(320, Math.max(220, containerWidth || 320))
                     : containerWidth || "100%",
                 },
               ]}
@@ -664,6 +664,7 @@ export function PrintingPickerSheet({
                         size="sm"
                         weight={selected ? "semiBold" : "medium"}
                         numberOfLines={1}
+                        style={$conditionName}
                         text={fullName}
                       />
                       <Text size="xs" tone="dim" text={shortCode} />
@@ -844,6 +845,7 @@ const $conditionOptionSelected: ThemedStyle<ViewStyle> = ({ colors }) => ({
   borderWidth: 1,
   borderColor: colors.tint,
 })
+const $conditionName: TextStyle = { flexShrink: 1 }
 const $conditionOptionLabel: ViewStyle = {
   flex: 1,
   minWidth: 0,

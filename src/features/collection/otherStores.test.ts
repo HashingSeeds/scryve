@@ -85,6 +85,14 @@ it("prices a deck card from TCGplayer before another store's cheaper printing", 
   ).toBe(150)
 })
 
+it("counts the chosen printing's own price, so a deck's total matches its row", () => {
+  const deck = [{ name: "Sol Ring", printingId: "ring-old", quantity: 1, section: "main" }]
+  choose("count")
+  expect(estimateDeckPrice("mtg", deck).totalCents).toBe(50)
+  choose("show")
+  expect(estimateDeckPrice("mtg", deck).totalCents).toBe(150)
+})
+
 it("drops the store from a To buy card once TCGplayer prices it", () => {
   addToToBuy("mtg", { name: "Goblin Token", quantity: 1, priceCents: 400, priceStore: "manapool" })
   setToBuyCondition("mtg", listToBuy("mtg")[0].id, "LP", { cents: 300 })
