@@ -256,5 +256,5 @@ it("a turn chip too wide for its team zone drops words, and its text stays insid
 
   const { allowFontScaling, style } = time().props
   expect(allowFontScaling).toBe(false)
-  expect(StyleSheet.flatten<TextStyle>(style).lineHeight).toBeCloseTo(TEAM_CHIP_MAX_HEIGHT)
+  expect(StyleSheet.flatten<TextStyle>(style).lineHeight).toBeLessThanOrEqual(TEAM_CHIP_MAX_HEIGHT)
 })

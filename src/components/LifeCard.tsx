@@ -630,8 +630,9 @@ export const LifeCard = memo(function LifeCard({
       setChipSize("full")
       return
     }
-    if (shownChipWidth > chipRoom) setChipSize((size) => (size === "full" ? "number" : "pass"))
-  }, [chipShown, shownChipWidth, chipRoom])
+    if (shownChip.size === chipSize && shownChipWidth > chipRoom)
+      setChipSize(chipSize === "full" ? "number" : "pass")
+  }, [chipShown, shownChip.size, shownChipWidth, chipSize, chipRoom])
   const seatRun = Math.abs(contentRotation) === 90 ? cardSize.height : cardSize.width
   // why: a name cut to a few letters reads worse than none, so a commander seat whose grid and bag leave it too little room shows no name.
   const markOnly = headMark && seatRun > 0 && nameRun < MIN_NAME_ROOM
