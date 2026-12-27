@@ -1,6 +1,6 @@
 import { useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { View } from "react-native"
+import { ScrollView, View } from "react-native"
 
 import { Button } from "@/components/Button"
 import { DialogCard } from "@/components/DialogCard"
@@ -84,16 +84,35 @@ function ToBuyQuestion({ claim }: { claim: ToBuyClaim }) {
   const count = claim.entries.reduce((sum, { entry }) => sum + entry.quantity, 0)
   return (
     <>
-      <View style={themed($header)}>
+      <ScrollView style={$shrink} contentContainerStyle={themed($header)}>
         <Text preset="subheading" tx="decks:collection.toBuyClaim.title" />
         <Text
           size="xs"
           tone="dim"
           text={translate("decks:collection.toBuyClaim.body", { count })}
         />
-      </View>
+        {open ? null : (
+          <Text
+            size="sm"
+            style={themed($preview)}
+            text={formatList(claim.entries.slice(0, PREVIEW_CARDS).map(({ entry }) => entry.name))}
+          />
+        )}
+        {!open && claim.entries.length > PREVIEW_CARDS ? (
+          <TextAction
+            testID="claim-to-buy-see-all"
+            tx="decks:collection.toBuyClaim.seeAll"
+            onPress={() => setOpen(true)}
+          />
+        ) : null}
+      </ScrollView>
       {open ? (
-        <View style={{ height: Math.min(LIST_MAX_HEIGHT, claim.entries.length * ROW_HEIGHT) }}>
+        <View
+          style={[
+            $shrink,
+            { height: Math.min(LIST_MAX_HEIGHT, claim.entries.length * ROW_HEIGHT) },
+          ]}
+        >
           <List
             testID="claim-to-buy-list"
             data={claim.entries}
@@ -107,22 +126,7 @@ function ToBuyQuestion({ claim }: { claim: ToBuyClaim }) {
             )}
           />
         </View>
-      ) : (
-        <View>
-          <Text
-            size="sm"
-            numberOfLines={2}
-            text={formatList(claim.entries.slice(0, PREVIEW_CARDS).map(({ entry }) => entry.name))}
-          />
-          {claim.entries.length > PREVIEW_CARDS ? (
-            <TextAction
-              testID="claim-to-buy-see-all"
-              tx="decks:collection.toBuyClaim.seeAll"
-              onPress={() => setOpen(true)}
-            />
-          ) : null}
-        </View>
-      )}
+      ) : null}
       <View style={themed($actions)}>
         <Button
           testID="claim-to-buy-add"
@@ -143,6 +147,8 @@ function ToBuyQuestion({ claim }: { claim: ToBuyClaim }) {
 }
 
 const $header: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xxs })
+const $preview: ThemedStyle<TextStyle> = ({ spacing }) => ({ marginTop: spacing.sm })
+const $shrink: ViewStyle = { flexShrink: 1, flexGrow: 0 }
 const $actions: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
 const $row: ThemedStyle<ViewStyle> = ({ spacing }) => ({ flexDirection: "row", gap: spacing.sm })
 const $name: TextStyle = { flex: 1 }
