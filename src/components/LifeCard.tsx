@@ -6,7 +6,14 @@ import type {
   TextStyle,
   ViewStyle,
 } from "react-native"
-import { AccessibilityInfo, Platform, StyleSheet, useWindowDimensions, View } from "react-native"
+import {
+  AccessibilityInfo,
+  PixelRatio,
+  Platform,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native"
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig } from "react-native-reanimated"
 
 import { useSeatAnchorTracker } from "@/devtools/perfMetrics"
@@ -1211,13 +1218,14 @@ export function identityRowEnd(input: {
   return identityRowAt.x + endInRow
 }
 
+/** why: a view's measured width depends on which part of a pixel it starts at, so a start between pixels, set from that width, can flip the two back and forth forever. */
 export function centeredRow(run: number, gap: number, widths: readonly number[]) {
   const shown = widths.filter((width) => width > 0)
   const total = shown.reduce((sum, width) => sum + width, 0) + gap * Math.max(shown.length - 1, 0)
   const start = (run - total) / 2
   let at = start
   const starts = widths.map((width) => {
-    const here = at
+    const here = PixelRatio.roundToNearestPixel(at)
     if (width > 0) at += width + gap
     return here
   })
