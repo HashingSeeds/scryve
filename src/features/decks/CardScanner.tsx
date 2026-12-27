@@ -503,7 +503,14 @@ type CardScannerProps = {
   sessionTotalCents?: number
   initialSetLock?: string
   openGamePicker?: boolean
-  into?: { title: string; label?: string; options: readonly DeckAction[] }
+  priceCheck?: boolean
+  into?: {
+    title: string
+    label?: string
+    options: readonly DeckAction[]
+    save?: { label: string; onPress: () => void }
+    note?: string
+  }
   deck?: ScanDeck
   replaceTargets?: (scan: {
     id: number
@@ -672,6 +679,7 @@ function ScanSession({
   sessionTotalCents,
   initialSetLock,
   openGamePicker = false,
+  priceCheck = false,
   into,
   deck,
   replaceTargets,
@@ -697,7 +705,8 @@ function ScanSession({
     defaultShowPrices ? "decks.scannerShowPrices.collection.v1" : "decks.scannerShowPrices.deck.v1",
     storage,
   )
-  const showPrices = savedShowPrices === undefined ? defaultShowPrices : savedShowPrices === "1"
+  const showPrices =
+    priceCheck || (savedShowPrices === undefined ? defaultShowPrices : savedShowPrices === "1")
   const [savedPokemonLanguage, setSavedPokemonLanguage] = useMMKVString(
     "decks.pokemonScannerLanguage.v1",
     storage,
@@ -2919,7 +2928,9 @@ function ScanSession({
   const retryingCount = added.filter((card) => card.state === "retrying").length
   const confirmedCount = added.length - failedCount - retryingCount
   const addedSummary = joinParts([
-    translate("decks:cardScan.addedCount", { count: confirmedCount }),
+    translate(onScanPrinting ? "decks:cardScan.scannedCount" : "decks:cardScan.addedCount", {
+      count: confirmedCount,
+    }),
     retryingCount ? translate("decks:cardScan.retryingCount", { count: retryingCount }) : "",
     failedCount ? translate("decks:cardScan.failedCount", { count: failedCount }) : "",
     showPrices && sessionTotalCents !== undefined
@@ -3913,6 +3924,15 @@ function ScanSession({
                   </View>
                 )
               ) : null}
+              {into?.save ? (
+                <Button
+                  testID="card-scan-save"
+                  text={into.save.label}
+                  onPress={into.save.onPress}
+                />
+              ) : into?.note ? (
+                <Text testID="card-scan-saved" size="sm" tone="dim" text={into.note} />
+              ) : null}
               <List
                 testID="card-scan-review-list"
                 style={$screen}
@@ -4615,7 +4635,7 @@ function ScanSession({
                 setSetLockDraft(setLock)
                 setSettingsSheet("setLock")
               }}
-              onShowPrices={(next) => setSavedShowPrices(next ? "1" : "0")}
+              onShowPrices={priceCheck ? undefined : (next) => setSavedShowPrices(next ? "1" : "0")}
             />
           )}
         </View>

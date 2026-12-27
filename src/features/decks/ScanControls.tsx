@@ -505,7 +505,7 @@ export function NewScanDefaults({
   onFinish: (finish: CardFinish) => void
   onCondition: (condition: CardCondition) => void
   onSetLock: () => void
-  onShowPrices: (next: boolean) => void
+  onShowPrices?: (next: boolean) => void
 }) {
   const { themed } = useAppTheme()
   return (
@@ -570,13 +570,15 @@ export function NewScanDefaults({
           }
           onPress={onSetLock}
         />
-        <ChoiceButton
-          testID="card-scan-show-prices"
-          compact
-          selected={showPrices}
-          tx="decks:cardScan.showPrices"
-          onPress={() => onShowPrices(!showPrices)}
-        />
+        {onShowPrices ? (
+          <ChoiceButton
+            testID="card-scan-show-prices"
+            compact
+            selected={showPrices}
+            tx="decks:cardScan.showPrices"
+            onPress={() => onShowPrices(!showPrices)}
+          />
+        ) : null}
       </View>
     </>
   )
