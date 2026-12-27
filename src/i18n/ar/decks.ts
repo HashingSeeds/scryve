@@ -578,7 +578,12 @@ export default {
     zoomArt: "تكبير الرسم",
     noPrice: "لا يوجد سعر",
     refreshPrices: "تحديث الأسعار",
-    noPriceInLatest: "غير موجود في أحدث الأسعار",
+    noPriceInLatest: "لا يوجد سعر لدى TCGplayer بعد",
+    otherStorePrice: "لدى {{store}}: {{price}}",
+    otherStoreNotice:
+      "لا يوجد سعر لدى TCGplayer. يعرضها {{store}} بسعر {{price}}، ولا يُحتسب ضمن المجاميع.",
+    hideOtherStores: "إخفاء أسعار المتاجر الأخرى",
+    showOtherStores: "إظهار أسعار المتاجر الأخرى",
     refreshPricesFailed: "تعذّر التحديث. حاول مجددًا",
     findPriceOnTcgplayer: "ابحث في TCGplayer",
     filterPrintings: "تصفية حسب التوسعة أو الرقم",

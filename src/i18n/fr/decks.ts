@@ -573,7 +573,12 @@ export default {
     zoomArt: "Agrandir l’illustration",
     noPrice: "Aucun prix",
     refreshPrices: "Actualiser les prix",
-    noPriceInLatest: "Pas dans les derniers prix",
+    noPriceInLatest: "Pas encore de prix TCGplayer",
+    otherStorePrice: "{{price}} chez {{store}}",
+    otherStoreNotice:
+      "TCGplayer n’a aucun prix. {{store}} l’affiche à {{price}}, ce qui n’est pas compté dans les totaux.",
+    hideOtherStores: "Masquer les prix des autres boutiques",
+    showOtherStores: "Afficher les prix des autres boutiques",
     refreshPricesFailed: "Échec de l’actualisation. Réessayer",
     findPriceOnTcgplayer: "Chercher sur TCGplayer",
     filterPrintings: "Filtrer par extension ou numéro",

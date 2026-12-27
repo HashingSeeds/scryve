@@ -567,7 +567,12 @@ export default {
     zoomArt: "Ampliar ilustración",
     noPrice: "Sin precio",
     refreshPrices: "Actualizar precios",
-    noPriceInLatest: "No está en los últimos precios",
+    noPriceInLatest: "Aún sin precio en TCGplayer",
+    otherStorePrice: "{{price}} en {{store}}",
+    otherStoreNotice:
+      "TCGplayer no tiene precio. En {{store}} está a {{price}}, pero no cuenta en los totales.",
+    hideOtherStores: "Ocultar precios de otras tiendas",
+    showOtherStores: "Mostrar precios de otras tiendas",
     refreshPricesFailed: "No se pudo actualizar. Intenta de nuevo",
     findPriceOnTcgplayer: "Buscar en TCGplayer",
     filterPrintings: "Filtrar por colección o número",

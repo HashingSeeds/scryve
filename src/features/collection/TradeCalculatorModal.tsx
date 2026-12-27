@@ -35,6 +35,7 @@ import {
   findCollectionEntries,
   updateCollectionEntry,
 } from "./collectionStore"
+import { MissingPrice, missingPriceText } from "./MissingPrice"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import { systemCommerceCapabilities } from "./systemCapabilities"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
@@ -345,7 +346,9 @@ export function TradeCalculatorModal({
         />
         {price.retailCents !== undefined ? (
           <Text size="xs" text={formatCurrency(price.retailCents, "USD")} />
-        ) : null}
+        ) : (
+          <MissingPrice size="xs" game={game} printingId={printing.printingId} finish={rowFinish} />
+        )}
       </TouchableOpacity>
     )
   }
@@ -527,7 +530,9 @@ export function TradeCalculatorModal({
                             translate(`decks:cardScan.finish.${item.finish}`),
                           item.condition !== DEFAULT_CONDITION &&
                             translate(`decks:cardScan.condition.${item.condition}`),
-                          formatCurrency(item.unitPriceCents * item.quantity, "USD"),
+                          item.unitPriceCents
+                            ? formatCurrency(item.unitPriceCents * item.quantity, "USD")
+                            : missingPriceText({ ...item, game }),
                         ])}
                       />
                     </TouchableOpacity>

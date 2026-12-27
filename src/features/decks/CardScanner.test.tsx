@@ -351,6 +351,44 @@ it("says a scanned card has no price, then shows the price a refresh brings", as
   fetcher.mockRestore()
 })
 
+it("names the store when only another store has a price, until the player hides it", async () => {
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "fdn-sol",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 249,
+      updatedAt: "2026-12-26T00:00:00Z",
+    },
+  ])
+  const fetcher = jest
+    .spyOn(global, "fetch")
+    .mockImplementation(async () => new Response(null, { status: 503 }))
+  const { view } = await scanFrames(false, [solRing, solRing, solRing, solRing])
+  const press = (target: Parameters<typeof fireEvent.press>[0]) =>
+    act(async () => {
+      fireEvent.press(target)
+      await jest.advanceTimersByTimeAsync(200)
+    })
+  await press(view.getByLabelText(/^Review/))
+  const row = () => within(view.getByTestId(/^card-scan-review-row-/))
+  expect(row().getByText("$2.49\nCard Kingdom")).toBeTruthy()
+
+  await press(row().getByText("Sol Ring"))
+  expect(view.getByTestId("other-store-notice")).toHaveTextContent(
+    /Card Kingdom lists it at \$2\.49/,
+  )
+  await press(view.getByTestId("other-store-toggle"))
+  expect(view.queryByTestId("other-store-notice")).toBeNull()
+  expect(row().getByText("No price")).toBeTruthy()
+
+  await press(view.getByTestId("other-store-toggle"))
+  expect(row().getByText("$2.49\nCard Kingdom")).toBeTruthy()
+  fetcher.mockRestore()
+})
+
 it("restores a removed card at the price that arrived while it was gone", async () => {
   catalogDb.replacePrices("mtg", [])
   const fetcher = jest

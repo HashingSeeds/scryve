@@ -4,7 +4,7 @@ import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 import { CardImage } from "@/components/CardImage"
 import { Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
-import { formatCurrency, joinParts } from "@/i18n/format"
+import { formatCurrency, joinParts, separator } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { StoredCollectionEntry } from "@/storage/localDbTypes"
@@ -14,6 +14,7 @@ import { accessibleForeground } from "@/utils/colorContrast"
 
 import { useCatalogSync } from "./catalogSync"
 import { updateCollectionEntry } from "./collectionStore"
+import { MissingPrice } from "./MissingPrice"
 import { supportsCardPricing } from "./systemCapabilities"
 import { CONDITION_MULTIPLIERS, type CardCondition } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
@@ -36,15 +37,9 @@ export function resolveCollectionEntryThumbnail(
 export function entryDetail(
   entry: Pick<
     StoredCollectionEntry,
-    | "game"
-    | "printingUnconfirmed"
-    | "setCode"
-    | "collectorNumber"
-    | "finish"
-    | "condition"
-    | "language"
+    "printingUnconfirmed" | "setCode" | "collectorNumber" | "finish" | "condition" | "language"
   >,
-  retailCents?: number,
+  retailCents: number,
   place?: string,
 ) {
   const { finish, condition } = entry
@@ -57,10 +52,7 @@ export function entryDetail(
       ? translate(`decks:cardScan.condition.${condition as CardCondition}`)
       : "",
     entry.language !== "en" ? entry.language.toUpperCase() : "",
-    retailCents ? formatCurrency(retailCents, "USD") : "",
-    retailCents === 0 && !entry.printingUnconfirmed && supportsCardPricing(entry.game)
-      ? translate("decks:collection.noPrice")
-      : "",
+    retailCents > 0 ? formatCurrency(retailCents, "USD") : "",
     place ?? "",
   ])
 }
@@ -105,6 +97,8 @@ export function CollectionEntryRow({
   const selecting = selected !== undefined
   const thumbnail = resolveCollectionEntryThumbnail(entry)
   const catalogGame = localizedCatalogGame(entry.game, entry.language)
+  const unpriced =
+    retailCents === 0 && !entry.printingUnconfirmed && supportsCardPricing(entry.game)
   const waitForCatalog =
     !thumbnail && (supportsCardPricing(catalogGame) || supportsCardPricing(entry.game))
   return (
@@ -128,12 +122,21 @@ export function CollectionEntryRow({
         )}
         <View style={$flex1}>
           <Text size="sm" weight="medium" numberOfLines={1} text={entry.name} />
-          <Text
-            size="meta"
-            tone="dim"
-            numberOfLines={1}
-            text={entryDetail(entry, retailCents, place)}
-          />
+          <Text size="meta" tone="dim" numberOfLines={1}>
+            {unpriced ? (
+              <>
+                <MissingPrice
+                  size="meta"
+                  game={entry.game}
+                  printingId={entry.printingId}
+                  finish={entry.finish}
+                  quantity={entry.quantity}
+                />
+                {separator("common:separator")}
+              </>
+            ) : null}
+            {entryDetail(entry, retailCents, place)}
+          </Text>
         </View>
         {selecting ? (
           <>

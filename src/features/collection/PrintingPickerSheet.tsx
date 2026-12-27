@@ -23,6 +23,7 @@ import { CardFinishOverlay } from "./CardFinishOverlay"
 import { listCardPrintings, summarizePrintingPrices } from "./cardPricing"
 import { CardSearchPane, type CardSearchPaneProps } from "./CardSearchPane"
 import { useCatalogSync } from "./catalogSync"
+import { MissingPrice } from "./MissingPrice"
 import { NoPriceActions } from "./NoPriceActions"
 import {
   groupPrintingsByFinish,
@@ -400,11 +401,13 @@ export function PrintingPickerSheet({
                   text={formatCurrency(previewPriceCents, "USD")}
                 />
               ) : (
-                <Text
+                <MissingPrice
                   testID="printing-picker-no-price"
+                  stacked
                   size="sm"
-                  tone="dim"
-                  tx="decks:collection.noPrice"
+                  game={game}
+                  printingId={previewPrinting.printingId}
+                  finish={previewFinish}
                 />
               )}
               {previewImageUrl ? (
@@ -425,7 +428,12 @@ export function PrintingPickerSheet({
           ) : null}
         </View>
         {previewPrinting && previewPriceCents === undefined ? (
-          <NoPriceActions game={game} printing={previewPrinting} syncing={syncing} />
+          <NoPriceActions
+            game={game}
+            printing={previewPrinting}
+            finish={previewFinish}
+            syncing={syncing}
+          />
         ) : null}
         {error ? <AlertNote text={error} /> : null}
 
@@ -579,6 +587,7 @@ export function PrintingPickerSheet({
             )
           }
           priceCents={priceCentsForPrinting}
+          finishOf={resolveFinishForPrinting}
           onPick={(item) => {
             setConditionOpen(false)
             if (!choosesCopy) {

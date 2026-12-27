@@ -104,6 +104,7 @@ import {
 import { type CollectionSyncStatus, useCollectionSyncStatus } from "./collectionSync"
 import { collectionPage, collectionPricesSettling, collectionTotals } from "./collectionView"
 import type { DeckOwnershipItem } from "./deckOwnership"
+import { missingPriceText } from "./MissingPrice"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import {
   addScannedCopy,
@@ -1440,7 +1441,13 @@ function CollectionView({
       return joinParts([
         printing.setCode.toUpperCase(),
         printing.collectorNumber ? `#${printing.collectorNumber}` : "",
-        retailCents ? formatCurrency(retailCents, "USD") : translate("decks:collection.noPrice"),
+        retailCents
+          ? formatCurrency(retailCents, "USD")
+          : missingPriceText({
+              game: concreteGame,
+              printingId: printing.printingId,
+              finish: preferredFinish(printing),
+            }),
       ])
     },
     catalogAction: (card) => (
@@ -1660,7 +1667,7 @@ function CollectionView({
               <View key={copy.id} style={themed($whereRow)}>
                 <View style={$flex1}>
                   <Text size="sm" numberOfLines={1} text={nameOf(copy.binderId)} />
-                  <Text size="meta" tone="dim" numberOfLines={1} text={entryDetail(copy)} />
+                  <Text size="meta" tone="dim" numberOfLines={1} text={entryDetail(copy, 0)} />
                 </View>
                 <TrailingNumber size="sm" value={copy.quantity} />
                 <TextAction

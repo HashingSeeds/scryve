@@ -543,7 +543,12 @@ export default {
     zoomArt: "アートを拡大",
     noPrice: "価格なし",
     refreshPrices: "価格を更新",
-    noPriceInLatest: "最新の価格表にありません",
+    noPriceInLatest: "TCGplayerの価格はまだありません",
+    otherStorePrice: "{{store}}で{{price}}",
+    otherStoreNotice:
+      "TCGplayerに価格がありません。{{store}}では{{price}}ですが、合計には含まれません。",
+    hideOtherStores: "他のストアの価格を非表示",
+    showOtherStores: "他のストアの価格を表示",
     refreshPricesFailed: "更新できませんでした。再試行",
     findPriceOnTcgplayer: "TCGplayerで探す",
     filterPrintings: "セットや番号で絞り込む",

@@ -55,6 +55,7 @@ import {
   useCatalogSync,
 } from "@/features/collection/catalogSync"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
+import { MissingPrice, missingPriceText } from "@/features/collection/MissingPrice"
 import { copyVariant, finishChoicesForPrinting } from "@/features/collection/printingFinishes"
 import {
   PrintingPickerSheet,
@@ -2839,10 +2840,25 @@ function ScanSession({
   }
 
   const canAsk = permission?.canAskAgain !== false
+  function missingCopy(card: ScannedCard) {
+    if (!showPrices || card.retailCents !== undefined) return undefined
+    if (!card.printingId || !supportsCardPricing(game)) return undefined
+    return {
+      game: localizedCatalogGame(game, card.language),
+      printingId: card.printingId,
+      finish: card.finish,
+    }
+  }
   function priceText(card: ScannedCard) {
-    if (!showPrices) return ""
-    if (card.retailCents !== undefined) return formatCurrency(card.retailCents, "USD")
-    return card.printingId && supportsCardPricing(game) ? translate("decks:collection.noPrice") : ""
+    if (showPrices && card.retailCents !== undefined) return formatCurrency(card.retailCents, "USD")
+    const missing = missingCopy(card)
+    return missing ? missingPriceText(missing) : ""
+  }
+  function renderPrice(card: ScannedCard, textProps: PriceTextProps) {
+    const missing = missingCopy(card)
+    if (missing) return <MissingPrice {...textProps} {...missing} stacked size="sm" />
+    const text = priceText(card)
+    return text ? <Text {...textProps} size="sm" text={text} /> : null
   }
   const last = added[0]
   const displayCard = pendingOffer?.card ?? last
@@ -3378,14 +3394,7 @@ function ScanSession({
                                   style={[$onCamera, $readoutName]}
                                   text={cardLabel(displayCard)}
                                 />
-                                {priceText(displayCard) && !displaySlot ? (
-                                  <Text
-                                    size="sm"
-                                    weight="semiBold"
-                                    style={[$onCamera, $tabular, $readoutPrice]}
-                                    text={priceText(displayCard)}
-                                  />
-                                ) : null}
+                                {displaySlot ? null : renderPrice(displayCard, READOUT_PRICE)}
                               </View>
                               {lastDetails ||
                               slotStatus ||
@@ -3977,15 +3986,7 @@ function ScanSession({
                               />
                             ) : null}
                           </View>
-                          {priceText(item) ? (
-                            <Text
-                              size="sm"
-                              weight="medium"
-                              tone={item.retailCents === undefined ? "dim" : undefined}
-                              style={$tabular}
-                              text={priceText(item)}
-                            />
-                          ) : null}
+                          {renderPrice(item, REVIEW_PRICE)}
                         </TouchableOpacity>
                       </View>
                     </SwipeActionRow>
@@ -4265,6 +4266,15 @@ function ScanSession({
                         tone="dim"
                         style={$tabular}
                         text={formatCurrency(price.retailCents, "USD")}
+                      />
+                    ) : supportsCardPricing(game) ? (
+                      <MissingPrice
+                        stacked
+                        size="xs"
+                        style={$tabular}
+                        game={finishCatalogGame}
+                        printingId={choice.printing.printingId}
+                        finish={choice.finish}
                       />
                     ) : null}
                     {selected ? <Icon icon="check" size={14} color={theme.colors.tint} /> : null}
@@ -4755,7 +4765,12 @@ const $previewThumbClip: ViewStyle = {
   overflow: "hidden",
   borderRadius: radius.xs,
 }
-const $readoutPrice: TextStyle = { flexShrink: 0 }
+type PriceTextProps = Pick<TextProps, "weight" | "style">
+const READOUT_PRICE: PriceTextProps = {
+  weight: "semiBold",
+  style: [$onCamera, $tabular, { flexShrink: 0 }],
+}
+const REVIEW_PRICE: PriceTextProps = { weight: "medium", style: $tabular }
 const $hintSlot: ViewStyle = {
   alignItems: "center",
   justifyContent: "center",
