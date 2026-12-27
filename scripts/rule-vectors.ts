@@ -4,7 +4,11 @@ import path from "node:path"
 
 import { loadRules } from "./search-bench/corpus"
 import type { ComprehensiveRules } from "../src/features/rules/comprehensiveRules"
-import { ruleStatements, statementHash } from "../src/features/rules/ruleMeaning"
+import {
+  NEAREST_STATEMENTS,
+  ruleStatements,
+  statementHash,
+} from "../src/features/rules/ruleMeaning"
 import { ruleTokens } from "../src/features/rules/ruleTokens"
 
 const DIMENSIONS = 384
@@ -28,7 +32,7 @@ export function encodeWithModel(entry: "query" | "rule", tokens: number[][]) {
 }
 
 const hashesOf = (rules: ComprehensiveRules) =>
-  new Map(ruleStatements(rules).map(({ text }) => [statementHash(text), text]))
+  new Map(Array.from(ruleStatements(rules), ({ text }) => [statementHash(text), text]))
 
 export function shareOfRulesWithVectors(system: "mtg" | "fab", rules: ComprehensiveRules) {
   if (!existsSync(vectorFile(system))) return 0
@@ -37,6 +41,22 @@ export function shareOfRulesWithVectors(system: "mtg" | "fab", rules: Comprehens
   const known = new Set(new Int32Array(bytes, 4, count))
   const wanted = [...hashesOf(rules).keys()]
   return wanted.filter((hash) => known.has(hash)).length / wanted.length
+}
+
+// why: the same comparison the native module runs, so the evaluation needs no phone.
+export function nearestStatements(system: string) {
+  const bytes = new Uint8Array(readFileSync(vectorFile(system))).buffer
+  const [count] = new Int32Array(bytes, 0, 1)
+  const hashes = new Int32Array(bytes, 4, count)
+  const rows = new Int8Array(bytes, 4 + count * 4)
+  return (search: Float32Array) =>
+    Array.from(hashes, (hash, row) => ({
+      hash,
+      score: search.reduce((sum, value, i) => sum + value * rows[row * DIMENSIONS + i], 0),
+    }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, NEAREST_STATEMENTS)
+      .flatMap(({ hash, score }) => [hash, score])
 }
 
 async function main() {

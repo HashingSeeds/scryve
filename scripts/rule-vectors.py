@@ -13,7 +13,7 @@ from threading import local
 import numpy as np
 from ai_edge_litert.interpreter import Interpreter
 
-MODEL = Path(__file__).parent.parent / "modules/rule-encoder/model/rule-encoder.tflite"
+MODEL = Path(__file__).parent.parent / "scripts/rule-encoder.tflite"
 job = json.load(sys.stdin)
 own = local()
 

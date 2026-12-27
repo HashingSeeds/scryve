@@ -3,7 +3,7 @@ import path from "node:path"
 import { performance } from "node:perf_hooks"
 import { parseArgs } from "node:util"
 
-import { encodeWithModel, shareOfRulesWithVectors, vectorFile } from "./rule-vectors"
+import { encodeWithModel, nearestStatements, shareOfRulesWithVectors } from "./rule-vectors"
 import {
   loadRules,
   openedId,
@@ -22,11 +22,7 @@ import {
   type ComprehensiveRules,
   type RuleSearchResult,
 } from "../src/features/rules/comprehensiveRules"
-import {
-  rankByMeaning,
-  readRuleVectors,
-  searchesByMeaning,
-} from "../src/features/rules/ruleMeaning"
+import { rankByMeaning, rulesByHash, searchesByMeaning } from "../src/features/rules/ruleMeaning"
 import type { RemoteTextRules, TextRules } from "../src/features/rules/rulesCatalog"
 import { ruleTokens } from "../src/features/rules/ruleTokens"
 import { finish } from "../src/features/rules/slices"
@@ -75,23 +71,21 @@ function searchByMeaning(
   rules: ComprehensiveRules,
   queries: string[],
 ) {
-  const file = new Uint8Array(readFileSync(vectorFile(system))).buffer
-  const vectors = finish(readRuleVectors(rules, file))
+  const byHash = finish(rulesByHash(rules))
+  const nearest = nearestStatements(system)
   const encoded = encodeWithModel(
     "query",
     queries.map((query) => ruleTokens(query)),
   )
-  const searches = new Map(queries.map((query, at) => [query, encoded[at]]))
+  const searches = new Map(queries.map((query, at) => [query, nearest(encoded[at])]))
   return (query: string) => {
     const byWords = searchRules(rules, query)
     const search = searches.get(query)
     if (!search || !searchesByMeaning(query, byWords)) return byWords
-    return finish(
-      rankByMeaning(vectors, search, byWords, (result) => {
-        const id = openedId(source, result)
-        return id && openedScreen(id)
-      }),
-    )
+    return rankByMeaning(byHash, search, byWords, (result) => {
+      const id = openedId(source, result)
+      return id && openedScreen(id)
+    })
   }
 }
 

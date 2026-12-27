@@ -8,27 +8,24 @@ import {
 } from "./comprehensiveRules"
 import type { Sliced } from "./slices"
 
-const DIMENSIONS = 384
 const SCALE = 254
-const NEAREST = 100
+export const NEAREST_STATEMENTS = 100
 // why: tuned on the practice searches. Higher lets word matches override meaning; the list keeps today's order where meaning is close to a tie.
 const WORD_WEIGHT = 0.3
 const WORD_OFFSET = 5
 const UNSEEN_GAP = 0.05
 
 /** why: the model was trained on this exact wording, and the vector files are keyed by it. A rule whose text changed finds no vector and keeps its word-matching place until the files are rebuilt. */
-export function ruleStatements(rules: ComprehensiveRules) {
-  return rules.chapters
-    .flatMap((chapter) => chapter.sections)
-    .flatMap((section) => {
-      const texts = new Map(section.rules.map((rule) => [rule.id, rule.text]))
-      return section.rules.flatMap((rule) => {
-        if (isHeadingOnlyRule(rule)) return []
-        const parent = texts.get(openedScreen(rule.id))
-        const lead = parent && parent !== rule.text ? `${parent.slice(0, 200)} / ` : ""
-        return [{ rule, text: `${section.title}: ${lead}${rule.text.slice(0, 700)}` }]
-      })
-    })
+export function* ruleStatements(rules: ComprehensiveRules) {
+  for (const section of rules.chapters.flatMap((chapter) => chapter.sections)) {
+    const texts = new Map(section.rules.map((rule) => [rule.id, rule.text]))
+    for (const rule of section.rules) {
+      if (isHeadingOnlyRule(rule)) continue
+      const parent = texts.get(openedScreen(rule.id))
+      const lead = parent && parent !== rule.text ? `${parent.slice(0, 200)} / ` : ""
+      yield { rule, text: `${section.title}: ${lead}${rule.text.slice(0, 700)}` }
+    }
+  }
 }
 
 export function statementHash(text: string) {
@@ -37,23 +34,12 @@ export function statementHash(text: string) {
   return hash | 0
 }
 
-export type RuleVectors = { rules: Rule[]; rows: number[]; vectors: Int8Array }
+export type RulesByHash = ReadonlyMap<number, Rule>
 
-/** why: a file is a count, then one hash per statement, then one 384-byte vector per statement. */
-export function* readRuleVectors(
-  rules: ComprehensiveRules,
-  bytes: ArrayBuffer,
-): Sliced<RuleVectors> {
-  const [count] = new Int32Array(bytes, 0, 1)
-  const rowOf = new Map([...new Int32Array(bytes, 4, count)].map((hash, row) => [hash, row]))
-  yield
-  const found: RuleVectors = { rules: [], rows: [], vectors: new Int8Array(bytes, 4 + count * 4) }
+export function* rulesByHash(rules: ComprehensiveRules): Sliced<RulesByHash> {
+  const found = new Map<number, Rule>()
   for (const { rule, text } of ruleStatements(rules)) {
-    const row = rowOf.get(statementHash(text))
-    if (row !== undefined) {
-      found.rules.push(rule)
-      found.rows.push(row)
-    }
+    found.set(statementHash(text), rule)
     yield
   }
   return found
@@ -67,27 +53,22 @@ export function searchesByMeaning(query: string, byWords: readonly RuleSearchRes
   return needle.length > 2 && !normalizeRuleNumber(needle)
 }
 
-export function* rankByMeaning(
-  { rules, rows, vectors }: RuleVectors,
-  search: ArrayLike<number>,
+/** why: `nearest` alternates a statement's hash and its score, closest first, as the native module returns it. */
+export function rankByMeaning(
+  rules: RulesByHash,
+  nearest: readonly number[],
   byWords: readonly RuleSearchResult[],
   opened: (result: RuleSearchResult) => string | undefined,
-): Sliced<RuleSearchResult[]> {
-  const closeness: { rule: Rule; score: number }[] = []
-  for (const [at, rule] of rules.entries()) {
-    const start = rows[at] * DIMENSIONS
-    let score = 0
-    for (let i = 0; i < DIMENSIONS; i++) score += vectors[start + i] * search[i]
-    closeness.push({ rule, score: score / SCALE })
-    yield
-  }
-  const nearest = closeness.sort((a, b) => b.score - a.score).slice(0, NEAREST)
+) {
   const screens = new Map<string, { result: RuleSearchResult; score: number }>()
-  for (const { rule, score } of nearest) {
+  for (let at = 0; at < nearest.length; at += 2) {
+    const rule = rules.get(nearest[at])
+    if (!rule) continue
     const screen = openedScreen(rule.id)
-    if (!screens.has(screen)) screens.set(screen, { result: { kind: "rule", rule }, score })
+    if (!screens.has(screen))
+      screens.set(screen, { result: { kind: "rule", rule }, score: nearest[at + 1] / SCALE })
   }
-  const floor = (nearest.at(-1)?.score ?? 0) - UNSEEN_GAP
+  const floor = (nearest.at(-1) ?? 0) / SCALE - UNSEEN_GAP
   for (const [at, result] of byWords.entries()) {
     const bonus = WORD_WEIGHT / (WORD_OFFSET + at)
     const screen = opened(result)

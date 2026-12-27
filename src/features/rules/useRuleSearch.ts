@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
 import { Asset } from "expo-asset"
-import { File } from "expo-file-system"
 
 import {
   openedScreen,
@@ -10,7 +9,13 @@ import {
   type RuleSearchResult,
 } from "./comprehensiveRules"
 import type { TextRules } from "./gameRules"
-import { rankByMeaning, readRuleVectors, searchesByMeaning, type RuleVectors } from "./ruleMeaning"
+import {
+  NEAREST_STATEMENTS,
+  rankByMeaning,
+  rulesByHash,
+  searchesByMeaning,
+  type RulesByHash,
+} from "./ruleMeaning"
 import { ruleTokens } from "./ruleTokens"
 import { runInSlices } from "./slices"
 import { ruleEncoder } from "../../../modules/rule-encoder"
@@ -23,18 +28,19 @@ const VECTOR_FILES: Readonly<Record<string, () => number>> = {
   "scryve.rules.fab": () => require("../../../assets/rules/fab.vectors") as number,
 }
 
-const vectorsOf = new WeakMap<ComprehensiveRules, Promise<RuleVectors>>()
+const hashed = new WeakMap<ComprehensiveRules, Promise<RulesByHash>>()
 
-function loadVectors(rules: ComprehensiveRules, file: () => number) {
-  const existing = vectorsOf.get(rules)
+function prepareRules(rules: ComprehensiveRules) {
+  const existing = hashed.get(rules)
   if (existing) return existing
-  const created = Asset.fromModule(file())
-    .downloadAsync()
-    .then((asset) => new File(asset.localUri ?? asset.uri).arrayBuffer())
-    .then((bytes) => runInSlices(readRuleVectors(rules, bytes)))
-  vectorsOf.set(rules, created)
-  created.catch(() => vectorsOf.delete(rules))
+  const created = runInSlices(rulesByHash(rules))
+  hashed.set(rules, created)
   return created
+}
+
+async function nearestTo(encoder: NonNullable<typeof ruleEncoder>, query: string, file: number) {
+  const { localUri } = await Asset.fromModule(file).downloadAsync()
+  return localUri ? encoder.nearest(ruleTokens(query), localUri, NEAREST_STATEMENTS) : []
 }
 
 function openedBy(source: TextRules, result: RuleSearchResult) {
@@ -62,18 +68,16 @@ export function useRuleSearch(
     const file = source && VECTOR_FILES[source.cacheKey]
     if (!ruleEncoder || !file || !rules || !searchesByMeaning(query, byWords)) return
     const encoder = ruleEncoder
+    const preparing = prepareRules(rules)
     let active = true
     const timer = setTimeout(async () => {
       try {
-        const [vectors, search] = await Promise.all([
-          loadVectors(rules, file),
-          encoder.encode(ruleTokens(query)),
-        ])
+        const [byHash, nearest] = await Promise.all([preparing, nearestTo(encoder, query, file())])
         if (!active) return
-        const results = await runInSlices(
-          rankByMeaning(vectors, search, byWords, (result) => openedBy(source, result)),
+        const results = rankByMeaning(byHash, nearest, byWords, (result) =>
+          openedBy(source, result),
         )
-        if (active) setRanked({ rules, query, results })
+        setRanked({ rules, query, results })
       } catch {
         // why: without the model or its files, the word matches already on screen stand.
       }
