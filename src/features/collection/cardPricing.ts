@@ -72,6 +72,7 @@ export interface PrintingPriceSummary {
   retailCents?: number
   /** why: another store's price, only when TCGplayer has none. */
   otherCents?: number
+  otherStore?: OtherStore
   buylistCents?: number
   eurCents?: number
   updatedAt?: string
@@ -127,11 +128,12 @@ export function summarizePrintingPrices(
   const tcg = pickPriceCents(rows, "tcgplayer", normalizedFinish, "retailCents")
   const ckBuylist = pickPriceCents(rows, "cardkingdom_buylist", normalizedFinish, "buylistCents")
   const eur = pickPriceCents(rows, "cardmarket", normalizedFinish, "retailCents")
-  const otherCents =
-    tcg === undefined ? scale(pickOtherStore(rows, normalizedFinish)?.cents) : undefined
+  const other = tcg === undefined ? pickOtherStore(rows, normalizedFinish) : undefined
+  const otherCents = scale(other?.cents)
   return {
     retailCents: scale(tcg) ?? (countOtherStores ? otherCents : undefined),
     otherCents,
+    otherStore: other?.store,
     buylistCents: scale(ckBuylist),
     eurCents: scale(eur),
     updatedAt: rows[0]?.updatedAt,
@@ -162,6 +164,11 @@ export function bestCardPrice(
       }
   }
   return undefined
+}
+
+export function summaryPrice(summary: PrintingPriceSummary): CardPrice | undefined {
+  const cents = summary.otherCents ?? summary.retailCents
+  return cents === undefined ? undefined : { cents, store: summary.otherStore }
 }
 
 /** why: what a price adds to a total: another store's counts only when the player chose that. */

@@ -256,7 +256,7 @@ describe("PrintingList grid onLayout stability", () => {
                 finishes: ["nonfoil"],
               },
             ]}
-            priceCents={() => 150}
+            price={() => ({ cents: 150 })}
             onPick={jest.fn()}
           />
         </Profiler>

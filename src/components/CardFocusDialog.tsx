@@ -33,7 +33,6 @@ import { TextAction } from "@/components/TextAction"
 import {
   bestPriceByPrinting,
   listCardPrintings,
-  preferredFinish,
   type CardPrice,
   type OtherStore,
 } from "@/features/collection/cardPricing"
@@ -791,11 +790,7 @@ export function CardFocusDialog({
             fill
             printings={printings}
             selectedPrintingId={focusedPrinting?.printingId}
-            priceCents={(item) => {
-              const price = printingPrices.get(item.printingId)
-              return price?.store ? undefined : price?.cents
-            }}
-            finishOf={(item) => preferredFinish(item)}
+            price={(item) => printingPrices.get(item.printingId)}
             onPick={(item) => {
               setSelectedPrintingId(item.printingId)
               setPrintingsOpen(false)

@@ -28,6 +28,7 @@ import {
   normalizePrintingName,
   preferredFinish,
   resolveCardPrinting,
+  summaryPrice,
   unitPrice,
   unitRetailCents,
 } from "./cardPricing"
@@ -38,12 +39,11 @@ import {
   findCollectionEntries,
   updateCollectionEntry,
 } from "./collectionStore"
-import { MissingPrice, UnpricedDetail } from "./MissingPrice"
+import { PricedDetail, PriceText } from "./MissingPrice"
 import { useOtherStores } from "./otherStores"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import { systemCommerceCapabilities } from "./systemCapabilities"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
-import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 import { DEFAULT_DECK_GAME } from "../../../convex/lib/deckGames"
 import { canReadCardText } from "../../../modules/card-text-reader"
 
@@ -103,21 +103,11 @@ function tradeItemDetail(item: TradeItem) {
 }
 
 function TradeItemDetail({ game, item }: { game: string; item: TradeItem }) {
-  const { retailCents, otherCents } = unitPrice(game, item)
+  const unit = summaryPrice(unitPrice(game, item))
+  const price = unit && { ...unit, cents: unit.cents * item.quantity }
   const detail = tradeItemDetail(item)
-  const total = retailCents && retailCents * item.quantity
-  if (total && !otherCents) return joinParts([detail, formatCurrency(total, "USD")])
-  return (
-    <UnpricedDetail
-      size="xs"
-      game={localizedCatalogGame(game, item.language)}
-      printingId={item.printingId}
-      finish={item.finish}
-      quantity={item.quantity}
-      countedCents={total}
-      detail={detail}
-    />
-  )
+  if (price && !price.store) return joinParts([detail, formatCurrency(price.cents, "USD")])
+  return <PricedDetail size="xs" price={price} detail={detail} />
 }
 
 export function TradeCalculatorModal({
@@ -335,7 +325,9 @@ export function TradeCalculatorModal({
 
   const renderPrinting = ({ item: printing }: { item: CatalogPrinting }) => {
     const rowFinish = preferredFinish(printing, DEFAULT_FINISH)
-    const price = lookupPrintingPrice(game, printing.printingId, rowFinish, DEFAULT_CONDITION)
+    const price = summaryPrice(
+      lookupPrintingPrice(game, printing.printingId, rowFinish, DEFAULT_CONDITION),
+    )
     return (
       <TouchableOpacity
         accessibilityRole="button"
@@ -364,17 +356,7 @@ export function TradeCalculatorModal({
             `#${printing.collectorNumber}`,
           ])}
         />
-        {price.retailCents !== undefined && price.otherCents === undefined ? (
-          <Text size="xs" text={formatCurrency(price.retailCents, "USD")} />
-        ) : (
-          <MissingPrice
-            size="xs"
-            game={game}
-            printingId={printing.printingId}
-            finish={rowFinish}
-            countedCents={price.retailCents}
-          />
-        )}
+        <PriceText size="xs" price={price} />
       </TouchableOpacity>
     )
   }

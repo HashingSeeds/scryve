@@ -20,10 +20,15 @@ import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
 import { CardFinishOverlay } from "./CardFinishOverlay"
-import { listCardPrintings, summarizePrintingPrices } from "./cardPricing"
+import {
+  listCardPrintings,
+  summarizePrintingPrices,
+  summaryPrice,
+  type CardPrice,
+} from "./cardPricing"
 import { CardSearchPane, type CardSearchPaneProps } from "./CardSearchPane"
 import { useCatalogSync } from "./catalogSync"
-import { MissingPrice } from "./MissingPrice"
+import { PriceText } from "./MissingPrice"
 import { NoPriceActions } from "./NoPriceActions"
 import { useOtherStores } from "./otherStores"
 import {
@@ -258,8 +263,8 @@ export function PrintingPickerSheet({
     [priceRowsByPrinting, resolveFinishForPrinting, condition, otherStores],
   )
 
-  const priceCentsForPrinting = useCallback(
-    (item: CatalogPrinting) => priceSummaryForPrinting(item).retailCents,
+  const priceForPrinting = useCallback(
+    (item: CatalogPrinting) => summaryPrice(priceSummaryForPrinting(item)),
     [priceSummaryForPrinting],
   )
 
@@ -288,24 +293,13 @@ export function PrintingPickerSheet({
   const previewPriceCents = previewPrice.retailCents
   const previewLacksPrice = previewPriceCents === undefined || previewPrice.otherCents !== undefined
   const conditionPrices = useMemo(() => {
-    const map = new Map<CardCondition, number | undefined>()
+    const map = new Map<CardCondition, CardPrice | undefined>()
     if (!conditionOpen || !previewPrinting) return map
     for (const option of CONDITIONS) {
-      const cents =
-        option === condition
-          ? previewPriceCents
-          : priceSummaryForPrinting(previewPrinting, previewFinish, option).retailCents
-      map.set(option, cents)
+      map.set(option, summaryPrice(priceSummaryForPrinting(previewPrinting, previewFinish, option)))
     }
     return map
-  }, [
-    conditionOpen,
-    previewPrinting,
-    condition,
-    previewPriceCents,
-    previewFinish,
-    priceSummaryForPrinting,
-  ])
+  }, [conditionOpen, previewPrinting, previewFinish, priceSummaryForPrinting])
   const previewImageUrl = previewPrinting?.imageUrl ?? previewPrinting?.smallImageUrl
   const showFilter = printings.length > 1
   const isFullSheet = isSearching || printings.length > 2
@@ -407,14 +401,11 @@ export function PrintingPickerSheet({
                   text={formatCurrency(previewPriceCents, "USD")}
                 />
               ) : (
-                <MissingPrice
+                <PriceText
                   testID="printing-picker-no-price"
                   stacked
                   size="sm"
-                  game={game}
-                  printingId={previewPrinting.printingId}
-                  finish={previewFinish}
-                  countedCents={previewPriceCents}
+                  price={summaryPrice(previewPrice)}
                 />
               )}
               {previewImageUrl ? (
@@ -593,8 +584,7 @@ export function PrintingPickerSheet({
               />
             )
           }
-          priceCents={priceCentsForPrinting}
-          finishOf={resolveFinishForPrinting}
+          price={priceForPrinting}
           onPick={(item) => {
             setConditionOpen(false)
             if (!choosesCopy) {
@@ -654,7 +644,7 @@ export function PrintingPickerSheet({
             >
               {CONDITIONS.map((option) => {
                 const selected = option === condition
-                const cents = conditionPrices.get(option)
+                const optionPrice = conditionPrices.get(option)
                 const shortCode = translate(`decks:cardScan.condition.${option}`)
                 const fullName = translate(`decks:cardScan.conditionName.${option}`)
                 return (
@@ -678,12 +668,13 @@ export function PrintingPickerSheet({
                       />
                       <Text size="xs" tone="dim" text={shortCode} />
                     </View>
-                    {cents !== undefined ? (
-                      <Text
+                    {optionPrice ? (
+                      <PriceText
+                        stacked
                         size="xs"
                         weight="semiBold"
                         style={[$tabular, selected && { color: theme.colors.tint }]}
-                        text={formatCurrency(cents, "USD")}
+                        price={optionPrice}
                       />
                     ) : null}
                   </TouchableOpacity>

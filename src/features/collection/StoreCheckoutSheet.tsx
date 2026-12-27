@@ -635,7 +635,10 @@ export function StoreCheckoutSheet({
             disabled={(printing) =>
               !storeSells(store, printing, pickerCents.get(printing.printingId))
             }
-            priceCents={(printing) => pickerCents.get(printing.printingId)}
+            price={(printing) => {
+              const cents = pickerCents.get(printing.printingId)
+              return cents === undefined ? undefined : { cents }
+            }}
             onPick={(printing) => {
               onPicksChange((current) => ({
                 ...current,

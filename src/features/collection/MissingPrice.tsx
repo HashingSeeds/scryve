@@ -26,18 +26,34 @@ export function cardPriceText({ cents, store }: CardPrice): string | undefined {
   return translate("decks:collection.otherStorePrice", { price, store: STORES[store] })
 }
 
-function missingPrice(
-  { game, printingId, finish, quantity = 1, countedCents }: UnpricedCopy,
-  hidden: boolean,
-) {
-  const other = hidden ? undefined : otherStorePrice(game, printingId, finish)
-  if (!other) return { text: translate("decks:collection.noPrice") }
-  const price = formatCurrency(countedCents || other.cents * quantity, "USD")
-  const store = STORES[other.store]
-  return {
-    text: translate("decks:collection.otherStorePrice", { price, store }),
-    stacked: `${price}\n${store}`,
-  }
+function missingPrice({ game, printingId, finish, quantity = 1, countedCents }: UnpricedCopy) {
+  const other = otherStorePrice(game, printingId, finish)
+  return other && { ...other, cents: countedCents || other.cents * quantity }
+}
+
+type PriceTextProps = Omit<TextProps, "text" | "tx"> & { price?: CardPrice; stacked?: boolean }
+
+export function PriceText({ price, stacked, style, ...rest }: PriceTextProps) {
+  const { theme } = useAppTheme()
+  useOtherStores()
+  const text = price && cardPriceText(price)
+  const store = text ? price?.store : undefined
+  return (
+    <Text
+      {...rest}
+      style={[
+        !text && { color: theme.colors.textDim },
+        store && { color: theme.colors.warning },
+        store && stacked && $stacked,
+        style,
+      ]}
+      text={
+        price && store && stacked
+          ? [formatCurrency(price.cents, "USD"), STORES[store]].join("\n")
+          : (text ?? translate("decks:collection.noPrice"))
+      }
+    />
+  )
 }
 
 export function MissingPrice({
@@ -46,40 +62,36 @@ export function MissingPrice({
   finish,
   quantity,
   countedCents,
-  stacked,
-  style,
   ...rest
-}: UnpricedCopy & { stacked?: boolean } & Omit<TextProps, "text" | "tx" | "tone">) {
-  const { theme } = useAppTheme()
-  const { choice } = useOtherStores()
-  const shown = missingPrice(
-    { game, printingId, finish, quantity, countedCents },
-    choice === "hide",
-  )
+}: UnpricedCopy & Omit<PriceTextProps, "price">) {
   return (
-    <Text
+    <PriceText
       {...rest}
-      style={[
-        { color: shown.stacked ? theme.colors.warning : theme.colors.textDim },
-        stacked && $stacked,
-        style,
-      ]}
-      text={(stacked && shown.stacked) || shown.text}
+      price={missingPrice({ game, printingId, finish, quantity, countedCents })}
     />
   )
 }
 
 // why: the price leads so a one-line row that runs out of room never cuts off the store's name.
-export function UnpricedDetail({
+export function PricedDetail({
+  price,
   detail,
-  ...copy
-}: UnpricedCopy & Pick<TextProps, "size"> & { detail: string }) {
+  size,
+}: Pick<PriceTextProps, "price" | "size"> & { detail: string }) {
   return (
     <>
-      <MissingPrice {...copy} />
+      <PriceText size={size} price={price} />
       {detail ? `${separator("common:separator")}${detail}` : null}
     </>
   )
+}
+
+export function UnpricedDetail({
+  detail,
+  size,
+  ...copy
+}: UnpricedCopy & Pick<TextProps, "size"> & { detail: string }) {
+  return <PricedDetail price={missingPrice(copy)} size={size} detail={detail} />
 }
 
 const $stacked: TextStyle = { textAlign: "right" }
