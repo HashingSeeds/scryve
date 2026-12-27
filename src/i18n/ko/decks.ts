@@ -558,7 +558,13 @@ export default {
     syncingPrices: "가격 동기화 중…",
     syncingCollection: "컬렉션 동기화 중…",
     collectionSyncFailed: "컬렉션 동기화에 실패하여 다시 시도 중",
-    savedOnDevice: "컬렉션은 이 기기에 저장됩니다. Pro에서는 계정에 동기화됩니다.",
+    savedOnDevice: "컬렉션이 이 기기에 저장됩니다.",
+    savedOnAndroid:
+      "컬렉션이 이 기기에 저장됩니다. Google 휴대폰 백업은 서로 다른 카드 약 {{limit}}종까지 저장할 수 있습니다.",
+    savedOnAndroidFull:
+      "컬렉션이 이 기기에 저장됩니다. Google 휴대폰 백업은 서로 다른 카드 약 {{limit}}종까지 저장할 수 있어 용량이 너무 클 수 있습니다.",
+    proSyncs: "Pro는 계정에 최대 {{limit}}종까지 동기화합니다. 사본을 내보낼 수도 있습니다.",
+    vendorSyncs: "Vendor는 계정에 최대 {{limit}}종까지 동기화합니다. 사본을 내보낼 수도 있습니다.",
     savedInBrowser: "컬렉션은 이 브라우저에만 저장됩니다.",
     collectionSyncFull: "컬렉션이 너무 커서 동기화할 수 없습니다",
     claim: {

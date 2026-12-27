@@ -589,7 +589,14 @@ export default {
     syncingPrices: "Sincronizando precios…",
     syncingCollection: "Sincronizando colección…",
     collectionSyncFailed: "Error al sincronizar la colección, reintentando",
-    savedOnDevice: "Tu colección se guarda en este dispositivo. Pro la sincroniza con tu cuenta.",
+    savedOnDevice: "Tu colección se guarda en este dispositivo.",
+    savedOnAndroid:
+      "Tu colección se guarda en este dispositivo. La copia de seguridad de Google del teléfono tiene un límite aproximado de cartas diferentes ({{limit}}).",
+    savedOnAndroidFull:
+      "Tu colección se guarda en este dispositivo. Puede ser demasiado grande para la copia de seguridad de Google del teléfono, que tiene un límite aproximado de cartas diferentes ({{limit}}).",
+    proSyncs: "Pro sincroniza hasta {{limit}} con tu cuenta. También puedes exportar una copia.",
+    vendorSyncs:
+      "Vendor sincroniza hasta {{limit}} con tu cuenta. También puedes exportar una copia.",
     savedInBrowser: "Tu colección se guarda solo en este navegador.",
     collectionSyncFull: "Colección demasiado grande para sincronizar",
     claim: {

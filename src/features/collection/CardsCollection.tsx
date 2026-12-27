@@ -107,6 +107,7 @@ import { collectionPage, collectionPricesSettling, collectionTotals } from "./co
 import type { DeckOwnershipItem } from "./deckOwnership"
 import { UnpricedDetail } from "./MissingPrice"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
+import { SavedHereNote } from "./SavedHereNote"
 import {
   addScannedCopy,
   changeScannedCopy,
@@ -1234,18 +1235,7 @@ function CollectionView({
         showValue={showValue}
         onPress={() => openView({ kind: "all" })}
       />
-      {savedHereOnly && totals.cards > 0 ? (
-        <Text
-          testID="collection-saved-here"
-          size="xs"
-          tone="dim"
-          tx={
-            Platform.OS === "web"
-              ? "decks:collection.savedInBrowser"
-              : "decks:collection.savedOnDevice"
-          }
-        />
-      ) : null}
+      {savedHereOnly && totals.entries > 0 ? <SavedHereNote entries={totals.entries} /> : null}
       {totals.unconfirmedCards > 0 ? (
         <TextAction
           testID="collection-confirm-printings"

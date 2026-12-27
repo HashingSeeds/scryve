@@ -565,7 +565,15 @@ export default {
     syncingPrices: "価格を同期中…",
     syncingCollection: "コレクションを同期中…",
     collectionSyncFailed: "コレクションの同期に失敗しました。再試行しています",
-    savedOnDevice: "コレクションはこのデバイスに保存されます。Proではアカウントに同期されます。",
+    savedOnDevice: "コレクションはこのデバイスに保存されています。",
+    savedOnAndroid:
+      "コレクションはこのデバイスに保存されています。Googleのスマートフォンバックアップには約{{limit}}種類のカードを保存できます。",
+    savedOnAndroidFull:
+      "コレクションはこのデバイスに保存されています。Googleのスマートフォンバックアップには約{{limit}}種類のカードしか保存できないため、大きすぎる可能性があります。",
+    proSyncs:
+      "Proでは最大{{limit}}種類をアカウントに同期できます。コピーをエクスポートすることもできます。",
+    vendorSyncs:
+      "Vendorでは最大{{limit}}種類をアカウントに同期できます。コピーをエクスポートすることもできます。",
     savedInBrowser: "コレクションはこのブラウザにのみ保存されます。",
     collectionSyncFull: "コレクションが大きすぎて同期できません",
     claim: {
