@@ -31,9 +31,14 @@ function missingPrice({ game, printingId, finish, quantity = 1, countedCents }: 
   return other && { ...other, cents: countedCents || other.cents * quantity }
 }
 
-type PriceTextProps = Omit<TextProps, "text" | "tx"> & { price?: CardPrice; stacked?: boolean }
+type PriceTextProps = Omit<TextProps, "text" | "tx"> & {
+  price?: CardPrice
+  stacked?: boolean
+  /** why: `style` may set its own color, so this one applies last, and only when another store's price shows. */
+  storeStyle?: TextStyle
+}
 
-export function PriceText({ price, stacked, style, ...rest }: PriceTextProps) {
+export function PriceText({ price, stacked, style, storeStyle, ...rest }: PriceTextProps) {
   const { theme } = useAppTheme()
   useOtherStores()
   const text = price && cardPriceText(price)
@@ -46,6 +51,7 @@ export function PriceText({ price, stacked, style, ...rest }: PriceTextProps) {
         store && { color: theme.colors.warning },
         store && stacked && $stacked,
         style,
+        store && storeStyle,
       ]}
       text={
         price && store && stacked

@@ -3451,15 +3451,7 @@ function ScanSession({
                                   style={[$onCamera, $readoutName]}
                                   text={cardLabel(displayCard)}
                                 />
-                                {displaySlot
-                                  ? null
-                                  : renderPrice(displayCard, {
-                                      ...READOUT_PRICE,
-                                      style: [
-                                        READOUT_PRICE.style,
-                                        shownPrice(displayCard)?.price?.store && $onCameraWarn,
-                                      ],
-                                    })}
+                                {displaySlot ? null : renderPrice(displayCard, READOUT_PRICE)}
                               </View>
                               {lastDetails ||
                               slotStatus ||
@@ -4841,10 +4833,11 @@ const $previewThumbClip: ViewStyle = {
   overflow: "hidden",
   borderRadius: radius.xs,
 }
-type PriceTextProps = Pick<TextProps, "weight" | "style">
+type PriceTextProps = Pick<ComponentProps<typeof PriceText>, "weight" | "style" | "storeStyle">
 const READOUT_PRICE: PriceTextProps = {
   weight: "semiBold",
   style: [$onCamera, $tabular, { flexShrink: 0 }],
+  storeStyle: $onCameraWarn,
 }
 const REVIEW_PRICE: PriceTextProps = { weight: "medium", style: $tabular }
 const $hintSlot: ViewStyle = {
