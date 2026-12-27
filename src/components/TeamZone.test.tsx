@@ -1,4 +1,4 @@
-import { Dimensions, StyleSheet, type ViewStyle } from "react-native"
+import { Dimensions, PixelRatio, StyleSheet, type ViewStyle } from "react-native"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { createLocalGame } from "@/features/game/domain"
@@ -162,4 +162,75 @@ describe("a team zone's total and its commander damage grid", () => {
       expect(nameEnd).toBeLessThan(lifeStart)
     },
   )
+})
+
+/** why: Jest lays nothing out, so this measures the row as the app does, from the pixel its start lands on to the pixel its end lands on. */
+it("a turn chip's row settles in place on a sideways zone", () => {
+  act(() => Dimensions.set({ window: { ...PHONE, scale: 2, fontScale: 3 } }))
+  const { players } = createLocalGame({
+    players: Array.from({ length: 8 }, (_, seat) => ({ name: `P${seat + 1}`, color: "#41476E" })),
+    startingLife: 60,
+    system: "mtg",
+    format: "commander",
+    now: 1,
+  })
+  const turnPlayer = players[2]!
+  const view = render(
+    <ThemeProvider>
+      <PlayerGrid
+        players={players}
+        teams={[0, 2, 4, 6].map((at) => players.slice(at, at + 2).map(({ id }) => id))}
+        layoutVariant="tabletop"
+        commanderDamage={{ incomingFor: () => ({}), lethal: 21, commit: jest.fn() }}
+        dice={{
+          seatFor: () => undefined,
+          chipsFor: ({ id }) =>
+            id === turnPlayer.id
+              ? [
+                  {
+                    kind: "turn",
+                    state: {
+                      turn: { playerId: id, number: 1, startedAt: 1, operationId: "start" },
+                      canPress: true,
+                      nameOf: () => "P3",
+                      passLabelShown: true,
+                      onStart: jest.fn(),
+                      onPass: jest.fn(),
+                      onLongPress: jest.fn(),
+                    },
+                  },
+                ]
+              : [],
+          onPressSeat: jest.fn(),
+          onChoose: jest.fn(),
+          onPressChip: jest.fn(),
+        }}
+        onChange={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  const layOut = (testID: string, layout: { x: number; width: number; height: number }) =>
+    fireEvent(view.getByTestId(testID), "layout", { nativeEvent: { layout: { y: 0, ...layout } } })
+  const rowLeft = () =>
+    Number(StyleSheet.flatten(view.getByTestId("life-identity-row-seat-3").props.style).left)
+
+  const card = { width: 185.5, height: 253 }
+  const rowWidth = 298.85
+  const layerLeft = (card.width - card.height) / 2
+  const snap = PixelRatio.roundToNearestPixel
+  layOut("player-grid", { x: 0, ...PHONE })
+  layOut("life-card-seat-3", { x: 0, ...card })
+  layOut("commander-strip-seat-3", { x: 0, width: 54, height: 78 })
+
+  const lefts = Array.from({ length: 6 }, () => {
+    const start = layerLeft + rowLeft()
+    layOut("life-identity-row-seat-3", {
+      x: snap(rowLeft()),
+      width: snap(start + rowWidth) - snap(start),
+      height: 40,
+    })
+    return rowLeft()
+  })
+  expect(lefts.at(-1)).toBeLessThan(0)
+  expect(lefts.at(-1)).toBe(lefts.at(-2))
 })
