@@ -17,6 +17,8 @@ import { decideCollectionClaim, useCollectionClaim } from "./collectionClaim"
 import { decideToBuyClaim, type ToBuyClaim, useToBuyClaim } from "./toBuyStore"
 
 const PREVIEW_CARDS = 3
+const ROW_HEIGHT = 24
+const LIST_MAX_HEIGHT = 220
 
 export function CollectionClaimPrompt() {
   const cards = useCollectionClaim()
@@ -91,12 +93,12 @@ function ToBuyQuestion({ claim }: { claim: ToBuyClaim }) {
         />
       </View>
       {open ? (
-        <View style={$list}>
+        <View style={{ height: Math.min(LIST_MAX_HEIGHT, claim.entries.length * ROW_HEIGHT) }}>
           <List
             testID="claim-to-buy-list"
             data={claim.entries}
             keyExtractor={({ game, entry }) => `${game}:${entry.id}`}
-            estimatedItemSize={24}
+            estimatedItemSize={ROW_HEIGHT}
             renderItem={({ item: { entry } }) => (
               <View style={themed($row)}>
                 <Text size="sm" numberOfLines={1} style={$name} text={entry.name} />
@@ -146,4 +148,3 @@ const $row: ThemedStyle<ViewStyle> = ({ spacing }) => ({ flexDirection: "row", g
 const $name: TextStyle = { flex: 1 }
 const $button: ViewStyle = { minHeight: 48 }
 const $later: ViewStyle = { alignSelf: "center" }
-const $list: ViewStyle = { height: 220 }
