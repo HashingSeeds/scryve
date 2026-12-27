@@ -630,6 +630,13 @@ function openNativeDb(): SQLiteDatabase {
     WHERE printing_unconfirmed = 1 AND deleted_at IS NULL AND (retail_cents <> 0 OR buylist_cents <> 0)
   `)
   db.execSync(CLAIM_REOPENED_TRIGGERS)
+  // why: an older bundle's INSERT OR REPLACE skips the delete trigger, so the row it replaces would stay in the totals even after that bundle deletes it.
+  db.execSync(`
+    CREATE TRIGGER IF NOT EXISTS collection_entry_replaced BEFORE INSERT ON collection_entries
+      WHEN NEW.name_key = '' BEGIN
+      DELETE FROM collection_entries WHERE owner_scope = NEW.owner_scope AND id = NEW.id;
+    END;
+  `)
   cachedDb = db
   return db
 }
