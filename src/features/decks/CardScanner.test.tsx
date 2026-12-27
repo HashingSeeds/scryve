@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react"
+import { Modal } from "react-native"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 
 import { catalogDb } from "@/storage/catalogDb"
@@ -428,4 +429,40 @@ it("restores a removed card at the price that arrived while it was gone", async 
   await settle(() => fireEvent.press(view.getByTestId("card-scan-undo")))
   expect(within(view.getByTestId(/^card-scan-review-row-/)).getByText("$1.57")).toBeTruthy()
   fetcher.mockRestore()
+})
+
+it("Android back closes the open menu, then the scanner", async () => {
+  const onClose = jest.fn()
+  const pick = jest.fn()
+  const { view } = await scanFrames(false, [], {
+    onClose,
+    into: { title: "Scan into Unsorted", options: [{ id: "box", label: "Box", onPress: pick }] },
+  })
+  const back = () => act(async () => view.UNSAFE_getByType(Modal).props.onRequestClose())
+  fireEvent.press(view.getByTestId("card-scan-into-empty"))
+  expect(view.queryByRole("button", { name: "Done" })).toBeNull()
+  await back()
+  expect(view.queryByTestId("card-scan-into-sheet")).toBeNull()
+  expect(onClose).not.toHaveBeenCalled()
+
+  fireEvent.press(view.getByTestId("card-scan-into-empty"))
+  fireEvent.press(view.getByText("Box"))
+  expect(pick).toHaveBeenCalledTimes(1)
+  expect(view.queryByTestId("card-scan-into-sheet")).toBeNull()
+  await back()
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it("one sheet opens at a time, and settings asked for along with search opens after it", async () => {
+  const { view } = await scanFrames(false, [])
+  act(() => {
+    fireEvent.press(view.getByTestId("card-scan-search"))
+    fireEvent.press(view.getByTestId("card-scan-settings"))
+  })
+  expect(view.queryByTestId("card-scan-settings-sheet")).toBeNull()
+  fireEvent.press(view.getByTestId("card-search-cancel"))
+  expect(view.getByTestId("card-scan-settings-sheet")).toBeTruthy()
+
+  fireEvent.press(view.getByTestId("card-scan-search"))
+  expect(view.queryByTestId("card-search-cancel")).toBeNull()
 })
