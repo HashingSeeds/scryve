@@ -1232,7 +1232,7 @@ describe("LocalGameRepository sign-in claims", () => {
     expect(listener).toHaveBeenCalledTimes(1)
   })
 
-  it("hands a deleted account's games to the device without their upload state", () => {
+  it("hands a deleted account's games to the device, never to be uploaded", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const deleted = makeGame(1)
     const other = makeGame(3)
@@ -1248,7 +1248,7 @@ describe("LocalGameRepository sign-in claims", () => {
     const account = { ownerId: repository.getDeviceId(), mePlayerId: deleted.players[1].id }
     const visible = repository.loadHistory().filter((game) => localGameVisibleTo(game))
     expect(visible).toEqual([expect.objectContaining({ id: deleted.id, account })])
-    expect(visible[0].publish).toBeUndefined()
+    expect(repository.pendingPublishes("owner-a")).toEqual([])
     expect(repository.loadHistoryDetail(deleted.id)?.game.account).toEqual(account)
     expect(repository.loadActiveGame()?.account).toEqual({ ownerId: repository.getDeviceId() })
     expect(repository.pendingPublishes("owner-b").map(({ id }) => id)).toEqual([other.id])

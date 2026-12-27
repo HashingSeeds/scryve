@@ -1403,12 +1403,7 @@ export class LocalGameRepository {
   releaseAccountGames(ownerId: string): void {
     const deviceId = this.getDeviceId()
     const history = this.loadHistory()
-    const next = history.map((game) => {
-      const released = releaseGameToDevice(game, ownerId, deviceId)
-      if (released === game) return game
-      const { publish: _publish, matchPublish: _matchPublish, ...local } = released
-      return local
-    })
+    const next = history.map((game) => releaseGameToDevice(game, ownerId, deviceId))
     const active = this.loadActiveGame()
     const activeReleased = active && releaseGameToDevice(active, ownerId, deviceId)
     if (activeReleased && activeReleased !== active) this.saveActiveGame(activeReleased)
