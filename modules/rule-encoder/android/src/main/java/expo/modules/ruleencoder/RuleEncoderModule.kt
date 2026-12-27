@@ -16,7 +16,6 @@ private class RuleVectors(private val rows: ByteArray, private val size: Int) {
   private val count = data.getInt(0)
   private val hashes = IntArray(count) { data.getInt(4 + it * 4) }
 
-  /** why: hash, score, hash, score: one flat list crosses to JavaScript much faster than objects. */
   fun nearest(search: FloatArray, limit: Int): DoubleArray {
     val start = 4 + count * 4
     val scores = FloatArray(count) { row ->
@@ -40,6 +39,7 @@ class RuleEncoderModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("RuleEncoder")
 
+    // why: closing the interpreter in OnDestroy can free it under a running search; it frees itself once unreachable.
     AsyncFunction("nearest") { ids: IntArray, vectorsUri: String, limit: Int ->
       val encoder = interpreter ?: load().also { interpreter = it }
       val vector = Array(1) { FloatArray(encoder.getOutputTensor(0).shape()[1]) }
@@ -47,11 +47,6 @@ class RuleEncoderModule : Module() {
       vectors
         .getOrPut(vectorsUri) { RuleVectors(File(URI(vectorsUri)).readBytes(), vector[0].size) }
         .nearest(vector[0], limit)
-    }
-
-    OnDestroy {
-      interpreter?.close()
-      interpreter = null
     }
   }
 

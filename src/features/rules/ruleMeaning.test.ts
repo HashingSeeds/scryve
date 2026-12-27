@@ -83,6 +83,11 @@ describe("rules search by meaning", () => {
     const term: RuleSearchResult = { kind: "term", entry: { term: "Ward", text: "" } }
     expect(searchesByMeaning("702.9b", [])).toBe(false)
     expect(searchesByMeaning("ward", [term])).toBe(false)
+    const variants: RuleSearchResult = {
+      kind: "term",
+      entry: { term: "Kicker, Kicked", text: "" },
+    }
+    expect(searchesByMeaning("kicked", [variants])).toBe(false)
     expect(searchesByMeaning("does ward stop it", [term])).toBe(true)
   })
 

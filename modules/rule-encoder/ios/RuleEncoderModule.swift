@@ -14,7 +14,6 @@ private struct RuleVectors {
     count = bytes.withUnsafeBytes { Int($0.loadUnaligned(as: Int32.self)) }
   }
 
-  /// why: hash, score, hash, score: one flat list crosses to JavaScript much faster than objects.
   func nearest(_ search: [Float], _ limit: Int) -> [Double] {
     bytes.withUnsafeBytes { raw in
       let rows = raw.baseAddress!.advanced(by: 4 + count * 4).assumingMemoryBound(to: Int8.self)
@@ -46,11 +45,11 @@ public class RuleEncoderModule: Module {
       self.vectors[vectorsUri] = rules
       return rules.nearest(search, limit)
     }
+  }
 
-    OnDestroy {
-      if let interpreter = self.interpreter { TfLiteInterpreterDelete(interpreter) }
-      self.interpreter = nil
-    }
+  // why: OnDestroy can run during a search and free the model under it; a running search keeps the module alive, so deinit cannot.
+  deinit {
+    if let interpreter { TfLiteInterpreterDelete(interpreter) }
   }
 
   private func load() throws -> OpaquePointer {

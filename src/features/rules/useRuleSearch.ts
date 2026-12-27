@@ -20,7 +20,6 @@ import { ruleTokens } from "./ruleTokens"
 import { runInSlices } from "./slices"
 import { ruleEncoder } from "../../../modules/rule-encoder"
 
-// why: reordering on every keystroke would move rows under a thumb, so meaning waits for a pause in typing.
 const TYPING_PAUSE_MS = 200
 
 const VECTOR_FILES: Readonly<Record<string, () => number>> = {
@@ -78,9 +77,7 @@ export function useRuleSearch(
           openedBy(source, result),
         )
         setRanked({ rules, query, results })
-      } catch {
-        // why: without the model or its files, the word matches already on screen stand.
-      }
+      } catch {}
     }, TYPING_PAUSE_MS)
     return () => {
       active = false

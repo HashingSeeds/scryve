@@ -45,7 +45,6 @@ export function useRulesSearchAnalytics(
   const key = search ? `${search.query}\n${search.results.join(",")}` : ""
   useEffect(() => {
     const next = latest.current.search
-    // why: results can reorder after a search was counted, which is not another search.
     if (next && next.query === counted.current) return
     clearTimeout(timer.current)
     counted.current = undefined

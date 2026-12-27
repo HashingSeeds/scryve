@@ -6,11 +6,11 @@ import {
   type Rule,
   type RuleSearchResult,
 } from "./comprehensiveRules"
+import { glossaryTerms, normalizeApostrophes } from "./keywords"
 import type { Sliced } from "./slices"
 
 const SCALE = 254
 export const NEAREST_STATEMENTS = 100
-// why: tuned on the practice searches. Higher lets word matches override meaning; the list keeps today's order where meaning is close to a tie.
 const WORD_WEIGHT = 0.3
 const WORD_OFFSET = 5
 const UNSEEN_GAP = 0.05
@@ -45,15 +45,13 @@ export function* rulesByHash(rules: ComprehensiveRules): Sliced<RulesByHash> {
   return found
 }
 
-/** why: a rule number or a glossary term typed in full names exactly what it wants, so meaning must not move it. */
 export function searchesByMeaning(query: string, byWords: readonly RuleSearchResult[]) {
-  const needle = query.trim().toLowerCase()
+  const needle = normalizeApostrophes(query.trim().toLowerCase())
   const [first] = byWords
-  if (first?.kind === "term" && first.entry.term.toLowerCase() === needle) return false
+  if (first?.kind === "term" && glossaryTerms(first.entry.term).includes(needle)) return false
   return needle.length > 2 && !normalizeRuleNumber(needle)
 }
 
-/** why: `nearest` alternates a statement's hash and its score, closest first, as the native module returns it. */
 export function rankByMeaning(
   rules: RulesByHash,
   nearest: readonly number[],

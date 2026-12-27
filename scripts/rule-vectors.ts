@@ -43,7 +43,6 @@ export function shareOfRulesWithVectors(system: "mtg" | "fab", rules: Comprehens
   return wanted.filter((hash) => known.has(hash)).length / wanted.length
 }
 
-// why: the same comparison the native module runs, so the evaluation needs no phone.
 export function nearestStatements(system: string) {
   const bytes = new Uint8Array(readFileSync(vectorFile(system))).buffer
   const [count] = new Int32Array(bytes, 0, 1)
