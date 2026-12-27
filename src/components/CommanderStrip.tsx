@@ -18,7 +18,7 @@ import { structurallyEqual } from "@/utils/structurallyEqual"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
-import type { CommanderBoardSeat } from "./commanderDamageLayout"
+import { GRID_SLOP, type CommanderBoardSeat } from "./commanderDamageLayout"
 import { flingKey, useFlingAnchors, useLandedValue } from "./CommanderFling"
 import { overlayTint } from "./LifeControls"
 import {
@@ -443,7 +443,6 @@ const FILLED_COUNT_CONTRAST = 4.5
 // why: before a seat's first hit its square holds its mark, faint, so the grid reads as the table without competing with real totals.
 const EMPTY_OPACITY = 0.4
 const EMPTY_MARK_SCALE = 1.1
-const GRID_SLOP = 8
 const $centered: ViewStyle = { justifyContent: "center" }
 const $empty: ViewStyle = { opacity: EMPTY_OPACITY }
 const $dealt: ViewStyle = { opacity: 1 }

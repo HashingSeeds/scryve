@@ -1,4 +1,13 @@
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react"
+import {
+  type ComponentProps,
+  Fragment,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import {
   AppState,
   Linking,
@@ -11,7 +20,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native"
-import type { ImageStyle, LayoutRectangle, TextStyle, ViewStyle } from "react-native"
+import type { ImageStyle, LayoutRectangle, StyleProp, TextStyle, ViewStyle } from "react-native"
 import { useCameraPermissions } from "expo-camera"
 import * as ScreenOrientation from "expo-screen-orientation"
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler"
@@ -32,10 +41,10 @@ import { BottomActionBar } from "@/components/BottomActionBar"
 import { Button } from "@/components/Button"
 import { CardImage } from "@/components/CardImage"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
-import { DialogCard } from "@/components/DialogCard"
-import { Header } from "@/components/Header"
+import { Header, HEADER_HEIGHT } from "@/components/Header"
 import { Icon, type IconTypes } from "@/components/Icon"
 import { List } from "@/components/List"
+import { SectionHeader } from "@/components/NumberLane"
 import { Screen } from "@/components/Screen"
 import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
@@ -57,6 +66,7 @@ import {
   useCatalogSync,
 } from "@/features/collection/catalogSync"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
+import { MissingPrice, UnpricedDetail } from "@/features/collection/MissingPrice"
 import { copyVariant, finishChoicesForPrinting } from "@/features/collection/printingFinishes"
 import {
   PrintingPickerSheet,
@@ -64,6 +74,7 @@ import {
 } from "@/features/collection/PrintingPickerSheet"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
 import {
+  supportsCardPricing,
   supportsCardScanning,
   systemCommerceCapabilities,
 } from "@/features/collection/systemCapabilities"
@@ -310,6 +321,7 @@ type AcceptOptions = {
 }
 
 const ALTERNATE_COUNT = 5
+const UNLOGGED_DRAFT_ID = -1
 const ADD_BATCH_SIZE = 10
 const ADD_BATCH_WAIT_MS = 1500
 // why: a tap meant for the readout or a button just after a card is added should not add it again.
@@ -335,6 +347,17 @@ const BASIC_LANDS = new Set([
 // why: the brand tint is close to red, so scan results use their own green and red.
 const SCAN_GREEN = "#34C759"
 const SCAN_RED = "#FF5C5C"
+
+function repriced(game: string, card: ScannedCard): ScannedCard {
+  if (!card.printingId) return card
+  const { retailCents, buylistCents } = lookupPrintingPrice(
+    localizedCatalogGame(game, card.language),
+    card.printingId,
+    card.finish,
+    card.condition,
+  )
+  return { ...card, retailCents, buylistCents }
+}
 
 function cardConfidenceLabel(card: ScannedCard) {
   const base = cardLabel(card)
@@ -613,7 +636,6 @@ export function ScanReplacePickerSheet({
 // why: a game switch remounts only the session inside, so the Modal stays presented instead of sliding away and back.
 export function CardScanner(props: CardScannerProps) {
   const requestCloseRef = useRef<() => void>(undefined)
-  const [initialPickerOpen, setInitialPickerOpen] = useState(Boolean(props.openGamePicker))
   useEffect(() => {
     void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(
       () => undefined,
@@ -622,13 +644,7 @@ export function CardScanner(props: CardScannerProps) {
   }, [])
   return (
     <Modal visible animationType="slide" onRequestClose={() => requestCloseRef.current?.()}>
-      <ScanSession
-        key={props.game}
-        {...props}
-        openGamePicker={initialPickerOpen}
-        onGamePickerClosed={() => setInitialPickerOpen(false)}
-        requestCloseRef={requestCloseRef}
-      />
+      <ScanSession key={props.game} {...props} requestCloseRef={requestCloseRef} />
     </Modal>
   )
 }
@@ -656,7 +672,6 @@ function ScanSession({
   sessionTotalCents,
   initialSetLock,
   openGamePicker = false,
-  onGamePickerClosed,
   into,
   deck,
   replaceTargets,
@@ -664,7 +679,6 @@ function ScanSession({
   onClose,
   requestCloseRef,
 }: CardScannerProps & {
-  onGamePickerClosed?: () => void
   requestCloseRef: RefObject<(() => void) | undefined>
 }) {
   const insets = useSafeAreaInsets()
@@ -692,6 +706,7 @@ function ScanSession({
   const hasPokemonLanguagePicker = jaCatalogGame !== game
   const supportsJaCatalog = hasPokemonLanguagePicker && supportsJapaneseCardText()
   const pokemonJaAvailable = useCatalogAvailable(jaCatalogGame, supportsJaCatalog)
+  const baseCatalogSync = useCatalogSync(game, false)
   const jaCatalogSync = useCatalogSync(jaCatalogGame, false)
   const jaCatalogReady =
     supportsJaCatalog && jaCatalogSync.version >= 0 && catalogDb.hasPrintings(jaCatalogGame)
@@ -838,11 +853,14 @@ function ScanSession({
   useEffect(() => {
     if (effectiveNameIndex && status === "loading") setStatus("looking")
   }, [effectiveNameIndex, status])
-  const [fixing, setFixing] = useState<ScannedCard>()
+  const [searching, setSearching] = useState<{ replacing?: ScannedCard }>()
+  const pickingFor = useRef<typeof searching>(undefined)
   const [previewing, setPreviewing] = useState<ScannedCard>()
   const [pickingPrinting, setPickingPrinting] = useState<{
     card: ScannedCard
     likely?: string[]
+    draft?: boolean
+    finish?: CardFinish
   }>()
   const [pickingFinish, setPickingFinish] = useState<ScannedCard>()
   const [reviewing, setReviewing] = useState(false)
@@ -926,6 +944,7 @@ function ScanSession({
   const pendingReplace = useRef<ScannedCard>(undefined)
   const [replacingCard, setReplacingCard] = useState<ScannedCard>()
   const [choosingInto, setChoosingInto] = useState(false)
+  const intoTriggers = useRef<{ empty?: LayoutRectangle; review?: LayoutRectangle }>({})
   const scannableSystems = useMemo(
     () => COLLECTION_GAMES.filter((id) => supportsCardScanning(id)),
     [],
@@ -933,7 +952,6 @@ function ScanSession({
   const [choosingGame, setChoosingGame] = useState(
     Boolean(openGamePicker && onGameChange && scannableSystems.length > 1),
   )
-  const pendingGame = useRef<CollectionGame>(undefined)
   const systemLabel = collectionGameLabel(game)
   const [setLockDraft, setSetLockDraft] = useState(initialSetLock?.toUpperCase() ?? "")
   const scanState = useRef(newScanSession())
@@ -962,7 +980,7 @@ function ScanSession({
   const scanningRef = useRef(false)
   const printingEditRevision = useRef(new Map<number, number>())
   const pendingEdits = useRef(new Map<number, Partial<ScannedCard>>())
-  const corrections = useRef(new Set<Promise<void>>())
+  const corrections = useRef(new Set<Promise<unknown>>())
   const [closing, setClosing] = useState(false)
   const closingRef = useRef(false)
   // why: native emits frames on its own clock; when JS falls behind, only the newest frame is worth reading.
@@ -1118,6 +1136,10 @@ function ScanSession({
       for (const timer of timers.values()) clearTimeout(timer)
     }
   }, [])
+
+  useEffect(() => {
+    setAdded((current) => current.map((card) => repriced(game, card)))
+  }, [game, baseCatalogSync.version, jaCatalogSync.version])
 
   function updateCard(id: number, change: Partial<ScannedCard>) {
     setAdded((current) => current.map((card) => (card.id === id ? { ...card, ...change } : card)))
@@ -1298,7 +1320,7 @@ function ScanSession({
       setStatus({ feedback: outcome.message, tone: outcome.kind })
       if (outcome.kind === "matched") {
         commitMatchedScan(candidate, outcome)
-        return id
+        return candidate
       }
       if (symbolOnly) unmatchedSymbolScans.current.set(id, card)
       if (supportsOffListOffer) updatePendingOffer({ card: candidate, feedback: outcome })
@@ -1378,14 +1400,14 @@ function ScanSession({
         buylistCents: card.buylistCents,
       })
       lookups.current.set(id, Promise.resolve({ imageUrl: card.imageUrl }))
-      return id
+      return scanned
     }
     lookups.current.set(
       scanned.id,
       new Promise((resolve) => settleLookup.current.set(scanned.id, resolve)),
     )
     queue(scanned)
-    return id
+    return scanned
   }
 
   function playHaptic(kind: ScanHaptic) {
@@ -2116,7 +2138,7 @@ function ScanSession({
         visualPick: visualPickOf(resolved),
         symbolOnly: isSymbolOnlyPrinting(judgment),
       },
-    )
+    )?.id
     holdCameraAdd(scan, frameKey, scanId)
     setUpgradeWindowEndsAt(
       confidence.printing === "amber" || confidence.printing === "red"
@@ -2163,8 +2185,24 @@ function ScanSession({
 
   function pickPrinting(pick: PrintingPickResult) {
     if (!pickingPrinting) return
-    const { card, likely } = pickingPrinting
+    const { card, likely, draft } = pickingPrinting
     setPickingPrinting(undefined)
+    if (draft) {
+      const { printing } = pick
+      acceptSearched({
+        ...card,
+        cardId: printing.cardId ?? card.cardId,
+        printingId: printing.printingId,
+        setCode: printing.setCode,
+        collectorNumber: printing.collectorNumber,
+        finish: pick.finish,
+        condition: pick.condition,
+        imageUrl: printing.smallImageUrl ?? printing.imageUrl,
+        retailCents: pick.retailCents,
+        buylistCents: pick.buylistCents,
+      })
+      return
+    }
     // why: a refinement that settled after the picker opened changed the row, so the edit compares against what is shown now.
     const target =
       pendingOfferRef.current?.card.id === card.id
@@ -2196,6 +2234,8 @@ function ScanSession({
   }
 
   function closePrintingPicker() {
+    // why: closing the grid keeps the guessed printing, but closing a search opened from it rejects the card.
+    if (pickingPrinting?.draft && !searching) acceptSearched(pickingPrinting.card)
     if (pickingPrinting?.likely) {
       captureAnalytics("card_scan_printing_review", {
         system: game,
@@ -2205,6 +2245,12 @@ function ScanSession({
       finishActivePrompt(pickingPrinting.card.id, "printing", "dismissed")
     }
     setPickingPrinting(undefined)
+  }
+
+  function closeSearch() {
+    pickingFor.current = undefined
+    if (searching?.replacing) finishActivePrompt(searching.replacing.id, "card", "dismissed")
+    setSearching(undefined)
   }
 
   function inDeckAlready(name: string) {
@@ -2525,6 +2571,96 @@ function ScanSession({
     )
   }
 
+  function resolveNamedPrinting(
+    name: string,
+    { finish: copyFinish, condition: copyCondition }: Pick<ScannedCard, "finish" | "condition">,
+  ) {
+    const copy = { finish: copyFinish, condition: copyCondition }
+    const lockedSet = setLock.trim().toUpperCase()
+    const locked = lockedSet
+      ? resolveScannedPrinting(catalogGame, name, {}, { ...copy, setLock: lockedSet })
+      : undefined
+    return locked?.printing ? locked : resolveScannedPrinting(catalogGame, name, {}, copy)
+  }
+
+  function namedCard(
+    name: string,
+    copy: Pick<ScannedCard, "finish" | "condition" | "language">,
+  ): Omit<ScannedCard, "id" | "state"> {
+    const { printing, finish: resolvedFinish, price } = resolveNamedPrinting(name, copy)
+    return {
+      name,
+      similarity: 1,
+      alternates: [],
+      cardId: printing?.cardId,
+      printingId: printing?.printingId,
+      setCode: printing?.setCode,
+      collectorNumber: printing?.collectorNumber,
+      finish: resolvedFinish,
+      condition: copy.condition,
+      language:
+        localizedCatalogGame(game, copy.language) === catalogGame
+          ? copy.language
+          : defaultCatalogLanguage,
+      imageUrl: printing?.smallImageUrl ?? printing?.imageUrl,
+      retailCents: price.retailCents,
+      buylistCents: price.buylistCents,
+    }
+  }
+
+  function acceptSearched(card: Omit<ScannedCard, "id" | "state">) {
+    const accepted = accept(card)
+    const scan = scanState.current
+    // why: the card in view may be the one the camera could not read, and a late read of it would add it again.
+    if (accepted && !scan.held)
+      holdRescan(scan, accepted.name, { id: accepted.id, name: accepted.name }, Date.now())
+    return accepted
+  }
+
+  async function pickSearchedCard(name: string) {
+    if (!searching || pickingFor.current) return
+    const { replacing } = searching
+    if (name === replacing?.name) {
+      closeSearch()
+      return
+    }
+    pickingFor.current = searching
+    const copy = replacing ?? { finish, condition, language: defaultCatalogLanguage }
+    const card = namedCard(name, copy)
+    const choosesPrinting = Boolean(onUpdatePrinting) && hasOtherPrintings(card)
+    // why: a pull list matches by printing, so a guessed one could mark the wrong row as pulled.
+    const draft = choosesPrinting && Boolean(onMatchScan)
+    let picked: ScannedCard | undefined
+    if (replacing) {
+      finishActivePrompt(
+        replacing.id,
+        "card",
+        "changed",
+        replacing.alternates.indexOf(name) + 1 || undefined,
+      )
+      picked = await correct(replacing, draft ? undefined : name)
+    } else if (!draft) picked = acceptSearched(card)
+    // why: replacing waits on the wrong card's lookup, and the player may close the search meanwhile.
+    if (pickingFor.current !== searching) return
+    pickingFor.current = undefined
+    setSearching(undefined)
+    const shown = draft ? { ...card, id: UNLOGGED_DRAFT_ID, state: "adding" as const } : picked
+    // why: the guessed printing may not come in the finish asked for, while the one the player chooses does.
+    setPickingPrinting(
+      shown && choosesPrinting ? { card: shown, draft, finish: copy.finish } : undefined,
+    )
+  }
+
+  function hasOtherPrintings(card: Pick<ScannedCard, "name" | "cardId" | "language">) {
+    return (
+      listCardPrintings(
+        localizedCatalogGame(game, card.language),
+        printingLevelIdentity ? { name: card.name } : { name: card.name, cardId: card.cardId },
+        { cardIdMayBePrinting: true },
+      ).length > 1
+    )
+  }
+
   function correct(wrong: ScannedCard, name?: string) {
     session.current.fixed += 1
     // why: a wrong card's printing was never the question, and fixed_count already counts it.
@@ -2534,33 +2670,13 @@ function ScanSession({
       corrections.current.delete(correction),
     )
     corrections.current.add(correction)
+    return correction
   }
 
   async function replace(wrong: ScannedCard, name?: string, tally?: CameraAddTally) {
-    setFixing(undefined)
     const scan = scanState.current
     const held = wrong.id === scan.heldScanId && wrong.name === scanFrameName(scan.held)
-    const lockedSet = setLock.trim().toUpperCase()
-    const replacement = name
-      ? resolveScannedPrinting(
-          catalogGame,
-          name,
-          {},
-          {
-            setLock: lockedSet || undefined,
-            finish: wrong.finish,
-            condition: wrong.condition,
-          },
-        )
-      : undefined
-    if (name && lockedSet && !replacement?.printing) {
-      session.current.skipped += 1
-      reject()
-      setStatus({
-        error: translate("decks:cardScan.notInLockedSet", { set: lockedSet }),
-      })
-      return
-    }
+    const replacement = name ? resolveNamedPrinting(name, wrong) : undefined
     reportScanError({
       card: wrong,
       kind: "wrong_card",
@@ -2576,6 +2692,7 @@ function ScanSession({
       setStatus(heldCardStatus(correction.name))
     }
     matchedScanIds.current.delete(wrong.id)
+    if (pendingOfferRef.current?.card.id === wrong.id) updatePendingOffer(undefined)
     if (scan.lastAccepted?.id === wrong.id) {
       scan.lastAccepted = undefined
       setUpgradeWindowEndsAt(undefined)
@@ -2593,26 +2710,11 @@ function ScanSession({
       const result = await lookups.current.get(wrong.id)
       if (result && !("error" in result)) removeCard?.(wrong.name, wrong.id)
     }
-    if (name) {
-      const id = accept({
-        name,
-        similarity: 1,
-        alternates: [],
-        cardId: replacement?.printing?.cardId,
-        printingId: replacement?.printing?.printingId,
-        setCode: replacement?.printing?.setCode,
-        collectorNumber: replacement?.printing?.collectorNumber,
-        finish: replacement?.finish ?? wrong.finish,
-        condition: wrong.condition,
-        language: wrong.language,
-        imageUrl: replacement?.printing?.smallImageUrl ?? replacement?.printing?.imageUrl,
-        retailCents: replacement?.price.retailCents,
-        buylistCents: replacement?.price.buylistCents,
-      })
-      // why: blank frames or another card in view end the fix, and whatever is in frame then keeps its own scan.
-      if (correction && id !== undefined && scan.corrected === correction)
-        holdCameraAdd(scan, name, id)
-    }
+    if (!name) return undefined
+    const added = accept(namedCard(name, wrong))
+    // why: blank frames or another card in view end the fix, and whatever is in frame then keeps its own scan.
+    if (correction && added && scan.corrected === correction) holdCameraAdd(scan, name, added.id)
+    return added
   }
 
   function removeFromReview(card: ScannedCard) {
@@ -2682,7 +2784,7 @@ function ScanSession({
     setAdded((current) => {
       if (current.some((entry) => entry.id === pending.card.id)) return current
       const next = [...current]
-      next.splice(Math.min(pending.index, next.length), 0, pending.card)
+      next.splice(Math.min(pending.index, next.length), 0, repriced(game, pending.card))
       return next
     })
   }
@@ -2730,7 +2832,25 @@ function ScanSession({
     )
     onClose()
   }
+  function dismissFinishMenu(card: ScannedCard) {
+    finishActivePrompt(card.id, "finish", "dismissed")
+    setPickingFinish(undefined)
+  }
+  const popoverOpen = Boolean(
+    pickingFinish || pickingLanguage || choosingInto || choosingGame || choosingCatalogLanguage,
+  )
+  const cardSheetOpen = Boolean(
+    searching || pickingPrinting || previewing || choosingExtra || replacingCard,
+  )
   requestCloseRef.current = () => {
+    if (popoverOpen) {
+      if (pickingFinish) dismissFinishMenu(pickingFinish)
+      setPickingLanguage(undefined)
+      setChoosingInto(false)
+      setChoosingGame(false)
+      setChoosingCatalogLanguage(false)
+      return
+    }
     if (replacingCard) {
       setReplacingCard(undefined)
       return
@@ -2753,6 +2873,42 @@ function ScanSession({
   }
 
   const canAsk = permission?.canAskAgain !== false
+  function missingCopy(card: ScannedCard) {
+    if (!showPrices || card.retailCents !== undefined) return undefined
+    if (!card.printingId || !supportsCardPricing(game)) return undefined
+    return {
+      game: localizedCatalogGame(game, card.language),
+      printingId: card.printingId,
+      finish: card.finish,
+    }
+  }
+  function priceText(card: ScannedCard) {
+    return showPrices && card.retailCents !== undefined
+      ? formatCurrency(card.retailCents, "USD")
+      : ""
+  }
+  function renderPrice(card: ScannedCard, textProps: PriceTextProps) {
+    const missing = missingCopy(card)
+    if (missing) return <MissingPrice {...textProps} {...missing} stacked size="sm" />
+    const text = priceText(card)
+    return text ? <Text {...textProps} size="sm" text={text} /> : null
+  }
+  function previewDetail(card: ScannedCard) {
+    const missing = missingCopy(card)
+    const detail = joinParts([
+      card.setCode ? card.setCode.toUpperCase() : "",
+      card.collectorNumber ? `#${card.collectorNumber}` : "",
+      finishLabelFor(card),
+      namesOnly ? "" : card.condition,
+      namesOnly ? "" : card.language.toUpperCase(),
+      priceText(card),
+      card.matchDetail ?? "",
+      card.slot?.kind === "extra" && card.slot.replaced
+        ? translate("decks:cardScan.replacedCard", { card: card.slot.replaced.name })
+        : "",
+    ])
+    return missing ? <UnpricedDetail size="sm" {...missing} detail={detail} /> : detail
+  }
   const last = added[0]
   const displayCard = pendingOffer?.card ?? last
   const flyingCard = flight ? added.find((card) => card.id === flight.id) : undefined
@@ -2780,7 +2936,7 @@ function ScanSession({
         : joinParts([translate("decks:cardScan.log"), formatNumber(confirmedCount)])
   const scanning =
     Boolean(permission?.granted) &&
-    !fixing &&
+    !searching &&
     !previewing &&
     !pickingPrinting &&
     !pickingFinish &&
@@ -3106,6 +3262,13 @@ function ScanSession({
   }, [pendingOffer, replaceTargets, replacingCard])
   const railBottom = Math.max(insets.bottom + spacing.xxs, spacing.md)
   const overlayBottomPadding = railBottom + 44 + spacing.xs
+  const intoTrigger = reviewing ? intoTriggers.current.review : intoTriggers.current.empty
+  const intoTriggerParentTop = reviewing
+    ? Math.max(insets.top, theme.spacing.md) + theme.spacing.xs
+    : insets.top + HEADER_HEIGHT + (readoutRect?.y ?? 0)
+  const intoMenuTop =
+    intoTriggerParentTop + (intoTrigger ? intoTrigger.y + intoTrigger.height : 0) + spacing.xxs
+  const intoMenuMaxHeight = screenHeight - intoMenuTop - insets.bottom - spacing.md
   const lastPrintingUncertain = Boolean(
     last && (last.confidence?.printing === "amber" || last.confidence?.printing === "red"),
   )
@@ -3145,7 +3308,13 @@ function ScanSession({
 
   return (
     <>
-      <GestureHandlerRootView style={$screen}>
+      <GestureHandlerRootView
+        style={$screen}
+        // why: iOS drops a second sheet asked for while the first slides in, so a quick second tap must not land.
+        pointerEvents={popoverOpen || cardSheetOpen || settingsSheet ? "none" : "auto"}
+        accessibilityElementsHidden={popoverOpen}
+        importantForAccessibility={popoverOpen ? "no-hide-descendants" : "auto"}
+      >
         <Screen
           preset="fixed"
           safeAreaEdges={[]}
@@ -3283,16 +3452,7 @@ function ScanSession({
                                   style={[$onCamera, $readoutName]}
                                   text={cardLabel(displayCard)}
                                 />
-                                {showPrices &&
-                                displayCard.retailCents !== undefined &&
-                                !displaySlot ? (
-                                  <Text
-                                    size="sm"
-                                    weight="semiBold"
-                                    style={[$onCamera, $tabular, $readoutPrice]}
-                                    text={formatCurrency(displayCard.retailCents, "USD")}
-                                  />
-                                ) : null}
+                                {displaySlot ? null : renderPrice(displayCard, READOUT_PRICE)}
                               </View>
                               {lastDetails ||
                               slotStatus ||
@@ -3427,6 +3587,9 @@ function ScanSession({
                           hasIntoOptions ? (
                             <TouchableOpacity
                               testID="card-scan-into-empty"
+                              onLayout={(event) => {
+                                intoTriggers.current.empty = event.nativeEvent.layout
+                              }}
                               accessibilityRole="button"
                               accessibilityLabel={into.title}
                               style={$emptyDestination}
@@ -3646,6 +3809,7 @@ function ScanSession({
                   onLanguage={
                     hasPokemonLanguagePicker ? () => setChoosingCatalogLanguage(true) : undefined
                   }
+                  onSearch={() => setSearching({})}
                   onSettings={namesOnly ? undefined : () => setSettingsSheet("defaults")}
                 />
               ) : null}
@@ -3719,6 +3883,9 @@ function ScanSession({
                 hasIntoOptions ? (
                   <TouchableOpacity
                     testID="card-scan-into"
+                    onLayout={(event) => {
+                      intoTriggers.current.review = event.nativeEvent.layout
+                    }}
                     accessibilityRole="button"
                     accessibilityLabel={into.title}
                     style={themed($reviewDestination)}
@@ -3883,14 +4050,7 @@ function ScanSession({
                               />
                             ) : null}
                           </View>
-                          {showPrices && item.retailCents !== undefined ? (
-                            <Text
-                              size="sm"
-                              weight="medium"
-                              style={$tabular}
-                              text={formatCurrency(item.retailCents, "USD")}
-                            />
-                          ) : null}
+                          {renderPrice(item, REVIEW_PRICE)}
                         </TouchableOpacity>
                       </View>
                     </SwipeActionRow>
@@ -3997,7 +4157,7 @@ function ScanSession({
                                 style={themed($reviewPopoverAction)}
                                 onPress={() => {
                                   setReviewMenu(undefined)
-                                  setFixing(target)
+                                  setSearching({ replacing: target })
                                 }}
                               >
                                 <Text size="sm" weight="medium" tx="decks:cardScan.wrongCard" />
@@ -4056,26 +4216,9 @@ function ScanSession({
             />
             <View style={$previewMeta}>
               <Text preset="subheading" text={cardLabel(previewing)} />
-              <Text
-                size="sm"
-                tone="dim"
-                text={joinParts([
-                  previewing.setCode ? previewing.setCode.toUpperCase() : "",
-                  previewing.collectorNumber ? `#${previewing.collectorNumber}` : "",
-                  finishLabelFor(previewing),
-                  namesOnly ? "" : previewing.condition,
-                  namesOnly ? "" : previewing.language.toUpperCase(),
-                  showPrices && previewing.retailCents !== undefined
-                    ? formatCurrency(previewing.retailCents, "USD")
-                    : "",
-                  previewing.matchDetail ?? "",
-                  previewing.slot?.kind === "extra" && previewing.slot.replaced
-                    ? translate("decks:cardScan.replacedCard", {
-                        card: previewing.slot.replaced.name,
-                      })
-                    : "",
-                ])}
-              />
+              <Text size="sm" tone="dim">
+                {previewDetail(previewing)}
+              </Text>
             </View>
             <View style={$previewActions}>
               <Button
@@ -4087,189 +4230,196 @@ function ScanSession({
           </View>
         </Sheet>
       ) : null}
-      {fixing ? (
-        <DialogCard
-          visible
-          onClose={() => {
-            finishActivePrompt(fixing.id, "card", "dismissed")
-            setFixing(undefined)
-          }}
-          dialogTestID="card-scan-alternates"
-          backdropAccessibilityLabel={translate("common:close")}
-        >
-          <Text preset="subheading" tx="decks:cardScan.whichCard" />
-          <View style={$alternates}>
-            {fixing.alternates.map((name, index) => (
-              <Button
-                key={name}
-                text={name}
-                onPress={() => {
-                  finishActivePrompt(fixing.id, "card", "changed", index + 1)
-                  correct(fixing, name)
-                }}
-              />
-            ))}
-            <Button
-              tx="decks:cardScan.removeIt"
-              onPress={() => {
-                finishActivePrompt(fixing.id, "card", "changed")
-                correct(fixing)
-              }}
-            />
-          </View>
-        </DialogCard>
-      ) : null}
       {pickingFinish ? (
-        <>
-          <Pressable
-            testID="card-scan-finish-backdrop"
-            style={$reviewMenuScrim}
-            accessibilityRole="button"
-            accessibilityLabel={translate("common:close")}
-            onPress={() => {
-              finishActivePrompt(pickingFinish.id, "finish", "dismissed")
-              setPickingFinish(undefined)
-            }}
-          />
-          <Animated.View
-            testID="card-scan-finish-sheet"
-            entering={reducedMotion ? undefined : FadeIn.duration(140)}
-            exiting={reducedMotion ? undefined : FadeOut.duration(110)}
-            style={[
-              themed($reviewPopover),
-              $barPopover,
-              (() => {
-                const top = readoutRect ? readoutRect.y + readoutRect.height + 6 : 220
-                const start = readoutRect ? readoutRect.x + PREVIEW_IMAGE.width + 16 : spacing.md
-                const maxHeight = Math.max(160, screenHeight - top - insets.bottom - 16)
-                return { top, start, maxHeight }
-              })(),
-            ]}
-          >
-            <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
-              {pickingFinishInfo.choices.map((choice, index) => {
-                const finishCatalogGame = localizedCatalogGame(game, pickingFinish.language)
-                const activeVariant =
-                  pickingFinishInfo.printing &&
-                  copyVariant(pickingFinishInfo.printing, pickingFinish.finish, game)
-                const selected = activeVariant
-                  ? choice.variant?.toLowerCase() === activeVariant.toLowerCase()
-                  : choice.printing.printingId === pickingFinish.printingId &&
-                    !choice.variant &&
-                    choice.finish === pickingFinish.finish
-                const price = lookupPrintingPrice(
-                  finishCatalogGame,
-                  choice.printing.printingId,
-                  choice.finish,
-                  pickingFinish.condition,
-                )
-                return (
-                  <TouchableOpacity
-                    key={choice.key}
-                    testID={`deck-action-${choice.key}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    style={[themed($reviewPopoverAction), $barPopoverRow]}
-                    onPress={() => {
-                      const target = pickingFinish
-                      setPickingFinish(undefined)
-                      finishActivePrompt(
-                        target.id,
-                        "finish",
-                        choice.finish === target.finish &&
-                          choice.printing.printingId === target.printingId
-                          ? "confirmed"
-                          : "changed",
-                        index + 1,
-                      )
-                      editCard(target, {
-                        printing: choice.printing,
-                        finish: choice.finish,
-                        condition: target.condition,
-                        language: target.language,
-                        retailCents: price.retailCents,
-                        buylistCents: price.buylistCents,
-                        confirmed: { finish: true },
-                      })
-                    }}
-                  >
-                    <View style={$finishOptionLeft}>
-                      <View style={$finishSwatch}>
-                        <CardFinishIcon
-                          kind={finishMarkKind(choice.finish, choice.variant)}
-                          size={22}
-                        />
-                      </View>
-                      <Text
-                        size="sm"
-                        weight={selected ? "semiBold" : "medium"}
-                        style={selected ? { color: theme.colors.tint } : undefined}
-                        text={choice.variant ?? translate(`decks:cardScan.finish.${choice.finish}`)}
+        <ScanPopover
+          name="finish"
+          onClose={() => dismissFinishMenu(pickingFinish)}
+          style={[
+            $barPopover,
+            (() => {
+              const top = readoutRect ? readoutRect.y + readoutRect.height + 6 : 220
+              const start = readoutRect ? readoutRect.x + PREVIEW_IMAGE.width + 16 : spacing.md
+              const maxHeight = Math.max(160, screenHeight - top - insets.bottom - 16)
+              return { top, start, maxHeight }
+            })(),
+          ]}
+        >
+          <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
+            {pickingFinishInfo.choices.map((choice, index) => {
+              const finishCatalogGame = localizedCatalogGame(game, pickingFinish.language)
+              const activeVariant =
+                pickingFinishInfo.printing &&
+                copyVariant(pickingFinishInfo.printing, pickingFinish.finish, game)
+              const selected = activeVariant
+                ? choice.variant?.toLowerCase() === activeVariant.toLowerCase()
+                : choice.printing.printingId === pickingFinish.printingId &&
+                  !choice.variant &&
+                  choice.finish === pickingFinish.finish
+              const price = lookupPrintingPrice(
+                finishCatalogGame,
+                choice.printing.printingId,
+                choice.finish,
+                pickingFinish.condition,
+              )
+              return (
+                <TouchableOpacity
+                  key={choice.key}
+                  testID={`deck-action-${choice.key}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  style={[themed($reviewPopoverAction), $barPopoverRow]}
+                  onPress={() => {
+                    const target = pickingFinish
+                    setPickingFinish(undefined)
+                    finishActivePrompt(
+                      target.id,
+                      "finish",
+                      choice.finish === target.finish &&
+                        choice.printing.printingId === target.printingId
+                        ? "confirmed"
+                        : "changed",
+                      index + 1,
+                    )
+                    editCard(target, {
+                      printing: choice.printing,
+                      finish: choice.finish,
+                      condition: target.condition,
+                      language: target.language,
+                      retailCents: price.retailCents,
+                      buylistCents: price.buylistCents,
+                      confirmed: { finish: true },
+                    })
+                  }}
+                >
+                  <View style={$finishOptionLeft}>
+                    <View style={$finishSwatch}>
+                      <CardFinishIcon
+                        kind={finishMarkKind(choice.finish, choice.variant)}
+                        size={22}
                       />
                     </View>
-                    <View style={$finishOptionRight}>
-                      {price.retailCents !== undefined ? (
-                        <Text
-                          size="xs"
-                          tone="dim"
-                          style={$tabular}
-                          text={formatCurrency(price.retailCents, "USD")}
-                        />
-                      ) : null}
-                      {selected ? <Icon icon="check" size={14} color={theme.colors.tint} /> : null}
-                    </View>
-                  </TouchableOpacity>
-                )
-              })}
-            </ScrollView>
-          </Animated.View>
-        </>
+                    <Text
+                      size="sm"
+                      weight={selected ? "semiBold" : "medium"}
+                      style={selected ? { color: theme.colors.tint } : undefined}
+                      text={choice.variant ?? translate(`decks:cardScan.finish.${choice.finish}`)}
+                    />
+                  </View>
+                  <View style={$finishOptionRight}>
+                    {price.retailCents !== undefined ? (
+                      <Text
+                        size="xs"
+                        tone="dim"
+                        style={$tabular}
+                        text={formatCurrency(price.retailCents, "USD")}
+                      />
+                    ) : showPrices && supportsCardPricing(game) ? (
+                      <MissingPrice
+                        stacked
+                        size="xs"
+                        style={$tabular}
+                        game={finishCatalogGame}
+                        printingId={choice.printing.printingId}
+                        finish={choice.finish}
+                      />
+                    ) : null}
+                    {selected ? <Icon icon="check" size={14} color={theme.colors.tint} /> : null}
+                  </View>
+                </TouchableOpacity>
+              )
+            })}
+          </ScrollView>
+        </ScanPopover>
       ) : null}
-      {pickingPrinting ? (
+      {pickingPrinting || searching ? (
         <PrintingPickerSheet
           visible
-          game={localizedCatalogGame(game, pickingPrinting.card.language)}
-          cardName={pickingPrinting.card.name}
-          cardId={pickingPrinting.card.cardId}
-          selectedPrintingId={pickingPrinting.card.printingId}
-          likelyPrintingIds={pickingPrinting.likely}
-          initialFinish={pickingPrinting.card.finish}
-          initialCondition={pickingPrinting.card.condition}
+          game={
+            searching || !pickingPrinting
+              ? catalogGame
+              : localizedCatalogGame(game, pickingPrinting.card.language)
+          }
+          cardName={pickingPrinting?.card.name ?? ""}
+          cardId={pickingPrinting?.card.cardId}
+          selectedPrintingId={pickingPrinting?.card.printingId}
+          likelyPrintingIds={pickingPrinting?.likely}
+          initialFinish={pickingPrinting?.finish ?? pickingPrinting?.card.finish}
+          initialCondition={pickingPrinting?.card.condition}
           commitOnSelect
+          cardSearch={{
+            active: Boolean(searching),
+            title: searching?.replacing
+              ? "decks:cardScan.changeCard"
+              : "decks:cardScan.addCardTitle",
+            nameIndex: effectiveNameIndex,
+            suggestions: searching?.replacing
+              ? {
+                  heading: "decks:cardScan.closestReads",
+                  names: searching.replacing.alternates,
+                }
+              : {
+                  heading: "decks:cardScan.recentCards",
+                  names: added.filter((card) => card.state !== "failed").map((card) => card.name),
+                },
+            setLock,
+            onClearSetLock: () => applySetLock(""),
+            confidence: pickingPrinting?.card.confidence?.card,
+            onOpen:
+              pickingPrinting && (pickingPrinting.draft || removeCard)
+                ? () =>
+                    setSearching(pickingPrinting.draft ? {} : { replacing: pickingPrinting.card })
+                : undefined,
+            onBack: pickingPrinting ? closeSearch : undefined,
+            onPickCard: (name) => void pickSearchedCard(name),
+            onRemoveCard: searching?.replacing
+              ? () => {
+                  const wrong = searching.replacing
+                  if (!wrong || pickingFor.current) return
+                  finishActivePrompt(wrong.id, "card", "changed")
+                  setSearching(undefined)
+                  setPickingPrinting(undefined)
+                  void correct(wrong)
+                }
+              : undefined,
+          }}
           onPick={pickPrinting}
-          onClose={closePrintingPicker}
-        />
-      ) : null}
-      {onGameChange && scannableSystems.length > 1 ? (
-        <DeckActionsSheet
-          testID="card-scan-system-sheet"
-          visible={choosingGame}
-          actions={scannableSystems.map((id) => ({
-            id: `scan-system-${id}`,
-            label: collectionGameLabel(id),
-            selected: id === game,
-            onPress: () => {
-              if (id !== game) pendingGame.current = id
-              setChoosingGame(false)
-              onGamePickerClosed?.()
-            },
-          }))}
           onClose={() => {
-            setChoosingGame(false)
-            onGamePickerClosed?.()
-          }}
-          onDismissed={() => {
-            const next = pendingGame.current
-            pendingGame.current = undefined
-            if (next) switchGame(next)
+            closeSearch()
+            closePrintingPicker()
           }}
         />
       ) : null}
-      {hasPokemonLanguagePicker ? (
-        <DeckActionsSheet
-          testID="card-scan-catalog-language-sheet"
-          visible={choosingCatalogLanguage}
-          header={<Text preset="subheading" tx="decks:cardScan.catalogLanguage" />}
+      {choosingGame ? (
+        <ScanPopover
+          name="system"
+          onClose={() => setChoosingGame(false)}
+          style={[$centeredPopover, { top: insets.top + HEADER_HEIGHT }]}
+        >
+          {scannableSystems.map((id) => (
+            <ScanPopoverRow
+              key={id}
+              testID={`card-scan-system-${id}`}
+              label={collectionGameLabel(id)}
+              selected={id === game}
+              onPress={() => {
+                setChoosingGame(false)
+                if (id !== game) switchGame(id)
+              }}
+            />
+          ))}
+        </ScanPopover>
+      ) : null}
+      {choosingCatalogLanguage ? (
+        <ScanActionsMenu
+          name="catalog-language"
+          onClose={() => setChoosingCatalogLanguage(false)}
+          style={[
+            $centeredPopover,
+            {
+              bottom: overlayBottomPadding,
+              maxHeight: screenHeight - insets.top - HEADER_HEIGHT - overlayBottomPadding,
+            },
+          ]}
           actions={[
             {
               id: "catalog-language-en",
@@ -4327,13 +4477,13 @@ function ScanSession({
               onPress: () => {},
             },
           ]}
-          onClose={() => setChoosingCatalogLanguage(false)}
         />
       ) : null}
-      {into ? (
-        <DeckActionsSheet
-          testID="card-scan-into-sheet"
-          visible={choosingInto}
+      {into && choosingInto ? (
+        <ScanActionsMenu
+          name="into"
+          onClose={() => setChoosingInto(false)}
+          style={[$centeredPopover, { top: intoMenuTop, maxHeight: intoMenuMaxHeight }]}
           actions={into.options.map((option) => ({
             ...option,
             onPress: () => {
@@ -4341,7 +4491,6 @@ function ScanSession({
               option.onPress()
             },
           }))}
-          onClose={() => setChoosingInto(false)}
         />
       ) : null}
       {deck && replaceTargets && onReplaceExtra ? (
@@ -4420,7 +4569,8 @@ function ScanSession({
         />
       ) : null}
       <Sheet
-        visible={Boolean(settingsSheet)}
+        // why: two fingers can still ask for both at once, so settings waits for the other sheet to close.
+        visible={Boolean(settingsSheet) && !cardSheetOpen}
         onClose={() => setSettingsSheet(undefined)}
         testID="card-scan-settings-sheet"
       >
@@ -4471,62 +4621,132 @@ function ScanSession({
         </View>
       </Sheet>
       {pickingLanguage ? (
-        <>
-          <Pressable
-            testID="card-scan-language-backdrop"
-            style={$reviewMenuScrim}
-            accessibilityRole="button"
-            accessibilityLabel={translate("common:close")}
-            onPress={() => setPickingLanguage(undefined)}
-          />
-          <Animated.View
-            testID="card-scan-language-sheet"
-            entering={reducedMotion ? undefined : FadeIn.duration(140)}
-            exiting={reducedMotion ? undefined : FadeOut.duration(110)}
-            style={[
-              themed($reviewPopover),
-              $languagePopover,
-              (() => {
-                const top = readoutRect ? readoutRect.y + readoutRect.height + 6 : 220
-                const maxHeight = Math.min(
-                  280,
-                  Math.max(160, screenHeight - top - insets.bottom - 16),
-                )
-                return { top, end: spacing.md, maxHeight }
-              })(),
-            ]}
-          >
-            <ScrollView bounces={false} showsVerticalScrollIndicator>
-              {COLLECTOR_LANGUAGES.map((code) => {
-                const selected = code === pickingLanguage.language
-                return (
-                  <TouchableOpacity
-                    key={code}
-                    testID={`scan-language-${code}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    style={[themed($reviewPopoverAction), $barPopoverRow]}
-                    onPress={() => {
-                      const target = pickingLanguage
-                      setPickingLanguage(undefined)
-                      editCopy(target, { language: code })
-                    }}
-                  >
-                    <Text
-                      size="sm"
-                      weight={selected ? "semiBold" : "medium"}
-                      style={selected ? { color: theme.colors.tint } : undefined}
-                      text={code.toUpperCase()}
-                    />
-                    {selected ? <Icon icon="check" size={14} color={theme.colors.tint} /> : null}
-                  </TouchableOpacity>
-                )
-              })}
-            </ScrollView>
-          </Animated.View>
-        </>
+        <ScanPopover
+          name="language"
+          onClose={() => setPickingLanguage(undefined)}
+          style={[
+            $languagePopover,
+            (() => {
+              const top = readoutRect ? readoutRect.y + readoutRect.height + 6 : 220
+              const maxHeight = Math.min(
+                280,
+                Math.max(160, screenHeight - top - insets.bottom - 16),
+              )
+              return { top, end: spacing.md, maxHeight }
+            })(),
+          ]}
+        >
+          <ScrollView bounces={false} showsVerticalScrollIndicator>
+            {COLLECTOR_LANGUAGES.map((code) => (
+              <ScanPopoverRow
+                key={code}
+                testID={`scan-language-${code}`}
+                label={code.toUpperCase()}
+                selected={code === pickingLanguage.language}
+                onPress={() => {
+                  const target = pickingLanguage
+                  setPickingLanguage(undefined)
+                  editCopy(target, { language: code })
+                }}
+              />
+            ))}
+          </ScrollView>
+        </ScanPopover>
       ) : null}
     </>
+  )
+}
+
+// why: iOS drops a native sheet asked for while another is up, and its button then does nothing, so these menus are plain views.
+function ScanPopover({
+  name,
+  style,
+  onClose,
+  children,
+}: {
+  name: "finish" | "language" | "system" | "into" | "catalog-language"
+  style: StyleProp<ViewStyle>
+  onClose: () => void
+  children: ReactNode
+}) {
+  const { themed } = useAppTheme()
+  const reducedMotion = useReducedMotion()
+  return (
+    <>
+      <Pressable
+        testID={`card-scan-${name}-backdrop`}
+        style={$reviewMenuScrim}
+        accessibilityRole="button"
+        accessibilityLabel={translate("common:close")}
+        onPress={onClose}
+      />
+      <Animated.View
+        testID={`card-scan-${name}-sheet`}
+        entering={reducedMotion ? undefined : FadeIn.duration(140)}
+        exiting={reducedMotion ? undefined : FadeOut.duration(110)}
+        style={[themed($reviewPopover), style]}
+      >
+        {children}
+      </Animated.View>
+    </>
+  )
+}
+
+function ScanActionsMenu({
+  actions,
+  ...popover
+}: Omit<ComponentProps<typeof ScanPopover>, "children"> & { actions: readonly DeckAction[] }) {
+  const { themed } = useAppTheme()
+  return (
+    <ScanPopover {...popover}>
+      <ScrollView bounces={false}>
+        {actions.map(({ id, section, ...action }, index) => (
+          <Fragment key={id}>
+            {section && section !== actions[index - 1]?.section ? (
+              <SectionHeader label={section} style={themed($popoverSection)} />
+            ) : null}
+            <ScanPopoverRow testID={`deck-action-${id}`} {...action} />
+          </Fragment>
+        ))}
+      </ScrollView>
+    </ScanPopover>
+  )
+}
+
+function ScanPopoverRow({
+  testID,
+  label,
+  detail,
+  blocked,
+  selected = false,
+  onPress,
+}: Pick<DeckAction, "label" | "detail" | "blocked" | "selected" | "onPress"> & {
+  testID: string
+}) {
+  const { theme, themed } = useAppTheme()
+  const note = blocked ?? detail
+  return (
+    <TouchableOpacity
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityHint={note}
+      accessibilityState={{ selected, disabled: Boolean(blocked) }}
+      disabled={Boolean(blocked)}
+      style={[themed($reviewPopoverAction), $barPopoverRow]}
+      onPress={onPress}
+    >
+      <View style={$popoverLabel}>
+        <Text
+          size="sm"
+          weight={selected ? "semiBold" : "medium"}
+          tone={blocked ? "dim" : undefined}
+          style={selected ? { color: theme.colors.tint } : undefined}
+          text={label}
+        />
+        {note ? <Text size="xs" tone="dim" text={note} /> : null}
+      </View>
+      {selected ? <Icon icon="check" size={14} color={theme.colors.tint} /> : null}
+    </TouchableOpacity>
   )
 }
 
@@ -4621,7 +4841,12 @@ const $previewThumbClip: ViewStyle = {
   overflow: "hidden",
   borderRadius: radius.xs,
 }
-const $readoutPrice: TextStyle = { flexShrink: 0 }
+type PriceTextProps = Pick<TextProps, "weight" | "style">
+const READOUT_PRICE: PriceTextProps = {
+  weight: "semiBold",
+  style: [$onCamera, $tabular, { flexShrink: 0 }],
+}
+const REVIEW_PRICE: PriceTextProps = { weight: "medium", style: $tabular }
 const $hintSlot: ViewStyle = {
   alignItems: "center",
   justifyContent: "center",
@@ -4685,6 +4910,12 @@ const $barPopover: ViewStyle = {
   minWidth: 210,
   maxWidth: 260,
 }
+const $centeredPopover: ViewStyle = { width: 240, start: "50%", marginStart: -120 }
+const $popoverLabel: ViewStyle = { flexShrink: 1, paddingVertical: 4 }
+const $popoverSection: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  marginTop: spacing.xs,
+  paddingHorizontal: spacing.xs,
+})
 const $languagePopover: ViewStyle = {
   width: 112,
 }

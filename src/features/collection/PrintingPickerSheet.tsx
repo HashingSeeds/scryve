@@ -21,7 +21,10 @@ import type { ThemedStyle } from "@/theme/types"
 
 import { CardFinishOverlay } from "./CardFinishOverlay"
 import { listCardPrintings, summarizePrintingPrices } from "./cardPricing"
+import { CardSearchPane, type CardSearchPaneProps } from "./CardSearchPane"
 import { useCatalogSync } from "./catalogSync"
+import { MissingPrice } from "./MissingPrice"
+import { NoPriceActions } from "./NoPriceActions"
 import {
   groupPrintingsByFinish,
   copyVariant,
@@ -65,6 +68,15 @@ export interface PrintingPickResult {
   buylistCents?: number
 }
 
+export type PrintingPickerCardSearch = Omit<
+  CardSearchPaneProps,
+  "game" | "catalogVersion" | "onClose"
+> & {
+  active: boolean
+  confidence?: "green" | "amber" | "red"
+  onOpen?: () => void
+}
+
 export function PrintingPickerSheet({
   visible,
   game,
@@ -76,6 +88,7 @@ export function PrintingPickerSheet({
   initialCondition = "NM",
   choosesCopy = true,
   commitOnSelect = false,
+  cardSearch,
   error,
   onPick,
   onClose,
@@ -93,6 +106,7 @@ export function PrintingPickerSheet({
   // why: a deck picks only the printing; finish and condition describe a collection copy.
   choosesCopy?: boolean
   commitOnSelect?: boolean
+  cardSearch?: PrintingPickerCardSearch
   error?: string
   onPick: (result: PrintingPickResult) => void
   onClose: () => void
@@ -100,7 +114,8 @@ export function PrintingPickerSheet({
   children?: ReactElement
 }) {
   const { themed, theme } = useAppTheme()
-  const { version } = useCatalogSync(game, visible)
+  const { version, syncing } = useCatalogSync(game, visible)
+  const isSearching = Boolean(cardSearch?.active)
   const systemCaps = systemCommerceCapabilities(game)
   const finishes = systemCaps.finishes
   const [draftPrintingId, setDraftPrintingId] = useState<string | undefined>(selectedPrintingId)
@@ -115,7 +130,7 @@ export function PrintingPickerSheet({
   const [zoomingPreview, setZoomingPreview] = useState(false)
 
   const printings = useMemo(() => {
-    if (!visible) return []
+    if (!visible || isSearching) return []
     void version
     // why: on printing-level games (Pokémon) cardId identifies a single printing, so listing by name lets the user switch across every set printing of that Pokémon.
     return listCardPrintings(
@@ -123,7 +138,7 @@ export function PrintingPickerSheet({
       systemCaps.printingLevelIdentity ? { name: cardName } : { name: cardName, cardId },
       { cardIdMayBePrinting: true },
     )
-  }, [visible, game, cardId, cardName, systemCaps.printingLevelIdentity, version])
+  }, [visible, isSearching, game, cardId, cardName, systemCaps.printingLevelIdentity, version])
 
   useEffect(() => {
     if (!visible) {
@@ -134,6 +149,7 @@ export function PrintingPickerSheet({
       setZoomingPreview(false)
       return
     }
+    setFilter("")
     setDraftPrintingId(selectedPrintingId)
     setFinish(initialFinish)
     setSelectedVariant(undefined)
@@ -286,7 +302,14 @@ export function PrintingPickerSheet({
   ])
   const previewImageUrl = previewPrinting?.imageUrl ?? previewPrinting?.smallImageUrl
   const showFilter = printings.length > 1
-  const isFullSheet = printings.length > 2
+  const isFullSheet = isSearching || printings.length > 2
+  const unsureColor =
+    cardSearch?.confidence === "red"
+      ? theme.colors.error
+      : cardSearch?.confidence === "amber"
+        ? theme.colors.warning
+        : undefined
+  const changeCardColor = unsureColor ?? theme.colors.text
 
   function commitPick(item: CatalogPrinting, finishOverride?: CardFinish) {
     const pickedFinish = finishOverride ?? resolveFinishForPrinting(item)
@@ -299,6 +322,19 @@ export function PrintingPickerSheet({
       buylistCents: price.buylistCents,
     })
   }
+
+  if (cardSearch?.active)
+    return (
+      <Sheet
+        visible={visible}
+        size="full"
+        onClose={onClose}
+        onDismissed={onDismissed}
+        testID="printing-picker-sheet"
+      >
+        <CardSearchPane {...cardSearch} game={game} catalogVersion={version} onClose={onClose} />
+      </Sheet>
+    )
 
   return (
     <Sheet
@@ -334,6 +370,26 @@ export function PrintingPickerSheet({
                 tx="decks:collection.pickPrinting"
               />
             )}
+            {cardSearch?.onOpen ? (
+              <TouchableOpacity
+                testID="printing-picker-change-card"
+                accessibilityRole="button"
+                hitSlop={6}
+                style={[
+                  themed($changeCardButton),
+                  { borderColor: unsureColor ?? theme.colors.border },
+                ]}
+                onPress={cardSearch.onOpen}
+              >
+                <Icon icon="search" size={14} color={changeCardColor} />
+                <Text
+                  size="xs"
+                  weight="semiBold"
+                  style={{ color: changeCardColor }}
+                  tx="decks:cardScan.changeCard"
+                />
+              </TouchableOpacity>
+            ) : null}
           </View>
           {previewPrinting ? (
             <View style={$headerRight}>
@@ -344,7 +400,16 @@ export function PrintingPickerSheet({
                   style={$tabular}
                   text={formatCurrency(previewPriceCents, "USD")}
                 />
-              ) : null}
+              ) : (
+                <MissingPrice
+                  testID="printing-picker-no-price"
+                  stacked
+                  size="sm"
+                  game={game}
+                  printingId={previewPrinting.printingId}
+                  finish={previewFinish}
+                />
+              )}
               {previewImageUrl ? (
                 <TouchableOpacity
                   testID="printing-picker-preview"
@@ -362,6 +427,14 @@ export function PrintingPickerSheet({
             </View>
           ) : null}
         </View>
+        {previewPrinting && previewPriceCents === undefined ? (
+          <NoPriceActions
+            game={game}
+            printing={previewPrinting}
+            finish={previewFinish}
+            syncing={syncing}
+          />
+        ) : null}
         {error ? <AlertNote text={error} /> : null}
 
         {choosesCopy ? (
@@ -514,6 +587,7 @@ export function PrintingPickerSheet({
             )
           }
           priceCents={priceCentsForPrinting}
+          finishOf={resolveFinishForPrinting}
           onPick={(item) => {
             setConditionOpen(false)
             if (!choosesCopy) {
@@ -679,6 +753,17 @@ const $zoomChip: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderWidth: 1,
   borderColor: colors.border,
   backgroundColor: colors.palette.neutral200,
+})
+const $changeCardButton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  alignSelf: "flex-start",
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 5,
+  marginTop: 4,
+  minHeight: 32,
+  paddingHorizontal: spacing.xs,
+  borderRadius: radius.full,
+  borderWidth: 1,
 })
 const $finishSection: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xxs,

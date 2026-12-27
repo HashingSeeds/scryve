@@ -79,10 +79,15 @@ export const pulledSyncRecordValidator = v.union(
 
 const syncRateLimiter = new RateLimiter(components.rateLimiter, {
   syncRecords: { kind: "token bucket", rate: 30_000, period: HOUR, capacity: 30_000 },
+  // why: a shop's first upload can be 500,000 records, about 16 hours at the Pro rate and 1 at this one.
+  vendorSyncRecords: { kind: "token bucket", rate: 250_000, period: HOUR, capacity: 250_000 },
 })
 
 export async function limitSyncWrite(ctx: MutationCtx, user: Doc<"users">, count: number) {
-  const result = await syncRateLimiter.limit(ctx, "syncRecords", { key: user._id, count })
+  const limit = (await hasFeature(ctx, user, PREMIUM_FEATURES.vendor))
+    ? "vendorSyncRecords"
+    : "syncRecords"
+  const result = await syncRateLimiter.limit(ctx, limit, { key: user._id, count })
   if (!result.ok)
     throw new ConvexError({
       code: "rate_limited",

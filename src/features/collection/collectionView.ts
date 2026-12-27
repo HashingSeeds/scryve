@@ -20,10 +20,13 @@ const PROGRESS_MS = 1_000
 const pricingJobs = new Set<string>()
 const jobKey = (scope: string, game: string) => `${game}/${scope}`
 
+// why: stored collections were priced with other stores' prices mixed in; a new rule reprices them once.
+const PRICE_RULE = "tcgplayer"
+
 function pricesRevision(game: string): string | undefined {
   const revision = catalogPricesRevision(game)
   const japanese = localizedCatalogGame(game, "ja")
-  if (japanese === game) return revision
+  if (japanese === game) return revision && `${PRICE_RULE}|${revision}`
   const localized = catalogPricesRevision(japanese)
   return revision || localized ? `${revision ?? ""}|${localized ?? ""}` : undefined
 }

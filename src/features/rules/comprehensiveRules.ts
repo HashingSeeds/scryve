@@ -79,7 +79,7 @@ export function ruleContext(rules: ComprehensiveRules, id: string): RuleContext 
 }
 
 export type RuleSearchResult =
-  | { kind: "term"; entry: GlossaryEntry }
+  | { kind: "term"; entry: GlossaryEntry; leads?: boolean }
   | { kind: "rule"; rule: Rule; matched?: ReadonlySet<string>; partial?: string }
 
 const BM25_K1 = 1.2
@@ -91,6 +91,7 @@ const TERM_WEIGHT = 0.4
 const COMPLETION_WEIGHT = 0.3
 // why: naming a glossary term, even with the last word still short, is the term itself, so it stays above ordinary rule text the way a finished name does.
 const NAMED_PREFIX = 40
+const LEADING_NAMES = 2
 const RULE_NUMBER = /^\d+([.-]\d*)*[a-z]*$/
 const RULE_NUMBER_PREFIX = /^(?:rules?\s+|§\s*|#\s*)/
 
@@ -148,7 +149,14 @@ type SearchIndex = {
   slang: Map<string, string[]>
   slangSpellings: Map<string, string>
   spellings: Map<string, string>
-  defined: { entry: GlossaryEntry; words: string[]; rules: number[]; opens?: string }[]
+  defined: {
+    entry: GlossaryEntry
+    name: string
+    uses: number
+    words: string[]
+    rules: number[]
+    opens?: string
+  }[]
 }
 const indexes = new WeakMap<ComprehensiveRules, SearchIndex>()
 const builds = new WeakMap<ComprehensiveRules, Sliced<SearchIndex>>()
@@ -269,11 +277,13 @@ function* buildSearchIndex(source: ComprehensiveRules): Sliced<SearchIndex> {
         ? ruleReferences(entry.text, source.references).find((part) => typeof part !== "string")?.id
         : undefined)
     const opens = cited && known.has(cited) ? baseRuleId(cited) : cited
+    const typed = words(entry.term)
+    const stemmed = typed.filter((word) => !STOPWORDS.has(word)).map(stem)
     defined.push({
       entry,
-      words: words(entry.term)
-        .filter((word) => !STOPWORDS.has(word))
-        .map(stem),
+      name: typed.join(" "),
+      uses: Math.min(...stemmed.map((word) => postings.get(word)?.rules.length ?? 0)),
+      words: stemmed,
       rules: (opens && screens.get(opens)) || [],
       opens: cited && known.has(cited) ? opens : undefined,
     })
@@ -481,6 +491,17 @@ function oneEditApart(a: string, b: string) {
   )
 }
 
+// why: glossary terms that start with the typed text lead the results, most used first. That order ignores the typed text, so another letter only removes terms and the one being typed never drops ("deat", "death", "deathtouch").
+function leadingTerms(index: SearchIndex, needle: string) {
+  const typed = words(needle).join(" ")
+  // why: a finished abbreviation ("edh", FaB's "ar") asks for its meaning, not for a term that happens to start with it.
+  if (index.slangSpellings.has(typed)) return []
+  return index.defined
+    .filter((term) => term.rules.length > 0 && term.name.startsWith(typed))
+    .sort((a, b) => Number(b.name === typed) - Number(a.name === typed) || b.uses - a.uses)
+    .slice(0, LEADING_NAMES)
+}
+
 export function searchRules(rules: ComprehensiveRules, query: string, limit = 50) {
   const needle = query.trim().toLowerCase()
   if (!needle) return []
@@ -517,8 +538,10 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
         lead,
       )
     : undefined
+  const leading = leadingTerms(index, needle)
   const ranked: { result: RuleSearchResult; score: number; opens?: string }[] = []
   terms: for (const term of index.defined) {
+    if (leading.includes(term)) continue
     let score = 0
     let named = term.words.length === stems.length
     let nameMatch = Boolean(prefixes) && named
@@ -633,8 +656,13 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
   }
   // why: a term that cites one rule opens that rule's screen, so the rule listed again below it would only spend a visible slot. A term citing a whole section keeps its rules listed.
   const covered = new Set<string>()
-  return ranked
-    .sort((a, b) => b.score - a.score)
+  return [
+    ...leading.map(({ entry, opens }) => ({
+      result: { kind: "term", entry, leads: true } as const,
+      opens,
+    })),
+    ...ranked.sort((a, b) => b.score - a.score),
+  ]
     .filter(({ result, opens }) => {
       if (result.kind === "rule") return !covered.has(baseRuleId(result.rule.id))
       if (opens) covered.add(opens)

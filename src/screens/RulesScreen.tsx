@@ -91,7 +91,7 @@ type Row =
   | { kind: "chapter"; key: string; chapter: RuleChapter; open: boolean }
   | { kind: "section"; key: string; section: RuleSection }
   | { kind: "recent"; key: string; id: string; title: string }
-  | { kind: "term"; key: string; entry: GlossaryEntry }
+  | { kind: "term"; key: string; entry: GlossaryEntry; leads?: boolean }
   | { kind: "reminder"; key: string; hit: KeywordReminderHit }
   | { kind: "card"; key: string; card: LocalCard }
   | { kind: "ruling"; key: string; hit: CardRulingSearchHit }
@@ -163,13 +163,19 @@ function homeRows(
   if (query.trim()) {
     const found = searchRules(rules, query).map((result): Row =>
       result.kind === "term"
-        ? { kind: "term", key: `term-${result.entry.term}`, entry: result.entry }
+        ? {
+            kind: "term",
+            key: `term-${result.entry.term}`,
+            entry: result.entry,
+            leads: result.leads,
+          }
         : { ...result, kind: "result", key: result.rule.id },
     )
     const exact = found.find(
       (row) => row.kind === "term" && row.entry.term.toLowerCase() === query.trim().toLowerCase(),
     )
-    const rest = found.filter((row) => row !== exact)
+    const leads = found.filter((row) => row !== exact && row.kind === "term" && row.leads)
+    const rest = found.filter((row) => row !== exact && !leads.includes(row))
     const exactReminders = reminders
       .filter((hit) => hit.exact)
       .map((hit): Row => ({ kind: "reminder", key: `reminder-${hit.term}`, hit }))
@@ -195,6 +201,7 @@ function homeRows(
     return [
       ...(exact ? [exact] : []),
       ...exactReminders,
+      ...leads,
       ...cardRows(true),
       ...strongRulings,
       ...rest.slice(0, 2),

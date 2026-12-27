@@ -568,8 +568,6 @@ const decks = {
       retrying: "Retrying",
       failed: "Not added",
     },
-    whichCard: "Which card is it?",
-    removeIt: "Remove it",
     addFailed: "Couldn't add the scanned cards. Check your connection.",
     // Short in-frame reason the scanner skipped the card in view: this deck already holds it, such as a second copy in Commander.
     alreadyInDeck: "Already in deck",
@@ -678,6 +676,18 @@ const decks = {
     moveCloserForSet: "Move closer",
     // In-frame button to re-read the card in view and replace the last scanned printing in place.
     rescan: "Rescan",
+    // Button in the scanner's printing picker header to search for a different card when the camera misread it.
+    changeCard: "Change card",
+    // Sheet title and scanner rail button label for manually searching to add a card to the scan session.
+    addCardTitle: "Add card",
+    // Short heading above the scanner's top OCR guesses before the user types a card name.
+    closestReads: "Closest reads",
+    // Short heading above cards recently scanned in this session for quick repeats.
+    recentCards: "Recent",
+    // Button at the bottom of replace-card search to remove the misread card from the scan session.
+    removeCardAction: "Remove card",
+    // One-tap chip in manual card search showing the active set lock; tapping clears it.
+    setLockChip: "Set: {{set}}",
     // Technical card detection details shown over the camera with "Stats for nerds" on. Keep labels very short.
     stats: {
       // {{state}} is one of the words below.
@@ -711,6 +721,25 @@ const decks = {
     finishLabel: "Finish",
     // Button label to inspect the selected printing's artwork larger.
     zoomArt: "Zoom art",
+    // Shown where a card's price would be, when TCGplayer has no price for it.
+    noPrice: "No price",
+    // Button beside "No price" that downloads the newest price list now.
+    refreshPrices: "Refresh prices",
+    // Replaces the Refresh prices button after the newest price list downloaded and TCGplayer still has no price for this card.
+    noPriceInLatest: "No TCGplayer price yet",
+    // Shown where a card's price would be, when TCGplayer has none but another store does. {{store}} is Card Kingdom or Mana Pool.
+    otherStorePrice: "{{price}} at {{store}}",
+    // Warning on a card TCGplayer has no price for. {{store}} is Card Kingdom or Mana Pool; "totals" are the values of the player's collection and scans.
+    otherStoreNotice:
+      "TCGplayer has no price. {{store}} lists it at {{price}}, which isn't counted in totals.",
+    // Button under that warning: from now on, every card without a TCGplayer price just says "No price".
+    hideOtherStores: "Hide prices from other stores",
+    // Button that brings those other stores' prices back.
+    showOtherStores: "Show prices from other stores",
+    // Replaces the Refresh prices button when the download failed. Tapping it tries again.
+    refreshPricesFailed: "Couldn't refresh. Try again",
+    // Link beside "No price" that opens this card on TCGplayer, a card store, to see what it sells for there. Keep TCGplayer as is.
+    findPriceOnTcgplayer: "Find on TCGplayer",
     // Placeholder for the field that filters a long printing list by set name, set code, or collector number.
     filterPrintings: "Filter by set or number",
     conditionLabel: "Condition",

@@ -35,6 +35,7 @@ import {
   findCollectionEntries,
   updateCollectionEntry,
 } from "./collectionStore"
+import { MissingPrice, UnpricedDetail } from "./MissingPrice"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import { systemCommerceCapabilities } from "./systemCapabilities"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
@@ -89,6 +90,15 @@ function changeQuantity(items: TradeItem[], key: string, change: number): TradeI
   return items
     .map((entry) => (entry.key === key ? { ...entry, quantity: entry.quantity + change } : entry))
     .filter((entry) => entry.quantity > 0)
+}
+
+function tradeItemDetail(item: TradeItem) {
+  return joinParts([
+    item.setCode.toUpperCase(),
+    item.collectorNumber ? `#${item.collectorNumber}` : "",
+    item.finish !== DEFAULT_FINISH && translate(`decks:cardScan.finish.${item.finish}`),
+    item.condition !== DEFAULT_CONDITION && translate(`decks:cardScan.condition.${item.condition}`),
+  ])
 }
 
 export function TradeCalculatorModal({
@@ -345,7 +355,9 @@ export function TradeCalculatorModal({
         />
         {price.retailCents !== undefined ? (
           <Text size="xs" text={formatCurrency(price.retailCents, "USD")} />
-        ) : null}
+        ) : (
+          <MissingPrice size="xs" game={game} printingId={printing.printingId} finish={rowFinish} />
+        )}
       </TouchableOpacity>
     )
   }
@@ -517,19 +529,23 @@ export function TradeCalculatorModal({
                       onPress={() => setEditingItem({ side, item })}
                     >
                       <Text weight="medium" numberOfLines={1} text={item.name} />
-                      <Text
-                        size="xs"
-                        style={{ color: theme.colors.textDim }}
-                        text={joinParts([
-                          item.setCode.toUpperCase(),
-                          item.collectorNumber ? `#${item.collectorNumber}` : "",
-                          item.finish !== DEFAULT_FINISH &&
-                            translate(`decks:cardScan.finish.${item.finish}`),
-                          item.condition !== DEFAULT_CONDITION &&
-                            translate(`decks:cardScan.condition.${item.condition}`),
-                          formatCurrency(item.unitPriceCents * item.quantity, "USD"),
-                        ])}
-                      />
+                      <Text size="xs" style={{ color: theme.colors.textDim }}>
+                        {item.unitPriceCents ? (
+                          joinParts([
+                            tradeItemDetail(item),
+                            formatCurrency(item.unitPriceCents * item.quantity, "USD"),
+                          ])
+                        ) : (
+                          <UnpricedDetail
+                            size="xs"
+                            game={game}
+                            printingId={item.printingId}
+                            finish={item.finish}
+                            quantity={item.quantity}
+                            detail={tradeItemDetail(item)}
+                          />
+                        )}
+                      </Text>
                     </TouchableOpacity>
                     <View style={$qtyRow}>
                       <Button text="−" onPress={() => adjustQty(side, item.key, -1)} />

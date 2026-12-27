@@ -21,6 +21,8 @@ export type PulledRecord = FunctionReturnType<typeof api.sync.changesSince>["pag
 export interface SyncState {
   cursor: number
   uploaded: boolean
+  /** why: how far an unfinished first pull got, set once this device's cards are queued. `cursor` stays 0 until it finishes, which marks an account that never synced. */
+  firstPull?: number
 }
 
 // why: one state and one outbox per account, so a queued edit only ever reaches the account it was made under.

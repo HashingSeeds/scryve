@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react"
+import { Modal } from "react-native"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 
 import { catalogDb } from "@/storage/catalogDb"
@@ -268,4 +269,264 @@ it.each([
       await jest.advanceTimersByTimeAsync(200)
     })
   expect(addCards.mock.calls[1][1]?.[0]).toMatchObject({ setCode: picked })
+})
+
+async function searchFor(view: Awaited<ReturnType<typeof scanFrames>>["view"], name: string) {
+  fireEvent.changeText(view.getByTestId("card-search-input"), name)
+  await act(async () => {
+    fireEvent.press(within(view.getByTestId("card-search-list")).getByText(name))
+  })
+}
+
+it("adds a searched card once, even if the camera reads it afterwards", async () => {
+  const { view, addCards } = await scanFrames(false, [])
+  fireEvent.press(view.getByTestId("card-scan-search"))
+  expect(mockCamera.active).toBe(false)
+  await searchFor(view, "Sol Ring")
+  expect(addCards.mock.calls[0][0]).toEqual(["Sol Ring"])
+  expect(view.getByText("Change card")).toBeTruthy()
+
+  fireEvent.press(view.getByTestId("sheet-swipe-down"))
+  expect(mockCamera.active).toBe(true)
+  for (let frame = 0; frame < 4; frame += 1)
+    await act(async () => {
+      mockCamera.onText({ nativeEvent: solRing })
+      await jest.advanceTimersByTimeAsync(200)
+    })
+  expect(addCards).toHaveBeenCalledTimes(1)
+})
+
+it("replaces a misread card with a searched one", async () => {
+  const removeCard = jest.fn()
+  const { view, addCards } = await scanFrames(false, [solRing, solRing, solRing, solRing], {
+    removeCard,
+  })
+  fireEvent.press(view.getByTestId("card-scan-preview"))
+  fireEvent.press(view.getByText("Change card"))
+  await searchFor(view, "Lightning Bolt")
+  expect(removeCard).toHaveBeenCalledWith("Sol Ring", expect.any(Number))
+  expect(addCards.mock.calls.map(([names]) => names)).toEqual([["Sol Ring"], ["Lightning Bolt"]])
+  expect(view.queryByTestId("printing-picker-sheet")).toBeNull()
+})
+
+it("adds a searched card that is not in the locked set", async () => {
+  const { view, addCards } = await scanFrames(false, [], { initialSetLock: "neo" })
+  fireEvent.press(view.getByTestId("card-scan-search"))
+  await searchFor(view, "Sol Ring")
+  expect(addCards.mock.calls[0][1]?.[0]).toMatchObject({ printingId: expect.any(String) })
+})
+
+it("matches a searched card to a pull list only by the printing the player picks", async () => {
+  const onMatchScan = jest.fn<
+    ReturnType<NonNullable<ComponentProps<typeof CardScanner>["onMatchScan"]>>,
+    Parameters<NonNullable<ComponentProps<typeof CardScanner>["onMatchScan"]>>
+  >(() => ({ kind: "matched", message: "Pulled" }))
+  const { view } = await scanFrames(false, [], { onMatchScan })
+  fireEvent.press(view.getByTestId("card-scan-search"))
+  await searchFor(view, "Sol Ring")
+  expect(onMatchScan).not.toHaveBeenCalled()
+  await act(async () => {
+    fireEvent.press(view.getByTestId("printing-option-fdn-sol"))
+  })
+  expect(onMatchScan).toHaveBeenCalledTimes(1)
+  expect(onMatchScan).toHaveBeenCalledWith(expect.objectContaining({ printingId: "fdn-sol" }))
+  expect(view.getByText("Pulled")).toBeTruthy()
+})
+
+it("closing the grid pulls the guessed printing in a finish it comes in", async () => {
+  catalogDb.replacePrintings(
+    "mtg",
+    ["fdn", "c21"].map((setCode) => ({
+      game: "mtg",
+      printingId: `${setCode}-sol`,
+      cardId: "oracle-sol",
+      name: "Sol Ring",
+      nameNormalized: "sol ring",
+      setCode,
+      collectorNumber: "259",
+      finishes: ["nonfoil"],
+    })),
+    "v3",
+  )
+  const onMatchScan = jest.fn(() => ({ kind: "matched" as const, message: "Pulled" }))
+  const { view } = await scanFrames(false, [], { onMatchScan })
+  fireEvent.press(view.getByTestId("card-scan-settings"))
+  fireEvent.press(view.getByTestId("card-scan-finish-foil"))
+  fireEvent.press(view.getByTestId("sheet-swipe-down"))
+  fireEvent.press(view.getByTestId("card-scan-search"))
+  await searchFor(view, "Sol Ring")
+  expect(onMatchScan).not.toHaveBeenCalled()
+  await act(async () => {
+    fireEvent.press(view.getByTestId("sheet-swipe-down"))
+  })
+  expect(onMatchScan).toHaveBeenCalledTimes(1)
+  expect(onMatchScan).toHaveBeenCalledWith(expect.objectContaining({ finish: "nonfoil" }))
+})
+
+it("picks another system from the menu under the title, again after a dismissal", () => {
+  const onGameChange = jest.fn()
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardScanner
+        game="mtg"
+        openGamePicker
+        onGameChange={onGameChange}
+        nameIndex={cardNameIndex(["Sol Ring"])}
+        singleton={false}
+        copiesInDeck={() => 0}
+        addCards={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(view.queryByRole("button", { name: "Done" })).toBeNull()
+  fireEvent.press(view.getByTestId("card-scan-system-backdrop"))
+  expect(view.queryByTestId("card-scan-system-sheet")).toBeNull()
+  expect(view.getByRole("button", { name: "Done" })).toBeTruthy()
+  fireEvent.press(view.getByTestId("card-scan-system"))
+  fireEvent.press(within(view.getByTestId("card-scan-system-sheet")).getByText("Pokémon"))
+  expect(onGameChange).toHaveBeenCalledWith("pokemon")
+})
+
+it("says a scanned card has no price, then shows the price a refresh brings", async () => {
+  catalogDb.replacePrices("mtg", [])
+  const fetcher = jest
+    .spyOn(global, "fetch")
+    .mockImplementation(async () => new Response(null, { status: 503 }))
+  const { view } = await scanFrames(false, [solRing, solRing, solRing, solRing])
+  const press = (target: Parameters<typeof fireEvent.press>[0]) =>
+    act(async () => {
+      fireEvent.press(target)
+      await jest.advanceTimersByTimeAsync(200)
+    })
+  await press(view.getByLabelText(/^Review/))
+  const row = () => within(view.getByTestId(/^card-scan-review-row-/))
+  expect(row().getByText("No price")).toBeTruthy()
+
+  await press(row().getByText("Sol Ring"))
+  await press(view.getByTestId("no-price-refresh"))
+  expect(view.getByText("Couldn't refresh. Try again")).toBeTruthy()
+
+  fetcher.mockImplementation(async () =>
+    Response.json({ version: "v2", asOf: Date.now(), prices: { "fdn-sol": [157] } }),
+  )
+  await press(view.getByTestId("no-price-refresh"))
+  expect(view.queryByTestId("no-price-actions")).toBeNull()
+  expect(row().getByText("$1.57")).toBeTruthy()
+  fetcher.mockRestore()
+})
+
+it("names the store when only another store has a price, until the player hides it", async () => {
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "fdn-sol",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 249,
+      updatedAt: "2026-12-26T00:00:00Z",
+    },
+  ])
+  const fetcher = jest
+    .spyOn(global, "fetch")
+    .mockImplementation(async () => new Response(null, { status: 503 }))
+  const { view } = await scanFrames(false, [solRing, solRing, solRing, solRing])
+  const press = (target: Parameters<typeof fireEvent.press>[0]) =>
+    act(async () => {
+      fireEvent.press(target)
+      await jest.advanceTimersByTimeAsync(200)
+    })
+  await press(view.getByLabelText(/^Review/))
+  const row = () => within(view.getByTestId(/^card-scan-review-row-/))
+  expect(row().getByText("$2.49\nCard Kingdom")).toBeTruthy()
+
+  await press(row().getByText("Sol Ring"))
+  expect(view.getByTestId("other-store-notice")).toHaveTextContent(
+    /Card Kingdom lists it at \$2\.49/,
+  )
+  await press(view.getByTestId("other-store-toggle"))
+  expect(view.queryByTestId("other-store-notice")).toBeNull()
+  expect(row().getByText("No price")).toBeTruthy()
+
+  await press(view.getByTestId("other-store-toggle"))
+  expect(row().getByText("$2.49\nCard Kingdom")).toBeTruthy()
+  fetcher.mockRestore()
+})
+
+it("restores a removed card at the price that arrived while it was gone", async () => {
+  catalogDb.replacePrices("mtg", [])
+  const fetcher = jest
+    .spyOn(global, "fetch")
+    .mockImplementation(async () => new Response(null, { status: 503 }))
+  const { view } = await scanFrames(false, [solRing, solRing, solRing, solRing], {
+    restoreCard: () => true,
+  })
+  const settle = (action: () => void) =>
+    act(async () => {
+      action()
+      await jest.advanceTimersByTimeAsync(200)
+    })
+  await settle(() => fireEvent.press(view.getByLabelText(/^Review/)))
+  await settle(() =>
+    fireEvent(
+      within(view.getByTestId(/^card-scan-review-row-/)).getByText("Sol Ring"),
+      "accessibilityAction",
+      {
+        nativeEvent: { actionName: "delete" },
+      },
+    ),
+  )
+  expect(view.queryByTestId(/^card-scan-review-row-/)).toBeNull()
+
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "fdn-sol",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 157,
+      updatedAt: "2026-12-26T00:00:00Z",
+    },
+  ])
+  await settle(() => fireEvent.press(view.getByTestId("card-scan-undo")))
+  expect(within(view.getByTestId(/^card-scan-review-row-/)).getByText("$1.57")).toBeTruthy()
+  fetcher.mockRestore()
+})
+
+it("Android back closes the open menu, then the scanner", async () => {
+  const onClose = jest.fn()
+  const pick = jest.fn()
+  const { view } = await scanFrames(false, [], {
+    onClose,
+    into: { title: "Scan into Unsorted", options: [{ id: "box", label: "Box", onPress: pick }] },
+  })
+  const back = () => act(async () => view.UNSAFE_getByType(Modal).props.onRequestClose())
+  fireEvent.press(view.getByTestId("card-scan-into-empty"))
+  expect(view.queryByRole("button", { name: "Done" })).toBeNull()
+  await back()
+  expect(view.queryByTestId("card-scan-into-sheet")).toBeNull()
+  expect(onClose).not.toHaveBeenCalled()
+
+  fireEvent.press(view.getByTestId("card-scan-into-empty"))
+  fireEvent.press(view.getByText("Box"))
+  expect(pick).toHaveBeenCalledTimes(1)
+  expect(view.queryByTestId("card-scan-into-sheet")).toBeNull()
+  await back()
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it("one sheet opens at a time, and settings asked for along with search opens after it", async () => {
+  const { view } = await scanFrames(false, [])
+  act(() => {
+    fireEvent.press(view.getByTestId("card-scan-search"))
+    fireEvent.press(view.getByTestId("card-scan-settings"))
+  })
+  expect(view.queryByTestId("card-scan-settings-sheet")).toBeNull()
+  fireEvent.press(view.getByTestId("card-search-cancel"))
+  expect(view.getByTestId("card-scan-settings-sheet")).toBeTruthy()
+
+  fireEvent.press(view.getByTestId("card-scan-search"))
+  expect(view.queryByTestId("card-search-cancel")).toBeNull()
 })

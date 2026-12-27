@@ -104,6 +104,7 @@ import {
 import { type CollectionSyncStatus, useCollectionSyncStatus } from "./collectionSync"
 import { collectionPage, collectionPricesSettling, collectionTotals } from "./collectionView"
 import type { DeckOwnershipItem } from "./deckOwnership"
+import { UnpricedDetail } from "./MissingPrice"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import {
   addScannedCopy,
@@ -1437,11 +1438,20 @@ function CollectionView({
         preferredFinish(printing),
         "NM",
       ).retailCents
-      return joinParts([
+      const setAndNumber = [
         printing.setCode.toUpperCase(),
         printing.collectorNumber ? `#${printing.collectorNumber}` : "",
-        retailCents ? formatCurrency(retailCents, "USD") : "",
-      ])
+      ]
+      if (retailCents) return joinParts([...setAndNumber, formatCurrency(retailCents, "USD")])
+      return (
+        <UnpricedDetail
+          size="meta"
+          game={concreteGame}
+          printingId={printing.printingId}
+          finish={preferredFinish(printing)}
+          detail={joinParts(setAndNumber)}
+        />
+      )
     },
     catalogAction: (card) => (
       <TouchableOpacity

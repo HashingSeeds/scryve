@@ -32,7 +32,14 @@ import { accessibleForeground } from "@/utils/colorContrast"
 import type { ReducedMotionPreference } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
-import { DIGIT_INK_HEIGHT, lifeInk, type ReadoutInk } from "./commanderDamageLayout"
+import {
+  boxForReader,
+  DIGIT_INK_HEIGHT,
+  lifeInk,
+  startPastGrid,
+  type Box,
+  type ReadoutInk,
+} from "./commanderDamageLayout"
 import { flingKey, useFlingAnchors } from "./CommanderFling"
 import {
   COMPACT_LIFE_GLYPH_LINE_HEIGHT,
@@ -186,20 +193,6 @@ export function shouldStackPlantedPill(input: {
     PLANT_TIGHT_EDGE_INSET,
   )
   return lifeStart - targetEdge - tightGap < horizontalPillWidth * PLANT_ROW_MIN_SCALE
-}
-
-type Box = { left: number; top: number; width: number; height: number }
-
-/** why: a box on the card, seen in the planted controls' frame, which turns with a sideways seat. */
-function boxInFrame(
-  { x, y, width, height }: LayoutRectangle,
-  card: { width: number; height: number },
-  rotation: LifeCardContentRotation,
-): Box {
-  if (rotation === 90) return { left: y, top: card.width - x - width, width: height, height: width }
-  if (rotation === -90)
-    return { left: card.height - y - height, top: x, width: height, height: width }
-  return { left: x, top: y, width, height }
 }
 
 /** why: on a short seat the commander grid reaches up beside the total, so the pill moves toward the reader's top until it clears the grid, as far as `room` allows. */
@@ -532,14 +525,15 @@ export function LifeControls({
   }
   // why: on the reader's top side, clear of the commander grid at the foot; a stacked pill has its × there, so the option goes by the amount and the pair lifts together.
   const plantedOneAbove = plantStacked === flipped
+  const grid = gridBounds && boxForReader(gridBounds, zonesSize, contentRotation)
   // why: a seat read upside down keeps its grid by the +, out of the pill's way.
   const plantedLifted =
-    gridBounds && !flipped
+    grid && !flipped
       ? plantedLift(
           plantedOneAbove
             ? centeredPill
             : { ...centeredPill, height: centeredPill.height + plantedOneRoom },
-          boxInFrame(gridBounds, zonesSize, contentRotation),
+          grid,
           centeredPill.top - (plantedOneAbove ? plantedOneRoom : 0) - PLANT_TIGHT_EDGE_INSET,
         )
       : 0
@@ -681,12 +675,30 @@ export function LifeControls({
             lifeWidth,
             signLength: restReach,
           })
+          const sign: Box = {
+            left: glyphFloor + restReach - glyphInk,
+            top: (crossRun - glyphInk) / 2,
+            width: glyphInk,
+            height: glyphInk,
+          }
+          // why: the grid sits at the reader's left, so only the sign there can be under it. The sign stops short of the total's tap target, and moves by a margin because padding would also widen its tap zone.
+          const signShift =
+            grid && direction === (flipped ? 1 : -1)
+              ? signFloor({
+                  edgeInset: startPastGrid(sign, grid),
+                  minimum: sign.left,
+                  gap: 0,
+                  run,
+                  lifeWidth: lifeWidth + 2 * TOTAL_TARGET_PAD,
+                  signLength: glyphInk,
+                }) - sign.left
+              : 0
           const deltaSize = showingDelta
             ? getDeltaFontSizeThatFits({
                 text: feedback,
                 baseSize: glyphSize,
                 run,
-                inset: glyphFloor,
+                inset: glyphFloor + signShift,
                 lifeFontSize,
                 lifeDigits,
                 fontScale,
@@ -802,7 +814,13 @@ export function LifeControls({
               }}
             >
               {plantedHere ? null : (
-                <Animated.View style={direction === -1 ? minusBumpStyle : plusBumpStyle}>
+                <Animated.View
+                  testID={`life-seat-${seatNumber}-${delta}-sign`}
+                  style={[
+                    direction === -1 ? minusBumpStyle : plusBumpStyle,
+                    signShift > 0 && { [SIGN_MARGIN[zoneEdge]]: signShift },
+                  ]}
+                >
                   <View
                     ref={
                       direction === -1 && playerId ? anchors?.(flingKey.minus(playerId)) : undefined
@@ -1077,6 +1095,12 @@ const $zoneSidewaysBottom: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingVertical: spacing.xs,
 })
 
+const SIGN_MARGIN = {
+  left: "marginLeft",
+  right: "marginRight",
+  top: "marginTop",
+  bottom: "marginBottom",
+} as const satisfies Record<LifeCardEdge, keyof ViewStyle>
 const GLYPH_SIZE = 44
 const COMPACT_GLYPH_SIZE = 30
 // why: Rubik Regular's − and + ink sits below the vertical middle of its line box (measured on iOS, derived from Rubik's metrics elsewhere), so lifting it keeps the glyph centered in its box and target ring.

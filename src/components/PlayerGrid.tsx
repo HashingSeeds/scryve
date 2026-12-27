@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "react"
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { LayoutChangeEvent, StyleProp, ViewStyle } from "react-native"
 import { Platform, StyleSheet, useWindowDimensions, View } from "react-native"
 import Animated, {
@@ -464,6 +464,8 @@ export function PlayerGrid({
         attacker: PlayerId
         commander: CommanderSlot
         defender: PlayerId
+        /** why: this pair's damage when the attack began, so a + takes back only what the attack added, even after an undo. */
+        damageBefore: number
         throwId: number
         flying: boolean
       }
@@ -518,6 +520,13 @@ export function PlayerGrid({
   const attackAttackerIndex = attack ? players.findIndex(({ id }) => id === attack.attacker) : -1
   const attackAttacker = attackAttackerIndex >= 0 ? players[attackAttackerIndex] : undefined
   const attackCommanders = useSeatCommanders(attackAttacker && getSeatDeck?.(attackAttacker))
+  const attackDamage =
+    attack?.kind === "planted" ? damageOf(attack, attack.defender) - attack.damageBefore : 0
+  // why: two taps can land before a render, so each + counts from the last tap's remainder rather than the rendered one.
+  const takeBackLeft = useRef(0)
+  useLayoutEffect(() => {
+    takeBackLeft.current = Math.max(attackDamage, 0)
+  })
   const attackPower = attack ? attackCommanders[attack.commander ? 1 : 0]?.power : undefined
   if (
     attack &&
@@ -533,6 +542,23 @@ export function PlayerGrid({
   }
   const teamOf = (id: PlayerId) =>
     teamIndexes.find((members) => members.some((member) => players[member]?.id === id))
+  function damageOf(
+    { attacker, commander }: { attacker: PlayerId; commander: CommanderSlot },
+    defender: PlayerId,
+  ) {
+    return commanderDamage?.incomingFor(defender, commander)[attacker] ?? 0
+  }
+  function hitPlanted(amount: number) {
+    if (attack?.kind !== "planted") return
+    takeBackLeft.current += amount
+    commanderDamage?.commit(attack.attacker, [
+      {
+        toPlayerId: attack.defender,
+        ...(attack.commander ? { commander: attack.commander } : {}),
+        delta: amount,
+      },
+    ])
+  }
   /** why: whether `from` can have dealt a change to `to`, whose total is `life`. A connected game writes the hit for the attacker or the defender, either head on a 2HG team, so it counts only when this device holds one of them. */
   function canHit(from: PlayerId, to: PlayerId, life: PlayerId) {
     if (!commanderDamage || from === to || from === life) return false
@@ -729,15 +755,7 @@ export function PlayerGrid({
                         attackerColor: teamColor(attackAttackerIndex),
                         power: attackPower,
                         flying: attack.flying,
-                        onHit: stable(`plant-hit:${player.id}`, (amount: number) =>
-                          commanderDamage.commit(attack.attacker, [
-                            {
-                              toPlayerId: player.id,
-                              ...(attack.commander ? { commander: attack.commander } : {}),
-                              delta: amount,
-                            },
-                          ]),
-                        ),
+                        onHit: stable(`plant-hit:${player.id}`, hitPlanted),
                         onDismiss: stable(`plant-dismiss:${player.id}`, () => setAttack(undefined)),
                       } satisfies PlantedCommanderAttack)
                     : undefined,
@@ -782,7 +800,17 @@ export function PlayerGrid({
         onPhone={panel?.phone?.kind === "held"}
         onPlayStart={onPlayStart && stable("playStart", onPlayStart)}
         onChange={stable(`change:${player.id}`, (delta: LifeDelta) => {
-          if (attack) setAttack(undefined)
+          if (attack?.kind === "picking") setAttack(undefined)
+          // why: a gain larger than the attack's damage stays one plain change, so one Undo reverses it.
+          if (
+            attack?.kind === "planted" &&
+            attack.defender === player.id &&
+            delta > 0 &&
+            delta <= takeBackLeft.current
+          ) {
+            hitPlanted(-delta)
+            return
+          }
           if (commanderDamage) {
             commanderWho.dispatch({
               type: "life",
@@ -928,6 +956,7 @@ export function PlayerGrid({
           attacker: attacker.id,
           commander: attack.commander,
           defender: defenderId,
+          damageBefore: damageOf(attack, defenderId),
           throwId: nextPlantId.current,
           flying: true,
         })

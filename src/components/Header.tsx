@@ -474,8 +474,10 @@ const HEADER_MAX_FONT_SCALE = 1.5
 const CENTERED_TITLE_MAX_FONT_SCALE = 1.3
 const TITLE_MIN_FONT_SCALE = 0.75
 
+export const HEADER_HEIGHT = 56
+
 const $wrapper: ViewStyle = {
-  height: 56,
+  height: HEADER_HEIGHT,
   alignItems: "center",
   justifyContent: "space-between",
 }
