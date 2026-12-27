@@ -473,7 +473,9 @@ function CollectionView({
   const billing = useRevenueCat()
   // why: the scope knows the account from launch, before sign-in finishes loading, so a Pro player never sees the notice flash.
   const savedHereOnly =
-    Platform.OS === "web" || collectionScope === LOCAL_COLLECTION_SCOPE || isConfirmedFree(billing)
+    Platform.OS === "web" ||
+    currentCollectionScope() === LOCAL_COLLECTION_SCOPE ||
+    isConfirmedFree(billing)
 
   const [tab, setTab] = useState<"places" | "buy">("places")
   const [searchReset, setSearchReset] = useState(0)
