@@ -4,10 +4,11 @@ import { ConvexError } from "convex/values"
 
 import { storage } from "@/utils/storage"
 
-import { archiveLanGame, hashSeatPassToken } from "./lanArchive"
+import { archiveLanGame, archiveLanGuestGame, hashSeatPassToken } from "./lanArchive"
 import { HOSTED_GAME_KEY, saveLanName, savedHostedGame } from "./lanAvailability"
 import {
   createLanGame,
+  endLanRound,
   hostTableRules,
   LAN_PROTOCOL,
   lanLobbyOf,
@@ -721,6 +722,30 @@ describe("nearby guest", () => {
 
     expect(lobbyReader).toHaveBeenCalledTimes(2)
     act(() => lanSession.leave())
+  })
+
+  it("saves the finished game before the board sees the end, even after rejoining mid-way", async () => {
+    const { session, host } = await guest()
+    const finished = endLanRound(
+      { ...createLanGame("game", "host", "Host", setup, 1), round: 1 },
+      "finished",
+      2,
+    )
+    jest.mocked(archiveLanGuestGame).mockImplementationOnce(() => {
+      expect(session.getState().lobby?.status).toBe("lobby")
+    })
+    const game = { id: "game-1", events: [] }
+
+    host()?.onMessage({ type: "finished", page: 0, game })
+    expect(archiveLanGuestGame).not.toHaveBeenCalled()
+    host()?.onMessage({
+      type: "state",
+      lobby: lanLobbyOf(finished),
+      projection: lanProjection(finished, "guest"),
+    })
+
+    expect(archiveLanGuestGame).toHaveBeenCalledWith(game, "game-1", "guest")
+    expect(session.getState().lobby?.status).toBe("finished")
   })
 
   it("offers only the table items every host knows when its host lists none", async () => {
