@@ -14,13 +14,14 @@ import type { ConnectedWrites } from "@/features/connected/useConnectedRuntime"
 import { createClientId, wellFormedPlayerName } from "@/features/game/domain"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { PLAY_SYSTEM_IDS } from "@/features/game/playSystems"
-import type { LocalGame, MatchSeatOutcome } from "@/features/game/types"
+import type { MatchSeatOutcome } from "@/features/game/types"
 import type { OutboxAcknowledgement } from "@/features/sync/drainOutbox"
 import { translate } from "@/i18n/translate"
 import { load, remove, save } from "@/utils/storage"
 import { structurallyEqual } from "@/utils/structurallyEqual"
 
 import {
+  addFinishedPage,
   archiveLanGame,
   archiveLanGuestGame,
   hashSeatPassToken,
@@ -62,6 +63,7 @@ import {
   type LanSeatDeck,
   type LanSeatPass,
   type LanSetup,
+  type FinishedGameMessage,
 } from "./lanGame"
 import {
   connectLan,
@@ -195,7 +197,8 @@ export class LanSession {
   private claimedRound?: string
   private roundOwner?: string
   private finishedRound?: string
-  private finishedGame?: LocalGame
+  private finishedGame?: { roundId: string; messages: FinishedGameMessage[] }
+  private receivedGame?: FinishedGameMessage["game"]
   private pendingWrites = new Map<string, PendingWrite>()
   private reconnectTimer?: ReturnType<typeof setTimeout>
   private pingTimer?: ReturnType<typeof setInterval>
@@ -425,8 +428,8 @@ export class LanSession {
             turnedConditions: true,
             skipFirst: true,
           })
-          if (game.status === "finished" && this.finishedGame?.id === lanRoundId(game))
-            peer.send({ type: "finished", game: this.finishedGame })
+          if (game.status === "finished" && this.finishedGame?.roundId === lanRoundId(game))
+            peer.send(...this.finishedGame.messages)
           return this.publish(admitted.game)
         }
         if (!seatKey) return
@@ -662,10 +665,8 @@ export class LanSession {
       })
     }
     if (message.type === "finished") {
-      const { lobby, seatKey } = this.state
-      return lobby && seatKey
-        ? archiveLanGuestGame(message.game, lanRoundId(lobby), seatKey)
-        : undefined
+      this.receivedGame = addFinishedPage(this.receivedGame, message)
+      return
     }
     if (message.type === "log") {
       const publicId = this.state.projection?.publicId
@@ -687,6 +688,11 @@ export class LanSession {
     }
     this.reconnectingSince = undefined
     const { seatKey } = this.state
+    if (message.lobby.status === "finished" && this.receivedGame && seatKey) {
+      // why: saved before the board hears the game ended, because it looks for the recap at once.
+      archiveLanGuestGame(this.receivedGame, lanRoundId(message.lobby), seatKey)
+      this.receivedGame = undefined
+    }
     this.set({ lobby: message.lobby, projection: message.projection, status: "connected" })
     const round = lanRoundId(message.lobby)
     const { status } = message.lobby
@@ -849,9 +855,8 @@ export class LanSession {
       ...endLanRound(game, "finished", now),
       ...(losers.length === 1 ? { nextChooserKey: losers[0].key } : {}),
     }
-    this.finishedGame = lanGameForGuests(finished)
-    // why: sent ahead of the finished state, so the game is saved when the guest's board looks for its recap.
-    for (const peer of this.peers.values()) peer.send({ type: "finished", game: this.finishedGame })
+    this.finishedGame = { roundId: lanRoundId(game), messages: lanGameForGuests(finished) }
+    for (const peer of this.peers.values()) peer.send(...this.finishedGame.messages)
     this.publish(game.match ? { ...ended, match: lanMatchAfter(game.match, finished) } : ended)
     clearTimeout(this.flushTimer)
     this.flush()

@@ -219,6 +219,12 @@ export type LanGuestMessage =
   | { type: "ping"; at: number }
   | { type: "stats"; stats: SyncLatencySummary }
 
+export interface FinishedGameMessage {
+  type: "finished"
+  page: number
+  game: { id: string; events: readonly unknown[] }
+}
+
 export type LanHostMessage =
   // why: a host from before partners lands a partner's damage on the first commander, so guests offer partners only when the welcome says so. A flag, not a LAN_PROTOCOL bump, keeps mixed tables playing.
   // why: a host from before turns rejects turn writes, so guests show the turn tab only when the welcome says so.
@@ -245,7 +251,7 @@ export type LanHostMessage =
   | { type: "pong"; at: number; hostAt: number }
   | ({ type: "log" } & LanLogPage)
   // why: guests keep their own copy of a finished round; older guests drop a message type they don't know.
-  | { type: "finished"; game: unknown }
+  | FinishedGameMessage
 
 export function lanTableItems({ system, format }: Pick<LanSetup, "system" | "format">) {
   const { counters, designations } = tableRules(system, format)
@@ -1214,7 +1220,12 @@ export function parseHostMessage(line: string): LanHostMessage | null {
     const projection = toConnectedProjection(value.projection)
     return lobby && projection ? { type: "state", lobby, projection } : null
   }
-  if (value.type === "finished") return { type: "finished", game: value.game }
+  if (value.type === "finished" && isCount(value.page) && isRecord(value.game)) {
+    const { id, events } = value.game
+    return typeof id === "string" && Array.isArray(events)
+      ? { type: "finished", page: value.page, game: { ...value.game, id, events } }
+      : null
+  }
   if (value.type === "ack" && isId(value.operationId)) {
     const status = CLAIM_STATUSES.find((candidate) => candidate === value.status)
     return { type: "ack", operationId: value.operationId, ...(status ? { status } : {}) }

@@ -40,7 +40,8 @@ jest.mock("./lanArchive", () => ({
     status: "finished",
   })),
   archiveLanGuestGame: jest.fn(),
-  lanGameForGuests: jest.fn((game: unknown) => game),
+  addFinishedPage: jest.fn((_received: unknown, message: { game: unknown }) => message.game),
+  lanGameForGuests: jest.fn((game: unknown) => [{ type: "finished", page: 0, game }]),
   hashSeatPassToken: jest.fn(async (token: string) => `hash-${token}`),
 }))
 
@@ -497,7 +498,11 @@ describe("nearby host", () => {
 
   it("sends guests the finished game before the finished state, and again when one reconnects", async () => {
     const { session, alice } = await startedGame()
-    const finished = { type: "finished", game: { id: roundOf(session), status: "finished" } }
+    const finished = {
+      type: "finished",
+      page: 0,
+      game: { id: roundOf(session), status: "finished" },
+    }
 
     await session.writes.finish()
 

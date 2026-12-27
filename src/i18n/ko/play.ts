@@ -182,7 +182,7 @@ export default {
     cancelLeaveGame: "게임에 남기",
     leaveGameMessage: "이 게임에서 나갑니다. 다른 플레이어와 해당 기록은 그대로 유지됩니다.",
     leaveGameGuestMessage:
-      "이 게임에 다시 참가할 수 없으며 기록에 저장되지 않습니다. 다른 플레이어는 계속 플레이할 수 있습니다.",
+      "자리를 되찾을 수 없으며 이 게임은 기록에 저장되지 않습니다. 다른 플레이어는 계속 플레이할 수 있습니다.",
     leaveGameConfirm: "게임 나가기",
     closeAppearancePicker: "색상과 모양 선택 닫기",
     appearanceTitle: "{{name}}님의 색상과 모양",

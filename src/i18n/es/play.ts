@@ -192,7 +192,7 @@ export default {
     cancelLeaveGame: "Quedarme en esta partida",
     leaveGameMessage: "Saldrás de esta partida. Las demás personas y su historial no cambiarán.",
     leaveGameGuestMessage:
-      "No puedes volver a unirte a esta partida y no se guardará en tu Historial. Los demás jugadores pueden seguir jugando.",
+      "No recuperarás tu asiento y esta partida no se guardará en tu Historial. Los demás jugadores pueden seguir jugando.",
     leaveGameConfirm: "Salir de la partida",
     closeAppearancePicker: "Cerrar selector de color y marca",
     appearanceTitle: "Color y marca de {{name}}",

@@ -197,7 +197,7 @@ export default {
     leaveGameMessage:
       "Vous quitterez cette partie. Les autres joueurs et leur historique restent inchangés.",
     leaveGameGuestMessage:
-      "Vous ne pourrez pas rejoindre cette partie et elle ne sera pas enregistrée dans votre Historique. Les autres joueurs peuvent continuer à jouer.",
+      "Vous ne récupérerez pas votre place et cette partie ne sera pas enregistrée dans votre Historique. Les autres joueurs peuvent continuer à jouer.",
     leaveGameConfirm: "Quitter la partie",
     closeAppearancePicker: "Fermer le sélecteur de couleur et de symbole",
     appearanceTitle: "Couleur et symbole : {{name}}",

@@ -254,7 +254,7 @@ const play = {
     leaveGameMessage: "You will leave this game. Other players and their history stay unchanged.",
     // Shown instead of leaveGameMessage to a player without an account, whose seat and result are lost when they leave a running game.
     leaveGameGuestMessage:
-      "You can't rejoin this game, and it won't be saved to your History. The other players can keep playing.",
+      "You won't get your seat back, and this game won't be saved to your History. The other players can keep playing.",
     leaveGameConfirm: "Leave game",
     // ko: 'mark' is the player's on-board shape: 모양 (색상과 모양). 표식 is only Flesh and Blood's Marked.
     closeAppearancePicker: "Close color and mark picker",
