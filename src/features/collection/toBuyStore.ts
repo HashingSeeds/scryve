@@ -418,9 +418,13 @@ export function decideToBuyClaim(
       const moved = entries.filter((offered) => offered.game === game).map(({ entry }) => entry)
       const list = listToBuy(game, scope)
       for (const entry of moved) {
-        const open = entry.done ? undefined : findOpenToBuyEntry(list, entry)
-        if (open && open.condition === entry.condition)
-          list[list.indexOf(open)] = { ...open, quantity: open.quantity + entry.quantity }
+        const open = entry.done
+          ? undefined
+          : findOpenToBuyEntry(
+              list.filter(({ condition }) => condition === entry.condition),
+              entry,
+            )
+        if (open) list[list.indexOf(open)] = { ...open, quantity: open.quantity + entry.quantity }
         else list.push(entry)
       }
       const ids = new Set(moved.map(({ id }) => id))

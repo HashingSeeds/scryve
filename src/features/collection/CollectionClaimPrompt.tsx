@@ -7,6 +7,7 @@ import { DialogCard } from "@/components/DialogCard"
 import { List } from "@/components/List"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
+import { useAuthAccess } from "@/features/auth/AuthContext"
 import { formatCopies, formatList } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -22,7 +23,9 @@ export function CollectionClaimPrompt() {
   const toBuyClaim = useToBuyClaim()
   const toBuy = cards ? undefined : toBuyClaim
   const { themed } = useAppTheme()
-  if (!cards && !toBuy) return null
+  const { authVisible, authDismissing } = useAuthAccess()
+  // why: iOS drops a Modal that opens while the sign-in sheet is still closing.
+  if ((!cards && !toBuy) || authVisible || authDismissing) return null
   const later = () => {
     if (cards) decideCollectionClaim(cards, "later")
     else if (toBuy) decideToBuyClaim(toBuy, "later")
