@@ -201,6 +201,32 @@ describe("collection view", () => {
     expectSameView()
   })
 
+  it("reprices every card when the player changes their mind while repricing runs", () => {
+    jest.useFakeTimers({ doNotFake: ["performance"] })
+    const realNow = performance.now
+    let clock = 0
+    performance.now = () => (clock += 4)
+    try {
+      localCardDb.upsertCollectionEntries(Array.from({ length: 400 }, (_, i) => entry(i)))
+      const settle = () => {
+        native.collectionTotals(GAMES)
+        jest.runAllTimers()
+      }
+      settle()
+      const shown = sortedTotals(native)
+
+      chooseOtherStores("count")
+      native.collectionTotals(GAMES)
+      expect(native.collectionPricesSettling(GAMES)).toBe(true)
+      chooseOtherStores("show")
+      settle()
+      expect(sortedTotals(native)).toEqual(shown)
+    } finally {
+      performance.now = realNow
+      jest.useRealTimers()
+    }
+  })
+
   it("keeps another store's price out of the value", () => {
     catalogDb.replacePrices("mtg", [
       {

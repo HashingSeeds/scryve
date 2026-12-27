@@ -41,11 +41,7 @@ export function NoPriceActions({
               testID="other-store-notice"
               size="sm"
               style={{ color: theme.colors.warning }}
-              tx={
-                choice === "count"
-                  ? "decks:collection.otherStoreCounted"
-                  : "decks:collection.otherStoreNotice"
-              }
+              tx="decks:collection.otherStoreNotice"
               txOptions={{ store: STORES[other.store], price: formatCurrency(other.cents, "USD") }}
             />
           )}

@@ -580,10 +580,7 @@ export default {
     refreshPrices: "تحديث الأسعار",
     noPriceInLatest: "لا يوجد سعر لدى TCGplayer بعد",
     otherStorePrice: "لدى {{store}}: {{price}}",
-    otherStoreNotice:
-      "لا يوجد سعر لدى TCGplayer. يعرضها {{store}} بسعر {{price}}، ولا يُحتسب ضمن المجاميع.",
-    otherStoreCounted:
-      "لا يتوفر سعر على TCGplayer. يعرض متجر {{store}} سعر {{price}}، ويُحتسب في إجمالي بطاقاتي.",
+    otherStoreNotice: "لا يتوفر سعر في متجر TCGplayer. السعر في متجر {{store}}: {{price}}.",
     otherStoresPrompt_zero:
       "لا يتوفر على TCGplayer سعر {{count}} بطاقة من بطاقاتك. تبلغ قيمتها في متاجر أخرى {{total}}. احتسابها في الإجمالي؟ يمكنك تغيير هذا في الإعدادات.",
     otherStoresPrompt_one:

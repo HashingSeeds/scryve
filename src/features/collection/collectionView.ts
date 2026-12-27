@@ -21,8 +21,8 @@ const PROGRESS_MS = 1_000
 const pricingJobs = new Set<string>()
 const jobKey = (scope: string, game: string) => `${game}/${scope}`
 
-// why: stored prices include other stores' or not, so changing that choice reprices the collection.
-const priceRule = () => (countsOtherStores() ? "tcgplayer+other" : "tcgplayer")
+// why: stored prices include other stores' or not, so changing that choice reprices the collection. App versions that don't store the other store's price used "tcgplayer", so their work is redone too.
+const priceRule = () => (countsOtherStores() ? "count" : "show")
 
 function pricesRevision(game: string): string | undefined {
   const revision = catalogPricesRevision(game)
@@ -64,6 +64,8 @@ function createPricingWalk(scope: string, game: string) {
     if (collectionDb.pricedRevision(scope, game) === revision) return false
     if (walking !== revision) {
       walking = revision
+      // why: a walk cut short leaves mixed prices, so the last finished revision no longer describes them.
+      collectionDb.setPricedRevision(scope, game, "")
       after = undefined
     }
     const groups = collectionDb.priceGroupsAfter(scope, game, after, PRICE_STEP)

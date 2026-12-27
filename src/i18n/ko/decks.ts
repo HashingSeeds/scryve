@@ -538,10 +538,7 @@ export default {
     refreshPrices: "가격 새로고침",
     noPriceInLatest: "아직 TCGplayer 가격 없음",
     otherStorePrice: "{{store}}: {{price}}",
-    otherStoreNotice:
-      "TCGplayer에 가격이 없습니다. {{store}} 가격은 {{price}}이며, 합계에는 포함되지 않습니다.",
-    otherStoreCounted:
-      "TCGplayer에 가격 정보가 없습니다. {{store}} 가격({{price}})이 내 카드 총액에 포함됩니다.",
+    otherStoreNotice: "TCGplayer에 가격이 없습니다. {{store}} 판매가는 {{price}}입니다.",
     otherStoresPrompt_other:
       "보유 카드 {{count}}장의 가격이 TCGplayer에 없습니다. 다른 스토어 합계({{total}})를 총액에 포함할까요? 설정에서 변경할 수 있습니다.",
     otherStoresIncluded: "다른 스토어 {{total}}",

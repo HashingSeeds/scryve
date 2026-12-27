@@ -617,13 +617,17 @@ function CollectionView({
   if (showsUnconfirmed && totals.unconfirmedCards === 0) setShowsUnconfirmed(false)
   const syncingPrices = sync.syncing || settling
   const otherStoresIncluded =
-    showValue && otherStores.choice === "count" && totals.otherCents > 0
+    showValue && !settling && otherStores.choice === "count" && totals.otherCents > 0
       ? translate("decks:collection.otherStoresIncluded", {
           total: formatCurrency(totals.otherCents, "USD"),
         })
       : ""
   const otherStoresPrompt =
-    showValue && !otherStores.asked && !syncingPrices && totals.otherCards > 0 ? (
+    showValue &&
+    !otherStores.asked &&
+    !syncingPrices &&
+    !showsUnconfirmed &&
+    totals.otherCards > 0 ? (
       <OtherStoresPrompt
         cards={totals.otherCards}
         cents={totals.otherCents}

@@ -575,10 +575,7 @@ export default {
     refreshPrices: "Actualiser les prix",
     noPriceInLatest: "Pas encore de prix TCGplayer",
     otherStorePrice: "{{price}} chez {{store}}",
-    otherStoreNotice:
-      "TCGplayer n’a aucun prix. {{store}} l’affiche à {{price}}, ce qui n’est pas compté dans les totaux.",
-    otherStoreCounted:
-      "TCGplayer n’a pas de prix. {{store}} l’affiche à {{price}}, ce qui compte dans le total de Mes cartes.",
+    otherStoreNotice: "Aucun prix sur TCGplayer. {{store}} l’affiche à {{price}}.",
     otherStoresPrompt_one:
       "TCGplayer n’a pas de prix pour {{count}} de vos cartes. Une autre boutique l’affiche à {{total}}. La compter dans votre total ? Vous pouvez modifier cela dans Paramètres.",
     otherStoresPrompt_many:

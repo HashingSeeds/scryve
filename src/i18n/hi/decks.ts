@@ -545,10 +545,7 @@ export default {
     refreshPrices: "कीमतें रीफ़्रेश करें",
     noPriceInLatest: "TCGplayer पर अभी कोई कीमत नहीं",
     otherStorePrice: "{{store}} पर {{price}}",
-    otherStoreNotice:
-      "TCGplayer पर कोई कीमत नहीं है। {{store}} पर यह {{price}} में है, जो कुल कीमत में शामिल नहीं है।",
-    otherStoreCounted:
-      "TCGplayer पर कीमत नहीं है। {{store}} पर इसकी कीमत {{price}} है, जिसे आपके “मेरे कार्ड” के टोटल में गिना जाता है।",
+    otherStoreNotice: "TCGplayer पर कीमत नहीं है। {{store}} पर यह {{price}} में लिस्ट है।",
     otherStoresPrompt_one:
       "आपके {{count}} कार्ड की कीमत TCGplayer पर नहीं है। दूसरे स्टोर पर इसकी कीमत {{total}} है। इसे अपने टोटल में गिनें? आप इसे “सेटिंग” में बदल सकते हैं।",
     otherStoresPrompt_other:

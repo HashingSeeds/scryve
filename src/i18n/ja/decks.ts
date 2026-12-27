@@ -545,10 +545,7 @@ export default {
     refreshPrices: "価格を更新",
     noPriceInLatest: "TCGplayerの価格はまだありません",
     otherStorePrice: "{{store}}で{{price}}",
-    otherStoreNotice:
-      "TCGplayerに価格がありません。{{store}}では{{price}}ですが、合計には含まれません。",
-    otherStoreCounted:
-      "TCGplayerに価格がありません。{{store}}の価格は{{price}}で、マイカードの合計に含まれます。",
+    otherStoreNotice: "TCGplayerに価格がありません。{{store}}では{{price}}です。",
     otherStoresPrompt_other:
       "TCGplayerに価格がないカードが{{count}}枚あります。他のストアでの価格は{{total}}です。合計に含めますか？設定で変更できます。",
     otherStoresIncluded: "他のストア分{{total}}",
