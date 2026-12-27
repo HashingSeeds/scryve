@@ -8,7 +8,8 @@ const account = {
     subtitle: "Use an existing account or create a free one.",
   },
   // ja: Stay means they are kept, not deleted: ローカルゲームはこのデバイスに残ります。 Never 保存されます.
-  localGamesStay: "Local games stay on this device.",
+  localGamesStay:
+    "Local games stay on this device. Ones you added to this account show again when you sign back in.",
   legal: {
     heading: "Legal",
     privacyPolicy: "Privacy Policy",
@@ -247,7 +248,7 @@ const account = {
       local: {
         // ja: Stay means they are kept, not deleted: ローカルゲームはこのデバイスに残ります. Never 保存されます.
         title: "Local games stay on this device",
-        body: "Offline game history is stored only on this device. It is not linked to your account and is not remotely erased.",
+        body: "The offline games in History on this device stay there, including ones you added to your account.",
       },
       feedback: {
         title: "Feedback sent without your account stays",

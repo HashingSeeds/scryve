@@ -25,7 +25,7 @@ import {
   validatePlayerNames,
 } from "./domain"
 import { gameShape } from "./gameShape"
-import { applyClaimDecisions, type ClaimDecision } from "./localGameClaims"
+import { applyClaimDecisions, releaseGameToDevice, type ClaimDecision } from "./localGameClaims"
 import { localGameRecap } from "./localRecap"
 import { isSeatOrder, playerGridLayoutForCount } from "./playerLayouts"
 import {
@@ -1397,6 +1397,27 @@ export class LocalGameRepository {
         this.finishListeners.forEach((listener) => listener())
       if (changed) this.notifyHistoryChanged()
     }
+  }
+
+  /** why: a deleted account can never sign in again, so its games would stay hidden on this device for good. */
+  releaseAccountGames(ownerId: string): void {
+    const deviceId = this.getDeviceId()
+    const history = this.loadHistory()
+    const next = history.map((game) => {
+      const released = releaseGameToDevice(game, ownerId, deviceId)
+      if (released === game) return game
+      const { publish: _publish, matchPublish: _matchPublish, ...local } = released
+      return local
+    })
+    const active = this.loadActiveGame()
+    const activeReleased = active && releaseGameToDevice(active, ownerId, deviceId)
+    if (activeReleased && activeReleased !== active) this.saveActiveGame(activeReleased)
+    if (next.every((game, index) => game === history[index])) return
+    next.forEach((game, index) => {
+      if (game !== history[index]) this.patchHistoryDetail(game.id, { account: game.account })
+    })
+    this.writeHistoryIndex(next)
+    this.notifyHistoryChanged()
   }
 
   loadDeferredClaims(ownerId: string): Set<string> {

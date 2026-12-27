@@ -8,7 +8,8 @@ export default {
     title: "Se connecter ou créer un compte",
     subtitle: "Utilisez un compte existant ou créez-en un gratuitement.",
   },
-  localGamesStay: "Les parties locales restent sur cet appareil.",
+  localGamesStay:
+    "Les parties locales restent sur cet appareil. Celles que vous avez ajoutées à ce compte réapparaissent quand vous vous reconnectez.",
   legal: {
     heading: "Mentions légales",
     privacyPolicy: "Politique de confidentialité",
@@ -227,7 +228,7 @@ export default {
       },
       local: {
         title: "Les parties locales restent sur cet appareil",
-        body: "L’historique des parties hors ligne est stocké uniquement sur cet appareil. Il n’est pas lié à votre compte et n’est pas effacé à distance.",
+        body: "Les parties hors ligne de l’Historique sur cet appareil y restent, y compris celles que vous avez ajoutées à votre compte.",
       },
       feedback: {
         title: "Les retours envoyés sans votre compte sont conservés",
