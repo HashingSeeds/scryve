@@ -605,6 +605,17 @@ export default {
       keep: "Conserver sur l’appareil",
       later: "Décider plus tard",
     },
+    toBuyClaim: {
+      title: "Ajouter votre liste « À acheter » à ce compte ?",
+      body_one:
+        "Vous avez enregistré {{count}} carte sans session ouverte. Les listes « À acheter » restent sur cet appareil.",
+      body_many:
+        "Vous avez enregistré {{count}} de cartes sans session ouverte. Les listes « À acheter » restent sur cet appareil.",
+      body_other:
+        "Vous avez enregistré {{count}} cartes sans session ouverte. Les listes « À acheter » restent sur cet appareil.",
+      seeAll: "Tout voir",
+      startNew: "Commencer une nouvelle liste",
+    },
     myCards: "Mes cartes",
     allCards: "Toutes les cartes",
     partialTotal: "{{total}}*",

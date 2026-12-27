@@ -573,6 +573,13 @@ export default {
       keep: "デバイスに残す",
       later: "あとで決める",
     },
+    toBuyClaim: {
+      title: "購入予定リストをこのアカウントに追加しますか？",
+      body_other:
+        "サインアウト中にカードを{{count}}枚保存しました。購入予定リストはこのデバイスに保存されます。",
+      seeAll: "すべて見る",
+      startNew: "新しいリストを始める",
+    },
     myCards: "マイカード",
     allCards: "すべてのカード",
     partialTotal: "{{total}}*",

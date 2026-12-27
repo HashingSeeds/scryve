@@ -599,6 +599,17 @@ export default {
       keep: "Mantener en el dispositivo",
       later: "Decidir más tarde",
     },
+    toBuyClaim: {
+      title: "¿Añadir tu lista «Por comprar» a esta cuenta?",
+      body_one:
+        "Guardaste {{count}} carta sin iniciar sesión. Las listas «Por comprar» se quedan en este dispositivo.",
+      body_many:
+        "Guardaste {{count}} de cartas sin iniciar sesión. Las listas «Por comprar» se quedan en este dispositivo.",
+      body_other:
+        "Guardaste {{count}} cartas sin iniciar sesión. Las listas «Por comprar» se quedan en este dispositivo.",
+      seeAll: "Ver todo",
+      startNew: "Empezar una lista nueva",
+    },
     myCards: "Mis cartas",
     allCards: "Todas las cartas",
     partialTotal: "{{total}}*",

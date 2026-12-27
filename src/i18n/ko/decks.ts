@@ -566,6 +566,13 @@ export default {
       keep: "기기에 보관",
       later: "나중에 결정",
     },
+    toBuyClaim: {
+      title: "이 계정에 구매 예정 목록을 추가할까요?",
+      body_other:
+        "로그아웃 상태에서 카드 {{count}}장을 저장했습니다. 구매 예정 목록은 이 기기에만 저장됩니다.",
+      seeAll: "전체 보기",
+      startNew: "새 목록 시작",
+    },
     myCards: "내 카드",
     allCards: "모든 카드",
     partialTotal: "{{total}}*",
