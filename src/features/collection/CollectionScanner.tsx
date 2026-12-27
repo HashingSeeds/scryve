@@ -69,6 +69,7 @@ export function CollectionScanner({
 }) {
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
   const [game, setGame] = useState(start.game)
+  const [asksGame, setAsksGame] = useState(start.openGamePicker)
   const [place, setPlace] = useState(start.place)
   const liveRevision = useCollectionRevision()
   const nameIndex = useCardNameIndex(game, deviceId, true)
@@ -167,8 +168,14 @@ export function CollectionScanner({
   }
 
   function scan(payload: ScannedPrintingPayload) {
-    if (place) recordSaved(payload.id, addScannedCopy(game, payload, into?.id))
+    // why: a corrected card stays where the misread one went, even if the destination changed since.
+    const replaced = payload.replacesId ?? -1
+    const home = removedChecked.current.has(replaced)
+      ? undefined
+      : (removedSaved.current.get(replaced) ?? (place && { binderId: into?.id }))
+    if (home) recordSaved(payload.id, addScannedCopy(game, payload, home.binderId))
     else recordChecked(payload.id, payload)
+    storage.set(LAST_GAME_KEY, game)
     setSavedNote(undefined)
     syncTotals()
   }
@@ -240,10 +247,11 @@ export function CollectionScanner({
   return (
     <CardScanner
       game={game}
-      openGamePicker={start.openGamePicker}
+      openGamePicker={asksGame}
       onGameChange={(next) => {
         resetSession()
         setGame(next)
+        setAsksGame(false)
         onGameChange(next)
       }}
       nameIndex={nameIndex}
@@ -290,10 +298,7 @@ export function CollectionScanner({
           : undefined,
         note: savedNote,
       }}
-      onClose={() => {
-        storage.set(LAST_GAME_KEY, game)
-        onClose()
-      }}
+      onClose={onClose}
     />
   )
 }

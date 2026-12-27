@@ -251,6 +251,7 @@ export type ScannedPrintingUpdate = {
 
 export type ScannedPrintingPayload = {
   id: number
+  replacesId?: number
   name: string
   cardId?: string
   printingId?: string
@@ -313,6 +314,7 @@ type CameraAddTally = {
 type ScanStatus = RawFrameStatus
 
 type AcceptOptions = {
+  replacesId?: number
   evidence?: PrintingEvidence
   bottomLines?: readonly string[]
   visualPick?: VisualPick
@@ -1289,6 +1291,7 @@ function ScanSession({
       visualPick,
       explicitRepeat,
       symbolOnly,
+      replacesId,
     }: AcceptOptions = {},
   ) {
     const id = nextId.current++
@@ -1396,6 +1399,7 @@ function ScanSession({
     if (onScanPrinting) {
       onScanPrinting({
         id,
+        replacesId,
         name: card.name,
         cardId: card.cardId,
         printingId: card.printingId,
@@ -2720,7 +2724,7 @@ function ScanSession({
       if (result && !("error" in result)) removeCard?.(wrong.name, wrong.id)
     }
     if (!name) return undefined
-    const added = accept(namedCard(name, wrong))
+    const added = accept(namedCard(name, wrong), { replacesId: wrong.id })
     // why: blank frames or another card in view end the fix, and whatever is in frame then keeps its own scan.
     if (correction && added && scan.corrected === correction) holdCameraAdd(scan, name, added.id)
     return added

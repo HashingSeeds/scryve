@@ -73,7 +73,7 @@ export function LibraryTabs({
       COLLECTION_GAMES.find((id) => id === decksSystem) ??
       playSystemId(localGameRepository.loadActiveGame()?.system),
   )
-  const system = tab === "search" ? searchGame : myCardsSystem
+  const system = tab === "search" ? searchGame : tab === "cards" ? myCardsSystem : "all"
   const systemRef = useRef(system)
   systemRef.current = system
   const [scanner, setScanner] = useState(() =>
@@ -181,7 +181,7 @@ export function LibraryTabs({
           start={scanner}
           onGameChange={(next) => {
             if (tab === "search") setSearchGame(next)
-            else if (myCardsSystem !== "all") setMyCardsSystem(next)
+            else if (system !== "all") setMyCardsSystem(next)
           }}
           onClose={() => {
             setScanner(undefined)

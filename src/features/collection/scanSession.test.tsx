@@ -676,6 +676,45 @@ describe("scanSession incremental tracking", () => {
     ])
   })
 
+  it("keeps a corrected card where the misread one went after the destination changes", () => {
+    const binder = createBinder({ kind: "binder", name: "Trade", game: "mtg" })
+    const scan = (id: number, replacesId?: number) =>
+      act(() =>
+        capturedScanner?.onScanPrinting?.({
+          id,
+          replacesId,
+          name: "Sol Ring",
+          cardId: "oracle-sol",
+          printingId: "fdn-259",
+          finish: "nonfoil",
+          condition: "NM",
+          language: "en",
+        }),
+      )
+    const pick = (id: string) =>
+      act(() => capturedScanner?.into?.options.find((option) => option.id === id)?.onPress())
+    const correct = (id: number, replacesId: number) => {
+      act(() => capturedScanner?.removeCard?.("Sol Ring", replacesId))
+      scan(id, replacesId)
+    }
+    render(
+      <ThemeProvider>
+        <CollectionScanner start={scanStart("mtg")} onGameChange={jest.fn()} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    scan(1)
+    pick(`into-${binder.id}`)
+    correct(2, 1)
+    expect(listCollectionEntries({ game: "mtg" })).toEqual([])
+
+    scan(3)
+    pick("into-price-check")
+    correct(4, 3)
+    expect(listCollectionEntries({ game: "mtg" })).toEqual([
+      expect.objectContaining({ name: "Sol Ring", quantity: 1, binderId: binder.id }),
+    ])
+  })
+
   it("asks which game to scan only until one has been scanned", () => {
     expect(scanStart("all")).toMatchObject({ openGamePicker: true })
     const view = render(
@@ -687,7 +726,16 @@ describe("scanSession incremental tracking", () => {
         />
       </ThemeProvider>,
     )
-    act(() => capturedScanner?.onClose?.())
+    expect(scanStart("all")).toMatchObject({ openGamePicker: true })
+    act(() =>
+      capturedScanner?.onScanPrinting?.({
+        id: 1,
+        name: "Pikachu",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "en",
+      }),
+    )
     view.unmount()
     expect(scanStart("all")).toMatchObject({ game: "pokemon", openGamePicker: false })
     expect(scanStart("lorcana")).toMatchObject({ game: "pokemon", openGamePicker: false })
