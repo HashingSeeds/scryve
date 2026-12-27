@@ -4,7 +4,7 @@ import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 import { CardImage } from "@/components/CardImage"
 import { Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
-import { formatCurrency, joinParts, separator } from "@/i18n/format"
+import { formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { StoredCollectionEntry } from "@/storage/localDbTypes"
@@ -14,7 +14,7 @@ import { accessibleForeground } from "@/utils/colorContrast"
 
 import { useCatalogSync } from "./catalogSync"
 import { updateCollectionEntry } from "./collectionStore"
-import { MissingPrice } from "./MissingPrice"
+import { UnpricedDetail } from "./MissingPrice"
 import { supportsCardPricing } from "./systemCapabilities"
 import { CONDITION_MULTIPLIERS, type CardCondition } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
@@ -124,18 +124,17 @@ export function CollectionEntryRow({
           <Text size="sm" weight="medium" numberOfLines={1} text={entry.name} />
           <Text size="meta" tone="dim" numberOfLines={1}>
             {unpriced ? (
-              <>
-                <MissingPrice
-                  size="meta"
-                  game={entry.game}
-                  printingId={entry.printingId}
-                  finish={entry.finish}
-                  quantity={entry.quantity}
-                />
-                {separator("common:separator")}
-              </>
-            ) : null}
-            {entryDetail(entry, retailCents, place)}
+              <UnpricedDetail
+                size="meta"
+                game={entry.game}
+                printingId={entry.printingId}
+                finish={entry.finish}
+                quantity={entry.quantity}
+                detail={entryDetail(entry, retailCents, place)}
+              />
+            ) : (
+              entryDetail(entry, retailCents, place)
+            )}
           </Text>
         </View>
         {selecting ? (

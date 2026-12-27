@@ -228,7 +228,7 @@ export type CardSearchCollection = {
   /** why: the list keeps drawn rows until its data or this changes, so select mode left the steppers up. */
   rowState?: unknown
   renderEntry: (owned: OwnedCard) => ReactElement
-  catalogDetail: (card: SearchCard) => string | undefined
+  catalogDetail: (card: SearchCard) => ReactNode
   catalogAction: (card: SearchCard) => ReactNode
   /** why: the collection's To buy tab adds the printing the player is looking at, with its price. */
   onBuy?: (card: DeckCard, printing: BuyPrinting) => void
@@ -2707,12 +2707,9 @@ export function CardSearch({
                     />
                   ))}
                   {!counts ? (
-                    <Text
-                      size="meta"
-                      tone="dim"
-                      numberOfLines={detail ? 1 : undefined}
-                      text={detail ?? ("scryfallId" in card ? card.typeLine : card.typeLabel)}
-                    />
+                    <Text size="meta" tone="dim" numberOfLines={detail ? 1 : undefined}>
+                      {detail ?? ("scryfallId" in card ? card.typeLine : card.typeLabel)}
+                    </Text>
                   ) : null}
                   <CardMetaStrip
                     priceCents={meta?.priceCents}

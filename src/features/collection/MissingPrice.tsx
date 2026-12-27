@@ -2,7 +2,7 @@ import type { TextStyle } from "react-native"
 import { useMMKVBoolean } from "react-native-mmkv"
 
 import { Text, type TextProps } from "@/components/Text"
-import { formatCurrency } from "@/i18n/format"
+import { formatCurrency, separator } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { storage } from "@/utils/storage"
@@ -22,10 +22,6 @@ interface UnpricedCopy {
   printingId: string
   finish: string
   quantity?: number
-}
-
-export function missingPriceText(copy: UnpricedCopy) {
-  return missingPrice(copy, storage.getBoolean(HIDE_OTHER_STORES_KEY)).text
 }
 
 function missingPrice({ game, printingId, finish, quantity = 1 }: UnpricedCopy, hidden = false) {
@@ -61,6 +57,19 @@ export function MissingPrice({
       ]}
       text={(stacked && shown.stacked) || shown.text}
     />
+  )
+}
+
+// why: the price leads so a one-line row that runs out of room never cuts off the store's name.
+export function UnpricedDetail({
+  detail,
+  ...copy
+}: UnpricedCopy & Pick<TextProps, "size"> & { detail: string }) {
+  return (
+    <>
+      <MissingPrice {...copy} />
+      {detail ? `${separator("common:separator")}${detail}` : null}
+    </>
   )
 }
 

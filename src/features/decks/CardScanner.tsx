@@ -55,7 +55,7 @@ import {
   useCatalogSync,
 } from "@/features/collection/catalogSync"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
-import { MissingPrice, missingPriceText } from "@/features/collection/MissingPrice"
+import { MissingPrice, UnpricedDetail } from "@/features/collection/MissingPrice"
 import { copyVariant, finishChoicesForPrinting } from "@/features/collection/printingFinishes"
 import {
   PrintingPickerSheet,
@@ -2850,15 +2850,31 @@ function ScanSession({
     }
   }
   function priceText(card: ScannedCard) {
-    if (showPrices && card.retailCents !== undefined) return formatCurrency(card.retailCents, "USD")
-    const missing = missingCopy(card)
-    return missing ? missingPriceText(missing) : ""
+    return showPrices && card.retailCents !== undefined
+      ? formatCurrency(card.retailCents, "USD")
+      : ""
   }
   function renderPrice(card: ScannedCard, textProps: PriceTextProps) {
     const missing = missingCopy(card)
     if (missing) return <MissingPrice {...textProps} {...missing} stacked size="sm" />
     const text = priceText(card)
     return text ? <Text {...textProps} size="sm" text={text} /> : null
+  }
+  function previewDetail(card: ScannedCard) {
+    const missing = missingCopy(card)
+    const detail = joinParts([
+      card.setCode ? card.setCode.toUpperCase() : "",
+      card.collectorNumber ? `#${card.collectorNumber}` : "",
+      finishLabelFor(card),
+      namesOnly ? "" : card.condition,
+      namesOnly ? "" : card.language.toUpperCase(),
+      priceText(card),
+      card.matchDetail ?? "",
+      card.slot?.kind === "extra" && card.slot.replaced
+        ? translate("decks:cardScan.replacedCard", { card: card.slot.replaced.name })
+        : "",
+    ])
+    return missing ? <UnpricedDetail size="sm" {...missing} detail={detail} /> : detail
   }
   const last = added[0]
   const displayCard = pendingOffer?.card ?? last
@@ -4152,24 +4168,9 @@ function ScanSession({
             />
             <View style={$previewMeta}>
               <Text preset="subheading" text={cardLabel(previewing)} />
-              <Text
-                size="sm"
-                tone="dim"
-                text={joinParts([
-                  previewing.setCode ? previewing.setCode.toUpperCase() : "",
-                  previewing.collectorNumber ? `#${previewing.collectorNumber}` : "",
-                  finishLabelFor(previewing),
-                  namesOnly ? "" : previewing.condition,
-                  namesOnly ? "" : previewing.language.toUpperCase(),
-                  priceText(previewing),
-                  previewing.matchDetail ?? "",
-                  previewing.slot?.kind === "extra" && previewing.slot.replaced
-                    ? translate("decks:cardScan.replacedCard", {
-                        card: previewing.slot.replaced.name,
-                      })
-                    : "",
-                ])}
-              />
+              <Text size="sm" tone="dim">
+                {previewDetail(previewing)}
+              </Text>
             </View>
             <View style={$previewActions}>
               <Button
@@ -4267,7 +4268,7 @@ function ScanSession({
                         style={$tabular}
                         text={formatCurrency(price.retailCents, "USD")}
                       />
-                    ) : supportsCardPricing(game) ? (
+                    ) : showPrices && supportsCardPricing(game) ? (
                       <MissingPrice
                         stacked
                         size="xs"
