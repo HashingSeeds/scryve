@@ -108,7 +108,7 @@ export function settingsItems(
       id: "otherStores",
       title: translate("account:settings.otherStores.label"),
       value: translate(`decks:collection.otherStoresChoice.${options.otherStores}`),
-      keywords: "TCGplayer Card Kingdom Mana Pool",
+      keywords: `${translate("decks:collection.hideOtherStores")} TCGplayer Card Kingdom Mana Pool`,
     },
     notifications && {
       id: "feedbackReplies",

@@ -3451,7 +3451,15 @@ function ScanSession({
                                   style={[$onCamera, $readoutName]}
                                   text={cardLabel(displayCard)}
                                 />
-                                {displaySlot ? null : renderPrice(displayCard, READOUT_PRICE)}
+                                {displaySlot
+                                  ? null
+                                  : renderPrice(displayCard, {
+                                      ...READOUT_PRICE,
+                                      style: [
+                                        READOUT_PRICE.style,
+                                        shownPrice(displayCard)?.price?.store && $onCameraWarn,
+                                      ],
+                                    })}
                               </View>
                               {lastDetails ||
                               slotStatus ||
