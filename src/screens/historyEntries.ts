@@ -1,4 +1,5 @@
 import { matchScoreAfter, matchScoreLabel } from "@/features/game/domain"
+import { isDeviceGameOwner } from "@/features/game/localGameClaims"
 import {
   counterValueLabel,
   NO_PLAY_SYSTEM,
@@ -65,6 +66,8 @@ export interface HistoryEntry {
   format: string
   match?: HistoryMatchDetails
   scryveMatch?: HistoryMatchRef
+  /** why: the account holds a fuller record of this game than the phone, so it opens from the server. */
+  onAccount?: true
 }
 
 /** why: a local game is only ever abandoned by Discard, which keeps it on this device as unfinished. It shows as a row but counts as no game. */
@@ -242,6 +245,22 @@ export function localHistoryEntry(game: LocalGameSummary): HistoryEntry {
         ? playFormatLabel(system, game.format)
         : noFormatLabel(system, game.startingLife, game.logged),
   }
+}
+
+export function withDeviceGames(
+  connected: readonly HistoryEntry[],
+  games: readonly LocalGameSummary[],
+): HistoryEntry[] {
+  const entries = new Map(connected.map((entry) => [entry.key, entry]))
+  for (const game of games) {
+    const entry = localHistoryEntry(game)
+    const saved = entries.get(entry.key) ?? entries.get(`connected:${game.id}`)
+    // why: a guest's own copy lacks the deck and account the server knows once that guest claims the seat. Any other device copy keeps its winner line and seat outcome, so it overrides the server row.
+    if (saved && game.account && isDeviceGameOwner(game.account.ownerId))
+      entries.set(saved.key, { ...saved, onAccount: true })
+    else entries.set(entry.key, entry)
+  }
+  return [...entries.values()]
 }
 
 export type ScryveMatchSummary = {

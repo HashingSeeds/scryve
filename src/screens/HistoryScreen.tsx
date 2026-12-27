@@ -45,7 +45,7 @@ import {
   formatKeyLabel,
   groupMatchGames,
   isUnfinished,
-  localHistoryEntry,
+  withDeviceGames,
   NO_FILTERS,
   outcomeLabel,
   podSizeLabel,
@@ -328,13 +328,8 @@ export function HistoryScreen({
   const connectedPage = connected?.page
 
   const entries = useMemo(() => {
-    const unique = new Map<string, HistoryEntry>()
     const connectedEntries = connectedPage?.status === "ready" ? connectedPage.items : []
-    // why: the device copy of a published game keeps its winner line and seat outcome, so it overrides the server row.
-    for (const entry of [...connectedEntries, ...games.map(localHistoryEntry)])
-      // why: a guest who saves a connected game to an account still has this device's copy of it.
-      if (!unique.has(`connected:${entry.routeId}`)) unique.set(entry.key, entry)
-    return sortedByRecency(groupMatchGames([...unique.values()]))
+    return sortedByRecency(groupMatchGames(withDeviceGames(connectedEntries, games)))
   }, [games, connectedPage])
   const now = Date.now()
   const visible = filterHistory(entries, filters, now)
@@ -561,7 +556,7 @@ export function HistoryScreen({
               onPress={() =>
                 row.entry.match?.games
                   ? setExpandedMatches((current) => toggled(current, row.entry.key))
-                  : row.entry.source === "local"
+                  : row.entry.source === "local" && !row.entry.onAccount
                     ? onSelectLocal(row.entry.routeId)
                     : row.entry.source === "manual"
                       ? onSelectManual(row.entry.routeId)
