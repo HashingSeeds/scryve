@@ -52,6 +52,7 @@ import {
   CounterChips,
   DICE_ONLY_SEAT,
   seatBagSize,
+  TAPPABLE_CHIP_LENGTH,
   TableGlyph,
   type SeatRoll,
   type SeatTable,
@@ -606,13 +607,25 @@ export const LifeCard = memo(function LifeCard({
       cornerOffset(identityMetrics.gap, edge, headEdges.bottom, contentInsets, screenEdges),
     ),
   )
-  const teamChipRoom =
+  const teamOpenRun =
     cardSize.width > 0
       ? [gridAlong, sharedRowWidth].reduce(
           (room, width) => (width > 0 ? room - width - identityMetrics.gap : room),
           zoneRun - 2 * (teamBagInset + trailingButtonSize),
         )
       : Number.POSITIVE_INFINITY
+  // why: a teammate's own counters sit beside their bag, so the chip drops words to leave each corner one chip, unless the zone can't hold both.
+  const cornersHold = !!team?.heads.some(
+    ({ seat, roll }) =>
+      !!roll ||
+      !!seat?.held.length ||
+      !!seat?.rules.counters.some(
+        ({ id }) => (seat.counters[id] ?? 0) > 0 && !team.shared.includes(id),
+      ),
+  )
+  const runBesideCounters = teamOpenRun - 2 * (TAPPABLE_CHIP_LENGTH + identityMetrics.gap)
+  const teamChipRoom =
+    cornersHold && runBesideCounters >= HEAD_CHIP_MIN ? runBesideCounters : teamOpenRun
   const chipRoom = headChip
     ? headRoom
     : team

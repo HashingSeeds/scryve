@@ -2,6 +2,8 @@ import { Dimensions, PixelRatio, StyleSheet, type TextStyle, type ViewStyle } fr
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { createLocalGame } from "@/features/game/domain"
+import { playTableRules } from "@/features/game/playSystems"
+import { createTableActions } from "@/features/game/tableRuntime"
 import { ThemeProvider } from "@/theme/context"
 import { spacing } from "@/theme/spacing"
 
@@ -10,6 +12,7 @@ import { LIFE_MAX_FONT_SCALE } from "./playerCardTypes"
 import { PlayerGrid } from "./PlayerGrid"
 import { TEAM_CHIP_MAX_HEIGHT } from "./TurnChip"
 import type { PlayerGridLayoutVariant } from "../../convex/lib/layouts"
+import { EMPTY_TABLE } from "../../convex/lib/table"
 
 const PHONE = { width: 375, height: 667 }
 const SMALLEST_READABLE_INK = 30
@@ -166,9 +169,14 @@ describe("a team zone's total and its commander damage grid", () => {
 })
 
 const SIDEWAYS_CARD = { width: 185.5, height: 253 }
+const BOTTOM_CARD = { width: 375, height: 203 }
 
-/** why: seat 3's team holds the turn on the sideways zone an 8-player tabletop board gives an iPhone SE at the largest text size. */
-function renderTurnZone() {
+/** why: one team holds the turn on the zone an 8-player tabletop board gives an iPhone SE at the largest text size. */
+function renderTurnZone({
+  lead = 3,
+  card = SIDEWAYS_CARD,
+  energy,
+}: { lead?: number; card?: { width: number; height: number }; energy?: boolean } = {}) {
   act(() => Dimensions.set({ window: { ...PHONE, scale: 2, fontScale: 3 } }))
   const { players } = createLocalGame({
     players: Array.from({ length: 8 }, (_, seat) => ({ name: `P${seat + 1}`, color: "#41476E" })),
@@ -177,13 +185,20 @@ function renderTurnZone() {
     format: "commander",
     now: 1,
   })
-  const turnPlayer = players[2]!
+  const turnPlayer = players[lead - 1]!
   const view = render(
     <ThemeProvider>
       <PlayerGrid
         players={players}
         teams={[0, 2, 4, 6].map((at) => players.slice(at, at + 2).map(({ id }) => id))}
         layoutVariant="tabletop"
+        table={{
+          ...createTableActions(() => null, jest.fn()),
+          tableRules: playTableRules("mtg", "commander"),
+          table: energy
+            ? { ...EMPTY_TABLE, players: { [turnPlayer.id]: { counters: { energy: 2 } } } }
+            : EMPTY_TABLE,
+        }}
         commanderDamage={{ incomingFor: () => ({}), lethal: 21, commit: jest.fn() }}
         dice={{
           seatFor: () => undefined,
@@ -195,7 +210,7 @@ function renderTurnZone() {
                     state: {
                       turn: { playerId: id, number: 1, startedAt: 1, operationId: "start" },
                       canPress: true,
-                      nameOf: () => "P3",
+                      nameOf: () => `P${lead}`,
                       passLabelShown: true,
                       onStart: jest.fn(),
                       onPass: jest.fn(),
@@ -215,8 +230,8 @@ function renderTurnZone() {
   const layOut = (testID: string, layout: { x: number; width: number; height: number }) =>
     fireEvent(view.getByTestId(testID), "layout", { nativeEvent: { layout: { y: 0, ...layout } } })
   layOut("player-grid", { x: 0, ...PHONE })
-  layOut("life-card-seat-3", { x: 0, ...SIDEWAYS_CARD })
-  layOut("commander-strip-seat-3", { x: 0, width: 54, height: 78 })
+  layOut(`life-card-seat-${lead}`, { x: 0, ...card })
+  layOut(`commander-strip-seat-${lead}`, { x: 0, width: 54, height: 78 })
   return { view, layOut }
 }
 
@@ -258,3 +273,16 @@ it("a turn chip too wide for its team zone drops words, and its text stays insid
   expect(allowFontScaling).toBe(false)
   expect(StyleSheet.flatten<TextStyle>(style).lineHeight).toBeLessThanOrEqual(TEAM_CHIP_MAX_HEIGHT)
 })
+
+it.each([
+  { energy: false, shown: "Turn 1" },
+  { energy: true, shown: "1" },
+])(
+  "a team's turn chip makes room for a teammate's counters (energy: $energy)",
+  ({ energy, shown }) => {
+    const { view, layOut } = renderTurnZone({ lead: 7, card: BOTTOM_CARD, energy })
+    layOut("turn-row-chip-seat-7", { x: 0, width: 200, height: TEAM_CHIP_MAX_HEIGHT })
+    const time = view.getByTestId("turn-chip-time", { includeHiddenElements: true })
+    expect(time.props.children).toBe(shown)
+  },
+)
