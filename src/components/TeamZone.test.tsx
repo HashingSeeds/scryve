@@ -284,5 +284,7 @@ it.each([
     layOut("turn-row-chip-seat-7", { x: 0, width: chip, height: TEAM_CHIP_MAX_HEIGHT })
     const time = view.getByTestId("turn-chip-time", { includeHiddenElements: true })
     expect(time.props.children).toBe(shown)
+    // why: anything else in the row, even empty, adds its gap to the chip's width.
+    expect(view.getByTestId("life-identity-row-seat-7").children).toHaveLength(1)
   },
 )

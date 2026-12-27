@@ -1001,27 +1001,27 @@ export const LifeCard = memo(function LifeCard({
               },
             ]}
           >
-            <View
-              testID={`life-identity-seat-${seatNumber}`}
-              pointerEvents="box-none"
-              onLayout={({ nativeEvent: { layout } }) =>
-                setNameWidth((current) => (current === layout.width ? current : layout.width))
-              }
-              accessibilityElementsHidden={diceCovers}
-              importantForAccessibility={diceCovers ? "no-hide-descendants" : "auto"}
-              style={[
-                $cornerIdentity,
-                // why: the half-run cap, or the row less the bag, leaves the far corner to the seat's bag; without it the name runs to the row's limit.
-                {
-                  maxWidth: headMark
-                    ? nameRun
-                    : bagReserve && typeof rowCap === "number"
-                      ? Math.max(rowCap - bagReserve, 0)
-                      : undefined,
-                },
-              ]}
-            >
-              {team ? null : (
+            {team ? null : (
+              <View
+                testID={`life-identity-seat-${seatNumber}`}
+                pointerEvents="box-none"
+                onLayout={({ nativeEvent: { layout } }) =>
+                  setNameWidth((current) => (current === layout.width ? current : layout.width))
+                }
+                accessibilityElementsHidden={diceCovers}
+                importantForAccessibility={diceCovers ? "no-hide-descendants" : "auto"}
+                style={[
+                  $cornerIdentity,
+                  // why: the half-run cap, or the row less the bag, leaves the far corner to the seat's bag; without it the name runs to the row's limit.
+                  {
+                    maxWidth: headMark
+                      ? nameRun
+                      : bagReserve && typeof rowCap === "number"
+                        ? Math.max(rowCap - bagReserve, 0)
+                        : undefined,
+                  },
+                ]}
+              >
                 <View pointerEvents={pressName ? "box-none" : "none"}>
                   <SeatIdentity
                     seatNumber={seatNumber}
@@ -1038,8 +1038,8 @@ export const LifeCard = memo(function LifeCard({
                     onPhone={onPhone}
                   />
                 </View>
-              )}
-            </View>
+              </View>
+            )}
             {rowTurnChipShown ? (
               <View
                 ref={chipSlot}
