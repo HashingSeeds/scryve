@@ -314,12 +314,7 @@ function noteHeldEra(
 ) {
   const last = state.lastAccepted
   if (profile !== "magic" || last?.name !== name) return
-  const held = last.printed
-  const linesNowRead =
-    held?.landWording === "tapSymbol" && hint.landWording?.startsWith("tapSymbol")
-      ? { landWording: hint.landWording }
-      : {}
-  last.printed = { ...printedEra(hint), ...held, ...linesNowRead }
+  last.printed = { ...printedEra(hint), ...last.printed }
 }
 
 export function planUpgrade(

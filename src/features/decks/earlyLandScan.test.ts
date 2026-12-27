@@ -80,7 +80,7 @@ describe("early basic lands", () => {
   beforeEach(() => {
     catalogDb.replacePrintings(
       "mtg",
-      ["2ed", "3ed", "4ed", "lea"].map((setCode) => ({
+      ["2ed", "3ed", "lea"].map((setCode) => ({
         game: "mtg",
         printingId: setCode,
         cardId: "ora-plains",
@@ -105,16 +105,6 @@ describe("early basic lands", () => {
       [artist],
     ])
     expect(sets.slice(1)).toEqual(["2ed", "3ed", "3ed"])
-  })
-
-  it("move to Fourth Edition once the whole one-line text reads", () => {
-    const sets = setsShownWhileHoldingPlains([
-      [artist, "G: Add"],
-      [artist, "G: Add"],
-      [artist, "G: Add @ to your mana pool."],
-      [artist, "G: Add"],
-    ])
-    expect(sets.slice(1)).toEqual(["3ed", "4ed", "4ed"])
   })
 
   it("keep the added card when the next copy slides in with other wording", () => {
