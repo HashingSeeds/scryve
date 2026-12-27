@@ -4,7 +4,7 @@ import { Platform, View } from "react-native"
 import { Text } from "@/components/Text"
 
 import { COLLECTION_GAMES } from "./collectionGames"
-import { collectionTotals } from "./collectionView"
+import { collectionEntryCount } from "./collectionView"
 import { MAX_SYNC_RECORDS, MAX_VENDOR_SYNC_RECORDS } from "../../../convex/lib/syncLimits"
 
 // why: Android backs up nothing at all once the app's files pass 25 MB. A card takes about 1.1 KB, and this leaves room for decks and saved card details in the same file.
@@ -14,7 +14,7 @@ export function SavedHereNote({ revision }: { revision: number }) {
   // why: a phone backup and an account each hold every game together, whichever game is picked.
   const entries = useMemo(() => {
     void revision
-    return collectionTotals(COLLECTION_GAMES).reduce((sum, place) => sum + place.entries, 0)
+    return collectionEntryCount(COLLECTION_GAMES)
   }, [revision])
   if (entries === 0) return null
   if (Platform.OS === "web")

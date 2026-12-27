@@ -112,6 +112,13 @@ export function collectionTotals(games: readonly string[]): CollectionPlaceTotal
   return collectionDb.totals(scope, games)
 }
 
+/** why: unlike collectionTotals, this never starts repricing, so a caller that needs only a count costs nothing on screen. */
+export function collectionEntryCount(games: readonly string[]): number {
+  return collectionDb
+    .totals(currentCollectionScope(), games)
+    .reduce((sum, place) => sum + place.entries, 0)
+}
+
 export function collectionNames(games: readonly string[], needle: string): string[] {
   return collectionDb.names(currentCollectionScope(), games, needle)
 }
