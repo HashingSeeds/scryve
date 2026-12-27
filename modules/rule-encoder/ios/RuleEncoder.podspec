@@ -19,6 +19,6 @@ Pod::Spec.new do |s|
     'DEFINES_MODULE' => 'YES',
   }
 
-  s.source_files = "ios/**/*.swift"
+  s.source_files = "**/*.swift"
   s.resource_bundles = { 'RuleEncoder' => ['model/*.tflite'] }
 end
