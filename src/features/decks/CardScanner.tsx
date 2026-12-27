@@ -4305,7 +4305,7 @@ function ScanSession({
                     />
                   </View>
                   <View style={$finishOptionRight}>
-                    {price.retailCents !== undefined ||
+                    {(price.retailCents !== undefined && price.otherCents === undefined) ||
                     (showPrices && supportsCardPricing(game)) ? (
                       <PriceText
                         stacked
