@@ -625,7 +625,7 @@ export const LifeCard = memo(function LifeCard({
   )
   const runBesideCounters = teamOpenRun - 2 * (TAPPABLE_CHIP_LENGTH + identityMetrics.gap)
   const teamChipRoom =
-    cornersHold && runBesideCounters >= HEAD_CHIP_MIN ? runBesideCounters : teamOpenRun
+    cornersHold && runBesideCounters >= TEAM_CHIP_MIN ? runBesideCounters : teamOpenRun
   const chipRoom = headChip
     ? headRoom
     : team
@@ -1319,6 +1319,8 @@ const $headFirstChip: ViewStyle = { ...$chipRow, position: "absolute" }
 const $teamFirstChip: ViewStyle = { position: "absolute", left: 0, alignItems: "center" }
 // why: below this the head corner beside a commander grid can't hold even a stepped-down clock chip.
 const HEAD_CHIP_MIN = 72
+// why: a pass-only chip, the next player's mark beside its chevron, is this wide.
+const TEAM_CHIP_MIN = 58
 const RING_LIFE_GAP = 2
 const $cornerIdentity: ViewStyle = { flexShrink: 1, minWidth: 0 }
 const $cornerButton: ViewStyle = {

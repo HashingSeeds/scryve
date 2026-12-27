@@ -169,7 +169,6 @@ describe("a team zone's total and its commander damage grid", () => {
 })
 
 const SIDEWAYS_CARD = { width: 185.5, height: 253 }
-const BOTTOM_CARD = { width: 375, height: 203 }
 
 /** why: one team holds the turn on the zone an 8-player tabletop board gives an iPhone SE at the largest text size. */
 function renderTurnZone({
@@ -275,13 +274,14 @@ it("a turn chip too wide for its team zone drops words, and its text stays insid
 })
 
 it.each([
-  { energy: false, shown: "Turn 1" },
-  { energy: true, shown: "1" },
+  { energy: false, width: 375, chip: 200, shown: "Turn 1" },
+  { energy: true, width: 375, chip: 200, shown: "1" },
+  { energy: true, width: 300, chip: 100, shown: "1" },
 ])(
-  "a team's turn chip makes room for a teammate's counters (energy: $energy)",
-  ({ energy, shown }) => {
-    const { view, layOut } = renderTurnZone({ lead: 7, card: BOTTOM_CARD, energy })
-    layOut("turn-row-chip-seat-7", { x: 0, width: 200, height: TEAM_CHIP_MAX_HEIGHT })
+  "a team's turn chip makes room for a teammate's counters (energy: $energy, zone: $width)",
+  ({ energy, width, chip, shown }) => {
+    const { view, layOut } = renderTurnZone({ lead: 7, card: { width, height: 203 }, energy })
+    layOut("turn-row-chip-seat-7", { x: 0, width: chip, height: TEAM_CHIP_MAX_HEIGHT })
     const time = view.getByTestId("turn-chip-time", { includeHiddenElements: true })
     expect(time.props.children).toBe(shown)
   },
