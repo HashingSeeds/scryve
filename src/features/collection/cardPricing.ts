@@ -69,7 +69,6 @@ export function preferredFinish(
 export interface PrintingPriceSummary {
   retailCents?: number
   buylistCents?: number
-  ckRetailCents?: number
   eurCents?: number
   updatedAt?: string
 }
@@ -84,7 +83,7 @@ const RETAIL_FINISH_ORDER: readonly CardFinish[] = [
 
 function pickPriceCents(
   rows: readonly CatalogPrice[],
-  source: "tcgplayer" | "cardkingdom" | "cardkingdom_buylist" | "cardmarket",
+  source: "tcgplayer" | "cardkingdom" | "cardkingdom_buylist" | "cardmarket" | "manapool",
   finish: CardFinish,
   field: "retailCents" | "buylistCents",
 ): number | undefined {
@@ -110,13 +109,11 @@ export function summarizePrintingPrices(
     cents !== undefined && cents > 0 ? Math.round(cents * multiplier) : undefined
 
   const tcg = pickPriceCents(rows, "tcgplayer", normalizedFinish, "retailCents")
-  const ckRetail = pickPriceCents(rows, "cardkingdom", normalizedFinish, "retailCents")
   const ckBuylist = pickPriceCents(rows, "cardkingdom_buylist", normalizedFinish, "buylistCents")
   const eur = pickPriceCents(rows, "cardmarket", normalizedFinish, "retailCents")
   return {
-    retailCents: scale(tcg ?? ckRetail),
+    retailCents: scale(tcg),
     buylistCents: scale(ckBuylist),
-    ckRetailCents: scale(ckRetail),
     eurCents: scale(eur),
     updatedAt: rows[0]?.updatedAt,
   }
@@ -130,6 +127,16 @@ export function bestRetailPriceCents(
   for (const finish of RETAIL_FINISH_ORDER) {
     const cents = summarizePrintingPrices(rows, finish, condition).retailCents
     if (cents !== undefined && cents > 0) return cents
+  }
+  return undefined
+}
+
+// why: every price and total is TCGplayer's. This one is only ever shown beside the store's name, as that store lists it.
+export function otherStorePrice(game: string, printingId: string, finish: string) {
+  const rows = catalogDb.getPricesForPrinting(game, printingId)
+  for (const store of ["cardkingdom", "manapool"] as const) {
+    const cents = pickPriceCents(rows, store, normalizeCardFinish(finish), "retailCents")
+    if (cents !== undefined) return { store, cents }
   }
   return undefined
 }

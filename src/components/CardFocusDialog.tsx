@@ -30,7 +30,11 @@ import { SelectField } from "@/components/SelectField"
 import { Sheet } from "@/components/Sheet"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
-import { bestRetailCentsByPrinting, listCardPrintings } from "@/features/collection/cardPricing"
+import {
+  bestRetailCentsByPrinting,
+  listCardPrintings,
+  preferredFinish,
+} from "@/features/collection/cardPricing"
 import { useCatalogSync } from "@/features/collection/catalogSync"
 import { PrintingList } from "@/features/collection/PrintingList"
 import { supportsCardPricing } from "@/features/collection/systemCapabilities"
@@ -781,6 +785,7 @@ export function CardFocusDialog({
             printings={printings}
             selectedPrintingId={focusedPrinting?.printingId}
             priceCents={(item) => printingPrices.get(item.printingId)}
+            finishOf={(item) => preferredFinish(item)}
             onPick={(item) => {
               setSelectedPrintingId(item.printingId)
               setPrintingsOpen(false)

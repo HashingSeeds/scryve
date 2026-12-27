@@ -65,6 +65,7 @@ import {
   useCatalogSync,
 } from "@/features/collection/catalogSync"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
+import { MissingPrice, UnpricedDetail } from "@/features/collection/MissingPrice"
 import { copyVariant, finishChoicesForPrinting } from "@/features/collection/printingFinishes"
 import {
   PrintingPickerSheet,
@@ -72,6 +73,7 @@ import {
 } from "@/features/collection/PrintingPickerSheet"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
 import {
+  supportsCardPricing,
   supportsCardScanning,
   systemCommerceCapabilities,
 } from "@/features/collection/systemCapabilities"
@@ -344,6 +346,17 @@ const BASIC_LANDS = new Set([
 // why: the brand tint is close to red, so scan results use their own green and red.
 const SCAN_GREEN = "#34C759"
 const SCAN_RED = "#FF5C5C"
+
+function repriced(game: string, card: ScannedCard): ScannedCard {
+  if (!card.printingId) return card
+  const { retailCents, buylistCents } = lookupPrintingPrice(
+    localizedCatalogGame(game, card.language),
+    card.printingId,
+    card.finish,
+    card.condition,
+  )
+  return { ...card, retailCents, buylistCents }
+}
 
 function cardConfidenceLabel(card: ScannedCard) {
   const base = cardLabel(card)
@@ -692,6 +705,7 @@ function ScanSession({
   const hasPokemonLanguagePicker = jaCatalogGame !== game
   const supportsJaCatalog = hasPokemonLanguagePicker && supportsJapaneseCardText()
   const pokemonJaAvailable = useCatalogAvailable(jaCatalogGame, supportsJaCatalog)
+  const baseCatalogSync = useCatalogSync(game, false)
   const jaCatalogSync = useCatalogSync(jaCatalogGame, false)
   const jaCatalogReady =
     supportsJaCatalog && jaCatalogSync.version >= 0 && catalogDb.hasPrintings(jaCatalogGame)
@@ -1119,6 +1133,10 @@ function ScanSession({
       for (const timer of timers.values()) clearTimeout(timer)
     }
   }, [])
+
+  useEffect(() => {
+    setAdded((current) => current.map((card) => repriced(game, card)))
+  }, [game, baseCatalogSync.version, jaCatalogSync.version])
 
   function updateCard(id: number, change: Partial<ScannedCard>) {
     setAdded((current) => current.map((card) => (card.id === id ? { ...card, ...change } : card)))
@@ -2758,7 +2776,7 @@ function ScanSession({
     setAdded((current) => {
       if (current.some((entry) => entry.id === pending.card.id)) return current
       const next = [...current]
-      next.splice(Math.min(pending.index, next.length), 0, pending.card)
+      next.splice(Math.min(pending.index, next.length), 0, repriced(game, pending.card))
       return next
     })
   }
@@ -2847,6 +2865,42 @@ function ScanSession({
   }
 
   const canAsk = permission?.canAskAgain !== false
+  function missingCopy(card: ScannedCard) {
+    if (!showPrices || card.retailCents !== undefined) return undefined
+    if (!card.printingId || !supportsCardPricing(game)) return undefined
+    return {
+      game: localizedCatalogGame(game, card.language),
+      printingId: card.printingId,
+      finish: card.finish,
+    }
+  }
+  function priceText(card: ScannedCard) {
+    return showPrices && card.retailCents !== undefined
+      ? formatCurrency(card.retailCents, "USD")
+      : ""
+  }
+  function renderPrice(card: ScannedCard, textProps: PriceTextProps) {
+    const missing = missingCopy(card)
+    if (missing) return <MissingPrice {...textProps} {...missing} stacked size="sm" />
+    const text = priceText(card)
+    return text ? <Text {...textProps} size="sm" text={text} /> : null
+  }
+  function previewDetail(card: ScannedCard) {
+    const missing = missingCopy(card)
+    const detail = joinParts([
+      card.setCode ? card.setCode.toUpperCase() : "",
+      card.collectorNumber ? `#${card.collectorNumber}` : "",
+      finishLabelFor(card),
+      namesOnly ? "" : card.condition,
+      namesOnly ? "" : card.language.toUpperCase(),
+      priceText(card),
+      card.matchDetail ?? "",
+      card.slot?.kind === "extra" && card.slot.replaced
+        ? translate("decks:cardScan.replacedCard", { card: card.slot.replaced.name })
+        : "",
+    ])
+    return missing ? <UnpricedDetail size="sm" {...missing} detail={detail} /> : detail
+  }
   const last = added[0]
   const displayCard = pendingOffer?.card ?? last
   const flyingCard = flight ? added.find((card) => card.id === flight.id) : undefined
@@ -3390,16 +3444,7 @@ function ScanSession({
                                   style={[$onCamera, $readoutName]}
                                   text={cardLabel(displayCard)}
                                 />
-                                {showPrices &&
-                                displayCard.retailCents !== undefined &&
-                                !displaySlot ? (
-                                  <Text
-                                    size="sm"
-                                    weight="semiBold"
-                                    style={[$onCamera, $tabular, $readoutPrice]}
-                                    text={formatCurrency(displayCard.retailCents, "USD")}
-                                  />
-                                ) : null}
+                                {displaySlot ? null : renderPrice(displayCard, READOUT_PRICE)}
                               </View>
                               {lastDetails ||
                               slotStatus ||
@@ -3997,14 +4042,7 @@ function ScanSession({
                               />
                             ) : null}
                           </View>
-                          {showPrices && item.retailCents !== undefined ? (
-                            <Text
-                              size="sm"
-                              weight="medium"
-                              style={$tabular}
-                              text={formatCurrency(item.retailCents, "USD")}
-                            />
-                          ) : null}
+                          {renderPrice(item, REVIEW_PRICE)}
                         </TouchableOpacity>
                       </View>
                     </SwipeActionRow>
@@ -4170,26 +4208,9 @@ function ScanSession({
             />
             <View style={$previewMeta}>
               <Text preset="subheading" text={cardLabel(previewing)} />
-              <Text
-                size="sm"
-                tone="dim"
-                text={joinParts([
-                  previewing.setCode ? previewing.setCode.toUpperCase() : "",
-                  previewing.collectorNumber ? `#${previewing.collectorNumber}` : "",
-                  finishLabelFor(previewing),
-                  namesOnly ? "" : previewing.condition,
-                  namesOnly ? "" : previewing.language.toUpperCase(),
-                  showPrices && previewing.retailCents !== undefined
-                    ? formatCurrency(previewing.retailCents, "USD")
-                    : "",
-                  previewing.matchDetail ?? "",
-                  previewing.slot?.kind === "extra" && previewing.slot.replaced
-                    ? translate("decks:cardScan.replacedCard", {
-                        card: previewing.slot.replaced.name,
-                      })
-                    : "",
-                ])}
-              />
+              <Text size="sm" tone="dim">
+                {previewDetail(previewing)}
+              </Text>
             </View>
             <View style={$previewActions}>
               <Button
@@ -4283,6 +4304,15 @@ function ScanSession({
                         tone="dim"
                         style={$tabular}
                         text={formatCurrency(price.retailCents, "USD")}
+                      />
+                    ) : showPrices && supportsCardPricing(game) ? (
+                      <MissingPrice
+                        stacked
+                        size="xs"
+                        style={$tabular}
+                        game={finishCatalogGame}
+                        printingId={choice.printing.printingId}
+                        finish={choice.finish}
                       />
                     ) : null}
                     {selected ? <Icon icon="check" size={14} color={theme.colors.tint} /> : null}
@@ -4803,7 +4833,12 @@ const $previewThumbClip: ViewStyle = {
   overflow: "hidden",
   borderRadius: radius.xs,
 }
-const $readoutPrice: TextStyle = { flexShrink: 0 }
+type PriceTextProps = Pick<TextProps, "weight" | "style">
+const READOUT_PRICE: PriceTextProps = {
+  weight: "semiBold",
+  style: [$onCamera, $tabular, { flexShrink: 0 }],
+}
+const REVIEW_PRICE: PriceTextProps = { weight: "medium", style: $tabular }
 const $hintSlot: ViewStyle = {
   alignItems: "center",
   justifyContent: "center",

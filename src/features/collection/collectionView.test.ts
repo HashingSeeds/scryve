@@ -4,6 +4,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb, resetLocalCardDbConnection } from "@/storage/localDb"
 import type { StoredCollectionEntry } from "@/storage/localDbTypes"
 
+import { otherStorePrice } from "./cardPricing"
 import {
   addCollectionCard,
   LOCAL_COLLECTION_SCOPE,
@@ -173,6 +174,26 @@ describe("collection view", () => {
       performance.now = realNow
       jest.useRealTimers()
     }
+  })
+
+  it("keeps another store's price out of the value", () => {
+    catalogDb.replacePrices("mtg", [
+      {
+        game: "mtg",
+        printingId: "p-1",
+        finish: "nonfoil",
+        source: "cardkingdom",
+        currency: "USD",
+        retailCents: 53_500,
+        updatedAt: "2026-12-01T00:00:00Z",
+      },
+    ])
+    addCollectionCard({ ...entry(1), quantity: 1 })
+    expect(native.collectionTotals(["mtg"])).toMatchObject([{ cards: 1, retailCents: 0 }])
+    expect(otherStorePrice("mtg", "p-1", "nonfoil")).toEqual({
+      store: "cardkingdom",
+      cents: 53_500,
+    })
   })
 
   it("builds prices, totals and names for a collection saved before they existed", () => {

@@ -721,6 +721,25 @@ const decks = {
     finishLabel: "Finish",
     // Button label to inspect the selected printing's artwork larger.
     zoomArt: "Zoom art",
+    // Shown where a card's price would be, when TCGplayer has no price for it.
+    noPrice: "No price",
+    // Button beside "No price" that downloads the newest price list now.
+    refreshPrices: "Refresh prices",
+    // Replaces the Refresh prices button after the newest price list downloaded and TCGplayer still has no price for this card.
+    noPriceInLatest: "No TCGplayer price yet",
+    // Shown where a card's price would be, when TCGplayer has none but another store does. {{store}} is Card Kingdom or Mana Pool.
+    otherStorePrice: "{{price}} at {{store}}",
+    // Warning on a card TCGplayer has no price for. {{store}} is Card Kingdom or Mana Pool; "totals" are the values of the player's collection and scans.
+    otherStoreNotice:
+      "TCGplayer has no price. {{store}} lists it at {{price}}, which isn't counted in totals.",
+    // Button under that warning: from now on, every card without a TCGplayer price just says "No price".
+    hideOtherStores: "Hide prices from other stores",
+    // Button that brings those other stores' prices back.
+    showOtherStores: "Show prices from other stores",
+    // Replaces the Refresh prices button when the download failed. Tapping it tries again.
+    refreshPricesFailed: "Couldn't refresh. Try again",
+    // Link beside "No price" that opens this card on TCGplayer, a card store, to see what it sells for there. Keep TCGplayer as is.
+    findPriceOnTcgplayer: "Find on TCGplayer",
     // Placeholder for the field that filters a long printing list by set name, set code, or collector number.
     filterPrintings: "Filter by set or number",
     conditionLabel: "Condition",
