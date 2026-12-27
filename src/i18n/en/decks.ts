@@ -775,7 +775,8 @@ const decks = {
     // Second line. {{limit}} is how many different cards a Pro subscription syncs.
     proSyncs: "Pro syncs up to {{limit}} to your account. You can also export a copy of each game.",
     // Second line instead, when the collection is too big for Pro. {{limit}} is how many different cards a Vendor subscription syncs.
-    vendorSyncs: "Vendor syncs up to {{limit}} to your account. You can also export a copy of each game.",
+    vendorSyncs:
+      "Vendor syncs up to {{limit}} to your account. You can also export a copy of each game.",
     // The same line in the web app, where collections never sync.
     savedInBrowser: "Your collection is saved in this browser only.",
     // The account holds too many cards to sync more.
