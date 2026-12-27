@@ -25,6 +25,7 @@ jest.mock("convex/react", () => ({
   useMutation: () => jest.fn(),
 }))
 jest.mock("@/features/billing/RevenueCatContext", () => ({
+  ...jest.requireActual("@/features/billing/RevenueCatContext"),
   useRevenueCat: () => ({ isCountPro: true }),
   RevenueCatProvider: ({ children }: { children: React.ReactNode }) => children,
 }))
