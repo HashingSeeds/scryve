@@ -103,7 +103,14 @@ import {
 } from "./SeatIdentity"
 import { TeamCorners, type TeamHead, type TeamSheetOwner } from "./TeamZone"
 import { Text } from "./Text"
-import { FadeOutSlot, PriorityChip, TurnChip, UndoPassChip, type TurnChipSize } from "./TurnChip"
+import {
+  FadeOutSlot,
+  PriorityChip,
+  TEAM_CHIP_MAX_HEIGHT,
+  TurnChip,
+  UndoPassChip,
+  type TurnChipSize,
+} from "./TurnChip"
 import { useSeatFill } from "./TurnSpotlight"
 import { isProMarkShape, shapeForSeat, type PlayerMarkShape } from "../../convex/lib/appearance"
 
@@ -593,13 +600,29 @@ export const LifeCard = memo(function LifeCard({
       ])
     : undefined
   const bagReserve = seatBag ? trailingButtonSize + identityMetrics.gap : 0
+  // why: the row centers the chip with the grid and the shared counters between the heads' corner bags. The chip's own width stays out of this, so its size can't feed back into its room.
+  const teamBagInset = Math.max(
+    ...([headEdges.left, headEdges.right] as const).map((edge) =>
+      cornerOffset(identityMetrics.gap, edge, headEdges.bottom, contentInsets, screenEdges),
+    ),
+  )
+  const teamChipRoom =
+    cardSize.width > 0
+      ? [gridAlong, sharedRowWidth].reduce(
+          (room, width) => (width > 0 ? room - width - identityMetrics.gap : room),
+          zoneRun - 2 * (teamBagInset + trailingButtonSize),
+        )
+      : Number.POSITIVE_INFINITY
   const chipRoom = headChip
     ? headRoom
-    : !team && typeof rowCap === "number"
-      ? headMark
-        ? rowCap - identityMetrics.gap
-        : rowCap - bagReserve - markArt.width - identityMetrics.gap * 2
-      : Number.POSITIVE_INFINITY
+    : team
+      ? teamChipRoom
+      : typeof rowCap === "number"
+        ? headMark
+          ? rowCap - identityMetrics.gap
+          : rowCap - bagReserve - markArt.width - identityMetrics.gap * 2
+        : Number.POSITIVE_INFINITY
+  const chipMaxHeight = team && TEAM_CHIP_MAX_HEIGHT
   // why: on short seats the chip steps down (TurnChipSize) instead of running into the commander grid, the pentagon, or the bag.
   useEffect(() => {
     if (!chipShown) {
@@ -646,6 +669,7 @@ export const LifeCard = memo(function LifeCard({
               seatNumber={seatNumber}
               foreground={foreground}
               compact={compact}
+              maxHeight={chipMaxHeight}
               size={chipSize}
             />
             {modeBeside}
@@ -657,6 +681,7 @@ export const LifeCard = memo(function LifeCard({
           seatNumber={seatNumber}
           foreground={foreground}
           compact={compact}
+          maxHeight={chipMaxHeight}
           onUndo={undoPass}
         />
       ) : null}
@@ -666,6 +691,7 @@ export const LifeCard = memo(function LifeCard({
           seatNumber={seatNumber}
           foreground={foreground}
           compact={compact}
+          maxHeight={chipMaxHeight}
           size={chipSize}
         />
       ) : null}

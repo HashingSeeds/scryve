@@ -1,4 +1,4 @@
-import { Dimensions, PixelRatio, StyleSheet, type ViewStyle } from "react-native"
+import { Dimensions, PixelRatio, StyleSheet, type TextStyle, type ViewStyle } from "react-native"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { createLocalGame } from "@/features/game/domain"
@@ -8,6 +8,7 @@ import { spacing } from "@/theme/spacing"
 import { lifeInk } from "./commanderDamageLayout"
 import { LIFE_MAX_FONT_SCALE } from "./playerCardTypes"
 import { PlayerGrid } from "./PlayerGrid"
+import { TEAM_CHIP_MAX_HEIGHT } from "./TurnChip"
 import type { PlayerGridLayoutVariant } from "../../convex/lib/layouts"
 
 const PHONE = { width: 375, height: 667 }
@@ -164,8 +165,10 @@ describe("a team zone's total and its commander damage grid", () => {
   )
 })
 
-/** why: Jest lays nothing out, so this measures the row as the app does, from the pixel its start lands on to the pixel its end lands on. */
-it("a turn chip's row settles in place on a sideways zone", () => {
+const SIDEWAYS_CARD = { width: 185.5, height: 253 }
+
+/** why: seat 3's team holds the turn on the sideways zone an 8-player tabletop board gives an iPhone SE at the largest text size. */
+function renderTurnZone() {
   act(() => Dimensions.set({ window: { ...PHONE, scale: 2, fontScale: 3 } }))
   const { players } = createLocalGame({
     players: Array.from({ length: 8 }, (_, seat) => ({ name: `P${seat + 1}`, color: "#41476E" })),
@@ -211,16 +214,21 @@ it("a turn chip's row settles in place on a sideways zone", () => {
   )
   const layOut = (testID: string, layout: { x: number; width: number; height: number }) =>
     fireEvent(view.getByTestId(testID), "layout", { nativeEvent: { layout: { y: 0, ...layout } } })
+  layOut("player-grid", { x: 0, ...PHONE })
+  layOut("life-card-seat-3", { x: 0, ...SIDEWAYS_CARD })
+  layOut("commander-strip-seat-3", { x: 0, width: 54, height: 78 })
+  return { view, layOut }
+}
+
+/** why: Jest lays nothing out, so this measures the row as the app does, from the pixel its start lands on to the pixel its end lands on. */
+it("a turn chip's row settles in place on a sideways zone", () => {
+  const { view, layOut } = renderTurnZone()
   const rowLeft = () =>
     Number(StyleSheet.flatten(view.getByTestId("life-identity-row-seat-3").props.style).left)
 
-  const card = { width: 185.5, height: 253 }
   const rowWidth = 298.85
-  const layerLeft = (card.width - card.height) / 2
+  const layerLeft = (SIDEWAYS_CARD.width - SIDEWAYS_CARD.height) / 2
   const snap = PixelRatio.roundToNearestPixel
-  layOut("player-grid", { x: 0, ...PHONE })
-  layOut("life-card-seat-3", { x: 0, ...card })
-  layOut("commander-strip-seat-3", { x: 0, width: 54, height: 78 })
 
   const lefts = Array.from({ length: 6 }, () => {
     const start = layerLeft + rowLeft()
@@ -233,4 +241,20 @@ it("a turn chip's row settles in place on a sideways zone", () => {
   })
   expect(lefts.at(-1)).toBeLessThan(0)
   expect(lefts.at(-1)).toBe(lefts.at(-2))
+})
+
+it("a turn chip too wide for its team zone drops words, and its text stays inside the chip's height", () => {
+  const { view, layOut } = renderTurnZone()
+  const time = () => view.getByTestId("turn-chip-time", { includeHiddenElements: true })
+  expect(time()).toHaveTextContent("Turn 1")
+
+  // why: between the corner bags, beside the grid, this zone holds 93 points.
+  layOut("turn-row-chip-seat-3", { x: 0, width: 80, height: TEAM_CHIP_MAX_HEIGHT })
+  expect(time()).toHaveTextContent("Turn 1")
+  layOut("turn-row-chip-seat-3", { x: 0, width: 221, height: TEAM_CHIP_MAX_HEIGHT })
+  expect(time()).toHaveTextContent(/^1$/)
+
+  const { allowFontScaling, style } = time().props
+  expect(allowFontScaling).toBe(false)
+  expect(StyleSheet.flatten<TextStyle>(style).lineHeight).toBeCloseTo(TEAM_CHIP_MAX_HEIGHT)
 })
