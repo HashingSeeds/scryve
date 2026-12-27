@@ -11,7 +11,7 @@ import {
   commanderDamageKey,
   completedMatchResult,
 } from "@/features/game/domain"
-import { localGameRepository } from "@/features/game/localPersistence"
+import { localGameRepository, parseStoredGame } from "@/features/game/localPersistence"
 import type { GameEvent, LocalGame, LocalGameMatch, SeatPassHashes } from "@/features/game/types"
 
 import {
@@ -195,4 +195,25 @@ export function archiveLanGame(
   const finished = lanLocalGame(game, { result, ownerId, seatPassHashes })
   localGameRepository.archiveGame(finished)
   return finished
+}
+
+/** why: the host's account, deck and seat passes stay on the host's phone. */
+export function lanGameForGuests({
+  account: _account,
+  seatPassHashes: _seatPassHashes,
+  ...game
+}: LocalGame): LocalGame {
+  return game
+}
+
+/** why: the guest's own copy never uploads, since the host's upload and this guest's seat pass record the game in the cloud. */
+export function archiveLanGuestGame(received: unknown, roundId: string, seatKey: string) {
+  const game = parseStoredGame(received)
+  if (game?.status !== "finished" || game.id !== roundId) return
+  if (localGameRepository.loadHistoryDetail(game.id)) return
+  localGameRepository.archiveGame({
+    ...game,
+    account: { ownerId: localGameRepository.getDeviceId(), mePlayerId: asPlayerId(seatKey) },
+    seatPassHashes: {},
+  })
 }

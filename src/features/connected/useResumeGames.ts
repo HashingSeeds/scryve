@@ -5,6 +5,7 @@ import { AUTH_LOAD_TIMEOUT_MS } from "@/features/auth/authLoadTimeout"
 
 import {
   type ConnectedGameRepository,
+  GUEST_OWNER_ID,
   getResumeIndexRevision,
   hasAnyResumeGame,
   loadNewestResumeGame,
@@ -40,6 +41,6 @@ export function useNewestResumeGame(): ReturnType<typeof loadNewestResumeGame> |
   const ownerId = isSignedIn ? userId : (sessionHint?.userId ?? undefined)
   return useMemo(() => {
     if (waiting) return { revision, game: hasAnyResumeGame() ? undefined : null }
-    return { revision, game: ownerId ? loadNewestResumeGame(ownerId) : null }
+    return { revision, game: loadNewestResumeGame(ownerId ?? GUEST_OWNER_ID) }
   }, [ownerId, waiting, revision]).game
 }

@@ -186,6 +186,8 @@ export default {
     leaveGameTitle: "इस गेम से बाहर निकलें?",
     cancelLeaveGame: "गेम में बने रहें",
     leaveGameMessage: "आप इस गेम से बाहर निकल जाएँगे। बाकी खिलाड़ी और उनकी हिस्ट्री वैसी ही रहेगी।",
+    leaveGameGuestMessage:
+      "आप इस गेम में दोबारा शामिल नहीं हो सकते, और यह आपकी हिस्ट्री में सेव नहीं होगा। बाकी खिलाड़ी खेलते रह सकते हैं।",
     leaveGameConfirm: "गेम से बाहर निकलें",
     closeAppearancePicker: "रंग और निशान चुनने वाली विंडो बंद करें",
     appearanceTitle: "{{name}} का रंग और निशान",

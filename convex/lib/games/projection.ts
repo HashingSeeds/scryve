@@ -333,10 +333,31 @@ export const lobbyProjection = queryHandler({
             game.hostGuestPlayerId,
           )
         : undefined
+    // why: a guest has no account history, so their device keeps the only copy and needs the result with the final state.
+    const summary =
+      actor.kind === "guest" && game.status === "finished"
+        ? await ctx.db
+            .query("gameSummaries")
+            .withIndex("by_game", (q) => q.eq("gameId", game._id))
+            .unique()
+        : null
     return {
       schemaVersion: 1 as const,
       publicId: game.publicId,
       status: game.status,
+      ...(summary
+        ? {
+            guestResult: {
+              playerId: actor.player._id,
+              startedAt: game.startedAt ?? summary.finishedAt,
+              finishedAt: summary.finishedAt,
+              ...(summary.resultKind === "draw" ? { kind: "draw" as const } : {}),
+              ...(summary.resultKind === "win" && summary.winnerPlayerIds
+                ? { kind: "win" as const, winnerPlayerIds: summary.winnerPlayerIds }
+                : {}),
+            },
+          }
+        : {}),
       playerCount: game.playerCount,
       startingLife: game.startingLife,
       ...(game.lifeStep === undefined ? {} : { lifeStep: game.lifeStep }),

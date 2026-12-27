@@ -312,6 +312,9 @@ function resumeIndexKeys(storage: ConnectedStringStorage, deployment: string): s
     .filter((key) => key.startsWith(prefix) && /^\d+:/.test(key.slice(prefix.length)))
 }
 
+// why: every game a player joins without an account is stored under this one owner.
+export const GUEST_OWNER_ID = "guest"
+
 export function loadNewestResumeGame(
   ownerId: string,
   storage: ConnectedStringStorage = mmkvStorage,

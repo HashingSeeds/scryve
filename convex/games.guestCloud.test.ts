@@ -215,6 +215,16 @@ describe("guest Cloud games", () => {
       guestToken: hostToken,
     })
 
+    const finished = await t.query(api.games.lobbyProjection, {
+      publicId: "guest-e2e-game-0001",
+      guestToken: guest2Token,
+    })
+    expect(finished.guestResult).toMatchObject({
+      playerId: finished.players.find((player) => player.controlledByMe)?.playerId,
+      kind: "win",
+      winnerPlayerIds: [seat1.playerId],
+    })
+
     const summary = await t.query(api.games.connectedSummary, {
       publicId: "guest-e2e-game-0001",
       guestToken: hostToken,

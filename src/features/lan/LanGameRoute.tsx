@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { Redirect, router } from "expo-router"
 
+import { localGameRepository } from "@/features/game/localPersistence"
 import { usePushBoardRules } from "@/features/game/usePushBoardRules"
 import { lanPlayAvailable } from "@/features/lan/lanAvailability"
 import { lanSession, useLanSession } from "@/features/lan/lanSession"
@@ -11,8 +12,11 @@ import { ConnectedBoardWithRuntime } from "@/screens/ConnectedBoardScreen"
 
 const backToLobby = () => (router.canGoBack() ? router.back() : router.replace("/lan"))
 const backToPlay = () => router.dismissTo({ pathname: "/", params: { destination: "play" } })
-const openRecap = (publicId: string) =>
+const showRecap = (publicId: string) =>
   router.replace({ pathname: "/history/[gameId]", params: { gameId: publicId } })
+// why: a host from before finished games were sent leaves a guest nothing to show.
+const openRecap = (publicId: string) =>
+  localGameRepository.loadHistoryDetail(publicId) ? showRecap(publicId) : backToLobby()
 // why: leaving clears the game, and the gameGone effect takes the player to Play without stopping at the lobby's closed screen.
 const leaveGame = () => lanSession.leave()
 const nearbyPregame = {
@@ -70,7 +74,7 @@ export default function LanGameRoute() {
       onEndMatch={role === "host" ? lanSession.endMatch : undefined}
       roleRevealOnline={role === "host" || status === "connected"}
       peerLatency={role === "host" ? lanSession.peerLatency : undefined}
-      onGameEnded={role === "host" ? openRecap : backToLobby}
+      onGameEnded={openRecap}
       onGameAbandoned={leaveGame}
       onLeave={leaveGame}
       onBack={backToLobby}

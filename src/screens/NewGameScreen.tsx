@@ -1283,7 +1283,11 @@ function NewGameForm({
             gameToExit.isHost ? "play:newGame.cancelEndGame" : "play:newGame.cancelLeaveGame",
           )}
           message={translate(
-            gameToExit.isHost ? "play:newGame.endGameMessage" : "play:newGame.leaveGameMessage",
+            gameToExit.isHost
+              ? "play:newGame.endGameMessage"
+              : connected?.guest && gameToExit.status === "active"
+                ? "play:newGame.leaveGameGuestMessage"
+                : "play:newGame.leaveGameMessage",
           )}
           confirmText={translate(
             gameToExit.isHost ? "play:newGame.endGameConfirm" : "play:newGame.leaveGameConfirm",

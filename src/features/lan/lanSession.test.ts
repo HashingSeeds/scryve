@@ -35,7 +35,12 @@ jest.mock("./lanTransport", () => ({
   resolveLanService: jest.fn(),
 }))
 jest.mock("./lanArchive", () => ({
-  archiveLanGame: jest.fn(() => null),
+  archiveLanGame: jest.fn((game: { id: string; round: number }) => ({
+    id: `${game.id}-${game.round}`,
+    status: "finished",
+  })),
+  archiveLanGuestGame: jest.fn(),
+  lanGameForGuests: jest.fn((game: unknown) => game),
   hashSeatPassToken: jest.fn(async (token: string) => `hash-${token}`),
 }))
 
@@ -488,6 +493,21 @@ describe("nearby host", () => {
 
     const [game] = jest.mocked(archiveLanGame).mock.calls[0]
     expect(game.seats.map((seat) => seat.name)).toEqual(["a".repeat(23), "Alice", "Bob"])
+  })
+
+  it("sends guests the finished game before the finished state, and again when one reconnects", async () => {
+    const { session, alice } = await startedGame()
+    const finished = { type: "finished", game: { id: roundOf(session), status: "finished" } }
+
+    await session.writes.finish()
+
+    expect(alice.sent.slice(-2)).toEqual([
+      finished,
+      expect.objectContaining({ lobby: expect.objectContaining({ status: "finished" }) }),
+    ])
+    const again = socket()
+    again.send({ type: "join", protocol: LAN_PROTOCOL, name: "Alice", pass: alice.pass() })
+    expect(again.sent).toContainEqual(finished)
   })
 
   it("sends the finish to guests at once, so a deck picked next can't ride along", async () => {

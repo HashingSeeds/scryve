@@ -332,7 +332,8 @@ export function HistoryScreen({
     const connectedEntries = connectedPage?.status === "ready" ? connectedPage.items : []
     // why: the device copy of a published game keeps its winner line and seat outcome, so it overrides the server row.
     for (const entry of [...connectedEntries, ...games.map(localHistoryEntry)])
-      unique.set(entry.key, entry)
+      // why: a guest who saves a connected game to an account still has this device's copy of it.
+      if (!unique.has(`connected:${entry.routeId}`)) unique.set(entry.key, entry)
     return sortedByRecency(groupMatchGames([...unique.values()]))
   }, [games, connectedPage])
   const now = Date.now()

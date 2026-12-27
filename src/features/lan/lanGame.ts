@@ -244,6 +244,8 @@ export type LanHostMessage =
   | { type: "nack"; operationId: string; code?: string; message: string }
   | { type: "pong"; at: number; hostAt: number }
   | ({ type: "log" } & LanLogPage)
+  // why: guests keep their own copy of a finished round; older guests drop a message type they don't know.
+  | { type: "finished"; game: unknown }
 
 export function lanTableItems({ system, format }: Pick<LanSetup, "system" | "format">) {
   const { counters, designations } = tableRules(system, format)
@@ -1212,6 +1214,7 @@ export function parseHostMessage(line: string): LanHostMessage | null {
     const projection = toConnectedProjection(value.projection)
     return lobby && projection ? { type: "state", lobby, projection } : null
   }
+  if (value.type === "finished") return { type: "finished", game: value.game }
   if (value.type === "ack" && isId(value.operationId)) {
     const status = CLAIM_STATUSES.find((candidate) => candidate === value.status)
     return { type: "ack", operationId: value.operationId, ...(status ? { status } : {}) }

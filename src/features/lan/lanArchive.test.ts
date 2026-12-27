@@ -1,9 +1,10 @@
 import { buildFinishedLocalGameSnapshot } from "@/features/connected/localGameSnapshot"
-import { LocalGameRepository } from "@/features/game/localPersistence"
+import { localGameRepository, LocalGameRepository } from "@/features/game/localPersistence"
 import { localGameRecap } from "@/features/game/localRecap"
 import type { PlayerId } from "@/features/game/types"
+import { storage } from "@/utils/storage"
 
-import { archiveLanGame, lanLocalGame } from "./lanArchive"
+import { archiveLanGame, archiveLanGuestGame, lanGameForGuests, lanLocalGame } from "./lanArchive"
 import {
   admitLanGuest,
   applyLanWrite,
@@ -316,5 +317,30 @@ describe("lanLocalGame", () => {
 
     expect(summary).toMatchObject({ id: "lan_game-1" })
     expect(summary?.publish).toBeUndefined()
+  })
+})
+
+it("saves a guest's own copy of the finished game, without the host's account or passes", () => {
+  storage.clearAll()
+  const game = finishedRound()
+  const id = lanRoundId(game)
+  const finished = lanLocalGame(game, {
+    result: { kind: "win", winnerPlayerIds: ["guest"] },
+    ownerId: "host-account",
+    seatPassHashes: { ["guest" as PlayerId]: HASH },
+  })
+  const sent = JSON.parse(JSON.stringify(lanGameForGuests(finished)))
+  expect(sent).not.toHaveProperty("account")
+  expect(sent).not.toHaveProperty("seatPassHashes")
+
+  archiveLanGuestGame(sent, "another-round", "guest")
+  archiveLanGuestGame({ ...sent, players: "broken" }, id, "guest")
+  expect(localGameRepository.loadHistoryDetail(id)).toBeNull()
+
+  archiveLanGuestGame(sent, id, "guest")
+  expect(localGameRepository.loadHistoryDetail(id)?.game).toMatchObject({
+    account: { ownerId: localGameRepository.getDeviceId(), mePlayerId: "guest" },
+    result: { kind: "win", winnerPlayerIds: ["guest"] },
+    events: finished.events,
   })
 })

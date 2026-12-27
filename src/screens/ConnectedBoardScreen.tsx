@@ -71,7 +71,7 @@ import {
   type LayoutChoice,
 } from "@/features/connected/layoutChoice"
 import type { PendingLifeAction } from "@/features/connected/model"
-import { removeResumeEntryEverywhere } from "@/features/connected/persistence"
+import { GUEST_OWNER_ID, removeResumeEntryEverywhere } from "@/features/connected/persistence"
 import type { ReportablePlayer } from "@/features/connected/PlayerActionsDialog"
 import type { PeerLatency } from "@/features/connected/syncLatency"
 import { SyncStatsOverlay } from "@/features/connected/SyncStatsOverlay"
@@ -258,7 +258,7 @@ export function ConnectedBoardScreen(props: ConnectedBoardScreenProps) {
         onBack={props.onBack}
       />
     )
-  const ownerId = guestSession ? "guest" : (user?.id ?? hintedUserId)
+  const ownerId = guestSession ? GUEST_OWNER_ID : (user?.id ?? hintedUserId)
   if (!ownerId)
     return (
       <ConnectedBoardShell
@@ -1771,7 +1771,9 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
           visible
           title={translate("play:newGame.leaveGameTitle")}
           backdropAccessibilityLabel={translate("play:newGame.cancelLeaveGame")}
-          message={translate("play:newGame.leaveGameMessage")}
+          message={translate(
+            isGuest ? "play:newGame.leaveGameGuestMessage" : "play:newGame.leaveGameMessage",
+          )}
           confirmText={translate("play:newGame.leaveGameConfirm")}
           dialogTestID="connected-leave-confirmation"
           confirmTestID="confirm-connected-leave"
