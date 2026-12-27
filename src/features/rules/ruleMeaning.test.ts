@@ -88,6 +88,7 @@ describe("rules search by meaning", () => {
       entry: { term: "Kicker, Kicked", text: "" },
     }
     expect(searchesByMeaning("kicked", [variants])).toBe(false)
+    expect(searchesByMeaning("Kicker, Kicked", [variants])).toBe(false)
     expect(searchesByMeaning("does ward stop it", [term])).toBe(true)
   })
 

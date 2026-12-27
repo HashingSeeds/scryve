@@ -48,7 +48,10 @@ export function* rulesByHash(rules: ComprehensiveRules): Sliced<RulesByHash> {
 export function searchesByMeaning(query: string, byWords: readonly RuleSearchResult[]) {
   const needle = normalizeApostrophes(query.trim().toLowerCase())
   const [first] = byWords
-  if (first?.kind === "term" && glossaryTerms(first.entry.term).includes(needle)) return false
+  if (first?.kind === "term") {
+    const heading = normalizeApostrophes(first.entry.term.toLowerCase())
+    if ([heading, ...glossaryTerms(heading)].includes(needle)) return false
+  }
   return needle.length > 2 && !normalizeRuleNumber(needle)
 }
 
