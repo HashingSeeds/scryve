@@ -1249,6 +1249,8 @@ describe("LocalGameRepository sign-in claims", () => {
     const visible = repository.loadHistory().filter((game) => localGameVisibleTo(game))
     expect(visible).toEqual([expect.objectContaining({ id: deleted.id, account })])
     expect(repository.pendingPublishes("owner-a")).toEqual([])
+    repository.markPublishFailed(deleted.id)
+    expect(repository.loadHistory().find(({ id }) => id === deleted.id)?.publish).toBe("pending")
     expect(repository.loadHistoryDetail(deleted.id)?.game.account).toEqual(account)
     expect(repository.loadActiveGame()?.account).toEqual({ ownerId: repository.getDeviceId() })
     expect(repository.pendingPublishes("owner-b").map(({ id }) => id)).toEqual([other.id])

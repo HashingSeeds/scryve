@@ -25,7 +25,12 @@ import {
   validatePlayerNames,
 } from "./domain"
 import { gameShape } from "./gameShape"
-import { applyClaimDecisions, releaseGameToDevice, type ClaimDecision } from "./localGameClaims"
+import {
+  applyClaimDecisions,
+  isDeviceGameOwner,
+  releaseGameToDevice,
+  type ClaimDecision,
+} from "./localGameClaims"
 import { localGameRecap } from "./localRecap"
 import { isSeatOrder, playerGridLayoutForCount } from "./playerLayouts"
 import {
@@ -1474,9 +1479,12 @@ export class LocalGameRepository {
     this.settlePublish(gameId, "failed")
   }
 
+  // why: an upload can answer after its account was deleted and its game released; settling it would let the cap drop the only copy.
   private settlePublish(gameId: string, publish: "published" | "failed"): void {
     this.patchSummary(gameId, (game) =>
-      game.publish === "pending" ? { ...game, publish } : undefined,
+      game.publish === "pending" && !isDeviceGameOwner(game.account?.ownerId ?? "")
+        ? { ...game, publish }
+        : undefined,
     )
   }
 
