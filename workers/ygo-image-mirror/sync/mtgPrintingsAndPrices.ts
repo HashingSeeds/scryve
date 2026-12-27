@@ -469,6 +469,7 @@ export async function buildMtgPrintingsAndPrices(
   }
 
   const sets: Record<string, string> = {}
+  const setYears: Record<string, number> = {}
   const rows: MtgPrintingTuple[] = []
   const prices: Record<string, MtgPriceTuple> = {}
   const splitCardIds = new Set<string>()
@@ -504,6 +505,10 @@ export async function buildMtgPrintingsAndPrices(
     if (typeof raw.set_name === "string" && !sets[setCode]) {
       sets[setCode] = raw.set_name
     }
+    const releaseYear = Number(
+      typeof raw.released_at === "string" ? raw.released_at.slice(0, 4) : NaN,
+    )
+    if (releaseYear && !setYears[setCode]) setYears[setCode] = releaseYear
     const finishes = Array.isArray(raw.finishes)
       ? raw.finishes.filter((entry): entry is string => typeof entry === "string")
       : []
@@ -572,7 +577,7 @@ export async function buildMtgPrintingsAndPrices(
   }
 
   return {
-    printingsPack: { version, sets, rows, splitCardIds: [...splitCardIds].sort() },
+    printingsPack: { version, sets, setYears, rows, splitCardIds: [...splitCardIds].sort() },
     pricesPack: {
       version,
       asOf: Date.now(),
