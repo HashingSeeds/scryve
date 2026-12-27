@@ -254,10 +254,11 @@ export function withDeviceGames(
   const entries = new Map(connected.map((entry) => [entry.key, entry]))
   for (const game of games) {
     const entry = localHistoryEntry(game)
-    const saved = entries.get(entry.key) ?? entries.get(`connected:${game.id}`)
+    const guestCopy = game.account && isDeviceGameOwner(game.account.ownerId)
+    const saved =
+      entries.get(`connected:${game.id}`) ?? (guestCopy ? entries.get(entry.key) : undefined)
     // why: a guest's own copy lacks the deck and account the server knows once that guest claims the seat. Any other device copy keeps its winner line and seat outcome, so it overrides the server row.
-    if (saved && game.account && isDeviceGameOwner(game.account.ownerId))
-      entries.set(saved.key, { ...saved, onAccount: true })
+    if (saved) entries.set(saved.key, { ...saved, onAccount: true })
     else entries.set(entry.key, entry)
   }
   return [...entries.values()]

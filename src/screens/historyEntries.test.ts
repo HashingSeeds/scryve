@@ -11,7 +11,7 @@ it("shows the account's record over a guest's phone copy, but keeps the phone's 
       { name: "Grace", color: "#41476E" },
     ],
   })
-  const game = (id: string, ownerId: string): LocalGameSummary => ({
+  const game = (id: string, ownerId?: string): LocalGameSummary => ({
     schemaVersion: 1,
     id: asGameId(id),
     status: "finished",
@@ -20,7 +20,7 @@ it("shows the account's record over a guest's phone copy, but keeps the phone's 
     eventCount: 0,
     createdAt: 1,
     finishedAt: 2,
-    account: { ownerId },
+    ...(ownerId ? { account: { ownerId } } : {}),
   })
   const saved = (publicId: string, source: "local" | "connected") =>
     connectedHistoryEntry({
@@ -32,10 +32,16 @@ it("shows the account's record over a guest's phone copy, but keeps the phone's 
     })
 
   const entries = withDeviceGames(
-    [saved("nearby", "local"), saved("cloud", "connected"), saved("mine", "local")],
+    [
+      saved("nearby", "local"),
+      saved("cloud", "connected"),
+      saved("older-cloud", "connected"),
+      saved("mine", "local"),
+    ],
     [
       game("nearby", "device_1"),
       game("cloud", "device_1"),
+      game("older-cloud"),
       game("mine", "user_1"),
       game("offline", "device_1"),
     ],
@@ -46,6 +52,7 @@ it("shows the account's record over a guest's phone copy, but keeps the phone's 
   ).toEqual([
     ["nearby", true, 3],
     ["cloud", true, 3],
+    ["older-cloud", true, 3],
     ["mine", undefined, 0],
     ["offline", undefined, 0],
   ])
