@@ -820,7 +820,7 @@ function CollectionView({
             testID="collection-summary"
             size="sm"
             tone="dim"
-            numberOfLines={1}
+            numberOfLines={2}
             text={joinParts([
               translate("decks:cardCount", { count: totals.cards }),
               showValue ? placeValue(totals) : "",

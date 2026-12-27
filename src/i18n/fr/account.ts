@@ -82,7 +82,7 @@ export default {
     otherStores: {
       label: "Quand seule une autre boutique a un prix",
       helper:
-        "Le prix TCGplayer passe toujours en premier. Compter ajoute le prix de l’autre boutique au total de Mes cartes.",
+        "Le prix de TCGplayer passe toujours en premier. Compter ajoute le prix de l’autre boutique au total de Mes cartes.",
     },
     notifications: {
       heading: "Notifications",

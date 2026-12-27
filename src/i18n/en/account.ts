@@ -94,7 +94,7 @@ const account = {
       // Label over three buttons (Count, Show only, Hide): what to do with a price from a store other than TCGplayer.
       label: "When only another store has a price",
       helper:
-        "TCGplayer's price always comes first. Count adds the other store's price to your My Cards total.",
+        "TCGplayer's price always comes first. Count adds the other store's price to your My cards total.",
     },
     notifications: {
       heading: "Notifications",

@@ -56,18 +56,19 @@ function createPricingWalk(scope: string, game: string) {
   return () => {
     const revision = pricesRevision(game)
     if (revision === undefined) return false
+    const finished = collectionDb.pricedRevision(scope, game) === revision
+    if (!finished && walking !== revision) {
+      walking = revision
+      after = undefined
+      // why: a walk cut short leaves mixed prices, so the last finished revision no longer describes them.
+      collectionDb.setPricedRevision(scope, game, "")
+    }
     const unpriced = collectionDb.unpricedGroups(scope, game, PRICE_STEP)
     if (unpriced.length > 0) {
       priceGroups(scope, game, unpriced)
       return true
     }
-    if (collectionDb.pricedRevision(scope, game) === revision) return false
-    if (walking !== revision) {
-      walking = revision
-      // why: a walk cut short leaves mixed prices, so the last finished revision no longer describes them.
-      collectionDb.setPricedRevision(scope, game, "")
-      after = undefined
-    }
+    if (finished) return false
     const groups = collectionDb.priceGroupsAfter(scope, game, after, PRICE_STEP)
     if (groups.length > 0) priceGroups(scope, game, groups)
     if (groups.length < PRICE_STEP) collectionDb.setPricedRevision(scope, game, revision)

@@ -213,14 +213,16 @@ describe("collection view", () => {
         jest.runAllTimers()
       }
       settle()
-      const shown = sortedTotals(native)
 
+      // why: cards imported just before the change are priced ahead of the walk.
+      const imported = Array.from({ length: 100 }, (_, i) => ({ ...entry(i), id: `new-${i}` }))
+      localCardDb.upsertCollectionEntries(imported)
       chooseOtherStores("count")
       native.collectionTotals(GAMES)
       expect(native.collectionPricesSettling(GAMES)).toBe(true)
       chooseOtherStores("show")
       settle()
-      expect(sortedTotals(native)).toEqual(shown)
+      expectSameView()
     } finally {
       performance.now = realNow
       jest.useRealTimers()

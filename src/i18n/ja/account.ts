@@ -82,7 +82,7 @@ export default {
     otherStores: {
       label: "他のストアにのみ価格がある場合",
       helper:
-        "TCGplayerの価格が常に優先されます。「合計に含める」は、他のストアの価格をマイカードの合計に加算します。",
+        "TCGplayerの価格が常に優先されます。「カウント」では、他のストアの価格をマイカードの合計に加算します。",
     },
     notifications: {
       heading: "通知",
