@@ -565,6 +565,8 @@ export default {
     syncingPrices: "कीमतें सिंक हो रही हैं…",
     syncingCollection: "कलेक्शन सिंक हो रहा है…",
     collectionSyncFailed: "कलेक्शन सिंक नहीं हो पाया, दोबारा कोशिश हो रही है",
+    savedOnDevice: "आपका कलेक्शन इस डिवाइस पर सेव है। Pro इसे आपके खाते में सिंक करता है।",
+    savedInBrowser: "आपका कलेक्शन सिर्फ़ इस ब्राउज़र में सेव है।",
     collectionSyncFull: "कलेक्शन सिंक करने के लिए बहुत बड़ा है",
     claim: {
       title: "इस खाते में कार्ड जोड़ें?",

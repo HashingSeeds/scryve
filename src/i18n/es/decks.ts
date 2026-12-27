@@ -589,6 +589,8 @@ export default {
     syncingPrices: "Sincronizando precios…",
     syncingCollection: "Sincronizando colección…",
     collectionSyncFailed: "Error al sincronizar la colección, reintentando",
+    savedOnDevice: "Tu colección se guarda en este dispositivo. Pro la sincroniza con tu cuenta.",
+    savedInBrowser: "Tu colección se guarda solo en este navegador.",
     collectionSyncFull: "Colección demasiado grande para sincronizar",
     claim: {
       title: "¿Agregar cartas a esta cuenta?",

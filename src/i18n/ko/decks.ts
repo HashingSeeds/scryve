@@ -558,6 +558,8 @@ export default {
     syncingPrices: "가격 동기화 중…",
     syncingCollection: "컬렉션 동기화 중…",
     collectionSyncFailed: "컬렉션 동기화에 실패하여 다시 시도 중",
+    savedOnDevice: "컬렉션은 이 기기에 저장됩니다. Pro에서는 계정에 동기화됩니다.",
+    savedInBrowser: "컬렉션은 이 브라우저에만 저장됩니다.",
     collectionSyncFull: "컬렉션이 너무 커서 동기화할 수 없습니다",
     claim: {
       title: "이 계정에 카드를 추가할까요?",

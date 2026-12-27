@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Pressable, TouchableOpacity, View } from "react-native"
+import { Platform, Pressable, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useConvex } from "convex/react"
 import { useMMKVString } from "react-native-mmkv"
@@ -20,6 +20,7 @@ import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
+import { isConfirmedFree, useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
 import {
   supportsCardScanning,
@@ -469,6 +470,9 @@ function CollectionView({
   const liveRevision = useCollectionRevision()
   const sync = useCatalogSync(concreteGame, true)
   const collectionSync = useCollectionSyncStatus()
+  const billing = useRevenueCat()
+  // why: collection sync needs an account and Pro, and the web app has none.
+  const savedHereOnly = Platform.OS === "web" || !ownerId || isConfirmedFree(billing)
 
   const [tab, setTab] = useState<"places" | "buy">("places")
   const [searchReset, setSearchReset] = useState(0)
@@ -1227,6 +1231,18 @@ function CollectionView({
         showValue={showValue}
         onPress={() => openView({ kind: "all" })}
       />
+      {savedHereOnly && totals.cards > 0 ? (
+        <Text
+          testID="collection-saved-here"
+          size="xs"
+          tone="dim"
+          tx={
+            Platform.OS === "web"
+              ? "decks:collection.savedInBrowser"
+              : "decks:collection.savedOnDevice"
+          }
+        />
+      ) : null}
       {totals.unconfirmedCards > 0 ? (
         <TextAction
           testID="collection-confirm-printings"

@@ -595,6 +595,9 @@ export default {
     syncingPrices: "Synchronisation des prix…",
     syncingCollection: "Synchronisation de la collection…",
     collectionSyncFailed: "Échec de la synchronisation de la collection, nouvelle tentative",
+    savedOnDevice:
+      "Votre collection est enregistrée sur cet appareil. Pro la synchronise avec votre compte.",
+    savedInBrowser: "Votre collection est enregistrée dans ce navigateur uniquement.",
     collectionSyncFull: "Collection trop volumineuse pour être synchronisée",
     claim: {
       title: "Ajouter les cartes à ce compte ?",

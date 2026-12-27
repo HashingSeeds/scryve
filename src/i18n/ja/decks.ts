@@ -565,6 +565,8 @@ export default {
     syncingPrices: "価格を同期中…",
     syncingCollection: "コレクションを同期中…",
     collectionSyncFailed: "コレクションの同期に失敗しました。再試行しています",
+    savedOnDevice: "コレクションはこのデバイスに保存されます。Proではアカウントに同期されます。",
+    savedInBrowser: "コレクションはこのブラウザにのみ保存されます。",
     collectionSyncFull: "コレクションが大きすぎて同期できません",
     claim: {
       title: "このアカウントにカードを追加しますか？",

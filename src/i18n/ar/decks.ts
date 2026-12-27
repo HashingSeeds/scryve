@@ -600,6 +600,8 @@ export default {
     syncingPrices: "جارٍ مزامنة الأسعار…",
     syncingCollection: "جارٍ مزامنة المجموعة…",
     collectionSyncFailed: "تعذرت مزامنة المجموعة، وستُعاد المحاولة",
+    savedOnDevice: "مقتنياتك محفوظة على هذا الجهاز. اشتراك Pro يزامنها مع حسابك.",
+    savedInBrowser: "مقتنياتك محفوظة في هذا المتصفح فقط.",
     collectionSyncFull: "المجموعة أكبر من أن تتم مزامنتها",
     claim: {
       title: "إضافة البطاقات إلى هذا الحساب؟",
