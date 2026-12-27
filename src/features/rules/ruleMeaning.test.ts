@@ -65,6 +65,20 @@ describe("rules search by meaning", () => {
     expect(ids(ranked)).toEqual(["702.9a", "702.2a"])
   })
 
+  it("keeps every glossary term when several cite the same rule", () => {
+    const term = (name: string): RuleSearchResult => ({
+      kind: "term",
+      entry: { term: name, text: "" },
+    })
+    const ranked = rankByMeaning(
+      byHash,
+      [hashOf("702.9a"), 220],
+      [term("Flying"), term("Evasion")],
+      () => "702.9",
+    )
+    expect(ids(ranked)).toEqual(["Flying", "Evasion"])
+  })
+
   it("leaves rule numbers and whole glossary terms alone", () => {
     const term: RuleSearchResult = { kind: "term", entry: { term: "Ward", text: "" } }
     expect(searchesByMeaning("702.9b", [])).toBe(false)

@@ -60,23 +60,24 @@ export function rankByMeaning(
   byWords: readonly RuleSearchResult[],
   opened: (result: RuleSearchResult) => string | undefined,
 ) {
-  const screens = new Map<string, { result: RuleSearchResult; score: number }>()
+  const closest = new Map<string, { rule: Rule; score: number }>()
   for (let at = 0; at < nearest.length; at += 2) {
     const rule = rules.get(nearest[at])
     if (!rule) continue
     const screen = openedScreen(rule.id)
-    if (!screens.has(screen))
-      screens.set(screen, { result: { kind: "rule", rule }, score: nearest[at + 1] / SCALE })
+    if (!closest.has(screen)) closest.set(screen, { rule, score: nearest[at + 1] / SCALE })
   }
   const floor = (nearest.at(-1) ?? 0) / SCALE - UNSEEN_GAP
-  for (const [at, result] of byWords.entries()) {
-    const bonus = WORD_WEIGHT / (WORD_OFFSET + at)
-    const screen = opened(result)
-    const near = screen === undefined ? undefined : screens.get(screen)
-    if (near) {
-      near.score += bonus
-      near.result = result
-    } else screens.set(screen ?? `term ${at}`, { result, score: floor + bonus })
-  }
-  return [...screens.values()].sort((a, b) => b.score - a.score).map(({ result }) => result)
+  const ranked = byWords.map((result, at) => {
+    const screen = opened(result) ?? ""
+    return {
+      result,
+      screen,
+      score: (closest.get(screen)?.score ?? floor) + WORD_WEIGHT / (WORD_OFFSET + at),
+    }
+  })
+  const listed = new Set(ranked.map(({ screen }) => screen))
+  for (const [screen, { rule, score }] of closest)
+    if (!listed.has(screen)) ranked.push({ result: { kind: "rule", rule }, screen, score })
+  return ranked.sort((a, b) => b.score - a.score).map(({ result }) => result)
 }
