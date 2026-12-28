@@ -196,6 +196,8 @@ export default {
     cancelLeaveGame: "Rester dans la partie",
     leaveGameMessage:
       "Vous quitterez cette partie. Les autres joueurs et leur historique restent inchangés.",
+    leaveGameGuestMessage:
+      "Vous ne récupérerez pas votre place et cette partie ne sera pas enregistrée dans votre Historique. Les autres joueurs peuvent continuer à jouer.",
     leaveGameConfirm: "Quitter la partie",
     closeAppearancePicker: "Fermer le sélecteur de couleur et de symbole",
     appearanceTitle: "Couleur et symbole : {{name}}",

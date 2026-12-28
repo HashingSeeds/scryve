@@ -173,6 +173,8 @@ export interface ConnectedProjection {
   eventSequence: number
   preplayEventCount?: number
   serverUpdatedAt: number
+  /** why: only a guest without an account gets it, and only once the game is finished, so their device can keep the result. */
+  guestResult?: GuestGameResult
   lastChange?: LastChange
   recentOperationIds: string[]
   /** Optional so projections from before commander damage remain readable. */
@@ -181,6 +183,14 @@ export interface ConnectedProjection {
   /** Only the host sees this, and only while the invite is still usable. */
   invitation?: { token: string; manualCode: string; expiresAt: number }
   players: ConnectedPlayerProjection[]
+}
+
+export interface GuestGameResult {
+  playerId: string
+  startedAt: number
+  finishedAt: number
+  kind?: "win" | "draw"
+  winnerPlayerIds?: string[]
 }
 
 export interface ConnectedMatch {
@@ -249,6 +259,26 @@ export interface ConnectedDisplayProjection extends ConnectedProjection {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function parseGuestResult(value: unknown): GuestGameResult | undefined {
+  if (
+    !isRecord(value) ||
+    typeof value.playerId !== "string" ||
+    typeof value.startedAt !== "number" ||
+    typeof value.finishedAt !== "number"
+  )
+    return undefined
+  const { playerId, startedAt, finishedAt, kind, winnerPlayerIds } = value
+  return {
+    playerId,
+    startedAt,
+    finishedAt,
+    ...(kind === "draw" ? { kind } : {}),
+    ...(kind === "win" && Array.isArray(winnerPlayerIds)
+      ? { kind, winnerPlayerIds: winnerPlayerIds.filter((id) => typeof id === "string") }
+      : {}),
+  }
 }
 
 export function toConnectedProjection(value: unknown): ConnectedProjection | null {
@@ -397,7 +427,9 @@ export function toConnectedProjection(value: unknown): ConnectedProjection | nul
   }
   const table = parseTableState(value.table)
   const system = storedPlaySystem(value.system)
+  const guestResult = parseGuestResult(value.guestResult)
   return {
+    ...(guestResult ? { guestResult } : {}),
     schemaVersion: 1,
     publicId: value.publicId,
     status: value.status as ConnectedGameStatus,

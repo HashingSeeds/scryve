@@ -11,7 +11,7 @@ import {
   commanderDamageKey,
   completedMatchResult,
 } from "@/features/game/domain"
-import { localGameRepository } from "@/features/game/localPersistence"
+import { localGameRepository, parseStoredGame } from "@/features/game/localPersistence"
 import type { GameEvent, LocalGame, LocalGameMatch, SeatPassHashes } from "@/features/game/types"
 
 import {
@@ -19,6 +19,7 @@ import {
   lanRoundId,
   lanSeatAppearance,
   startingLifeFor,
+  type FinishedGameMessage,
   type LanGame,
 } from "./lanGame"
 import { commanderTotals } from "../../../convex/lib/gameEngineMemory"
@@ -195,4 +196,54 @@ export function archiveLanGame(
   const finished = lanLocalGame(game, { result, ownerId, seatPassHashes })
   localGameRepository.archiveGame(finished)
   return finished
+}
+
+// why: a nearby message over 64 KB closes the connection, and an event is about 300 bytes.
+const EVENTS_PER_MESSAGE = 100
+
+/** why: the host's account, deck and seat passes, and every player's device and account ids, stay off other phones. */
+export function lanGameForGuests({
+  account: _account,
+  seatPassHashes: _seatPassHashes,
+  events,
+  ...game
+}: LocalGame): FinishedGameMessage[] {
+  const shared = events.map((event) => ({
+    ...event,
+    actorId: asActorId("nearby"),
+    deviceId: asDeviceId("nearby"),
+  }))
+  const pages = Math.max(1, Math.ceil(shared.length / EVENTS_PER_MESSAGE))
+  return Array.from({ length: pages }, (_, page) => ({
+    type: "finished",
+    page,
+    game: {
+      ...game,
+      events: shared.slice(page * EVENTS_PER_MESSAGE, (page + 1) * EVENTS_PER_MESSAGE),
+    },
+  }))
+}
+
+export function addFinishedPage(
+  received: FinishedGameMessage["game"] | undefined,
+  { page, game }: FinishedGameMessage,
+) {
+  if (page === 0) return game
+  return received?.id === game.id
+    ? { ...game, events: [...received.events, ...game.events] }
+    : received
+}
+
+/** why: the guest's own copy never uploads, since the host's upload and this guest's seat pass record the game in the cloud. */
+export function archiveLanGuestGame(received: unknown, lobbyId: string, seatKey: string) {
+  const game = parseStoredGame(received)
+  if (game?.status !== "finished" || !game.id.startsWith(`${lobbyId}-`)) return
+  // why: a player who joins for the next round was not in this game.
+  if (!game.players.some(({ id }) => id === seatKey)) return
+  if (localGameRepository.loadHistoryDetail(game.id)) return
+  localGameRepository.archiveGame({
+    ...game,
+    account: { ownerId: localGameRepository.getDeviceId(), mePlayerId: asPlayerId(seatKey) },
+    seatPassHashes: {},
+  })
 }

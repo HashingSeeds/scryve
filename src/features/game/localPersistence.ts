@@ -812,7 +812,7 @@ function parseSummary(value: unknown): LocalGameSummary | null {
     : null
 }
 
-function parseStoredGame(value: unknown): LocalGame | null {
+export function parseStoredGame(value: unknown): LocalGame | null {
   if (!isRecord(value) || !Array.isArray(value.events)) return null
   const events: GameEvent[] = []
   for (const raw of value.events) {
