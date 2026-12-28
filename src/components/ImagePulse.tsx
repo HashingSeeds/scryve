@@ -15,7 +15,6 @@ import { useReducedMotion } from "@/utils/useReducedMotion"
 const PULSE_MS = 900
 const REST = 0.5
 
-// why: one clock for every image on screen, so a list doesn't start an animation per row.
 const pulse = makeMutable(REST)
 let running = 0
 

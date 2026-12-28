@@ -107,8 +107,8 @@ function publishPaused(key: string, failed: Set<string>) {
 
 // why: failures from before the connection returned say nothing about the card, and an old lookup could swap in another printing.
 subscribeSharedOnline(() => {
-  if (!isSharedOnline()) return
   connection += 1
+  if (!isSharedOnline()) return
   pendingLookups.length = 0
   scheduledLookups.clear()
   fallbacks.forEach((entry, key) => {
@@ -118,7 +118,6 @@ subscribeSharedOnline(() => {
 })
 
 const RETRY_MS = 2_000
-/** why: saved images draw well within this, so without it every list flashes the loading shape. */
 const PULSE_DELAY_MS = 300
 
 /** why: card JPGs bake white into their rounded corners, and on iOS a clip near the scan's own radius still leaks a white sliver; 10% of width was the smallest that hid it. */
@@ -342,12 +341,8 @@ export function CardImage({
   const drawnUrl = useRef<string>(undefined)
   const [blank, setBlank] = useState(false)
   useEffect(() => {
-    if (!shownUrl) {
-      setBlank(true)
-      return
-    }
     const timer = setTimeout(() => {
-      if (drawnUrl.current !== shownUrl) setBlank(true)
+      if (!shownUrl || drawnUrl.current !== shownUrl) setBlank(true)
     }, PULSE_DELAY_MS)
     return () => clearTimeout(timer)
   }, [shownUrl])
@@ -361,7 +356,7 @@ export function CardImage({
         : active && !active.loading && !stalled
           ? "missing"
           : "loading"
-  const empty = blank || !shownUrl
+  const empty = blank || (!shownUrl && status !== "loading")
   const label = empty
     ? translate(`decks:image.${status}Label`, { card: accessibilityLabel })
     : accessibilityLabel

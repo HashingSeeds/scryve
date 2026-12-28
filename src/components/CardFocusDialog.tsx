@@ -505,7 +505,6 @@ export function CardFocusDialog({
   const printingImageUrl = otherPrinting
     ? (otherPrinting.imageUrl ?? otherPrinting.smallImageUrl)
     : ((faceIndex === 0 ? focusedPrinting?.imageUrl : undefined) ?? displayImageUrl)
-  // why: a lookup by the card's id can return the first printing's art under another printing's number.
   const printingCardId =
     faceIndex === 0 && !otherPrinting && !focusedPrinting?.imageUrl ? card.cardId : undefined
   const printingThumbnailUrl = otherPrinting ? otherPrinting.smallImageUrl : smallImageUrl

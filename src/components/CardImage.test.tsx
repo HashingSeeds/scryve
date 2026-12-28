@@ -212,7 +212,7 @@ describe("CardImage without a connection", () => {
     expect(mockAction).not.toHaveBeenCalled()
   })
 
-  it("ignores a lookup that started before the connection dropped", async () => {
+  it("ignores a lookup that finishes while offline", async () => {
     let answer = (_urls: string[]) => {}
     mockAction.mockReturnValue(new Promise<string[]>((resolve) => (answer = resolve)))
     const view = show({ cardId: "dropped-card" })
@@ -220,8 +220,8 @@ describe("CardImage without a connection", () => {
     await wait(2_000)
     fireEvent(view.getByTestId("card"), "error")
     act(() => setSharedOnline(false))
-    act(() => setSharedOnline(true))
     await act(async () => answer(["https://cards.example/other-printing.jpg"]))
+    act(() => setSharedOnline(true))
     expect(view.getByTestId("card").props.source).toBe(source)
   })
 
@@ -233,10 +233,19 @@ describe("CardImage without a connection", () => {
     expect(view.getByLabelText("Elf")).toBeTruthy()
 
     const slow = show({ source: "https://cards.example/slow.jpg", testID: "slow" })
-    await wait(300)
+    await wait(299)
+    expect(slow.queryByLabelText("Elf: Loading image")).toBeNull()
+    await wait(1)
     expect(slow.getByLabelText("Elf: Loading image")).toBeTruthy()
     fireEvent(slow.getByTestId("slow"), "load")
     expect(slow.queryByLabelText("Elf: Loading image")).toBeNull()
+
+    mockAction.mockReturnValue(new Promise(() => {}))
+    const looking = show({ source: undefined, cardId: "no-source" })
+    await wait(299)
+    expect(looking.queryByLabelText("Elf: Loading image")).toBeNull()
+    await wait(1)
+    expect(looking.getByLabelText("Elf: Loading image")).toBeTruthy()
   })
 })
 
