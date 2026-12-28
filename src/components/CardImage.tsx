@@ -191,7 +191,8 @@ export function CardImage({
   const { theme } = useAppTheme()
   const online = useSharedOnline()
   const client = useConvex()
-  const key = game && cardId ? `${game}:${cardId}` : `image:${source ?? accessibilityLabel}`
+  const key =
+    game && cardId ? `${game}:${cardId}:${source ?? ""}` : `image:${source ?? accessibilityLabel}`
   const snapshot = useCallback(() => fallbacks.get(key), [key])
   const fallback = useSyncExternalStore(subscribe, snapshot, snapshot)
   const active = fallback && fallback.expiresAt > Date.now() ? fallback : undefined
@@ -313,22 +314,24 @@ export function CardImage({
   }, [source, active, online, recover])
 
   const [stalledUrl, setStalledUrl] = useState<string>()
-  const retriedUrl = useRef<string>(undefined)
+  const [attempt, setAttempt] = useState(0)
+  const failedOnlineUrl = useRef<string>(undefined)
   const stalled = imageUrl !== undefined && stalledUrl === imageUrl
   useEffect(() => {
+    if (!online) failedOnlineUrl.current = undefined
     if (!stalled || !online) return
     const timer = setTimeout(() => {
-      retriedUrl.current = imageUrl
+      setAttempt((current) => current + 1)
       setStalledUrl(undefined)
     }, RETRY_MS)
     return () => clearTimeout(timer)
-  }, [stalled, online, imageUrl])
+  }, [stalled, online])
   const handleError = () => {
-    if (isSharedOnline() && retriedUrl.current === imageUrl) {
+    if (failedOnlineUrl.current === imageUrl) {
       recover(imageUrl)
       return
     }
-    retriedUrl.current = undefined
+    if (isSharedOnline()) failedOnlineUrl.current = imageUrl
     setBlank(true)
     setStalledUrl(imageUrl)
   }
@@ -369,7 +372,7 @@ export function CardImage({
       style={[style as StyleProp<ViewStyle>, $frame, corners]}
       onLayout={onLayout}
     >
-      {empty ? <ImagePulse moving={status === "loading"} /> : null}
+      {empty ? <ImagePulse moving={online && status === "loading"} /> : null}
       {empty && !compact && status !== "loading" ? (
         <Text
           accessible={false}
@@ -380,6 +383,8 @@ export function CardImage({
       ) : null}
       {shownUrl ? (
         <Image
+          // why: expo-image on web reuses a failed image, so a retry of the same URL needs a new one.
+          key={attempt}
           recyclingKey={crossfadeKey ?? source ?? shownUrl}
           testID={testID}
           accessibilityLabel={label}
@@ -392,6 +397,7 @@ export function CardImage({
           cachePolicy="memory-disk"
           onLoad={() => {
             drawnUrl.current = shownUrl
+            failedOnlineUrl.current = undefined
             setBlank(false)
           }}
           onError={trying ? handleError : undefined}

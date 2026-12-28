@@ -186,6 +186,18 @@ describe("CardImage without a connection", () => {
     expect(view.getByText("No image found")).toBeTruthy()
   })
 
+  it("doesn't count a failure from before the connection returned", async () => {
+    setSharedOnline(false)
+    const view = show({ cardId: "flaky-card" })
+    fireEvent(view.getByTestId("card"), "error")
+    act(() => setSharedOnline(true))
+    await wait(2_000)
+    fireEvent(view.getByTestId("card"), "error")
+    await wait(2_000)
+    expect(view.getByTestId("card").props.source).toBe(source)
+    expect(mockAction).not.toHaveBeenCalled()
+  })
+
   it("ignores a lookup that started before the connection dropped", async () => {
     let answer = (_urls: string[]) => {}
     mockAction.mockReturnValue(new Promise<string[]>((resolve) => (answer = resolve)))

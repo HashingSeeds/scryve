@@ -8,5 +8,7 @@ export function RetryImage({ source, ...props }: Omit<ImageProps, "source"> & { 
   const online = useSharedOnline()
   const [failed, setFailed] = useState<string>()
   if (failed === source && !online) return null
-  return <Image {...props} source={source} onError={() => setFailed(source)} />
+  return (
+    <Image {...props} source={source} recyclingKey={source} onError={() => setFailed(source)} />
+  )
 }

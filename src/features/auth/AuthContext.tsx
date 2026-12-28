@@ -34,7 +34,7 @@ import {
   reconnectAfterOutage,
   reconnectConvexOnNetworkReturn,
 } from "@/features/connected/convexReconnect"
-import { ShareConvexOnline } from "@/features/connected/sharedOnline"
+import { ShareConvexOnline, ShareDeviceOnline } from "@/features/connected/sharedOnline"
 import { scopedOwnerId } from "@/features/decks/decksSync"
 import { DeckSyncSession } from "@/features/decks/DeckSyncSession"
 import { LocalGamePublishSession } from "@/features/game/LocalGamePublishSession"
@@ -510,6 +510,7 @@ export function CloudProviders({ children }: { children: ReactNode }) {
   if (!config.configured) {
     return (
       <AuthAccessContext.Provider value={fallback}>
+        <ShareDeviceOnline />
         {localReady ? children : null}
       </AuthAccessContext.Provider>
     )

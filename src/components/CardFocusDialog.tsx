@@ -499,6 +499,13 @@ export function CardFocusDialog({
     ? (face.imageUrl ?? smallImageUrl)
     : (details?.imageUrl ?? card.imageUrl ?? smallImageUrl)
   const cachedThumbnailUrl = displayImageUrl === smallImageUrl ? undefined : smallImageUrl
+  const showsOtherPrinting =
+    faceIndex === 0 &&
+    focusedPrinting?.imageUrl !== undefined &&
+    focusedPrinting.imageUrl !== displayImageUrl
+  const printingThumbnailUrl = showsOtherPrinting
+    ? focusedPrinting.smallImageUrl
+    : cachedThumbnailUrl
   const imageAccessibilityLabel = [
     visibleName,
     visibleDetails?.typeLine,
@@ -572,7 +579,7 @@ export function CardFocusDialog({
                       ? (focusedPrinting.imageUrl ?? displayImageUrl)
                       : displayImageUrl
                   }
-                  placeholder={cachedThumbnailUrl}
+                  placeholder={printingThumbnailUrl}
                   estimatedWidth={focusedImageWidth}
                   style={$cardImage}
                 />
@@ -586,7 +593,7 @@ export function CardFocusDialog({
                 source={
                   faceIndex === 0 ? (focusedPrinting.imageUrl ?? displayImageUrl) : displayImageUrl
                 }
-                placeholder={cachedThumbnailUrl}
+                placeholder={printingThumbnailUrl}
                 estimatedWidth={focusedImageWidth}
                 style={$cardImage}
               />

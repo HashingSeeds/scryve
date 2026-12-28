@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import { StyleSheet } from "react-native"
+import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native"
 import Animated, {
   cancelAnimation,
   Easing,
@@ -21,7 +21,12 @@ let running = 0
 
 export function ImagePulse({ moving }: { moving: boolean }) {
   const { theme } = useAppTheme()
-  const animated = useReducedMotion() === false && moving
+  const fill = [StyleSheet.absoluteFill, { backgroundColor: theme.colors.separator, opacity: REST }]
+  return moving ? <MovingFill style={fill} /> : <View style={fill} />
+}
+
+function MovingFill({ style }: { style: StyleProp<ViewStyle> }) {
+  const animated = useReducedMotion() === false
   useEffect(() => {
     if (!animated) return
     running += 1
@@ -39,9 +44,5 @@ export function ImagePulse({ moving }: { moving: boolean }) {
     }
   }, [animated])
   const opacity = useAnimatedStyle(() => ({ opacity: animated ? pulse.value : REST }), [animated])
-  return (
-    <Animated.View
-      style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.separator }, opacity]}
-    />
-  )
+  return <Animated.View style={[style, opacity]} />
 }

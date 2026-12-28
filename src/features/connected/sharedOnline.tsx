@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react"
+import { useNetworkState } from "expo-network"
 
 import { useConvexOnline } from "./useConvexOnline"
 
@@ -23,6 +24,12 @@ export function setSharedOnline(next: boolean) {
 /** why: Convex's connection state changes on every request, so one component reads it and lists of images share the result. */
 export function ShareConvexOnline() {
   const current = useConvexOnline()
+  useEffect(() => setSharedOnline(current), [current])
+  return null
+}
+
+export function ShareDeviceOnline() {
+  const current = useNetworkState().isConnected !== false
   useEffect(() => setSharedOnline(current), [current])
   return null
 }
