@@ -1932,6 +1932,7 @@ function ScanSession({
             : frameRead.frameHint,
         ),
     )
+    // why: scanning Bolt, Elf, Bolt inside the re-add cooldown is likely a second Bolt, so moving back to a card counts too.
     const cameBack =
       step.kind === "held"
         ? unreadSince.current !== undefined && now - unreadSince.current >= REPEAT_GAP_MS
@@ -2240,7 +2241,9 @@ function ScanSession({
           : undefined,
       )
       setCueNow(now)
-      flashFrame(SCAN_GREEN)
+      const looked = looking && existing.looked ? lookedAt(candidates) : undefined
+      if (looked === "matched" && existing.looked === "skipped") celebrateMatch()
+      else if (looked !== "skipped") flashFrame(SCAN_GREEN)
       return
     }
     // why: a different card ends the rescan and scans normally; ignoring it would leave the user with no buzz and no hint.
