@@ -1,7 +1,7 @@
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import { parseMagicCards } from "./localMagicSearch"
-import { isLookedFor, LOOKING_FOR_FILTERS } from "./lookingFor"
+import { isLookedFor, LOOKING_FOR_FILTERS, needsCardFile, setOption } from "./lookingFor"
 
 const cards = parseMagicCards(
   JSON.stringify({
@@ -46,6 +46,16 @@ it("finds a card with any picked mana symbol", () => {
   const shock = [printing("Shock")]
   expect(isLookedFor(shock, { manaCost: ["U", "R"] }, cards)).toBe(true)
   expect(isLookedFor(shock, { manaCost: ["R", "R"] }, cards)).toBe(false)
+})
+
+it("needs the Magic card file for every filter but set and rarity", () => {
+  expect(needsCardFile({ set: ["M10"], rarity: ["rare"], type: [] })).toBe(false)
+  for (const { id } of LOOKING_FOR_FILTERS.filter(({ id }) => id !== "set" && id !== "rarity"))
+    expect(needsCardFile({ [id]: ["any"] })).toBe(true)
+})
+
+it("offers a set by its code when the catalog has no name for it", () => {
+  expect(setOption({ setCode: "m10" })).toBe("M10")
 })
 
 it("offers no price filter", () => {
