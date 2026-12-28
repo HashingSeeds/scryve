@@ -12,6 +12,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
+  # why: 2.17 gives wrong answers for 8-bit layers with a scale per row, and reads tables kept outside the flatbuffer as empty. A new model needs one scale per layer, stored inline.
   s.dependency 'TensorFlowLiteC', '2.17.0'
 
   # Swift/Objective-C compatibility
@@ -20,6 +21,4 @@ Pod::Spec.new do |s|
   }
 
   s.source_files = "**/*.swift"
-  # why: TensorFlowLiteC 2.17 gives wrong answers for 8-bit layers with a scale per row, and reads tables kept outside the flatbuffer as empty. A new model needs one scale per layer, stored inline.
-  s.resource_bundles = { 'RuleEncoder' => ['model/*.tflite'] }
 end

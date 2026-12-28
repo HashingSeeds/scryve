@@ -64,6 +64,7 @@ import {
   type KeywordReminderHit,
 } from "@/features/rules/localCards"
 import { recentRules, rememberRule } from "@/features/rules/recentRules"
+import { RulesSearchOffer } from "@/features/rules/RulesSearchRow"
 import { useComprehensiveRules } from "@/features/rules/rulesSource"
 import { useRuleSearch } from "@/features/rules/useRuleSearch"
 import { useRulesSearchAnalytics } from "@/features/rules/useRulesSearchAnalytics"
@@ -949,6 +950,7 @@ export function RulesScreen({
       {messageBody ?? (
         <>
           {home ? searchBar : null}
+          {home && !searching ? <RulesSearchOffer game={system} style={themed($offer)} /> : null}
           {listNode}
         </>
       )}
@@ -1091,6 +1093,7 @@ const $searchBar: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingHorizontal: spacing.md,
   paddingBottom: spacing.xs,
 })
+const $offer: ThemedStyle<ViewStyle> = ({ spacing }) => ({ paddingHorizontal: spacing.md })
 const $message: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,
   padding: spacing.md,

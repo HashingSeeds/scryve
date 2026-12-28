@@ -22,6 +22,8 @@ import {
 } from "@/features/game/localPersistence"
 import { counterLabel, defaultStartingLife, playSystemRules } from "@/features/game/playSystems"
 import { RENEWAL_REMINDER_DAYS, type PushKind } from "@/features/notifications/prefs"
+import { rulesSearchSupported } from "@/features/rules/rulesSearchDownload"
+import { RulesSearchRow } from "@/features/rules/RulesSearchRow"
 import {
   defaultGameLabel,
   LAUNCH_DESTINATION_TX,
@@ -245,6 +247,11 @@ export function SettingsScreen({
             onValueChange={(value) => update({ turnTab: value || undefined })}
           />
         </SettingsAnchor>
+        {rulesSearchSupported ? (
+          <SettingsAnchor id="rulesSearch">
+            <RulesSearchRow />
+          </SettingsAnchor>
+        ) : null}
         <Text tx="account:settings.appearance" preset="subheading" accessibilityRole="header" />
         <SettingsAnchor id="theme">
           <Text tx="account:settings.theme.heading" style={themed($label)} />

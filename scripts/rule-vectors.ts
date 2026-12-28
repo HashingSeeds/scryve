@@ -14,7 +14,7 @@ import { ruleTokens } from "../src/features/rules/ruleTokens"
 const DIMENSIONS = 384
 const RULE_TOKENS = 192
 export const vectorFile = (system: string) =>
-  path.join(__dirname, `../assets/rules/${system}.vectors`)
+  path.join(__dirname, `rules-search/files/${system}.vectors`)
 
 export function encodeWithModel(entry: "query" | "rule", tokens: number[][]) {
   const { status, stdout } = spawnSync(

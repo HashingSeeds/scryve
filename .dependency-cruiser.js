@@ -36,6 +36,7 @@ const SRC_SHARED_RULES_ENTRIES = [
   "pastedDeckList.ts",
   "policy.ts",
   "pullLists.ts",
+  "rulesSearchFiles.ts",
   "rulesSources.ts",
   "seatPass.ts",
   "syncLimits.ts",

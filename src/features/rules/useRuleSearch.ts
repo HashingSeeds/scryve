@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react"
-import { Asset } from "expo-asset"
 
 import {
   openedScreen,
@@ -16,16 +15,12 @@ import {
   searchesByMeaning,
   type RulesByHash,
 } from "./ruleMeaning"
+import { RULES_SEARCH_GAMES, rulesSearchUris, useInstalledRulesSearch } from "./rulesSearchDownload"
 import { ruleTokens } from "./ruleTokens"
 import { runInSlices } from "./slices"
 import { ruleEncoder } from "../../../modules/rule-encoder"
 
 const TYPING_PAUSE_MS = 200
-
-const VECTOR_FILES: Readonly<Record<string, () => number>> = {
-  "scryve.rules": () => require("../../../assets/rules/mtg.vectors") as number,
-  "scryve.rules.fab": () => require("../../../assets/rules/fab.vectors") as number,
-}
 
 const hashed = new WeakMap<ComprehensiveRules, Promise<RulesByHash>>()
 
@@ -35,11 +30,6 @@ function prepareRules(rules: ComprehensiveRules) {
   const created = runInSlices(rulesByHash(rules))
   hashed.set(rules, created)
   return created
-}
-
-async function nearestTo(encoder: NonNullable<typeof ruleEncoder>, query: string, file: number) {
-  const { localUri } = await Asset.fromModule(file).downloadAsync()
-  return localUri ? encoder.nearest(ruleTokens(query), localUri, NEAREST_STATEMENTS) : []
 }
 
 function openedBy(source: TextRules, result: RuleSearchResult) {
@@ -63,15 +53,20 @@ export function useRuleSearch(
     [query, rules],
   )
   const [ranked, setRanked] = useState<Ranked>()
+  const installed = useInstalledRulesSearch()
   useEffect(() => {
-    const file = source && VECTOR_FILES[source.cacheKey]
-    if (!ruleEncoder || !file || !rules || !searchesByMeaning(query, byWords)) return
+    const game = source && RULES_SEARCH_GAMES[source.cacheKey]
+    const files = installed && game && rulesSearchUris(installed, game)
+    if (!ruleEncoder || !files || !rules || !searchesByMeaning(query, byWords)) return
     const encoder = ruleEncoder
     const preparing = prepareRules(rules)
     let active = true
     const timer = setTimeout(async () => {
       try {
-        const [byHash, nearest] = await Promise.all([preparing, nearestTo(encoder, query, file())])
+        const [byHash, nearest] = await Promise.all([
+          preparing,
+          encoder.nearest(ruleTokens(query), files.model, files.vectors, NEAREST_STATEMENTS),
+        ])
         if (!active) return
         const results = rankByMeaning(byHash, nearest, byWords, (result) =>
           openedBy(source, result),
@@ -83,6 +78,6 @@ export function useRuleSearch(
       active = false
       clearTimeout(timer)
     }
-  }, [byWords, query, rules, source])
+  }, [byWords, installed, query, rules, source])
   return ranked?.rules === rules && ranked?.query === query ? ranked.results : byWords
 }

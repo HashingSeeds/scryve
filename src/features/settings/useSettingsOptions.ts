@@ -6,6 +6,7 @@ import { useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { useOtherStores } from "@/features/collection/otherStores"
 import { pushSupported } from "@/features/notifications/device"
 import { usePushPref } from "@/features/notifications/prefs"
+import { rulesSearchSupported } from "@/features/rules/rulesSearchDownload"
 
 import type { SettingsOptions } from "./settingsItems"
 
@@ -23,6 +24,7 @@ export function useSettingsOptions(): SettingsOptions {
     () => ({
       appIcon: supportsAlternateIcons,
       blockedPlayers: hasCloudSession,
+      rulesSearch: rulesSearchSupported,
       otherStores,
       notifications: notifies
         ? { feedbackReplies, renewalReminders: renews ? renewalReminders : undefined }

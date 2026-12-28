@@ -634,6 +634,15 @@ const play = {
     noResults: "No rules match.",
     notFound: "This rule isn't in this version of the rules.",
   },
+  // An optional download that finds rules by the meaning of a question, not only by matching its words.
+  rulesSearch: {
+    title: "Smarter rules search",
+    helper: "Finds rules from questions in your own words. {{megabytes}} MB download.",
+    // Button that starts the download.
+    download: "Download",
+    // Button that hides the offer to download.
+    notNow: "Not now",
+  },
 }
 
 export default play

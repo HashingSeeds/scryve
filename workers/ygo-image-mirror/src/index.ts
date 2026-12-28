@@ -8,6 +8,12 @@ import {
   validateMirrorInput,
 } from "./validation"
 import { CATALOG_MANIFEST_GAMES, decodeCatalogManifest } from "../../../convex/lib/catalogManifest"
+import {
+  decodeRulesSearchManifest,
+  RULES_SEARCH_MANIFEST_PATH,
+  rulesSearchFilePath,
+  rulesSearchFiles,
+} from "../../../convex/lib/rulesSearchFiles"
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const MAX_REQUEST_BYTES = 8 * 1024
@@ -39,6 +45,10 @@ const PACK_CACHE = "public, max-age=31536000, immutable"
 const MANIFEST_KEY_PATTERN = /^datasets\/([a-z]+(?:-[a-z]+)?)\/manifest\.json$/
 const PACK_KEY_PATTERN =
   /^datasets\/([a-z]+(?:-[a-z]+)?)\/packs\/(?:printings|prices)-[0-9a-f]{32}\.json$/
+const RULES_SEARCH_MANIFEST_KEY = RULES_SEARCH_MANIFEST_PATH.slice(1)
+const RULES_SEARCH_FILE_PATTERN = /^datasets\/rules-search\/v1\/[0-9a-f]{32}\.bin$/
+const isWrittenOnce = (key: string) =>
+  PACK_KEY_PATTERN.test(key) || RULES_SEARCH_FILE_PATTERN.test(key)
 const FETCH_TIMEOUT_MS = 10_000
 const BROWSER_CACHE = "public, max-age=3600"
 const CDN_CACHE = "public, max-age=86400"
@@ -84,8 +94,8 @@ function imageHeaders(object: R2Object) {
 }
 
 function datasetCacheControl(key: string) {
-  if (PACK_KEY_PATTERN.test(key)) return PACK_CACHE
-  if (MANIFEST_KEY_PATTERN.test(key)) return MANIFEST_CACHE
+  if (isWrittenOnce(key)) return PACK_CACHE
+  if (MANIFEST_KEY_PATTERN.test(key) || key === RULES_SEARCH_MANIFEST_KEY) return MANIFEST_CACHE
   return PRICES_DATASET_KEY_PATTERN.test(key) ? PRICES_DATASET_CACHE : DATASET_CACHE
 }
 
@@ -93,6 +103,7 @@ function datasetKey(pathname: string): string | undefined {
   const legacy = DATASET_KEYS[pathname]
   if (legacy) return legacy
   const key = pathname.slice(1)
+  if (key === RULES_SEARCH_MANIFEST_KEY || RULES_SEARCH_FILE_PATTERN.test(key)) return key
   const game = (MANIFEST_KEY_PATTERN.exec(key) ?? PACK_KEY_PATTERN.exec(key))?.[1]
   return game && CATALOG_MANIFEST_GAMES.has(game) ? key : undefined
 }
@@ -103,21 +114,27 @@ async function gunzipJson(bytes: Uint8Array): Promise<unknown> {
   return JSON.parse(new TextDecoder().decode(json)) as unknown
 }
 
-async function requireManifestPacks(env: Env, key: string, bytes: Uint8Array): Promise<void> {
-  let manifest
-  try {
-    manifest = decodeCatalogManifest(await gunzipJson(bytes))
-  } catch {
-    throw new RequestFailure(400, "Invalid catalog manifest")
+function manifestFileKeys(key: string, manifest: unknown): string[] {
+  if (key === RULES_SEARCH_MANIFEST_KEY) {
+    return rulesSearchFiles(decodeRulesSearchManifest(manifest)).map(({ id }) =>
+      rulesSearchFilePath(id).slice(1),
+    )
   }
+  const { printings, prices } = decodeCatalogManifest(manifest)
   const packsDir = key.replace(/manifest\.json$/, "packs")
-  const packKeys = [
-    `${packsDir}/printings-${manifest.printings}.json`,
-    `${packsDir}/prices-${manifest.prices}.json`,
-  ]
-  const stored = await Promise.all(packKeys.map((packKey) => env.YGO_IMAGES.head(packKey)))
+  return [`${packsDir}/printings-${printings}.json`, `${packsDir}/prices-${prices}.json`]
+}
+
+async function requireManifestFiles(env: Env, key: string, bytes: Uint8Array): Promise<void> {
+  let fileKeys
+  try {
+    fileKeys = manifestFileKeys(key, await gunzipJson(bytes))
+  } catch {
+    throw new RequestFailure(400, "Invalid manifest")
+  }
+  const stored = await Promise.all(fileKeys.map((fileKey) => env.YGO_IMAGES.head(fileKey)))
   if (stored.some((object) => !object)) {
-    throw new RequestFailure(409, "Catalog manifest names a missing pack")
+    throw new RequestFailure(409, "Manifest names a missing file")
   }
 }
 
@@ -253,16 +270,20 @@ async function putDataset(request: Request, env: Env, key: string): Promise<Resp
       : await readBoundedBody(request.body, MAX_DATASET_BYTES, "Dataset is too large")
   if (bytes.byteLength > MAX_DATASET_BYTES) throw new RequestFailure(413, "Dataset is too large")
   if (!isGzip(bytes)) throw new RequestFailure(415, "Dataset must be gzip")
-  if (MANIFEST_KEY_PATTERN.test(key)) await requireManifestPacks(env, key, bytes)
+  if (MANIFEST_KEY_PATTERN.test(key) || key === RULES_SEARCH_MANIFEST_KEY) {
+    await requireManifestFiles(env, key, bytes)
+  }
 
   const object = await env.YGO_IMAGES.put(key, bytes, {
     httpMetadata: {
-      contentType: "application/json",
+      contentType: RULES_SEARCH_FILE_PATTERN.test(key)
+        ? "application/octet-stream"
+        : "application/json",
       contentEncoding: "gzip",
       cacheControl: datasetCacheControl(key),
     },
     customMetadata: { uploadedAt: new Date().toISOString() },
-    ...(PACK_KEY_PATTERN.test(key) ? { onlyIf: { etagDoesNotMatch: "*" } } : {}),
+    ...(isWrittenOnce(key) ? { onlyIf: { etagDoesNotMatch: "*" } } : {}),
   })
   if (!object) {
     const existing = await env.YGO_IMAGES.head(key)

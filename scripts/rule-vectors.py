@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["ai-edge-litert==2.5.0", "numpy"]
 # ///
-"""Encodes searches with the model the app ships and rules with its longer-input twin. Called by rule-vectors.ts: stdin {"entry", "tokens"}, stdout float32 rows."""
+"""Encodes searches with the model players download and rules with its longer-input twin. Called by rule-vectors.ts: stdin {"entry", "tokens"}, stdout float32 rows."""
 
 import json
 import sys
@@ -13,10 +13,10 @@ from threading import local
 import numpy as np
 from ai_edge_litert.interpreter import Interpreter
 
-ROOT = Path(__file__).parent.parent
+FILES = Path(__file__).parent / "rules-search/files"
 MODELS = {
-    "query": (ROOT / "modules/rule-encoder/ios/model/search-encoder.tflite", None),
-    "rule": (ROOT / "scripts/rule-encoder.tflite", "rule"),
+    "query": (FILES / "search-encoder.tflite", None),
+    "rule": (FILES / "rule-encoder.tflite", "rule"),
 }
 job = json.load(sys.stdin)
 MODEL, SIGNATURE = MODELS[job["entry"]]

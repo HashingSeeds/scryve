@@ -10,9 +10,14 @@ const mockNearest = jest.fn<Promise<number[]>, unknown[]>()
 jest.mock("../../../modules/rule-encoder", () => ({
   ruleEncoder: { nearest: (...args: unknown[]) => mockNearest(...args) },
 }))
-jest.mock("../../../assets/rules/mtg.vectors", () => 1)
-jest.mock("expo-asset", () => ({
-  Asset: { fromModule: () => ({ downloadAsync: async () => ({ localUri: "file:///vectors" }) }) },
+let mockInstalled: boolean
+jest.mock("./rulesSearchDownload", () => ({
+  RULES_SEARCH_GAMES: { "scryve.rules": "mtg" },
+  useInstalledRulesSearch: () => (mockInstalled ? {} : undefined),
+  rulesSearchUris: (_installed: unknown, game: string) => ({
+    model: "file:///model",
+    vectors: `file:///${game}`,
+  }),
 }))
 
 const rule = (id: string, text: string) => ({ id, text, examples: [] })
@@ -45,6 +50,7 @@ const flying = [...finish(rulesByHash(rules))].find(([, { id }]) => id === "702.
 beforeEach(() => {
   jest.useFakeTimers()
   mockNearest.mockReset()
+  mockInstalled = true
 })
 
 it("reorders by meaning only once typing pauses", async () => {
@@ -54,6 +60,27 @@ it("reorders by meaning only once typing pauses", async () => {
   expect(mockNearest).not.toHaveBeenCalled()
   expect(ids(result.current)).toEqual(["702.2a"])
   await pause(1000)
+  expect(ids(result.current)).toEqual(["702.9a", "702.2a"])
+})
+
+it("takes over the current search when the download finishes", async () => {
+  mockInstalled = false
+  mockNearest.mockResolvedValue([flying, 240, 0, 60])
+  const { result, rerender } = await renderHook(() =>
+    useRuleSearch(source, rules, "deathtouch creature"),
+  )
+  await pause(1000)
+  expect(mockNearest).not.toHaveBeenCalled()
+  expect(ids(result.current)).toEqual(["702.2a"])
+  mockInstalled = true
+  await rerender({})
+  await pause(1000)
+  expect(mockNearest).toHaveBeenCalledWith(
+    expect.any(Array),
+    "file:///model",
+    "file:///mtg",
+    expect.any(Number),
+  )
   expect(ids(result.current)).toEqual(["702.9a", "702.2a"])
 })
 

@@ -39,6 +39,15 @@ jest.mock("@/features/welcome/WelcomeBack", () => ({
   },
 }))
 
+const mockChooseRulesSearch = jest.fn()
+jest.mock("@/features/rules/rulesSearchDownload", () => ({
+  ...jest.requireActual<typeof import("@/features/rules/rulesSearchDownload")>(
+    "@/features/rules/rulesSearchDownload",
+  ),
+  rulesSearchSupported: true,
+  chooseRulesSearch: (wanted: boolean) => mockChooseRulesSearch(wanted),
+}))
+
 const open = () =>
   render(
     <ThemeProvider initialContext="dark">
@@ -52,6 +61,7 @@ describe("first launch", () => {
     localGameRepository.clearActiveGame()
     Object.assign(mockAuth, { isSignedIn: false, userId: undefined })
     mockRedirect.mockClear()
+    mockChooseRulesSearch.mockClear()
     mockWelcomeBack = undefined
   })
 
@@ -72,6 +82,27 @@ describe("first launch", () => {
       launchDestination: "play",
     })
     expect(localGameRepository.loadSettings().askWhatYouPlay).toBeUndefined()
+  })
+
+  it("offers smarter rules search only with a game that has it, and downloads on Start", () => {
+    const view = open()
+    fireEvent.press(view.getByTestId("welcome-continue"))
+    fireEvent.press(view.getByTestId("welcome-game-pokemon"))
+    expect(view.queryByTestId("welcome-rules-search")).toBeNull()
+    fireEvent.press(view.getByTestId("welcome-game-mtg"))
+    expect(view.getByTestId("welcome-rules-search")).toBeTruthy()
+    expect(mockChooseRulesSearch).not.toHaveBeenCalled()
+    fireEvent.press(view.getByTestId("welcome-start"))
+    expect(mockChooseRulesSearch).toHaveBeenCalledWith(true)
+  })
+
+  it("remembers a player who turns smarter rules search off", () => {
+    const view = open()
+    fireEvent.press(view.getByTestId("welcome-continue"))
+    fireEvent.press(view.getByTestId("welcome-game-mtg"))
+    fireEvent.press(view.getByTestId("welcome-rules-search"))
+    fireEvent.press(view.getByTestId("welcome-start"))
+    expect(mockChooseRulesSearch).toHaveBeenCalledWith(false)
   })
 
   it("opens a vendor who also runs a store to the screen they choose", () => {

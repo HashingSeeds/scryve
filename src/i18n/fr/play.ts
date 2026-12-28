@@ -532,4 +532,11 @@ export default {
     noResults: "Aucune règle correspondante.",
     notFound: "Cette règle ne figure pas dans cette version des règles.",
   },
+  rulesSearch: {
+    title: "Recherche de règles intelligente",
+    helper:
+      "Trouve les règles à partir de questions formulées avec vos propres mots. Téléchargement de {{megabytes}} Mo.",
+    download: "Télécharger",
+    notNow: "Pas maintenant",
+  },
 } satisfies LocaleNamespace

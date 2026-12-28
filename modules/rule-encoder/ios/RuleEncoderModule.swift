@@ -32,33 +32,15 @@ private struct RuleVectors {
   }
 }
 
-public class RuleEncoderModule: Module {
-  private var interpreter: OpaquePointer?
+private final class Encoder {
+  let modelUrl: URL
+  private let interpreter: OpaquePointer
   private var vectors: [URL: RuleVectors] = [:]
 
-  public func definition() -> ModuleDefinition {
-    Name("RuleEncoder")
-
-    AsyncFunction("nearest") { (ids: [Int32], vectorsUri: URL, limit: Int) -> [Double] in
-      let search = try self.encode(ids)
-      let rules = try self.vectors[vectorsUri] ?? RuleVectors(vectorsUri)
-      self.vectors[vectorsUri] = rules
-      return rules.nearest(search, limit)
+  init(_ modelUrl: URL) throws {
+    guard let model = TfLiteModelCreateFromFile(modelUrl.path) else {
+      throw RuleEncoderError(step: "model")
     }
-  }
-
-  // why: OnDestroy can run during a search and free the model under it; a running search keeps the module alive, so deinit cannot.
-  deinit {
-    if let interpreter { TfLiteInterpreterDelete(interpreter) }
-  }
-
-  private func load() throws -> OpaquePointer {
-    if let interpreter { return interpreter }
-    guard
-      let resources = Bundle(for: Self.self).url(forResource: "RuleEncoder", withExtension: "bundle"),
-      let path = Bundle(url: resources)?.path(forResource: "search-encoder", ofType: "tflite"),
-      let model = TfLiteModelCreateFromFile(path)
-    else { throw RuleEncoderError(step: "model") }
     let options = TfLiteInterpreterOptionsCreate()
     TfLiteInterpreterOptionsSetNumThreads(options, 2)
     let created = TfLiteInterpreterCreate(model, options)
@@ -69,12 +51,21 @@ public class RuleEncoderModule: Module {
       TfLiteInterpreterDelete(created)
       throw RuleEncoderError(step: "allocate")
     }
+    self.modelUrl = modelUrl
     interpreter = created
-    return created
+  }
+
+  // why: a running search keeps its encoder alive, so freeing here can't pull the model out from under it, while OnDestroy could.
+  deinit { TfLiteInterpreterDelete(interpreter) }
+
+  func nearest(_ ids: [Int32], _ vectorsUrl: URL, _ limit: Int) throws -> [Double] {
+    let search = try encode(ids)
+    let rules = try vectors[vectorsUrl] ?? RuleVectors(vectorsUrl)
+    vectors[vectorsUrl] = rules
+    return rules.nearest(search, limit)
   }
 
   private func encode(_ ids: [Int32]) throws -> [Float] {
-    let interpreter = try load()
     let input = TfLiteInterpreterGetInputTensor(interpreter, 0)
     guard
       TfLiteTensorCopyFromBuffer(input, ids, ids.count * MemoryLayout<Int32>.stride) == kTfLiteOk,
@@ -87,5 +78,29 @@ public class RuleEncoderModule: Module {
       throw RuleEncoderError(step: "read")
     }
     return vector
+  }
+}
+
+public class RuleEncoderModule: Module {
+  private var encoder: Encoder?
+
+  public func definition() -> ModuleDefinition {
+    Name("RuleEncoder")
+
+    Constant("folder") { () -> String in
+      let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      var folder = support.appendingPathComponent("rules-search", isDirectory: true)
+      try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try? folder.setResourceValues(values)
+      return folder.absoluteString
+    }
+
+    AsyncFunction("nearest") {
+      (ids: [Int32], modelUri: URL, vectorsUri: URL, limit: Int) -> [Double] in
+      if self.encoder?.modelUrl != modelUri { self.encoder = try Encoder(modelUri) }
+      return try self.encoder!.nearest(ids, vectorsUri, limit)
+    }
   }
 }
