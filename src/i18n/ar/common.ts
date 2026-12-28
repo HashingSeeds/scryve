@@ -45,6 +45,7 @@ export default {
     cards: "البطاقات",
     myCards: "بطاقاتي",
     search: "البحث",
+    scan: "امسح",
     history: "السجل",
     events: "الفعاليات",
     play: "اللعب",

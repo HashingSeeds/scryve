@@ -251,6 +251,7 @@ export type ScannedPrintingUpdate = {
 
 export type ScannedPrintingPayload = {
   id: number
+  replacesId?: number
   name: string
   cardId?: string
   printingId?: string
@@ -313,6 +314,7 @@ type CameraAddTally = {
 type ScanStatus = RawFrameStatus
 
 type AcceptOptions = {
+  replacesId?: number
   evidence?: PrintingEvidence
   bottomLines?: readonly string[]
   visualPick?: VisualPick
@@ -503,7 +505,14 @@ type CardScannerProps = {
   sessionTotalCents?: number
   initialSetLock?: string
   openGamePicker?: boolean
-  into?: { title: string; label?: string; options: readonly DeckAction[] }
+  priceCheck?: boolean
+  into?: {
+    title: string
+    label?: string
+    options: readonly DeckAction[]
+    save?: { label: string; onPress: () => void }
+    note?: string
+  }
   deck?: ScanDeck
   replaceTargets?: (scan: {
     id: number
@@ -672,6 +681,7 @@ function ScanSession({
   sessionTotalCents,
   initialSetLock,
   openGamePicker = false,
+  priceCheck = false,
   into,
   deck,
   replaceTargets,
@@ -697,7 +707,8 @@ function ScanSession({
     defaultShowPrices ? "decks.scannerShowPrices.collection.v1" : "decks.scannerShowPrices.deck.v1",
     storage,
   )
-  const showPrices = savedShowPrices === undefined ? defaultShowPrices : savedShowPrices === "1"
+  const showPrices =
+    priceCheck || (savedShowPrices === undefined ? defaultShowPrices : savedShowPrices === "1")
   const [savedPokemonLanguage, setSavedPokemonLanguage] = useMMKVString(
     "decks.pokemonScannerLanguage.v1",
     storage,
@@ -1280,6 +1291,7 @@ function ScanSession({
       visualPick,
       explicitRepeat,
       symbolOnly,
+      replacesId,
     }: AcceptOptions = {},
   ) {
     const id = nextId.current++
@@ -1387,6 +1399,7 @@ function ScanSession({
     if (onScanPrinting) {
       onScanPrinting({
         id,
+        replacesId,
         name: card.name,
         cardId: card.cardId,
         printingId: card.printingId,
@@ -2711,7 +2724,7 @@ function ScanSession({
       if (result && !("error" in result)) removeCard?.(wrong.name, wrong.id)
     }
     if (!name) return undefined
-    const added = accept(namedCard(name, wrong))
+    const added = accept(namedCard(name, wrong), { replacesId: wrong.id })
     // why: blank frames or another card in view end the fix, and whatever is in frame then keeps its own scan.
     if (correction && added && scan.corrected === correction) holdCameraAdd(scan, name, added.id)
     return added
@@ -2919,7 +2932,9 @@ function ScanSession({
   const retryingCount = added.filter((card) => card.state === "retrying").length
   const confirmedCount = added.length - failedCount - retryingCount
   const addedSummary = joinParts([
-    translate("decks:cardScan.addedCount", { count: confirmedCount }),
+    translate(onScanPrinting ? "decks:cardScan.scannedCount" : "decks:cardScan.addedCount", {
+      count: confirmedCount,
+    }),
     retryingCount ? translate("decks:cardScan.retryingCount", { count: retryingCount }) : "",
     failedCount ? translate("decks:cardScan.failedCount", { count: failedCount }) : "",
     showPrices && sessionTotalCents !== undefined
@@ -3913,6 +3928,15 @@ function ScanSession({
                   </View>
                 )
               ) : null}
+              {into?.save ? (
+                <Button
+                  testID="card-scan-save"
+                  text={into.save.label}
+                  onPress={into.save.onPress}
+                />
+              ) : into?.note ? (
+                <Text testID="card-scan-saved" size="sm" tone="dim" text={into.note} />
+              ) : null}
               <List
                 testID="card-scan-review-list"
                 style={$screen}
@@ -4615,7 +4639,7 @@ function ScanSession({
                 setSetLockDraft(setLock)
                 setSettingsSheet("setLock")
               }}
-              onShowPrices={(next) => setSavedShowPrices(next ? "1" : "0")}
+              onShowPrices={priceCheck ? undefined : (next) => setSavedShowPrices(next ? "1" : "0")}
             />
           )}
         </View>

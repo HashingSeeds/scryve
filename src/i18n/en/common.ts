@@ -49,6 +49,8 @@ const common = {
     myCards: "My cards",
     // Bottom bar tab that opens card search and lookup.
     search: "Search",
+    // Bottom bar button that opens the camera to scan a card and see its price. A verb, as short as possible.
+    scan: "Scan",
     // Bottom bar tab that opens game history and stats.
     history: "History",
     // Bottom bar tab that opens events.

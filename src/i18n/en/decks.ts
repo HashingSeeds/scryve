@@ -533,6 +533,9 @@ const decks = {
     // How many cards this scanner session has added to the deck.
     addedCount_one: "{{count}} added",
     addedCount_other: "{{count}} added",
+    // How many cards this scanner session has read, whether or not they were saved.
+    scannedCount_one: "{{count}} scanned",
+    scannedCount_other: "{{count}} scanned",
     // Scanned cards whose lookup failed and will be tried again shortly.
     // fr: A count of cards waiting to be tried again: "À réessayer : {{count}}".
     retryingCount: "{{count}} retrying",
@@ -850,6 +853,19 @@ const decks = {
     where: "Where",
     // Scanner title. {{place}} is a binder or box name, or Unsorted. Tapping it picks another place.
     scanInto: "Scan into {{place}}",
+    // Choice in the scanner's "scan into" menu, above the binders: look up prices without saving the cards.
+    priceCheck: "Price check",
+    priceCheckDetail: "Cards aren't saved",
+    // Scanner title while price checking. Tapping it picks a binder to save scans into instead.
+    priceCheckTitle: "Price check, not saving",
+    // Short label beside the last scanned card while price checking, where the binder's name shows otherwise.
+    notSaving: "Not saving",
+    // Button in the list of scanned cards that saves the price-checked ones. {{place}} is a binder or box name, or Unsorted.
+    saveChecked_one: "Save {{count}} card to {{place}}",
+    saveChecked_other: "Save {{count}} cards to {{place}}",
+    // Replaces that button once the cards are saved.
+    savedChecked_one: "Saved {{count}} card to {{place}}",
+    savedChecked_other: "Saved {{count}} cards to {{place}}",
     trade: "Trade",
     importExport: "Import / Export",
     importTitle: "Import or export CSV",

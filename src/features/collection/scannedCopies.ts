@@ -1,7 +1,7 @@
 import type { ScannedPrintingPayload, ScannedPrintingUpdate } from "@/features/decks/CardScanner"
 import { localCardDb } from "@/storage/localDb"
 
-import { resolveCardPrinting } from "./cardPricing"
+import { resolveCardPrinting, unitRetailCents } from "./cardPricing"
 import { addCollectionCard, getCollectionEntry, updateCollectionEntry } from "./collectionStore"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 
@@ -18,7 +18,7 @@ export type ScannedCopy = Pick<
   | "imageUrl"
 >
 
-export function addScannedCopy(game: string, scan: ScannedCopy, binderId: string | undefined) {
+function scannedCopyCard(game: string, scan: ScannedCopy) {
   const catalogGame = localizedCatalogGame(game, scan.language)
   const resolved = resolveCardPrinting(
     catalogGame,
@@ -26,7 +26,7 @@ export function addScannedCopy(game: string, scan: ScannedCopy, binderId: string
     { match: "keepStated" },
   )
   const printing = resolved.printing
-  return addCollectionCard({
+  return {
     game,
     cardId: printing?.cardId ?? scan.cardId ?? `name:${resolved.nameKey}`,
     printingId: printing?.printingId ?? resolved.statedId ?? `scan:${resolved.nameKey}`,
@@ -37,10 +37,17 @@ export function addScannedCopy(game: string, scan: ScannedCopy, binderId: string
     finish: scan.finish,
     condition: scan.condition,
     language: scan.language,
-    binderId,
     imageUrl: printing?.imageUrl ?? scan.imageUrl,
     smallImageUrl: printing?.smallImageUrl ?? scan.imageUrl,
-  }).id
+  }
+}
+
+export function addScannedCopy(game: string, scan: ScannedCopy, binderId: string | undefined) {
+  return addCollectionCard({ ...scannedCopyCard(game, scan), binderId }).id
+}
+
+export function scannedCopyCents(game: string, scan: ScannedCopy) {
+  return unitRetailCents(game, scannedCopyCard(game, scan))
 }
 
 /** why: a scanned copy may have joined a stack of copies owned before, so an edit splits it off rather than changing them all. */
