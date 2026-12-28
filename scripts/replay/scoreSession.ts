@@ -28,9 +28,11 @@ const sameField = (card: LabeledCard, add: Add, field: Field) =>
 
 /** why: pairing by position would let one missed card shift every later pair. */
 function pairInOrder(cards: readonly LabeledCard[], adds: readonly Add[]) {
+  // why: outweighs every field match combined, so a better printing match never costs a found card.
+  const nameWeight = FIELD_NAMES.length * Math.min(cards.length, adds.length) + 1
   const value = (card: LabeledCard, add: Add) =>
     card.name === add.name
-      ? FIELD_NAMES.length + 1 + FIELD_NAMES.filter((field) => sameField(card, add, field)).length
+      ? nameWeight + FIELD_NAMES.filter((field) => sameField(card, add, field)).length
       : 0
   const best = Array.from({ length: cards.length + 1 }, () =>
     Array<number>(adds.length + 1).fill(0),
@@ -51,8 +53,8 @@ function pairInOrder(cards: readonly LabeledCard[], adds: readonly Add[]) {
 }
 
 export function scoreSession(scan: LabeledScan, outcome: SessionOutcome) {
-  const pairs = pairInOrder(scan.cards, outcome.adds)
   const confirmed = scan.cards.filter((card) => card.confirmed)
+  const pairs = pairInOrder(confirmed, outcome.adds)
   const paired = new Set(pairs.values())
   return {
     id: scan.id,

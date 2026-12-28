@@ -46,6 +46,25 @@ describe("session scoring", () => {
     expect(score.fields.finish.wrong).toEqual(["Piper: nonfoil, should be foil"])
   })
 
+  it("finds the most cards before it prefers matching printings", () => {
+    const wrong = { set: "xxx", number: "1", finish: "foil", language: "ja" }
+    const cards = [
+      { ...card("A"), ...wrong },
+      { ...card("B"), ...wrong },
+      { ...card("C"), ...wrong },
+      card("A"),
+      card("B"),
+    ]
+    const score = scoreSession({ id: "scan", cards }, outcome(add("A"), add("B"), add("C")))
+    expect(score.found).toBe(3)
+  })
+
+  it("does not let a draft copy take the add of a confirmed card", () => {
+    const cards = [{ ...card("Piper"), confirmed: false }, card("Piper", "foil")]
+    const score = scoreSession({ id: "scan", cards }, outcome(add("Piper")))
+    expect(score.missed).toEqual([])
+  })
+
   it("never scores a draft label or calls an add extra while drafts remain", () => {
     const cards = [card("Piper"), { ...card("Draft"), confirmed: false }]
     const score = scoreSession({ id: "scan", cards }, outcome(add("Piper"), add("Other")))
