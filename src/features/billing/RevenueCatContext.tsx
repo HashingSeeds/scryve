@@ -77,7 +77,7 @@ type PaywallOptions = { showsErrorInline?: boolean }
 
 export type BillingProductId = CountProductId | typeof FOIL_PRODUCT_ID | CommercialProductId
 
-interface RevenueCatAccess {
+export interface RevenueCatAccess {
   configured: boolean
   isReady: boolean
   configurationMessage?: string
@@ -97,6 +97,15 @@ interface RevenueCatAccess {
   presentPaywall: (options?: PaywallOptions) => Promise<CountPaywallResult>
   presentCustomerCenter: () => Promise<void>
 }
+
+/** why: a Pro player reads as free until their subscription loads. */
+export const isConfirmedFree = ({
+  isCountPro,
+  isLoading,
+  configured,
+  customerInfo,
+}: Pick<RevenueCatAccess, "isCountPro" | "isLoading" | "configured" | "customerInfo">) =>
+  !isCountPro && !isLoading && (!configured || customerInfo !== null)
 
 const unavailable = async () => null
 const RevenueCatContext = createContext<RevenueCatAccess>({

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Pressable, TouchableOpacity, View } from "react-native"
+import { Platform, Pressable, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useConvex } from "convex/react"
 
@@ -19,6 +19,7 @@ import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
+import { isConfirmedFree, useRevenueCat } from "@/features/billing/RevenueCatContext"
 import {
   COLLECTION_GAMES,
   collectionGameLabel,
@@ -87,9 +88,11 @@ import {
   addCollectionCard,
   addCollectionCards,
   createBinder,
+  currentCollectionScope,
   deleteBinderKeepingCards,
   getCollectionEntry,
   listCollectionEntries,
+  LOCAL_COLLECTION_SCOPE,
   moveCollectionEntries,
   renameBinder,
   updateCollectionEntry,
@@ -104,6 +107,7 @@ import { cardPriceText, PriceText, UnpricedDetail } from "./MissingPrice"
 import { useOtherStores } from "./otherStores"
 import { OtherStoresPrompt } from "./OtherStoresPrompt"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
+import { SavedHereNote } from "./SavedHereNote"
 import { NO_STORE_PICKS, type StorePicks } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
@@ -205,6 +209,12 @@ function CollectionView({
   const liveRevision = useCollectionRevision()
   const sync = useCatalogSync(concreteGame, true)
   const collectionSync = useCollectionSyncStatus()
+  const billing = useRevenueCat()
+  // why: the scope knows the account from launch, before sign-in finishes loading, so a Pro player never sees the notice flash.
+  const savedHereOnly =
+    Platform.OS === "web" ||
+    currentCollectionScope() === LOCAL_COLLECTION_SCOPE ||
+    isConfirmedFree(billing)
 
   const [tab, setTab] = useState<"places" | "buy">("places")
   const [searchReset, setSearchReset] = useState(0)
@@ -1006,6 +1016,7 @@ function CollectionView({
         showValue={showValue}
         onPress={() => openView({ kind: "all" })}
       />
+      {savedHereOnly ? <SavedHereNote revision={revision} /> : null}
       {otherStoresPrompt}
       {totals.unconfirmedCards > 0 ? (
         <TextAction

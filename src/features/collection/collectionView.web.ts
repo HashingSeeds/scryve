@@ -7,7 +7,7 @@ import type {
   PricedCollectionEntry,
 } from "@/storage/localDbTypes"
 
-import { valuedCollection } from "./collectionStore"
+import { listCollectionEntries, valuedCollection } from "./collectionStore"
 
 const placeKey = ({ game, binderId }: CollectionPlaceKey) => `${game}/${binderId ?? ""}`
 
@@ -32,6 +32,10 @@ const COMPARE = {
 
 export function collectionPricesSettling(_games: readonly string[]): boolean {
   return false
+}
+
+export function collectionEntryCount(games: readonly string[]): number {
+  return listCollectionEntries().filter(({ game }) => games.includes(game)).length
 }
 
 export function collectionTotals(games: readonly string[]): CollectionPlaceTotal[] {

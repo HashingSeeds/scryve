@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { AppState, Platform } from "react-native"
 import { useConvex } from "convex/react"
 
-import { useRevenueCat } from "@/features/billing/RevenueCatContext"
+import { isConfirmedFree, useRevenueCat } from "@/features/billing/RevenueCatContext"
 import {
   ConnectedProfileProvider,
   useConnectedProfile,
@@ -75,11 +75,10 @@ function ClaimThenSync({
 
 export function CollectionSyncSession({ ownerId }: { ownerId?: string }) {
   const client = useConvex()
-  const { isCountPro, configured, isLoading, customerInfo } = useRevenueCat()
+  const billing = useRevenueCat()
+  const { isCountPro } = billing
   const scope = ownerId ? scopedOwnerId(ownerId, client.url) : undefined
-  const confirmedFree =
-    Platform.OS === "web" ||
-    (!isCountPro && !isLoading && (configured === false || Boolean(customerInfo)))
+  const confirmedFree = Platform.OS === "web" || isConfirmedFree(billing)
   useEffect(() => {
     if (scope) releaseSyncScope(scope)
   }, [scope])

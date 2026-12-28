@@ -804,6 +804,21 @@ const decks = {
     syncingCollection: "Syncing collection…",
     // The collection couldn't sync with the player's account; it retries on its own.
     collectionSyncFailed: "Collection sync failed, retrying",
+    // Dim lines under the player's All cards row when their collection does not sync: without an account, or without Scryve Pro. Plain words for players, no technical terms.
+    savedOnDevice: "Your collection is saved on this device.",
+    // Android only. Google's own phone backup skips an app whose data is too large, so a bigger collection is not backed up at all. Different cards, not copies: four of one card count once.
+    savedOnAndroid:
+      "Your collection is saved on this device. Google's phone backup fits about {{limit}} different cards.",
+    // Android only, once the collection has more cards than that.
+    savedOnAndroidFull:
+      "Your collection is saved on this device, but it may be too big for Google's phone backup, which fits about {{limit}} different cards.",
+    // Second line. {{limit}} is how many different cards a Pro subscription syncs.
+    proSyncs: "Pro syncs up to {{limit}} to your account. You can also export a copy of each game.",
+    // Second line instead, when the collection is too big for Pro. {{limit}} is how many different cards a Vendor subscription syncs.
+    vendorSyncs:
+      "Vendor syncs up to {{limit}} to your account. You can also export a copy of each game.",
+    // The same line in the web app, where collections never sync.
+    savedInBrowser: "Your collection is saved in this browser only.",
     // The account holds too many cards to sync more.
     collectionSyncFull: "Collection too large to sync",
     // Asked per account while undecided signed-out cards exist, including new ones added later; free accounts adopt them locally.

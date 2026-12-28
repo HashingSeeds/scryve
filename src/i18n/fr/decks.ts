@@ -621,6 +621,16 @@ export default {
     syncingPrices: "Synchronisation des prix…",
     syncingCollection: "Synchronisation de la collection…",
     collectionSyncFailed: "Échec de la synchronisation de la collection, nouvelle tentative",
+    savedOnDevice: "Votre collection est enregistrée sur cet appareil.",
+    savedOnAndroid:
+      "Votre collection est enregistrée sur cet appareil. La sauvegarde Google du téléphone peut contenir environ {{limit}} cartes différentes.",
+    savedOnAndroidFull:
+      "Votre collection est enregistrée sur cet appareil, mais elle est peut-être trop volumineuse pour la sauvegarde Google du téléphone, qui contient environ {{limit}} cartes différentes.",
+    proSyncs:
+      "Pro en synchronise jusqu’à {{limit}} sur votre compte. Vous pouvez aussi exporter une copie de chaque jeu.",
+    vendorSyncs:
+      "Vendor en synchronise jusqu’à {{limit}} sur votre compte. Vous pouvez aussi exporter une copie de chaque jeu.",
+    savedInBrowser: "Votre collection est enregistrée dans ce navigateur uniquement.",
     collectionSyncFull: "Collection trop volumineuse pour être synchronisée",
     claim: {
       title: "Ajouter les cartes à ce compte ?",
