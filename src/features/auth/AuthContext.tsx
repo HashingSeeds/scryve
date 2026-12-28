@@ -34,6 +34,7 @@ import {
   reconnectAfterOutage,
   reconnectConvexOnNetworkReturn,
 } from "@/features/connected/convexReconnect"
+import { ShareConvexOnline } from "@/features/connected/sharedOnline"
 import { scopedOwnerId } from "@/features/decks/decksSync"
 import { DeckSyncSession } from "@/features/decks/DeckSyncSession"
 import { LocalGamePublishSession } from "@/features/game/LocalGamePublishSession"
@@ -433,6 +434,7 @@ export function ConfiguredAuth({
 
   return (
     <ConvexProviderWithAuth client={client} useAuth={convexUseAuth}>
+      <ShareConvexOnline />
       <AutoAssignUsernameSession
         signedIn={Boolean(isLoaded && isSignedIn && !signingOut && !reauthenticating)}
       />

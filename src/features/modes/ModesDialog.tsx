@@ -1,9 +1,9 @@
 import { useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { ScrollView, View } from "react-native"
-import { Image } from "expo-image"
 
 import { Button } from "@/components/Button"
+import { CardImage } from "@/components/CardImage"
 import { $dialogActions, $dialogButton, DialogCard } from "@/components/DialogCard"
 import { PlanarDieButton } from "@/components/modes/ModeSeam"
 import { Text } from "@/components/Text"
@@ -33,9 +33,10 @@ function PlaneImage({ card }: { card: ModeCard }) {
       style={$landscape}
     >
       {width > 0 ? (
-        <Image
+        <CardImage
           source={modeCardImage(card, "large")}
-          contentFit="cover"
+          accessibilityLabel={card.name}
+          quarterTurned
           style={[
             $quarterTurn,
             {
@@ -53,10 +54,9 @@ function PlaneImage({ card }: { card: ModeCard }) {
 
 function SchemeImage({ card }: { card: ModeCard }) {
   return (
-    <Image
+    <CardImage
       accessibilityLabel={card.name}
       source={modeCardImage(card, "large")}
-      contentFit="contain"
       style={$scheme}
     />
   )
