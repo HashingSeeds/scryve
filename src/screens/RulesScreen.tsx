@@ -1093,7 +1093,10 @@ const $searchBar: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingHorizontal: spacing.md,
   paddingBottom: spacing.xs,
 })
-const $offer: ThemedStyle<ViewStyle> = ({ spacing }) => ({ paddingHorizontal: spacing.md })
+const $offer: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  paddingHorizontal: spacing.md,
+  paddingBottom: spacing.sm,
+})
 const $message: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,
   padding: spacing.md,
