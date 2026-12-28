@@ -2,6 +2,7 @@ import type {
   CatalogDb,
   CatalogPrice,
   CatalogPrinting,
+  CatalogSet,
   CatalogStoreCondition,
 } from "./catalogDbTypes"
 import { tokenPrintedName } from "../../convex/lib/cardPricing"
@@ -240,6 +241,16 @@ export const catalogDb: CatalogDb = {
       if (list && list.length > 0) result.set(cardId, list)
     }
     return result
+  },
+
+  listSets(game) {
+    const sets = new Map<string, CatalogSet>()
+    for (const { game: entryGame, setCode, setName } of printingsByKey.values()) {
+      if (entryGame !== game) continue
+      const printings = (sets.get(setCode)?.printings ?? 0) + 1
+      sets.set(setCode, { setCode, setName, printings })
+    }
+    return [...sets.values()]
   },
 
   listPrintingNames(game) {

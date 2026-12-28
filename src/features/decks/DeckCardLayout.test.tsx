@@ -65,7 +65,7 @@ describe("CardMetaStrip and DeckCardRow layout stability", () => {
 
     view.rerender(
       <ThemeProvider initialContext="dark">
-        <CardMetaStrip priceCents={250} owned={1} needed={1} reserveSpace />
+        <CardMetaStrip price={{ cents: 250 }} owned={1} needed={1} reserveSpace />
       </ThemeProvider>,
     )
 
@@ -114,7 +114,7 @@ describe("CardMetaStrip and DeckCardRow layout stability", () => {
           format="commander"
           editing={false}
           subtitle="Artifact"
-          priceCents={250}
+          price={{ cents: 250 }}
           owned={1}
           needed={1}
           reserveMetaSpace
@@ -256,7 +256,7 @@ describe("PrintingList grid onLayout stability", () => {
                 finishes: ["nonfoil"],
               },
             ]}
-            priceCents={() => 150}
+            price={() => ({ cents: 150 })}
             onPick={jest.fn()}
           />
         </Profiler>

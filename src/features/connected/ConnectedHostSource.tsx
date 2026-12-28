@@ -13,7 +13,11 @@ import {
   saveGuestSession,
 } from "@/features/connected/guestSession"
 import { createLobbyIdentifiers } from "@/features/connected/identifiers"
-import { connectedDeploymentScope, ConnectedGameRepository } from "@/features/connected/persistence"
+import {
+  connectedDeploymentScope,
+  ConnectedGameRepository,
+  GUEST_OWNER_ID,
+} from "@/features/connected/persistence"
 import {
   useConnectedProfile,
   type ConnectedProfileState,
@@ -95,11 +99,11 @@ function ConnectedHostQuerySource({
     () =>
       new ConnectedGameRepository(
         undefined,
-        connectedUserId ?? "anonymous",
+        guestMode ? GUEST_OWNER_ID : (connectedUserId ?? "anonymous"),
         {},
         connectedDeploymentScope(),
       ),
-    [connectedUserId],
+    [connectedUserId, guestMode],
   )
   const migrationRepository = useMemo(
     () => (connectedUserId ? resumeRepository : null),
@@ -320,16 +324,14 @@ function ConnectedHostQuerySource({
       : connectedProfile.status === "error" && connectedProfile.reason !== "sync"
         ? auth.openAuth
         : connectedProfile.retry,
-    ...(guestMode
-      ? {}
-      : activeGamesState.status === "ready"
-        ? {
-            activeGames: activeGamesState.items as readonly ResumableGame[],
-            activeGamesNextPage: activeGamesState.nextPage,
-          }
-        : cachedResumeGames.length
-          ? { activeGames: cachedResumeGames }
-          : {}),
+    ...(!guestMode && activeGamesState.status === "ready"
+      ? {
+          activeGames: activeGamesState.items as readonly ResumableGame[],
+          activeGamesNextPage: activeGamesState.nextPage,
+        }
+      : cachedResumeGames.length
+        ? { activeGames: cachedResumeGames }
+        : {}),
     host: (setup) => void host(setup),
     exitGame,
   })

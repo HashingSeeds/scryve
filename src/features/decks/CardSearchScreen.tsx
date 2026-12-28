@@ -56,6 +56,7 @@ import {
   listCollectionEntries,
   useCollectionRevision,
 } from "@/features/collection/collectionStore"
+import { useOtherStores } from "@/features/collection/otherStores"
 import {
   addScannedCopy,
   changeScannedCopy,
@@ -109,7 +110,6 @@ import {
 } from "./cardDetailsCache"
 import { CardFilterGroup } from "./CardFilterGroup"
 import {
-  cardOptions,
   filterGroups,
   matchesCardFilters,
   filterTerms,
@@ -169,6 +169,7 @@ import {
 import type { KnownCardEntry } from "./deckVersionsCache"
 import type { GuestDeckPayload } from "./guestDeck"
 import {
+  filterOptions,
   localMagicSearch,
   NAME_MATCHES,
   oracleExcerpt,
@@ -176,9 +177,9 @@ import {
   SCRYFALL_SYNTAX,
   splitSetTerm,
   TYPING_RESULTS,
-  type MagicCards,
 } from "./localMagicSearch"
 import { searchCardEntry, type PrintingCard, type SearchCard } from "./searchCardEntry"
+import { ShareSearchButton } from "./ShareSearchButton"
 import { useCapabilityReleases } from "./useCapabilityReleased"
 import { useCardDetails } from "./useCardDetails"
 import { useCardNameIndex } from "./useCardNameIndex"
@@ -306,20 +307,6 @@ function printingMatchesCatalogCard(
   )
 }
 
-/** why: a `cards` filter lists what the card file holds, and its fallback until the file loads. */
-function filterOptions(
-  magicCards: MagicCards | undefined,
-  filters: readonly CardFilterDefinition[],
-  id: string,
-  formats: readonly string[] = [],
-): readonly string[] {
-  if (magicCards) {
-    const known = formats.filter((format) => magicCards.knownFormats.has(format))
-    return cardOptions(SCRYFALL_SOURCE, magicCards.cards, id, known)
-  }
-  const filter = filters.find((candidate) => candidate.id === id)
-  return (filter && "fallback" in filter && filter.fallback) || NO_OPTIONS
-}
 const NO_PICKS: CardFilterState = {}
 const NO_COLORS: readonly string[] = []
 
@@ -2118,6 +2105,7 @@ export function CardSearch({
         )
   const strayDeckMatches = inDeckMatches?.filter((card) => !shownNames.has(card.name.toLowerCase()))
 
+  useOtherStores()
   const resultsMeta = useMemo(() => {
     void collectionRevision
     void catalogSync.version
@@ -2461,7 +2449,7 @@ export function CardSearch({
                         }}
                       />
                       <CardMetaStrip
-                        priceCents={meta?.priceCents}
+                        price={meta?.price}
                         owned={meta?.owned}
                         reserveSpace={reserveCardMetaSpace}
                       />
@@ -2528,7 +2516,7 @@ export function CardSearch({
                         )}
                       />
                       <CardMetaStrip
-                        priceCents={meta?.priceCents}
+                        price={meta?.price}
                         owned={meta?.owned}
                         reserveSpace={reserveCardMetaSpace}
                       />
@@ -2587,7 +2575,7 @@ export function CardSearch({
                         />
                       ) : null}
                       <CardMetaStrip
-                        priceCents={meta?.priceCents}
+                        price={meta?.price}
                         owned={meta?.owned}
                         reserveSpace={reserveCardMetaSpace}
                       />
@@ -2640,6 +2628,7 @@ export function CardSearch({
                   style={themed($catalogLabel)}
                   label={translate("decks:collection.catalog")}
                   count={item.count}
+                  action={<ShareSearchButton key={query} game={game} query={query} />}
                 />
               )
             }
@@ -2670,7 +2659,7 @@ export function CardSearch({
                     style={$tileImage}
                   />
                   <CardMetaStrip
-                    priceCents={meta?.priceCents}
+                    price={meta?.price}
                     owned={meta?.owned}
                     compact
                     reserveSpace={reserveCardMetaSpace}
@@ -2712,7 +2701,7 @@ export function CardSearch({
                     </Text>
                   ) : null}
                   <CardMetaStrip
-                    priceCents={meta?.priceCents}
+                    price={meta?.price}
                     owned={meta?.owned}
                     reserveSpace={reserveCardMetaSpace}
                   />

@@ -1,6 +1,4 @@
 import { useSyncExternalStore } from "react"
-import { Platform, Share } from "react-native"
-import * as Clipboard from "expo-clipboard"
 import { randomUUID } from "expo-crypto"
 
 import { readPublicCloudConfig } from "@/features/auth/config"
@@ -36,6 +34,7 @@ import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
+import { shareLink } from "@/utils/shareLink"
 import { onStorageClear } from "@/utils/storage"
 
 import {
@@ -1590,16 +1589,5 @@ export async function sharePullListLink(
   const config = readPublicCloudConfig()
   const url = config.configured ? shareUrl(config.value.inviteOrigin, token) : undefined
   if (!url) throw new Error(translate("decks:pullList.shareFailed"))
-  // why: browsers without a share sheet (desktop Firefox) reject Share.share, so the link is copied instead.
-  if (Platform.OS === "web" && typeof navigator.share !== "function") {
-    await Clipboard.setStringAsync(url)
-    return "copied"
-  }
-  await Share.share({
-    message: translate("decks:pullList.shareMessage", { title, url }),
-  }).catch((cause: unknown) => {
-    // why: closing the browser's share sheet rejects with AbortError, which is not a failure.
-    if (!(cause instanceof Error && cause.name === "AbortError")) throw cause
-  })
-  return "shared"
+  return shareLink(url, translate("decks:pullList.shareMessage", { title, url }))
 }

@@ -954,26 +954,28 @@ function tokenStripHint(
 }
 
 const BASIC_LANDS = new Set(["plains", "island", "swamp", "mountain", "forest"])
+const TWO_LINE_TAP_SYMBOL_SETS = ["3ed", "sum"]
+const ONE_LINE_TAP_SYMBOL_SETS = [
+  "4ed",
+  "ice",
+  "rqs",
+  "parl",
+  "itp",
+  "mir",
+  "5ed",
+  "tmp",
+  "palp",
+  "ath",
+  "usg",
+  "pal99",
+  "pal01",
+  "pal02",
+]
 const LAND_WORDING_SETS = {
   tapWords: new Set(["lea", "leb", "2ed", "arn"]),
-  tapSymbol: new Set([
-    "3ed",
-    "sum",
-    "4ed",
-    "ice",
-    "rqs",
-    "parl",
-    "itp",
-    "mir",
-    "5ed",
-    "tmp",
-    "palp",
-    "ath",
-    "usg",
-    "pal99",
-    "pal01",
-    "pal02",
-  ]),
+  tapSymbol: new Set([...TWO_LINE_TAP_SYMBOL_SETS, ...ONE_LINE_TAP_SYMBOL_SETS]),
+  tapSymbolOneLine: new Set(ONE_LINE_TAP_SYMBOL_SETS),
+  tapSymbolTwoLines: new Set(TWO_LINE_TAP_SYMBOL_SETS),
 }
 
 export const isBasicLandName = (name: string) => BASIC_LANDS.has(normalizePrintingName(name))

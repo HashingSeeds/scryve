@@ -541,6 +541,11 @@ describe("catalogSync", () => {
           "G: Add @ to your mana pool.",
         ]),
       ).toBe("4ed")
+      expect(set([artist, "G: Add @ to your mana pool."])).toBe("4ed")
+      expect(set([artist, "Add e to your maaa pool."])).toBe("4ed")
+      expect(set([artist, "2: Add * to", "your mana pool."], ["4ed"])).toBe("3ed")
+      expect(set([artist, "2: Add * to"], ["4ed"])).toBe("4ed")
+      expect(set(["2: Add * to", "your mana pool.", "2: Add * to", artist], ["4ed"])).toBe("3ed")
       const year = (printed: string) =>
         scanHintForCard("mtg", "Swamp", [`© ${printed} Wizards of the Coast`]).copyrightYear
       expect(["1994", "1995", "1998", "1993-1999"].map(year)).toEqual([
@@ -803,7 +808,7 @@ describe("catalogSync", () => {
 
   it("serializes a general sync behind an in-flight checkout price refresh without double-fetching prices", async () => {
     const now = Date.now()
-    catalogDb.setMeta("mtg:printings_tokens1_checked_at", String(now))
+    catalogDb.setMeta("mtg:printings_years1_checked_at", String(now))
     catalogDb.setMeta("mtg:prices_cond1_checked_at", String(now - 24 * 3_600_000))
     let finishCheckout = () => {}
     let priceFetches = 0

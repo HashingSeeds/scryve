@@ -271,7 +271,12 @@ describe("claiming a large signed-out collection", () => {
   it("prices moved cards again, since the account may be on a newer catalog", () => {
     const { finish, condition, language, printingId } = addCollectionCard(card(0))
     collectionDb.setPrices(LOCAL_COLLECTION_SCOPE, "mtg", [
-      { group: { finish, condition, language, printingId }, retailCents: 100, buylistCents: 50 },
+      {
+        group: { finish, condition, language, printingId },
+        retailCents: 100,
+        otherCents: 0,
+        buylistCents: 50,
+      },
     ])
     expect(collectionDb.unpricedGroups(LOCAL_COLLECTION_SCOPE, "mtg", 10)).toEqual([])
     openUnclaimedCards("a").moveBatch("a", 10, () => {})

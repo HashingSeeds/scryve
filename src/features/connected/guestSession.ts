@@ -146,6 +146,7 @@ export function archiveGuestGameLocally(
         entry.total,
       ]),
   )
+  const ended = projection.guestResult
   const archived: LocalGame = {
     schemaVersion: 1,
     id: asGameId(projection.publicId),
@@ -165,9 +166,23 @@ export function archiveGuestGameLocally(
     events: [],
     ...(Object.keys(commanderDamage).length > 0 ? { commanderDamage } : {}),
     ...(projection.table ? { table: projection.table } : {}),
-    createdAt: projection.serverUpdatedAt,
+    ...(ended?.kind === "draw" ? { result: { kind: "draw" } } : {}),
+    ...(ended?.kind === "win"
+      ? {
+          result: { kind: "win", winnerPlayerIds: (ended.winnerPlayerIds ?? []).map(asPlayerId) },
+        }
+      : {}),
+    ...(ended
+      ? {
+          account: {
+            ownerId: repository.getDeviceId(),
+            mePlayerId: asPlayerId(ended.playerId),
+          },
+        }
+      : {}),
+    createdAt: ended?.startedAt ?? projection.serverUpdatedAt,
     updatedAt: projection.serverUpdatedAt,
-    finishedAt: projection.serverUpdatedAt,
+    finishedAt: ended?.finishedAt ?? projection.serverUpdatedAt,
   }
   repository.archiveGame(archived)
   return true

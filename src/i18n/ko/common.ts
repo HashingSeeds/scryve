@@ -45,6 +45,7 @@ export default {
     cards: "카드",
     myCards: "내 카드",
     search: "검색",
+    scan: "스캔",
     history: "기록",
     events: "이벤트",
     play: "플레이",

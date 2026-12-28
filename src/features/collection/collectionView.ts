@@ -10,6 +10,7 @@ import type {
 
 import { valueCollectionEntries } from "./cardPricing"
 import { currentCollectionScope, notifyCollection } from "./collectionStore"
+import { countsOtherStores } from "./otherStores"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 
 const PRICE_STEP = 10
@@ -20,15 +21,15 @@ const PROGRESS_MS = 1_000
 const pricingJobs = new Set<string>()
 const jobKey = (scope: string, game: string) => `${game}/${scope}`
 
-// why: stored collections were priced with other stores' prices mixed in; a new rule reprices them once.
-const PRICE_RULE = "tcgplayer"
+// why: stored prices include other stores' or not, so changing that choice reprices the collection. App versions that don't store the other store's price used "tcgplayer", so their work is redone too.
+const priceRule = () => (countsOtherStores() ? "count" : "show")
 
 function pricesRevision(game: string): string | undefined {
   const revision = catalogPricesRevision(game)
   const japanese = localizedCatalogGame(game, "ja")
-  if (japanese === game) return revision && `${PRICE_RULE}|${revision}`
+  if (japanese === game) return revision && `${priceRule()}|${revision}`
   const localized = catalogPricesRevision(japanese)
-  return revision || localized ? `${revision ?? ""}|${localized ?? ""}` : undefined
+  return revision || localized ? `${priceRule()}|${revision ?? ""}|${localized ?? ""}` : undefined
 }
 
 function priceGroups(scope: string, game: string, groups: readonly PriceGroup[]) {
@@ -39,9 +40,10 @@ function priceGroups(scope: string, game: string, groups: readonly PriceGroup[])
   collectionDb.setPrices(
     scope,
     game,
-    items.map(({ entry, retailCents, buylistCents }) => ({
+    items.map(({ entry, retailCents, otherCents, buylistCents }) => ({
       group: entry,
       retailCents,
+      otherCents,
       buylistCents,
     })),
   )
@@ -53,16 +55,19 @@ function createPricingWalk(scope: string, game: string) {
   return () => {
     const revision = pricesRevision(game)
     if (revision === undefined) return false
+    const finished = collectionDb.pricedRevision(scope, game) === revision
+    if (!finished && walking !== revision) {
+      walking = revision
+      after = undefined
+      // why: a walk cut short leaves mixed prices, so the last finished revision no longer describes them.
+      collectionDb.setPricedRevision(scope, game, "")
+    }
     const unpriced = collectionDb.unpricedGroups(scope, game, PRICE_STEP)
     if (unpriced.length > 0) {
       priceGroups(scope, game, unpriced)
       return true
     }
-    if (collectionDb.pricedRevision(scope, game) === revision) return false
-    if (walking !== revision) {
-      walking = revision
-      after = undefined
-    }
+    if (finished) return false
     const groups = collectionDb.priceGroupsAfter(scope, game, after, PRICE_STEP)
     if (groups.length > 0) priceGroups(scope, game, groups)
     if (groups.length < PRICE_STEP) collectionDb.setPricedRevision(scope, game, revision)
