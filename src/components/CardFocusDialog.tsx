@@ -498,16 +498,17 @@ export function CardFocusDialog({
   const displayImageUrl = face
     ? (face.imageUrl ?? smallImageUrl)
     : (details?.imageUrl ?? card.imageUrl ?? smallImageUrl)
-  const cachedThumbnailUrl = displayImageUrl === smallImageUrl ? undefined : smallImageUrl
   const otherPrinting =
     faceIndex === 0 && focusedPrinting && focusedPrinting.printingId !== initialPrintingId
       ? focusedPrinting
       : undefined
-  const printingImageUrl =
-    (faceIndex === 0 ? focusedPrinting?.imageUrl : undefined) ??
-    otherPrinting?.smallImageUrl ??
-    displayImageUrl
-  const printingThumbnailUrl = otherPrinting ? otherPrinting.smallImageUrl : cachedThumbnailUrl
+  const printingImageUrl = otherPrinting
+    ? (otherPrinting.imageUrl ?? otherPrinting.smallImageUrl)
+    : ((faceIndex === 0 ? focusedPrinting?.imageUrl : undefined) ?? displayImageUrl)
+  // why: a lookup by the card's id can return the first printing's art under another printing's number.
+  const printingCardId =
+    faceIndex === 0 && !otherPrinting && !focusedPrinting?.imageUrl ? card.cardId : undefined
+  const printingThumbnailUrl = otherPrinting ? otherPrinting.smallImageUrl : smallImageUrl
   const imageAccessibilityLabel = [
     visibleName,
     visibleDetails?.typeLine,
@@ -572,7 +573,7 @@ export function CardFocusDialog({
               <GestureDetector gesture={pan} touchAction="pan-y">
                 <CardImage
                   game={card.game}
-                  cardId={faceIndex === 0 && !focusedPrinting.imageUrl ? card.cardId : undefined}
+                  cardId={printingCardId}
                   testID="card-focus-image"
                   accessibilityLabel={imageAccessibilityLabel}
                   // why: the catalog stores front art only, so the back face keeps the face image.
@@ -585,7 +586,7 @@ export function CardFocusDialog({
             ) : (
               <CardImage
                 game={card.game}
-                cardId={faceIndex === 0 && !focusedPrinting.imageUrl ? card.cardId : undefined}
+                cardId={printingCardId}
                 testID="card-focus-image"
                 accessibilityLabel={imageAccessibilityLabel}
                 source={printingImageUrl}
@@ -601,7 +602,7 @@ export function CardFocusDialog({
               testID="card-focus-image"
               accessibilityLabel={imageAccessibilityLabel}
               source={displayImageUrl}
-              placeholder={cachedThumbnailUrl}
+              placeholder={smallImageUrl}
               estimatedWidth={focusedImageWidth}
               style={$cardImage}
             />
