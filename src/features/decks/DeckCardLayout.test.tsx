@@ -15,9 +15,11 @@ import type { BoardModes } from "@/features/modes/useBoardModes"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 
+const mockImageLookup = jest.fn().mockResolvedValue([])
+
 jest.mock("convex/react", () => ({
   useConvex: () => ({
-    action: jest.fn().mockResolvedValue([]),
+    action: mockImageLookup,
     query: jest.fn().mockResolvedValue(null),
   }),
   useAction: () => jest.fn().mockResolvedValue([]),
@@ -292,6 +294,7 @@ describe("CardFocusDialog async details layout stability", () => {
       collectorNumber: "1",
       ...images,
     })
+    mockImageLookup.mockClear()
     const list = jest
       .spyOn(cardPricing, "listCardPrintings")
       .mockReturnValue([
@@ -319,6 +322,7 @@ describe("CardFocusDialog async details layout stability", () => {
     ])
     fireEvent.press(view.getByTestId("card-focus-printing-next"))
     expect(view.queryByTestId("card-focus-image")).toBeNull()
+    expect(mockImageLookup).not.toHaveBeenCalled()
     list.mockRestore()
   })
 

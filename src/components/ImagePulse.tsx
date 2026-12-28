@@ -21,7 +21,7 @@ let running = 0
 export function ImagePulse({ moving }: { moving: boolean }) {
   const { theme } = useAppTheme()
   const fill = [StyleSheet.absoluteFill, { backgroundColor: theme.colors.separator, opacity: REST }]
-  return moving ? <MovingFill style={fill} /> : <View style={fill} />
+  return moving ? <MovingFill style={fill} /> : <View testID="image-fill" style={fill} />
 }
 
 function MovingFill({ style }: { style: StyleProp<ViewStyle> }) {
@@ -43,5 +43,5 @@ function MovingFill({ style }: { style: StyleProp<ViewStyle> }) {
     }
   }, [animated])
   const opacity = useAnimatedStyle(() => ({ opacity: animated ? pulse.value : REST }), [animated])
-  return <Animated.View style={[style, opacity]} />
+  return <Animated.View testID="image-fill" style={[style, opacity]} />
 }

@@ -41,7 +41,7 @@ let drainTimer: ReturnType<typeof setTimeout> | undefined
 let connection = 0
 
 function drainLookups() {
-  if (drainTimer) return
+  if (drainTimer || !isSharedOnline()) return
   while (runningLookups < 2 && pendingLookups.length) {
     if (!mountedCards.get(pendingLookups[0].key)) {
       const { key } = pendingLookups.shift()!

@@ -225,17 +225,30 @@ describe("CardImage without a connection", () => {
     expect(view.getByTestId("card").props.source).toBe(source)
   })
 
+  it("doesn't start a waiting lookup while offline", async () => {
+    await wait(60_000)
+    const answers: ((urls: string[]) => void)[] = []
+    mockAction.mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+    for (const cardId of ["queue-1", "queue-2", "queue-3"]) show({ source: undefined, cardId })
+    expect(mockAction).toHaveBeenCalledTimes(2)
+    act(() => setSharedOnline(false))
+    await act(async () => answers.forEach((answer) => answer([])))
+    expect(mockAction).toHaveBeenCalledTimes(2)
+  })
+
   it("shows the loading shape only when an image is slow", async () => {
     const view = show()
     await wait(200)
     fireEvent(view.getByTestId("card"), "load")
     await wait(1_000)
     expect(view.getByLabelText("Elf")).toBeTruthy()
+    expect(view.queryByTestId("image-fill")).toBeNull()
 
     const slow = show({ source: "https://cards.example/slow.jpg", testID: "slow" })
     await wait(299)
-    expect(slow.queryByLabelText("Elf: Loading image")).toBeNull()
+    expect(slow.queryByTestId("image-fill")).toBeNull()
     await wait(1)
+    expect(slow.getByTestId("image-fill")).toBeTruthy()
     expect(slow.getByLabelText("Elf: Loading image")).toBeTruthy()
     fireEvent(slow.getByTestId("slow"), "load")
     expect(slow.queryByLabelText("Elf: Loading image")).toBeNull()
@@ -243,8 +256,9 @@ describe("CardImage without a connection", () => {
     mockAction.mockReturnValue(new Promise(() => {}))
     const looking = show({ source: undefined, cardId: "no-source" })
     await wait(299)
-    expect(looking.queryByLabelText("Elf: Loading image")).toBeNull()
+    expect(looking.queryByTestId("image-fill")).toBeNull()
     await wait(1)
+    expect(looking.getByTestId("image-fill")).toBeTruthy()
     expect(looking.getByLabelText("Elf: Loading image")).toBeTruthy()
   })
 })
