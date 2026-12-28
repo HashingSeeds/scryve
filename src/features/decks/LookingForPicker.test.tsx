@@ -28,6 +28,8 @@ it("lists the newest sets first, a year's biggest set before its small ones, and
       printing("foo", "Reality Fracture", "1"),
       printing("foo", "Reality Fracture", "2"),
       printing("nxt", "Next Year", "1"),
+      printing("nxt", "Next Year", "2"),
+      printing("old", "Undated", "1"),
     ],
     "v1",
   )
@@ -53,6 +55,7 @@ it("lists the newest sets first, a year's biggest set before its small ones, and
     "card-filter-set-Reality Fracture (FOO)",
     "card-filter-set-Art Series (AFOO)",
     "card-filter-set-Alpha (LEA)",
+    "card-filter-set-Undated (OLD)",
     "card-filter-set-Next Year (NXT)",
   ])
 })

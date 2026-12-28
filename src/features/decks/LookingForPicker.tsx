@@ -37,7 +37,7 @@ export function LookingForPicker({
     const thisYear = new Date().getFullYear()
     const year = (setCode: string) => {
       const released = years.get(setCode.toLowerCase()) ?? 0
-      return released > thisYear ? 0 : released
+      return released > thisYear ? -1 : released
     }
     return catalogDb
       .listSets(game)
