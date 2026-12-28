@@ -511,7 +511,7 @@ export default {
     setLockClear: "إزالة تقييد التوسعة",
     notInLockedSet: "خارج التوسعة {{set}}",
     lookingFor: "البحث عن",
-    lookingForHow: "اهتزاز طويل: اسحب البطاقة. نقرة قصيرة: استمر.",
+    lookingForHow: "اهتزاز طويل: اسحب البطاقة. نبضة قصيرة: استمر.",
     lookFor: "البحث عن…",
     lookingForCount: "البحث عن: {{count}}",
     match: "مطابقة",

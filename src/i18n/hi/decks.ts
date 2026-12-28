@@ -472,7 +472,7 @@ export default {
     setLockClear: "सेट लॉक हटाएँ",
     notInLockedSet: "{{set}} में नहीं है",
     lookingFor: "क्या ढूँढ रहे हैं",
-    lookingForHow: "लंबा वाइब्रेशन: कार्ड निकालें। छोटा वाइब्रेशन: आगे बढ़ें।",
+    lookingForHow: "लंबा वाइब्रेशन: कार्ड निकालें। हल्का वाइब्रेशन: आगे बढ़ें।",
     lookFor: "ढूँढें…",
     lookingForCount: "ढूँढ रहे हैं: {{count}}",
     match: "मैच",

@@ -5,7 +5,6 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller"
 import { Button } from "@/components/Button"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
-import { catalogSetYears } from "@/features/collection/catalogSync"
 import { cardFilterLabel, cardFilterOptionLabel } from "@/features/game/playSystems"
 import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
@@ -31,17 +30,10 @@ export function LookingForPicker({
   onDone: () => void
 }) {
   const { themed } = useAppTheme()
-  const sets = useMemo(() => {
-    const years = catalogSetYears(game)
-    return catalogDb
-      .listSets(game)
-      .sort((a, b) => (years.get(b.setCode) ?? 0) - (years.get(a.setCode) ?? 0))
-      .map(setOption)
-  }, [game])
+  const sets = useMemo(() => catalogDb.listSets(game).map(setOption).sort(), [game])
   return (
     <>
       <Text preset="subheading" tx="decks:cardScan.lookingFor" />
-      <Text size="sm" tone="dim" tx="decks:cardScan.lookingForHow" />
       <KeyboardAwareScrollView
         style={themed($sheetScroll)}
         contentContainerStyle={themed([$sheetScrollContent, $groups])}
@@ -73,6 +65,7 @@ export function LookingForPicker({
           )
         })}
       </KeyboardAwareScrollView>
+      <Text size="sm" tx="decks:cardScan.lookingForHow" />
       <View style={themed($actions)}>
         {pickedCount(LOOKING_FOR_FILTERS, picked) > 0 ? (
           <Button

@@ -972,6 +972,9 @@ function ScanSession({
   // why: a lock rejects with the same long buzz a match gets, so the picked sets replace it.
   const lockedSet = looking ? "" : setLock.trim().toUpperCase()
   const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock" | "lookingFor">()
+  // why: the sheet slides away with what it was showing instead of flashing the settings behind it.
+  const lastSheet = useRef(settingsSheet)
+  if (settingsSheet) lastSheet.current = settingsSheet
   const magicCards = useMagicCards(
     settingsSheet === "lookingFor" || needsCardFile(picks) ? game : "",
   )
@@ -3650,7 +3653,7 @@ function ScanSession({
                                 />
                               ) : null}
                             </TouchableOpacity>
-                            {into && !deck ? (
+                            {into && !deck && displayCard.looked !== "skipped" ? (
                               <View testID="card-scan-into-pill" style={$readoutDestination}>
                                 <Icon icon="forward" size={11} color={ON_CAMERA_DIM} />
                                 <Text
@@ -4753,8 +4756,8 @@ function ScanSession({
         onClose={() => setSettingsSheet(undefined)}
         testID="card-scan-settings-sheet"
       >
-        <View style={themed(settingsSheet === "lookingFor" ? $lookingForSheet : $scanSheet)}>
-          {settingsSheet === "lookingFor" ? (
+        <View style={themed(lastSheet.current === "lookingFor" ? $lookingForSheet : $scanSheet)}>
+          {lastSheet.current === "lookingFor" ? (
             <LookingForPicker
               game={game}
               magicCards={magicCards}
@@ -4765,7 +4768,7 @@ function ScanSession({
               }}
               onDone={() => setSettingsSheet(undefined)}
             />
-          ) : settingsSheet === "setLock" ? (
+          ) : lastSheet.current === "setLock" ? (
             <>
               <Text preset="subheading" tx="decks:cardScan.setLockTitle" />
               <TextField
