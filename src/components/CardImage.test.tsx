@@ -176,14 +176,15 @@ describe("CardImage without a connection", () => {
 
   it("asks for another image only after its own fails twice online", async () => {
     mockAction.mockResolvedValue([])
-    const view = show({ cardId: "gone-card" })
+    const view = show({ cardId: "gone-card", placeholder: small })
     fireEvent(view.getByTestId("card"), "error")
+    fireEvent(view.getByTestId("card"), "load")
     await wait(2_000)
     expect(mockAction).not.toHaveBeenCalled()
     fireEvent(view.getByTestId("card"), "error")
     await wait(0)
     expect(mockAction).toHaveBeenCalledTimes(1)
-    expect(view.getByText("No image found")).toBeTruthy()
+    expect(view.getByTestId("card").props.source).toBe(small)
   })
 
   it("doesn't count a failure from before the connection returned", async () => {

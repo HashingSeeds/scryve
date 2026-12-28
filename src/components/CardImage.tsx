@@ -397,7 +397,7 @@ export function CardImage({
           cachePolicy="memory-disk"
           onLoad={() => {
             drawnUrl.current = shownUrl
-            failedOnlineUrl.current = undefined
+            if (trying) failedOnlineUrl.current = undefined
             setBlank(false)
           }}
           onError={trying ? handleError : undefined}
