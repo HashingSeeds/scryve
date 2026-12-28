@@ -6,7 +6,7 @@ import { ThemeProvider } from "@/theme/context"
 
 import { LookingForPicker } from "./LookingForPicker"
 
-it("lists the newest sets first, and a year's biggest set before its small ones", () => {
+it("lists the newest sets first, a year's biggest set before its small ones, and next year's last", () => {
   const printing = (setCode: string, setName: string, collectorNumber: string) => ({
     game: "mtg",
     printingId: `${setCode}-${collectorNumber}`,
@@ -27,11 +27,16 @@ it("lists the newest sets first, and a year's biggest set before its small ones"
       printing("afoo", "Art Series", "1"),
       printing("foo", "Reality Fracture", "1"),
       printing("foo", "Reality Fracture", "2"),
-      printing("old", "Undated", "1"),
+      printing("nxt", "Next Year", "1"),
     ],
     "v1",
   )
-  storeCatalogSetYears("mtg", { lea: 1993, afoo: 2026, foo: 2026 })
+  storeCatalogSetYears("mtg", {
+    lea: 1993,
+    afoo: 2026,
+    foo: 2026,
+    nxt: new Date().getFullYear() + 1,
+  })
   const { getAllByTestId } = render(
     <ThemeProvider>
       <LookingForPicker
@@ -48,6 +53,6 @@ it("lists the newest sets first, and a year's biggest set before its small ones"
     "card-filter-set-Reality Fracture (FOO)",
     "card-filter-set-Art Series (AFOO)",
     "card-filter-set-Alpha (LEA)",
-    "card-filter-set-Undated (OLD)",
+    "card-filter-set-Next Year (NXT)",
   ])
 })

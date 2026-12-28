@@ -636,7 +636,8 @@ describe("looking for cards from a set", () => {
   })
 
   it("keeps a match the player corrects to a printing outside the picks", async () => {
-    const { view, removeCard } = await lookForFoundations({ onUpdatePrinting: () => true })
+    const onUpdatePrinting = jest.fn(() => true)
+    const { view, removeCard } = await lookForFoundations({ onUpdatePrinting })
     const [fdn] = catalogDb.findPrintingsByName("mtg", "sol ring")
     catalogDb.replacePrintings(
       "mtg",
@@ -647,6 +648,10 @@ describe("looking for cards from a set", () => {
     fireEvent.press(view.getByTestId("card-scan-bar-set"))
     await act(async () => fireEvent.press(view.getByTestId("printing-option-c21-sol")))
     expect(view.getByText("C21")).toBeTruthy()
+    expect(onUpdatePrinting).toHaveBeenCalledWith(
+      expect.any(Number),
+      expect.objectContaining({ printingId: "c21-sol" }),
+    )
     expect(view.queryByTestId("card-scan-no-match")).toBeNull()
     expect(removeCard).not.toHaveBeenCalled()
   })

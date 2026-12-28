@@ -34,7 +34,11 @@ export function LookingForPicker({
   const sets = useMemo(() => {
     void version
     const years = catalogSetYears(game)
-    const year = (setCode: string) => years.get(setCode.toLowerCase()) ?? 0
+    const thisYear = new Date().getFullYear()
+    const year = (setCode: string) => {
+      const released = years.get(setCode.toLowerCase()) ?? 0
+      return released > thisYear ? 0 : released
+    }
     return catalogDb
       .listSets(game)
       .sort((a, b) => year(b.setCode) - year(a.setCode) || b.printings - a.printings)
