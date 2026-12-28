@@ -111,7 +111,8 @@ func detectFoilStar(
   let bg = refSamples[refSamples.count / 6]
   let ink = refSamples[(refSamples.count * 9) / 10]
   let contrast = ink - bg
-  guard contrast >= 18 else { return false }
+  // why: dim or shiny foils print a real star at 10-17 contrast; Vision already read it as a star.
+  guard contrast >= 8 else { return false }
   let thresh = bg + Int(Double(contrast) * 0.45)
 
   let gx0 = setBox.maxX
