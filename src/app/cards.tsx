@@ -30,6 +30,7 @@ export default function CardsRoute() {
       focus={focus}
       back={back}
       cardsGame={game}
+      searchQuery={query}
       scan={scan === "scan"}
     />
   )

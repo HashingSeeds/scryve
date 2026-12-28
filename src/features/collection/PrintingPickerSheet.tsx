@@ -94,6 +94,7 @@ export function PrintingPickerSheet({
   initialCondition = "NM",
   choosesCopy = true,
   commitOnSelect = false,
+  showPrices = true,
   cardSearch,
   error,
   onPick,
@@ -112,6 +113,7 @@ export function PrintingPickerSheet({
   // why: a deck picks only the printing; finish and condition describe a collection copy.
   choosesCopy?: boolean
   commitOnSelect?: boolean
+  showPrices?: boolean
   cardSearch?: PrintingPickerCardSearch
   error?: string
   onPick: (result: PrintingPickResult) => void
@@ -294,12 +296,12 @@ export function PrintingPickerSheet({
   const previewLacksPrice = previewPriceCents === undefined || previewPrice.otherCents !== undefined
   const conditionPrices = useMemo(() => {
     const map = new Map<CardCondition, CardPrice | undefined>()
-    if (!conditionOpen || !previewPrinting) return map
+    if (!showPrices || !conditionOpen || !previewPrinting) return map
     for (const option of CONDITIONS) {
       map.set(option, summaryPrice(priceSummaryForPrinting(previewPrinting, previewFinish, option)))
     }
     return map
-  }, [conditionOpen, previewPrinting, previewFinish, priceSummaryForPrinting])
+  }, [showPrices, conditionOpen, previewPrinting, previewFinish, priceSummaryForPrinting])
   const previewImageUrl = previewPrinting?.imageUrl ?? previewPrinting?.smallImageUrl
   const showFilter = printings.length > 1
   const isFullSheet = isSearching || printings.length > 2
@@ -393,7 +395,7 @@ export function PrintingPickerSheet({
           </View>
           {previewPrinting ? (
             <View style={$headerRight}>
-              {!previewLacksPrice ? (
+              {!showPrices ? null : !previewLacksPrice ? (
                 <Text
                   size="md"
                   weight="semiBold"
@@ -425,7 +427,7 @@ export function PrintingPickerSheet({
             </View>
           ) : null}
         </View>
-        {previewPrinting && previewLacksPrice ? (
+        {showPrices && previewPrinting && previewLacksPrice ? (
           <NoPriceActions
             game={game}
             printing={previewPrinting}
@@ -584,7 +586,7 @@ export function PrintingPickerSheet({
               />
             )
           }
-          price={priceForPrinting}
+          price={showPrices ? priceForPrinting : undefined}
           onPick={(item) => {
             setConditionOpen(false)
             if (!choosesCopy) {

@@ -191,6 +191,7 @@ export default {
   cardFilter: {
     format: "Legal en",
     type: "Tipo",
+    set: "Edición",
     rarity: "Rareza",
     cost: "Coste",
     manaValue: "Valor de maná",

@@ -76,6 +76,7 @@ cue sampler measures the original photo instead of applying rectified-frame corn
 
 ```sh
 pnpm tsx scripts/replay/spec.ts magic rectify # writes scripts/replay/.magic-rectify-spec.json
+# add "land-text" for early basic lands, whose rules text the live camera also reads
 /tmp/cardphoto-replay --spec "$(cat scripts/replay/.magic-rectify-spec.json)" \
   --out /tmp/replay-magic-rectify.jsonl ~/path/to/preview-frames
 ```

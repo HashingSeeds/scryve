@@ -6,7 +6,7 @@ appId: ${APP_ID}
 - runFlow: _Start.yaml
 - runFlow: {file: _Library.yaml, env: {TAB: cards}}
 - runScript: {file: _table.js, env: {ACTION: scan-photo}}
-- tapOn: {id: collection-scan-button}
+- tapOn: {id: app-tab-scan}
 - waitForAnimationToEnd: {timeout: 4000}
 # The first scan asks for the game. Tapping center-x hits the first row in both LTR and RTL.
 - tapOn: {point: "50%,83%"}

@@ -191,6 +191,7 @@ export default {
   cardFilter: {
     format: "مسموحة في",
     type: "النوع",
+    set: "التوسعة",
     rarity: "الندرة",
     cost: "التكلفة",
     manaValue: "قيمة المانا",

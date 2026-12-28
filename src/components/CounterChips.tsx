@@ -203,7 +203,7 @@ export function seatBagSize(compact?: boolean) {
 }
 const COMPACT_CHIP_WIDTH = 28
 /** why: tappable chips sit too close together for side hit slop, so they draw at least this long along the row. */
-const TAPPABLE_CHIP_LENGTH = 44
+export const TAPPABLE_CHIP_LENGTH = 44
 /** why: below this column width "0 Commander tax" no longer fits on one line, so items with a short label use it. */
 const SHORT_LABEL_COLUMN = 180
 const RULE_LINK_WIDTH = 28

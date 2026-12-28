@@ -81,7 +81,7 @@ export function PrintingList({
   layout?: "list" | "grid"
   fill?: boolean
   selectedPrintingId?: string
-  price: (printing: CatalogPrinting) => CardPrice | undefined
+  price?: (printing: CatalogPrinting) => CardPrice | undefined
   disabled?: (printing: CatalogPrinting) => boolean
   onPick: (printing: CatalogPrinting) => void
   header?: ReactElement
@@ -179,7 +179,7 @@ export function PrintingList({
   }, [sections, printings, layout])
 
   function renderPrice(item: CatalogPrinting, textProps: PriceTextProps) {
-    if (disabled?.(item)) return null
+    if (!price || disabled?.(item)) return null
     return <PriceText {...textProps} stacked style={$price} price={price(item)} />
   }
 
