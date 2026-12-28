@@ -11,6 +11,7 @@ import { Sheet } from "@/components/Sheet"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { useCatalogSync } from "@/features/collection/catalogSync"
+import { useOtherStores } from "@/features/collection/otherStores"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
 import { localizedDeckSections } from "@/features/game/playSystems"
 import {
@@ -201,11 +202,13 @@ export function DeckVersionCompareSheet<Id extends string>({
   const analysisReady =
     analysisDiff !== undefined && analysisDiff.hasData && analysisDiff.missing === 0
 
+  const { choice: otherStores } = useOtherStores()
   const priceDiff = useMemo(() => {
     void catalogSync.version
+    void otherStores
     if (!bothLoaded) return undefined
     return diffDeckPrices(game, fromCards, toCards)
-  }, [bothLoaded, catalogSync.version, game, fromCards, toCards])
+  }, [bothLoaded, catalogSync.version, otherStores, game, fromCards, toCards])
 
   const options = useMemo(
     () =>

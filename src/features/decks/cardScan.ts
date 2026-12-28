@@ -107,6 +107,8 @@ const FOIL_STAR = /[★☆]/
 const MAGIC_UNNUMBERED_YEAR = /(199[5-8])\s*W[il1]z/i
 const LAND_TAP_WORDS = /\bTap\s*to\s*add/i
 const LAND_TAP_SYMBOL = /[:;]\s*Add\b/i
+const LAND_ONE_LINE = /(?<!\bto\s*)\bAdd\b.*\byour\b/i
+const LAND_SECOND_LINE = /^\W*your\s+ma/i
 const IGNORED_SET_TOKENS = new Set<string>([
   "TM",
   "WOTC",
@@ -164,7 +166,8 @@ export type CollectorHint = {
   isFirstEdition?: boolean
   isToken?: boolean
   variantHint?: string
-  landWording?: "tapWords" | "tapSymbol"
+  // why: Revised prints its tap symbol text on two lines and every later early set on one; "tapSymbol" is a read too partial to tell.
+  landWording?: "tapWords" | "tapSymbol" | "tapSymbolOneLine" | "tapSymbolTwoLines"
   // why: set by scanHintForCard from the card's own printings (Magic) or parsed from "Illus. <name>" (Pokémon).
   artist?: string
 }
@@ -248,10 +251,15 @@ function stripPokemonTitleNoise(line: string): string {
   return cleaned
 }
 
+// why: the land strip overlaps the bottom strip, so one frame can hold a complete read and a cut-off copy of it.
 export function landWordingRead(lines: readonly string[]): CollectorHint["landWording"] {
-  const line = lines.findLast((text) => LAND_TAP_WORDS.test(text) || LAND_TAP_SYMBOL.test(text))
-  if (!line) return undefined
-  return LAND_TAP_WORDS.test(line) ? "tapWords" : "tapSymbol"
+  const reads = lines.map((line, index): CollectorHint["landWording"] => {
+    if (LAND_TAP_WORDS.test(line)) return "tapWords"
+    if (LAND_ONE_LINE.test(line)) return "tapSymbolOneLine"
+    if (!LAND_TAP_SYMBOL.test(line)) return undefined
+    return LAND_SECOND_LINE.test(lines[index + 1] ?? "") ? "tapSymbolTwoLines" : "tapSymbol"
+  })
+  return reads.findLast((read) => read && read !== "tapSymbol") ?? reads.find(Boolean)
 }
 
 function extractMagicHint(raw: readonly string[]): CollectorHint {

@@ -37,7 +37,7 @@ export function collectionPricesSettling(_games: readonly string[]): boolean {
 export function collectionTotals(games: readonly string[]): CollectionPlaceTotal[] {
   const totals = new Map<string, CollectionPlaceTotal>()
   for (const game of games)
-    for (const { entry, retailCents, buylistCents } of valuedCollection(game)) {
+    for (const { entry, retailCents, otherCents, buylistCents } of valuedCollection(game)) {
       const key = placeKey(entry)
       const total = totals.get(key) ?? {
         game,
@@ -46,12 +46,16 @@ export function collectionTotals(games: readonly string[]): CollectionPlaceTotal
         cards: 0,
         unconfirmedCards: 0,
         retailCents: 0,
+        otherCards: 0,
+        otherCents: 0,
         buylistCents: 0,
       }
       total.entries += 1
       total.cards += entry.quantity
       if (entry.printingUnconfirmed) total.unconfirmedCards += entry.quantity
       total.retailCents += retailCents * entry.quantity
+      if (otherCents > 0) total.otherCards += entry.quantity
+      total.otherCents += otherCents * entry.quantity
       total.buylistCents += buylistCents * entry.quantity
       totals.set(key, total)
     }

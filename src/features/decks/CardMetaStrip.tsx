@@ -2,7 +2,10 @@ import { View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 
 import { Text } from "@/components/Text"
-import { formatCurrency, formatList, formatRatio } from "@/i18n/format"
+import type { CardPrice } from "@/features/collection/cardPricing"
+import { cardPriceText } from "@/features/collection/MissingPrice"
+import { useOtherStores } from "@/features/collection/otherStores"
+import { formatList, formatRatio } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
@@ -12,16 +15,15 @@ const BADGE_MAX_FONT_SCALE = 1.5
 export const CARD_META_STRIP_HEIGHT = 22
 
 function cardMetaDisplay({
-  priceCents,
+  price,
   owned,
   needed,
 }: {
-  priceCents?: number
+  price?: CardPrice
   owned?: number
   needed?: number
 }) {
-  const priceText =
-    priceCents !== undefined && priceCents > 0 ? formatCurrency(priceCents, "USD") : undefined
+  const priceText = price && cardPriceText(price)
   const hasOwned = owned !== undefined && owned > 0
   const partial = hasOwned && needed !== undefined && needed > 0 && owned < needed
   const ownedLabel = !hasOwned
@@ -39,7 +41,7 @@ function cardMetaDisplay({
 
 export function withCardMetaLabel(
   baseLabel: string,
-  meta: { priceCents?: number; owned?: number; needed?: number },
+  meta: { price?: CardPrice; owned?: number; needed?: number },
 ) {
   const { priceText, ownedLabel, missing } = cardMetaDisplay(meta)
   const missingLabel = missing ? translate("decks:collection.missingTag") : undefined
@@ -48,21 +50,22 @@ export function withCardMetaLabel(
 }
 
 export function CardMetaStrip({
-  priceCents,
+  price,
   owned,
   needed,
   compact,
   reserveSpace,
 }: {
-  priceCents?: number
+  price?: CardPrice
   owned?: number
   needed?: number
   compact?: boolean
   reserveSpace?: boolean
 }) {
-  const { themed } = useAppTheme()
+  const { themed, theme } = useAppTheme()
+  useOtherStores()
   const { priceText, ownedLabel, partial, missing } = cardMetaDisplay({
-    priceCents,
+    price,
     owned,
     needed,
   })
@@ -86,7 +89,7 @@ export function CardMetaStrip({
           weight="medium"
           tone="dim"
           numberOfLines={1}
-          style={$price}
+          style={[$price, price?.store && { color: theme.colors.warning }]}
           text={priceText}
         />
       ) : null}
