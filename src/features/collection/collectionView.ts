@@ -29,7 +29,7 @@ function pricesRevision(game: string): string | undefined {
   const japanese = localizedCatalogGame(game, "ja")
   if (japanese === game) return revision && `${priceRule()}|${revision}`
   const localized = catalogPricesRevision(japanese)
-  return revision || localized ? `${revision ?? ""}|${localized ?? ""}` : undefined
+  return revision || localized ? `${priceRule()}|${revision ?? ""}|${localized ?? ""}` : undefined
 }
 
 function priceGroups(scope: string, game: string, groups: readonly PriceGroup[]) {
