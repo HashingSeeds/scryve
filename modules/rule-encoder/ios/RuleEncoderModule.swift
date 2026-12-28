@@ -9,9 +9,11 @@ private struct RuleVectors {
   let bytes: Data
   let count: Int
 
-  init(_ url: URL) throws {
+  init(_ url: URL, size: Int) throws {
     bytes = try Data(contentsOf: url)
+    guard bytes.count >= 4 else { throw RuleEncoderError(step: "vectors") }
     count = bytes.withUnsafeBytes { Int($0.loadUnaligned(as: Int32.self)) }
+    guard bytes.count == 4 + count * (4 + size) else { throw RuleEncoderError(step: "vectors") }
   }
 
   func nearest(_ search: [Float], _ limit: Int) -> [Double] {
@@ -60,7 +62,7 @@ private final class Encoder {
 
   func nearest(_ ids: [Int32], _ vectorsUrl: URL, _ limit: Int) throws -> [Double] {
     let search = try encode(ids)
-    let rules = try vectors[vectorsUrl] ?? RuleVectors(vectorsUrl)
+    let rules = try vectors[vectorsUrl] ?? RuleVectors(vectorsUrl, size: search.count)
     vectors[vectorsUrl] = rules
     return rules.nearest(search, limit)
   }

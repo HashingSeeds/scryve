@@ -18,6 +18,7 @@ import {
 import { RULES_SEARCH_GAMES, rulesSearchUris, useInstalledRulesSearch } from "./rulesSearchDownload"
 import { ruleTokens } from "./ruleTokens"
 import { runInSlices } from "./slices"
+import type { RulesSearchManifest } from "../../../convex/lib/rulesSearchFiles"
 import { ruleEncoder } from "../../../modules/rule-encoder"
 
 const TYPING_PAUSE_MS = 200
@@ -41,7 +42,12 @@ function openedBy(source: TextRules, result: RuleSearchResult) {
   return cited && openedScreen(cited)
 }
 
-type Ranked = { rules: ComprehensiveRules; query: string; results: RuleSearchResult[] }
+type Ranked = {
+  rules: ComprehensiveRules
+  query: string
+  installed: RulesSearchManifest
+  results: RuleSearchResult[]
+}
 
 export function useRuleSearch(
   source: TextRules | undefined,
@@ -71,7 +77,7 @@ export function useRuleSearch(
         const results = rankByMeaning(byHash, nearest, byWords, (result) =>
           openedBy(source, result),
         )
-        setRanked({ rules, query, results })
+        setRanked({ rules, query, installed, results })
       } catch {}
     }, TYPING_PAUSE_MS)
     return () => {
@@ -79,5 +85,7 @@ export function useRuleSearch(
       clearTimeout(timer)
     }
   }, [byWords, installed, query, rules, source])
-  return ranked?.rules === rules && ranked?.query === query ? ranked.results : byWords
+  const current =
+    ranked?.rules === rules && ranked?.query === query && ranked?.installed === installed
+  return current ? ranked.results : byWords
 }

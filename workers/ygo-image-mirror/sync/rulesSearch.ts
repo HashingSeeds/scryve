@@ -19,6 +19,7 @@ const GAMES = ["mtg", "fab"] as const
 type SyncOptions = {
   mirrorBaseUrl: string
   mirrorToken: string
+  folder?: string
   dryRun?: boolean
   fetch?: typeof fetch
   report?: (entry: Record<string, unknown>) => void
@@ -28,7 +29,7 @@ export async function publishRulesSearch(options: SyncOptions) {
   const fetcher = options.fetch ?? fetch
   const report = options.report ?? ((entry) => console.log(JSON.stringify(entry)))
   const read = async (name: string) => {
-    const bytes = await readFile(path.join(FILES, name))
+    const bytes = await readFile(path.join(options.folder ?? FILES, name))
     const id = createHash("sha256").update(bytes).digest("hex").slice(0, 32)
     return { name, id, bytes: bytes.byteLength, gzip: gzipSync(bytes, { level: 9 }) }
   }

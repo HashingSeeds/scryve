@@ -89,7 +89,8 @@ async function install({ signal }: AbortController, onShare: (share: number) => 
   const total = missing.reduce((sum, { bytes }) => sum + bytes, 0)
   let finished = 0
   for (const file of missing) {
-    const partial = new File(ruleEncoder!.folder, `${file.id}.part`)
+    // why: a cancelled download can still be writing when the next one starts, so each gets its own file.
+    const partial = new File(ruleEncoder!.folder, `${file.id}-${Date.now()}.part`)
     const task = File.createDownloadTask(`${HOST}${rulesSearchFilePath(file.id)}`, partial, {
       signal,
       // why: the files travel compressed, and a platform that unpacks them on the way can't say how long the download is.
@@ -100,10 +101,15 @@ async function install({ signal }: AbortController, onShare: (share: number) => 
             total,
         ),
     })
-    await task.downloadAsync()
-    signal.throwIfAborted()
-    if (partial.size !== file.bytes) throw new Error("Rules search download was cut short")
-    await partial.move(fileFor(file))
+    try {
+      await task.downloadAsync()
+      signal.throwIfAborted()
+      if (partial.size !== file.bytes) throw new Error("Rules search download was cut short")
+      await partial.move(fileFor(file))
+    } catch (error) {
+      if (partial.exists) partial.delete()
+      throw error
+    }
     finished += file.bytes
   }
   signal.throwIfAborted()

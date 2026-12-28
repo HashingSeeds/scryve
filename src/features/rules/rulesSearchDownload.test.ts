@@ -29,9 +29,8 @@ jest.mock("expo-file-system", () => {
     static createDownloadTask(url: string, to: File, options: { signal: AbortSignal }) {
       return {
         downloadAsync: async () => {
-          const bytes = await mockDownload(url, options)
+          mockFiles.set(to.uri, await mockDownload(url, options))
           options.signal.throwIfAborted()
-          mockFiles.set(to.uri, bytes)
         },
       }
     }
@@ -180,6 +179,23 @@ it("deletes the files when removed, even during a download", async () => {
   expect(mockFiles.size).toBe(0)
   app.resumeRulesSearch()
   expect(app.rulesSearch().status).toBe("off")
+})
+
+it("keeps a cancelled download that finishes late away from the next one", async () => {
+  const app = open()
+  const waiting: ((bytes: number) => void)[] = []
+  const complete = mockDownload
+  mockDownload = () => new Promise((resolve) => waiting.push(resolve))
+  app.chooseRulesSearch(true)
+  await settle()
+  app.chooseRulesSearch(false)
+  mockDownload = complete
+  app.chooseRulesSearch(true)
+  await settle()
+  waiting[0](3)
+  await settle()
+  expect(app.rulesSearch().status).toBe("ready")
+  expect([...mockFiles.keys()].sort()).toEqual([uri("a"), uri("b"), uri("c")])
 })
 
 it("downloads again when a restored phone remembers files it doesn't have", async () => {

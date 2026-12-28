@@ -11,9 +11,10 @@ jest.mock("../../../modules/rule-encoder", () => ({
   ruleEncoder: { nearest: (...args: unknown[]) => mockNearest(...args) },
 }))
 let mockInstalled: boolean
+const mockManifest = {}
 jest.mock("./rulesSearchDownload", () => ({
   RULES_SEARCH_GAMES: { "scryve.rules": "mtg" },
-  useInstalledRulesSearch: () => (mockInstalled ? {} : undefined),
+  useInstalledRulesSearch: () => (mockInstalled ? mockManifest : undefined),
   rulesSearchUris: (_installed: unknown, game: string) => ({
     model: "file:///model",
     vectors: `file:///${game}`,
@@ -82,6 +83,9 @@ it("takes over the current search when the download finishes", async () => {
     expect.any(Number),
   )
   expect(ids(result.current)).toEqual(["702.9a", "702.2a"])
+  mockInstalled = false
+  await rerender({})
+  expect(ids(result.current)).toEqual(["702.2a"])
 })
 
 it("keeps the word matches when the model fails", async () => {
