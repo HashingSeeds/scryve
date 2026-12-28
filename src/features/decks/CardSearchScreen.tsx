@@ -178,6 +178,7 @@ import {
   TYPING_RESULTS,
 } from "./localMagicSearch"
 import { searchCardEntry, type PrintingCard, type SearchCard } from "./searchCardEntry"
+import { ShareSearchButton } from "./ShareSearchButton"
 import { useCapabilityReleases } from "./useCapabilityReleased"
 import { useCardDetails } from "./useCardDetails"
 import { useCardNameIndex } from "./useCardNameIndex"
@@ -2625,6 +2626,7 @@ export function CardSearch({
                   style={themed($catalogLabel)}
                   label={translate("decks:collection.catalog")}
                   count={item.count}
+                  action={<ShareSearchButton key={query} game={game} query={query} />}
                 />
               )
             }
