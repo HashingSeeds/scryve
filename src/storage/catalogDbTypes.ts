@@ -1,6 +1,12 @@
 import type { CardRuling } from "../../convex/lib/cardRulings"
 import type { LocalCard } from "../../convex/lib/localCards"
 
+export interface CatalogSet {
+  setCode: string
+  setName?: string
+  printings: number
+}
+
 export interface CatalogPrinting {
   game: string
   printingId: string
@@ -96,7 +102,7 @@ export interface CatalogDb {
     game: string,
     cardIds: readonly string[],
   ): Map<string, CatalogPrinting[]>
-  listSets(game: string): Pick<CatalogPrinting, "setCode" | "setName">[]
+  listSets(game: string): CatalogSet[]
   listPrintingNames(game: string): string[]
   listTokenNames(game: string): string[]
   getPricesForPrinting(game: string, printingId: string): CatalogPrice[]
