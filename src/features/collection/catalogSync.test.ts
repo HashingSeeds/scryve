@@ -541,6 +541,11 @@ describe("catalogSync", () => {
           "G: Add @ to your mana pool.",
         ]),
       ).toBe("4ed")
+      expect(set([artist, "G: Add @ to your mana pool."])).toBe("4ed")
+      expect(set([artist, "Add e to your maaa pool."])).toBe("4ed")
+      expect(set([artist, "2: Add * to", "your mana pool."], ["4ed"])).toBe("3ed")
+      expect(set([artist, "2: Add * to"], ["4ed"])).toBe("4ed")
+      expect(set(["2: Add * to", "your mana pool.", "2: Add * to", artist], ["4ed"])).toBe("3ed")
       const year = (printed: string) =>
         scanHintForCard("mtg", "Swamp", [`© ${printed} Wizards of the Coast`]).copyrightYear
       expect(["1994", "1995", "1998", "1993-1999"].map(year)).toEqual([
