@@ -12,5 +12,13 @@
       "@/*": ["src/*"]
     }
   },
-  "include": ["shims/*.ts", "match.ts", "session.ts", "score.ts", "spec.ts", "pokemonCues.ts"]
+  "include": [
+    "shims/*.ts",
+    "match.ts",
+    "session.ts",
+    "score.ts",
+    "scoreSession.ts",
+    "spec.ts",
+    "pokemonCues.ts"
+  ]
 }
