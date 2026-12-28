@@ -263,6 +263,7 @@ export function CollectionScanner({
       onScanPrinting={scan}
       onUpdatePrinting={update}
       scanTokens
+      canLookFor
       editsLanguage
       priceCheck={!place}
       sessionTotalCents={totals.cents}

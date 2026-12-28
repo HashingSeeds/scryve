@@ -81,7 +81,8 @@ export function PrintingList({
   layout?: "list" | "grid"
   fill?: boolean
   selectedPrintingId?: string
-  priceCents: (printing: CatalogPrinting) => number | undefined
+  /** why: left out, the list shows no prices at all, not even a missing one. */
+  priceCents?: (printing: CatalogPrinting) => number | undefined
   // why: the store checkout passes one store's prices, so it leaves this out and never names a different store.
   finishOf?: (printing: CatalogPrinting) => CardFinish
   disabled?: (printing: CatalogPrinting) => boolean
@@ -181,7 +182,7 @@ export function PrintingList({
   }, [sections, printings, layout])
 
   function renderPrice(item: CatalogPrinting, textProps: PriceTextProps) {
-    if (disabled?.(item)) return null
+    if (!priceCents || disabled?.(item)) return null
     const cents = priceCents(item)
     if (cents !== undefined)
       return <Text {...textProps} style={$price} text={formatCurrency(cents, "USD")} />

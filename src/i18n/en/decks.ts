@@ -611,6 +611,22 @@ const decks = {
     setLockClear: "Clear set lock",
     // Short in-frame reason the scanner skipped the card in view: the scanner is locked to one set, by code, and the card is not in it.
     notInLockedSet: "Not in {{set}}",
+    // Title of the scanner sheet where the player picks card types, sets and rarities. The phone then buzzes when a scanned card fits.
+    lookingFor: "Looking for",
+    // Under the "Looking for" title: what the phone does for a card that fits the picks, and for one that doesn't.
+    lookingForHow: "Long buzz: pull the card. Short tap: keep going.",
+    // Button in the scanner settings that opens the "Looking for" sheet, before anything is picked.
+    lookFor: "Look for…",
+    // The same button once things are picked. The count is how many card types, sets and rarities are picked.
+    lookingForCount: "Looking for: {{count}}",
+    // Short in-frame confirmation that the card in view fits what the player is looking for.
+    match: "Match",
+    // Status on a scanned card that doesn't fit what the player is looking for, so it isn't added.
+    noMatch: "Not a match",
+    // Action that adds a scanned card to the collection even though it isn't a match.
+    keep: "Keep",
+    // How many of the scanned cards fit what the player is looking for: "3 of 41".
+    matchCount: "{{matches}} of {{count}}",
     changePrinting: "Printing",
     // Accessibility label before where the copy just scanned went in the deck, such as "Main deck" or "Box only".
     where: "Where",

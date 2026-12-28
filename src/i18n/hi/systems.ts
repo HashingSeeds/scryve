@@ -191,6 +191,7 @@ export default {
   cardFilter: {
     format: "इनमें लीगल",
     type: "टाइप",
+    set: "सेट",
     rarity: "रेयरिटी",
     cost: "कॉस्ट",
     manaValue: "मैना वैल्यू",

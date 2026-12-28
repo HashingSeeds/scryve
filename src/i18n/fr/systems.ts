@@ -193,6 +193,7 @@ export default {
   cardFilter: {
     format: "Légal en",
     type: "Type",
+    set: "Extension",
     rarity: "Rareté",
     cost: "Coût",
     manaValue: "Valeur de mana",

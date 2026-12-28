@@ -99,6 +99,7 @@ import { captureAnalytics } from "@/utils/analytics"
 import { storage } from "@/utils/storage"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
+import { pickedCount, type CardFilterState } from "./cardFilters"
 import {
   cardNameIndex,
   closestNamesFromCardTop,
@@ -134,6 +135,8 @@ import {
   stepCjkOcrProbe,
   stepLanguageMismatchHint,
 } from "./languageMismatchHint"
+import { isLookedFor, LOOKING_FOR_FILTERS, needsCardFile } from "./lookingFor"
+import { LookingForPicker } from "./LookingForPicker"
 import { createScanAnalyticsController, type ScanAnalyticsSnapshot } from "./scanAnalytics"
 import {
   assessScanConfidence,
@@ -193,8 +196,10 @@ import {
   type ScanUpgrade,
   type VisualPick,
 } from "./scanSession"
+import { useMagicCards } from "./useMagicCards"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
+import { systemDefinition } from "../../../convex/lib/systems"
 import {
   CardTextCamera,
   downloadJapaneseOcr,
@@ -295,6 +300,8 @@ type ScannedCard = CardNameMatch & {
   slot?: DeckScanSlot
   matchDetail?: string
   symbolOnly?: boolean
+  /** why: set only by the scanner's own check, so a card the player added or kept is never dropped again. */
+  looked?: "matched" | "skipped"
   confidence?: ScanConfidence
   state: "adding" | "retrying" | "added" | "failed"
 }
@@ -320,6 +327,8 @@ type AcceptOptions = {
   visualPick?: VisualPick
   explicitRepeat?: boolean
   symbolOnly?: boolean
+  /** why: every printing the card could be, to check against what the player is looking for. A card added by hand leaves it out. */
+  candidates?: readonly CatalogPrinting[]
 }
 
 const ALTERNATE_COUNT = 5
@@ -328,6 +337,8 @@ const ADD_BATCH_SIZE = 10
 const ADD_BATCH_WAIT_MS = 1500
 // why: a tap meant for the readout or a button just after a card is added should not add it again.
 const ADD_ANOTHER_DEBOUNCE_MS = 350
+// why: a card going unread this long and coming back is often the next copy under it. In recorded stacks jostling looks the same up to 8% of the time, so it only buzzes again and never adds.
+const REPEAT_GAP_MS = 600
 
 // why: Scryfall pauses lookups for 30 seconds after a 429, so the last waits outlast a pause.
 const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000]
@@ -499,6 +510,8 @@ type CardScannerProps = {
   onUpdatePrinting?: (id: number, update: ScannedPrintingUpdate) => boolean | void
   namesOnly?: boolean
   scanTokens?: boolean
+  /** why: only the collection scanner sorts through cards; needs onScanPrinting. */
+  canLookFor?: boolean
   editsLanguage?: boolean
   instantLocalLookup?: boolean
   defaultShowPrices?: boolean
@@ -675,6 +688,7 @@ function ScanSession({
   onUpdatePrinting,
   namesOnly = false,
   scanTokens = false,
+  canLookFor = false,
   editsLanguage = false,
   instantLocalLookup = false,
   defaultShowPrices = true,
@@ -707,8 +721,14 @@ function ScanSession({
     defaultShowPrices ? "decks.scannerShowPrices.collection.v1" : "decks.scannerShowPrices.deck.v1",
     storage,
   )
+  const [picks, setPicks] = useState<CardFilterState>({})
+  const picked = pickedCount(LOOKING_FOR_FILTERS, picks)
+  const looking = picked > 0
+  // why: clearing the picks must not turn the log into a price list of someone else's cards, so prices stay hidden until the scanner closes.
+  const [hidesPrices, setHidesPrices] = useState(false)
   const showPrices =
-    priceCheck || (savedShowPrices === undefined ? defaultShowPrices : savedShowPrices === "1")
+    !hidesPrices &&
+    (priceCheck || (savedShowPrices === undefined ? defaultShowPrices : savedShowPrices === "1"))
   const [savedPokemonLanguage, setSavedPokemonLanguage] = useMMKVString(
     "decks.pokemonScannerLanguage.v1",
     storage,
@@ -949,7 +969,12 @@ function ScanSession({
   const [finishLocked, setFinishLocked] = useState(false)
   const [condition, setCondition] = useState<CardCondition>("NM")
   const [setLock, setSetLock] = useState(initialSetLock?.toUpperCase() ?? "")
-  const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock">()
+  // why: a lock rejects with the same long buzz a match gets, so the picked sets replace it.
+  const lockedSet = looking ? "" : setLock.trim().toUpperCase()
+  const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock" | "lookingFor">()
+  const magicCards = useMagicCards(
+    settingsSheet === "lookingFor" || needsCardFile(picks) ? game : "",
+  )
   const [pickingLanguage, setPickingLanguage] = useState<ScannedCard>()
   const [choosingExtra, setChoosingExtra] = useState<ScannedCard>()
   const pendingReplace = useRef<ScannedCard>(undefined)
@@ -973,6 +998,7 @@ function ScanSession({
   if (!diagnosticsRef.current) diagnosticsRef.current = createScanDiagnostics()
   const diagnostics = diagnosticsRef.current
   const rejectedBySetLock = useRef(new Set<string>())
+  const unreadSince = useRef<number>(undefined)
   const waiting = useRef<ScannedCard[]>([])
   const batchTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const lookups = useRef(new Map<number, Promise<ScannedCardAdd>>())
@@ -1068,7 +1094,8 @@ function ScanSession({
     const failed =
       counts?.failed_count ?? addedRef.current.filter((card) => card.state === "failed").length
     const addedCount =
-      counts?.added_count ?? addedRef.current.filter((card) => card.state === "added").length
+      counts?.added_count ??
+      addedRef.current.filter((card) => card.state === "added" && card.looked !== "skipped").length
     const cameraTallies = [...cameraAdds.current.values()]
     const confirmedCards = cameraTallies.filter((tally) => tally.card === "confirmed")
     const prompts = confirmedCards.filter((tally) => tally.printing === "ambiguous")
@@ -1292,6 +1319,7 @@ function ScanSession({
       explicitRepeat,
       symbolOnly,
       replacesId,
+      candidates,
     }: AcceptOptions = {},
   ) {
     const id = nextId.current++
@@ -1342,6 +1370,7 @@ function ScanSession({
     const scanned: ScannedCard = {
       ...card,
       id,
+      ...(looking && candidates ? { looked: lookedAt(candidates) } : {}),
       state: onScanPrinting ? "added" : "adding",
     }
     const acceptedAt = Date.now()
@@ -1397,22 +1426,7 @@ function ScanSession({
     setAdded((current) => [scanned, ...current])
     confirm(scanned)
     if (onScanPrinting) {
-      onScanPrinting({
-        id,
-        replacesId,
-        name: card.name,
-        cardId: card.cardId,
-        printingId: card.printingId,
-        setCode: card.setCode,
-        collectorNumber: card.collectorNumber,
-        finish: card.finish,
-        condition: card.condition,
-        language: card.language,
-        imageUrl: card.imageUrl,
-        retailCents: card.retailCents,
-        buylistCents: card.buylistCents,
-      })
-      lookups.current.set(id, Promise.resolve({ imageUrl: card.imageUrl }))
+      if (scanned.looked !== "skipped") sendPrinting(scanned, replacesId)
       return scanned
     }
     lookups.current.set(
@@ -1421,6 +1435,33 @@ function ScanSession({
     )
     queue(scanned)
     return scanned
+  }
+
+  function sendPrinting(card: ScannedCard, replacesId?: number) {
+    onScanPrinting?.({ ...payloadFromCard(card), replacesId })
+    lookups.current.set(card.id, Promise.resolve({ imageUrl: card.imageUrl }))
+  }
+
+  function lookedAt(candidates: readonly CatalogPrinting[]) {
+    return isLookedFor(candidates, picks, magicCards) ? "matched" : "skipped"
+  }
+
+  function keepSkipped(card: ScannedCard, looked?: "matched") {
+    updateCard(card.id, { ...card, looked })
+    sendPrinting({ ...card, looked })
+  }
+
+  function relook(
+    card: ScannedCard,
+    change: Partial<ScannedCard>,
+    looked: NonNullable<ScannedCard["looked"]>,
+  ) {
+    if (looked === "matched") return keepSkipped({ ...card, ...change }, looked)
+    if (card.looked === "matched") {
+      lookups.current.delete(card.id)
+      removeCard?.(card.name, card.id)
+    }
+    updateCard(card.id, { ...change, looked })
   }
 
   function playHaptic(kind: ScanHaptic) {
@@ -1444,10 +1485,19 @@ function ScanSession({
     flashFrame(SCAN_RED)
   }
 
+  function celebrateMatch() {
+    playHaptic("match")
+    flashFrame(SCAN_GREEN)
+    setStatus({ feedback: translate("decks:cardScan.match"), tone: "matched" })
+  }
+
   // why: every add feels the same, even an uncertain one, since it was added too; its red border asks for the check.
   function confirm(card: ScannedCard) {
-    playHaptic("added")
-    flashFrame(SCAN_GREEN)
+    if (card.looked === "matched") celebrateMatch()
+    else {
+      playHaptic("added")
+      if (!card.looked) flashFrame(SCAN_GREEN)
+    }
     clearTimeout(sessionPulseTimer.current)
     const pulse = () => {
       sessionPulse.set(
@@ -1631,9 +1681,32 @@ function ScanSession({
       matchedScanIds.current.has(last.id) &&
       addedRef.current.find((card) => card.id === last.id)?.symbolOnly,
     )
+    // why: a clearer read can settle which printing this is, so the first verdict on it may flip either way.
+    const relookUpgrade = (update: Partial<ScannedCard>, printing?: CatalogPrinting) => {
+      const shown = addedRef.current.find((card) => card.id === last.id)
+      if (!shown?.looked) return false
+      const candidates =
+        refined?.printing === "ambiguous"
+          ? [...catalogDb.getPrintingsBatch(catalogGame, refined.viablePrintings).values()]
+          : refined && printing
+            ? [printing]
+            : undefined
+      const looked = looking && candidates ? lookedAt(candidates) : shown.looked
+      if (looked === "matched" && shown.looked === "matched") return false
+      relook(shown, update, looked)
+      if (looked !== shown.looked) {
+        if (looked === "matched") celebrateMatch()
+        else setStatus("same")
+      }
+      return true
+    }
+    const lastPrinting = last.printingId
+      ? catalogDb.getPrinting(catalogGame, last.printingId)
+      : undefined
     if (!change && !language && !(matchedSymbolOnly && confirmedPrinting && onUpdatePrinting)) {
       scan.lastAccepted = next
       noteRefined()
+      if (relookUpgrade({}, lastPrinting)) return
       if (onMatchScan) {
         if (matchedScanIds.current.has(last.id)) {
           if (confirmedPrinting) updateCard(last.id, { symbolOnly: undefined })
@@ -1644,9 +1717,7 @@ function ScanSession({
       }
       return
     }
-    const committed =
-      change?.printing ??
-      (last.printingId ? catalogDb.getPrinting(catalogGame, last.printingId) : undefined)
+    const committed = change?.printing ?? lastPrinting
     const nextFinish = change?.finish ?? next.finish
     const price =
       change?.price ??
@@ -1728,6 +1799,12 @@ function ScanSession({
       }
     }
     const revision = (printingEditRevision.current.get(last.id) ?? 0) + 1
+    if (relookUpgrade(scannerUpdate, committed)) {
+      printingEditRevision.current.set(last.id, revision)
+      scan.lastAccepted = next
+      noteRefined(finishUpgraded, nextFinish, committed)
+      return
+    }
     const queued = waiting.current.find((item) => item.id === last.id)
     if (queued) {
       printingEditRevision.current.set(last.id, revision)
@@ -1790,6 +1867,11 @@ function ScanSession({
 
   function readText(photo: CardPhotoText) {
     if (closingRef.current || !scanningRef.current || !view.current || !frame) return
+    if (looking && needsCardFile(picks) && !magicCards) {
+      setStatus("loading")
+      setCueNow(Date.now())
+      return
+    }
     const lookup = createScanCatalogLookup()
     const upsideDown = nextUpsideDown(photo, cardUpsideDown)
     if (upsideDown !== cardUpsideDown) setCardUpsideDown(upsideDown)
@@ -1813,7 +1895,6 @@ function ScanSession({
     )
     if (frameRead.frameHint.isToken && !scanTokens) session.current.tokenSkipped += 1
     const now = Date.now()
-    const lockedSet = setLock.trim().toUpperCase()
     const scan = scanState.current
     const heldBefore = scan.held
     const heldScanBefore = scan.heldScanId
@@ -1838,6 +1919,18 @@ function ScanSession({
             : frameRead.frameHint,
         ),
     )
+    const cameBack =
+      step.kind === "held"
+        ? unreadSince.current !== undefined && now - unreadSince.current >= REPEAT_GAP_MS
+        : step.kind === "cooldown" && step.show === "moved"
+    unreadSince.current =
+      step.kind === "held" || step.kind === "cooldown" || !scan.held
+        ? undefined
+        : (unreadSince.current ?? now)
+    const repeated =
+      looking && cameBack
+        ? addedRef.current.find((card) => card.id === scan.heldScanId)?.looked
+        : undefined
     if (heldBefore && !scan.held) {
       if (heldScanBefore !== undefined) flushAutoFinishSamples(heldScanBefore)
       diagnostics.noteBlankReset()
@@ -1982,10 +2075,14 @@ function ScanSession({
         syncFrameCue(Boolean(scan.held))
         return
       case "held":
-        showSameCard(step.name)
+        if (repeated) {
+          playHaptic(repeated === "matched" ? "match" : "added")
+          setStatus("same")
+        } else showSameCard(step.name)
         syncFrameCue(true)
         return
       case "cooldown":
+        if (repeated) playHaptic(repeated === "matched" ? "match" : "added")
         if (step.show === "moved") setStatus(heldCardStatus(step.name))
         else if (step.show === "same") showSameCard(step.name)
         syncFrameCue(true)
@@ -2150,6 +2247,12 @@ function ScanSession({
         bottomLines: step.bottomLines,
         visualPick: visualPickOf(resolved),
         symbolOnly: isSymbolOnlyPrinting(judgment),
+        candidates:
+          judgment.printing === "ambiguous"
+            ? resolved.alternates.filter((row) => judgment.viablePrintings.includes(row.printingId))
+            : resolved.printing
+              ? [resolved.printing]
+              : [],
       },
     )?.id
     holdCameraAdd(scan, frameKey, scanId)
@@ -2293,7 +2396,7 @@ function ScanSession({
     if (rejectedBySetLock.current.has(name))
       return {
         error: translate("decks:cardScan.notInLockedSet", {
-          set: setLock.trim().toUpperCase(),
+          set: lockedSet,
         }),
       }
     return heldStatus(name, {
@@ -2486,6 +2589,11 @@ function ScanSession({
       updatePendingOffer({ ...pendingOfferRef.current, card: nextCard })
       return
     }
+    if (target.looked === "skipped") {
+      if (tally) tally.confidence = nextConfidence
+      relook(target, change, lookedAt([printing]))
+      return
+    }
     const queued = waiting.current.find((item) => item.id === target.id)
     if (queued) {
       pendingEdits.current.delete(target.id)
@@ -2589,7 +2697,6 @@ function ScanSession({
     { finish: copyFinish, condition: copyCondition }: Pick<ScannedCard, "finish" | "condition">,
   ) {
     const copy = { finish: copyFinish, condition: copyCondition }
-    const lockedSet = setLock.trim().toUpperCase()
     const locked = lockedSet
       ? resolveScannedPrinting(catalogGame, name, {}, { ...copy, setLock: lockedSet })
       : undefined
@@ -2724,7 +2831,13 @@ function ScanSession({
       if (result && !("error" in result)) removeCard?.(wrong.name, wrong.id)
     }
     if (!name) return undefined
-    const added = accept(namedCard(name, wrong), { replacesId: wrong.id })
+    const added = accept(namedCard(name, wrong), {
+      replacesId: wrong.id,
+      candidates:
+        wrong.looked === "skipped" && replacement?.printing
+          ? [replacement.printing, ...replacement.alternates]
+          : undefined,
+    })
     // why: blank frames or another card in view end the fix, and whatever is in frame then keeps its own scan.
     if (correction && added && scan.corrected === correction) holdCameraAdd(scan, name, added.id)
     return added
@@ -2758,7 +2871,7 @@ function ScanSession({
       settleLookup.current.delete(currentCard.id)
       lookups.current.delete(currentCard.id)
       destinationState = "cancelled"
-    } else if (currentCard.state === "failed") {
+    } else if (currentCard.state === "failed" || currentCard.looked === "skipped") {
       lookups.current.delete(currentCard.id)
       destinationState = "failed"
     } else if (currentCard.state === "added") {
@@ -2930,11 +3043,17 @@ function ScanSession({
   const thumbCard = displayInFlight ? flight?.previousCard : displayCard
   const failedCount = added.filter((card) => card.state === "failed").length
   const retryingCount = added.filter((card) => card.state === "retrying").length
-  const confirmedCount = added.length - failedCount - retryingCount
+  const skippedCount = added.filter((card) => card.looked === "skipped").length
+  const confirmedCount = added.length - failedCount - retryingCount - skippedCount
+  const matchCount =
+    looking || skippedCount
+      ? translate("decks:cardScan.matchCount", { matches: confirmedCount, count: added.length })
+      : undefined
   const addedSummary = joinParts([
-    translate(onScanPrinting ? "decks:cardScan.scannedCount" : "decks:cardScan.addedCount", {
-      count: confirmedCount,
-    }),
+    matchCount ??
+      translate(onScanPrinting ? "decks:cardScan.scannedCount" : "decks:cardScan.addedCount", {
+        count: confirmedCount,
+      }),
     retryingCount ? translate("decks:cardScan.retryingCount", { count: retryingCount }) : "",
     failedCount ? translate("decks:cardScan.failedCount", { count: failedCount }) : "",
     showPrices && sessionTotalCents !== undefined
@@ -2948,7 +3067,7 @@ function ScanSession({
       ? translate("decks:cardScan.log")
       : showPrices && sessionTotalCents !== undefined
         ? joinParts([formatNumber(confirmedCount), formatCurrency(sessionTotalCents, "USD")])
-        : joinParts([translate("decks:cardScan.log"), formatNumber(confirmedCount)])
+        : joinParts([translate("decks:cardScan.log"), matchCount ?? formatNumber(confirmedCount)])
   const scanning =
     Boolean(permission?.granted) &&
     !searching &&
@@ -2966,6 +3085,7 @@ function ScanSession({
     !reviewing
   useEffect(() => {
     scanningRef.current = scanning
+    unreadSince.current = undefined
     if (!scanning) resetFrameCueTiming(frameCueState.current)
   }, [scanning])
 
@@ -3102,6 +3222,15 @@ function ScanSession({
   }
 
   function barItems(card: ScannedCard): ScanBarItem[] {
+    if (card.looked === "skipped")
+      return [
+        {
+          key: "keep",
+          label: translate("decks:cardScan.keep"),
+          tone: "tint",
+          onPress: () => keepSkipped(card),
+        },
+      ]
     const editsCopy = Boolean(
       (onScanPrinting || onMatchScan || deck) && onUpdatePrinting && lastPrinting,
     )
@@ -3248,6 +3377,8 @@ function ScanSession({
       offerTargets[0].id === offerSameCardTarget.id
     ),
   )
+  // why: "Price check" would be wrong while looking for cards hides every price.
+  const intoTitle = priceCheck && hidesPrices ? into?.label : into?.title
   const hasIntoOptions = Boolean(into && into.options.length > 0)
   const activeExtraCard = choosingExtra
     ? (added.find((item) => item.id === choosingExtra.id) ?? choosingExtra)
@@ -3504,6 +3635,13 @@ function ScanSession({
                                   style={$onCameraWarn}
                                   text={pendingOffer.feedback.message}
                                 />
+                              ) : displayCard.looked === "skipped" ? (
+                                <Text
+                                  testID="card-scan-no-match"
+                                  size="xs"
+                                  style={$onCameraDim}
+                                  tx="decks:cardScan.noMatch"
+                                />
                               ) : displayCard.state !== "added" ? (
                                 <Text
                                   size="xs"
@@ -3606,7 +3744,7 @@ function ScanSession({
                                 intoTriggers.current.empty = event.nativeEvent.layout
                               }}
                               accessibilityRole="button"
-                              accessibilityLabel={into.title}
+                              accessibilityLabel={intoTitle}
                               style={$emptyDestination}
                               onPress={() => setChoosingInto(true)}
                             >
@@ -3615,7 +3753,7 @@ function ScanSession({
                                 weight="medium"
                                 numberOfLines={1}
                                 style={$onCamera}
-                                text={into.title}
+                                text={intoTitle}
                               />
                               <Icon icon="chevronDown" size={13} color={theme.colors.tint} />
                             </TouchableOpacity>
@@ -3626,7 +3764,7 @@ function ScanSession({
                                 weight="medium"
                                 numberOfLines={1}
                                 style={$onCameraDim}
-                                text={into.title}
+                                text={intoTitle}
                               />
                             </View>
                           )
@@ -3902,7 +4040,7 @@ function ScanSession({
                       intoTriggers.current.review = event.nativeEvent.layout
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel={into.title}
+                    accessibilityLabel={intoTitle}
                     style={themed($reviewDestination)}
                     onPress={() => setChoosingInto(true)}
                   >
@@ -3911,7 +4049,7 @@ function ScanSession({
                       weight="medium"
                       numberOfLines={1}
                       style={$addedName}
-                      text={into.title}
+                      text={intoTitle}
                     />
                     <Icon icon="chevronDown" size={16} color={theme.colors.tint} />
                   </TouchableOpacity>
@@ -3923,7 +4061,7 @@ function ScanSession({
                       tone="dim"
                       numberOfLines={1}
                       style={$addedName}
-                      text={into.title}
+                      text={intoTitle}
                     />
                   </View>
                 )
@@ -3951,6 +4089,7 @@ function ScanSession({
                 }
                 renderItem={({ item }) => {
                   const editable = canEditPrinting(item)
+                  const skipped = item.looked === "skipped"
                   const detail = joinParts([
                     item.setCode ? item.setCode.toUpperCase() : "",
                     item.collectorNumber ? `#${item.collectorNumber}` : "",
@@ -3989,7 +4128,11 @@ function ScanSession({
                         <TouchableOpacity
                           style={themed($reviewCardTap)}
                           accessibilityRole="button"
-                          accessibilityLabel={cardConfidenceLabel(item)}
+                          accessibilityLabel={joinParts([
+                            cardConfidenceLabel(item),
+                            skipped ? translate("decks:cardScan.noMatch") : "",
+                          ])}
+                          accessibilityHint={skipped ? translate("decks:cardScan.keep") : undefined}
                           accessibilityActions={
                             removeCard
                               ? [
@@ -4010,7 +4153,8 @@ function ScanSession({
                           onPress={() => {
                             setOpenSwipeId(undefined)
                             setReviewMenu(undefined)
-                            if (editable) setPickingPrinting({ card: item })
+                            if (skipped) keepSkipped(item)
+                            else if (editable) setPickingPrinting({ card: item })
                             else setPreviewing(item)
                           }}
                           onLongPress={(event) => {
@@ -4040,6 +4184,7 @@ function ScanSession({
                             testID={`card-scan-review-thumb-border-${item.id}`}
                             style={[
                               $thumbFrame,
+                              skipped && $skipped,
                               confidenceBorderStyle(
                                 item.confidence
                                   ? cardAndPrintingConfidence(item.confidence)
@@ -4056,7 +4201,7 @@ function ScanSession({
                               accessibilityLabel={item.name}
                             />
                           </View>
-                          <View style={$addedName}>
+                          <View style={[$addedName, skipped && $skipped]}>
                             <Text
                               size="sm"
                               weight="medium"
@@ -4074,7 +4219,16 @@ function ScanSession({
                               />
                             ) : null}
                           </View>
-                          {renderPrice(item, REVIEW_PRICE)}
+                          {skipped ? (
+                            <Text
+                              size="sm"
+                              weight="medium"
+                              style={{ color: theme.colors.tint }}
+                              tx="decks:cardScan.keep"
+                            />
+                          ) : (
+                            renderPrice(item, REVIEW_PRICE)
+                          )}
                         </TouchableOpacity>
                       </View>
                     </SwipeActionRow>
@@ -4330,7 +4484,7 @@ function ScanSession({
                     />
                   </View>
                   <View style={$finishOptionRight}>
-                    {price.retailCents !== undefined ? (
+                    {hidesPrices ? null : price.retailCents !== undefined ? (
                       <Text
                         size="xs"
                         tone="dim"
@@ -4370,6 +4524,7 @@ function ScanSession({
           initialFinish={pickingPrinting?.finish ?? pickingPrinting?.card.finish}
           initialCondition={pickingPrinting?.card.condition}
           commitOnSelect
+          showPrices={!hidesPrices}
           cardSearch={{
             active: Boolean(searching),
             title: searching?.replacing
@@ -4598,8 +4753,19 @@ function ScanSession({
         onClose={() => setSettingsSheet(undefined)}
         testID="card-scan-settings-sheet"
       >
-        <View style={themed($scanSheet)}>
-          {settingsSheet === "setLock" ? (
+        <View style={themed(settingsSheet === "lookingFor" ? $lookingForSheet : $scanSheet)}>
+          {settingsSheet === "lookingFor" ? (
+            <LookingForPicker
+              game={game}
+              magicCards={magicCards}
+              picked={picks}
+              onChange={(next) => {
+                setPicks(next)
+                if (pickedCount(LOOKING_FOR_FILTERS, next) > 0) setHidesPrices(true)
+              }}
+              onDone={() => setSettingsSheet(undefined)}
+            />
+          ) : settingsSheet === "setLock" ? (
             <>
               <Text preset="subheading" tx="decks:cardScan.setLockTitle" />
               <TextField
@@ -4629,6 +4795,11 @@ function ScanSession({
               finish={finish}
               condition={condition}
               setLock={setLock}
+              lookingFor={
+                canLookFor && systemDefinition(game)?.cardFilters
+                  ? { picked, onOpen: () => setSettingsSheet("lookingFor") }
+                  : undefined
+              }
               showPrices={showPrices}
               onFinish={(next) => {
                 setFinish(next)
@@ -4639,7 +4810,11 @@ function ScanSession({
                 setSetLockDraft(setLock)
                 setSettingsSheet("setLock")
               }}
-              onShowPrices={priceCheck ? undefined : (next) => setSavedShowPrices(next ? "1" : "0")}
+              onShowPrices={
+                priceCheck || hidesPrices
+                  ? undefined
+                  : (next) => setSavedShowPrices(next ? "1" : "0")
+              }
             />
           )}
         </View>
@@ -4845,6 +5020,11 @@ const $previewThumbPlaceholder: ViewStyle = {
   height: PREVIEW_IMAGE.height,
   backgroundColor: "rgba(255,255,255,0.08)",
 }
+const $skipped: ViewStyle = { opacity: 0.4 }
+const $lookingForSheet: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  gap: spacing.sm,
+  flexShrink: 1,
+})
 const $thumbFrame: ViewStyle = {
   width: READOUT_IMAGE.width + 6,
   height: READOUT_IMAGE.height + 6,

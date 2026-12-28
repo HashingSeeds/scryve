@@ -489,6 +489,7 @@ export function NewScanDefaults({
   finish,
   condition,
   setLock,
+  lookingFor,
   showPrices,
   onFinish,
   onCondition,
@@ -501,6 +502,7 @@ export function NewScanDefaults({
   finish: CardFinish
   condition: CardCondition
   setLock: string
+  lookingFor?: { picked: number; onOpen: () => void }
   showPrices: boolean
   onFinish: (finish: CardFinish) => void
   onCondition: (condition: CardCondition) => void
@@ -559,17 +561,19 @@ export function NewScanDefaults({
         </View>
       ) : null}
       <View style={themed($choices)}>
-        <ChoiceButton
-          testID="card-scan-set-lock"
-          compact
-          selected={Boolean(setLock)}
-          text={
-            setLock
-              ? `${translate("decks:cardScan.setLock")}: ${setLock}`
-              : translate("decks:cardScan.setLockAny")
-          }
-          onPress={onSetLock}
-        />
+        {lookingFor?.picked ? null : (
+          <ChoiceButton
+            testID="card-scan-set-lock"
+            compact
+            selected={Boolean(setLock)}
+            text={
+              setLock
+                ? `${translate("decks:cardScan.setLock")}: ${setLock}`
+                : translate("decks:cardScan.setLockAny")
+            }
+            onPress={onSetLock}
+          />
+        )}
         {onShowPrices ? (
           <ChoiceButton
             testID="card-scan-show-prices"
@@ -577,6 +581,19 @@ export function NewScanDefaults({
             selected={showPrices}
             tx="decks:cardScan.showPrices"
             onPress={() => onShowPrices(!showPrices)}
+          />
+        ) : null}
+        {lookingFor ? (
+          <ChoiceButton
+            testID="card-scan-looking-for"
+            compact
+            selected={lookingFor.picked > 0}
+            text={
+              lookingFor.picked
+                ? translate("decks:cardScan.lookingForCount", { count: lookingFor.picked })
+                : translate("decks:cardScan.lookFor")
+            }
+            onPress={lookingFor.onOpen}
           />
         ) : null}
       </View>

@@ -224,6 +224,8 @@ const systems = {
     format: "Legal in",
     // Heading over every word of a card's type line: Legendary, Creature, Elf, Equipment.
     type: "Type",
+    // Heading over the card sets a card can be printed in: Foundations, Dominaria United.
+    set: "Set",
     // Heading over the four Magic card rarities (Common, Uncommon, Rare, Mythic).
     rarity: "Rarity",
     // Heading over a card's mana value and the mana symbols its cost includes.

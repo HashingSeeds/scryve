@@ -242,6 +242,14 @@ export const catalogDb: CatalogDb = {
     return result
   },
 
+  listSets(game) {
+    const sets = new Map<string, Pick<CatalogPrinting, "setCode" | "setName">>()
+    for (const { game: entryGame, setCode, setName } of printingsByKey.values()) {
+      if (entryGame === game) sets.set(setCode, { setCode, setName })
+    }
+    return [...sets.values()]
+  },
+
   listPrintingNames(game) {
     const names = new Set<string>()
     for (const entry of printingsByKey.values()) {
