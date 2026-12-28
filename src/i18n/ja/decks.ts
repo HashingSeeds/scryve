@@ -471,7 +471,7 @@ export default {
     setLockClear: "セットの固定を解除",
     notInLockedSet: "{{set}}未収録",
     lookingFor: "探す条件",
-    lookingForHow: "長い振動：カードを抜き取る。短い振動：そのまま続ける。",
+    lookingForHow: "長い振動：カードを取り出す。短い振動：そのまま続ける。",
     lookFor: "探す条件…",
     lookingForCount: "探す条件：{{count}}",
     match: "一致",

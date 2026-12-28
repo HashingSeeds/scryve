@@ -5,6 +5,7 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller"
 import { Button } from "@/components/Button"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
+import { useCatalogSync } from "@/features/collection/catalogSync"
 import { cardFilterLabel, cardFilterOptionLabel } from "@/features/game/playSystems"
 import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
@@ -15,7 +16,6 @@ import { pickedCount, type CardFilterState } from "./cardFilters"
 import { filterOptions, type MagicCards } from "./localMagicSearch"
 import { LOOKING_FOR_FILTERS, PRINTING_LOOKING_FOR_FILTERS, setOption } from "./lookingFor"
 
-/** why: what the scanner buzzes for while it goes through a stack. */
 export function LookingForPicker({
   game,
   magicCards,
@@ -30,7 +30,11 @@ export function LookingForPicker({
   onDone: () => void
 }) {
   const { themed } = useAppTheme()
-  const sets = useMemo(() => catalogDb.listSets(game).map(setOption).sort(), [game])
+  const { version } = useCatalogSync(game, false)
+  const sets = useMemo(() => {
+    void version
+    return catalogDb.listSets(game).map(setOption).sort()
+  }, [game, version])
   const filters = magicCards ? LOOKING_FOR_FILTERS : PRINTING_LOOKING_FOR_FILTERS
   return (
     <>

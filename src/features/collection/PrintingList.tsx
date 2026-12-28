@@ -81,7 +81,6 @@ export function PrintingList({
   layout?: "list" | "grid"
   fill?: boolean
   selectedPrintingId?: string
-  /** why: left out, the list shows no prices at all, not even a missing one. */
   priceCents?: (printing: CatalogPrinting) => number | undefined
   // why: the store checkout passes one store's prices, so it leaves this out and never names a different store.
   finishOf?: (printing: CatalogPrinting) => CardFinish

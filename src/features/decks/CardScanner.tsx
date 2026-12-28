@@ -300,7 +300,6 @@ type ScannedCard = CardNameMatch & {
   slot?: DeckScanSlot
   matchDetail?: string
   symbolOnly?: boolean
-  /** why: set only by the scanner's own check, so a card the player added or kept is never dropped again. */
   looked?: "matched" | "skipped"
   confidence?: ScanConfidence
   state: "adding" | "retrying" | "added" | "failed"
@@ -327,7 +326,6 @@ type AcceptOptions = {
   visualPick?: VisualPick
   explicitRepeat?: boolean
   symbolOnly?: boolean
-  /** why: every printing the card could be, to check against what the player is looking for. A card added by hand leaves it out. */
   candidates?: readonly CatalogPrinting[]
 }
 
@@ -510,7 +508,6 @@ type CardScannerProps = {
   onUpdatePrinting?: (id: number, update: ScannedPrintingUpdate) => boolean | void
   namesOnly?: boolean
   scanTokens?: boolean
-  /** why: only the collection scanner sorts through cards; needs onScanPrinting. */
   canLookFor?: boolean
   editsLanguage?: boolean
   instantLocalLookup?: boolean
@@ -658,7 +655,6 @@ export function ScanReplacePickerSheet({
 // why: a game switch remounts only the session inside, so the Modal stays presented instead of sliding away and back.
 export function CardScanner(props: CardScannerProps) {
   const requestCloseRef = useRef<() => void>(undefined)
-  // why: clearing the picks or switching games must not turn the log into a price list of someone else's cards, so prices stay hidden until the scanner closes.
   const [hidesPrices, setHidesPrices] = useState(false)
   useEffect(() => {
     void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(
@@ -979,10 +975,8 @@ function ScanSession({
   const [finishLocked, setFinishLocked] = useState(false)
   const [condition, setCondition] = useState<CardCondition>("NM")
   const [setLock, setSetLock] = useState(initialSetLock?.toUpperCase() ?? "")
-  // why: a lock rejects with the same long buzz a match gets, so the picked sets replace it.
   const lockedSet = looking ? "" : setLock.trim().toUpperCase()
   const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock" | "lookingFor">()
-  // why: the sheet slides away with what it was showing instead of flashing the settings behind it.
   const lastSheet = useRef(settingsSheet)
   if (settingsSheet) lastSheet.current = settingsSheet
   const magicCards = useMagicCards(
@@ -1469,7 +1463,6 @@ function ScanSession({
     change: Partial<ScannedCard>,
     looked: NonNullable<ScannedCard["looked"]>,
   ) {
-    // why: a new verdict on a card coming back into view must not also replay the buzz of its old one.
     if (looked !== card.looked) unreadSince.current = undefined
     if (looked === "matched") return keepSkipped({ ...card, ...change }, looked)
     if (card.looked === "matched") {
@@ -1696,7 +1689,6 @@ function ScanSession({
       matchedScanIds.current.has(last.id) &&
       addedRef.current.find((card) => card.id === last.id)?.symbolOnly,
     )
-    // why: a clearer read can settle which printing this is, so the first verdict on it may flip either way.
     const relookUpgrade = (update: Partial<ScannedCard>, printing?: CatalogPrinting) => {
       const shown = addedRef.current.find((card) => card.id === last.id)
       if (!shown?.looked) return false
@@ -1934,7 +1926,6 @@ function ScanSession({
             : frameRead.frameHint,
         ),
     )
-    // why: scanning Bolt, Elf, Bolt inside the re-add cooldown is likely a second Bolt, so moving back to a card counts too.
     const cameBack =
       step.kind === "held"
         ? unreadSince.current !== undefined && now - unreadSince.current >= REPEAT_GAP_MS
@@ -1944,9 +1935,7 @@ function ScanSession({
         ? undefined
         : (unreadSince.current ?? now)
     const repeated =
-      looking && cameBack
-        ? addedRef.current.find((card) => card.id === scan.heldScanId)?.looked
-        : undefined
+      looking && cameBack ? addedRef.current.find((card) => card.id === scan.heldScanId) : undefined
     if (heldBefore && !scan.held) {
       if (heldScanBefore !== undefined) flushAutoFinishSamples(heldScanBefore)
       diagnostics.noteBlankReset()
@@ -2092,13 +2081,13 @@ function ScanSession({
         return
       case "held":
         if (repeated) {
-          playHaptic(repeated === "matched" ? "match" : "added")
+          playHaptic(repeated.looked === "matched" ? "match" : "added")
           setStatus("same")
         } else showSameCard(step.name)
         syncFrameCue(true)
         return
       case "cooldown":
-        if (repeated) playHaptic(repeated === "matched" ? "match" : "added")
+        if (repeated) playHaptic(repeated.looked === "matched" ? "match" : "added")
         if (step.show === "moved") setStatus(heldCardStatus(step.name))
         else if (step.show === "same") showSameCard(step.name)
         syncFrameCue(true)
@@ -2612,7 +2601,6 @@ function ScanSession({
     }
     const looked =
       looking && target.looked ? lookedAt(edit.candidates ?? [printing]) : target.looked
-    // why: a match the player corrected by hand stays; only the scanner's own rescan may drop it.
     if (
       target.looked === "skipped" ||
       (target.looked && edit.fromUser === false && looked === "skipped")
@@ -3411,7 +3399,6 @@ function ScanSession({
       offerTargets[0].id === offerSameCardTarget.id
     ),
   )
-  // why: "Price check" would be wrong while looking for cards hides every price.
   const intoTitle = priceCheck && hidesPrices ? into?.label : into?.title
   const hasIntoOptions = Boolean(into && into.options.length > 0)
   const activeExtraCard = choosingExtra

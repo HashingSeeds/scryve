@@ -13,15 +13,10 @@ const SET_FILTER = {
   options: "cards",
 } as const satisfies CardFilterDefinition
 
-// why: a price filter would let anyone comb a store's bulk for its few expensive cards.
 const LEFT_OUT: ReadonlySet<string> = new Set(["price", "power", "toughness"])
 
 const PRINTING_FILTERS: ReadonlySet<string> = new Set(["set", "rarity"])
 
-/**
- * why: picks here are a list of wants, so Elf and Goblin finds either, where a card search asks for both.
- * Set and rarity come first because they work without the Magic card file, so the rest load in below them.
- */
 export const LOOKING_FOR_FILTERS: readonly CardFilterDefinition[] = [
   SET_FILTER,
   ...MAGIC_CARD_FILTERS.filter(({ id }) => id === "rarity"),
@@ -33,7 +28,6 @@ export const LOOKING_FOR_FILTERS: readonly CardFilterDefinition[] = [
   "match" in filter && filter.match === "all" ? { ...filter, match: "any" } : filter,
 )
 
-/** why: the filter's search box matches an option's text, so it carries the set's name and code. */
 export const setOption = ({ setCode, setName }: Pick<CatalogPrinting, "setCode" | "setName">) =>
   setName ? `${setName} (${setCode.toUpperCase()})` : setCode.toUpperCase()
 
@@ -46,11 +40,9 @@ export const PRINTING_LOOKING_FOR_FILTERS = LOOKING_FOR_FILTERS.filter(({ id }) 
   PRINTING_FILTERS.has(id),
 )
 
-/** why: set and rarity come with the printing; the other filters need the Magic card file. */
 export const needsCardFile = (picked: CardFilterState) =>
   Object.entries(picked).some(([id, options]) => options.length > 0 && !PRINTING_FILTERS.has(id))
 
-/** why: an unclear printing passes when any printing it could be does, since a false alarm costs less than a missed card. */
 export function isLookedFor(
   printings: readonly CatalogPrinting[],
   picked: CardFilterState,

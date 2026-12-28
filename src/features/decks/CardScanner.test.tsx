@@ -621,12 +621,18 @@ describe("looking for cards from a set", () => {
     expect(onScanPrinting).toHaveBeenCalledTimes(1)
 
     const { id } = onScanPrinting.mock.calls[0][0]
-    // why: it comes back after a gap that would otherwise replay the match's buzz.
     for (let i = 0; i < 4; i++) await sendFrame(named("Xq"))
     for (let i = 0; i < 3; i++) await sendFrame(named("Sol Ring", "C 0263", "C21 • EN"))
     expect(removeCard).toHaveBeenCalledWith("Sol Ring", id)
     expect(vibrate).toHaveBeenCalledTimes(1)
     expect(view.getByTestId("card-scan-no-match")).toBeTruthy()
+  })
+
+  it("buzzes again for a match seen again after another card, without adding it twice", async () => {
+    const { vibrate, onScanPrinting } = await lookForFoundations()
+    for (const frame of [sol, sol, bolt, bolt, sol, sol, sol]) await sendFrame(frame)
+    expect(vibrate.mock.calls).toEqual([[long], [long]])
+    expect(onScanPrinting).toHaveBeenCalledTimes(1)
   })
 
   it("brings back a skipped card that was removed from the log", async () => {

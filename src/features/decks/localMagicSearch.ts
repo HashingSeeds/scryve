@@ -54,7 +54,6 @@ export type MagicCards = {
 
 const NO_OPTIONS: readonly string[] = []
 
-/** why: a `cards` filter lists what the card file holds, and its fallback until the file loads. */
 export function filterOptions(
   magicCards: MagicCards | undefined,
   filters: readonly CardFilterDefinition[],
