@@ -25,7 +25,12 @@ import {
   validatePlayerNames,
 } from "./domain"
 import { gameShape } from "./gameShape"
-import { applyClaimDecisions, type ClaimDecision } from "./localGameClaims"
+import {
+  applyClaimDecisions,
+  isDeviceGameOwner,
+  releaseGameToDevice,
+  type ClaimDecision,
+} from "./localGameClaims"
 import { localGameRecap } from "./localRecap"
 import { isSeatOrder, playerGridLayoutForCount } from "./playerLayouts"
 import {
@@ -1399,6 +1404,22 @@ export class LocalGameRepository {
     }
   }
 
+  /** why: a deleted account can never sign in again, so its games would stay hidden on this device for good. */
+  releaseAccountGames(ownerId: string): void {
+    const deviceId = this.getDeviceId()
+    const history = this.loadHistory()
+    const next = history.map((game) => releaseGameToDevice(game, ownerId, deviceId))
+    const active = this.loadActiveGame()
+    const activeReleased = active && releaseGameToDevice(active, ownerId, deviceId)
+    if (activeReleased && activeReleased !== active) this.saveActiveGame(activeReleased)
+    if (next.every((game, index) => game === history[index])) return
+    next.forEach((game, index) => {
+      if (game !== history[index]) this.patchHistoryDetail(game.id, { account: game.account })
+    })
+    this.writeHistoryIndex(next)
+    this.notifyHistoryChanged()
+  }
+
   loadDeferredClaims(ownerId: string): Set<string> {
     return new Set(this.readDeferredClaims()[ownerId])
   }
@@ -1458,9 +1479,12 @@ export class LocalGameRepository {
     this.settlePublish(gameId, "failed")
   }
 
+  // why: an upload can answer after its account was deleted and its game released; settling it would let the cap drop the only copy.
   private settlePublish(gameId: string, publish: "published" | "failed"): void {
     this.patchSummary(gameId, (game) =>
-      game.publish === "pending" ? { ...game, publish } : undefined,
+      game.publish === "pending" && !isDeviceGameOwner(game.account?.ownerId ?? "")
+        ? { ...game, publish }
+        : undefined,
     )
   }
 
