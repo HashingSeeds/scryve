@@ -536,7 +536,7 @@ describe("looking for cards from a set", () => {
   const sol = named("Sol Ring", "C 0259", "FDN • EN")
   const long = 400
 
-  async function lookForFoundations() {
+  async function lookForFoundations(props?: Partial<ComponentProps<typeof CardScanner>>) {
     catalogDb.replacePrintings(
       "mtg",
       [
@@ -563,6 +563,7 @@ describe("looking for cards from a set", () => {
       onScanPrinting,
       removeCard,
       canLookFor: true,
+      ...props,
     })
     fireEvent.press(view.getByTestId("card-scan-settings"))
     fireEvent.press(view.getByTestId("card-scan-looking-for"))
@@ -627,6 +628,19 @@ describe("looking for cards from a set", () => {
     fireEvent.press(view.getByTestId("card-scan-undo"))
     expect(view.getByLabelText(/Lightning Bolt.*Not a match/)).toBeTruthy()
     expect(onScanPrinting).not.toHaveBeenCalled()
+  })
+
+  it("hides a price check's total and title", async () => {
+    const { view } = await lookForFoundations({
+      priceCheck: true,
+      sessionTotalCents: 1234,
+      into: { title: "Price check, not saving", label: "Not saving", options: [] },
+    })
+    for (const frame of [sol, sol]) await sendFrame(frame)
+    fireEvent.press(view.getByTestId("card-scan-review"))
+    expect(view.getByText("1 of 1")).toBeTruthy()
+    expect(view.queryByText(/12\.34/)).toBeNull()
+    expect(view.queryByText("Price check, not saving")).toBeNull()
   })
 
   it("shows no price control once anything is picked, even after clearing", async () => {
