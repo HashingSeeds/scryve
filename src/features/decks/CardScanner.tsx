@@ -1469,6 +1469,8 @@ function ScanSession({
     change: Partial<ScannedCard>,
     looked: NonNullable<ScannedCard["looked"]>,
   ) {
+    // why: a new verdict on a card coming back into view must not also replay the buzz of its old one.
+    if (looked !== card.looked) unreadSince.current = undefined
     if (looked === "matched") return keepSkipped({ ...card, ...change }, looked)
     if (card.looked === "matched") {
       lookups.current.delete(card.id)
