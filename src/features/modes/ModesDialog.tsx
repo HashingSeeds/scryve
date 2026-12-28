@@ -68,7 +68,9 @@ const TEXT_BY_ID: Partial<Record<string, string>> = modeCardText
 
 function RulesText({ card, size }: { card: ModeCard; size: "xs" | "sm" }) {
   const text = TEXT_BY_ID[card.id]
-  return text ? <CardSymbolText game="mtg" size={size} selectable text={text} /> : null
+  return text ? (
+    <CardSymbolText game="mtg" size={size} selectable style={$english} text={text} />
+  ) : null
 }
 
 function ModeLog({ rows }: { rows: readonly ModeLogRow[] }) {
@@ -198,6 +200,8 @@ export function ModesDialog({ modes }: { modes: BoardModes }) {
   )
 }
 
+// why: the rules are English in every language, and iOS otherwise moves their punctuation in right-to-left ones.
+const $english: TextStyle = { writingDirection: "ltr" }
 const $scroll: ViewStyle = { flexGrow: 0, flexShrink: 1 }
 const $content: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.md })
 const $quarterTurn = {
