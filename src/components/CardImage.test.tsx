@@ -174,6 +174,19 @@ describe("CardImage without a connection", () => {
     expect(view.getByTestId("card").props).toMatchObject({ source, placeholder: small })
   })
 
+  it("shows the message when the small image isn't saved either", async () => {
+    setSharedOnline(false)
+    const view = show({ placeholder: small })
+    fireEvent(view.getByTestId("card"), "error")
+    fireEvent(view.getByTestId("card"), "error")
+    expect(view.queryByTestId("card")).toBeNull()
+    expect(view.getByText("Image unavailable offline")).toBeTruthy()
+
+    act(() => setSharedOnline(true))
+    await wait(2_000)
+    expect(view.getByTestId("card").props.source).toBe(source)
+  })
+
   it("asks for another image only after its own fails twice online", async () => {
     mockAction.mockResolvedValue([])
     const view = show({ cardId: "gone-card", placeholder: small })

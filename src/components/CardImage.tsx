@@ -314,15 +314,15 @@ export function CardImage({
   }, [source, active, online, recover])
 
   const [stalledUrl, setStalledUrl] = useState<string>()
-  const [attempt, setAttempt] = useState(0)
+  const [brokenSmallUrl, setBrokenSmallUrl] = useState<string>()
   const failedOnlineUrl = useRef<string>(undefined)
   const stalled = imageUrl !== undefined && stalledUrl === imageUrl
   useEffect(() => {
     if (!online) failedOnlineUrl.current = undefined
     if (!stalled || !online) return
     const timer = setTimeout(() => {
-      setAttempt((current) => current + 1)
       setStalledUrl(undefined)
+      setBrokenSmallUrl(undefined)
     }, RETRY_MS)
     return () => clearTimeout(timer)
   }, [stalled, online])
@@ -338,7 +338,7 @@ export function CardImage({
 
   const trying = imageUrl !== undefined && !stalled
   const smallUrl = placeholder === imageUrl ? undefined : placeholder
-  const shownUrl = trying ? imageUrl : smallUrl
+  const shownUrl = trying ? imageUrl : smallUrl === brokenSmallUrl ? undefined : smallUrl
   const drawnUrl = useRef<string>(undefined)
   const [blank, setBlank] = useState(false)
   useEffect(() => {
@@ -383,8 +383,8 @@ export function CardImage({
       ) : null}
       {shownUrl ? (
         <Image
-          // why: expo-image on web reuses a failed image, so a retry of the same URL needs a new one.
-          key={attempt}
+          // why: expo-image on web reuses a failed image without loading it or reporting its error again.
+          key={trying ? "own" : "small"}
           recyclingKey={crossfadeKey ?? source ?? shownUrl}
           testID={testID}
           accessibilityLabel={label}
@@ -400,7 +400,7 @@ export function CardImage({
             if (trying) failedOnlineUrl.current = undefined
             setBlank(false)
           }}
-          onError={trying ? handleError : undefined}
+          onError={trying ? handleError : () => setBrokenSmallUrl(shownUrl)}
         />
       ) : (
         <View
