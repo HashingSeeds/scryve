@@ -218,6 +218,7 @@ function CollectionView({
     game: CollectionSystem
     token?: string
     notice?: string
+    needsSignIn?: boolean
     error?: string
   }>()
   const [movedBought, setMovedBought] = useState<{ game: CollectionSystem; copies: number }>()
@@ -617,7 +618,10 @@ function CollectionView({
     0,
   )
   const toBuyCopied = toBuyCopiedAt?.game === game && toBuyCopiedAt.revision === toBuyRevision
-  const activeToBuyPullList = toBuyPullList?.game === game ? toBuyPullList : undefined
+  const activeToBuyPullList =
+    toBuyPullList?.game === game && !(toBuyPullList.needsSignIn && canSharePullList)
+      ? toBuyPullList
+      : undefined
   const copyToBuyList = () => {
     const lines = toBuyRemaining.map(({ entry }) => {
       const price = toBuyRowPrice(entry)
@@ -640,7 +644,7 @@ function CollectionView({
     if (creatingPullList) return
     if (!canSharePullList || !convex) {
       const reason = translate("decks:collection.signInToSharePullList")
-      setToBuyPullList({ game, error: reason })
+      setToBuyPullList({ game, error: reason, needsSignIn: true })
       onRequestSignIn?.(reason)
       return
     }
@@ -690,7 +694,7 @@ function CollectionView({
     if (creatingPullList) return
     if (!canSharePullList || !convex) {
       const reason = translate("decks:collection.signInToSharePullList")
-      setToBuyPullList({ game, error: reason })
+      setToBuyPullList({ game, error: reason, needsSignIn: true })
       onRequestSignIn?.(reason)
       return
     }

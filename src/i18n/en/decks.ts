@@ -817,6 +817,16 @@ const decks = {
       keep: "Keep on device",
       later: "Decide later",
     },
+    // Asked once per account after signing in, when the player saved To buy cards while signed out. The same dialog style as claim, above. The list is stored on this device for each account and does not reach other devices.
+    toBuyClaim: {
+      title: "Add your To buy list to this account?",
+      body_one: "You saved {{count}} card while signed out. To buy lists stay on this device.",
+      body_other: "You saved {{count}} cards while signed out. To buy lists stay on this device.",
+      // Opens the full list of those cards inside the dialog.
+      seeAll: "See all",
+      // Leaves the signed-out cards where they are. They show again after signing out.
+      startNew: "Start a new list",
+    },
     // Row that opens every card the player owns, across every binder and box.
     // The player's whole collection, as the pseudo-place leading the Places tab.
     myCards: "My cards",

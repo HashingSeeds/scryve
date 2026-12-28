@@ -1,8 +1,9 @@
-import { useSyncExternalStore } from "react"
+import { useMemo, useSyncExternalStore } from "react"
 
 import { onStorageClear, storage } from "@/utils/storage"
 
 import type { CardPrice, OtherStore } from "./cardPricing"
+import { COLLECTION_GAMES } from "./collectionGames"
 import {
   currentCollectionScope,
   LOCAL_COLLECTION_SCOPE,
@@ -124,8 +125,8 @@ function writeAppliedBatchIds(game: CollectionGame, ids: readonly string[]): voi
   storage.set(appliedKeyFor(game), JSON.stringify(bounded))
 }
 
-export function listToBuy(game: CollectionGame): ToBuyEntry[] {
-  return parse(storage.getString(keyFor(game)))
+export function listToBuy(game: CollectionGame, scope?: string): ToBuyEntry[] {
+  return parse(storage.getString(keyFor(game, scope)))
 }
 
 // why: adding the same printing twice just wants another copy, not a second row; prefer an open row over a bought one with the same printing.
@@ -391,4 +392,69 @@ export function useToBuyRevision(game: CollectionGame | "all"): number {
     () => (game === "all" ? anyRevision : globalRevision + (gameRevisions.get(game) ?? 0)),
     () => (game === "all" ? anyRevision : globalRevision + (gameRevisions.get(game) ?? 0)),
   )
+}
+
+export interface ToBuyClaim {
+  scope: string
+  entries: { game: CollectionGame; entry: ToBuyEntry }[]
+}
+
+const KEPT_KEY_PREFIX = "scryve.cards.toBuyKept.v1"
+// why: kept in memory, so Decide later asks again only on the next launch, like the prompt for cards.
+const deferredClaims = new Set<string>()
+
+/** why: an account that started its own list is asked again only about cards saved signed out since. */
+export function unclaimedToBuy(scope = currentCollectionScope()): ToBuyClaim | undefined {
+  if (scope === LOCAL_COLLECTION_SCOPE || deferredClaims.has(scope)) return undefined
+  const keptAt = storage.getNumber(`${KEPT_KEY_PREFIX}.${scope}`) ?? 0
+  const entries = COLLECTION_GAMES.flatMap((game) =>
+    listToBuy(game, LOCAL_COLLECTION_SCOPE)
+      .filter((entry) => entry.addedAt > keptAt)
+      .map((entry) => ({ game, entry })),
+  )
+  return entries.length > 0 ? { scope, entries } : undefined
+}
+
+export function decideToBuyClaim(
+  { scope, entries }: ToBuyClaim,
+  decision: "add" | "keep" | "later",
+): void {
+  if (decision === "later") deferredClaims.add(scope)
+  else if (decision === "keep")
+    storage.set(
+      `${KEPT_KEY_PREFIX}.${scope}`,
+      Math.max(...entries.map(({ entry }) => entry.addedAt)),
+    )
+  else
+    for (const game of new Set(entries.map((offered) => offered.game))) {
+      const moved = entries.filter((offered) => offered.game === game).map(({ entry }) => entry)
+      const list = listToBuy(game, scope)
+      for (const entry of moved) {
+        const open = entry.done
+          ? undefined
+          : findOpenToBuyEntry(
+              list.filter(({ condition }) => condition === entry.condition),
+              entry,
+            )
+        if (open) list[list.indexOf(open)] = { ...open, quantity: open.quantity + entry.quantity }
+        else list.push(entry)
+      }
+      const ids = new Set(moved.map(({ id }) => id))
+      storage.set(keyFor(game, scope), JSON.stringify(list))
+      storage.set(
+        keyFor(game, LOCAL_COLLECTION_SCOPE),
+        JSON.stringify(
+          listToBuy(game, LOCAL_COLLECTION_SCOPE).filter((entry) => !ids.has(entry.id)),
+        ),
+      )
+    }
+  notify()
+}
+
+export function useToBuyClaim(): ToBuyClaim | undefined {
+  const revision = useToBuyRevision("all")
+  return useMemo(() => {
+    void revision
+    return unclaimedToBuy()
+  }, [revision])
 }
