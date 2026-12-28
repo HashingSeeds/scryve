@@ -457,6 +457,13 @@ const decks = {
     showCard: "Show {{card}}",
     searchLabel: "Search cards",
     placeholder: "Search by card name",
+    // Accessibility label for the share icon above card search results. Sends a link that opens the same search.
+    share: "Share search",
+    // Text sent with the link in the system share sheet. {{game}} is a card game's name, such as Magic.
+    shareMessage: "{{game}} card search on Scryve: {{url}}",
+    shareFailed: "Could not share this search",
+    // Shown after sharing on a browser with no share sheet: the search link is on the clipboard.
+    linkCopied: "Link copied",
     addTo: "Add to",
     inDeck: "In this deck",
     checking: "Checking commander eligibility…",

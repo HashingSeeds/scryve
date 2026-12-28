@@ -40,6 +40,7 @@ export function LibraryTabs({
   back,
   decksSystem,
   cardsGame,
+  searchQuery,
   historySource,
   scan,
 }: {
@@ -48,6 +49,7 @@ export function LibraryTabs({
   back: BackAction
   decksSystem?: string
   cardsGame?: string
+  searchQuery?: string
   historySource?: HistorySource
   scan?: boolean
 }) {
@@ -73,6 +75,11 @@ export function LibraryTabs({
       COLLECTION_GAMES.find((id) => id === decksSystem) ??
       playSystemId(localGameRepository.loadActiveGame()?.system),
   )
+  const [linkedQuery, setLinkedQuery] = useState(searchQuery)
+  const changeSearchGame = useCallback((next: CollectionGame) => {
+    setSearchGame(next)
+    setLinkedQuery(undefined)
+  }, [])
   const system = tab === "search" ? searchGame : tab === "cards" ? myCardsSystem : "all"
   const systemRef = useRef(system)
   systemRef.current = system
@@ -145,10 +152,11 @@ export function LibraryTabs({
                 active={focused && tab === "search"}
                 back={back}
                 system={searchGame}
+                initialQuery={linkedQuery}
                 scanning={Boolean(scanner)}
                 onScan={scanInto}
                 headerUtility={headerUtility}
-                onSystemChange={setSearchGame}
+                onSystemChange={changeSearchGame}
               />
             )}
           </View>
@@ -180,7 +188,7 @@ export function LibraryTabs({
         <CollectionScanner
           start={scanner}
           onGameChange={(next) => {
-            if (tab === "search") setSearchGame(next)
+            if (tab === "search") changeSearchGame(next)
             else if (system !== "all") setMyCardsSystem(next)
           }}
           onClose={() => {
@@ -276,6 +284,7 @@ const SearchTab = memo(function SearchTab({
   active,
   back,
   system,
+  initialQuery,
   scanning,
   onScan,
   headerUtility,
@@ -284,6 +293,7 @@ const SearchTab = memo(function SearchTab({
   active: boolean
   back: BackAction
   system: CollectionGame
+  initialQuery?: string
   scanning: boolean
   onScan: (place: ScanPlace) => void
   headerUtility: ReactElement
@@ -294,6 +304,7 @@ const SearchTab = memo(function SearchTab({
       surface="search"
       game={system}
       format={playSystemFormat(system)}
+      initialQuery={initialQuery}
       back={back}
       scanning={scanning}
       onScan={onScan}

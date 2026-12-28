@@ -148,6 +148,7 @@ type CollectionProps = {
   surface?: CollectionSurface
   game: CollectionSystem
   format?: string
+  initialQuery?: string
   back: BackAction
   onGameChange: (game: CollectionSystem) => void
   headerUtility?: ReactNode
@@ -172,6 +173,7 @@ function CollectionView({
   surface = "myCards",
   game,
   format,
+  initialQuery,
   back,
   onGameChange,
   headerUtility,
@@ -1203,6 +1205,7 @@ function CollectionView({
       <CardSearch
         game={concreteGame}
         format={activeFormat}
+        initialQuery={initialQuery}
         presentation="screen"
         back={
           view
