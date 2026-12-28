@@ -499,13 +499,15 @@ export function CardFocusDialog({
     ? (face.imageUrl ?? smallImageUrl)
     : (details?.imageUrl ?? card.imageUrl ?? smallImageUrl)
   const cachedThumbnailUrl = displayImageUrl === smallImageUrl ? undefined : smallImageUrl
-  const showsOtherPrinting =
-    faceIndex === 0 &&
-    focusedPrinting?.imageUrl !== undefined &&
-    focusedPrinting.imageUrl !== displayImageUrl
-  const printingThumbnailUrl = showsOtherPrinting
-    ? focusedPrinting.smallImageUrl
-    : cachedThumbnailUrl
+  const otherPrinting =
+    faceIndex === 0 && focusedPrinting && focusedPrinting.printingId !== initialPrintingId
+      ? focusedPrinting
+      : undefined
+  const printingImageUrl =
+    (faceIndex === 0 ? focusedPrinting?.imageUrl : undefined) ??
+    otherPrinting?.smallImageUrl ??
+    displayImageUrl
+  const printingThumbnailUrl = otherPrinting ? otherPrinting.smallImageUrl : cachedThumbnailUrl
   const imageAccessibilityLabel = [
     visibleName,
     visibleDetails?.typeLine,
@@ -574,11 +576,7 @@ export function CardFocusDialog({
                   testID="card-focus-image"
                   accessibilityLabel={imageAccessibilityLabel}
                   // why: the catalog stores front art only, so the back face keeps the face image.
-                  source={
-                    faceIndex === 0
-                      ? (focusedPrinting.imageUrl ?? displayImageUrl)
-                      : displayImageUrl
-                  }
+                  source={printingImageUrl}
                   placeholder={printingThumbnailUrl}
                   estimatedWidth={focusedImageWidth}
                   style={$cardImage}
@@ -590,9 +588,7 @@ export function CardFocusDialog({
                 cardId={faceIndex === 0 && !focusedPrinting.imageUrl ? card.cardId : undefined}
                 testID="card-focus-image"
                 accessibilityLabel={imageAccessibilityLabel}
-                source={
-                  faceIndex === 0 ? (focusedPrinting.imageUrl ?? displayImageUrl) : displayImageUrl
-                }
+                source={printingImageUrl}
                 placeholder={printingThumbnailUrl}
                 estimatedWidth={focusedImageWidth}
                 style={$cardImage}
