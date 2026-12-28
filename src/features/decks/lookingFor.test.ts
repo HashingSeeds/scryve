@@ -9,7 +9,7 @@ const cards = parseMagicCards(
     cards: [
       { name: "Goblin Guide", scryfallId: "guide", typeLine: "Creature — Goblin Scout" },
       { name: "Llanowar Elves", scryfallId: "elves", typeLine: "Creature — Elf Druid" },
-      { name: "Shock", scryfallId: "shock", typeLine: "Instant" },
+      { name: "Shock", scryfallId: "shock", typeLine: "Instant", manaCost: "{R}" },
     ],
   }),
 )
@@ -42,12 +42,18 @@ it("finds a card when any printing it could be is from a picked set", () => {
   expect(isLookedFor(unclear.slice(0, 1), picks, undefined)).toBe(false)
 })
 
+it("finds a card with any picked mana symbol", () => {
+  const shock = [printing("Shock")]
+  expect(isLookedFor(shock, { manaCost: ["U", "R"] }, cards)).toBe(true)
+  expect(isLookedFor(shock, { manaCost: ["R", "R"] }, cards)).toBe(false)
+})
+
 it("offers no price filter", () => {
   expect(LOOKING_FOR_FILTERS.map(({ id }) => id)).toEqual([
-    "type",
     "set",
-    "format",
     "rarity",
+    "type",
+    "format",
     "manaValue",
     "manaCost",
     "keyword",

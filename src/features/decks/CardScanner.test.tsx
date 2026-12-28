@@ -43,6 +43,12 @@ const solRing: CardPhotoText = {
   bottomLines: [line("C 0259", 600), line("FDN • EN", 625)],
 }
 
+function layOut(view: ReturnType<typeof render>) {
+  const layout = { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } } }
+  fireEvent(view.getByTestId("camera"), "layout", layout)
+  fireEvent(view.getByTestId("card-scan-frame-slot"), "layout", layout)
+}
+
 async function scanFrames(
   namesOnly: boolean,
   frames: CardPhotoText[],
@@ -69,9 +75,7 @@ async function scanFrames(
       />
     </ThemeProvider>,
   )
-  const layout = { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } } }
-  fireEvent(view.getByTestId("camera"), "layout", layout)
-  fireEvent(view.getByTestId("card-scan-frame-slot"), "layout", layout)
+  layOut(view)
   for (const frame of frames)
     await act(async () => {
       mockCamera.onText({ nativeEvent: frame })
@@ -536,7 +540,10 @@ describe("looking for cards from a set", () => {
   const sol = named("Sol Ring", "C 0259", "FDN • EN")
   const long = 400
 
-  async function lookForFoundations(props?: Partial<ComponentProps<typeof CardScanner>>) {
+  async function lookForFoundations(
+    props?: Partial<ComponentProps<typeof CardScanner>>,
+    before: CardPhotoText[] = [],
+  ) {
     catalogDb.replacePrintings(
       "mtg",
       [
@@ -559,7 +566,7 @@ describe("looking for cards from a set", () => {
     vibrate.mockClear()
     const onScanPrinting = jest.fn()
     const removeCard = jest.fn()
-    const { view } = await scanFrames(false, [], {
+    const { view } = await scanFrames(false, before, {
       onScanPrinting,
       removeCard,
       canLookFor: true,
@@ -641,6 +648,37 @@ describe("looking for cards from a set", () => {
     expect(view.getByText("1 of 1")).toBeTruthy()
     expect(view.queryByText(/12\.34/)).toBeNull()
     expect(view.queryByText("Price check, not saving")).toBeNull()
+  })
+
+  it("scans a card its set lock rejected once that set is picked", async () => {
+    const { view, onScanPrinting } = await lookForFoundations({ initialSetLock: "M10" }, [sol, sol])
+    expect(onScanPrinting).not.toHaveBeenCalled()
+    for (const frame of [sol, sol]) await sendFrame(frame)
+    expect(onScanPrinting).toHaveBeenCalledTimes(1)
+    expect(view.getByText("Match")).toBeTruthy()
+  })
+
+  it("keeps prices hidden after switching games and back", async () => {
+    const { view } = await lookForFoundations()
+    const scanner = (game: string) => (
+      <ThemeProvider initialContext="dark">
+        <CardScanner
+          game={game}
+          nameIndex={undefined}
+          singleton={false}
+          copiesInDeck={() => 0}
+          addCards={jest.fn()}
+          onScanPrinting={jest.fn()}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>
+    )
+    view.rerender(scanner("yugioh"))
+    view.rerender(scanner("mtg"))
+    layOut(view)
+    fireEvent.press(view.getByTestId("card-scan-settings"))
+    expect(view.getByTestId("card-scan-set-lock")).toBeTruthy()
+    expect(view.queryByTestId("card-scan-show-prices")).toBeNull()
   })
 
   it("shows no price control once anything is picked, even after clearing", async () => {

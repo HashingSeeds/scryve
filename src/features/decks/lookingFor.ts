@@ -16,11 +16,19 @@ const SET_FILTER = {
 // why: a price filter would let anyone comb a store's bulk for its few expensive cards.
 const LEFT_OUT: ReadonlySet<string> = new Set(["price", "power", "toughness"])
 
-/** why: picks here are a list of wants, so Elf and Goblin finds either, where a card search asks for both. */
+const PRINTING_FILTERS: ReadonlySet<string> = new Set(["set", "rarity"])
+
+/**
+ * why: picks here are a list of wants, so Elf and Goblin finds either, where a card search asks for both.
+ * Set and rarity come first because they work without the Magic card file, so the rest load in below them.
+ */
 export const LOOKING_FOR_FILTERS: readonly CardFilterDefinition[] = [
-  ...MAGIC_CARD_FILTERS.filter(({ id }) => id === "type"),
   SET_FILTER,
-  ...MAGIC_CARD_FILTERS.filter(({ id }) => id !== "type" && !LEFT_OUT.has(id)),
+  ...MAGIC_CARD_FILTERS.filter(({ id }) => id === "rarity"),
+  ...MAGIC_CARD_FILTERS.filter(({ id }) => id === "type"),
+  ...MAGIC_CARD_FILTERS.filter(
+    ({ id }) => id !== "type" && !PRINTING_FILTERS.has(id) && !LEFT_OUT.has(id),
+  ),
 ].map((filter) =>
   "match" in filter && filter.match === "all" ? { ...filter, match: "any" } : filter,
 )
@@ -34,7 +42,9 @@ const SOURCE = new Map<string, FilterField<LookedAtCard>>([
   ["set", { keys: [], read: (card) => [card.set] }],
 ])
 
-const PRINTING_FILTERS: ReadonlySet<string> = new Set(["set", "rarity"])
+export const PRINTING_LOOKING_FOR_FILTERS = LOOKING_FOR_FILTERS.filter(({ id }) =>
+  PRINTING_FILTERS.has(id),
+)
 
 /** why: set and rarity come with the printing; the other filters need the Magic card file. */
 export const needsCardFile = (picked: CardFilterState) =>
@@ -46,12 +56,19 @@ export function isLookedFor(
   picked: CardFilterState,
   cards: MagicCards | undefined,
 ) {
-  return printings.some((printing) =>
-    matchesCardFilters(
-      SOURCE,
-      { ...cards?.byName.get(printing.name), rarity: printing.rarity, set: setOption(printing) },
-      LOOKING_FOR_FILTERS,
-      picked,
-    ),
-  )
+  const symbols = picked.manaCost ?? []
+  const wants = symbols.length
+    ? [...new Set(symbols)].map((symbol) => ({
+        ...picked,
+        manaCost: symbols.filter((other) => other === symbol),
+      }))
+    : [picked]
+  return printings.some((printing) => {
+    const card = {
+      ...cards?.byName.get(printing.name),
+      rarity: printing.rarity,
+      set: setOption(printing),
+    }
+    return wants.some((want) => matchesCardFilters(SOURCE, card, LOOKING_FOR_FILTERS, want))
+  })
 }

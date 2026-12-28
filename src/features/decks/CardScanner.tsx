@@ -658,6 +658,8 @@ export function ScanReplacePickerSheet({
 // why: a game switch remounts only the session inside, so the Modal stays presented instead of sliding away and back.
 export function CardScanner(props: CardScannerProps) {
   const requestCloseRef = useRef<() => void>(undefined)
+  // why: clearing the picks or switching games must not turn the log into a price list of someone else's cards, so prices stay hidden until the scanner closes.
+  const [hidesPrices, setHidesPrices] = useState(false)
   useEffect(() => {
     void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(
       () => undefined,
@@ -666,7 +668,13 @@ export function CardScanner(props: CardScannerProps) {
   }, [])
   return (
     <Modal visible animationType="slide" onRequestClose={() => requestCloseRef.current?.()}>
-      <ScanSession key={props.game} {...props} requestCloseRef={requestCloseRef} />
+      <ScanSession
+        key={props.game}
+        {...props}
+        requestCloseRef={requestCloseRef}
+        hidesPrices={hidesPrices}
+        onHidePrices={() => setHidesPrices(true)}
+      />
     </Modal>
   )
 }
@@ -702,7 +710,11 @@ function ScanSession({
   onReplaceExtra,
   onClose,
   requestCloseRef,
+  hidesPrices,
+  onHidePrices,
 }: CardScannerProps & {
+  hidesPrices: boolean
+  onHidePrices: () => void
   requestCloseRef: RefObject<(() => void) | undefined>
 }) {
   const insets = useSafeAreaInsets()
@@ -724,8 +736,6 @@ function ScanSession({
   const [picks, setPicks] = useState<CardFilterState>({})
   const picked = pickedCount(LOOKING_FOR_FILTERS, picks)
   const looking = picked > 0
-  // why: clearing the picks must not turn the log into a price list of someone else's cards, so prices stay hidden until the scanner closes.
-  const [hidesPrices, setHidesPrices] = useState(false)
   const showPrices =
     !hidesPrices &&
     (priceCheck || (savedShowPrices === undefined ? defaultShowPrices : savedShowPrices === "1"))
@@ -2172,6 +2182,12 @@ function ScanSession({
     const confidence: ScanConfidence = namesOnly
       ? { ...CONFIDENT_SCAN, card: assessed.card }
       : assessed
+    const candidates =
+      judgment.printing === "ambiguous"
+        ? resolved.alternates.filter((row) => judgment.viablePrintings.includes(row.printingId))
+        : resolved.printing
+          ? [resolved.printing]
+          : []
     const existing = rescanTarget()
     if (existing && sameCardName(existing.name, step.match.name)) {
       if (!resolved.printing) return
@@ -2199,6 +2215,7 @@ function ScanSession({
           finish: confidence.finish === "green",
         },
         fromUser: false,
+        candidates,
       })
       updateCard(existing.id, { confidence })
       noteAccepted(
@@ -2250,12 +2267,7 @@ function ScanSession({
         bottomLines: step.bottomLines,
         visualPick: visualPickOf(resolved),
         symbolOnly: isSymbolOnlyPrinting(judgment),
-        candidates:
-          judgment.printing === "ambiguous"
-            ? resolved.alternates.filter((row) => judgment.viablePrintings.includes(row.printingId))
-            : resolved.printing
-              ? [resolved.printing]
-              : [],
+        candidates,
       },
     )?.id
     holdCameraAdd(scan, frameKey, scanId)
@@ -2514,6 +2526,7 @@ function ScanSession({
       buylistCents?: number
       confirmed?: { card?: boolean; printing?: boolean; finish?: boolean }
       fromUser?: boolean
+      candidates?: readonly CatalogPrinting[]
     },
   ) {
     const { printing } = edit
@@ -2592,9 +2605,15 @@ function ScanSession({
       updatePendingOffer({ ...pendingOfferRef.current, card: nextCard })
       return
     }
-    if (target.looked === "skipped") {
+    const looked =
+      looking && target.looked ? lookedAt(edit.candidates ?? [printing]) : target.looked
+    // why: a match the player corrected by hand stays; only the scanner's own rescan may drop it.
+    if (
+      target.looked === "skipped" ||
+      (target.looked && edit.fromUser === false && looked === "skipped")
+    ) {
       if (tally) tally.confidence = nextConfidence
-      relook(target, change, lookedAt([printing]))
+      relook(target, change, looked ?? "skipped")
       return
     }
     const queued = waiting.current.find((item) => item.id === target.id)
@@ -2654,12 +2673,19 @@ function ScanSession({
     })
   }
 
+  function forgetSetLockRejections() {
+    const heldName = scanFrameName(scanState.current.held)
+    if (heldName && rejectedBySetLock.current.has(heldName)) {
+      releaseHeld(scanState.current)
+      setStatus("looking")
+    }
+    rejectedBySetLock.current.clear()
+  }
+
   function applySetLock(next: string) {
     setSetLock(next)
     setSetLockDraft(next)
-    const heldName = scanFrameName(scanState.current.held)
-    if (heldName && rejectedBySetLock.current.has(heldName)) releaseHeld(scanState.current)
-    rejectedBySetLock.current.clear()
+    forgetSetLockRejections()
     // why: refining under the new lock could move the card just added to another printing.
     scanState.current.lastAccepted = undefined
     setUpgradeWindowEndsAt(undefined)
@@ -4764,7 +4790,9 @@ function ScanSession({
               picked={picks}
               onChange={(next) => {
                 setPicks(next)
-                if (pickedCount(LOOKING_FOR_FILTERS, next) > 0) setHidesPrices(true)
+                if (pickedCount(LOOKING_FOR_FILTERS, next) === 0) return
+                forgetSetLockRejections()
+                onHidePrices()
               }}
               onDone={() => setSettingsSheet(undefined)}
             />

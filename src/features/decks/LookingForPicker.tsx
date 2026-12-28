@@ -13,7 +13,7 @@ import type { ThemedStyle } from "@/theme/types"
 import { CardFilterGroup } from "./CardFilterGroup"
 import { pickedCount, type CardFilterState } from "./cardFilters"
 import { filterOptions, type MagicCards } from "./localMagicSearch"
-import { LOOKING_FOR_FILTERS, setOption } from "./lookingFor"
+import { LOOKING_FOR_FILTERS, PRINTING_LOOKING_FOR_FILTERS, setOption } from "./lookingFor"
 
 /** why: what the scanner buzzes for while it goes through a stack. */
 export function LookingForPicker({
@@ -31,6 +31,7 @@ export function LookingForPicker({
 }) {
   const { themed } = useAppTheme()
   const sets = useMemo(() => catalogDb.listSets(game).map(setOption).sort(), [game])
+  const filters = magicCards ? LOOKING_FOR_FILTERS : PRINTING_LOOKING_FOR_FILTERS
   return (
     <>
       <Text preset="subheading" tx="decks:cardScan.lookingFor" />
@@ -40,9 +41,9 @@ export function LookingForPicker({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
-        {LOOKING_FOR_FILTERS.map((filter, index) => {
+        {filters.map((filter, index) => {
           const group = filter.group ?? filter
-          const startsGroup = LOOKING_FOR_FILTERS[index - 1]?.group?.id !== group.id
+          const startsGroup = filters[index - 1]?.group?.id !== group.id
           return (
             <CardFilterGroup
               key={filter.id}
@@ -53,7 +54,7 @@ export function LookingForPicker({
                 filter.id === "set"
                   ? sets
                   : filter.options === "cards"
-                    ? filterOptions(magicCards, LOOKING_FOR_FILTERS, filter.id)
+                    ? filterOptions(magicCards, filters, filter.id)
                     : filter.options === "range"
                       ? []
                       : filter.options
