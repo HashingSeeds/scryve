@@ -5,6 +5,7 @@ import type {
   CatalogDb,
   CatalogPrice,
   CatalogPrinting,
+  CatalogSet,
   CatalogStoreCondition,
 } from "./catalogDbTypes"
 import { tokenPrintedName } from "../../convex/lib/cardPricing"
@@ -908,8 +909,8 @@ const nativeCatalogDb: CatalogDb = {
   },
 
   listSets(game) {
-    return openCatalogNativeDb().getAllSync<Pick<CatalogPrinting, "setCode" | "setName">>(
-      "SELECT set_code AS setCode, MAX(set_name) AS setName FROM printings WHERE game = ? GROUP BY set_code",
+    return openCatalogNativeDb().getAllSync<CatalogSet>(
+      "SELECT set_code AS setCode, MAX(set_name) AS setName, COUNT(*) AS printings FROM printings WHERE game = ? GROUP BY set_code",
       [game],
     )
   },

@@ -635,6 +635,27 @@ describe("looking for cards from a set", () => {
     expect(onScanPrinting).toHaveBeenCalledTimes(1)
   })
 
+  it("keeps a match the player corrects to a printing outside the picks", async () => {
+    const onUpdatePrinting = jest.fn(() => true)
+    const { view, removeCard } = await lookForFoundations({ onUpdatePrinting })
+    const [fdn] = catalogDb.findPrintingsByName("mtg", "sol ring")
+    catalogDb.replacePrintings(
+      "mtg",
+      [fdn, { ...fdn, printingId: "c21-sol", setCode: "c21", collectorNumber: "263" }],
+      "v3",
+    )
+    for (const frame of [sol, sol]) await sendFrame(frame)
+    fireEvent.press(view.getByTestId("card-scan-bar-set"))
+    await act(async () => fireEvent.press(view.getByTestId("printing-option-c21-sol")))
+    expect(view.getByText("C21")).toBeTruthy()
+    expect(onUpdatePrinting).toHaveBeenCalledWith(
+      expect.any(Number),
+      expect.objectContaining({ printingId: "c21-sol" }),
+    )
+    expect(view.queryByTestId("card-scan-no-match")).toBeNull()
+    expect(removeCard).not.toHaveBeenCalled()
+  })
+
   it("brings back a skipped card that was removed from the log", async () => {
     const { view, onScanPrinting } = await lookForFoundations()
     for (const frame of [bolt, bolt]) await sendFrame(frame)

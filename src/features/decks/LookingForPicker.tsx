@@ -5,7 +5,7 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller"
 import { Button } from "@/components/Button"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
-import { useCatalogSync } from "@/features/collection/catalogSync"
+import { catalogSetYears, useCatalogSync } from "@/features/collection/catalogSync"
 import { cardFilterLabel, cardFilterOptionLabel } from "@/features/game/playSystems"
 import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
@@ -33,7 +33,16 @@ export function LookingForPicker({
   const { version } = useCatalogSync(game, false)
   const sets = useMemo(() => {
     void version
-    return catalogDb.listSets(game).map(setOption).sort()
+    const years = catalogSetYears(game)
+    const thisYear = new Date().getFullYear()
+    const year = (setCode: string) => {
+      const released = years.get(setCode.toLowerCase()) ?? 0
+      return released > thisYear ? -1 : released
+    }
+    return catalogDb
+      .listSets(game)
+      .sort((a, b) => year(b.setCode) - year(a.setCode) || b.printings - a.printings)
+      .map(setOption)
   }, [game, version])
   const filters = magicCards ? LOOKING_FOR_FILTERS : PRINTING_LOOKING_FOR_FILTERS
   return (
