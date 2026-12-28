@@ -676,6 +676,29 @@ describe("scanSession incremental tracking", () => {
     ])
   })
 
+  it("counts other stores' prices in a price check only while the player counts them", () => {
+    catalogDb.replacePrices("mtg", [{ ...initialPrices[0], source: "cardkingdom" }])
+    render(
+      <ThemeProvider>
+        <CollectionScanner start={scanStart("mtg")} onGameChange={jest.fn()} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    act(() =>
+      capturedScanner?.onScanPrinting?.({
+        id: 1,
+        name: "Sol Ring",
+        cardId: "oracle-sol",
+        printingId: "fdn-259",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "en",
+      }),
+    )
+    expect(capturedScanner?.sessionTotalCents).toBe(0)
+    act(() => storage.set("collection.otherStorePrices", "count"))
+    expect(capturedScanner?.sessionTotalCents).toBe(200)
+  })
+
   it("keeps a corrected card where the misread one went after the destination changes", () => {
     const binder = createBinder({ kind: "binder", name: "Trade", game: "mtg" })
     const scan = (id: number, replacesId?: number) =>

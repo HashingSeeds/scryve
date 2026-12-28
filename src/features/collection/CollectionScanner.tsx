@@ -17,6 +17,7 @@ import { COLLECTION_GAMES, type CollectionSystem } from "./collectionGames"
 import { listPlaces, placeActions } from "./collectionPlaces"
 import { getCollectionEntry, listBinders, useCollectionRevision } from "./collectionStore"
 import { collectionTotals } from "./collectionView"
+import { useOtherStores } from "./otherStores"
 import {
   addScannedCopy,
   changeScannedCopy,
@@ -76,8 +77,11 @@ export function CollectionScanner({
   const sync = useCatalogSync(game, true)
   const jaCatalogGame = localizedCatalogGame(game, "ja")
   const jaSync = useCatalogSync(jaCatalogGame, false)
+  const { choice: otherStores } = useOtherStores()
   const priceVersionKey =
-    jaCatalogGame === game ? `${game}:${sync.version}` : `${game}:${sync.version}:${jaSync.version}`
+    jaCatalogGame === game
+      ? `${game}:${otherStores}:${sync.version}`
+      : `${game}:${otherStores}:${sync.version}:${jaSync.version}`
   const lastPriceKey = useRef(priceVersionKey)
 
   const saved = useRef(createScanSession())

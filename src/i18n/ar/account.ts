@@ -78,6 +78,11 @@ export default {
         Holo: "الهولو",
       },
     },
+    prices: "أسعار البطاقات",
+    otherStores: {
+      label: "عند توفر السعر لدى متجر آخر فقط",
+      helper: "يأتي سعر TCGplayer أولًا دائمًا. يضيف «احتساب» سعر المتجر الآخر إلى إجمالياتك.",
+    },
     notifications: {
       heading: "الإشعارات",
       feedbackReplies: "الردود على الملاحظات",

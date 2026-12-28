@@ -78,6 +78,12 @@ export default {
         Holo: "ホロ",
       },
     },
+    prices: "カード価格",
+    otherStores: {
+      label: "他のストアにのみ価格がある場合",
+      helper:
+        "TCGplayerの価格が常に優先されます。「含める」にすると、他のストアの価格を合計に加えます。",
+    },
     notifications: {
       heading: "通知",
       feedbackReplies: "フィードバックへの返信",

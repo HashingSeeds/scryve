@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react"
 
 import { onStorageClear, storage } from "@/utils/storage"
 
+import type { CardPrice, OtherStore } from "./cardPricing"
 import {
   currentCollectionScope,
   LOCAL_COLLECTION_SCOPE,
@@ -23,6 +24,8 @@ export interface ToBuyEntry {
   quantity: number
   /** why: the retail price at add time; the list total stays honest even while prices sync. */
   priceCents?: number
+  /** why: set when that price is not TCGplayer's, so the row names the store and the total follows the player's choice. */
+  priceStore?: OtherStore
   addedAt: number
   done: boolean
 }
@@ -138,6 +141,10 @@ function findToBuyEntry(
   )
 }
 
+export function toBuyPrice(entry: ToBuyEntry): CardPrice | undefined {
+  return entry.priceCents ? { cents: entry.priceCents, store: entry.priceStore } : undefined
+}
+
 export function toBuyQuantity(
   list: readonly ToBuyEntry[],
   card: Pick<ToBuyEntry, "name" | "printingId">,
@@ -194,8 +201,10 @@ export function addMissingToToBuy(
       addedAt: Date.now(),
       done: false,
     }
-    if (priceCents === undefined) delete entry.priceCents
-    else entry.priceCents = priceCents
+    if (priceCents === undefined) {
+      delete entry.priceCents
+      delete entry.priceStore
+    } else entry.priceCents = priceCents
     if (card.condition === undefined) delete entry.condition
     list.push(entry)
   }
@@ -238,7 +247,7 @@ export function setToBuyCondition(
   game: CollectionGame,
   id: string,
   condition: CardCondition | undefined,
-  priceCents?: number,
+  price?: CardPrice,
 ): void {
   storage.set(
     keyFor(game),
@@ -248,7 +257,10 @@ export function setToBuyCondition(
         const next: ToBuyEntry = { ...entry }
         if (condition === undefined) delete next.condition
         else next.condition = condition
-        if (priceCents !== undefined && priceCents > 0) next.priceCents = priceCents
+        if (price) {
+          next.priceCents = price.cents
+          next.priceStore = price.store
+        }
         return next
       }),
     ),

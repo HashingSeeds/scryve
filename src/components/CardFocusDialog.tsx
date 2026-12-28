@@ -31,11 +31,14 @@ import { Sheet } from "@/components/Sheet"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import {
-  bestRetailCentsByPrinting,
+  bestPriceByPrinting,
   listCardPrintings,
-  preferredFinish,
+  type CardPrice,
+  type OtherStore,
 } from "@/features/collection/cardPricing"
 import { useCatalogSync } from "@/features/collection/catalogSync"
+import { cardPriceText } from "@/features/collection/MissingPrice"
+import { useOtherStores } from "@/features/collection/otherStores"
 import { PrintingList } from "@/features/collection/PrintingList"
 import { supportsCardPricing } from "@/features/collection/systemCapabilities"
 import { readCardFaces } from "@/features/decks/cardFaces"
@@ -51,7 +54,7 @@ import { gameRules } from "@/features/rules/gameRules"
 import type { KeywordRule } from "@/features/rules/keywords"
 import { lookupKeywordReminder, useKeywordRemindersVersion } from "@/features/rules/localCards"
 import { loadStoredRules } from "@/features/rules/rulesSource"
-import { formatCopies, formatCurrency, formatList, joinParts } from "@/i18n/format"
+import { formatCopies, formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
@@ -84,6 +87,7 @@ export type BuyPrinting = {
   setCode?: string
   collectorNumber?: string
   priceCents?: number
+  priceStore?: OtherStore
 }
 
 export type FocusedCardDetails = {
@@ -270,9 +274,9 @@ export function CardFocusDialog({
     )
   }, [showCycler, card.game, card.cardId, card.name, version])
   const printingPrices = useMemo(() => {
-    if (!showCycler || !card.game || printings.length === 0) return new Map<string, number>()
+    if (!showCycler || !card.game || printings.length === 0) return new Map<string, CardPrice>()
     void version
-    return bestRetailCentsByPrinting(
+    return bestPriceByPrinting(
       card.game,
       printings.map((item) => item.printingId),
     )
@@ -310,13 +314,14 @@ export function CardFocusDialog({
         }),
     [cycle],
   )
+  useOtherStores()
   const printingPrice = focusedPrinting ? printingPrices.get(focusedPrinting.printingId) : undefined
   const printingBarText = focusedPrinting
     ? joinParts([
         focusedPrinting.setCode.toUpperCase(),
         focusedPrinting.collectorNumber ? `#${focusedPrinting.collectorNumber}` : undefined,
         translate("decks:cardScan.condition.NM"),
-        printingPrice ? formatCurrency(printingPrice) : undefined,
+        printingPrice && cardPriceText(printingPrice),
       ])
     : ""
   const buyPrinting: BuyPrinting = {
@@ -327,7 +332,8 @@ export function CardFocusDialog({
     cardId: focusedPrinting?.cardId ?? card.cardId,
     setCode: focusedPrinting ? focusedPrinting.setCode : card.setCode,
     collectorNumber: focusedPrinting ? focusedPrinting.collectorNumber : card.collectorNumber,
-    priceCents: printingPrice,
+    priceCents: printingPrice?.cents,
+    priceStore: printingPrice?.store,
   }
   const bought = onBuy && toBuyCount ? toBuyCount(buyPrinting) : 0
   useEffect(() => {
@@ -784,8 +790,7 @@ export function CardFocusDialog({
             fill
             printings={printings}
             selectedPrintingId={focusedPrinting?.printingId}
-            priceCents={(item) => printingPrices.get(item.printingId)}
-            finishOf={(item) => preferredFinish(item)}
+            price={(item) => printingPrices.get(item.printingId)}
             onPick={(item) => {
               setSelectedPrintingId(item.printingId)
               setPrintingsOpen(false)

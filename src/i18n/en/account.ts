@@ -88,6 +88,17 @@ const account = {
         Holo: "Holo",
       },
     },
+    // Heading over settings about card prices.
+    prices: "Card prices",
+    otherStores: {
+      // Label over three buttons (Count, Show only, Hide): what to do with a price from a store other than TCGplayer.
+      label: "When only another store has a price",
+      // "Count" is the name of the first button; use that button's exact label.
+      // ja: The button is 「含める」.
+      // ko: The button is '포함'. Say 판매처 for store, as in the label above.
+      helper:
+        "TCGplayer's price always comes first. Count adds the other store's price to your totals.",
+    },
     notifications: {
       heading: "Notifications",
       feedbackReplies: "Feedback replies",

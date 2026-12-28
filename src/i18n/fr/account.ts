@@ -78,6 +78,12 @@ export default {
         Holo: "Holo",
       },
     },
+    prices: "Prix des cartes",
+    otherStores: {
+      label: "Quand seule une autre boutique a un prix",
+      helper:
+        "Le prix TCGplayer passe toujours en premier. « Compter » ajoute le prix de l’autre boutique à vos totaux.",
+    },
     notifications: {
       heading: "Notifications",
       feedbackReplies: "Réponses à vos retours",

@@ -78,6 +78,12 @@ export default {
         Holo: "होलो",
       },
     },
+    prices: "कार्ड की कीमतें",
+    otherStores: {
+      label: "जब सिर्फ़ किसी दूसरे स्टोर पर कीमत हो",
+      helper:
+        "TCGplayer की कीमत हमेशा पहले आती है। “गिनें” से दूसरे स्टोर की कीमत आपके टोटल में जुड़ती है।",
+    },
     notifications: {
       heading: "नोटिफ़िकेशन",
       feedbackReplies: "फ़ीडबैक के जवाब",

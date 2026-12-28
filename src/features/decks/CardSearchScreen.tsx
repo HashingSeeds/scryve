@@ -56,6 +56,7 @@ import {
   listCollectionEntries,
   useCollectionRevision,
 } from "@/features/collection/collectionStore"
+import { useOtherStores } from "@/features/collection/otherStores"
 import {
   addScannedCopy,
   changeScannedCopy,
@@ -2104,6 +2105,7 @@ export function CardSearch({
         )
   const strayDeckMatches = inDeckMatches?.filter((card) => !shownNames.has(card.name.toLowerCase()))
 
+  useOtherStores()
   const resultsMeta = useMemo(() => {
     void collectionRevision
     void catalogSync.version
@@ -2447,7 +2449,7 @@ export function CardSearch({
                         }}
                       />
                       <CardMetaStrip
-                        priceCents={meta?.priceCents}
+                        price={meta?.price}
                         owned={meta?.owned}
                         reserveSpace={reserveCardMetaSpace}
                       />
@@ -2514,7 +2516,7 @@ export function CardSearch({
                         )}
                       />
                       <CardMetaStrip
-                        priceCents={meta?.priceCents}
+                        price={meta?.price}
                         owned={meta?.owned}
                         reserveSpace={reserveCardMetaSpace}
                       />
@@ -2573,7 +2575,7 @@ export function CardSearch({
                         />
                       ) : null}
                       <CardMetaStrip
-                        priceCents={meta?.priceCents}
+                        price={meta?.price}
                         owned={meta?.owned}
                         reserveSpace={reserveCardMetaSpace}
                       />
@@ -2657,7 +2659,7 @@ export function CardSearch({
                     style={$tileImage}
                   />
                   <CardMetaStrip
-                    priceCents={meta?.priceCents}
+                    price={meta?.price}
                     owned={meta?.owned}
                     compact
                     reserveSpace={reserveCardMetaSpace}
@@ -2699,7 +2701,7 @@ export function CardSearch({
                     </Text>
                   ) : null}
                   <CardMetaStrip
-                    priceCents={meta?.priceCents}
+                    price={meta?.price}
                     owned={meta?.owned}
                     reserveSpace={reserveCardMetaSpace}
                   />

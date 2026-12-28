@@ -8,6 +8,7 @@
       "@/utils/analytics": ["scripts/replay/shims/analytics.ts"],
       "@/devtools/devNetwork": ["scripts/replay/shims/devNetwork.ts"],
       "expo-network": ["scripts/replay/shims/expoNetwork.ts"],
+      "react-native-mmkv": ["scripts/replay/shims/mmkv.ts"],
       "@/*": ["src/*"]
     }
   },

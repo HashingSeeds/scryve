@@ -135,7 +135,7 @@ describe("collection SQLite scale benchmark (30,000 cards)", () => {
     expect(metaBatchSpy).toHaveBeenCalledTimes(1)
     expect(metaPerRowSpy).not.toHaveBeenCalled()
     expect(deckMeta.size).toBe(100)
-    expect(deckMeta.get(deckCards[0])).toEqual({ priceCents: 100, owned: 15, needed: 1 })
+    expect(deckMeta.get(deckCards[0])).toEqual({ price: { cents: 100 }, owned: 15, needed: 1 })
     expect(tDeckMetaMs).toBeLessThan(250)
 
     const tSearchMetaStart = performance.now()
@@ -144,7 +144,7 @@ describe("collection SQLite scale benchmark (30,000 cards)", () => {
     expect(metaBatchSpy).toHaveBeenCalledTimes(2)
     expect(metaPerRowSpy).not.toHaveBeenCalled()
     expect(searchMeta.size).toBe(60)
-    expect(searchMeta.get(deckCards[0])).toEqual({ priceCents: 100, owned: 15 })
+    expect(searchMeta.get(deckCards[0])).toEqual({ price: { cents: 100 }, owned: 15 })
     expect(tSearchMetaMs).toBeLessThan(250)
     metaBatchSpy.mockRestore()
     metaPerRowSpy.mockRestore()
