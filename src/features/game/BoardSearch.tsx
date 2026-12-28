@@ -24,7 +24,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import type { AccountEntry } from "@/components/AppUtilityMenu"
 import { CardFocusDialog } from "@/components/CardFocusDialog"
-import { Icon } from "@/components/Icon"
+import { PressableIcon, Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import { TextField, type TextFieldAccessoryProps } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
@@ -105,6 +105,10 @@ const KEEP_FOCUS =
   Platform.OS === "web"
     ? { onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault() }
     : {}
+
+function canScan(system: SystemId | undefined) {
+  return canReadCardText && (!system || supportsCardScanning(system))
+}
 
 /** why: the open game menu's search, so a card, a rule, a setting or a screen is two taps from the board. */
 export function BoardSearch({
@@ -282,6 +286,18 @@ export function BoardSearch({
                 containerStyle={$fieldSlot}
                 style={themed($input)}
               />
+              {!searching && canScan(system) ? (
+                <PressableIcon
+                  testID="board-search-scan"
+                  icon="camera"
+                  size={ROW_GLYPH}
+                  color={colors.board.accent}
+                  accessibilityRole="button"
+                  accessibilityLabel={translate("board:search.scanCard")}
+                  containerStyle={$scan}
+                  onPress={() => leave(() => openCards(system, "scan"))}
+                />
+              ) : null}
               {searching ? (
                 <Pressable
                   testID="board-search-cancel"
@@ -469,7 +485,7 @@ function BoardSearchResults({
       label: screenLabels[screen],
     })),
     settings: listsSettings ? settings : [],
-    scan: canReadCardText && (!system || supportsCardScanning(system)),
+    scan: canScan(system),
   })
   // why: told only while the box holds a real query, so an idle menu opening adds no capture work.
   const reportRuleSearch = useRulesSearchAnalytics(
@@ -841,6 +857,12 @@ const $box: ThemedStyle<ViewStyle> = ({ colors }) => ({
 })
 const $fieldRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $fieldSlot: ViewStyle = { flex: 1 }
+const $scan: ViewStyle = {
+  width: 44,
+  height: FIELD_HEIGHT,
+  alignItems: "center",
+  justifyContent: "center",
+}
 // why: Cancel sits inside the box, so the box keeps its width when searching starts.
 const $cancel: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   alignSelf: "stretch",

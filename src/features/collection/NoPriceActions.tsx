@@ -12,7 +12,7 @@ import { openUrl } from "@/utils/openUrl"
 
 import { otherStorePrice } from "./cardPricing"
 import { ensureCheckoutPricesFresh } from "./catalogSync"
-import { useHideOtherStores } from "./MissingPrice"
+import { useOtherStores } from "./otherStores"
 import { tcgplayerCardUrl } from "./storeLinks"
 import { STORES } from "./systemCapabilities"
 
@@ -29,7 +29,8 @@ export function NoPriceActions({
 }) {
   const { themed, theme } = useAppTheme()
   const [refresh, setRefresh] = useState<"pending" | "latest" | "failed">()
-  const [hidden, setHidden] = useHideOtherStores()
+  const { choice, choose } = useOtherStores()
+  const hidden = choice === "hide"
   const other = otherStorePrice(game, printing.printingId, finish)
   return (
     <View testID="no-price-actions">
@@ -47,7 +48,7 @@ export function NoPriceActions({
           <TextAction
             testID="other-store-toggle"
             tx={hidden ? "decks:collection.showOtherStores" : "decks:collection.hideOtherStores"}
-            onPress={() => setHidden(!hidden)}
+            onPress={() => choose(hidden ? "show" : "hide")}
           />
         </View>
       ) : null}

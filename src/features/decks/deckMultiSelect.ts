@@ -1,4 +1,4 @@
-import { bestRetailCentsForIds, resolveCardPrintings } from "@/features/collection/cardPricing"
+import { bestPricesForIds, resolveCardPrintings } from "@/features/collection/cardPricing"
 import { resolveDeckCardRowMeta } from "@/features/collection/cardRowMeta"
 import { computeDeckOwnership } from "@/features/collection/deckOwnership"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
@@ -125,12 +125,11 @@ export function addSelectedCardsToToBuy(game: CollectionGame, cards: readonly De
     ownership.items.map((item) => item.card),
   )
   const fallbackIds = ownership.items.map((item, index) => {
-    const metaPrice = metaByCard.get(item.card)?.priceCents
-    return metaPrice === undefined ? resolvedPrintings[index]?.printing?.printingId : undefined
+    return metaByCard.get(item.card)?.price === undefined
+      ? resolvedPrintings[index]?.printing?.printingId
+      : undefined
   })
-  const fallbackPrices = fallbackIds.some(Boolean)
-    ? bestRetailCentsForIds(game, fallbackIds)
-    : undefined
+  const fallbackPrices = fallbackIds.some(Boolean) ? bestPricesForIds(game, fallbackIds) : undefined
 
   return addMissingToToBuy(
     game,
@@ -138,7 +137,7 @@ export function addSelectedCardsToToBuy(game: CollectionGame, cards: readonly De
       const resolved = resolvedPrintings[index]?.printing
       const printingId = resolved?.printingId ?? item.printingId
       const cardId = resolved?.cardId ?? (item.cardId.startsWith("name:") ? undefined : item.cardId)
-      const priceCents = metaByCard.get(item.card)?.priceCents ?? fallbackPrices?.[index]
+      const price = metaByCard.get(item.card)?.price ?? fallbackPrices?.[index]
       return {
         name: item.name,
         printingId,
@@ -146,7 +145,8 @@ export function addSelectedCardsToToBuy(game: CollectionGame, cards: readonly De
         setCode: resolved?.setCode,
         collectorNumber: resolved?.collectorNumber,
         quantity: item.needed,
-        priceCents,
+        priceCents: price?.cents,
+        priceStore: price?.store,
       }
     }),
   )

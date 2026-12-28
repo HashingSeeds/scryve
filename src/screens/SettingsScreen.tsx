@@ -10,6 +10,7 @@ import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import { Switch } from "@/components/Toggle/Switch"
 import { ValueField } from "@/components/ValueField"
+import { OTHER_STORES_CHOICES, useOtherStores } from "@/features/collection/otherStores"
 import { affiliateLinksEnabled, setAffiliateLinksEnabled } from "@/features/collection/storeLinks"
 import { MAX_PLAYERS, MIN_PLAYERS } from "@/features/game/domain"
 import { GameTypeList } from "@/features/game/GameTypeList"
@@ -113,6 +114,7 @@ export function SettingsScreen({
   const [copyStatus, setCopyStatus] = useState<CopyStatus>("idle")
   const [sharing, setSharing] = useState(analyticsEnabled)
   const [storeLinks, setStoreLinks] = useState(affiliateLinksEnabled)
+  const otherStores = useOtherStores()
   const [analyticsError, setAnalyticsError] = useState("")
   const update = (changes: Partial<LocalSettings>) => {
     const next = { ...settings, ...changes }
@@ -269,6 +271,24 @@ export function SettingsScreen({
             />
           </SettingsAnchor>
         ) : null}
+        <Text tx="account:settings.prices" preset="subheading" accessibilityRole="header" />
+        <SettingsAnchor id="otherStores">
+          <Text tx="account:settings.otherStores.label" style={themed($label)} />
+          <Text tx="account:settings.otherStores.helper" size="xs" />
+        </SettingsAnchor>
+        <View style={themed($row)}>
+          {OTHER_STORES_CHOICES.map((choice) => (
+            <ChoiceButton
+              key={choice}
+              compact
+              testID={`other-stores-${choice}`}
+              tx={`decks:collection.otherStoresChoice.${choice}`}
+              selected={otherStores.choice === choice}
+              style={themed($choice)}
+              onPress={() => otherStores.choose(choice)}
+            />
+          ))}
+        </View>
         {notifications ? (
           <>
             <Text

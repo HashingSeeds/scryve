@@ -8,7 +8,8 @@ const account = {
     subtitle: "Use an existing account or create a free one.",
   },
   // ja: Stay means they are kept, not deleted: ローカルゲームはこのデバイスに残ります。 Never 保存されます.
-  localGamesStay: "Local games stay on this device.",
+  localGamesStay:
+    "Local games stay on this device. Ones you added to this account show again when you sign back in.",
   legal: {
     heading: "Legal",
     privacyPolicy: "Privacy Policy",
@@ -87,6 +88,17 @@ const account = {
         Prism: "Prism",
         Holo: "Holo",
       },
+    },
+    // Heading over settings about card prices.
+    prices: "Card prices",
+    otherStores: {
+      // Label over three buttons (Count, Show only, Hide): what to do with a price from a store other than TCGplayer.
+      label: "When only another store has a price",
+      // "Count" is the name of the first button; use that button's exact label.
+      // ja: The button is 「含める」.
+      // ko: The button is '포함'. Say 판매처 for store, as in the label above.
+      helper:
+        "TCGplayer's price always comes first. Count adds the other store's price to your totals.",
     },
     notifications: {
       heading: "Notifications",
@@ -247,7 +259,7 @@ const account = {
       local: {
         // ja: Stay means they are kept, not deleted: ローカルゲームはこのデバイスに残ります. Never 保存されます.
         title: "Local games stay on this device",
-        body: "Offline game history is stored only on this device. It is not linked to your account and is not remotely erased.",
+        body: "The offline games in History on this device stay there, including ones you added to your account.",
       },
       feedback: {
         title: "Feedback sent without your account stays",

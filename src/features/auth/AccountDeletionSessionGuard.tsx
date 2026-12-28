@@ -9,7 +9,7 @@ import {
 } from "@/features/auth/accountDeletionReceiptStore"
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { writeSessionHint } from "@/features/auth/sessionHint"
-import { LocalGameRepository } from "@/features/game/localPersistence"
+import { localGameRepository } from "@/features/game/localPersistence"
 
 import { api } from "../../../convex/_generated/api"
 
@@ -34,12 +34,13 @@ function SignedInDeletionGuard() {
       isValidReceiptToken(deletion.receiptToken) &&
       loadAccountDeletionReceiptToken() !== deletion.receiptToken
     ) {
-      new LocalGameRepository().resetAnalyticsId()
+      localGameRepository.resetAnalyticsId()
       saveAccountDeletionReceiptToken(deletion.receiptToken)
     }
+    if (auth.userId) localGameRepository.releaseAccountGames(auth.userId)
     writeSessionHint({ userId: null, signedOutByUser: true })
     void clerk.signOut().catch(() => undefined)
-  }, [auth.isSignedIn, clerk, deletion])
+  }, [auth.isSignedIn, auth.userId, clerk, deletion])
 
   return null
 }

@@ -45,6 +45,7 @@ export default {
     cards: "कार्ड",
     myCards: "मेरे कार्ड",
     search: "सर्च",
+    scan: "स्कैन करें",
     history: "हिस्ट्री",
     events: "इवेंट",
     play: "खेलें",

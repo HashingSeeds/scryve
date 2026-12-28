@@ -8,3 +8,5 @@ export const COLLECTION_GAMES: readonly CollectionGame[] = VISIBLE_SYSTEM_IDS
 export function collectionGameLabel(game: string) {
   return playSystemShortLabel(game)
 }
+
+export type CollectionSystem = CollectionGame | "all"

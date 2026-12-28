@@ -457,6 +457,13 @@ const decks = {
     showCard: "Show {{card}}",
     searchLabel: "Search cards",
     placeholder: "Search by card name",
+    // Accessibility label for the share icon above card search results. Sends a link that opens the same search.
+    share: "Share search",
+    // Text sent with the link in the system share sheet. {{game}} is a card game's name, such as Magic.
+    shareMessage: "{{game}} card search on Scryve: {{url}}",
+    shareFailed: "Could not share this search",
+    // Shown after sharing on a browser with no share sheet: the search link is on the clipboard.
+    linkCopied: "Link copied",
     addTo: "Add to",
     inDeck: "In this deck",
     checking: "Checking commander eligibility…",
@@ -533,6 +540,9 @@ const decks = {
     // How many cards this scanner session has added to the deck.
     addedCount_one: "{{count}} added",
     addedCount_other: "{{count}} added",
+    // How many cards this scanner session has read, whether or not they were saved.
+    scannedCount_one: "{{count}} scanned",
+    scannedCount_other: "{{count}} scanned",
     // Scanned cards whose lookup failed and will be tried again shortly.
     // fr: A count of cards waiting to be tried again: "À réessayer : {{count}}".
     retryingCount: "{{count}} retrying",
@@ -608,6 +618,22 @@ const decks = {
     setLockClear: "Clear set lock",
     // Short in-frame reason the scanner skipped the card in view: the scanner is locked to one set, by code, and the card is not in it.
     notInLockedSet: "Not in {{set}}",
+    // Title of the scanner sheet where the player picks card types, sets and rarities. The phone then buzzes when a scanned card fits.
+    lookingFor: "Looking for",
+    // At the bottom of the "Looking for" sheet: what the phone does for a card that fits the picks, and for one that doesn't. The two vibrations differ in length, not strength.
+    lookingForHow: "Long buzz: pull the card. Short tap: keep going.",
+    // Button in the scanner settings that opens the "Looking for" sheet, before anything is picked.
+    lookFor: "Look for…",
+    // The same button once things are picked. The count is how many card types, sets and rarities are picked.
+    lookingForCount: "Looking for: {{count}}",
+    // Short in-frame confirmation that the card in view fits what the player is looking for.
+    match: "Match",
+    // Status on a scanned card that doesn't fit what the player is looking for, so it isn't added.
+    noMatch: "Not a match",
+    // Action that adds a scanned card to the collection even though it isn't a match.
+    keep: "Keep",
+    // How many of the scanned cards fit what the player is looking for: "3 of 41".
+    matchCount: "{{matches}} of {{count}}",
     changePrinting: "Printing",
     // Accessibility label before where the copy just scanned went in the deck, such as "Main deck" or "Box only".
     where: "Where",
@@ -729,9 +755,23 @@ const decks = {
     noPriceInLatest: "No TCGplayer price yet",
     // Shown where a card's price would be, when TCGplayer has none but another store does. {{store}} is Card Kingdom or Mana Pool.
     otherStorePrice: "{{price}} at {{store}}",
-    // Warning on a card TCGplayer has no price for. {{store}} is Card Kingdom or Mana Pool; "totals" are the values of the player's collection and scans.
-    otherStoreNotice:
-      "TCGplayer has no price. {{store}} lists it at {{price}}, which isn't counted in totals.",
+    // Warning on a card TCGplayer has no price for. {{store}} is Card Kingdom or Mana Pool.
+    otherStoreNotice: "TCGplayer has no price. {{store}} lists it at {{price}}.",
+    // Asked once in My Cards, above the three otherStoresChoice buttons. {{total}} is what those cards are worth at Card Kingdom or Mana Pool.
+    otherStoresPrompt_one:
+      "TCGplayer has no price for {{count}} of your cards. Another store lists it at {{total}}. Count it in your total? You can change this in Settings.",
+    otherStoresPrompt_other:
+      "TCGplayer has no price for {{count}} of your cards. Other stores list them at {{total}}. Count them in your total? You can change this in Settings.",
+    // Beside the collection's total value, when it counts prices from stores other than TCGplayer.
+    otherStoresIncluded: "{{total}} from other stores",
+    // Buttons that choose what a price from a store other than TCGplayer does. Keep them short; three share a row.
+    otherStoresChoice: {
+      // Count it in the collection's total value.
+      count: "Count",
+      // Show it beside the store's name without counting it.
+      show: "Show only",
+      hide: "Hide",
+    },
     // Button under that warning: from now on, every card without a TCGplayer price just says "No price".
     hideOtherStores: "Hide prices from other stores",
     // Button that brings those other stores' prices back.
@@ -764,6 +804,21 @@ const decks = {
     syncingCollection: "Syncing collection…",
     // The collection couldn't sync with the player's account; it retries on its own.
     collectionSyncFailed: "Collection sync failed, retrying",
+    // Dim lines under the player's All cards row when their collection does not sync: without an account, or without Scryve Pro. Plain words for players, no technical terms.
+    savedOnDevice: "Your collection is saved on this device.",
+    // Android only. Google's own phone backup skips an app whose data is too large, so a bigger collection is not backed up at all. Different cards, not copies: four of one card count once.
+    savedOnAndroid:
+      "Your collection is saved on this device. Google's phone backup fits about {{limit}} different cards.",
+    // Android only, once the collection has more cards than that.
+    savedOnAndroidFull:
+      "Your collection is saved on this device, but it may be too big for Google's phone backup, which fits about {{limit}} different cards.",
+    // Second line. {{limit}} is how many different cards a Pro subscription syncs.
+    proSyncs: "Pro syncs up to {{limit}} to your account. You can also export a copy of each game.",
+    // Second line instead, when the collection is too big for Pro. {{limit}} is how many different cards a Vendor subscription syncs.
+    vendorSyncs:
+      "Vendor syncs up to {{limit}} to your account. You can also export a copy of each game.",
+    // The same line in the web app, where collections never sync.
+    savedInBrowser: "Your collection is saved in this browser only.",
     // The account holds too many cards to sync more.
     collectionSyncFull: "Collection too large to sync",
     // Asked per account while undecided signed-out cards exist, including new ones added later; free accounts adopt them locally.
@@ -776,6 +831,16 @@ const decks = {
       add_other: "Add {{count}} cards",
       keep: "Keep on device",
       later: "Decide later",
+    },
+    // Asked once per account after signing in, when the player saved To buy cards while signed out. The same dialog style as claim, above. The list is stored on this device for each account and does not reach other devices.
+    toBuyClaim: {
+      title: "Add your To buy list to this account?",
+      body_one: "You saved {{count}} card while signed out. To buy lists stay on this device.",
+      body_other: "You saved {{count}} cards while signed out. To buy lists stay on this device.",
+      // Opens the full list of those cards inside the dialog.
+      seeAll: "See all",
+      // Leaves the signed-out cards where they are. They show again after signing out.
+      startNew: "Start a new list",
     },
     // Row that opens every card the player owns, across every binder and box.
     // The player's whole collection, as the pseudo-place leading the Places tab.
@@ -850,6 +915,19 @@ const decks = {
     where: "Where",
     // Scanner title. {{place}} is a binder or box name, or Unsorted. Tapping it picks another place.
     scanInto: "Scan into {{place}}",
+    // Choice in the scanner's "scan into" menu, above the binders: look up prices without saving the cards.
+    priceCheck: "Price check",
+    priceCheckDetail: "Cards aren't saved",
+    // Scanner title while price checking. Tapping it picks a binder to save scans into instead.
+    priceCheckTitle: "Price check, not saving",
+    // Short label beside the last scanned card while price checking, where the binder's name shows otherwise.
+    notSaving: "Not saving",
+    // Button in the list of scanned cards that saves the price-checked ones. {{place}} is a binder or box name, or Unsorted.
+    saveChecked_one: "Save {{count}} card to {{place}}",
+    saveChecked_other: "Save {{count}} cards to {{place}}",
+    // Replaces that button once the cards are saved.
+    savedChecked_one: "Saved {{count}} card to {{place}}",
+    savedChecked_other: "Saved {{count}} cards to {{place}}",
     trade: "Trade",
     importExport: "Import / Export",
     importTitle: "Import or export CSV",

@@ -20,7 +20,13 @@ import { translate } from "@/i18n/translate"
 import { load, remove, save } from "@/utils/storage"
 import { structurallyEqual } from "@/utils/structurallyEqual"
 
-import { archiveLanGame, hashSeatPassToken } from "./lanArchive"
+import {
+  addFinishedPage,
+  archiveLanGame,
+  archiveLanGuestGame,
+  hashSeatPassToken,
+  lanGameForGuests,
+} from "./lanArchive"
 import { HOSTED_GAME_KEY, loadLanName, savedHostedGame } from "./lanAvailability"
 import {
   admitLanGuest,
@@ -57,6 +63,7 @@ import {
   type LanSeatDeck,
   type LanSeatPass,
   type LanSetup,
+  type FinishedGameMessage,
 } from "./lanGame"
 import {
   connectLan,
@@ -190,6 +197,8 @@ export class LanSession {
   private claimedRound?: string
   private roundOwner?: string
   private finishedRound?: string
+  private finishedGame?: FinishedGameMessage[]
+  private receivedGame?: FinishedGameMessage["game"]
   private pendingWrites = new Map<string, PendingWrite>()
   private reconnectTimer?: ReturnType<typeof setTimeout>
   private pingTimer?: ReturnType<typeof setInterval>
@@ -419,6 +428,8 @@ export class LanSession {
             turnedConditions: true,
             skipFirst: true,
           })
+          // why: a guest who dropped out as the last round ended still gets it; one who has it ignores the copy.
+          if (this.finishedGame) peer.send(...this.finishedGame)
           return this.publish(admitted.game)
         }
         if (!seatKey) return
@@ -653,6 +664,10 @@ export class LanSession {
         skipFirst: message.skipFirst === true,
       })
     }
+    if (message.type === "finished") {
+      this.receivedGame = addFinishedPage(this.receivedGame, message)
+      return
+    }
     if (message.type === "log") {
       const publicId = this.state.projection?.publicId
       return publicId && this.set({ log: { publicId, ...this.mergedLog(publicId, message) } })
@@ -673,6 +688,11 @@ export class LanSession {
     }
     this.reconnectingSince = undefined
     const { seatKey } = this.state
+    if (this.receivedGame && seatKey) {
+      // why: saved before the board hears the game ended, because it looks for the recap at once.
+      archiveLanGuestGame(this.receivedGame, message.lobby.id, seatKey)
+      this.receivedGame = undefined
+    }
     this.set({ lobby: message.lobby, projection: message.projection, status: "connected" })
     const round = lanRoundId(message.lobby)
     const { status } = message.lobby
@@ -835,6 +855,8 @@ export class LanSession {
       ...endLanRound(game, "finished", now),
       ...(losers.length === 1 ? { nextChooserKey: losers[0].key } : {}),
     }
+    this.finishedGame = lanGameForGuests(finished)
+    for (const peer of this.peers.values()) peer.send(...this.finishedGame)
     this.publish(game.match ? { ...ended, match: lanMatchAfter(game.match, finished) } : ended)
     clearTimeout(this.flushTimer)
     this.flush()
@@ -868,6 +890,8 @@ export class LanSession {
     this.server = undefined
     this.advertisedStatus = undefined
     this.game = undefined
+    this.finishedGame = undefined
+    this.receivedGame = undefined
     this.peers.clear()
     this.accepted.clear()
     this.tokens.clear()

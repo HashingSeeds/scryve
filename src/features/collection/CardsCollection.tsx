@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Pressable, TouchableOpacity, View } from "react-native"
+import { Platform, Pressable, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useConvex } from "convex/react"
-import { useMMKVString } from "react-native-mmkv"
 
 import { ActionMenu } from "@/components/ActionMenu"
 import { AlertNote } from "@/components/AlertNote"
@@ -20,7 +19,12 @@ import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
-import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
+import { isConfirmedFree, useRevenueCat } from "@/features/billing/RevenueCatContext"
+import {
+  COLLECTION_GAMES,
+  collectionGameLabel,
+  type CollectionSystem,
+} from "@/features/collection/collectionGames"
 import {
   supportsCardScanning,
   systemCommerceCapabilities,
@@ -33,15 +37,11 @@ import {
   removeToBuyEntries,
   setToBuyCondition,
   setToBuyDone,
+  toBuyPrice,
   toBuyQuantity,
   useToBuyRevision,
   type ToBuyEntry,
 } from "@/features/collection/toBuyStore"
-import {
-  CardScanner,
-  type ScannedPrintingPayload,
-  type ScannedPrintingUpdate,
-} from "@/features/decks/CardScanner"
 import { CardSearch, type CardSearchCollection } from "@/features/decks/CardSearchScreen"
 import { cardDetailsKey } from "@/features/decks/deckCards"
 import { MyDecksSection } from "@/features/decks/MyDecksSection"
@@ -52,8 +52,6 @@ import {
 } from "@/features/decks/pullList"
 import type { SearchCard } from "@/features/decks/searchCardEntry"
 import { useCardDetails } from "@/features/decks/useCardDetails"
-import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
-import { LocalGameRepository } from "@/features/game/localPersistence"
 import { playSystemFormat } from "@/features/game/playSystems"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import type { TxKeyPath } from "@/i18n"
@@ -64,16 +62,16 @@ import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { convexErrorMessage } from "@/utils/convexError"
-import { storage } from "@/utils/storage"
 
 import {
+  bestCardPrice,
+  countedCents,
   lookupPrintingPrice,
   normalizeCardFinish,
   normalizePrintingName,
   preferredFinish,
   resolveCardPrinting,
   resolveCardPrintings,
-  unitRetailCents,
   type CardPrintingRef,
 } from "./cardPricing"
 import { useCatalogSync } from "./catalogSync"
@@ -84,6 +82,8 @@ import {
   exportCollectionText,
   importCollectionText,
 } from "./collectionImportExport"
+import { listPlaces, placeActions } from "./collectionPlaces"
+import type { ScanPlace } from "./CollectionScanner"
 import {
   addCollectionCard,
   addCollectionCards,
@@ -91,7 +91,6 @@ import {
   currentCollectionScope,
   deleteBinderKeepingCards,
   getCollectionEntry,
-  listBinders,
   listCollectionEntries,
   LOCAL_COLLECTION_SCOPE,
   moveCollectionEntries,
@@ -104,32 +103,19 @@ import {
 import { type CollectionSyncStatus, useCollectionSyncStatus } from "./collectionSync"
 import { collectionPage, collectionPricesSettling, collectionTotals } from "./collectionView"
 import type { DeckOwnershipItem } from "./deckOwnership"
-import { UnpricedDetail } from "./MissingPrice"
+import { cardPriceText, PriceText, UnpricedDetail } from "./MissingPrice"
+import { useOtherStores } from "./otherStores"
+import { OtherStoresPrompt } from "./OtherStoresPrompt"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
-import {
-  addScannedCopy,
-  changeScannedCopy,
-  type RemovedScannedCopy,
-  removeScannedCopy,
-  restoreScannedCopy,
-} from "./scannedCopies"
-import {
-  createScanSession,
-  recordScannedItem,
-  removeScannedItem,
-  repriceScanSession,
-  resetScanSession,
-} from "./scanSession"
+import { SavedHereNote } from "./SavedHereNote"
 import { NO_STORE_PICKS, type StorePicks } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
 import type { OwnedCards } from "./useOwnedCards"
 import { api } from "../../../convex/_generated/api"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
-import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 import { canReadCardText } from "../../../modules/card-text-reader"
 
-export type CollectionSystem = CollectionGame | "all"
 export type CollectionSurface = "myCards" | "search"
 
 type SortMode = OwnedCards["sort"]
@@ -142,7 +128,6 @@ const SORTS = [
 
 const DEFAULT_SCAN_GAME: CollectionGame =
   COLLECTION_GAMES.find((id) => supportsCardScanning(id)) ?? "mtg"
-const SCAN_INTO_KEY = "scryve.collection.scanInto.v1"
 
 const COLLECTION_SYNC_TEXT = {
   syncing: "decks:collection.syncingCollection",
@@ -168,36 +153,11 @@ type Dialog =
   { kind: "name"; binder?: StoredBinder; moveIds?: readonly string[] } | { kind: "importExport" }
 type ScopedToBuy = { game: CollectionGame; entry: ToBuyEntry }
 
-function listPlaces(game: CollectionSystem) {
-  const here = (kind: "binder" | "deck") =>
-    listBinders(kind)
-      .filter((binder) => game === "all" || !binder.game || binder.game === game)
-      .sort((a, b) => a.createdAt - b.createdAt)
-  return [...here("binder"), ...here("deck")]
-}
-
-function placeActions(
-  places: readonly StoredBinder[],
-  cardsIn: (binderId: string | undefined) => number,
-  id: string,
-  pick: (binderId: string | undefined) => void,
-): DeckAction[] {
-  return [undefined, ...places.map((binder) => binder.id)].map((binderId) => {
-    const place = places.find((binder) => binder.id === binderId)
-    return {
-      id: `${id}-${binderId ?? "unsorted"}`,
-      label: place?.name ?? translate("decks:collection.unsorted"),
-      detail: translate("decks:cardCount", { count: cardsIn(binderId) }),
-      section: place?.kind === "deck" ? translate("decks:collection.builtDecks") : undefined,
-      onPress: () => pick(binderId),
-    }
-  })
-}
-
 type CollectionProps = {
   surface?: CollectionSurface
   game: CollectionSystem
   format?: string
+  initialQuery?: string
   back: BackAction
   onGameChange: (game: CollectionSystem) => void
   headerUtility?: ReactNode
@@ -209,237 +169,20 @@ type CollectionProps = {
   onOpenPullList?: (token: string) => void
   /** why: tabs stay mounted behind other screens, and the collection prompt is a native modal that would show over them. */
   active: boolean
+  scanning: boolean
+  onScan: (place: ScanPlace) => void
 }
 
-// why: switching games inside the scanner keeps its Modal presented; only the collection view behind it remounts per game.
-export function CardsCollection({ scan, ...props }: CollectionProps & { scan?: boolean }) {
-  const { game, onGameChange, surface = "myCards" } = props
-  const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
-  const liveRevision = useCollectionRevision()
-  const [scanner, setScanner] = useState<{
-    open: boolean
-    game: CollectionGame
-    openGamePicker: boolean
-  }>(() => {
-    if (!scan || !canReadCardText) {
-      return {
-        open: false,
-        game: game === "all" ? DEFAULT_SCAN_GAME : game,
-        openGamePicker: false,
-      }
-    }
-    if (game === "all") {
-      return { open: true, game: DEFAULT_SCAN_GAME, openGamePicker: true }
-    }
-    return {
-      open: Boolean(systemCommerceCapabilities(game).scanning),
-      game,
-      openGamePicker: false,
-    }
-  })
-  const scanGame = scanner.open ? scanner.game : game === "all" ? DEFAULT_SCAN_GAME : game
-  const sync = useCatalogSync(scanGame, true)
-  const jaCatalogGame = localizedCatalogGame(scanGame, "ja")
-  const jaSync = useCatalogSync(jaCatalogGame, false)
-  const priceVersionKey =
-    jaCatalogGame === scanGame
-      ? `${scanGame}:${sync.version}`
-      : `${scanGame}:${sync.version}:${jaSync.version}`
-  const collectionScope = currentCollectionScope()
-  const scanIntoKey =
-    collectionScope === LOCAL_COLLECTION_SCOPE
-      ? SCAN_INTO_KEY
-      : `${SCAN_INTO_KEY}.${collectionScope}`
-  const [savedInto, setSavedInto] = useMMKVString(scanIntoKey, storage)
-  const scanSession = useRef(createScanSession())
-  const removedScanCopies = useRef(new Map<number, RemovedScannedCopy>())
-  const [scanTotalCents, setScanTotalCents] = useState(0)
-  const [scanBinderCounts, setScanBinderCounts] = useState<ReadonlyMap<string | undefined, number>>(
-    () => new Map(),
-  )
-  const lastPriceKey = useRef(priceVersionKey)
-  const nameIndex = useCardNameIndex(scanGame, deviceId, scanner.open)
-
-  // why: another device can delete the place being scanned into; scans then go to Unsorted.
-  const into = useMemo(() => {
-    void liveRevision
-    return listBinders().find(
-      (binder) => binder.id === savedInto && (!binder.game || binder.game === scanGame),
-    )
-  }, [liveRevision, savedInto, scanGame])
-
-  const intoPlaces = useMemo(() => {
-    void liveRevision
-    return scanner.open ? listPlaces(scanGame) : []
-  }, [liveRevision, scanner.open, scanGame])
-
-  const intoPlaceIds = useMemo(() => new Set(intoPlaces.map((binder) => binder.id)), [intoPlaces])
-
-  // why: counted once per scanning game from the list the view already read; re-listing after every scan slowed the scanner.
-  const intoCounts = useMemo(() => {
-    const counts = new Map<string | undefined, number>()
-    if (!scanner.open) return counts
-    const placeIds = new Set(listPlaces(scanGame).map((binder) => binder.id))
-    for (const { binderId, cards } of collectionTotals([scanGame])) {
-      // why: a card in a place another device deleted counts as Unsorted, as the collection shows it.
-      const place = binderId && placeIds.has(binderId) ? binderId : undefined
-      counts.set(place, (counts.get(place) ?? 0) + cards)
-    }
-    return counts
-  }, [scanner.open, scanGame])
-
-  useEffect(() => {
-    if (lastPriceKey.current === priceVersionKey) return
-    lastPriceKey.current = priceVersionKey
-    if (!scanner.open || scanSession.current.items.size === 0) return
-    repriceScanSession(scanSession.current, scanGame, getCollectionEntry)
-    setScanTotalCents(scanSession.current.totalCents)
-  }, [scanner.open, scanGame, priceVersionKey])
-
-  const scannedTotalCents = scanner.open ? scanTotalCents : undefined
-
-  function syncScanSessionView() {
-    setScanTotalCents(scanSession.current.totalCents)
-    setScanBinderCounts(new Map(scanSession.current.countsByBinder))
-  }
-
-  function intoCount(binderId: string | undefined) {
-    const base = intoCounts.get(binderId) ?? 0
-    if (binderId !== undefined) return base + (scanBinderCounts.get(binderId) ?? 0)
-    let added = scanBinderCounts.get(undefined) ?? 0
-    for (const [id, count] of scanBinderCounts) {
-      if (id !== undefined && !intoPlaceIds.has(id)) added += count
-    }
-    return base + added
-  }
-
-  function startScanning(place?: { binderId: string | undefined }) {
-    if (place) setSavedInto(place.binderId)
-    if (game === "all") {
-      const binder = place?.binderId
-        ? listBinders().find((candidate) => candidate.id === place.binderId)
-        : undefined
-      const scopedGame = COLLECTION_GAMES.find((id) => id === binder?.game)
-      setScanner({
-        open: true,
-        game: scopedGame && supportsCardScanning(scopedGame) ? scopedGame : DEFAULT_SCAN_GAME,
-        openGamePicker: true,
-      })
-      return
-    }
-    setScanner({ open: true, game, openGamePicker: false })
-  }
-
-  function finishScanning() {
-    resetScanSession(scanSession.current)
-    removedScanCopies.current.clear()
-    syncScanSessionView()
-    setScanner((current) => ({ ...current, open: false, openGamePicker: false }))
-  }
-
-  function scanIntoPlace(scanPayload: ScannedPrintingPayload) {
-    const entryId = addScannedCopy(scanGame, scanPayload, into?.id)
-    const entry = getCollectionEntry(entryId)
-    recordScannedItem(scanSession.current, scanPayload.id, {
-      entryId,
-      binderId: entry ? entry.binderId : into?.id,
-      cents: entry ? unitRetailCents(scanGame, entry) : 0,
-    })
-    syncScanSessionView()
-  }
-
-  function updateScannedPrinting(scanId: number, update: ScannedPrintingUpdate) {
-    const existing = scanSession.current.items.get(scanId)
-    const nextId = existing ? changeScannedCopy(scanGame, existing.entryId, update) : undefined
-    if (!nextId) return false
-    const entry = getCollectionEntry(nextId)
-    recordScannedItem(scanSession.current, scanId, {
-      entryId: nextId,
-      binderId: entry ? entry.binderId : existing?.binderId,
-      cents: entry ? unitRetailCents(scanGame, entry) : 0,
-    })
-    syncScanSessionView()
-    return true
-  }
-
-  function removeScannedIntoPlace(_name: string, scanId?: number) {
-    if (scanId === undefined) return
-    const existing = scanSession.current.items.get(scanId)
-    if (!existing) return
-    const snapshot = removeScannedCopy(existing.entryId)
-    removeScannedItem(scanSession.current, scanId)
-    if (snapshot) removedScanCopies.current.set(scanId, snapshot)
-    syncScanSessionView()
-  }
-
-  function restoreScannedIntoPlace(scanId: number) {
-    const snapshot = removedScanCopies.current.get(scanId)
-    if (!snapshot) return false
-    const entryId = restoreScannedCopy(snapshot)
-    removedScanCopies.current.delete(scanId)
-    const entry = getCollectionEntry(entryId)
-    recordScannedItem(scanSession.current, scanId, {
-      entryId,
-      binderId: entry ? entry.binderId : snapshot.binderId,
-      cents: entry ? unitRetailCents(scanGame, entry) : 0,
-    })
-    syncScanSessionView()
-    return true
-  }
-
-  return (
-    <>
-      <CollectionView
-        key={`${surface}:${game}`}
-        {...props}
-        surface={surface}
-        scanning={scanner.open}
-        onScan={startScanning}
-      />
-      {scanner.open ? (
-        <CardScanner
-          game={scanGame}
-          openGamePicker={scanner.openGamePicker}
-          onGameChange={(next) => {
-            resetScanSession(scanSession.current)
-            removedScanCopies.current.clear()
-            syncScanSessionView()
-            setScanner((current) => ({ ...current, game: next, openGamePicker: false }))
-            if (game !== "all") onGameChange(next)
-          }}
-          nameIndex={nameIndex}
-          singleton={false}
-          copiesInDeck={() => 0}
-          addCards={async (names) => names.map(() => ({}))}
-          removeCard={removeScannedIntoPlace}
-          restoreCard={restoreScannedIntoPlace}
-          onScanPrinting={scanIntoPlace}
-          onUpdatePrinting={updateScannedPrinting}
-          scanTokens
-          editsLanguage
-          sessionTotalCents={scannedTotalCents}
-          initialSetLock={into?.defaultSetCode}
-          into={{
-            title: translate("decks:collection.scanInto", {
-              place: into?.name ?? translate("decks:collection.unsorted"),
-            }),
-            label: into?.name ?? translate("decks:collection.unsorted"),
-            options: placeActions(intoPlaces, intoCount, "into", setSavedInto).map((option) => ({
-              ...option,
-              selected: option.id === `into-${into?.id ?? "unsorted"}`,
-            })),
-          }}
-          onClose={finishScanning}
-        />
-      ) : null}
-    </>
-  )
+export function CardsCollection(props: CollectionProps) {
+  const { surface = "myCards", game } = props
+  return <CollectionView key={`${surface}:${game}`} {...props} surface={surface} />
 }
 
 function CollectionView({
   surface = "myCards",
   game,
   format,
+  initialQuery,
   back,
   onGameChange,
   headerUtility,
@@ -452,10 +195,7 @@ function CollectionView({
   active,
   scanning,
   onScan,
-}: CollectionProps & {
-  scanning: boolean
-  onScan: (place?: { binderId: string | undefined }) => void
-}) {
+}: CollectionProps) {
   const { themed, theme } = useAppTheme()
   const convex = useConvex()
   const isSearch = surface === "search"
@@ -469,6 +209,12 @@ function CollectionView({
   const liveRevision = useCollectionRevision()
   const sync = useCatalogSync(concreteGame, true)
   const collectionSync = useCollectionSyncStatus()
+  const billing = useRevenueCat()
+  // why: the scope knows the account from launch, before sign-in finishes loading, so a Pro player never sees the notice flash.
+  const savedHereOnly =
+    Platform.OS === "web" ||
+    currentCollectionScope() === LOCAL_COLLECTION_SCOPE ||
+    isConfirmedFree(billing)
 
   const [tab, setTab] = useState<"places" | "buy">("places")
   const [searchReset, setSearchReset] = useState(0)
@@ -482,6 +228,7 @@ function CollectionView({
     game: CollectionSystem
     token?: string
     notice?: string
+    needsSignIn?: boolean
     error?: string
   }>()
   const [movedBought, setMovedBought] = useState<{ game: CollectionSystem; copies: number }>()
@@ -556,9 +303,11 @@ function CollectionView({
     [view, placeOf],
   )
   const openBinder = places.find((binder) => binder.id === openPlace?.binderId)
+  const otherStores = useOtherStores()
   const { placeTotals, totals, owned, settling } = useMemo(() => {
     void revision
     void sync.version
+    void otherStores.choice
     const rows = collectionTotals(activeGames)
     const byPlace = new Map<string | undefined, PlaceSum>()
     for (const row of rows) {
@@ -570,12 +319,22 @@ function CollectionView({
       byPlace.set(place, total)
     }
     const shown = openPlace ? rows.filter((row) => placeOf(row) === openPlace.binderId) : rows
-    const sum = { entries: 0, cards: 0, unconfirmedCards: 0, retailCents: 0, buylistCents: 0 }
+    const sum = {
+      entries: 0,
+      cards: 0,
+      unconfirmedCards: 0,
+      retailCents: 0,
+      otherCards: 0,
+      otherCents: 0,
+      buylistCents: 0,
+    }
     for (const row of shown) {
       sum.entries += row.entries
       sum.cards += row.cards
       sum.unconfirmedCards += row.unconfirmedCards
       sum.retailCents += row.retailCents
+      sum.otherCards += row.otherCards
+      sum.otherCents += row.otherCents
       sum.buylistCents += row.buylistCents
     }
     return {
@@ -589,10 +348,37 @@ function CollectionView({
       },
       settling: collectionPricesSettling(activeGames),
     }
-  }, [revision, sync.version, activeGames, placeOf, openPlace, sort, showsUnconfirmed])
+  }, [
+    revision,
+    sync.version,
+    otherStores.choice,
+    activeGames,
+    placeOf,
+    openPlace,
+    sort,
+    showsUnconfirmed,
+  ])
   // why: confirming the last card empties the filtered list, so the whole place shows again.
   if (showsUnconfirmed && totals.unconfirmedCards === 0) setShowsUnconfirmed(false)
   const syncingPrices = sync.syncing || settling
+  const otherStoresIncluded =
+    showValue && !settling && otherStores.choice === "count" && totals.otherCents > 0
+      ? translate("decks:collection.otherStoresIncluded", {
+          total: formatCurrency(totals.otherCents, "USD"),
+        })
+      : ""
+  const otherStoresPrompt =
+    showValue &&
+    !otherStores.asked &&
+    !syncingPrices &&
+    !showsUnconfirmed &&
+    totals.otherCards > 0 ? (
+      <OtherStoresPrompt
+        cards={totals.otherCards}
+        cents={totals.otherCents}
+        onChoose={otherStores.choose}
+      />
+    ) : null
 
   function exportEntries(exportGame: CollectionGame) {
     return collectionPage({
@@ -630,12 +416,9 @@ function CollectionView({
   const scopedGame: CollectionGame | undefined = isAll ? openBinderGame : concreteGame
   const importExportGame = scopedGame
 
-  function startScanning() {
-    if (!isAll && !capabilities.scanning) {
-      setScanUnavailableOpen(true)
-      return
-    }
-    onScan(openPlace)
+  function scanInto(place: ScanPlace) {
+    if (!isAll && !capabilities.scanning) setScanUnavailableOpen(true)
+    else onScan(place)
   }
 
   function searchPrintingRef(card: SearchCard): CardPrintingRef {
@@ -779,10 +562,11 @@ function CollectionView({
             testID="collection-summary"
             size="sm"
             tone="dim"
-            numberOfLines={1}
+            numberOfLines={2}
             text={joinParts([
               translate("decks:cardCount", { count: totals.cards }),
               showValue ? placeValue(totals) : "",
+              otherStoresIncluded,
               showValue && totals.buylistCents > 0
                 ? translate("decks:collection.buylistTotal", {
                     total: formatCurrency(totals.buylistCents, "USD"),
@@ -803,6 +587,7 @@ function CollectionView({
           />
         ) : null}
       </View>
+      {otherStoresPrompt}
       {totals.unconfirmedCards > 0 ? (
         <TextAction
           testID="collection-confirm-printings"
@@ -839,21 +624,25 @@ function CollectionView({
   const boughtItems = useMemo(() => toBuyItems.filter(({ entry }) => entry.done), [toBuyItems])
   const toBuyCopies = toBuyRemaining.reduce((sum, { entry }) => sum + entry.quantity, 0)
   const toBuyTotal = toBuyRemaining.reduce(
-    (sum, { entry }) => sum + (entry.priceCents ?? 0) * entry.quantity,
+    (sum, { entry }) => sum + (countedCents(toBuyPrice(entry)) ?? 0) * entry.quantity,
     0,
   )
   const toBuyCopied = toBuyCopiedAt?.game === game && toBuyCopiedAt.revision === toBuyRevision
-  const activeToBuyPullList = toBuyPullList?.game === game ? toBuyPullList : undefined
+  const activeToBuyPullList =
+    toBuyPullList?.game === game && !(toBuyPullList.needsSignIn && canSharePullList)
+      ? toBuyPullList
+      : undefined
   const copyToBuyList = () => {
-    const lines = toBuyRemaining.map(({ entry }) =>
-      joinParts([
+    const lines = toBuyRemaining.map(({ entry }) => {
+      const price = toBuyRowPrice(entry)
+      return joinParts([
         entry.quantity > 1 ? `${formatCopies(entry.quantity)} ${entry.name}` : entry.name,
         entry.setCode ? entry.setCode.toUpperCase() : "",
         entry.collectorNumber ? `#${entry.collectorNumber}` : "",
         entry.condition ? translate(`decks:cardScan.condition.${entry.condition}`) : "",
-        entry.priceCents ? formatCurrency(entry.priceCents * entry.quantity, "USD") : "",
-      ]),
-    )
+        price && cardPriceText(price),
+      ])
+    })
     void Clipboard.setStringAsync(lines.join("\n")).then(
       (copied) => {
         if (copied) setToBuyCopiedAt({ game, revision: toBuyRevision })
@@ -865,7 +654,7 @@ function CollectionView({
     if (creatingPullList) return
     if (!canSharePullList || !convex) {
       const reason = translate("decks:collection.signInToSharePullList")
-      setToBuyPullList({ game, error: reason })
+      setToBuyPullList({ game, error: reason, needsSignIn: true })
       onRequestSignIn?.(reason)
       return
     }
@@ -915,7 +704,7 @@ function CollectionView({
     if (creatingPullList) return
     if (!canSharePullList || !convex) {
       const reason = translate("decks:collection.signInToSharePullList")
-      setToBuyPullList({ game, error: reason })
+      setToBuyPullList({ game, error: reason, needsSignIn: true })
       onRequestSignIn?.(reason)
       return
     }
@@ -1015,15 +804,10 @@ function CollectionView({
           printingId: entry.printingId,
         }).printing
       : undefined
-    const priceCents = printing
-      ? lookupPrintingPrice(
-          entryGame,
-          printing.printingId,
-          preferredFinish(printing),
-          nextCondition ?? "NM",
-        ).retailCents
+    const price = printing
+      ? bestCardPrice(catalogDb.getPricesForPrinting(entryGame, printing.printingId), nextCondition)
       : undefined
-    setToBuyCondition(entryGame, entry.id, nextCondition, priceCents)
+    setToBuyCondition(entryGame, entry.id, nextCondition, price)
     setConditionFocus(undefined)
   }
   function renderBuyRow(item: ScopedToBuy) {
@@ -1207,11 +991,16 @@ function CollectionView({
         testID="collection-place-all"
         name={allCardsHeading}
         detail={
-          !showValue || totals.buylistCents > 0 || syncingPrices || collectionSync
+          !showValue ||
+          otherStoresIncluded ||
+          totals.buylistCents > 0 ||
+          syncingPrices ||
+          collectionSync
             ? joinParts([
                 !showValue
                   ? translate("decks:collection.pricingUnavailable", { game: systemLabel })
                   : "",
+                otherStoresIncluded,
                 showValue && totals.buylistCents > 0
                   ? translate("decks:collection.buylistTotal", {
                       total: formatCurrency(totals.buylistCents, "USD"),
@@ -1227,6 +1016,8 @@ function CollectionView({
         showValue={showValue}
         onPress={() => openView({ kind: "all" })}
       />
+      {savedHereOnly ? <SavedHereNote revision={revision} /> : null}
+      {otherStoresPrompt}
       {totals.unconfirmedCards > 0 ? (
         <TextAction
           testID="collection-confirm-printings"
@@ -1338,16 +1129,18 @@ function CollectionView({
       }}
       trailing={
         <View style={$tabActions}>
-          {canReadCardText ? (
+          {canReadCardText && openPlace ? (
             <PressableIcon
               testID="collection-scan-button"
               icon="camera"
               size={22}
               color={theme.colors.tint}
               accessibilityRole="button"
-              accessibilityLabel={translate("decks:cardSearch.scanLabel")}
+              accessibilityLabel={translate("decks:collection.scanInto", {
+                place: nameOf(openPlace.binderId),
+              })}
               containerStyle={$tabAction}
-              onPress={startScanning}
+              onPress={() => scanInto(openPlace)}
             />
           ) : null}
           <ActionMenu
@@ -1404,7 +1197,7 @@ function CollectionView({
     onBuy: (card, printing) => addPrintingToBuy(concreteGame, card, printing),
     toBuyCount: (card, printing) => printingCount(concreteGame, card, printing),
     rowState: buying ? toBuyRevision : selection,
-    renderEntry: ({ entry, retailCents }) => {
+    renderEntry: ({ entry, retailCents, otherCents }) => {
       const entryGame = COLLECTION_GAMES.find((id) => id === entry.game)
       const placeLabel = openPlace
         ? isAll && entryGame
@@ -1418,6 +1211,7 @@ function CollectionView({
         <CollectionEntryRow
           entry={entry}
           retailCents={retailCents * entry.quantity}
+          otherCents={otherCents}
           place={placeLabel || undefined}
           selected={selection ? selection.has(entry.id) : undefined}
           onPress={() => {
@@ -1432,23 +1226,25 @@ function CollectionView({
     catalogDetail: (card) => {
       const printing = resolveCardPrinting(concreteGame, searchPrintingRef(card)).printing
       if (!printing) return undefined
-      const retailCents = lookupPrintingPrice(
+      const { retailCents, otherCents } = lookupPrintingPrice(
         concreteGame,
         printing.printingId,
         preferredFinish(printing),
         "NM",
-      ).retailCents
+      )
       const setAndNumber = [
         printing.setCode.toUpperCase(),
         printing.collectorNumber ? `#${printing.collectorNumber}` : "",
       ]
-      if (retailCents) return joinParts([...setAndNumber, formatCurrency(retailCents, "USD")])
+      if (retailCents && !otherCents)
+        return joinParts([...setAndNumber, formatCurrency(retailCents, "USD")])
       return (
         <UnpricedDetail
           size="meta"
           game={concreteGame}
           printingId={printing.printingId}
           finish={preferredFinish(printing)}
+          countedCents={retailCents}
           detail={joinParts(setAndNumber)}
         />
       )
@@ -1475,6 +1271,7 @@ function CollectionView({
       <CardSearch
         game={concreteGame}
         format={activeFormat}
+        initialQuery={initialQuery}
         presentation="screen"
         back={
           view
@@ -1800,6 +1597,11 @@ function CollectionView({
   )
 }
 
+function toBuyRowPrice(entry: ToBuyEntry) {
+  const price = toBuyPrice(entry)
+  return price && { ...price, cents: price.cents * entry.quantity }
+}
+
 function ToBuyRow({
   entry,
   gameLabel,
@@ -1821,6 +1623,7 @@ function ToBuyRow({
     entry.setCode ? entry.setCode.toUpperCase() : "",
     entry.collectorNumber ? `#${entry.collectorNumber}` : "",
   ])
+  const price = toBuyRowPrice(entry)
   const conditionLabel = entry.condition
     ? translate(`decks:cardScan.condition.${entry.condition}`)
     : translate("decks:collection.anyCondition")
@@ -1905,11 +1708,14 @@ function ToBuyRow({
         accessibilityLabel={translate("decks:cardRow.increase", { card: entry.name })}
         onPress={() => onChangeQuantity(1)}
       />
-      {entry.priceCents !== undefined && entry.priceCents > 0 ? (
-        <Text
-          size="sm"
+      {price && cardPriceText(price) ? (
+        <PriceText
+          testID={`collection-to-buy-price-${entry.id}`}
+          stacked
+          size={price.store ? "xs" : "sm"}
           tone={entry.done ? "dim" : undefined}
-          text={formatCurrency(entry.priceCents * entry.quantity, "USD")}
+          style={entry.done && themed($dimText)}
+          price={price}
         />
       ) : null}
     </View>

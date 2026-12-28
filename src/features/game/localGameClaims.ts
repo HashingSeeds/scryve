@@ -82,3 +82,14 @@ export function applyClaimDecisions(
     }
   })
 }
+
+/** why: the server copy goes with the account, so this device's copy becomes its own; keeping the seat keeps the win or loss. */
+export function releaseGameToDevice<Game extends Pick<LocalGameSummary, "account">>(
+  game: Game,
+  ownerId: string,
+  deviceId: string,
+): Game {
+  if (game.account?.ownerId !== ownerId) return game
+  const { mePlayerId } = game.account
+  return { ...game, account: { ownerId: deviceId, ...(mePlayerId ? { mePlayerId } : {}) } }
+}

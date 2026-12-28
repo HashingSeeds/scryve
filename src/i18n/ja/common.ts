@@ -45,6 +45,7 @@ export default {
     cards: "カード",
     myCards: "マイカード",
     search: "検索",
+    scan: "スキャン",
     history: "履歴",
     events: "イベント",
     play: "プレイ",

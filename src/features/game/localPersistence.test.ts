@@ -12,6 +12,7 @@ import {
   defaultCommandContext,
   PARTNER_COMMANDER,
 } from "./domain"
+import { localGameVisibleTo } from "./localGameClaims"
 import {
   DEFAULT_LOCAL_SETTINGS,
   LOCAL_KEYS,
@@ -1229,6 +1230,30 @@ describe("LocalGameRepository sign-in claims", () => {
 
     repository.resolveClaims("owner-a", [{ id: skipped.id, claim: false }])
     expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it("hands a deleted account's games to the device, never to be uploaded", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const deleted = makeGame(1)
+    const other = makeGame(3)
+    const running = { ...makeGame(5), account: { ownerId: "owner-a" } }
+    repository.archiveGame(finished(deleted, 2))
+    repository.archiveGame(finished(other, 4), "game_menu", "owner-b")
+    repository.resolveClaims("owner-a", [{ id: deleted.id, claim: true, meSeat: 1 }])
+    repository.saveActiveGame(running)
+    expect(repository.loadHistory().filter((game) => localGameVisibleTo(game))).toEqual([])
+
+    repository.releaseAccountGames("owner-a")
+
+    const account = { ownerId: repository.getDeviceId(), mePlayerId: deleted.players[1].id }
+    const visible = repository.loadHistory().filter((game) => localGameVisibleTo(game))
+    expect(visible).toEqual([expect.objectContaining({ id: deleted.id, account })])
+    expect(repository.pendingPublishes("owner-a")).toEqual([])
+    repository.markPublishFailed(deleted.id)
+    expect(repository.loadHistory().find(({ id }) => id === deleted.id)?.publish).toBe("pending")
+    expect(repository.loadHistoryDetail(deleted.id)?.game.account).toEqual(account)
+    expect(repository.loadActiveGame()?.account).toEqual({ ownerId: repository.getDeviceId() })
+    expect(repository.pendingPublishes("owner-b").map(({ id }) => id)).toEqual([other.id])
   })
 
   it("keeps a system this build doesn't know when it writes history back", () => {

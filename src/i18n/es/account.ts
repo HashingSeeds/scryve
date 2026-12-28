@@ -8,7 +8,8 @@ export default {
     title: "Inicia sesión o crea una cuenta",
     subtitle: "Usa una cuenta existente o crea una gratis.",
   },
-  localGamesStay: "Las partidas locales se quedan en este dispositivo.",
+  localGamesStay:
+    "Las partidas locales se quedan en este dispositivo. Las que añadiste a esta cuenta volverán a mostrarse cuando inicies sesión de nuevo.",
   legal: {
     heading: "Legal",
     privacyPolicy: "Política de privacidad",
@@ -77,6 +78,12 @@ export default {
         Prism: "Prisma",
         Holo: "Holo",
       },
+    },
+    prices: "Precios de cartas",
+    otherStores: {
+      label: "Cuando solo otra tienda tiene precio",
+      helper:
+        "El precio de TCGplayer siempre va primero. «Contar» suma el precio de la otra tienda a tus totales.",
     },
     notifications: {
       heading: "Notificaciones",
@@ -223,7 +230,7 @@ export default {
       },
       local: {
         title: "Las partidas locales se quedan en este dispositivo",
-        body: "El historial de partidas sin conexión se guarda solo en este dispositivo. No está vinculado a tu cuenta y no se borra de forma remota.",
+        body: "Las partidas sin conexión del Historial de este dispositivo se quedan ahí, incluidas las que añadiste a tu cuenta.",
       },
       feedback: {
         title: "Los comentarios enviados sin tu cuenta se conservan",

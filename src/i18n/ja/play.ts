@@ -182,6 +182,8 @@ export default {
     leaveGameTitle: "このゲームから退出しますか？",
     cancelLeaveGame: "ゲームに残る",
     leaveGameMessage: "このゲームから退出します。他のプレイヤーとその履歴は変更されません。",
+    leaveGameGuestMessage:
+      "席には戻れなくなり、このゲームは履歴に保存されません。他のプレイヤーはプレイを続けられます。",
     leaveGameConfirm: "ゲームから退出",
     closeAppearancePicker: "色とマークの選択を閉じる",
     appearanceTitle: "{{name}}の色とマーク",

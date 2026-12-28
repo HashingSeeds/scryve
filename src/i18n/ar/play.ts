@@ -200,6 +200,8 @@ export default {
     leaveGameTitle: "مغادرة هذه المباراة؟",
     cancelLeaveGame: "البقاء في هذه المباراة",
     leaveGameMessage: "ستتم مغادرتك لهذه المباراة. يبقى اللاعبون الآخرون وسجلّهم دون تغيير.",
+    leaveGameGuestMessage:
+      "لن يمكنك استعادة مقعدك، ولن تُحفظ هذه المباراة في السجل. يمكن للاعبين الآخرين مواصلة اللعب.",
     leaveGameConfirm: "مغادرة المباراة",
     closeAppearancePicker: "إغلاق منتقي اللون والعلامة",
     appearanceTitle: "لون وعلامة {{name}}",

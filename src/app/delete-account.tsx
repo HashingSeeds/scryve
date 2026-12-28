@@ -17,6 +17,7 @@ import { useAuthAccess } from "@/features/auth/AuthContext"
 import { writeSessionHint } from "@/features/auth/sessionHint"
 import { proSubscriptionManagement, useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { LocalGameRepository } from "@/features/game/localPersistence"
+import { localGameRepository } from "@/features/game/localPersistence"
 import { translate } from "@/i18n/translate"
 import { AccountDeletionReceiptScreen, DeleteAccountScreen } from "@/screens/DeleteAccountScreen"
 import { convexErrorMessage } from "@/utils/convexError"
@@ -156,6 +157,8 @@ function AuthenticatedDeleteAccountRoute({ onReceipt }: { onReceipt: (token: str
     try {
       const result = await requestDeletion({ confirmation: "DELETE" })
       onReceipt(result.receiptToken)
+      // why: signing out below can unmount the session guard before it sees the deletion.
+      if (user) localGameRepository.releaseAccountGames(user.id)
       writeSessionHint({ userId: null, signedOutByUser: true })
       await clerk.signOut()
     } catch (cause) {
