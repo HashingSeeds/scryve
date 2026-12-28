@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react"
-import { Modal } from "react-native"
+import { Modal, Vibration } from "react-native"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 
 import { catalogDb } from "@/storage/catalogDb"
@@ -43,6 +43,12 @@ const solRing: CardPhotoText = {
   bottomLines: [line("C 0259", 600), line("FDN • EN", 625)],
 }
 
+function layOut(view: ReturnType<typeof render>) {
+  const layout = { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } } }
+  fireEvent(view.getByTestId("camera"), "layout", layout)
+  fireEvent(view.getByTestId("card-scan-frame-slot"), "layout", layout)
+}
+
 async function scanFrames(
   namesOnly: boolean,
   frames: CardPhotoText[],
@@ -69,9 +75,7 @@ async function scanFrames(
       />
     </ThemeProvider>,
   )
-  const layout = { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } } }
-  fireEvent(view.getByTestId("camera"), "layout", layout)
-  fireEvent(view.getByTestId("card-scan-frame-slot"), "layout", layout)
+  layOut(view)
   for (const frame of frames)
     await act(async () => {
       mockCamera.onText({ nativeEvent: frame })
@@ -529,4 +533,171 @@ it("one sheet opens at a time, and settings asked for along with search opens af
 
   fireEvent.press(view.getByTestId("card-scan-search"))
   expect(view.queryByTestId("card-search-cancel")).toBeNull()
+})
+
+describe("looking for cards from a set", () => {
+  const bolt = named("Lightning Bolt", "R 0141", "M10 • EN")
+  const sol = named("Sol Ring", "C 0259", "FDN • EN")
+  const long = 400
+
+  async function lookForFoundations(
+    props?: Partial<ComponentProps<typeof CardScanner>>,
+    before: CardPhotoText[] = [],
+  ) {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        { id: "fdn-sol", name: "Sol Ring", setCode: "fdn", setName: "Foundations", number: "259" },
+        { id: "m10-bolt", name: "Lightning Bolt", setCode: "m10", setName: "M10", number: "141" },
+      ].map(({ id, name, setCode, setName, number }) => ({
+        game: "mtg",
+        printingId: id,
+        cardId: name,
+        name,
+        nameNormalized: name.toLowerCase(),
+        setCode,
+        setName,
+        collectorNumber: number,
+        finishes: ["nonfoil"],
+      })),
+      "v2",
+    )
+    const vibrate = jest.spyOn(Vibration, "vibrate").mockImplementation(() => undefined)
+    vibrate.mockClear()
+    const onScanPrinting = jest.fn()
+    const removeCard = jest.fn()
+    const { view } = await scanFrames(false, before, {
+      onScanPrinting,
+      removeCard,
+      canLookFor: true,
+      ...props,
+    })
+    fireEvent.press(view.getByTestId("card-scan-settings"))
+    fireEvent.press(view.getByTestId("card-scan-looking-for"))
+    fireEvent.press(view.getByTestId("card-filter-set-Foundations (FDN)"))
+    fireEvent.press(view.getByTestId("card-scan-looking-for-done"))
+    return { view, vibrate, onScanPrinting, removeCard }
+  }
+
+  it("buzzes for a match, logs the rest without adding them, and keeps one on a tap", async () => {
+    const { view, vibrate, onScanPrinting } = await lookForFoundations()
+    for (const frame of [bolt, bolt]) await sendFrame(frame)
+    expect(vibrate).not.toHaveBeenCalled()
+    expect(onScanPrinting).not.toHaveBeenCalled()
+    expect(view.getByTestId("card-scan-no-match")).toBeTruthy()
+
+    for (const frame of [sol, sol]) await sendFrame(frame)
+    expect(vibrate.mock.calls).toEqual([[long]])
+    expect(onScanPrinting).toHaveBeenCalledTimes(1)
+    expect(onScanPrinting).toHaveBeenCalledWith(expect.objectContaining({ name: "Sol Ring" }))
+    expect(view.getByText(/1 of 2/)).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("card-scan-review"))
+    fireEvent.press(view.getByLabelText(/Lightning Bolt.*Not a match/))
+    expect(onScanPrinting).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: "Lightning Bolt" }),
+    )
+  })
+
+  it("buzzes again without adding when a match drops out of view and comes back", async () => {
+    const { vibrate, onScanPrinting } = await lookForFoundations()
+    const unreadable = named("Xq")
+    for (const frame of [sol, sol, ...Array<CardPhotoText>(5).fill(unreadable), sol])
+      await sendFrame(frame)
+    expect(vibrate.mock.calls).toEqual([[long], [long]])
+    expect(onScanPrinting).toHaveBeenCalledTimes(1)
+  })
+
+  it("takes a match back out when a clearer read shows another set", async () => {
+    const { view, vibrate, onScanPrinting, removeCard } = await lookForFoundations()
+    const [fdn] = catalogDb.findPrintingsByName("mtg", "sol ring")
+    catalogDb.replacePrintings(
+      "mtg",
+      [fdn, { ...fdn, printingId: "c21-sol", setCode: "c21", collectorNumber: "263" }],
+      "v3",
+    )
+    for (const frame of [named("Sol Ring"), named("Sol Ring")]) await sendFrame(frame)
+    expect(vibrate).toHaveBeenCalledTimes(1)
+    expect(onScanPrinting).toHaveBeenCalledTimes(1)
+
+    const { id } = onScanPrinting.mock.calls[0][0]
+    for (let i = 0; i < 4; i++) await sendFrame(named("Xq"))
+    for (let i = 0; i < 3; i++) await sendFrame(named("Sol Ring", "C 0263", "C21 • EN"))
+    expect(removeCard).toHaveBeenCalledWith("Sol Ring", id)
+    expect(vibrate).toHaveBeenCalledTimes(1)
+    expect(view.getByTestId("card-scan-no-match")).toBeTruthy()
+  })
+
+  it("buzzes again for a match seen again after another card, without adding it twice", async () => {
+    const { vibrate, onScanPrinting } = await lookForFoundations()
+    for (const frame of [sol, sol, bolt, bolt, sol, sol, sol]) await sendFrame(frame)
+    expect(vibrate.mock.calls).toEqual([[long], [long]])
+    expect(onScanPrinting).toHaveBeenCalledTimes(1)
+  })
+
+  it("brings back a skipped card that was removed from the log", async () => {
+    const { view, onScanPrinting } = await lookForFoundations()
+    for (const frame of [bolt, bolt]) await sendFrame(frame)
+    fireEvent.press(view.getByTestId("card-scan-review"))
+    const row = view.getByLabelText(/Lightning Bolt.*Not a match/)
+    fireEvent(row, "accessibilityAction", { nativeEvent: { actionName: "delete" } })
+    fireEvent.press(view.getByTestId("card-scan-undo"))
+    expect(view.getByLabelText(/Lightning Bolt.*Not a match/)).toBeTruthy()
+    expect(onScanPrinting).not.toHaveBeenCalled()
+  })
+
+  it("hides a price check's total and title", async () => {
+    const { view } = await lookForFoundations({
+      priceCheck: true,
+      sessionTotalCents: 1234,
+      into: { title: "Price check, not saving", label: "Not saving", options: [] },
+    })
+    for (const frame of [sol, sol]) await sendFrame(frame)
+    fireEvent.press(view.getByTestId("card-scan-review"))
+    expect(view.getByText("1 of 1")).toBeTruthy()
+    expect(view.queryByText(/12\.34/)).toBeNull()
+    expect(view.queryByText("Price check, not saving")).toBeNull()
+  })
+
+  it("scans a card its set lock rejected once that set is picked", async () => {
+    const { view, onScanPrinting } = await lookForFoundations({ initialSetLock: "M10" }, [sol, sol])
+    expect(onScanPrinting).not.toHaveBeenCalled()
+    for (const frame of [sol, sol]) await sendFrame(frame)
+    expect(onScanPrinting).toHaveBeenCalledTimes(1)
+    expect(view.getByText("Match")).toBeTruthy()
+  })
+
+  it("keeps prices hidden after switching games and back", async () => {
+    const { view } = await lookForFoundations()
+    const scanner = (game: string) => (
+      <ThemeProvider initialContext="dark">
+        <CardScanner
+          game={game}
+          nameIndex={undefined}
+          singleton={false}
+          copiesInDeck={() => 0}
+          addCards={jest.fn()}
+          onScanPrinting={jest.fn()}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>
+    )
+    view.rerender(scanner("yugioh"))
+    view.rerender(scanner("mtg"))
+    layOut(view)
+    fireEvent.press(view.getByTestId("card-scan-settings"))
+    expect(view.getByTestId("card-scan-set-lock")).toBeTruthy()
+    expect(view.queryByTestId("card-scan-show-prices")).toBeNull()
+  })
+
+  it("shows no price control once anything is picked, even after clearing", async () => {
+    const { view } = await lookForFoundations()
+    fireEvent.press(view.getByTestId("card-scan-settings"))
+    expect(view.queryByTestId("card-scan-show-prices")).toBeNull()
+    fireEvent.press(view.getByTestId("card-scan-looking-for"))
+    fireEvent.press(view.getByTestId("card-scan-looking-for-clear"))
+    fireEvent.press(view.getByTestId("card-scan-looking-for-done"))
+    fireEvent.press(view.getByTestId("card-scan-settings"))
+    expect(view.queryByTestId("card-scan-show-prices")).toBeNull()
+  })
 })

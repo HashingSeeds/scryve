@@ -191,6 +191,7 @@ export default {
   cardFilter: {
     format: "使えるフォーマット",
     type: "タイプ",
+    set: "セット",
     rarity: "レアリティ",
     cost: "コスト",
     manaValue: "マナ総量",

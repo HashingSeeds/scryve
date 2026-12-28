@@ -907,6 +907,13 @@ const nativeCatalogDb: CatalogDb = {
     return result
   },
 
+  listSets(game) {
+    return openCatalogNativeDb().getAllSync<Pick<CatalogPrinting, "setCode" | "setName">>(
+      "SELECT set_code AS setCode, MAX(set_name) AS setName FROM printings WHERE game = ? GROUP BY set_code",
+      [game],
+    )
+  },
+
   listPrintingNames(game) {
     return openCatalogNativeDb()
       .getAllSync<{ name: string }>("SELECT DISTINCT name FROM printings WHERE game = ?", [game])

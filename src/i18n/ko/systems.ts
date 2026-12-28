@@ -191,6 +191,7 @@ export default {
   cardFilter: {
     format: "사용 가능 포맷",
     type: "유형",
+    set: "세트",
     rarity: "희귀도",
     cost: "비용",
     manaValue: "마나 값",

@@ -88,6 +88,7 @@ export function PrintingPickerSheet({
   initialCondition = "NM",
   choosesCopy = true,
   commitOnSelect = false,
+  showPrices = true,
   cardSearch,
   error,
   onPick,
@@ -106,6 +107,7 @@ export function PrintingPickerSheet({
   // why: a deck picks only the printing; finish and condition describe a collection copy.
   choosesCopy?: boolean
   commitOnSelect?: boolean
+  showPrices?: boolean
   cardSearch?: PrintingPickerCardSearch
   error?: string
   onPick: (result: PrintingPickResult) => void
@@ -283,7 +285,7 @@ export function PrintingPickerSheet({
   }, [previewPrinting, previewFinish, priceSummaryForPrinting])
   const conditionPrices = useMemo(() => {
     const map = new Map<CardCondition, number | undefined>()
-    if (!conditionOpen || !previewPrinting) return map
+    if (!showPrices || !conditionOpen || !previewPrinting) return map
     for (const option of CONDITIONS) {
       const cents =
         option === condition
@@ -293,6 +295,7 @@ export function PrintingPickerSheet({
     }
     return map
   }, [
+    showPrices,
     conditionOpen,
     previewPrinting,
     condition,
@@ -393,7 +396,7 @@ export function PrintingPickerSheet({
           </View>
           {previewPrinting ? (
             <View style={$headerRight}>
-              {previewPriceCents !== undefined ? (
+              {!showPrices ? null : previewPriceCents !== undefined ? (
                 <Text
                   size="md"
                   weight="semiBold"
@@ -427,7 +430,7 @@ export function PrintingPickerSheet({
             </View>
           ) : null}
         </View>
-        {previewPrinting && previewPriceCents === undefined ? (
+        {showPrices && previewPrinting && previewPriceCents === undefined ? (
           <NoPriceActions
             game={game}
             printing={previewPrinting}
@@ -586,7 +589,7 @@ export function PrintingPickerSheet({
               />
             )
           }
-          priceCents={priceCentsForPrinting}
+          priceCents={showPrices ? priceCentsForPrinting : undefined}
           finishOf={resolveFinishForPrinting}
           onPick={(item) => {
             setConditionOpen(false)
