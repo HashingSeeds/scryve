@@ -19,7 +19,7 @@ jest.mock("expo-file-system", () => {
     get size() {
       return mockFiles.get(this.uri) ?? 0
     }
-    move(to: File) {
+    moveSync(to: File) {
       mockFiles.set(to.uri, this.size)
       mockFiles.delete(this.uri)
     }

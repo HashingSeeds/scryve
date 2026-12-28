@@ -55,6 +55,7 @@ function read(): Saved {
 let saved = read()
 let running: { controller: AbortController; share: number } | undefined
 let checkedAt = 0
+let attempts = 0
 let current = describe()
 const listeners = new Set<() => void>()
 
@@ -90,7 +91,7 @@ async function install({ signal }: AbortController, onShare: (share: number) => 
   let finished = 0
   for (const file of missing) {
     // why: a cancelled download can still be writing when the next one starts, so each gets its own file.
-    const partial = new File(ruleEncoder!.folder, `${file.id}-${Date.now()}.part`)
+    const partial = new File(ruleEncoder!.folder, `${file.id}-${++attempts}.part`)
     const task = File.createDownloadTask(`${HOST}${rulesSearchFilePath(file.id)}`, partial, {
       signal,
       // why: the files travel compressed, and a platform that unpacks them on the way can't say how long the download is.
@@ -105,7 +106,8 @@ async function install({ signal }: AbortController, onShare: (share: number) => 
       await task.downloadAsync()
       signal.throwIfAborted()
       if (partial.size !== file.bytes) throw new Error("Rules search download was cut short")
-      await partial.move(fileFor(file))
+      // why: with no wait after the check above, Remove can't clear the folder and then have this file land in it.
+      partial.moveSync(fileFor(file))
     } catch (error) {
       if (partial.exists) partial.delete()
       throw error
