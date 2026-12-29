@@ -110,7 +110,7 @@ beforeEach(() => {
   mockFiles.clear()
   mockUnzippable.clear()
   mockUpload.mockReset().mockResolvedValue({ status: 200 })
-  jest.spyOn(appUpdate, "prereleaseBuild").mockReturnValue(true)
+  jest.spyOn(appUpdate, "runningPrereleaseBuild").mockReturnValue(true)
   saveScanEvalSettings({ on: true, sendTo: "https://library.example" })
 })
 afterEach(() => jest.restoreAllMocks())
@@ -119,7 +119,7 @@ it("never records or sends in production, even with the setting left on", async 
   await scan("Labels are right")
   mockUpload.mockClear()
   mockFiles.clear()
-  jest.spyOn(appUpdate, "prereleaseBuild").mockReturnValue(false)
+  jest.spyOn(appUpdate, "runningPrereleaseBuild").mockReturnValue(false)
   expect(scanEvalsOffered()).toBe(false)
   await scan("Labels are right")
   await sendScanEvals()
@@ -148,6 +148,38 @@ it("sends the corrected labels by itself and clears the phone", async () => {
 it("sends unchecked labels as drafts", async () => {
   await scan("Send unchecked")
   expect(JSON.parse(mockUpload.mock.calls[0][1])).toMatchObject({ confirmed: false })
+})
+
+it("deletes a recording as soon as Delete is tapped, before the scanner closes", async () => {
+  jest
+    .spyOn(Alert, "alert")
+    .mockImplementation((_, __, buttons) =>
+      buttons?.find(({ style }) => style === "destructive")?.onPress?.(),
+    )
+  const { result, rerender } = renderHook(
+    ({ cards }: { cards: (typeof solRing)[] }) => useScanEval("mtg", cards, {}),
+    { initialProps: { cards: [] } },
+  )
+  result.current?.noteFrame(frame)
+  await result.current?.askLabels()
+  rerender({ cards: [solRing] })
+  result.current?.noteFrame(frame)
+  expect(mockFiles.size).toBe(0)
+})
+
+it("keeps a recording while its files are still being written", async () => {
+  jest.useFakeTimers()
+  const { result, unmount } = renderHook(() => useScanEval("mtg", [solRing], {}))
+  result.current?.noteFrame(frame)
+  const video = `${result.current?.capture.directory}/video-1.mov.part`
+  mockFiles.set(video, "")
+  unmount()
+  await jest.advanceTimersByTimeAsync(11_000)
+  expect(mockUpload).not.toHaveBeenCalled()
+  mockFiles.delete(video)
+  await sendScanEvals()
+  expect(mockUpload).toHaveBeenCalledTimes(1)
+  jest.useRealTimers()
 })
 
 it("deletes a recording instead of sending it", async () => {

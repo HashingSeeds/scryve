@@ -2953,9 +2953,10 @@ function ScanSession({
     })
   }
 
-  function switchGame(next: CollectionGame) {
+  async function switchGame(next: CollectionGame) {
     if (closingRef.current) return
     closingRef.current = true
+    if (scanEval) await scanEval.askLabels()
     flushAutoFinishSamples()
     scanAnalyticsRef.current?.interrupt("switch_game")
     updatePendingUndo(undefined)
@@ -2976,7 +2977,7 @@ function ScanSession({
     setClosing(true)
     await Promise.all(corrections.current)
     await addWaitingCards()
-    await scanEval?.askLabels()
+    if (scanEval) await scanEval.askLabels()
     flushAutoFinishSamples()
     const results = (
       await Promise.all(
@@ -4620,7 +4621,7 @@ function ScanSession({
               selected={id === game}
               onPress={() => {
                 setChoosingGame(false)
-                if (id !== game) switchGame(id)
+                if (id !== game) void switchGame(id)
               }}
             />
           ))}

@@ -334,8 +334,8 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     camera = bound
     cameraProvider = provider
     if (withVideo != null) {
-      recorder?.start()
       recorder?.setPaused(!active)
+      runCatching { recorder?.start() }
     }
     applyZoom()
     applyTorch()
@@ -423,7 +423,9 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       frame.close()
       return
     }
-    val capture = recorder?.note(image, frame.width, frame.height, rotation, now)
+    val capture = runCatching {
+      recorder?.note(image, frame.width, frame.height, rotation, now)
+    }.getOrNull()
     val bands = configuredOcrBands
     val sceneChangedForTimer = pendingSceneChangedForTimer
     pendingSceneChangedForTimer = false

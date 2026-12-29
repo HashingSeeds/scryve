@@ -58,12 +58,14 @@ final class CardScanRecorder {
     let name = "frame-\(Int(Date().timeIntervalSince1970 * 1000)).jpg"
     note["frame"] = name
     let url = options.directory.appendingPathComponent(name)
+    let partURL = url.appendingPathExtension("part")
     let quality = options.frameQuality
     stills.async { [images, stillSlot] in
       let image = CIImage(cvPixelBuffer: buffer).oriented(.right)
       let key = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
       try? images.writeJPEGRepresentation(
-        of: image, to: url, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, options: [key: quality])
+        of: image, to: partURL, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, options: [key: quality])
+      try? FileManager.default.moveItem(at: partURL, to: url)
       stillSlot.signal()
     }
     return note

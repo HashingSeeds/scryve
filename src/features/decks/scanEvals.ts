@@ -3,7 +3,7 @@ import { Alert, AppState, Platform, Share } from "react-native"
 import { Directory, File, Paths } from "expo-file-system"
 
 import { readAppInfo } from "@/features/updates/appInfo"
-import { prereleaseBuild } from "@/features/updates/appUpdate"
+import { runningPrereleaseBuild } from "@/features/updates/appUpdate"
 import { translate } from "@/i18n/translate"
 import { load, save } from "@/utils/storage"
 
@@ -17,7 +17,8 @@ import {
 
 const SETTINGS_KEY = "decks.scanEvals.v1"
 const LINES_PER_WRITE = 20
-const VIDEO_CLOSE_WAIT_MS = 10_000
+const FILES_CLOSE_WAIT_MS = 10_000
+const STALLED_SEND_MS = 30_000
 const CAPTURE = { videoBitsPerSecond: 12_000_000, frameEveryMs: 500, frameQuality: 0.95 }
 
 type ScanEvalSettings = { on: boolean; sendTo: string }
@@ -33,7 +34,7 @@ export type ScanEvalCard = {
 }
 
 /** why: this records the camera, so production must never offer it. */
-export const scanEvalsOffered = () => canCaptureScans && prereleaseBuild()
+export const scanEvalsOffered = () => canCaptureScans && runningPrereleaseBuild()
 
 export function scanEvalSettings(): ScanEvalSettings {
   const saved = load(SETTINGS_KEY)
@@ -47,6 +48,7 @@ const recordsScanEvals = () => scanEvalsOffered() && scanEvalSettings().on
 const evalsRoot = () => new Directory(Paths.document, "scan-evals")
 
 const openSessions = new Set<string>()
+const recordedThisRun = new Set<string>()
 
 export class ScanEvalSession {
   readonly capture: CardCaptureOptions
@@ -65,6 +67,7 @@ export class ScanEvalSession {
     this.directory.create({ intermediates: true })
     this.capture = { directory: this.directory.uri, ...CAPTURE }
     openSessions.add(this.directory.name)
+    recordedThisRun.add(this.directory.name)
   }
 
   noteFrame(photo: CardPhotoText) {
@@ -85,6 +88,7 @@ export class ScanEvalSession {
   }
 
   log(type: string, data: object) {
+    if (this.discarded) return
     this.lines.push(JSON.stringify({ type, at: Date.now(), ...data }))
     if (this.lines.length >= LINES_PER_WRITE) this.writeLines()
   }
@@ -102,13 +106,13 @@ export class ScanEvalSession {
         [
           {
             text: translate("decks:cardScan.evals.confirm"),
-            onPress: answer(() => (this.confirmed = true)),
+            onPress: answer(() => this.confirm()),
           },
           { text: translate("decks:cardScan.evals.unchecked"), onPress: answer(() => undefined) },
           {
             text: translate("decks:cardScan.evals.delete"),
             style: "destructive",
-            onPress: answer(() => (this.discarded = true)),
+            onPress: answer(() => this.discard()),
           },
         ],
         { cancelable: false },
@@ -116,12 +120,19 @@ export class ScanEvalSession {
     })
   }
 
+  private confirm() {
+    this.confirmed = true
+    this.writeSession()
+  }
+
+  private discard() {
+    this.discarded = true
+    this.directory.delete()
+  }
+
   finish() {
-    if (!openSessions.delete(this.directory.name)) return
-    if (this.discarded || !this.frames) {
-      this.directory.delete()
-      return
-    }
+    if (!openSessions.delete(this.directory.name) || this.discarded) return
+    if (!this.frames) return this.discard()
     this.writeLines()
     this.writeSession()
     void sendScanEvals()
@@ -148,6 +159,7 @@ export class ScanEvalSession {
   }
 
   private writeSession() {
+    if (this.discarded) return
     const session = {
       game: this.game,
       startedAt: this.startedAt.toISOString(),
@@ -170,14 +182,16 @@ export function useScanEval(game: string, cards: readonly ScanEvalCard[], scanne
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function videosClosed(directory: Directory) {
-  const giveUpAt = Date.now() + VIDEO_CLOSE_WAIT_MS
-  const stillWriting = () => directory.list().some(({ name }) => name.endsWith(".part"))
+async function filesClosed(session: Directory) {
+  if (!recordedThisRun.has(session.name)) return true
+  const giveUpAt = Date.now() + FILES_CLOSE_WAIT_MS
+  const stillWriting = () => session.list().some(({ name }) => name.endsWith(".part"))
   while (stillWriting() && Date.now() < giveUpAt) await delay(250)
+  return !stillWriting()
 }
 
 async function zipSession(root: Directory, session: Directory) {
-  await videosClosed(session)
+  if (!(await filesClosed(session))) return
   const partial = new File(Paths.cache, `${session.name}.zip`)
   await zipDirectory(session.uri, partial.uri)
   await partial.move(new File(root, `${session.name}.zip`), { overwrite: true })
@@ -203,21 +217,22 @@ function zipFinishedSessions() {
   return zipping
 }
 
-let sending: { abort: AbortController; sentBytes: number; seenBytes: number } | undefined
+let sending: { abort: AbortController; movedAt: number } | undefined
 
 export async function sendScanEvals() {
   const { sendTo } = scanEvalSettings()
   if (sending || !recordsScanEvals()) return
-  const run = { abort: new AbortController(), sentBytes: 0, seenBytes: -1 }
+  const run = { abort: new AbortController(), movedAt: Date.now() }
   sending = run
   try {
     for (;;) {
       const [zip] = await zipFinishedSessions()
-      if (!zip || !sendTo) return
+      if (!zip || !sendTo || !recordsScanEvals()) return
+      run.movedAt = Date.now()
       const { status } = await zip.upload(`${sendTo.replace(/\/+$/, "")}/${zip.name}`, {
         httpMethod: "PUT",
         signal: run.abort.signal,
-        onProgress: ({ bytesSent }) => (run.sentBytes = bytesSent),
+        onProgress: () => (run.movedAt = Date.now()),
       })
       if (status < 200 || status >= 300) return
       zip.delete()
@@ -232,10 +247,7 @@ export async function sendScanEvals() {
 /** why: iOS can hold an upload for hours after the server was out of reach, so one that has stopped moving starts over. */
 function restartStalledSend() {
   if (sending) {
-    if (sending.sentBytes !== sending.seenBytes) {
-      sending.seenBytes = sending.sentBytes
-      return
-    }
+    if (Date.now() - sending.movedAt < STALLED_SEND_MS) return
     sending.abort.abort()
     sending = undefined
   }
@@ -244,12 +256,16 @@ function restartStalledSend() {
 
 export function useScanEvalSending() {
   useEffect(() => {
-    if (Platform.OS === "web") return
+    if (Platform.OS === "web" || !scanEvalsOffered()) return
     void sendScanEvals()
+    const timer = setInterval(restartStalledSend, STALLED_SEND_MS)
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") restartStalledSend()
     })
-    return () => subscription.remove()
+    return () => {
+      clearInterval(timer)
+      subscription.remove()
+    }
   }, [])
 }
 

@@ -128,6 +128,11 @@ export function prereleaseBuild() {
   )
 }
 
+/** why: turning beta on counts as prerelease before the restart, while production code is still running. */
+export function runningPrereleaseBuild() {
+  return prereleaseBuild() && Updates.channel !== "production"
+}
+
 export function isPrChannel(channel: string | null | undefined): channel is string {
   return !!channel && PR_CHANNEL.test(channel)
 }
