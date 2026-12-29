@@ -6,14 +6,14 @@ import { readScanFrame } from "./scanFrame"
 import { holdCameraAdd, newScanSession, noteAccepted, stepScanSession } from "./scanSession"
 import type { CardPhotoText } from "../../../modules/card-text-reader"
 
-type Line = [text: string, y: number]
+type Line = [text: string, y: number, box?: { x?: number; height?: number }]
 
-const line = ([text, y]: Line) => ({
+const line = ([text, y, { x = 20, height = 20 } = {}]: Line) => ({
   text,
-  x: 20,
+  x,
   y,
   width: 200,
-  height: 20,
+  height,
   angle: 0,
   confidence: 1,
 })
@@ -224,5 +224,144 @@ describe("a foil star read long after the card was added", () => {
         }
     })
     expect(card).toMatchObject({ finish: "foil", printingId: "energize" })
+  })
+})
+
+describe("a foil underneath while the card is being added", () => {
+  beforeEach(() => catalogDb.replacePrintings("mtg", [energize("energize", "trk", "56")], "v1"))
+  afterEach(() => catalogDb.replacePrintings("mtg", [], "v0"))
+
+  it.each([
+    ["another set", OTHER_SET_FOIL_CLOSE_UNDERNEATH],
+    ["the same set", SAME_SET_FOIL_CLOSE_UNDERNEATH],
+    [
+      "under a number and set read as one line",
+      [
+        ["56/280 TRK • EN", 822],
+        ["TRK ★ EN", 845],
+      ] satisfies Line[],
+    ],
+    [
+      "the only set line read",
+      [
+        ["C 0056", 740],
+        ["TRK ★ EN", 845],
+      ] satisfies Line[],
+    ],
+    [
+      "the only set line read, two lines under this card's number",
+      [
+        ["C 0056", 800],
+        ["TRK ★ EN", 838],
+      ] satisfies Line[],
+    ],
+    [
+      "under a number and set read as one line without the language",
+      [
+        ["U 0056 TRK", 822],
+        ["TRK ★ EN", 845],
+      ] satisfies Line[],
+    ],
+    [
+      "under a number, set and artist read as one line",
+      [
+        ["C 0056 TRK • EN 1 CARLOS D", 822],
+        ["TRK ★ EN", 845],
+      ] satisfies Line[],
+    ],
+    [
+      "a card showing its number too",
+      [...NONFOIL, ["U 0033", 855], ["TRK ★ EN", 877]] satisfies Line[],
+    ],
+  ])("ignores its star from %s", (_, bottom) => {
+    expect(
+      cardAfterAddingNonfoilThen([
+        { at: 500, bottom },
+        { at: 1_000, bottom },
+      ])?.finish,
+    ).toBe("nonfoil")
+  })
+
+  it.each([
+    ["over a nonfoil underneath", [...FOIL, ["TST • EN", 850]] satisfies Line[]],
+    [
+      "on a tilted card, where the number reads level with it",
+      [
+        ["C 0056", 823],
+        ["TRK ★ EN", 822],
+      ] satisfies Line[],
+    ],
+    [
+      "on a steeply tilted card",
+      [
+        ["C 0056", 825, { height: 42 }],
+        ["TRK ★ EN", 801, { height: 42 }],
+      ] satisfies Line[],
+    ],
+    [
+      "when its set line reads shorter than its number",
+      [
+        ["C 0056", 800],
+        ["TRK ★ EN", 830.5, { height: 12 }],
+      ] satisfies Line[],
+    ],
+    [
+      "beside an artist's name that reads like a set line",
+      [
+        ["C 0056", 800],
+        ["→ DAN FRAZIER", 812, { x: 200 }],
+        ["TRK ★ EN", 822],
+      ] satisfies Line[],
+    ],
+    [
+      "when its number, read into the same line, has no leading zeros",
+      [
+        ["C 0033", 740],
+        ["C 56 TRK ★ EN", 822],
+      ] satisfies Line[],
+    ],
+    [
+      "between another set line and its own number on a tilted card",
+      [
+        ["TRK • EN", 800],
+        ["TRK ★ EN", 810],
+        ["C 0056", 818],
+      ] satisfies Line[],
+    ],
+    [
+      "beside an artist's name level with it",
+      [
+        ["C 0056", 1610, { x: 325, height: 19 }],
+        ["TRK ★ EN", 1626, { x: 298, height: 30 }],
+        ["WDAN FRAZIER,", 1607, { x: 419, height: 35 }],
+      ] satisfies Line[],
+    ],
+    [
+      "over a copyright line that reads like a number and set",
+      [...FOIL, ["C 2026 CBS", 824, { x: 420 }]] satisfies Line[],
+    ],
+    [
+      "when power and toughness is the only number read",
+      [
+        ["16/16", 800, { x: 520 }],
+        ["TRK ★ EN", 822],
+      ] satisfies Line[],
+    ],
+    [
+      "when the copyright year is the only number read",
+      [
+        ["2026", 818, { x: 400 }],
+        ["TRK ★ EN", 822],
+      ] satisfies Line[],
+    ],
+    [
+      "when the artist symbol is the only number read",
+      [
+        ["1", 820, { x: 120 }],
+        ["TRK ★ EN", 822],
+      ] satisfies Line[],
+    ],
+  ])("still counts this card's own star %s", (_, bottom) => {
+    expect(cardAfterAddingNonfoilThen([{ at: 500, bottom }])?.finish).toBe("foil")
   })
 })
