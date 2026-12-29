@@ -201,10 +201,9 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     if (options == captureOptions) return
     captureOptions = options
     appContext.mainQueue.launch {
-      val hadVideo = recorder?.videoCapture != null
       recorder?.finish()
       recorder = options?.let { CardScanRecorder(context, it) }
-      if (hadVideo || recorder?.videoCapture != null) cameraProvider?.let(::bind)
+      if (recorder?.videoCapture != null) cameraProvider?.let(::bind)
     }
   }
 

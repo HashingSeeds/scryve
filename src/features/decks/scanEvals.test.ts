@@ -181,9 +181,9 @@ it("keeps a recording while its files are still being written", async () => {
   const { result, unmount } = renderHook(() => useScanEval("mtg", [solRing], {}))
   result.current.session?.noteFrame(frame)
   jest.spyOn(Alert, "alert").mockImplementation((_, __, buttons) => buttons?.[0]?.onPress?.())
-  await result.current.session?.askLabels()
   const video = `${result.current.capture?.directory}/video-1.mov.part`
   mockFiles.set(video, "")
+  await result.current.session?.askLabels()
   unmount()
   await jest.advanceTimersByTimeAsync(11_000)
   expect(mockUpload).not.toHaveBeenCalled()
@@ -191,6 +191,14 @@ it("keeps a recording while its files are still being written", async () => {
   await sendScanEvals()
   expect(mockUpload).toHaveBeenCalledTimes(1)
   jest.useRealTimers()
+})
+
+it("ends the video at the answer, not when the scanner closes", async () => {
+  jest.spyOn(Alert, "alert").mockImplementation((_, __, buttons) => buttons?.[0]?.onPress?.())
+  const { result } = renderHook(() => useScanEval("mtg", [solRing], {}))
+  result.current.session?.noteFrame(frame)
+  await act(async () => result.current.session?.askLabels())
+  expect(result.current.capture).toBeUndefined()
 })
 
 it("deletes a recording instead of sending it", async () => {

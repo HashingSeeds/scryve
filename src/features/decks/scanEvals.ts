@@ -108,6 +108,7 @@ export class ScanEvalSession {
     return new Promise<void>((resolve) => {
       const answer = (choose: () => void) => () => {
         choose()
+        this.onStopped?.()
         resolve()
       }
       Alert.alert(
