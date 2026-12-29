@@ -1,5 +1,7 @@
 import { asGameId, createLocalGame } from "@/features/game/domain"
 import type { LocalGameSummary } from "@/features/game/types"
+import { i18n } from "@/i18n"
+import { translate, translateForStorage } from "@/i18n/translate"
 
 import {
   connectedHistoryEntry,
@@ -105,4 +107,15 @@ it("heads the past week by day and older games by month, dating the rows a month
 it("keeps only the players somebody named", () => {
   const entry = connectedGame(new Date(2026, 11, 29), ["Ada", "Player 2", "Player 3", "Grace"])
   expect(namedPlayers(entry).map(({ name }) => name)).toEqual(["Ada", "Grace"])
+})
+
+it("recognizes default names as an Arabic board saves them", async () => {
+  await i18n.changeLanguage("ar")
+  try {
+    const names = [1, 2].map((number) => translate("board:playerNames.default", { number }))
+    expect(names[0]).not.toBe(translateForStorage("board:playerNames.default", { number: 1 }))
+    expect(namedPlayers(connectedGame(new Date(2026, 11, 29), names))).toEqual([])
+  } finally {
+    await i18n.changeLanguage("en-US")
+  }
 })

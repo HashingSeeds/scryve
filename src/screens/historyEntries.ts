@@ -518,9 +518,14 @@ export function entryPlayerNames(entry: HistoryEntry) {
 }
 
 export function namedPlayers({ players }: HistoryEntry) {
-  const defaults = players.map((_, index) =>
-    translateForStorage("board:playerNames.default", { number: index + 1 }),
-  )
+  // why: boards save the default as displayed, so an Arabic name keeps native digits, while connected and logged games save the storage form.
+  const defaults = players.flatMap((_, index) => {
+    const number = index + 1
+    return [
+      translate("board:playerNames.default", { number }),
+      translateForStorage("board:playerNames.default", { number }),
+    ]
+  })
   return players.filter(({ name }) => name && !defaults.includes(name))
 }
 

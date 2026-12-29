@@ -30,6 +30,7 @@ import type {
   HistoryFilters,
   HistoryMatchDetails,
   HistoryOutcome,
+  HistoryPlayerSummary,
   HistorySource,
 } from "./historyEntries"
 import {
@@ -92,20 +93,12 @@ const SOURCES = [
 const EXPANDED_CARET = "▾"
 const COLLAPSED_CARET = "▸"
 
-function titleFor(entry: HistoryEntry) {
+function titleFor(entry: HistoryEntry, named: HistoryPlayerSummary[], others?: string) {
   if (entry.match?.opponents)
     return translate("play:history.versus", { opponents: joinParts(entry.match.opponents) })
-  const named = namedPlayers(entry)
   if (named.length === 0)
     return translate("play:summary.playerCount", { count: entry.players.length })
-  return [formatList(named.map((player) => player.name)), othersLabel(entry, named.length)]
-    .filter(Boolean)
-    .join(" ")
-}
-
-function othersLabel(entry: HistoryEntry, named: number) {
-  const count = entry.players.length - named
-  return count > 0 ? translate("play:history.others", { count }) : undefined
+  return [formatList(named.map((player) => player.name)), others].filter(Boolean).join(" ")
 }
 
 function resultFor(entry: HistoryEntry) {
@@ -185,9 +178,11 @@ function HistoryRow({
   const group = entry.match?.games !== undefined
   const nested = entry.scryveMatch?.gameNumber !== undefined
   const named = entry.match?.opponents ? [] : namedPlayers(entry)
+  const othersCount = entry.players.length - named.length
   const colored = named.some((player) => player.color)
-  const others = othersLabel(entry, named.length)
-  const title = titleFor(entry)
+  const others =
+    othersCount > 0 ? translate("play:history.others", { count: othersCount }) : undefined
+  const title = titleFor(entry, named, others)
   const result = resultFor(entry)
   const details = detailsFor(entry, now)
   const tone = entry.status === "abandoned" ? "dim" : undefined
