@@ -94,7 +94,13 @@ import {
   exportCollectionText,
   importCollectionText,
 } from "./collectionImportExport"
-import { listPlaces, placeActions, type PlaceItem, type PlaceMenu } from "./collectionPlaces"
+import {
+  listPlaces,
+  placeActions,
+  type OpenedCards,
+  type PlaceItem,
+  type PlaceMenu,
+} from "./collectionPlaces"
 import type { ScanPlace } from "./CollectionScanner"
 import {
   addCollectionCard,
@@ -158,7 +164,6 @@ function placeValue(place: PlaceSum | undefined) {
   return place?.unconfirmedCards ? translate("decks:collection.partialTotal", { total }) : total
 }
 
-type Opened = { kind: "all" } | { kind: "place"; binderId: string | undefined }
 type Menu =
   | {
       kind: "move"
@@ -180,7 +185,10 @@ type CollectionProps = {
   format?: string
   initialQuery?: string
   back: BackAction
-  onGameChange: (game: CollectionSystem) => void
+  onGameChange?: (game: CollectionSystem) => void
+  view?: OpenedCards
+  startsUnconfirmed?: boolean
+  onOpenCards?: (cards: OpenedCards, unconfirmed?: boolean) => void
   headerUtility?: ReactNode
   ownerId?: string
   onSelectDeck?: (deck: DeckSelection) => void
@@ -191,7 +199,7 @@ type CollectionProps = {
   /** why: tabs stay mounted behind other screens, and the collection prompt is a native modal that would show over them. */
   active: boolean
   scanning: boolean
-  onScan: (place: ScanPlace) => void
+  onScan: (place?: ScanPlace) => void
 }
 
 export function CardsCollection(props: CollectionProps) {
@@ -206,6 +214,9 @@ function CollectionView({
   initialQuery,
   back,
   onGameChange,
+  view,
+  startsUnconfirmed = false,
+  onOpenCards,
   headerUtility,
   ownerId,
   onSelectDeck,
@@ -242,7 +253,6 @@ function CollectionView({
     "collection.bindersCollapsed",
     storage,
   )
-  const [searchReset, setSearchReset] = useState(0)
   const toBuyRevision = useToBuyRevision(isAll ? "all" : concreteGame)
   const [toBuyCopiedAt, setToBuyCopiedAt] = useState<{
     game: CollectionSystem
@@ -258,8 +268,7 @@ function CollectionView({
   }>()
   const [movedBought, setMovedBought] = useState<{ game: CollectionSystem; copies: number }>()
   const movedBoughtCopies = movedBought?.game === game ? movedBought.copies : undefined
-  const [view, setView] = useState<Opened>()
-  const [showsUnconfirmed, setShowsUnconfirmed] = useState(false)
+  const [showsUnconfirmed, setShowsUnconfirmed] = useState(startsUnconfirmed)
   const [selection, setSelection] = useState<ReadonlySet<string>>()
   const [placeSelection, setPlaceSelection] = useState<ReadonlyMap<string, PlaceItem>>()
   const [placeMenu, setPlaceMenu] = useState<PlaceMenu>()
@@ -424,19 +433,6 @@ function CollectionView({
     }).map(({ entry }) => entry)
   }
 
-  function openView(next: Opened | undefined, unconfirmed = false) {
-    setSelection(undefined)
-    setPlaceSelection(undefined)
-    setShowsUnconfirmed(unconfirmed)
-    if (
-      next?.kind !== view?.kind ||
-      (next?.kind === "place" && view?.kind === "place" && next.binderId !== view.binderId)
-    ) {
-      setSearchReset((count) => count + 1)
-    }
-    setView(next)
-  }
-
   function closeMenu(then?: () => void) {
     afterSheet.current = then
     setMenu(undefined)
@@ -451,7 +447,7 @@ function CollectionView({
   const openBinderGame = COLLECTION_GAMES.find((id) => id === openBinder?.game)
   const scopedGame: CollectionGame | undefined = isAll ? openBinderGame : concreteGame
 
-  function scanInto(place: ScanPlace) {
+  function scanInto(place?: ScanPlace) {
     if (!isAll && !capabilities.scanning) setScanUnavailableOpen(true)
     else onScan(place)
   }
@@ -611,7 +607,7 @@ function CollectionView({
             destructive: true,
             onPress: () => {
               deleteBinderKeepingCards(openBinder.id)
-              openView(undefined)
+              back.onPress()
             },
           },
         ]
@@ -675,7 +671,7 @@ function CollectionView({
         selected={placeSelection && binder ? placeSelection.has(binder.id) : undefined}
         disabled={placeSelection !== undefined && !binder}
         onPress={() =>
-          placeSelection && item ? togglePlace(item) : openView({ kind: "place", binderId })
+          placeSelection && item ? togglePlace(item) : onOpenCards?.({ kind: "place", binderId })
         }
         onLongPress={
           binder && item && !placeSelection
@@ -1163,7 +1159,7 @@ function CollectionView({
         value={placeValue(totals)}
         showValue={showValue}
         disabled={placeSelection !== undefined}
-        onPress={() => openView({ kind: "all" })}
+        onPress={() => onOpenCards?.({ kind: "all" })}
       />
       {savedHereOnly && Platform.OS === "android" ? (
         <AndroidBackupPrompt
@@ -1177,7 +1173,7 @@ function CollectionView({
           testID="collection-confirm-printings"
           tx="decks:collection.confirmPrintings"
           txOptions={{ count: totals.unconfirmedCards }}
-          onPress={() => openView({ kind: "all" }, true)}
+          onPress={() => onOpenCards?.({ kind: "all" }, true)}
         />
       ) : null}
       {placeRow(undefined)}
@@ -1238,21 +1234,23 @@ function CollectionView({
       ]
   const filterExtras = (
     <>
-      <SelectField
-        testID="collection-filter-system"
-        label={translate("decks:shelf.system")}
-        field="system"
-        options={systemOptions}
-        value={isSearch ? concreteGame : game}
-        onSelect={(value) => {
-          if (!isSearch && value === "all") {
-            onGameChange("all")
-            return
-          }
-          const next = COLLECTION_GAMES.find((id) => id === value)
-          if (next) onGameChange(next)
-        }}
-      />
+      {onGameChange ? (
+        <SelectField
+          testID="collection-filter-system"
+          label={translate("decks:shelf.system")}
+          field="system"
+          options={systemOptions}
+          value={isSearch ? concreteGame : game}
+          onSelect={(value) => {
+            if (!isSearch && value === "all") {
+              onGameChange("all")
+              return
+            }
+            const next = COLLECTION_GAMES.find((id) => id === value)
+            if (next) onGameChange(next)
+          }}
+        />
+      ) : null}
       <View style={$filterSection}>
         <Text preset="sectionLabel" tx="decks:collection.sortByLabel" />
         {SORTS.map((option) => (
@@ -1267,54 +1265,57 @@ function CollectionView({
     </>
   )
 
-  const tabs = isSearch ? undefined : (
-    <Tabs
-      testID="collection-tabs"
-      tabs={[
-        { id: "places", label: translate("decks:collection.places") },
-        {
-          id: "buy",
-          label: translate("decks:collection.toBuy"),
-          count: toBuyCopies || undefined,
-        },
-      ]}
-      selectedId={tab}
-      onSelect={(id) => {
-        openView(undefined)
-        setToBuyCopiedAt(undefined)
-        setMovedBought(undefined)
-        if (id === "places") setSearchReset((count) => count + 1)
-        setTab(id)
-      }}
-      trailing={
-        <View style={$tabActions}>
-          {canReadCardText && openPlace ? (
-            <PressableIcon
-              testID="collection-scan-button"
-              icon="camera"
-              size={22}
-              color={theme.colors.tint}
-              accessibilityRole="button"
-              accessibilityLabel={translate("decks:collection.scanInto", {
-                place: nameOf(openPlace.binderId),
-              })}
-              containerStyle={$tabAction}
-              onPress={() => scanInto(openPlace)}
-            />
-          ) : null}
-          <ActionMenu
-            testID="collection-actions-button"
-            menuTestID="collection-actions-menu"
-            accessibilityLabel={translate("decks:collection.actions")}
-            actions={collectionActions()}
-            style={$tabAction}
-          >
-            <Icon icon="more" size={22} color={theme.colors.tint} />
-          </ActionMenu>
-        </View>
-      }
-    />
+  const pageActions = (
+    <View style={$tabActions}>
+      {canReadCardText && view ? (
+        <PressableIcon
+          testID="collection-scan-button"
+          icon="camera"
+          size={22}
+          color={theme.colors.tint}
+          accessibilityRole="button"
+          accessibilityLabel={
+            openPlace
+              ? translate("decks:collection.scanInto", { place: nameOf(openPlace.binderId) })
+              : translate("decks:cardSearch.scanLabel")
+          }
+          containerStyle={$tabAction}
+          onPress={() => scanInto(openPlace)}
+        />
+      ) : null}
+      <ActionMenu
+        testID="collection-actions-button"
+        menuTestID="collection-actions-menu"
+        accessibilityLabel={translate("decks:collection.actions")}
+        actions={collectionActions()}
+        style={$tabAction}
+      >
+        <Icon icon="more" size={22} color={theme.colors.tint} />
+      </ActionMenu>
+    </View>
   )
+  const tabs =
+    isSearch || view ? undefined : (
+      <Tabs
+        testID="collection-tabs"
+        tabs={[
+          { id: "places", label: translate("decks:collection.places") },
+          {
+            id: "buy",
+            label: translate("decks:collection.toBuy"),
+            count: toBuyCopies || undefined,
+          },
+        ]}
+        selectedId={tab}
+        onSelect={(id) => {
+          setPlaceSelection(undefined)
+          setToBuyCopiedAt(undefined)
+          setMovedBought(undefined)
+          setTab(id)
+        }}
+        trailing={pageActions}
+      />
+    )
 
   const systemActions: DeckAction[] = [
     {
@@ -1322,7 +1323,7 @@ function CollectionView({
       label: translate("decks:collection.allGames"),
       selected: isAll,
       onPress: () => {
-        if (!isAll) onGameChange("all")
+        if (!isAll) onGameChange?.("all")
       },
     },
     ...COLLECTION_GAMES.map((id) => ({
@@ -1330,7 +1331,7 @@ function CollectionView({
       label: collectionGameLabel(id),
       selected: !isAll && id === concreteGame,
       onPress: () => {
-        if (game !== id) onGameChange(id)
+        if (game !== id) onGameChange?.(id)
       },
     })),
   ]
@@ -1339,14 +1340,13 @@ function CollectionView({
   const hideSearch = !isSearch && !view
   const layer: CardSearchCollection = {
     priceOrder: sort === "value" ? "desc" : sort === "valueLow" ? "asc" : undefined,
-    headerTitle: isSearch ? undefined : systemLabel,
-    headerTitleActions: isSearch ? undefined : systemActions,
+    headerTitle: isSearch ? undefined : onGameChange ? systemLabel : "",
+    headerTitleActions: isSearch ? undefined : onGameChange ? systemActions : [],
     ownedOnlySearch: isAll,
     hideGameFilters: isAll,
     filterExtras,
     extraFilterCount: Number(sort !== "value"),
     onClearFilters: () => setSort("value"),
-    searchReset,
     tabs,
     summary,
     hideSearch,
@@ -1438,17 +1438,10 @@ function CollectionView({
         format={activeFormat}
         initialQuery={initialQuery}
         presentation="screen"
-        back={
-          view
-            ? {
-                label: translate("common:appNavigation.myCards"),
-                onPress: () => openView(undefined),
-              }
-            : back
-        }
-        headerUtility={headerUtility}
+        back={back}
+        headerUtility={view ? pageActions : headerUtility}
         collection={layer}
-        onGameChange={(next) => onGameChange(next)}
+        onGameChange={onGameChange}
         onClose={back.onPress}
       />
 
@@ -1638,7 +1631,7 @@ function CollectionView({
                 ...(isAll ? {} : { game: concreteGame }),
               })
               if (dialog.moveIds) moveTo(dialog.moveIds, created.id)
-              else openView({ kind: "place", binderId: created.id })
+              else onOpenCards?.({ kind: "place", binderId: created.id })
             }}
           />
         </DialogCard>

@@ -1,11 +1,26 @@
 import type { DeckAction } from "@/components/DeckActionsSheet"
 import { translate } from "@/i18n/translate"
 
-import type { CollectionSystem } from "./collectionGames"
+import { COLLECTION_GAMES, type CollectionSystem } from "./collectionGames"
 import { listBinders, type StoredBinder } from "./collectionStore"
+import { collectionTotals } from "./collectionView"
+import type { CollectionGame } from "./systemCapabilities"
 
 export type PlaceItem = { id: string; name: string; remove: () => void | Promise<void> }
 export type PlaceMenu = { item: PlaceItem; actions: DeckAction[]; x: number; y: number }
+
+export type OpenedCards = { kind: "all" } | { kind: "place"; binderId: string | undefined }
+
+export function binderGame(binderId: string): CollectionGame | undefined {
+  const games = new Set<string | undefined>(
+    collectionTotals(COLLECTION_GAMES)
+      .filter((total) => total.binderId === binderId)
+      .map((total) => total.game),
+  )
+  const own = listBinders().find((binder) => binder.id === binderId)?.game
+  if (own) games.add(own)
+  return games.size === 1 ? COLLECTION_GAMES.find((id) => games.has(id)) : undefined
+}
 
 export function listPlaces(game: CollectionSystem) {
   const here = (kind: "binder" | "deck") =>
