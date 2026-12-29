@@ -14,7 +14,12 @@ import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
 import { DialogCard } from "@/components/DialogCard"
 import { Icon, PressableIcon } from "@/components/Icon"
-import { NUMBER_LANE_WIDTH, SectionHeader, TrailingNumber } from "@/components/NumberLane"
+import {
+  NUMBER_LANE_WIDTH,
+  SectionAddButton,
+  SectionHeader,
+  TrailingNumber,
+} from "@/components/NumberLane"
 import { PressMenu } from "@/components/PressMenu"
 import { SelectBox } from "@/components/SelectBox"
 import { SelectField } from "@/components/SelectField"
@@ -1138,13 +1143,11 @@ function CollectionView({
         collapsed={bindersCollapsed}
         onToggle={() => setBindersCollapsed(!bindersCollapsed)}
         label={translate("decks:collection.binders")}
-        count={binders.length || undefined}
         style={themed($placesHeader)}
         action={
-          <TextAction
+          <SectionAddButton
             testID="collection-new-place"
-            tx="decks:collection.addPlace"
-            accessibilityLabel={translate("decks:collection.newPlace")}
+            label={translate("decks:collection.newPlace")}
             onPress={() => openDialog({ kind: "name" })}
           />
         }
