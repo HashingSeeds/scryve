@@ -5,7 +5,7 @@ import { translate } from "@/i18n/translate"
 
 import { isDeckSyncEnabled } from "./decksSync"
 import { getDeckMetadataWriteController } from "./decksSyncWrites"
-import { deleteGuestDeck } from "./guestDeck"
+import { deleteGuestDeck, loadGuestDeck } from "./guestDeck"
 import { isLocalDeckSyncing } from "./localDeckSync"
 import { forgetLocalDraft } from "./savedDeckDrafts"
 import { api } from "../../../convex/_generated/api"
@@ -13,6 +13,8 @@ import type { Id } from "../../../convex/_generated/dataModel"
 
 export function deleteLocalDeck({ localId, deckKey }: { localId: string; deckKey?: string }) {
   if (isLocalDeckSyncing(localId)) throw new Error(translate("decks:actions.editsSyncing"))
+  // why: a deck that finished syncing after it was picked now belongs to the account, and its box must stay with it.
+  if (!loadGuestDeck(localId)) throw new Error(translate("decks:guestStorage.deleteFailed"))
   deleteGuestDeck(localId)
   deleteBinderKeepingCards(deckKey ?? localId)
   forgetLocalDraft(localId)

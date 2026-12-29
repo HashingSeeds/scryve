@@ -1,8 +1,12 @@
 import type { ConvexReactClient } from "convex/react"
 
-import { createBinder, listBinders } from "@/features/collection/collectionStore"
+import {
+  createBinder,
+  deleteBinderKeepingCards,
+  listBinders,
+} from "@/features/collection/collectionStore"
 
-import { deleteAccountDeck } from "./deleteDeck"
+import { deleteAccountDeck, deleteLocalDeck } from "./deleteDeck"
 import type { Id } from "../../../convex/_generated/dataModel"
 
 const deckId = "deck1" as Id<"decks">
@@ -14,6 +18,13 @@ function client(online: boolean) {
     connectionState: () => ({ isWebSocketConnected: online }),
   } as unknown as ConvexReactClient & { mutation: jest.Mock }
 }
+
+it("keeps a deck's box when the deck left this device after it was picked", () => {
+  const box = createBinder({ kind: "deck", name: "Goblins" })
+  expect(() => deleteLocalDeck({ localId: "synced", deckKey: box.id })).toThrow()
+  expect(listBinders("deck")).toHaveLength(1)
+  deleteBinderKeepingCards(box.id)
+})
 
 it("keeps a deck's box when the deck can't be deleted offline", async () => {
   const box = createBinder({ kind: "deck", name: "Elves" })

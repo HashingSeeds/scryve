@@ -3111,11 +3111,7 @@ function DeckDetailContent({
           </View>
         </DialogCard>
       ) : null}
-      <OpenDeckAction
-        requested={openAction}
-        // why: before the cards load, the Built sheet would offer to build an empty deck.
-        actions={detail || cards.length > 0 ? deckActions : []}
-      />
+      <OpenDeckAction requested={openAction} actions={deckActions} />
       {finishCurrent.sheet}
     </Screen>
   )

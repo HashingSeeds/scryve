@@ -506,7 +506,7 @@ function CollectionView({
   }
 
   const collectionActions = (): DeckAction[] => [
-    ...(tab === "places" && !view
+    ...(tab === "places" && !view && !placeSelection
       ? [
           {
             id: "select-places",
