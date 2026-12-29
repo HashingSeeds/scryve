@@ -107,6 +107,22 @@ beforeEach(() => {
 
 afterEach(() => jest.useRealTimers())
 
+it("opens before reading token names, then waits for them to read a card", async () => {
+  const listTokenNames = jest.spyOn(catalogDb, "listTokenNames")
+  const { view, addCards } = await scanFrames(false, [])
+  expect(view.getByTestId("card-scan-system")).toBeTruthy()
+  expect(listTokenNames).not.toHaveBeenCalled()
+  for (let frame = 0; frame < 3; frame += 1)
+    act(() => {
+      mockCamera.onText({ nativeEvent: solRing })
+      jest.advanceTimersByTime(200)
+    })
+  expect(addCards).not.toHaveBeenCalled()
+  for (let frame = 0; frame < 4; frame += 1) await sendFrame(solRing)
+  expect(listTokenNames).toHaveBeenCalledTimes(1)
+  expect(addCards).toHaveBeenCalledTimes(1)
+})
+
 it("checks the printing of an owned card", async () => {
   const { view, addCards } = await scanSolRing(false)
   expect(addCards).toHaveBeenCalledTimes(1)
