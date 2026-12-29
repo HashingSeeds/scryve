@@ -25,3 +25,12 @@ it("gives a changed image a new copy, so the old art is never shown for it", () 
   expect(copyOf(1)).toBe(`https://mtg-images.scryve.sow.care/grid/${card}-1.webp`)
   expect(copyOf(2)).toBe(`https://mtg-images.scryve.sow.care/grid/${card}-2.webp`)
 })
+
+it.each([
+  [`small/${card}.jpg?1`, `thumb/${card}.webp?1`],
+  [`normal/${card}.jpg?1`, `grid/${card}.webp?1`],
+])("shares one copy between %s and %s", (jpeg, webp) => {
+  const copy = copiedScryfallImage(`https://cards.scryfall.io/${jpeg}`)
+  expect(copy).toBeDefined()
+  expect(copiedScryfallImage(`https://cards.scryfall.io/${webp}`)).toEqual(copy)
+})
