@@ -6,7 +6,7 @@ import { cardDetailsKey } from "@/features/decks/deckCards"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { playSystemFormat } from "@/features/game/playSystems"
 
-import { normalizeCardFinish } from "./cardPricing"
+import { isScryfallSystem, normalizeCardFinish } from "./cardPricing"
 import { PrintingPickerSheet, type PrintingPickResult } from "./PrintingPickerSheet"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
 
@@ -47,7 +47,11 @@ export function CopySheets<T extends Copy>({
   const game = copy?.game ?? ""
   const { details, detailsError, detailsRetryAfterMs, retryDetails } = useCardDetails(
     copy && {
-      detailKey: cardDetailsKey(copy, game),
+      // why: Magic printings share a cardId but not their back art, so a cardId key would show the old printing's back.
+      detailKey: cardDetailsKey(
+        isScryfallSystem(game) ? { ...copy, scryfallId: copy.printingId } : copy,
+        game,
+      ),
       name: copy.name,
       game,
       printingId: copy.printingId,

@@ -775,7 +775,7 @@ export function estimateListPrices<T extends CardPrintingRef & { quantity: numbe
   })
 }
 
-function isScryfallSystem(game: string): boolean {
+export function isScryfallSystem(game: string): boolean {
   return systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
 }
 
