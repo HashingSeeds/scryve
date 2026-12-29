@@ -3,6 +3,7 @@ import type { TextStyle, ViewStyle } from "react-native"
 import { Platform, Pressable, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useConvex } from "convex/react"
+import { useMMKVBoolean } from "react-native-mmkv"
 
 import { ActionMenu } from "@/components/ActionMenu"
 import { AlertNote } from "@/components/AlertNote"
@@ -62,6 +63,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { convexErrorMessage } from "@/utils/convexError"
+import { storage } from "@/utils/storage"
 
 import {
   bestCardPrice,
@@ -217,6 +219,10 @@ function CollectionView({
     isConfirmedFree(billing)
 
   const [tab, setTab] = useState<"places" | "buy">("places")
+  const [bindersCollapsed = false, setBindersCollapsed] = useMMKVBoolean(
+    "collection.bindersCollapsed",
+    storage,
+  )
   const [searchReset, setSearchReset] = useState(0)
   const toBuyRevision = useToBuyRevision(isAll ? "all" : concreteGame)
   const [toBuyCopiedAt, setToBuyCopiedAt] = useState<{
@@ -1038,6 +1044,9 @@ function CollectionView({
         </View>
       ) : null}
       <SectionHeader
+        testID="my-cards-binders"
+        collapsed={bindersCollapsed}
+        onToggle={() => setBindersCollapsed(!bindersCollapsed)}
         label={translate("decks:collection.binders")}
         count={binders.length || undefined}
         style={themed($placesHeader)}
@@ -1050,7 +1059,7 @@ function CollectionView({
           />
         }
       />
-      {binders.length === 0 ? (
+      {bindersCollapsed ? null : binders.length === 0 ? (
         <Text
           testID="collection-binders-empty"
           size="sm"
