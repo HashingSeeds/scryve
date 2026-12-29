@@ -254,57 +254,65 @@ export function holdRescan(
   holdCameraAdd(state, key, target.id)
 }
 
+const lineMiddle = (line: CardTextLine) => line.y + line.height / 2
+
+function isSetLine(profile: CollectorScanProfile, line: CardTextLine) {
+  const { setCode, language } = collectorHintFromCardBottom([line.text], profile)
+  return Boolean(setCode || language)
+}
+
 function primaryFoilStar(profile: CollectorScanProfile, lines: readonly CardTextLine[]) {
-  const collectorLines = lines
-    .filter((line) => {
-      const parsed = collectorHintFromCardBottom([line.text], profile)
-      return Boolean(parsed.setCode || parsed.language || parsed.isFoilStar || line.foilStar)
-    })
-    .sort((a, b) => b.y - a.y)
   const isStarred = (line: CardTextLine) =>
     Boolean(line.foilStar || collectorHintFromCardBottom([line.text], profile).isFoilStar)
-  const numbered = collectorLines.filter((line) => numberOver(profile, lines, line) !== undefined)
+  const setLines = lines
+    .filter((line) => isStarred(line) || isSetLine(profile, line))
+    .sort((a, b) => b.y - a.y)
+  const numbered = setLines.filter(
+    (line) => numberBeforeSet(profile, line) ?? numberOver(profile, lines, line),
+  )
   if (numbered.length > 0) return numbered.every(isStarred) ? numbered[0] : undefined
-  const lowest = collectorLines[0]
+  const lowest = setLines[0]
   if (!lowest || !isStarred(lowest)) return undefined
   const anotherCardsNumberInView = lines.some(
-    (line) => line !== lowest && numberWith(profile, line, lowest) !== undefined,
+    (line) =>
+      lineMiddle(line) < lineMiddle(lowest) && leftEdgeNumber(profile, line, lowest) !== undefined,
   )
   return anotherCardsNumberInView ? undefined : lowest
 }
 
-function numberWith(profile: CollectorScanProfile, line: CardTextLine, strip: CardTextLine) {
-  const own = collectorHintFromCardBottom([strip.text], profile).collectorNumber
-  const { collectorNumber } = collectorHintFromCardBottom([line.text, strip.text], profile)
+function numberBeforeSet(profile: CollectorScanProfile, line: CardTextLine) {
+  const { setCode, collectorNumber } = collectorHintFromCardBottom([line.text], profile)
+  if (!setCode || !collectorNumber) return undefined
+  const text = line.text.toLowerCase()
+  return text.indexOf(collectorNumber) < text.indexOf(setCode) ? collectorNumber : undefined
+}
+
+function leftEdgeNumber(profile: CollectorScanProfile, line: CardTextLine, setLine: CardTextLine) {
+  if (line === setLine || isSetLine(profile, line)) return undefined
+  if (Math.abs(setLine.x - line.x) > setLine.height * 3) return undefined
+  const own = collectorHintFromCardBottom([setLine.text], profile).collectorNumber
+  const { collectorNumber } = collectorHintFromCardBottom([line.text, setLine.text], profile)
   return collectorNumber === own ? undefined : collectorNumber
 }
 
 function numberOver(
   profile: CollectorScanProfile,
   lines: readonly CardTextLine[],
-  strip: CardTextLine,
+  setLine: CardTextLine,
 ) {
-  const middle = (line: CardTextLine) => line.y + line.height / 2
-  const isStrip = (line: CardTextLine) => {
-    const { setCode, language } = collectorHintFromCardBottom([line.text], profile)
-    return Boolean(setCode || language)
-  }
   return lines
     .filter(
       (line) =>
-        line !== strip &&
-        middle(line) - middle(strip) <= strip.height / 2 &&
-        middle(strip) - middle(line) <= strip.height * 2 &&
-        Math.abs(strip.x - line.x) <= strip.height * 3 &&
+        lineMiddle(line) - lineMiddle(setLine) <= setLine.height &&
+        lineMiddle(setLine) - lineMiddle(line) <= setLine.height * 2 &&
         !lines.some(
           (other) =>
-            other !== line &&
-            middle(other) > middle(line) &&
-            middle(other) < middle(strip) &&
-            isStrip(other),
+            lineMiddle(other) > lineMiddle(line) &&
+            lineMiddle(other) < lineMiddle(setLine) &&
+            isSetLine(profile, other),
         ),
     )
-    .map((line) => numberWith(profile, line, strip))
+    .map((line) => leftEdgeNumber(profile, line, setLine))
     .find((number) => number !== undefined)
 }
 

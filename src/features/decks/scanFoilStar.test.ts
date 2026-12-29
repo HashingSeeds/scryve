@@ -6,14 +6,14 @@ import { readScanFrame } from "./scanFrame"
 import { holdCameraAdd, newScanSession, noteAccepted, stepScanSession } from "./scanSession"
 import type { CardPhotoText } from "../../../modules/card-text-reader"
 
-type Line = [text: string, y: number]
+type Line = [text: string, y: number, box?: { x?: number; height?: number }]
 
-const line = ([text, y]: Line) => ({
+const line = ([text, y, { x = 20, height = 20 } = {}]: Line) => ({
   text,
-  x: 20,
+  x,
   y,
   width: 200,
-  height: 20,
+  height,
   angle: 0,
   confidence: 1,
 })
@@ -235,6 +235,13 @@ describe("a foil underneath while the card is being added", () => {
     ["another set", OTHER_SET_FOIL_CLOSE_UNDERNEATH],
     ["the same set", SAME_SET_FOIL_CLOSE_UNDERNEATH],
     [
+      "under a number and set read as one line",
+      [
+        ["56/280 TRK • EN", 822],
+        ["TRK ★ EN", 845],
+      ] satisfies Line[],
+    ],
+    [
       "the only set line read",
       [
         ["C 0056", 740],
@@ -260,6 +267,34 @@ describe("a foil underneath while the card is being added", () => {
       "on a tilted card, where the number reads level with it",
       [
         ["C 0056", 823],
+        ["TRK ★ EN", 822],
+      ] satisfies Line[],
+    ],
+    [
+      "on a steeply tilted card",
+      [
+        ["C 0056", 825, { height: 42 }],
+        ["TRK ★ EN", 801, { height: 42 }],
+      ] satisfies Line[],
+    ],
+    [
+      "when power and toughness is the only number read",
+      [
+        ["16/16", 800, { x: 520 }],
+        ["TRK ★ EN", 822],
+      ] satisfies Line[],
+    ],
+    [
+      "when the copyright year is the only number read",
+      [
+        ["2026", 818, { x: 400 }],
+        ["TRK ★ EN", 822],
+      ] satisfies Line[],
+    ],
+    [
+      "when the artist symbol is the only number read",
+      [
+        ["1", 820, { x: 120 }],
         ["TRK ★ EN", 822],
       ] satisfies Line[],
     ],
