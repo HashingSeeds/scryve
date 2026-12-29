@@ -483,6 +483,11 @@ function CollectionView({
     setSelection(undefined)
   }
 
+  function selectAll() {
+    const rows = collectionPage({ ...owned, offset: 0, limit: totals.entries })
+    setSelection(new Set(rows.map(({ entry }) => entry.id)))
+  }
+
   const selectedEntries = () => [...(selection ?? [])].flatMap((id) => getCollectionEntry(id) ?? [])
   // why: a place deleted on another device leaves its id on cards that show as Unsorted, so the store can't look these up by place.
   const openPlaceEntries = () =>
@@ -711,20 +716,32 @@ function CollectionView({
             numberOfLines={2}
             text={joinParts([
               translate("decks:cardCount", { count: totals.cards }),
-              showValue ? placeValue(totals) : "",
-              otherStoresIncluded,
-              showValue && totals.buylistCents > 0
-                ? translate("decks:collection.buylistTotal", {
-                    total: formatCurrency(totals.buylistCents, "USD"),
-                  })
-                : "",
-              !showValue
-                ? translate("decks:collection.pricingUnavailable", { game: systemLabel })
-                : "",
-              syncingPrices ? translate("decks:collection.syncingPrices") : "",
+              // why: Select all needs the prices' room; wrapping them would shift the list.
+              ...(selection
+                ? []
+                : [
+                    showValue ? placeValue(totals) : "",
+                    otherStoresIncluded,
+                    showValue && totals.buylistCents > 0
+                      ? translate("decks:collection.buylistTotal", {
+                          total: formatCurrency(totals.buylistCents, "USD"),
+                        })
+                      : "",
+                    !showValue
+                      ? translate("decks:collection.pricingUnavailable", { game: systemLabel })
+                      : "",
+                    syncingPrices ? translate("decks:collection.syncingPrices") : "",
+                  ]),
             ])}
           />
         </View>
+        {selection ? (
+          <TextAction
+            testID="collection-select-all"
+            tx="decks:addToCollection.selectAll"
+            onPress={selectAll}
+          />
+        ) : null}
         {totals.entries > 0 ? (
           <TextAction
             testID="collection-select"
