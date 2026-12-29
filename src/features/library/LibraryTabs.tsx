@@ -17,6 +17,7 @@ import { AppUtilityHeaderButton } from "@/components/AppUtilityMenu"
 import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import { CardsCollection } from "@/features/collection/CardsCollection"
 import { COLLECTION_GAMES, type CollectionSystem } from "@/features/collection/collectionGames"
+import type { OpenedCards } from "@/features/collection/collectionPlaces"
 import {
   CollectionScanner,
   type ScanPlace,
@@ -257,6 +258,23 @@ const MyCardsTab = memo(function MyCardsTab({
     })
   }, [])
 
+  const onOpenCards = useCallback(
+    (cards: OpenedCards, unconfirmed?: boolean) => {
+      if (navigating.current) return
+      navigating.current = true
+      router.navigate({
+        pathname: "/connected/decks/place",
+        params: {
+          system,
+          ...(cards.kind === "all" ? { all: "true" } : {}),
+          ...(cards.kind === "place" && cards.binderId ? { binderId: cards.binderId } : {}),
+          ...(unconfirmed ? { unconfirmed: "true" } : {}),
+        },
+      })
+    },
+    [system],
+  )
+
   const onOpenPullList = useCallback((token: string) => {
     router.push({ pathname: "/deck/[token]", params: { token } })
   }, [])
@@ -277,6 +295,7 @@ const MyCardsTab = memo(function MyCardsTab({
       onGameChange={onSystemChange}
       onAddDeck={onAddDeck}
       onSelectDeck={onSelectDeck}
+      onOpenCards={onOpenCards}
     />
   )
 })
