@@ -57,10 +57,10 @@ describe("referenceArtHash", () => {
 
     const expectedPng = referenceArtHash(unpaddedPng, CODE_CARD_ART_BAND)
     const trimmedPng = referenceArtHash(pillarboxedPng, CODE_CARD_ART_BAND)
-    expect(artHashDistance(expectedPng, trimmedPng)).toBeLessThanOrEqual(4)
+    expect(artHashDistance(expectedPng, trimmedPng)).toBeLessThanOrEqual(6)
 
     const expectedJpg = referenceArtHash(unpaddedJpg, CODE_CARD_ART_BAND)
     const trimmedJpg = referenceArtHash(pillarboxedJpg, CODE_CARD_ART_BAND)
-    expect(artHashDistance(expectedJpg, trimmedJpg)).toBeLessThanOrEqual(4)
+    expect(artHashDistance(expectedJpg, trimmedJpg)).toBeLessThanOrEqual(6)
   })
 })

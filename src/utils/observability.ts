@@ -8,7 +8,6 @@ import { analyticsEnabled, syncTimingAdapter } from "@/utils/analytics"
 import { buildEnvironment } from "@/utils/buildEnvironment"
 import { ErrorType, reportCrash } from "@/utils/crashReporting"
 import { setTelemetryAdapter } from "@/utils/telemetry"
-import { combineTelemetryAdapters } from "@/utils/telemetryBatch"
 
 const FALLBACK_SENTRY_DSN =
   "https://fb85fd67adf134394a15190b8a488404@o4507118738669568.ingest.us.sentry.io/4511870328635392"
@@ -87,15 +86,15 @@ export function initObservability() {
     })
   })
 
-  const unbatchedBreadcrumbAdapter = {
-    emit: (event: { name: string; metadata: Record<string, unknown> }) =>
+  setTelemetryAdapter({
+    emit(event) {
       Sentry.addBreadcrumb({
         category: "telemetry",
         message: event.name,
         data: event.metadata,
         level: "info",
-      }),
-  }
-
-  setTelemetryAdapter(combineTelemetryAdapters(unbatchedBreadcrumbAdapter, syncTimingAdapter))
+      })
+      syncTimingAdapter.emit(event)
+    },
+  })
 }

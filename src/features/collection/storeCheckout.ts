@@ -4,7 +4,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrice, CatalogPrinting, CatalogStoreCondition } from "@/storage/catalogDbTypes"
 import { storage } from "@/utils/storage"
 
-import { listCardPrintings, listCardPrintingsBatch } from "./cardPricing"
+import { listCardPrintingsBatch } from "./cardPricing"
 import {
   catalogCardKingdomNames,
   catalogCardKingdomOutOfStock,
@@ -327,32 +327,9 @@ function cheapestPrinting(
   )
 }
 
-export function checkoutPrintings(game: string, item: DeckOwnershipItem) {
-  return listCardPrintings(
-    game,
-    { name: item.name, cardId: item.cardId, printingId: item.printingId },
-    { lonePrinting: true },
-  )
-}
-
 // why: TCGplayer lists a printing it has a product id for, priced or not; the others list what they have in stock, which is what they price.
 export function storeSells(store: Store, printing: CatalogPrinting, cents: number | undefined) {
   return store === "tcgplayer" ? printing.tcgplayerId !== undefined : cents !== undefined
-}
-
-export function storePrintingCents(
-  game: string,
-  printingId: string,
-  store: Store,
-  condition: CheckoutCondition = DEFAULT_CHECKOUT_CONDITION,
-) {
-  return storePrice(
-    catalogDb.getPricesForPrinting(game, printingId),
-    catalogDb.getStoreConditionsForPrinting(game, printingId),
-    store,
-    new Set(),
-    condition,
-  )
 }
 
 export interface CheckoutCatalog {
@@ -592,29 +569,6 @@ export function planStoreCheckoutFromCatalog(
     belowConditionCount,
     url,
   }
-}
-
-export function planStoreCheckout(
-  game: string,
-  items: readonly DeckOwnershipItem[],
-  store: Store,
-  picks: PrintingPicks = NO_PICKS,
-  condition: CheckoutCondition = DEFAULT_CHECKOUT_CONDITION,
-): StoreCheckout {
-  return planStoreCheckoutFromCatalog(
-    loadCheckoutCatalog(game, items, { includeCardKingdomMeta: store === "cardkingdom" }),
-    store,
-    picks,
-    condition,
-  )
-}
-
-export function cheapestPicksForPlan(plan: StoreCheckout): PrintingPicks {
-  return new Map(
-    plan.lines.flatMap(({ item, cheapestPrintingId }) =>
-      cheapestPrintingId ? [[checkoutRowKey(item), cheapestPrintingId] as const] : [],
-    ),
-  )
 }
 
 export function compareStoreCheckouts(
