@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Platform, Pressable, TouchableOpacity, View } from "react-native"
+import { Platform, Pressable, ScrollView, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useConvex } from "convex/react"
 import { useMMKVBoolean } from "react-native-mmkv"
@@ -391,11 +391,14 @@ function CollectionView({
     ) : null
 
   function exportEntries(exportGame: CollectionGame) {
+    const exportPlaces = collectionTotals([exportGame]).filter(
+      (row) => !openPlace || placeOf(row) === openPlace.binderId,
+    )
     return collectionPage({
-      places: owned.places.filter((place) => place.game === exportGame),
+      places: exportPlaces,
       sort,
       offset: 0,
-      limit: totals.entries,
+      limit: exportPlaces.reduce((sum, { entries }) => sum + entries, 0),
     }).map(({ entry }) => entry)
   }
 
@@ -1030,7 +1033,10 @@ function CollectionView({
         onPress={() => openView({ kind: "all" })}
       />
       {savedHereOnly && Platform.OS === "android" ? (
-        <AndroidBackupPrompt revision={revision} onExport={openImportExport} />
+        <AndroidBackupPrompt
+          revision={revision}
+          onExport={() => setMenu({ kind: "importExportGame" })}
+        />
       ) : null}
       {otherStoresPrompt}
       {totals.unconfirmedCards > 0 ? (
@@ -1395,58 +1401,64 @@ function CollectionView({
               onPress={() => setDialog(undefined)}
             />
           </View>
-          <TextField
-            testID="collection-import-input"
-            value={importText}
-            onChangeText={setImportText}
-            placeholderTx="decks:collection.importPlaceholder"
-            multiline
-            style={$multiline}
-          />
-          {savedHereOnly && Platform.OS !== "web" ? <SyncLimitNote /> : null}
-          {importMessage ? <Text size="xs" style={themed($tint)} text={importMessage} /> : null}
-          <View style={themed($dialogButtons)}>
-            <Button
-              testID="collection-import-submit"
-              preset="primary"
-              tx="decks:collection.importAction"
-              disabled={!importText.trim()}
-              onPress={() => {
-                const { imported, skipped } = importCollectionText(
-                  importText,
-                  dialog.game,
-                  openPlace?.binderId,
-                )
-                setImportText("")
-                setImportMessage(
-                  translate("decks:collection.importedSummary", { imported, skipped }),
-                )
-              }}
+          <ScrollView
+            style={$dialogScroll}
+            contentContainerStyle={themed($dialogScrollContent)}
+            keyboardShouldPersistTaps="handled"
+          >
+            <TextField
+              testID="collection-import-input"
+              value={importText}
+              onChangeText={setImportText}
+              placeholderTx="decks:collection.importPlaceholder"
+              multiline
+              style={$multiline}
             />
-            <Button
-              testID="collection-export-copy"
-              tx="decks:collection.exportCopy"
-              onPress={() => {
-                const scopedEntries = exportEntries(dialog.game)
-                void Clipboard.setStringAsync(exportCollectionCsv(scopedEntries)).then(() =>
-                  setImportMessage(translate("decks:collection.exportCopied")),
-                )
-              }}
-            />
-            <Button
-              testID="collection-export-list-copy"
-              tx="decks:collection.copyList"
-              onPress={() => {
-                const scopedEntries = exportEntries(dialog.game)
-                void Clipboard.setStringAsync(exportCollectionText(scopedEntries)).then(
-                  (copied) => {
-                    if (copied) setImportMessage(translate("account:settings.copied"))
-                  },
-                  () => {},
-                )
-              }}
-            />
-          </View>
+            {savedHereOnly && Platform.OS !== "web" ? <SyncLimitNote /> : null}
+            {importMessage ? <Text size="xs" style={themed($tint)} text={importMessage} /> : null}
+            <View style={themed($dialogButtons)}>
+              <Button
+                testID="collection-import-submit"
+                preset="primary"
+                tx="decks:collection.importAction"
+                disabled={!importText.trim()}
+                onPress={() => {
+                  const { imported, skipped } = importCollectionText(
+                    importText,
+                    dialog.game,
+                    openPlace?.binderId,
+                  )
+                  setImportText("")
+                  setImportMessage(
+                    translate("decks:collection.importedSummary", { imported, skipped }),
+                  )
+                }}
+              />
+              <Button
+                testID="collection-export-copy"
+                tx="decks:collection.exportCopy"
+                onPress={() => {
+                  const scopedEntries = exportEntries(dialog.game)
+                  void Clipboard.setStringAsync(exportCollectionCsv(scopedEntries)).then(() =>
+                    setImportMessage(translate("decks:collection.exportCopied")),
+                  )
+                }}
+              />
+              <Button
+                testID="collection-export-list-copy"
+                tx="decks:collection.copyList"
+                onPress={() => {
+                  const scopedEntries = exportEntries(dialog.game)
+                  void Clipboard.setStringAsync(exportCollectionText(scopedEntries)).then(
+                    (copied) => {
+                      if (copied) setImportMessage(translate("account:settings.copied"))
+                    },
+                    () => {},
+                  )
+                }}
+              />
+            </View>
+          </ScrollView>
         </DialogCard>
       ) : null}
 
@@ -1890,6 +1902,8 @@ const $addButton: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({
   borderRadius: radius.sm,
 })
 const $tint: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.tint })
+const $dialogScroll: ViewStyle = { flexGrow: 0, flexShrink: 1 }
+const $dialogScrollContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.lg })
 const $multiline: ViewStyle = { minHeight: 100 }
 const $dialogButtons: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
 const $toBuyActions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
