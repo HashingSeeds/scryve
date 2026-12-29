@@ -315,10 +315,11 @@ const decks = {
     withCount: "Filters ({{count}})",
   },
   image: {
-    loading: "Loading…",
     missing: "No image found",
+    offline: "Image unavailable offline",
     loadingLabel: "{{card}}: Loading image",
     missingLabel: "{{card}}: No image found",
+    offlineLabel: "{{card}}: Image unavailable offline",
   },
   colors: {
     white: "White",

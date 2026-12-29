@@ -267,10 +267,11 @@ export default {
     withCount: "필터 ({{count}})",
   },
   image: {
-    loading: "불러오는 중…",
     missing: "이미지 없음",
+    offline: "오프라인에서 이미지 사용 불가",
     loadingLabel: "{{card}}: 이미지 불러오는 중",
     missingLabel: "{{card}}: 이미지 없음",
+    offlineLabel: "{{card}}: 오프라인에서 이미지 사용 불가",
   },
   colors: {
     white: "백색",

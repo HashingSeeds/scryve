@@ -293,10 +293,11 @@ export default {
     withCount: "Filtros ({{count}})",
   },
   image: {
-    loading: "Cargando…",
     missing: "No se encontró ninguna imagen",
+    offline: "Imagen no disponible sin conexión",
     loadingLabel: "{{card}}: cargando imagen",
     missingLabel: "{{card}}: no se encontró ninguna imagen",
+    offlineLabel: "{{card}}: Imagen no disponible sin conexión",
   },
   colors: {
     white: "Blanco",

@@ -274,10 +274,11 @@ export default {
     withCount: "フィルター（{{count}}）",
   },
   image: {
-    loading: "読み込み中…",
     missing: "画像が見つかりません",
+    offline: "オフライン時は画像を表示できません",
     loadingLabel: "{{card}}：画像を読み込み中",
     missingLabel: "{{card}}：画像が見つかりません",
+    offlineLabel: "{{card}}：オフライン時は画像を表示できません",
   },
   colors: {
     white: "白",

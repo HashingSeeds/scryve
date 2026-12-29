@@ -1,11 +1,11 @@
 import type { ReactNode } from "react"
-import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
-import { ScrollView, View } from "react-native"
-import { Image } from "expo-image"
+import type { TextStyle, ViewStyle } from "react-native"
+import { ScrollView, StyleSheet, View } from "react-native"
 
 import { Button } from "@/components/Button"
 import { Header } from "@/components/Header"
 import { ListItem } from "@/components/ListItem"
+import { RetryImage } from "@/components/RetryImage"
 import { Text } from "@/components/Text"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -144,18 +144,17 @@ function Avatar({
   avatarUrl,
 }: Pick<AccountScreenProps, "name" | "email" | "avatarUrl">) {
   const { themed } = useAppTheme()
-  if (avatarUrl)
-    return (
-      <Image
-        accessibilityIgnoresInvertColors
-        source={{ uri: avatarUrl }}
-        style={themed($avatar)}
-        contentFit="cover"
-      />
-    )
   return (
-    <View style={[themed($avatar), themed($avatarFallback)]}>
+    <View style={themed($avatar)}>
       <Text text={initial(name || email)} preset="subheading" style={themed($avatarInitial)} />
+      {avatarUrl ? (
+        <RetryImage
+          accessibilityIgnoresInvertColors
+          source={avatarUrl}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+        />
+      ) : null}
     </View>
   )
 }
@@ -186,13 +185,11 @@ const $identity: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderColor: colors.separator,
 })
 const $identityText: ViewStyle = { flex: 1 }
-const $avatar: ThemedStyle<ImageStyle> = ({ colors }) => ({
+const $avatar: ThemedStyle<ViewStyle> = ({ colors }) => ({
   width: AVATAR_SIZE,
   height: AVATAR_SIZE,
   borderRadius: AVATAR_SIZE / 2,
-  backgroundColor: colors.palette.neutral300,
-})
-const $avatarFallback: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  overflow: "hidden",
   alignItems: "center",
   justifyContent: "center",
   backgroundColor: colors.tintInactive,

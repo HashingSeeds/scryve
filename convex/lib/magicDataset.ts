@@ -100,6 +100,7 @@ export type MagicDataset = {
   version: string
   cards: MagicDatasetCard[]
   textIndex?: Record<string, string>
+  effectIndex?: Record<string, string>
 }
 
 /**
@@ -186,11 +187,13 @@ export function magicTextIndex(cards: readonly MagicDatasetCard[]): Record<strin
   return Object.fromEntries(
     [...holders].map(([word, list]) => [
       word,
-      list.length > COMMON_WORD_CARDS
-        ? ""
-        : list.map((index, at) => (index - (list[at - 1] ?? 0)).toString(36)).join(","),
+      list.length > COMMON_WORD_CARDS ? "" : encodeCardList(list),
     ]),
   )
+}
+
+export function encodeCardList(indexes: readonly number[]) {
+  return indexes.map((index, at) => (index - (indexes[at - 1] ?? 0)).toString(36)).join(",")
 }
 
 export function textIndexCards(list: string) {

@@ -1,0 +1,228 @@
+import { normalizePrintingName } from "@/features/collection/cardPricing"
+import { catalogDb } from "@/storage/catalogDb"
+
+import { cardNameIndex } from "./cardNameMatch"
+import { readScanFrame } from "./scanFrame"
+import { holdCameraAdd, newScanSession, noteAccepted, stepScanSession } from "./scanSession"
+import type { CardPhotoText } from "../../../modules/card-text-reader"
+
+type Line = [text: string, y: number]
+
+const line = ([text, y]: Line) => ({
+  text,
+  x: 20,
+  y,
+  width: 200,
+  height: 20,
+  angle: 0,
+  confidence: 1,
+})
+
+const NONFOIL: Line[] = [
+  ["C 0056", 800],
+  ["TRK • EN", 822],
+]
+const FOIL: Line[] = [
+  ["C 0056", 800],
+  ["TRK ★ EN", 822],
+]
+const FOIL_UNDERNEATH: Line[] = [
+  ["C 0056", 740],
+  ["TRK ★ EN", 822],
+]
+
+const OTHER_SET_FOIL_CLOSE_UNDERNEATH: Line[] = [...NONFOIL, ["TST ★ EN", 838]]
+const ONE_LINE_FOIL: Line[] = [["56/280 TRK ★ EN", 822]]
+const ARTIST_SYMBOL_READ_AS_NUMBER: Line[] = [
+  ["C 0056", 800],
+  ["TRK ★ EN 1 CARLOS D", 822],
+]
+const FOIL_OVERLAPPING_OWN_LINE: Line[] = [...NONFOIL, ["TRK ★ EN", 830]]
+const SAME_SET_FOIL_CLOSE_UNDERNEATH: Line[] = [...NONFOIL, ["TRK ★ EN", 838]]
+
+type Later = { at: number; bottom: Line[] }
+
+const energize = (printingId: string, setCode: string, collectorNumber: string) => ({
+  game: "mtg",
+  printingId,
+  cardId: "energize",
+  name: "Energize",
+  nameNormalized: normalizePrintingName("Energize"),
+  setCode,
+  collectorNumber,
+  finishes: ["nonfoil" as const, "foil" as const],
+})
+
+function cardAfterAddingNonfoilThen(
+  later: Later[],
+  beforeLater?: (state: ReturnType<typeof newScanSession>) => void,
+) {
+  const state = newScanSession()
+  for (const { at, bottom } of [
+    { at: 0, bottom: NONFOIL },
+    { at: 125, bottom: NONFOIL },
+    ...later,
+  ]) {
+    if (at === later[0]?.at) beforeLater?.(state)
+    const photo: CardPhotoText = {
+      width: 630,
+      height: 880,
+      lines: [line(["Energize", 20])],
+      bottomLines: bottom.map(line),
+      cardCorners: [
+        { x: 0, y: 0 },
+        { x: 630, y: 0 },
+        { x: 630, y: 880 },
+        { x: 0, y: 880 },
+      ],
+    }
+    const read = readScanFrame({
+      game: "mtg",
+      profile: "magic",
+      nameIndex: cardNameIndex(["Energize"]),
+      photo,
+      framing: {
+        view: { width: 630, height: 880 },
+        frame: { x: 0, y: 0, width: 630, height: 880 },
+      },
+      upsideDown: false,
+    })
+    const step = stepScanSession(
+      state,
+      {
+        game: "mtg",
+        profile: "magic",
+        hasNameIndex: true,
+        lockedSet: "",
+        finish: "nonfoil",
+        finishLocked: false,
+        condition: "NM",
+      },
+      { read, photo, upsideDown: false, now: 1_000 + at },
+      ({ next }) => {
+        state.lastAccepted = next
+      },
+    )
+    if (step.kind !== "accept") continue
+    noteAccepted(
+      state,
+      {
+        id: 1,
+        name: step.match.name,
+        printingId: step.resolved.printing?.printingId,
+        setCode: step.resolved.printing?.setCode,
+        collectorNumber: step.resolved.printing?.collectorNumber,
+        finish: step.resolved.finish,
+        condition: "NM",
+        evidence: step.judgment.evidence,
+        language: "en",
+      },
+      1_000 + at,
+    )
+    holdCameraAdd(state, step.frameKey, 1)
+  }
+  return state.lastAccepted
+}
+
+describe("a foil star read long after the card was added", () => {
+  beforeEach(() => catalogDb.replacePrintings("mtg", [energize("energize", "trk", "56")], "v1"))
+  afterEach(() => {
+    catalogDb.replacePrintings("mtg", [], "v0")
+    catalogDb.setMeta("mtg:set_years", "{}")
+  })
+
+  it("makes the card in view a foil", () => {
+    expect(
+      cardAfterAddingNonfoilThen([
+        { at: 4_000, bottom: NONFOIL },
+        { at: 10_000, bottom: FOIL },
+        { at: 10_125, bottom: FOIL },
+      ]),
+    ).toMatchObject({ finish: "foil", printingId: "energize" })
+  })
+
+  it.each([
+    ["a set and number read as one line", ONE_LINE_FOIL],
+    ["an artist symbol misread as a number", ARTIST_SYMBOL_READ_AS_NUMBER],
+  ])("counts %s", (_, bottom) => {
+    expect(
+      cardAfterAddingNonfoilThen([
+        { at: 10_000, bottom },
+        { at: 10_125, bottom },
+      ])?.finish,
+    ).toBe("foil")
+  })
+
+  it.each([
+    [
+      "one read after a foil underneath showed its star",
+      [
+        { at: 10_000, bottom: OTHER_SET_FOIL_CLOSE_UNDERNEATH },
+        { at: 10_125, bottom: FOIL },
+      ],
+    ],
+    ["one read, which can be a misread dot", [{ at: 10_000, bottom: FOIL }]],
+    [
+      "a star on a foil underneath",
+      [
+        { at: 10_000, bottom: FOIL_UNDERNEATH },
+        { at: 10_125, bottom: FOIL_UNDERNEATH },
+      ],
+    ],
+    [
+      "a star on a foil from another set just underneath",
+      [
+        { at: 10_000, bottom: OTHER_SET_FOIL_CLOSE_UNDERNEATH },
+        { at: 10_125, bottom: OTHER_SET_FOIL_CLOSE_UNDERNEATH },
+      ],
+    ],
+    [
+      "a star that overlaps the card's own set line",
+      [
+        { at: 10_000, bottom: FOIL_OVERLAPPING_OWN_LINE },
+        { at: 10_125, bottom: FOIL_OVERLAPPING_OWN_LINE },
+      ],
+    ],
+    [
+      "a star on a foil from the same set just underneath",
+      [
+        { at: 10_000, bottom: SAME_SET_FOIL_CLOSE_UNDERNEATH },
+        { at: 10_125, bottom: SAME_SET_FOIL_CLOSE_UNDERNEATH },
+      ],
+    ],
+  ])("ignores %s", (_, later) => {
+    expect(cardAfterAddingNonfoilThen([{ at: 4_000, bottom: NONFOIL }, ...later])?.finish).toBe(
+      "nonfoil",
+    )
+  })
+
+  const tilted: Later[] = [
+    { at: 10_000, bottom: FOIL },
+    { at: 10_125, bottom: FOIL },
+  ]
+
+  it("leaves a copy added from search alone", () => {
+    const card = cardAfterAddingNonfoilThen(tilted, (state) => {
+      if (state.lastAccepted) state.lastAccepted = { ...state.lastAccepted, id: 2 }
+    })
+    expect(card).toMatchObject({ id: 2, finish: "nonfoil" })
+  })
+
+  it("keeps the printing when an earlier frame misread the year", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [energize("energize", "trk", "56"), energize("reprint", "old", "9")],
+      "v2",
+    )
+    catalogDb.setMeta("mtg:set_years", JSON.stringify({ trk: 2026, old: 2015 }))
+    const card = cardAfterAddingNonfoilThen(tilted, (state) => {
+      if (state.lastAccepted)
+        state.lastAccepted = {
+          ...state.lastAccepted,
+          evidence: "none",
+          printed: { copyrightYear: 2015 },
+        }
+    })
+    expect(card).toMatchObject({ finish: "foil", printingId: "energize" })
+  })
+})
