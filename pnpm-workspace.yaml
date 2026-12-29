@@ -19,6 +19,9 @@ onlyBuiltDependencies:
 # crashes a search on rows missing the search field (fixed upstream by 0.0.75).
 patchedDependencies:
   convex-test@0.0.54: js-patches/convex-test@0.0.54.patch
+  # @legendapp/list 3.6.0 picks which rows to draw before its header shrinks and not again after, so
+  # the room the header gives up stays blank until a scroll. Still so in 3.10.0.
+  '@legendapp/list@3.6.0': js-patches/@legendapp__list@3.6.0.patch
   # convex 1.51.0 adds performance.now() to Date.now() for its clock, but React Native counts
   # performance.now() from device boot, so the server's clock skew is off by the device's uptime.
   # A reused sign-in token is then refreshed far too late, expires, and the next mutation drops the

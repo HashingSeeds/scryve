@@ -1,4 +1,4 @@
-import { matchesCardFilters, pickedCount, type CardFilterState } from "./cardFilters"
+import { cardOptions, matchesCardFilters, pickedCount, type CardFilterState } from "./cardFilters"
 import {
   type CardNameIndex,
   firstUnambiguousCardName,
@@ -15,7 +15,7 @@ import {
   textIndexCards,
   textSearchKey,
 } from "../../../convex/lib/magicDataset"
-import { MAGIC_CARD_FILTERS } from "../../../convex/lib/systems"
+import { MAGIC_CARD_FILTERS, type CardFilterDefinition } from "../../../convex/lib/systems"
 import { stemRuleWord } from "../rules/comprehensiveRules"
 
 export const SCRYFALL_SYNTAX = /[:=<>!"()]|(^|\s)-|(^|\s)or(\s|$)/i
@@ -70,6 +70,22 @@ export type MagicCards = {
   textWords: string[]
   effectIndex: ReadonlyMap<string, string>
   averageTextLength: number
+}
+
+const NO_OPTIONS: readonly string[] = []
+
+export function filterOptions(
+  magicCards: MagicCards | undefined,
+  filters: readonly CardFilterDefinition[],
+  id: string,
+  formats: readonly string[] = [],
+): readonly string[] {
+  if (magicCards) {
+    const known = formats.filter((format) => magicCards.knownFormats.has(format))
+    return cardOptions(SCRYFALL_SOURCE, magicCards.cards, id, known)
+  }
+  const filter = filters.find((candidate) => candidate.id === id)
+  return (filter && "fallback" in filter && filter.fallback) || NO_OPTIONS
 }
 
 export type TextMatch = {

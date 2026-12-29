@@ -37,6 +37,7 @@ import {
   collectorDenominatorKey,
   collectorHintFromCardBottom,
   collectorKey,
+  landWordingRead,
   matchesVariantHint,
   type CollectorHint,
 } from "../decks/cardScan"
@@ -747,6 +748,7 @@ async function fetchStaleCatalog(
           try {
             await storePrintingsPack(game, response.data)
             catalogDb.setMeta(metaKey(game, META_PACK_ID.printings), "")
+            catalogDb.setMeta(metaKey(game, META_PRICES_CHECKED_AT), "0")
             if (response.etag) {
               catalogDb.setMeta(metaKey(game, printingsMetaSuffix(game, "etag")), response.etag)
             }
@@ -761,7 +763,7 @@ async function fetchStaleCatalog(
       }
     }
 
-    if (options.pricesStale) {
+    if (options.pricesStale || printingsUpdated) {
       const prevEtag =
         !options.force && catalogDb.hasPrices(game)
           ? catalogDb.getMeta(metaKey(game, META_PRICES_ETAG))
@@ -925,6 +927,63 @@ export function tokenSetHint(
   }
 }
 
+export function printsSetNumber(printings: readonly CatalogPrinting[], hint: CollectorHint) {
+  const { setCode, collectorNumber } = tokenSetHint(hint, printings)
+  return Boolean(
+    setCode &&
+    collectorNumber &&
+    printings.some(
+      (row) =>
+        row.setCode === setCode.toLowerCase() &&
+        collectorKey(row.collectorNumber) === collectorKey(collectorNumber),
+    ),
+  )
+}
+
+function tokenStripHint(
+  read: CollectorHint,
+  lines: readonly string[],
+  printings: readonly CatalogPrinting[],
+): CollectorHint {
+  if (printsSetNumber(printings, read)) return read
+  for (let index = 0; index + 1 < lines.length; index += 1) {
+    const strip = collectorHintFromCardBottom(lines.slice(index, index + 2), "magic")
+    if (printsSetNumber(printings, strip)) return { ...read, ...strip }
+  }
+  return read
+}
+
+const BASIC_LANDS = new Set(["plains", "island", "swamp", "mountain", "forest"])
+const TWO_LINE_TAP_SYMBOL_SETS = ["3ed", "sum"]
+const ONE_LINE_TAP_SYMBOL_SETS = [
+  "4ed",
+  "ice",
+  "rqs",
+  "parl",
+  "itp",
+  "mir",
+  "5ed",
+  "tmp",
+  "palp",
+  "ath",
+  "usg",
+  "pal99",
+  "pal01",
+  "pal02",
+]
+const LAND_WORDING_SETS = {
+  tapWords: new Set(["lea", "leb", "2ed", "arn"]),
+  tapSymbol: new Set([...TWO_LINE_TAP_SYMBOL_SETS, ...ONE_LINE_TAP_SYMBOL_SETS]),
+  tapSymbolOneLine: new Set(ONE_LINE_TAP_SYMBOL_SETS),
+  tapSymbolTwoLines: new Set(TWO_LINE_TAP_SYMBOL_SETS),
+}
+
+export const isBasicLandName = (name: string) => BASIC_LANDS.has(normalizePrintingName(name))
+
+export function landWordingFits(wording: CollectorHint["landWording"], setCode: string) {
+  return !wording || LAND_WORDING_SETS[wording].has(setCode)
+}
+
 export function scanHintForCard(
   game: string,
   name: string,
@@ -932,11 +991,16 @@ export function scanHintForCard(
   lookup?: ScanCatalogLookup,
 ) {
   const profile = systemCommerceCapabilities(game).scanProfile
-  const read = collectorHintFromCardBottom(lines, profile)
+  const printed = collectorHintFromCardBottom(lines, profile)
+  const landWording =
+    profile === "magic" && !printed.setCode && isBasicLandName(name)
+      ? landWordingRead(lines)
+      : undefined
+  const read = landWording ? { ...printed, landWording } : printed
   const token = profile === "magic" && tokenPrintedName(name) !== undefined
   if (read.setCode && !token) return read
   const printings = (lookup ?? catalogDb).findPrintingsByName(game, normalizePrintingName(name))
-  const hint = token ? tokenSetHint(read, printings) : read
+  const hint = token ? tokenSetHint(tokenStripHint(read, lines, printings), printings) : read
   if (hint.setCode) return hint
   const artist = artistOnCardBottom(printings, lines)
   return artist ? { ...hint, artist } : hint
@@ -966,7 +1030,7 @@ export function resolveScannedPrinting(
       : tokenSetHint({ setCode: setLock }, allCandidates).setCode
   const candidates = lockedSet
     ? allCandidates.filter((candidate) => candidate.setCode === lockedSet)
-    : allCandidates
+    : allCandidates.filter((candidate) => landWordingFits(hint.landWording, candidate.setCode))
   const requestedFinish = normalizeCardFinish(
     options.finish ?? (hint.isFoilStar ? "foil" : "nonfoil"),
   )

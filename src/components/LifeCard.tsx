@@ -6,7 +6,14 @@ import type {
   TextStyle,
   ViewStyle,
 } from "react-native"
-import { AccessibilityInfo, Platform, StyleSheet, useWindowDimensions, View } from "react-native"
+import {
+  AccessibilityInfo,
+  PixelRatio,
+  Platform,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native"
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig } from "react-native-reanimated"
 
 import { useSeatAnchorTracker } from "@/devtools/perfMetrics"
@@ -27,12 +34,14 @@ import { motionDuration, useReducedMotion } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
 import {
+  boxForReader,
   lifeInk,
   OUT_CAUSE,
   OUT_CAUSE_GAP,
   OUT_CAUSE_GLYPH,
   OUT_LABEL,
   outInk,
+  startPastGrid,
   type CommanderBoardSeat,
   type ReadoutInk,
 } from "./commanderDamageLayout"
@@ -43,6 +52,7 @@ import {
   CounterChips,
   DICE_ONLY_SEAT,
   seatBagSize,
+  TAPPABLE_CHIP_LENGTH,
   TableGlyph,
   type SeatRoll,
   type SeatTable,
@@ -94,7 +104,14 @@ import {
 } from "./SeatIdentity"
 import { TeamCorners, type TeamHead, type TeamSheetOwner } from "./TeamZone"
 import { Text } from "./Text"
-import { FadeOutSlot, PriorityChip, TurnChip, UndoPassChip, type TurnChipSize } from "./TurnChip"
+import {
+  FadeOutSlot,
+  PriorityChip,
+  TEAM_CHIP_MAX_HEIGHT,
+  TurnChip,
+  UndoPassChip,
+  type TurnChipSize,
+} from "./TurnChip"
 import { useSeatFill } from "./TurnSpotlight"
 import { isProMarkShape, shapeForSeat, type PlayerMarkShape } from "../../convex/lib/appearance"
 
@@ -264,6 +281,7 @@ export const LifeCard = memo(function LifeCard({
   const [identityRowAt, setIdentityRowAt] = useState<{ x: number; y: number; width: number }>()
   // why: a centered name row is wider than its name, so counter chips fit against what the row holds; computing from child widths instead of cached x stays accurate on web when a rename shifts sibling chips without resizing them.
   const [nameWidth, setNameWidth] = useState<number>()
+  const [firstChipWidth, setFirstChipWidth] = useState(0)
   const [turnChipWidth, setTurnChipWidth] = useState<number>()
   // why: a measurement belongs to the size it was laid out at, so a step down never judges the smaller chip by the larger one's width.
   const [shownChip, setShownChip] = useState<{ width: number; size: TurnChipSize }>({
@@ -370,11 +388,12 @@ export const LifeCard = memo(function LifeCard({
   // why: the drawn ink grows linearly with the font, plus a fixed line under an out seat's total, so the largest font that fits solves that line.
   const inkPerPoint = (inkAt(200).height - inkAt(100).height) / 100
   const inkFixed = inkAt(100).height - 100 * inkPerPoint
+  // why: a seat reused by a smaller board first draws at its old card size, which can leave no room, and Android throws on a font of 0.
   const resolvedLifeFontSize = Math.min(
     uncappedLife,
     lifeRoom === undefined
       ? Number.POSITIVE_INFINITY
-      : Math.max((lifeRoom - inkFixed) / inkPerPoint, team ? LIFE_FONT_MIN : 0),
+      : Math.max((lifeRoom - inkFixed) / inkPerPoint, LIFE_FONT_MIN),
   )
 
   const [editorOpen, setEditorOpen] = useState(false)
@@ -519,6 +538,17 @@ export const LifeCard = memo(function LifeCard({
     cornerOffset(identityMetrics.edge, headEdges.left, headEdges.top, contentInsets, screenEdges),
     menuCornerStep(pentagon, menuCorner, headEdges.top, headEdges.left, headLeftTop),
   )
+  const headFirstLeft = stripBounds
+    ? startPastGrid(
+        {
+          left: headLeft,
+          top: headLeftTop,
+          width: firstChipWidth,
+          height: identityMetrics.icon,
+        },
+        boxForReader(stripBounds, cardSize, contentRotation),
+      )
+    : headLeft
   const teamFirstTop =
     menuEdgeCenter === headEdges.top
       ? Math.max(
@@ -571,13 +601,41 @@ export const LifeCard = memo(function LifeCard({
       ])
     : undefined
   const bagReserve = seatBag ? trailingButtonSize + identityMetrics.gap : 0
+  // why: the row centers the chip with the grid and the shared counters between the heads' corner bags. The chip's own width stays out of this, so its size can't feed back into its room.
+  const teamBagInset = Math.max(
+    ...([headEdges.left, headEdges.right] as const).map((edge) =>
+      cornerOffset(identityMetrics.gap, edge, headEdges.bottom, contentInsets, screenEdges),
+    ),
+  )
+  const teamOpenRun =
+    cardSize.width > 0
+      ? [gridAlong, sharedRowWidth].reduce(
+          (room, width) => (width > 0 ? room - width - identityMetrics.gap : room),
+          zoneRun - 2 * (teamBagInset + trailingButtonSize),
+        )
+      : Number.POSITIVE_INFINITY
+  // why: a teammate's own counters sit beside their bag, so the chip drops words to leave each corner one chip, unless the zone can't hold both.
+  const cornersHold = !!team?.heads.some(
+    ({ seat, roll }) =>
+      !!roll ||
+      !!seat?.held.length ||
+      !!seat?.rules.counters.some(
+        ({ id }) => (seat.counters[id] ?? 0) > 0 && !team.shared.includes(id),
+      ),
+  )
+  const runBesideCounters = teamOpenRun - 2 * (TAPPABLE_CHIP_LENGTH + identityMetrics.gap)
+  const teamChipRoom =
+    cornersHold && runBesideCounters >= TEAM_CHIP_MIN ? runBesideCounters : teamOpenRun
   const chipRoom = headChip
     ? headRoom
-    : !team && typeof rowCap === "number"
-      ? headMark
-        ? rowCap - identityMetrics.gap
-        : rowCap - bagReserve - markArt.width - identityMetrics.gap * 2
-      : Number.POSITIVE_INFINITY
+    : team
+      ? teamChipRoom
+      : typeof rowCap === "number"
+        ? headMark
+          ? rowCap - identityMetrics.gap
+          : rowCap - bagReserve - markArt.width - identityMetrics.gap * 2
+        : Number.POSITIVE_INFINITY
+  const chipMaxHeight = team && TEAM_CHIP_MAX_HEIGHT
   // why: on short seats the chip steps down (TurnChipSize) instead of running into the commander grid, the pentagon, or the bag.
   useEffect(() => {
     if (!chipShown) {
@@ -585,8 +643,9 @@ export const LifeCard = memo(function LifeCard({
       setChipSize("full")
       return
     }
-    if (shownChipWidth > chipRoom) setChipSize((size) => (size === "full" ? "number" : "pass"))
-  }, [chipShown, shownChipWidth, chipRoom])
+    if (shownChip.size === chipSize && shownChipWidth > chipRoom)
+      setChipSize(chipSize === "full" ? "number" : "pass")
+  }, [chipShown, shownChip.size, shownChipWidth, chipSize, chipRoom])
   const seatRun = Math.abs(contentRotation) === 90 ? cardSize.height : cardSize.width
   // why: a name cut to a few letters reads worse than none, so a commander seat whose grid and bag leave it too little room shows no name.
   const markOnly = headMark && seatRun > 0 && nameRun < MIN_NAME_ROOM
@@ -624,6 +683,7 @@ export const LifeCard = memo(function LifeCard({
               seatNumber={seatNumber}
               foreground={foreground}
               compact={compact}
+              maxHeight={chipMaxHeight}
               size={chipSize}
             />
             {modeBeside}
@@ -635,6 +695,7 @@ export const LifeCard = memo(function LifeCard({
           seatNumber={seatNumber}
           foreground={foreground}
           compact={compact}
+          maxHeight={chipMaxHeight}
           onUndo={undoPass}
         />
       ) : null}
@@ -644,6 +705,7 @@ export const LifeCard = memo(function LifeCard({
           seatNumber={seatNumber}
           foreground={foreground}
           compact={compact}
+          maxHeight={chipMaxHeight}
           size={chipSize}
         />
       ) : null}
@@ -939,27 +1001,27 @@ export const LifeCard = memo(function LifeCard({
               },
             ]}
           >
-            <View
-              testID={`life-identity-seat-${seatNumber}`}
-              pointerEvents="box-none"
-              onLayout={({ nativeEvent: { layout } }) =>
-                setNameWidth((current) => (current === layout.width ? current : layout.width))
-              }
-              accessibilityElementsHidden={diceCovers}
-              importantForAccessibility={diceCovers ? "no-hide-descendants" : "auto"}
-              style={[
-                $cornerIdentity,
-                // why: the half-run cap, or the row less the bag, leaves the far corner to the seat's bag; without it the name runs to the row's limit.
-                {
-                  maxWidth: headMark
-                    ? nameRun
-                    : bagReserve && typeof rowCap === "number"
-                      ? Math.max(rowCap - bagReserve, 0)
-                      : undefined,
-                },
-              ]}
-            >
-              {team ? null : (
+            {team ? null : (
+              <View
+                testID={`life-identity-seat-${seatNumber}`}
+                pointerEvents="box-none"
+                onLayout={({ nativeEvent: { layout } }) =>
+                  setNameWidth((current) => (current === layout.width ? current : layout.width))
+                }
+                accessibilityElementsHidden={diceCovers}
+                importantForAccessibility={diceCovers ? "no-hide-descendants" : "auto"}
+                style={[
+                  $cornerIdentity,
+                  // why: the half-run cap, or the row less the bag, leaves the far corner to the seat's bag; without it the name runs to the row's limit.
+                  {
+                    maxWidth: headMark
+                      ? nameRun
+                      : bagReserve && typeof rowCap === "number"
+                        ? Math.max(rowCap - bagReserve, 0)
+                        : undefined,
+                  },
+                ]}
+              >
                 <View pointerEvents={pressName ? "box-none" : "none"}>
                   <SeatIdentity
                     seatNumber={seatNumber}
@@ -976,8 +1038,8 @@ export const LifeCard = memo(function LifeCard({
                     onPhone={onPhone}
                   />
                 </View>
-              )}
-            </View>
+              </View>
+            )}
             {rowTurnChipShown ? (
               <View
                 ref={chipSlot}
@@ -1000,7 +1062,7 @@ export const LifeCard = memo(function LifeCard({
               style={
                 team
                   ? [$teamFirstChip, teamFirstAt]
-                  : [$headFirstChip, { top: headLeftTop, left: headLeft }]
+                  : [$headFirstChip, { top: headLeftTop, left: headFirstLeft }]
               }
             >
               <DiceChips
@@ -1010,12 +1072,13 @@ export const LifeCard = memo(function LifeCard({
                 compact={compact}
                 chips={diceChips}
                 onPress={dice.onPressChip}
+                onWidthChange={setFirstChipWidth}
                 bloomCenterInRow={
                   cardSize.width > 0
                     ? {
                         x:
                           (sidewaysContent ? cardSize.height : cardSize.width) / 2 -
-                          (team ? 0 : headLeft),
+                          (team ? 0 : headFirstLeft),
                         y:
                           (sidewaysContent ? cardSize.width : cardSize.height) / 2 -
                           (team ? teamFirstAt.top : headLeftTop),
@@ -1195,13 +1258,14 @@ export function identityRowEnd(input: {
   return identityRowAt.x + endInRow
 }
 
+/** why: a view's measured width depends on which part of a pixel it starts at, so a start between pixels, set from that width, can flip the two back and forth forever. */
 export function centeredRow(run: number, gap: number, widths: readonly number[]) {
   const shown = widths.filter((width) => width > 0)
   const total = shown.reduce((sum, width) => sum + width, 0) + gap * Math.max(shown.length - 1, 0)
   const start = (run - total) / 2
   let at = start
   const starts = widths.map((width) => {
-    const here = at
+    const here = PixelRatio.roundToNearestPixel(at)
     if (width > 0) at += width + gap
     return here
   })
@@ -1255,6 +1319,8 @@ const $headFirstChip: ViewStyle = { ...$chipRow, position: "absolute" }
 const $teamFirstChip: ViewStyle = { position: "absolute", left: 0, alignItems: "center" }
 // why: below this the head corner beside a commander grid can't hold even a stepped-down clock chip.
 const HEAD_CHIP_MIN = 72
+// why: a pass-only chip, the next player's mark beside its chevron, is this wide.
+const TEAM_CHIP_MIN = 58
 const RING_LIFE_GAP = 2
 const $cornerIdentity: ViewStyle = { flexShrink: 1, minWidth: 0 }
 const $cornerButton: ViewStyle = {

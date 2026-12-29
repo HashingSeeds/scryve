@@ -4,10 +4,11 @@ import { ConvexError } from "convex/values"
 
 import { storage } from "@/utils/storage"
 
-import { archiveLanGame, hashSeatPassToken } from "./lanArchive"
+import { archiveLanGame, archiveLanGuestGame, hashSeatPassToken } from "./lanArchive"
 import { HOSTED_GAME_KEY, saveLanName, savedHostedGame } from "./lanAvailability"
 import {
   createLanGame,
+  endLanRound,
   hostTableRules,
   LAN_PROTOCOL,
   lanLobbyOf,
@@ -35,7 +36,13 @@ jest.mock("./lanTransport", () => ({
   resolveLanService: jest.fn(),
 }))
 jest.mock("./lanArchive", () => ({
-  archiveLanGame: jest.fn(() => null),
+  archiveLanGame: jest.fn((game: { id: string; round: number }) => ({
+    id: `${game.id}-${game.round}`,
+    status: "finished",
+  })),
+  archiveLanGuestGame: jest.fn(),
+  addFinishedPage: jest.fn((_received: unknown, message: { game: unknown }) => message.game),
+  lanGameForGuests: jest.fn((game: unknown) => [{ type: "finished", page: 0, game }]),
   hashSeatPassToken: jest.fn(async (token: string) => `hash-${token}`),
 }))
 
@@ -490,6 +497,26 @@ describe("nearby host", () => {
     expect(game.seats.map((seat) => seat.name)).toEqual(["a".repeat(23), "Alice", "Bob"])
   })
 
+  it("sends guests the finished game before the finished state, and again when one reconnects in the next round", async () => {
+    const { session, alice } = await startedGame()
+    const finished = {
+      type: "finished",
+      page: 0,
+      game: { id: roundOf(session), status: "finished" },
+    }
+
+    await session.writes.finish()
+    expect(alice.sent.slice(-2)).toEqual([
+      finished,
+      expect.objectContaining({ lobby: expect.objectContaining({ status: "finished" }) }),
+    ])
+    session.start()
+    jest.advanceTimersByTime(50)
+    const again = socket()
+    again.send({ type: "join", protocol: LAN_PROTOCOL, name: "Alice", pass: alice.pass() })
+    expect(again.sent).toContainEqual(finished)
+  })
+
   it("sends the finish to guests at once, so a deck picked next can't ride along", async () => {
     const { session, alice } = await startedGame()
 
@@ -696,6 +723,30 @@ describe("nearby guest", () => {
 
     expect(lobbyReader).toHaveBeenCalledTimes(2)
     act(() => lanSession.leave())
+  })
+
+  it("saves the finished game before the board sees the end, even after rejoining mid-way", async () => {
+    const { session, host } = await guest()
+    const finished = endLanRound(
+      { ...createLanGame("game", "host", "Host", setup, 1), round: 1 },
+      "finished",
+      2,
+    )
+    jest.mocked(archiveLanGuestGame).mockImplementationOnce(() => {
+      expect(session.getState().lobby?.status).toBe("lobby")
+    })
+    const game = { id: "game-1", events: [] }
+
+    host()?.onMessage({ type: "finished", page: 0, game })
+    expect(archiveLanGuestGame).not.toHaveBeenCalled()
+    host()?.onMessage({
+      type: "state",
+      lobby: lanLobbyOf(finished),
+      projection: lanProjection(finished, "guest"),
+    })
+
+    expect(archiveLanGuestGame).toHaveBeenCalledWith(game, "game", "guest")
+    expect(session.getState().lobby?.status).toBe("finished")
   })
 
   it("offers only the table items every host knows when its host lists none", async () => {

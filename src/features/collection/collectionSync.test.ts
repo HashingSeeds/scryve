@@ -17,6 +17,7 @@ interface Device {
   sync: typeof import("./collectionSync")
   row: typeof import("./CollectionEntryRow")
   catalogDb: typeof import("@/storage/catalogDb").catalogDb
+  localCardDb: typeof import("@/storage/localDb").localCardDb
   values: typeof import("convex/values")
 }
 
@@ -30,6 +31,7 @@ function newDevice(): Device {
       sync: require("./collectionSync"),
       row: require("./CollectionEntryRow"),
       catalogDb: require("@/storage/catalogDb").catalogDb,
+      localCardDb: require("@/storage/localDb").localCardDb,
       values: require("convex/values"),
     }
   })
@@ -222,6 +224,88 @@ describe("collection sync", () => {
         .entries.map((entry) => entry.name)
         .sort(),
     ).toEqual(["Lightning Bolt", "Sol Ring"])
+  })
+
+  it("uploads a first collection larger than one page without missing a card", async () => {
+    const server = await backend()
+    const owner = await server.account("owner-a")
+    const phone = newDevice()
+    phone.store.setCollectionScope("scope-a")
+    phone.store.addCollectionCards(
+      Array.from({ length: 1_100 }, (_, index) => ({ ...bolt, printingId: `bolt-${index}` })),
+    )
+    startSync(phone, server.connect(owner.actor, phone).client, owner.subject, "scope-a")
+    await settle()
+
+    const head = await owner.actor.query(api.sync.head, { expectedOwnerId: owner.subject })
+    expect(head).toBe(3)
+    expect(phone.outbox.pendingSyncRecords("scope-a", 10)).toEqual([])
+    const tablet = newDevice()
+    startSync(tablet, server.connect(owner.actor, tablet).client, owner.subject, "scope-a")
+    await settle()
+    expect(shelf(tablet)).toEqual(shelf(phone))
+    expect(shelf(tablet).entries).toHaveLength(1_100)
+  })
+
+  it("resumes a first download cut short instead of starting over", async () => {
+    const server = await backend()
+    const owner = await server.account("owner-a")
+    const card = { ...bolt, finish: "nonfoil", condition: "NM", language: "en", quantity: 1 }
+    for (const [push, size] of [500, 500, 1].entries())
+      await owner.actor.mutation(api.sync.push, {
+        expectedOwnerId: owner.subject,
+        records: Array.from({ length: size }, (_, index) => ({
+          ...card,
+          type: "collectionEntry" as const,
+          id: `${push}-${index}`,
+          createdAt: 1,
+          updatedAt: 1,
+        })),
+      })
+
+    const tablet = newDevice()
+    const own = tablet.store.addCollectionCard(solRing)
+    const link = server.connect(owner.actor, tablet)
+    const pulls: number[] = []
+    const query = link.client.query.bind(link.client)
+    link.client.query = ((reference: Query, args: { since: number }) => {
+      pulls.push(args.since)
+      if (pulls.length === 3) stop()
+      return query(reference, args as never)
+    }) as unknown as SyncClient["query"]
+    const stop = startSync(tablet, link.client, owner.subject, "scope-a")
+    await settle()
+    expect(tablet.outbox.readSyncState("scope-a")).toMatchObject({ cursor: 0, uploaded: false })
+
+    startSync(tablet, link.client, owner.subject, "scope-a")
+    await settle()
+    expect(pulls.slice(0, 3)).toEqual([0, 0, 0])
+    expect(Math.min(...pulls.slice(3))).toBeGreaterThan(0)
+    const { entries } = shelf(tablet)
+    expect(entries).toHaveLength(1_002)
+    expect(entries.map(({ id }) => id)).toContain(own.id)
+    const head = await owner.actor.query(api.sync.head, { expectedOwnerId: owner.subject })
+    expect(head).toBe(4)
+  })
+
+  it("sends a card deleted before the first sync when the account still has it", async () => {
+    const server = await backend()
+    const owner = await server.account("owner-a")
+    const phone = newDevice()
+    const card = phone.store.addCollectionCard(bolt)
+    startSync(phone, server.connect(owner.actor, phone).client, owner.subject, "scope-a")
+    await settle()
+
+    const tablet = newDevice()
+    tablet.store.setCollectionScope("scope-a")
+    tablet.localCardDb.upsertCollectionEntry(
+      { ...phone.store.listCollectionEntries()[0], updatedAt: 2_000_000, deletedAt: 2_000_000 },
+      "scope-a",
+    )
+    startSync(tablet, server.connect(owner.actor, tablet).client, owner.subject, "scope-a")
+    await settle()
+    expect(shelf(tablet).entries).toEqual([])
+    expect(shelf(phone).entries.map(({ id }) => id)).not.toContain(card.id)
   })
 
   it("pushes edits and deletes in one batch, and the newest edit wins everywhere", async () => {

@@ -26,6 +26,9 @@ export const PRINTING_EVIDENCE_RANK = {
 } as const
 export type PrintingEvidence = keyof typeof PRINTING_EVIDENCE_RANK
 
+// why: a set's tokens, emblems and helper cards number from 1 again under its code, so a low number with no rarity letter may be theirs; the pack lists tokens only, so it can't tell.
+const MAGIC_EXTRAS_SHEET_SIZE = 100
+
 export function printingEvidence(
   game: string,
   hint: CollectorHint,
@@ -324,10 +327,9 @@ export function reconcileReadWithHint(
   }
   if (
     context?.profile === "magic" &&
-    hint.setCode &&
-    hint.collectorNumber &&
     !context.rarityRead &&
-    catalogDb.findPrintingBySetNumber(game, `t${hint.setCode}`, hint.collectorNumber)
+    hint.collectorNumber &&
+    parseInt(hint.collectorNumber, 10) <= MAGIC_EXTRAS_SHEET_SIZE
   ) {
     return { read: undefined, usedCollectorFallback: false }
   }

@@ -5,6 +5,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
 import {
+  CLAIM_SETTLED_PREFIX,
   LOCAL_COLLECTION_SCOPE,
   type StoredBinder,
   type StoredCollectionEntry,
@@ -20,6 +21,8 @@ export type PulledRecord = FunctionReturnType<typeof api.sync.changesSince>["pag
 export interface SyncState {
   cursor: number
   uploaded: boolean
+  /** why: how far an unfinished first pull got, set once this device's cards are queued. `cursor` stays 0 until it finishes, which marks an account that never synced. */
+  firstPull?: number
 }
 
 // why: one state and one outbox per account, so a queued edit only ever reaches the account it was made under.
@@ -57,15 +60,6 @@ export const entryRecord = (entry: StoredCollectionEntry): SyncRecord => ({
 })
 
 export const binderRecord = (binder: StoredBinder): SyncRecord => ({ type: "binder", ...binder })
-
-export function localSyncRecords(scope: string): SyncRecord[] {
-  return [
-    ...localCardDb.listBinders(undefined, scope).map(binderRecord),
-    ...localCardDb
-      .listCollectionEntries({ includeDeleted: true, ownerScope: scope })
-      .map(entryRecord),
-  ]
-}
 
 function batchCatalogPrintings(
   entries: readonly { game: string; printingId: string; language?: string }[],
@@ -177,12 +171,6 @@ export function clearLeakedSyncOutbox(scope: string, options?: { force?: boolean
   })
 }
 
-export function localCollectionCardCount(): number {
-  return localCardDb
-    .listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })
-    .reduce((sum, entry) => sum + entry.quantity, 0)
-}
-
 // why: rows migrated from the shared pre-scoping table cannot be attributed to an account, so they never join one through the claim prompt.
 const CLAIM_MIGRATED_KEY = "scryve.collectionSync.v1.claimMigrated"
 const CLAIM_DECLINED_PREFIX = "scryve.collectionSync.v1.claimDeclined."
@@ -211,19 +199,24 @@ export function addDeclinedSyncKeys(scope: string, keys: readonly string[]): voi
   localCardDb.setKv(`${CLAIM_DECLINED_PREFIX}${scope}`, JSON.stringify([...declined]))
 }
 
-/** why: adopt moves only cards the player has not decided about; kept cards stay signed out. Lapsed-Pro recovery includes migrated rows explicitly when the account has no rows of its own. */
-export function unclaimedLocalRecords(
-  scope: string,
-  options?: { includeMigrated?: boolean },
-): SyncRecord[] {
-  const declined = readDeclinedSyncKeys(scope)
-  const migrated = options?.includeMigrated ? undefined : readMigratedSyncKeys()
-  return localSyncRecords(LOCAL_COLLECTION_SCOPE).filter(
-    (record) =>
-      !declined.has(syncKey(record)) &&
-      (!migrated || !migrated.has(syncKey(record))) &&
-      (record.type === "binder" || record.deletedAt === undefined),
-  )
+// why: a lapsed-Pro recovery is offered only to an empty account, which it stops being after its first batch, so one cut short is remembered until it finishes.
+const CLAIM_RECOVERING_PREFIX = "scryve.collectionSync.v1.claimRecovering."
+
+export const isRecoveringMigrated = (scope: string) =>
+  localCardDb.getKv(`${CLAIM_RECOVERING_PREFIX}${scope}`) !== undefined
+
+export function setRecoveringMigrated(scope: string, recovering: boolean): void {
+  if (recovering) localCardDb.setKv(`${CLAIM_RECOVERING_PREFIX}${scope}`, "1")
+  else localCardDb.deleteKv(`${CLAIM_RECOVERING_PREFIX}${scope}`)
+}
+
+/** why: rows migrated beside sync state may already be on some account's server, so only a lapsed-Pro recovery offers them. */
+export function openUnclaimedCards(scope: string, options?: { includeMigrated?: boolean }) {
+  return localCardDb.unclaimedCards({
+    declined: `${CLAIM_DECLINED_PREFIX}${scope}`,
+    migrated: options?.includeMigrated ? undefined : CLAIM_MIGRATED_KEY,
+    settled: `${CLAIM_SETTLED_PREFIX}${scope}`,
+  })
 }
 
 const declinedScopes = (): string[] =>
@@ -257,24 +250,6 @@ export function claimRestrictionOf(
     if (keys.has(key)) parts.push(scope)
   }
   return parts.length === 0 ? undefined : parts.sort().join("\n")
-}
-
-/** why: callers checking many records build the map once instead of rescanning the signed-out collection per record. */
-export function localRecordVersions(): Map<string, SyncRecord> {
-  return new Map(
-    localSyncRecords(LOCAL_COLLECTION_SCOPE)
-      .filter((record) => record.type === "binder" || record.deletedAt === undefined)
-      .map((record) => [syncKey(record), record]),
-  )
-}
-
-/** why: on web another tab can rewrite a row between the offer and the move; a decision or adopt must follow the version it saw. */
-export function localRecordMatches(
-  record: SyncRecord,
-  versions?: Map<string, SyncRecord>,
-): boolean {
-  const current = (versions ?? localRecordVersions()).get(syncKey(record))
-  return current !== undefined && JSON.stringify(current) === JSON.stringify(record)
 }
 
 /** why: a split of a decided stack is a copy of it, so the split inherits the decision instead of re-opening it. */

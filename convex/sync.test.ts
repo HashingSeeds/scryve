@@ -1,6 +1,11 @@
 import { type ConvexTestHarness, makeConvexTest, signedIn } from "../test/convexTest"
 import { api } from "./_generated/api"
-import { MAX_SYNC_RECORDS, MAX_VENDOR_SYNC_RECORDS, type SyncRecord } from "./lib/sync"
+import {
+  limitSyncWrite,
+  MAX_SYNC_RECORDS,
+  MAX_VENDOR_SYNC_RECORDS,
+  type SyncRecord,
+} from "./lib/sync"
 
 type EntryRecord = Extract<SyncRecord, { type: "collectionEntry" }>
 
@@ -240,4 +245,21 @@ describe("sync", () => {
       })
     },
   )
+
+  it.each([
+    { tier: "pro", hourly: 30_000 },
+    { tier: "vendor", hourly: 250_000 },
+    { tier: "store", hourly: 250_000 },
+  ] as const)("lets $tier upload $hourly records an hour", async ({ tier, hourly }) => {
+    const t = makeConvexTest()
+    const { userId } = await syncClient(t, tier, tier)
+    const upload = (count: number) =>
+      t.run(async (ctx) => {
+        const user = await ctx.db.get(userId)
+        if (!user) throw new Error("expected a user")
+        await limitSyncWrite(ctx, user, count)
+      })
+    await upload(hourly)
+    await expect(upload(500)).rejects.toMatchObject({ data: { code: "rate_limited" } })
+  })
 })

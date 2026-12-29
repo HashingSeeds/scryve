@@ -2,17 +2,18 @@ import { useEffect, useState } from "react"
 import { AppState, Platform } from "react-native"
 import { useConvex } from "convex/react"
 
-import { useRevenueCat } from "@/features/billing/RevenueCatContext"
+import { isConfirmedFree, useRevenueCat } from "@/features/billing/RevenueCatContext"
 import {
   ConnectedProfileProvider,
   useConnectedProfile,
 } from "@/features/connected/useConnectedProfile"
 import { scopedOwnerId } from "@/features/decks/decksSync"
+import { localCardDb } from "@/storage/localDb"
 
 import { offerCollectionClaim } from "./collectionClaim"
 import {
   clearLeakedSyncOutbox,
-  localSyncRecords,
+  isRecoveringMigrated,
   readSyncState,
   releaseSyncScope,
 } from "./collectionOutbox"
@@ -48,7 +49,9 @@ function ClaimThenSync({
       Platform.OS !== "web" &&
       confirmedFree &&
       Boolean(syncState && (syncState.uploaded || syncState.cursor > 0)) &&
-      localSyncRecords(scope).length === 0
+      (isRecoveringMigrated(scope) ||
+        (localCardDb.listBinders(undefined, scope).length === 0 &&
+          localCardDb.listStoredEntriesById(scope, "", 1).length === 0))
     let stopOffer = offerCollectionClaim(scope, () => setDecided(scope), { includeMigrated })
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {
@@ -72,11 +75,10 @@ function ClaimThenSync({
 
 export function CollectionSyncSession({ ownerId }: { ownerId?: string }) {
   const client = useConvex()
-  const { isCountPro, configured, isLoading, customerInfo } = useRevenueCat()
+  const billing = useRevenueCat()
+  const { isCountPro } = billing
   const scope = ownerId ? scopedOwnerId(ownerId, client.url) : undefined
-  const confirmedFree =
-    Platform.OS === "web" ||
-    (!isCountPro && !isLoading && (configured === false || Boolean(customerInfo)))
+  const confirmedFree = Platform.OS === "web" || isConfirmedFree(billing)
   useEffect(() => {
     if (scope) releaseSyncScope(scope)
   }, [scope])

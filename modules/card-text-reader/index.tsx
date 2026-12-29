@@ -99,7 +99,7 @@ type CardTextReaderModule = {
   getJapaneseOcrStatus?: () => Promise<JapaneseOcrStatus>
   downloadJapaneseOcr?: () => Promise<void>
 }
-export type ScanHaptic = "added" | "rejected"
+export type ScanHaptic = "added" | "rejected" | "match"
 
 const nativeModule = requireOptionalNativeModule<CardTextReaderModule>("CardTextReader")
 
@@ -150,12 +150,12 @@ export async function downloadJapaneseOcr(
 }
 
 // why: iOS fixes a vibration at about 400ms, so Android matches it.
-const REJECTED_BUZZ_MS = 400
+const LONG_BUZZ_MS = 400
 
 /** why: binaries without the native haptic fall back to expo-haptics. */
 export function scanHaptic(kind: ScanHaptic) {
-  if (kind === "rejected") {
-    Vibration.vibrate(REJECTED_BUZZ_MS)
+  if (kind !== "added") {
+    Vibration.vibrate(LONG_BUZZ_MS)
     return
   }
   const played =

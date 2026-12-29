@@ -5,14 +5,16 @@ import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 import { CardImage } from "@/components/CardImage"
 import { List } from "@/components/List"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
-import { Text } from "@/components/Text"
-import { formatCurrency, joinParts } from "@/i18n/format"
+import { Text, type TextProps } from "@/components/Text"
+import { joinParts } from "@/i18n/format"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
 import { CardFinishOverlay } from "./CardFinishOverlay"
+import type { CardPrice } from "./cardPricing"
+import { PriceText } from "./MissingPrice"
 import type { CardFinish } from "../../../convex/lib/cardPricing"
 
 export interface PrintingListSection {
@@ -55,6 +57,11 @@ type PrintingListRow =
       muted?: boolean
     }
 
+type PriceTextProps = Pick<TextProps, "size" | "weight">
+const TILE_PRICE: PriceTextProps = { size: "xs", weight: "semiBold" }
+const SINGLE_PRICE: PriceTextProps = { size: "md", weight: "semiBold" }
+const ROW_PRICE: PriceTextProps = { weight: "medium" }
+
 export function PrintingList({
   game,
   printings,
@@ -62,7 +69,7 @@ export function PrintingList({
   layout = "list",
   fill = false,
   selectedPrintingId,
-  priceCents,
+  price,
   disabled,
   onPick,
   header,
@@ -74,7 +81,7 @@ export function PrintingList({
   layout?: "list" | "grid"
   fill?: boolean
   selectedPrintingId?: string
-  priceCents: (printing: CatalogPrinting) => number | undefined
+  price?: (printing: CatalogPrinting) => CardPrice | undefined
   disabled?: (printing: CatalogPrinting) => boolean
   onPick: (printing: CatalogPrinting) => void
   header?: ReactElement
@@ -171,6 +178,11 @@ export function PrintingList({
     return out
   }, [sections, printings, layout])
 
+  function renderPrice(item: CatalogPrinting, textProps: PriceTextProps) {
+    if (!price || disabled?.(item)) return null
+    return <PriceText {...textProps} stacked style={$price} price={price(item)} />
+  }
+
   function renderGridTile(
     item: CatalogPrinting,
     finish: CardFinish | undefined,
@@ -178,7 +190,6 @@ export function PrintingList({
     muted: boolean | undefined,
   ) {
     const off = disabled?.(item) ?? false
-    const cents = off ? undefined : priceCents(item)
     const selected = item.printingId === selectedPrintingId
     return (
       <TouchableOpacity
@@ -229,9 +240,7 @@ export function PrintingList({
               item.collectorNumber ? `#${item.collectorNumber}` : undefined,
             ])}
           />
-          {cents !== undefined ? (
-            <Text size="xs" weight="semiBold" style={$price} text={formatCurrency(cents, "USD")} />
-          ) : null}
+          {renderPrice(item, TILE_PRICE)}
         </View>
       </TouchableOpacity>
     )
@@ -249,8 +258,8 @@ export function PrintingList({
         .join("|")
     : ""
   const extraData = useMemo(
-    () => ({ selectedPrintingId, gridTileWidth, finishKey, priceCents }),
-    [selectedPrintingId, gridTileWidth, finishKey, priceCents],
+    () => ({ selectedPrintingId, gridTileWidth, finishKey, price }),
+    [selectedPrintingId, gridTileWidth, finishKey, price],
   )
 
   return (
@@ -300,7 +309,6 @@ export function PrintingList({
         if (row.kind === "single") {
           const item = row.printing
           const off = disabled?.(item) ?? false
-          const cents = off ? undefined : priceCents(item)
           const selected = item.printingId === selectedPrintingId
           return (
             <TouchableOpacity
@@ -347,14 +355,7 @@ export function PrintingList({
                     item.rarity ?? "",
                   ])}
                 />
-                {cents !== undefined ? (
-                  <Text
-                    size="md"
-                    weight="semiBold"
-                    style={$price}
-                    text={formatCurrency(cents, "USD")}
-                  />
-                ) : null}
+                {renderPrice(item, SINGLE_PRICE)}
                 {row.finishLabel ? (
                   <Text
                     size="xs"
@@ -369,7 +370,7 @@ export function PrintingList({
         }
         const item = row.printing
         const off = disabled?.(item) ?? false
-        const cents = off ? undefined : priceCents(item)
+        const rowPrice = renderPrice(item, ROW_PRICE)
         return (
           <TouchableOpacity
             testID={`printing-option-${item.printingId}`}
@@ -407,11 +408,9 @@ export function PrintingList({
                 ])}
               />
             </View>
-            {cents !== undefined || row.finishLabel ? (
+            {rowPrice || row.finishLabel ? (
               <View style={$trailing}>
-                {cents !== undefined ? (
-                  <Text weight="medium" style={$price} text={formatCurrency(cents, "USD")} />
-                ) : null}
+                {rowPrice}
                 {row.finishLabel ? (
                   <Text
                     size="xxs"

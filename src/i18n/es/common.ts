@@ -45,6 +45,7 @@ export default {
     cards: "Cartas",
     myCards: "Mis cartas",
     search: "Buscar",
+    scan: "Escanear",
     history: "Historial",
     events: "Eventos",
     play: "Jugar",

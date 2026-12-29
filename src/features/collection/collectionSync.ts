@@ -2,19 +2,22 @@ import { useSyncExternalStore } from "react"
 import type { ConvexReactClient } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 
+import { localCardDb } from "@/storage/localDb"
 import { convexErrorCode, convexRetryAfterMs } from "@/utils/convexError"
 
 import {
   activateSyncScope,
   activeSyncScope,
+  binderRecord,
   enqueueSyncRecords,
-  localSyncRecords,
+  entryRecord,
   onSyncRecordsQueued,
   pendingSyncRecords,
   readSyncState,
   settleSyncRecords,
   syncKey,
   writeSyncState,
+  type PulledRecord,
   type SyncRecord,
   type SyncState,
 } from "./collectionOutbox"
@@ -86,10 +89,8 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
     return state
   }
 
-  async function pull(state: SyncState) {
-    const since = state.cursor
-    const seen = new Set<string>()
-    const matched = new Set<string>()
+  // why: a page can end inside a revision, so a pull cut short resumes at the last page's final revision, not after it.
+  async function pull(since: number, onPage: (page: PulledRecord[], resumeAt: number) => void) {
     let top = since
     let cursor: string | null = null
     for (;;) {
@@ -100,16 +101,19 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
           paginationOpts: { numItems: BATCH, cursor },
         }),
       )
-      for (const record of page.page) {
-        seen.add(syncKey(record))
-        top = Math.max(top, record.revision)
-      }
-      for (const key of applySyncedRecords(scope, page.page)) matched.add(key)
-      if (page.isDone) break
+      top = page.page.at(-1)?.revision ?? top
+      onPage(page.page, Math.max(since, top - 1))
+      if (page.isDone) return top
       cursor = page.continueCursor
     }
-    state.cursor = top
-    return { seen, matched }
+  }
+
+  async function pullChanges(state: SyncState) {
+    state.cursor = await pull(state.cursor, (page, resumeAt) => {
+      applySyncedRecords(scope, page)
+      state.cursor = resumeAt
+      writeSyncState(scope, state)
+    })
   }
 
   async function push(state: SyncState, records: SyncRecord[]) {
@@ -127,18 +131,47 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
     return true
   }
 
-  // why: the upload goes through the outbox, so a rate limit or a dropped connection resumes it instead of pulling the whole account again.
+  async function queueCollection() {
+    enqueueSyncRecords(scope, localCardDb.listBinders(undefined, scope).map(binderRecord))
+    // why: a shop's collection holds 500,000 entries, too many to read or queue in one step on a phone.
+    let afterId = ""
+    for (;;) {
+      const entries = localCardDb.listStoredEntriesById(scope, afterId, BATCH)
+      enqueueSyncRecords(
+        scope,
+        entries.filter(({ deletedAt }) => deletedAt === undefined).map(entryRecord),
+      )
+      if (entries.length < BATCH) return
+      afterId = entries[entries.length - 1].id
+      await live(new Promise((resolve) => setTimeout(resolve, 0)))
+      currentState()
+    }
+  }
+
+  // why: cards are queued before the pull, which drops the ones the account already has, so a rate limit, a dropped connection or a closed app resumes instead of pulling the whole account again.
   async function upload(state: SyncState) {
     setStatus("syncing")
-    state.cursor = 0
-    const { seen, matched } = await pull(state)
-    enqueueSyncRecords(
-      scope,
-      localSyncRecords(scope).filter((record) => {
-        const key = syncKey(record)
-        return !matched.has(key) && (record.deletedAt === undefined || seen.has(key))
-      }),
-    )
+    if (state.firstPull === undefined) {
+      await queueCollection()
+      state.firstPull = 0
+      writeSyncState(scope, state)
+    }
+    state.cursor = await pull(state.firstPull, (page, resumeAt) => {
+      const matched = applySyncedRecords(scope, page)
+      // why: a card deleted here goes up only when the account still holds an older copy.
+      const deleted = page.flatMap((record) => {
+        if (record.type !== "collectionEntry" || matched.has(syncKey(record))) return []
+        const local = localCardDb.getCollectionEntry(record.id, {
+          ownerScope: scope,
+          includeDeleted: true,
+        })
+        return local?.deletedAt === undefined ? [] : [entryRecord(local)]
+      })
+      enqueueSyncRecords(scope, deleted)
+      state.firstPull = resumeAt
+      writeSyncState(scope, state)
+    })
+    delete state.firstPull
     state.uploaded = true
   }
 
@@ -146,7 +179,7 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
     limited = false
     const state = currentState()
     if (!state.uploaded) await upload(state)
-    else if (head !== undefined && head > state.cursor) await pull(state)
+    else if (head !== undefined && head > state.cursor) await pullChanges(state)
     writeSyncState(scope, state)
     while (!limited) {
       const batch = pendingSyncRecords(scope, BATCH)

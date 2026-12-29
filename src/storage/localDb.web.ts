@@ -6,6 +6,7 @@ import {
   type BinderKind,
   type CardDetailUpsert,
   type LocalCardDb,
+  type MovedCards,
   type StoredBinder,
   type StoredCardDetailRow,
   type StoredCollectionEntry,
@@ -132,6 +133,9 @@ function readDetailsRecord(): Record<string, { payload: string; accessedAt: numb
     return {}
   }
 }
+
+const isSameRecord = (left: unknown, right: unknown) =>
+  JSON.stringify(left) === JSON.stringify(right)
 
 export const localCardDb: LocalCardDb = {
   sharesLegacyStorage: true,
@@ -301,6 +305,79 @@ export const localCardDb: LocalCardDb = {
       } catch {}
     }
     return entries.sort((left, right) => right.updatedAt - left.updatedAt)
+  },
+
+  listStoredEntriesById(ownerScope, afterId, limit) {
+    return this.listCollectionEntries({ includeDeleted: true, ownerScope })
+      .filter(({ id }) => id > afterId)
+      .sort((left, right) => (left.id < right.id ? -1 : 1))
+      .slice(0, limit)
+  },
+
+  // why: another tab can add or change signed-out cards while the prompt is open, so a decision covers only what this offer saw.
+  unclaimedCards({ declined, migrated }) {
+    const keysAt = (key: string) => parseStoredJson<string[]>(this.getKv(key)) ?? []
+    const decided = new Set([...keysAt(declined), ...(migrated ? keysAt(migrated) : [])])
+    const binders = this.listBinders().filter(({ id }) => !decided.has(`binder:${id}`))
+    const entries = this.listCollectionEntries().filter(
+      ({ id }) => !decided.has(`collectionEntry:${id}`),
+    )
+    return {
+      cards: entries.reduce((sum, entry) => sum + entry.quantity, 0),
+      // why: browser storage holds a few megabytes, so one step is quick, and a pause between batches would let another tab decide about cards still waiting to move.
+      moveBatch: (toScope, _limit, afterMove) => {
+        this.transaction(() => {
+          const moved: MovedCards = { binders: [], entries: [] }
+          const places = new Set(this.listBinders(undefined, toScope).map(({ id }) => id))
+          for (const binder of binders) {
+            if (!isSameRecord(this.getBinder(binder.id), binder)) continue
+            const dest = this.getBinder(binder.id, toScope)
+            if (!dest || dest.updatedAt < binder.updatedAt) {
+              this.upsertBinder(binder, toScope)
+              places.add(binder.id)
+              moved.binders.push(binder)
+            }
+          }
+          for (const offered of entries) {
+            const isLive = () => isSameRecord(this.getCollectionEntry(offered.id), offered)
+            if (!isLive()) continue
+            const dest = this.getCollectionEntry(offered.id, {
+              ownerScope: toScope,
+              includeDeleted: true,
+            })
+            if (!dest || dest.updatedAt < offered.updatedAt) {
+              // why: a card whose binder is not in the account would point at nothing, so it lands in Unsorted.
+              const entry =
+                offered.binderId && !places.has(offered.binderId)
+                  ? { ...offered, binderId: undefined }
+                  : offered
+              this.upsertCollectionEntry(entry, toScope)
+              moved.entries.push(entry)
+            }
+            // why: Web Storage has no compare-and-delete, so re-reading right before the delete is as close as this gets to keeping another tab's edit.
+            if (isLive()) this.dropCollectionEntry(offered.id)
+          }
+          // why: a card another tab changed stays signed out, so its place stays with it.
+          const used = new Set(this.listCollectionEntries().map(({ binderId }) => binderId))
+          for (const binder of binders)
+            if (!used.has(binder.id) && isSameRecord(this.getBinder(binder.id), binder))
+              this.deleteBinder(binder.id)
+          afterMove(moved)
+        })
+        return false
+      },
+      decline: () => {
+        const unchanged = [
+          ...binders
+            .filter((binder) => isSameRecord(this.getBinder(binder.id), binder))
+            .map(({ id }) => `binder:${id}`),
+          ...entries
+            .filter((entry) => isSameRecord(this.getCollectionEntry(entry.id), entry))
+            .map(({ id }) => `collectionEntry:${id}`),
+        ]
+        this.setKv(declined, JSON.stringify([...new Set([...keysAt(declined), ...unchanged])]))
+      },
+    }
   },
 
   findCollectionEntries(game, by, ids, ownerScope = LOCAL_COLLECTION_SCOPE) {

@@ -14,6 +14,7 @@ import {
   ensureCatalogSynced,
   ensureCheckoutPricesFresh,
   resolveScannedPrinting,
+  storeCatalogSetYears,
   scanHintForCard,
   syncCatalogPrintingsAndPrices,
 } from "./catalogSync"
@@ -308,6 +309,33 @@ describe("catalogSync", () => {
     expect(catalogDb.getMeta(`pokemon:printings_${revision}_etag`)).toBe('"new"')
   })
 
+  it("brings new prices with new printings, retrying a failed download, though prices were checked an hour ago", async () => {
+    let pricesDown = true
+    const mockFetch = jest.fn(async (input: string | URL | Request) => {
+      if (String(input).includes("/prices.json")) {
+        return pricesDown
+          ? new Response(null, { status: 503 })
+          : Response.json({ version: "v2", asOf: 2000, prices: { "tone-11": [30] } })
+      }
+      return Response.json({
+        version: "v2",
+        sets: { tone: "Phyrexia: All Will Be One Tokens" },
+        rows: [["tone-11", "ora-mite", "Phyrexian Mite Token", "tone", "11", "c", 1, 0, ""]],
+      })
+    }) as unknown as typeof fetch
+    const now = 100 * 86_400_000
+    catalogDb.setMeta("mtg:prices_cond1_checked_at", String(now - 3_600_000))
+
+    await expect(syncCatalogPrintingsAndPrices("mtg", { fetcher: mockFetch, now })).rejects.toThrow(
+      "503",
+    )
+    pricesDown = false
+    await expect(
+      syncCatalogPrintingsAndPrices("mtg", { fetcher: mockFetch, now: now + 60_000 }),
+    ).resolves.toEqual({ printingsUpdated: false, pricesUpdated: true })
+    expect(lookupPrintingPrice("mtg", "tone-11").retailCents).toBe(30)
+  })
+
   it("falls back to preview origin when prod returns 404 in prerelease builds", async () => {
     const requestedUrls: string[] = []
     const mockFetch = jest.fn(async (input: string | URL | Request) => {
@@ -487,6 +515,45 @@ describe("catalogSync", () => {
       expect(scanHintForCard("mtg", "Swamp", ["Lars G"]).artist).toBeUndefined()
       expect(scanHintForCard("mtg", "Swamp", ["John"]).artist).toBeUndefined()
       expect(resolveScannedPrinting("mtg", "Swamp", {}).printing?.setCode).toBe("10e")
+    })
+
+    it("tell early basics apart by their tap wording and copyright year", () => {
+      catalogDb.replacePrintings(
+        "mtg",
+        ["2ed", "30a", "3ed", "4ed", "cma", "lea"].map((set) => swamp(set, "1", "Dan Frazier")),
+        "v1",
+      )
+      storeCatalogSetYears("mtg", { "2ed": 1993, "3ed": 1994, "4ed": 1995, "lea": 1993 })
+      const set = (lines: string[], sessionSets?: string[]) =>
+        resolveScannedPrinting("mtg", "Swamp", {
+          ...scanHintForCard("mtg", "Swamp", lines),
+          sessionSets,
+        }).printing?.setCode
+      const artist = "Illus. © Dan Frazier"
+      expect(set([artist, "Tap to add * to", "your mana pool."])).toBe("2ed")
+      expect(set([artist, "Tap to add * to"], ["lea"])).toBe("lea")
+      expect(set(["2: Add * to", "your mana pool."])).toBe("3ed")
+      expect(set([artist, "2: Add * to"], ["lea"])).toBe("3ed")
+      expect(
+        set([
+          "Illus. Dan Frazier",
+          "© 1995 Wizards of the Coast, Ine. All rights reserved.",
+          "G: Add @ to your mana pool.",
+        ]),
+      ).toBe("4ed")
+      expect(set([artist, "G: Add @ to your mana pool."])).toBe("4ed")
+      expect(set([artist, "Add e to your maaa pool."])).toBe("4ed")
+      expect(set([artist, "2: Add * to", "your mana pool."], ["4ed"])).toBe("3ed")
+      expect(set([artist, "2: Add * to"], ["4ed"])).toBe("4ed")
+      expect(set(["2: Add * to", "your mana pool.", "2: Add * to", artist], ["4ed"])).toBe("3ed")
+      const year = (printed: string) =>
+        scanHintForCard("mtg", "Swamp", [`© ${printed} Wizards of the Coast`]).copyrightYear
+      expect(["1994", "1995", "1998", "1993-1999"].map(year)).toEqual([
+        undefined,
+        1995,
+        1998,
+        undefined,
+      ])
     })
 
     it("guess an unread printing from the sets this scan already read", () => {
@@ -741,7 +808,7 @@ describe("catalogSync", () => {
 
   it("serializes a general sync behind an in-flight checkout price refresh without double-fetching prices", async () => {
     const now = Date.now()
-    catalogDb.setMeta("mtg:printings_variants1_checked_at", String(now))
+    catalogDb.setMeta("mtg:printings_years1_checked_at", String(now))
     catalogDb.setMeta("mtg:prices_cond1_checked_at", String(now - 24 * 3_600_000))
     let finishCheckout = () => {}
     let priceFetches = 0

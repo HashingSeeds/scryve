@@ -67,7 +67,7 @@ describe("CollectionEntryRow thumbnail sync fallback", () => {
   it("syncs missing localized and base catalogs and resolves the thumbnail without a parent rerender", () => {
     render(
       <ThemeProvider>
-        <CollectionEntryRow entry={baseEntry} retailCents={100} onPress={() => {}} />
+        <CollectionEntryRow entry={baseEntry} retailCents={100} otherCents={0} onPress={() => {}} />
       </ThemeProvider>,
     )
 
@@ -110,6 +110,7 @@ describe("CollectionEntryRow thumbnail sync fallback", () => {
         <CollectionEntryRow
           entry={{ ...baseEntry, smallImageUrl: "https://example.test/stored.jpg" }}
           retailCents={100}
+          otherCents={0}
           onPress={() => {}}
         />
       </ThemeProvider>,
