@@ -1138,31 +1138,32 @@ function CollectionView({
           />
         </View>
       ) : null}
-      <SectionHeader
-        testID="my-cards-binders"
-        collapsed={bindersCollapsed}
-        onToggle={() => setBindersCollapsed(!bindersCollapsed)}
-        label={translate("decks:collection.binders")}
-        style={themed($placesHeader)}
-        action={
-          <SectionAddButton
-            testID="collection-new-place"
-            label={translate("decks:collection.newPlace")}
-            onPress={() => openDialog({ kind: "name" })}
-          />
-        }
-      />
-      {bindersCollapsed ? null : binders.length === 0 ? (
-        <Text
-          testID="collection-binders-empty"
-          size="sm"
-          tone="dim"
-          tx="decks:collection.noBinders"
-          style={themed($emptyBinders)}
+      <View style={themed($placesHeader)}>
+        <SectionHeader
+          testID="my-cards-binders"
+          collapsed={bindersCollapsed}
+          onToggle={() => setBindersCollapsed(!bindersCollapsed)}
+          label={translate("decks:collection.binders")}
+          action={
+            <SectionAddButton
+              testID="collection-new-place"
+              label={translate("decks:collection.newPlace")}
+              onPress={() => openDialog({ kind: "name" })}
+            />
+          }
         />
-      ) : (
-        binders.map((binder) => placeRow(binder.id))
-      )}
+        {bindersCollapsed ? null : binders.length === 0 ? (
+          <Text
+            testID="collection-binders-empty"
+            size="sm"
+            tone="dim"
+            tx="decks:collection.noBinders"
+            style={themed($emptyBinders)}
+          />
+        ) : (
+          binders.map((binder) => placeRow(binder.id))
+        )}
+      </View>
     </>
   )
   const summary = isSearch
