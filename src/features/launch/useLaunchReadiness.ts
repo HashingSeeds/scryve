@@ -4,7 +4,7 @@ import { SplashScreen } from "expo-router"
 
 import { i18n, languageLoaded } from "@/i18n"
 import { fontsToLoad } from "@/theme/fontsToLoad"
-import { reportCrash } from "@/utils/crashReporting"
+import { ErrorType, reportCrash } from "@/utils/crashReporting"
 
 export const LAUNCH_DEADLINE_MS = 8000
 export const LAUNCH_FALLBACK_REVEAL_MS = 700
@@ -34,7 +34,8 @@ export function useLaunchReadiness() {
   const ready = languageReady || launchDeadlineReached
 
   useEffect(() => {
-    if (fontError) reportCrash(fontError)
+    // why: text falls back to a system font, and a fixed fingerprint keeps each web build from opening a new Sentry issue for a dropped download.
+    if (fontError) reportCrash(fontError, ErrorType.HANDLED, { fingerprint: ["font-load"] })
   }, [fontError])
 
   useEffect(() => {
