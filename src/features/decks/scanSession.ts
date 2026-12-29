@@ -284,12 +284,8 @@ function starStrip(
     line !== star &&
     Math.abs(middle(star) - middle(line)) <= star.height * 2 &&
     Math.abs(star.x - line.x) <= star.height * 3 &&
-    // why: a foil underneath can sit so close that its star is also near this card's number, but this card's own set line is then between them.
     !strips.some(
-      (strip) =>
-        strip !== line &&
-        middle(strip) > middle(line) &&
-        middle(strip) < middle(star) - star.height / 2,
+      (strip) => strip !== line && middle(strip) > middle(line) && middle(strip) < middle(star),
     )
   const starred = collectorHintFromCardBottom([star.text], profile)
   return {

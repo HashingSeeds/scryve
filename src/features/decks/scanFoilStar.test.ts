@@ -37,6 +37,7 @@ const ARTIST_SYMBOL_READ_AS_NUMBER: Line[] = [
   ["C 0056", 800],
   ["TRK ★ EN 1 CARLOS D", 822],
 ]
+const FOIL_OVERLAPPING_OWN_LINE: Line[] = [...NONFOIL, ["TRK ★ EN", 830]]
 const SAME_SET_FOIL_CLOSE_UNDERNEATH: Line[] = [...NONFOIL, ["TRK ★ EN", 838]]
 
 type Later = { at: number; bottom: Line[] }
@@ -173,6 +174,13 @@ describe("a foil star read long after the card was added", () => {
       [
         { at: 10_000, bottom: OTHER_SET_FOIL_CLOSE_UNDERNEATH },
         { at: 10_125, bottom: OTHER_SET_FOIL_CLOSE_UNDERNEATH },
+      ],
+    ],
+    [
+      "a star that overlaps the card's own set line",
+      [
+        { at: 10_000, bottom: FOIL_OVERLAPPING_OWN_LINE },
+        { at: 10_125, bottom: FOIL_OVERLAPPING_OWN_LINE },
       ],
     ],
     [
