@@ -29,6 +29,7 @@ import {
   LOCAL_COLLECTION_SCOPE,
   moveCollectionEntries,
   ownedQuantitiesByCardId,
+  removeCollectionEntries,
   setCollectionScope,
   updateCollectionEntry,
   valuedCollection,
@@ -107,6 +108,26 @@ describe("collectionStore", () => {
     expect(listCollectionEntries({ game: "mtg" })).toEqual([
       expect.objectContaining({ id: unsorted.id, quantity: 3 }),
     ])
+  })
+
+  it("clears a place for good, syncing the removals, and keeps the place and other cards", () => {
+    const account = "account:clear"
+    setCollectionScope(account)
+    writeSyncState(account, { cursor: 0, uploaded: true })
+    const box = createBinder({ kind: "binder", name: "Trade box", game: "mtg", now: 100 })
+    const foil = addCollectionCard({ ...solRing, quantity: 3, binderId: box.id, now: 100 })
+    const lp = addCollectionCard({ ...solRing, condition: "LP", binderId: box.id, now: 100 })
+    const kept = addCollectionCard({ ...solRing, now: 100 })
+
+    removeCollectionEntries([foil.id, lp.id], 200)
+
+    expect(listBinders("binder")).toEqual([expect.objectContaining({ id: box.id })])
+    expect(listCollectionEntries()).toEqual([expect.objectContaining({ id: kept.id })])
+    expect(pendingSyncRecords(account, 10)).toEqual(
+      expect.arrayContaining(
+        [foil.id, lp.id].map((id) => expect.objectContaining({ id, deletedAt: 200 })),
+      ),
+    )
   })
 
   it("builds a deck from some copies of a stack, then takes it apart into a binder", () => {

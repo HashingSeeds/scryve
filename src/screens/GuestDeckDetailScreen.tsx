@@ -1241,12 +1241,9 @@ export function GuestDeckDetailScreen({
       setMovingBusy(false)
     }
   }
-  const removeSelected = () => {
-    if (!canEditCards || !multiSelect.selectedKeys) return
-    const editError = edit(
-      { type: "removeMany", keys: multiSelect.selectedKeys, undo: true },
-      rules,
-    )
+  const removeCards = (keys: ReadonlySet<string>) => {
+    if (!canEditCards) return
+    const editError = edit({ type: "removeMany", keys, undo: true }, rules)
     setError(editError)
     if (!editError) multiSelect.exit()
   }
@@ -1372,6 +1369,19 @@ export function GuestDeckDetailScreen({
           },
         ]
       : []),
+    ...(canEditCards && current.cards.length > 0
+      ? [
+          {
+            id: "clear",
+            label: translate("decks:actions.clear"),
+            destructive: true,
+            onPress: () => {
+              setSheet(undefined)
+              removeCards(new Set(current.cards.map(printingKey)))
+            },
+          },
+        ]
+      : []),
     {
       id: "delete",
       label: translate("decks:actions.delete"),
@@ -1458,7 +1468,12 @@ export function GuestDeckDetailScreen({
                 onMarkOwned: hasSelectedMissing ? openAddSelectedToCollection : undefined,
                 onPutInToBuy: isPlaySystemId(game) ? putSelectedInToBuy : undefined,
                 onMoveTo: canMoveSelected ? () => setSheet("moveSelected") : undefined,
-                onRemove: canEditCards ? removeSelected : undefined,
+                onRemove: canEditCards
+                  ? () => removeCards(new Set(multiSelect.selectedKeys))
+                  : undefined,
+                onRemoveCard: canEditCards
+                  ? (card) => removeCards(new Set([printingKey(card)]))
+                  : undefined,
               }
             : undefined
         }

@@ -246,6 +246,8 @@ const decks = {
     sync: "Sync to account",
     share: "Share deck",
     stopSharing: "Stop sharing",
+    // Takes every card out of the open decklist. The deck itself stays, and the player can undo it before saving.
+    clear: "Clear deck",
     delete: "Delete deck",
     // Shown under a blocked action while unsaved deck edits are open.
     saveFirst: "Save or discard your changes first.",
@@ -796,7 +798,7 @@ const decks = {
     // Sort option: least valuable cards first.
     sortValueLow: "Lowest value",
     sortName: "Name",
-    // Accessibility label for the ⋯ button on the Cards screen: import, export, trade, rename, delete.
+    // Accessibility label for the ⋯ button on the Cards screen: import, export, trade, move, rename, clear, delete.
     actions: "Collection actions",
     // Heading over search results the player doesn't own yet in the open binder or box.
     catalog: "Catalog",
@@ -905,7 +907,19 @@ const decks = {
     // Deletes a binder or box. Its cards stay owned and move to Unsorted.
     deletePlace: "Delete",
     deletePlaceDetail: "Cards move to Unsorted",
-    // Starts picking cards to move together, or decks and binders to delete together.
+    // Moves every card in the open binder or box; opens a list of places to pick from.
+    moveAll: "Move cards to…",
+    // Empties the open binder or box by removing its cards from the collection. The binder itself stays.
+    clearPlace: "Clear",
+    clearPlaceDetail: "Removes these cards from your collection",
+    // Button that removes the picked cards from the player's collection.
+    removeCards: "Remove",
+    // Question before removing cards from the collection. {{count}} is how many copies.
+    removeCardsTitle_one: "Remove {{count}} card?",
+    removeCardsTitle_other: "Remove {{count}} cards?",
+    // Under that question, for one card or many.
+    removeCardsBody: "This takes them out of your collection. You can’t undo it.",
+    // Starts picking cards to move or remove together, or decks and binders to delete together.
     select: "Select",
     // Button under the picked decks and binders. {{count}} is how many are picked.
     deleteSelected_one: "Delete {{count}}",

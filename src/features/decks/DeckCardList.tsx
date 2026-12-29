@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactElement,
   type ReactNode,
 } from "react"
@@ -83,7 +84,7 @@ export function DeckCardList({
   onReplace,
   replaceCompleted = 0,
   selectedKeys,
-  onStartSelection,
+  onCardLongPress,
   onToggleCard,
   onToggleSection,
 }: {
@@ -114,7 +115,7 @@ export function DeckCardList({
   onReplace?: (card: DeckCard, query: string | undefined) => void
   replaceCompleted?: number
   selectedKeys?: ReadonlySet<string>
-  onStartSelection?: (card: DeckCard) => void
+  onCardLongPress?: ComponentProps<typeof DeckCardRow>["onLongPress"]
   onToggleCard?: (card: DeckCard) => void
   onToggleSection?: (cards: readonly DeckCard[]) => void
 }) {
@@ -501,7 +502,7 @@ export function DeckCardList({
               reserveMetaSpace={reserveMetaSpace}
               selected={selectedKeys ? selectedKeys.has(printingKey(item)) : undefined}
               onFocus={selecting ? (onToggleCard ?? onFocus) : onFocus}
-              onLongPress={onStartSelection}
+              onLongPress={onCardLongPress}
             />
           )
         }}
