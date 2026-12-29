@@ -5,7 +5,7 @@ import Animated, { type AnimatedStyle } from "react-native-reanimated"
 import { ChoiceButton } from "@/components/ChoiceButton"
 import { Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
-import { formatNumber, formatPercent, isolate, joinParts } from "@/i18n/format"
+import { formatPercent, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
@@ -31,30 +31,6 @@ export function nextTorchLevel(current: number, torchLevels: number): number {
   const steps = torchStepsFor(torchLevels)
   const next = steps.find((step) => step > current + 0.01)
   return next ?? 0
-}
-
-export function clampZoom(
-  value: number,
-  minZoom: number,
-  maxZoom: number,
-  presets?: readonly number[],
-) {
-  const clamped = Math.min(maxZoom, Math.max(minZoom, value))
-  const rounded = Math.round(clamped * 10) / 10
-  if (presets) {
-    const snap = presets.find((preset) => Math.abs(preset - rounded) <= 0.04)
-    if (snap !== undefined) return snap
-  }
-  return rounded
-}
-
-function formatZoomValue(zoom: number, withUnit: boolean) {
-  const rounded = Math.round(zoom * 10) / 10
-  const digits = formatNumber(rounded, {
-    minimumFractionDigits: Number.isInteger(rounded) ? 0 : 1,
-    maximumFractionDigits: 1,
-  })
-  return isolate(withUnit ? `${digits}\u00d7` : digits)
 }
 
 export type ScanDeck = {
@@ -158,9 +134,6 @@ export function ScanRail({
   torchLevels,
   hasTorch = true,
   onTorch,
-  zoom,
-  zoomPresets,
-  onZoom,
   language,
   onLanguage,
   onSearch,
@@ -179,9 +152,6 @@ export function ScanRail({
   torchLevels: number
   hasTorch?: boolean
   onTorch: () => void
-  zoom?: number
-  zoomPresets?: readonly number[]
-  onZoom?: (next: number) => void
   language?: { code: string; active: boolean; accessibilityLabel: string }
   onLanguage?: () => void
   onSearch: () => void
@@ -196,13 +166,6 @@ export function ScanRail({
         steps.findIndex((step) => step >= torchLevel - 0.01),
       )
     : 0
-  const showZoom = zoom !== undefined && zoomPresets && zoomPresets.length > 1 && onZoom
-  const zoomed = zoom !== undefined && Math.abs(zoom - 1) > 0.05
-  function cycleZoom() {
-    if (!showZoom) return
-    const next = zoomPresets.find((preset) => preset > zoom + 0.05) ?? zoomPresets[0] ?? 1
-    onZoom(next)
-  }
   return (
     <View pointerEvents="box-none" style={[$railWrap, { bottom }]}>
       <View style={$rail}>
@@ -255,23 +218,6 @@ export function ScanRail({
                 ))}
               </View>
             ) : null}
-          </TouchableOpacity>
-        ) : null}
-        {showZoom ? (
-          <TouchableOpacity
-            testID="card-scan-zoom-rail"
-            accessibilityRole="button"
-            accessibilityLabel={formatZoomValue(zoom, true)}
-            accessibilityState={{ selected: zoomed }}
-            style={$railButton}
-            onPress={cycleZoom}
-          >
-            <Text
-              size="xs"
-              weight="semiBold"
-              style={{ color: zoomed ? theme.colors.tint : ON_CAMERA }}
-              text={formatZoomValue(zoom, true)}
-            />
           </TouchableOpacity>
         ) : null}
         {language && onLanguage ? (
