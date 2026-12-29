@@ -453,10 +453,7 @@ export const LifeCard = memo(function LifeCard({
     : team
       ? Math.min(stackedPlacement.lifeShift, 0)
       : stackedPlacement.lifeShift
-  const liftedLife =
-    team && stackedPlacement && lifeShift < 0
-      ? { top: stackedPlacement.inkTop, width: drawnInk.width }
-      : undefined
+  const lifeTop = contentHigh / 2 + lifeShift + drawnInk.y - drawnInk.height / 2
   // why: the name row is taller than its text, centered on a mark-high box, so that box is what rests on the shared bottom.
   const nameBottom = footMin - (identityRowHeight - markArt.height) / 2
   const trailingBottom = headMark ? footMin : identityCorner.trailing.bottom
@@ -557,9 +554,9 @@ export const LifeCard = memo(function LifeCard({
             identityMetrics.gap,
         )
       : headTop
-  // why: a total its grid lifted into this chip's spot sends the chip beside the grid, level with the − and +.
+  // why: a total that reaches this chip's spot sends the chip beside it, level with the − and +.
   const teamFirstAt =
-    liftedLife && liftedLife.top < teamFirstTop + identityMetrics.icon + identityMetrics.gap
+    lifeTop < teamFirstTop + identityMetrics.icon + identityMetrics.gap
       ? { top: (contentHigh - identityMetrics.icon) / 2, right: zoneRun / 2 }
       : { top: teamFirstTop, right: 0 }
   const headRoom =
@@ -1186,7 +1183,10 @@ export const LifeCard = memo(function LifeCard({
           menuEdgeCenter={menuEdgeCenter}
           compact={compact}
           row={{ start: teamRow.start, end: teamRow.end, bottom: teamBagBottom }}
-          liftedLife={liftedLife}
+          middle={[
+            { top: lifeTop, width: drawnInk.width },
+            ...(firstChipShown ? [{ top: teamFirstAt.top, width: firstChipWidth }] : []),
+          ]}
           namesHidden={tableSheetOpen || diceCovers}
           countersShown={!diceCovers && !editorOpen}
           sheetOwner={sheetOwner}

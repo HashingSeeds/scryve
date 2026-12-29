@@ -66,7 +66,7 @@ export function TeamCorners({
   menuEdgeCenter,
   compact,
   row,
-  liftedLife,
+  middle,
   namesHidden,
   countersShown,
   sheetOwner,
@@ -82,8 +82,8 @@ export function TeamCorners({
   menuEdgeCenter?: LifeCardMenuEdge
   compact?: boolean
   row: { start: number; end: number; bottom: number }
-  /** why: a tall commander grid lifts the total into the names' row, where the names stop short of it. */
-  liftedLife?: { top: number; width: number }
+  /** why: the total and the "1st" chip sit in the middle of the zone, and the names stop short of either one that reaches up into their row. */
+  middle: readonly { top: number; width: number }[]
   namesHidden: boolean
   countersShown: boolean
   sheetOwner?: TeamSheetOwner
@@ -126,7 +126,7 @@ export function TeamCorners({
       menuEdgeCenter === edges.top
         ? pentagonReach(pentagon, edges[side], { edge: edges.top, depth: nameTop[index] })
         : 0,
-      liftedLife && liftedLife.top < nameBottom[index] ? liftedLife.width / 2 + gap : 0,
+      ...middle.map(({ top, width }) => (top < nameBottom[index] ? width / 2 + gap : 0)),
     ),
   )
   return (
