@@ -660,7 +660,7 @@ export default {
     emptyToBuy: "Aún no hay nada aquí. Abre una carta en «Búsqueda» y toca «Por comprar».",
     catalogHint: "Busca en el catálogo para añadir cartas",
     copyList: "Copiar lista",
-    sharePullList: "Lista para tienda",
+    sharePullList: "Compartir lista para tienda",
     signInToSharePullList: "Inicia sesión para compartir una lista para tienda.",
     markBought: "Marcar la carta {{card}} como comprada",
     anyCondition: "Cualquiera",

@@ -869,10 +869,14 @@ const decks = {
     emptyToBuy: "Nothing here yet. Open a card in Search and tap To buy.",
     // Dim line under the Catalog search bar while nothing is typed, over cards the player already owns.
     catalogHint: "Search the catalog to add cards",
-    // Trailing action that copies the To buy list as text, ready to paste into a store.
+    // Menu action that copies a deck or the To buy list as text, ready to paste into a store.
+    // ko: Use 목록 복사.
     copyList: "Copy list",
-    // Trailing action beside Copy list on the To buy tab: creates a shareable checklist link for a game store employee to pull these cards.
-    sharePullList: "Pull list",
+    // Action beside the To buy heading: creates and shares a checklist link so a game store employee can pull these cards. Keep it short.
+    // fr: Partager la liste pour boutique.
+    // ja: ピッキングリストを共有.
+    // ko: 준비 목록 공유.
+    sharePullList: "Share pull list",
     // Shown when a signed-out player tries to create a shareable store pull list from To buy.
     signInToSharePullList: "Sign in to share a pull list.",
     // Marks a To buy card as bought.
