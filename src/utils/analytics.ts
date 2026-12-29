@@ -685,7 +685,8 @@ async function getClient() {
         customStorage: {
           getItem: (key) => (enabled ? loadString(SDK_PREFIX + key) : null),
           setItem: (key, value) => {
-            if (enabled && transportEnabled) saveString(SDK_PREFIX + key, value)
+            if (enabled && transportEnabled && analyticsId() === id)
+              saveString(SDK_PREFIX + key, value)
           },
         },
         defaultOptIn: false,
@@ -764,6 +765,15 @@ export function setAnalyticsEnabled(next: boolean) {
         .catch(() => undefined)
   } else captureAnalytics("app_opened", {})
   return saved
+}
+
+export function resetAnalyticsId() {
+  const wasEnabled = enabled
+  if (wasEnabled) setAnalyticsEnabled(false)
+  storage.remove(ID_KEY)
+  loading = undefined
+  clearQueue = undefined
+  if (wasEnabled && saveString(ID_KEY, createClientId("analytics"))) setAnalyticsEnabled(true)
 }
 
 export function captureAnalytics<E extends keyof Events>(event: E, properties: Events[E]) {
