@@ -19,7 +19,14 @@ const SETTINGS_KEY = "decks.scanEvals.v1"
 const LINES_PER_WRITE = 20
 const FILES_CLOSE_WAIT_MS = 10_000
 const STALLED_SEND_MS = 30_000
-const CAPTURE = { videoBitsPerSecond: 12_000_000, frameEveryMs: 500, frameQuality: 0.95 }
+const ANSWERED = "answered"
+const UNANSWERED_ZIP = "unanswered-"
+const CAPTURE = {
+  videoBitsPerSecond: 12_000_000,
+  videoShortSide: 1080,
+  frameEveryMs: 500,
+  frameQuality: 0.95,
+}
 
 type ScanEvalSettings = { on: boolean; sendTo: string }
 
@@ -33,7 +40,6 @@ export type ScanEvalCard = {
   language: string
 }
 
-/** why: this records the camera, so production must never offer it. */
 export const scanEvalsOffered = () => canCaptureScans && runningPrereleaseBuild()
 
 export function scanEvalSettings(): ScanEvalSettings {
@@ -62,6 +68,7 @@ export class ScanEvalSession {
   private confirmed = false
   private discarded = false
   private stopped = false
+  private onStopped?: () => void
 
   constructor(private readonly game: string) {
     this.directory = new Directory(evalsRoot(), `scan-eval-${this.startedAt.getTime()}`)
@@ -109,7 +116,10 @@ export class ScanEvalSession {
             text: translate("decks:cardScan.evals.confirm"),
             onPress: answer(() => this.confirm()),
           },
-          { text: translate("decks:cardScan.evals.unchecked"), onPress: answer(() => undefined) },
+          {
+            text: translate("decks:cardScan.evals.unchecked"),
+            onPress: answer(() => this.write(ANSWERED, "yes")),
+          },
           {
             text: translate("decks:cardScan.evals.delete"),
             style: "destructive",
@@ -124,6 +134,7 @@ export class ScanEvalSession {
   private confirm() {
     this.confirmed = true
     this.writeSession()
+    this.write(ANSWERED, "yes")
   }
 
   private discard() {
@@ -137,6 +148,10 @@ export class ScanEvalSession {
     this.writeLines()
     this.writeSession()
     void sendScanEvals()
+  }
+
+  whenStopped(onStopped: () => void) {
+    this.onStopped = onStopped
   }
 
   private labels() {
@@ -177,6 +192,7 @@ export class ScanEvalSession {
       new File(this.directory, name).writeSync(text, options)
     } catch {
       this.stopped = true
+      this.onStopped?.()
     }
   }
 }
@@ -192,11 +208,13 @@ function startSession(game: string) {
 
 export function useScanEval(game: string, cards: readonly ScanEvalCard[], scanner: object) {
   const [session] = useState(() => startSession(game))
+  const [capture, setCapture] = useState(session?.capture)
+  useEffect(() => session?.whenStopped(() => setCapture(undefined)), [session])
   const scannerState = JSON.stringify(scanner)
   useEffect(() => session?.log("scanner", JSON.parse(scannerState)), [session, scannerState])
   useEffect(() => session?.noteCards(cards), [session, cards])
   useEffect(() => () => session?.finish(), [session])
-  return session
+  return { session, capture }
 }
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -211,9 +229,11 @@ async function filesClosed(session: Directory) {
 
 async function zipSession(root: Directory, session: Directory) {
   if (!(await filesClosed(session))) return
-  const partial = new File(Paths.cache, `${session.name}.zip`)
+  const answered = session.list().some(({ name }) => name === ANSWERED)
+  const zipName = `${answered ? "" : UNANSWERED_ZIP}${session.name}.zip`
+  const partial = new File(Paths.cache, zipName)
   await zipDirectory(session.uri, partial.uri)
-  await partial.move(new File(root, `${session.name}.zip`), { overwrite: true })
+  await partial.move(new File(root, zipName), { overwrite: true })
   session.delete()
 }
 
@@ -245,7 +265,8 @@ export async function sendScanEvals() {
   sending = run
   try {
     for (;;) {
-      const [zip] = await zipFinishedSessions()
+      const zips = await zipFinishedSessions()
+      const zip = zips.find(({ name }) => !name.startsWith(UNANSWERED_ZIP))
       if (!zip || !sendTo || !recordsScanEvals()) return
       run.movedAt = Date.now()
       const { status } = await zip.upload(`${sendTo.replace(/\/+$/, "")}/${zip.name}`, {

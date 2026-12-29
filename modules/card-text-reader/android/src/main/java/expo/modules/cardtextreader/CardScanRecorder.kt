@@ -28,6 +28,7 @@ private const val RESTART_VIDEO_MS = 2_000L
 data class CardCaptureOptions(
   val directory: File,
   val videoBitsPerSecond: Int,
+  val videoShortSide: Int,
   val frameEveryMs: Long,
   val frameQuality: Int,
 )
@@ -38,6 +39,7 @@ internal fun parseCaptureOptions(raw: Map<String, Any>?): CardCaptureOptions? {
   return CardCaptureOptions(
     directory,
     videoBitsPerSecond = number("videoBitsPerSecond")?.toInt() ?: 0,
+    videoShortSide = number("videoShortSide")?.toInt() ?: 1080,
     frameEveryMs = number("frameEveryMs")?.toLong() ?: 0,
     frameQuality = ((number("frameQuality") ?: 0.95) * 100).toInt().coerceIn(1, 100),
   )
@@ -81,7 +83,10 @@ class CardScanRecorder(private val context: Context, private val options: CardCa
       Recorder.Builder()
         .setAspectRatio(AspectRatio.RATIO_4_3)
         .setQualitySelector(
-          QualitySelector.from(Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.HD)),
+          QualitySelector.from(
+            if (options.videoShortSide < 1080) Quality.HD else Quality.FHD,
+            FallbackStrategy.lowerQualityOrHigherThan(Quality.HD),
+          ),
         )
         .setTargetVideoEncodingBitRate(options.videoBitsPerSecond)
         .build(),

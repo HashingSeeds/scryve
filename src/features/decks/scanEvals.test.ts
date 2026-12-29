@@ -1,9 +1,15 @@
 import { Alert } from "react-native"
-import { renderHook } from "@testing-library/react-native"
+import { act, renderHook } from "@testing-library/react-native"
 
 import * as appUpdate from "@/features/updates/appUpdate"
 
-import { saveScanEvalSettings, scanEvalsOffered, sendScanEvals, useScanEval } from "./scanEvals"
+import {
+  saveScanEvalSettings,
+  scanEvalsOffered,
+  sendScanEvals,
+  useScanEval,
+  waitingScanEvals,
+} from "./scanEvals"
 
 const mockFiles = new Map<string, string>()
 const mockDisk = { full: false }
@@ -99,10 +105,10 @@ async function scan(answer: string) {
     ({ cards }: { cards: (typeof solRing)[] }) => useScanEval("mtg", cards, {}),
     { initialProps: { cards: [] } },
   )
-  result.current?.noteFrame(frame)
+  result.current.session?.noteFrame(frame)
   rerender({ cards: [solRing] })
   rerender({ cards: [{ ...solRing, finish: "foil" }] })
-  await result.current?.askLabels()
+  await result.current.session?.askLabels()
   unmount()
   await flush()
   await flush()
@@ -163,18 +169,20 @@ it("deletes a recording as soon as Delete is tapped, before the scanner closes",
     ({ cards }: { cards: (typeof solRing)[] }) => useScanEval("mtg", cards, {}),
     { initialProps: { cards: [] } },
   )
-  result.current?.noteFrame(frame)
-  await result.current?.askLabels()
+  result.current.session?.noteFrame(frame)
+  await result.current.session?.askLabels()
   rerender({ cards: [solRing] })
-  result.current?.noteFrame(frame)
+  result.current.session?.noteFrame(frame)
   expect(mockFiles.size).toBe(0)
 })
 
 it("keeps a recording while its files are still being written", async () => {
   jest.useFakeTimers()
   const { result, unmount } = renderHook(() => useScanEval("mtg", [solRing], {}))
-  result.current?.noteFrame(frame)
-  const video = `${result.current?.capture.directory}/video-1.mov.part`
+  result.current.session?.noteFrame(frame)
+  jest.spyOn(Alert, "alert").mockImplementation((_, __, buttons) => buttons?.[0]?.onPress?.())
+  await result.current.session?.askLabels()
+  const video = `${result.current.capture?.directory}/video-1.mov.part`
   mockFiles.set(video, "")
   unmount()
   await jest.advanceTimersByTimeAsync(11_000)
@@ -222,15 +230,30 @@ it("keeps scanning when the phone has no room to record", async () => {
     { initialProps: { cards: [] } },
   )
   mockDisk.full = true
-  for (let read = 0; read < 50; read++) result.current?.noteFrame(frame)
+  expect(result.current.capture).toBeDefined()
+  act(() => {
+    for (let read = 0; read < 50; read++) result.current.session?.noteFrame(frame)
+  })
+  expect(result.current.capture).toBeUndefined()
   rerender({ cards: [solRing] })
   expect(() => unmount()).not.toThrow()
 })
 
 it("still sends the rest when one session can't be zipped", async () => {
   mockFiles.set("docs/scan-evals/scan-eval-1/session.json", "{}")
+  mockFiles.set("docs/scan-evals/scan-eval-1/answered", "")
   mockUnzippable.add("docs/scan-evals/scan-eval-1")
   await scan("Labels are right")
   expect(mockUpload).toHaveBeenCalledTimes(1)
-  expect([...mockFiles.keys()]).toEqual(["docs/scan-evals/scan-eval-1/session.json"])
+  expect([...mockFiles.keys()]).toEqual([
+    "docs/scan-evals/scan-eval-1/session.json",
+    "docs/scan-evals/scan-eval-1/answered",
+  ])
+})
+
+it("keeps a recording cut off before the question on the phone, to share by hand", async () => {
+  mockFiles.set("docs/scan-evals/scan-eval-1/session.json", "{}")
+  await sendScanEvals()
+  expect(mockUpload).not.toHaveBeenCalled()
+  expect((await waitingScanEvals()).map(({ name }) => name)).toEqual(["unanswered-scan-eval-1.zip"])
 })

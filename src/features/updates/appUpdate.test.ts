@@ -11,6 +11,9 @@ jest.mock("expo-updates", () => ({
   checkForUpdateAsync: async () => ({ isAvailable: false }),
 }))
 
+beforeEach(() => setBetaUpdates(false))
+afterEach(() => jest.restoreAllMocks())
+
 it("still counts as production after beta is turned on, until the restart", () => {
   setBetaUpdates(true)
   expect(prereleaseBuild()).toBe(true)

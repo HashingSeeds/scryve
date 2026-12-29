@@ -5,6 +5,7 @@ import UIKit
 struct CardCaptureOptions: Equatable {
   let directory: URL
   let videoBitsPerSecond: Int
+  let videoShortSide: Int
   let frameEveryMs: Double
   let frameQuality: Double
 
@@ -13,10 +14,13 @@ struct CardCaptureOptions: Equatable {
     else { return nil }
     directory = url
     videoBitsPerSecond = (raw["videoBitsPerSecond"] as? NSNumber)?.intValue ?? 0
+    videoShortSide = (raw["videoShortSide"] as? NSNumber)?.intValue ?? 1080
     frameEveryMs = (raw["frameEveryMs"] as? NSNumber)?.doubleValue ?? 0
     frameQuality = (raw["frameQuality"] as? NSNumber)?.doubleValue ?? 0.95
   }
 }
+
+private let restartVideoAfter: TimeInterval = 2
 
 /// Saves the camera feed as video and the frames the scanner reads as JPEGs. Call it only on the camera's frame queue.
 final class CardScanRecorder {
@@ -29,6 +33,7 @@ final class CardScanRecorder {
   private var startedAt = CMTime.zero
   private var lastTime = CMTime.zero
   private var lastStillAt = -Double.infinity
+  private var lastStartAt = Date.distantPast
   private let stillSlot = DispatchSemaphore(value: 1)
 
   init(options: CardCaptureOptions) {
@@ -37,7 +42,10 @@ final class CardScanRecorder {
 
   func append(_ sample: CMSampleBuffer) {
     guard options.videoBitsPerSecond > 0 else { return }
-    if writer == nil || writer?.status == .failed { start(with: sample) }
+    if writer == nil || writer?.status == .failed, Date().timeIntervalSince(lastStartAt) >= restartVideoAfter {
+      lastStartAt = Date()
+      start(with: sample)
+    }
     guard let input, writer?.status == .writing, input.isReadyForMoreMediaData else { return }
     if input.append(sample) { lastTime = CMSampleBufferGetPresentationTimeStamp(sample) }
   }
@@ -102,10 +110,14 @@ final class CardScanRecorder {
     guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return }
     // why: a video cut off by a crash still plays up to its last fragment.
     writer.movieFragmentInterval = CMTime(value: 5, timescale: 1)
+    let width = CVPixelBufferGetWidth(buffer)
+    let height = CVPixelBufferGetHeight(buffer)
+    let scale = min(1, Double(options.videoShortSide) / Double(min(width, height)))
+    let even = { (side: Int) in Int(Double(side) * scale / 2) * 2 }
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
       AVVideoCodecKey: AVVideoCodecType.hevc,
-      AVVideoWidthKey: CVPixelBufferGetWidth(buffer),
-      AVVideoHeightKey: CVPixelBufferGetHeight(buffer),
+      AVVideoWidthKey: even(width),
+      AVVideoHeightKey: even(height),
       AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: options.videoBitsPerSecond],
     ])
     input.expectsMediaDataInRealTime = true

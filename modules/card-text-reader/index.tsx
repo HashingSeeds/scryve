@@ -69,6 +69,7 @@ export type CardCaptureNote = { video?: string; videoMs?: number; frame?: string
 export type CardCaptureOptions = {
   directory: string
   videoBitsPerSecond: number
+  videoShortSide: number
   frameEveryMs: number
   frameQuality: number
 }

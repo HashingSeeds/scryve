@@ -16,7 +16,8 @@ import {
 export function ScanEvalSettings() {
   const [settings, setSettings] = useState(scanEvalSettings)
   const [waiting, setWaiting] = useState<File[]>([])
-  useEffect(() => void waitingScanEvals().then(setWaiting, () => undefined), [])
+  const refreshWaiting = () => void waitingScanEvals().then(setWaiting, () => undefined)
+  useEffect(refreshWaiting, [])
 
   function change(next: Partial<typeof settings>) {
     const changed = { ...settings, ...next }
@@ -42,7 +43,7 @@ export function ScanEvalSettings() {
           keyboardType="url"
           value={settings.sendTo}
           onChangeText={(sendTo) => change({ sendTo: sendTo.trim() })}
-          onBlur={() => void sendScanEvals()}
+          onBlur={() => void sendScanEvals().then(refreshWaiting)}
         />
       ) : null}
       {waiting.map((zip) => (
@@ -51,7 +52,7 @@ export function ScanEvalSettings() {
           testID="scan-evals-share"
           tx="account:settings.scanEvals.share"
           txOptions={{ megabytes: Math.ceil((zip.size ?? 0) / 1_000_000) }}
-          onPress={() => void shareScanEval(zip).catch(() => undefined)}
+          onPress={() => void shareScanEval(zip).catch(refreshWaiting)}
         />
       ))}
     </>

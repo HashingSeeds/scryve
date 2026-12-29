@@ -1098,7 +1098,7 @@ function ScanSession({
   useEffect(() => {
     addedRef.current = added
   }, [added])
-  const scanEval = useScanEval(game, added, {
+  const { session: scanEval, capture } = useScanEval(game, added, {
     torchLevel,
     zoom,
     lockedSet,
@@ -3541,7 +3541,7 @@ function ScanSession({
                   Boolean(systemCaps.faceSignatures) || systemCaps.finishes.includes("foil")
                 }
                 energySymbols={scanProfile === "pokemon_tcg"}
-                capture={scanEval?.capture}
+                capture={capture}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}
                 onText={(event) => {
                   const photo = event.nativeEvent
