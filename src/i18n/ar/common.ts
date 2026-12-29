@@ -23,9 +23,6 @@ export default {
     content: "لم يتم العثور على بيانات. جرّب التحديث أو إعادة تشغيل التطبيق.",
   },
   appMenu: {
-    more: "المزيد",
-    moreUpdateReady: "المزيد، التحديث جاهز",
-    moreStoreUpdate: "المزيد، يتوفر تحديث للتطبيق",
     menu: "القائمة",
     menuUpdateReady: "القائمة، تحديث جاهز",
     menuStoreUpdate: "القائمة، يتوفر تحديث للتطبيق",
@@ -36,7 +33,6 @@ export default {
     support: "الدعم",
     account: "الحساب",
     signIn: "تسجيل الدخول",
-    closeMenu: "إغلاق القائمة",
     nearbyOnlyOn: "الشبكة المحلية فقط: مفعّل",
     nearbyOnlyOff: "الشبكة المحلية فقط: معطّل",
   },

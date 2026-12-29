@@ -103,7 +103,6 @@ function GateScreen({ busy = false, children }: { busy?: boolean; children: Reac
 export function BackendGate({
   children,
   allowOfflineBootstrap = false,
-  allowPendingProfile = false,
   offlineGameId,
   clerkLoaded,
   clerkSignedIn,
@@ -113,7 +112,6 @@ export function BackendGate({
   onReauthenticate,
 }: {
   children: ReactNode
-  allowPendingProfile?: boolean
   allowOfflineBootstrap?: boolean
   offlineGameId?: string
   clerkLoaded: boolean
@@ -205,15 +203,6 @@ export function BackendGate({
         {onBack ? <Button tx="connected:gate.backToLocalPlay" onPress={onBack} /> : null}
       </GateScreen>
     )
-  if (
-    allowPendingProfile &&
-    clerkSignedIn &&
-    isUserLoaded &&
-    user?.id &&
-    user.username !== null &&
-    !autoAssign.pendingManual
-  )
-    return showChildren(user.id)
   if (
     isLoading ||
     isRefreshing ||
@@ -363,13 +352,11 @@ export function ConnectedGate({
   children,
   onBack,
   allowOfflineBootstrap,
-  allowPendingProfile,
   offlineGameId,
   guestGameId,
 }: {
   children: ReactNode
   onBack?: () => void
-  allowPendingProfile?: boolean
   allowOfflineBootstrap?: boolean
   offlineGameId?: string
   guestGameId?: string
@@ -388,7 +375,6 @@ export function ConnectedGate({
     <ConnectedErrorBoundary onBack={onBack}>
       <ConnectedProfileProvider authRecovering={auth.authRecovering}>
         <BackendGate
-          allowPendingProfile={allowPendingProfile}
           allowOfflineBootstrap={allowOfflineBootstrap}
           offlineGameId={offlineGameId}
           clerkLoaded={auth.isLoaded}
