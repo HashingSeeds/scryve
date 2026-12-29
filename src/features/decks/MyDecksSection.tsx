@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
 import type { ViewStyle } from "react-native"
 import { TouchableOpacity, View } from "react-native"
+import { useMMKVBoolean } from "react-native-mmkv"
 
 import { Icon } from "@/components/Icon"
 import { SectionHeader } from "@/components/NumberLane"
@@ -18,6 +19,7 @@ import { translate } from "@/i18n/translate"
 import type { DeckSelection } from "@/screens/DecksScreen"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
+import { storage } from "@/utils/storage"
 
 import { DEFAULT_DECK_GAME } from "../../../convex/lib/deckGames"
 
@@ -57,6 +59,7 @@ export function MyDecksSection({
   const { themed, theme } = useAppTheme()
   const guestDecks = useGuestDecks()
   const collectionRevision = useCollectionRevision()
+  const [collapsed = false, setCollapsed] = useMMKVBoolean("collection.decksCollapsed", storage)
   const [accountState, setAccountState] = useState<AccountDeckSnapshot>()
 
   const builtKeys = useMemo(() => {
@@ -105,6 +108,9 @@ export function MyDecksSection({
     <View testID="my-cards-decks-section">
       {ownerId ? <AccountDecks ownerId={ownerId} onChange={setAccountState} /> : null}
       <SectionHeader
+        testID="my-cards-decks"
+        collapsed={collapsed}
+        onToggle={() => setCollapsed(!collapsed)}
         label={translate("decks:shelf.title")}
         count={rows.length || undefined}
         action={
@@ -116,7 +122,7 @@ export function MyDecksSection({
           />
         }
       />
-      {rows.length === 0 ? (
+      {collapsed ? null : rows.length === 0 ? (
         <Text
           testID="my-cards-decks-empty"
           size="sm"
