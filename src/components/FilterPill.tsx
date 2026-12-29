@@ -59,13 +59,10 @@ export function FilterPill({
 
 export function FilterButton({
   count = 0,
-  overlap = false,
   onPress,
   testID,
 }: {
   count?: number
-  /** why: beside a row of scrolling pills, the button tucks over the last one; beside a field it must not. */
-  overlap?: boolean
   onPress: () => void
   testID?: string
 }) {
@@ -75,7 +72,7 @@ export function FilterButton({
     ? translate("decks:filters.withCount", { count })
     : translate("decks:filters.label")
   return (
-    <View style={[themed($filterSlot), overlap && themed($filterOverlap)]}>
+    <View style={themed($filterSlot)}>
       <TouchableOpacity
         testID={testID}
         accessibilityRole="button"
@@ -176,7 +173,6 @@ const $filterSlot: ThemedStyle<ViewStyle> = () => ({
   minHeight: 44,
   justifyContent: "center",
 })
-const $filterOverlap: ThemedStyle<ViewStyle> = ({ spacing }) => ({ marginStart: -spacing.md })
 const $filterButton: ThemedStyle<ViewStyle> = ({ colors, spacing, radius }) => ({
   minHeight: 32,
   minWidth: 44,

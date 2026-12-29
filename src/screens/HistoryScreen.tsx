@@ -19,7 +19,7 @@ import type { ConnectedHistoryFeed } from "@/features/connected/ConnectedHistory
 import type { LocalGameSummary } from "@/features/game/types"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import { type TxKeyPath } from "@/i18n"
-import { formatConjunction, formatList, formatSigned, formatTime, joinParts } from "@/i18n/format"
+import { formatConjunction, formatList, joinParts, separator } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { $styles } from "@/theme/styles"
@@ -35,16 +35,16 @@ import type {
 import {
   activeFilterCount,
   dateRangeLabel,
-  daySections,
   entryDeckNames,
-  entryPlayerNames,
   filterHistory,
   filterOptions,
   filtersActive,
   formatChoices,
   formatKeyLabel,
   groupMatchGames,
+  historySections,
   isUnfinished,
+  namedPlayers,
   withDeviceGames,
   NO_FILTERS,
   outcomeLabel,
@@ -54,6 +54,7 @@ import {
   systemLabel,
   tallyOutcomes,
   toggleSystem,
+  whenLabel,
   type DateRange,
 } from "./historyEntries"
 
@@ -79,7 +80,6 @@ type HistoryListRow =
   | { kind: "entry"; key: string; entry: HistoryEntry }
 
 const HISTORY_ROW_HEIGHT = 68
-const MAX_COLOR_DOTS = 4
 const DATE_RANGES: DateRange[] = ["any", "7d", "30d", "year"]
 const OUTCOMES: HistoryOutcome[] = ["win", "loss", "draw", "unrecorded"]
 const SOURCES = [
@@ -92,46 +92,37 @@ const SOURCES = [
 const EXPANDED_CARET = "▾"
 const COLLAPSED_CARET = "▸"
 
-const OUTCOME_BADGES = {
-  win: { labelTx: "play:summary.badge.win", accessibilityTx: "play:history.outcome.win" },
-  loss: { labelTx: "play:summary.badge.loss", accessibilityTx: "play:summary.outcome.loss" },
-  draw: { labelTx: "play:summary.badge.draw", accessibilityTx: "play:summary.outcome.draw" },
-  unrecorded: {
-    labelTx: "play:summary.badge.unrecorded",
-    accessibilityTx: "play:summary.outcome.unrecorded",
-  },
-  abandoned: { labelTx: "play:history.badgeAbandoned", accessibilityTx: "play:summary.abandoned" },
-  // why: the subtitle already says Unfinished, so the badge reads as the missing result.
-  unfinished: {
-    labelTx: "play:history.badgeAbandoned",
-    accessibilityTx: "play:summary.outcome.unrecorded",
-  },
-  inProgress: {
-    labelTx: "play:summary.badge.unrecorded",
-    accessibilityTx: "play:history.inProgress",
-  },
-} as const satisfies Record<string, { labelTx: TxKeyPath; accessibilityTx: TxKeyPath }>
-
-function badgeFor(entry: HistoryEntry) {
-  if (entry.outcome !== "unrecorded") return OUTCOME_BADGES[entry.outcome]
-  if (entry.match?.inProgress) return OUTCOME_BADGES.inProgress
-  if (entry.status !== "abandoned") return OUTCOME_BADGES.unrecorded
-  return isUnfinished(entry) ? OUTCOME_BADGES.unfinished : OUTCOME_BADGES.abandoned
-}
-
 function titleFor(entry: HistoryEntry) {
   if (entry.match?.opponents)
     return translate("play:history.versus", { opponents: joinParts(entry.match.opponents) })
-  const names = entryPlayerNames(entry)
-  if (names.length > 0) return joinParts(names)
-  return translate("play:summary.playerCount", { count: entry.players.length })
+  const named = namedPlayers(entry)
+  if (named.length === 0)
+    return translate("play:summary.playerCount", { count: entry.players.length })
+  return [formatList(named.map((player) => player.name)), othersLabel(entry, named.length)]
+    .filter(Boolean)
+    .join(" ")
 }
 
-function matchSubtitleFor(entry: HistoryEntry, match: HistoryMatchDetails) {
+function othersLabel(entry: HistoryEntry, named: number) {
+  const count = entry.players.length - named
+  return count > 0 ? translate("play:history.others", { count }) : undefined
+}
+
+function resultFor(entry: HistoryEntry) {
+  const winners =
+    entry.winnerNames?.length && !entry.match
+      ? translate("play:summary.recap.won", { names: formatConjunction(entry.winnerNames) })
+      : undefined
+  if (entry.outcome === "win") return winners ?? translate("play:history.won")
+  if (entry.outcome === "loss") return joinParts([translate("play:history.lost"), winners])
+  if (entry.outcome === "draw") return translate("play:history.outcome.draw")
+  return winners
+}
+
+function matchDetailsFor(match: HistoryMatchDetails, entry: HistoryEntry) {
   const games = match.games?.filter((game) => !isUnfinished(game)).length
   const decks = [...new Set(entryDeckNames(entry))]
-  return joinParts([
-    sourceLabel(entry),
+  return [
     [translate("play:history.bestOfShort", { bestOf: match.bestOf }), match.score]
       .filter(Boolean)
       .join(" "),
@@ -146,21 +137,24 @@ function matchSubtitleFor(entry: HistoryEntry, match: HistoryMatchDetails) {
       .filter(Boolean)
       .join(" "),
     match.deckName ?? (games === undefined || decks.length === 0 ? undefined : formatList(decks)),
-  ])
+  ]
 }
 
-function subtitleFor(entry: HistoryEntry) {
-  if (entry.match) return matchSubtitleFor(entry, entry.match)
-  const decks = [...new Set(entryDeckNames(entry))]
+function detailsFor(entry: HistoryEntry, now: number) {
   const gameNumber = entry.scryveMatch?.gameNumber
+  const when = whenLabel(entry, now)
+  if (entry.match)
+    return joinParts([when, sourceLabel(entry), ...matchDetailsFor(entry.match, entry)])
+  const decks = [...new Set(entryDeckNames(entry))]
   return joinParts([
     gameNumber === undefined
-      ? sourceLabel(entry)
+      ? undefined
       : translate("play:history.gameNumber", { number: gameNumber }),
-    entry.logged ? translate("play:history.logged") : formatTime(entry.finishedAt),
-    isUnfinished(entry) ? translate("play:history.unfinished") : undefined,
-    entry.winnerNames?.length
-      ? translate("play:history.wonBy", { names: formatConjunction(entry.winnerNames) })
+    when,
+    gameNumber === undefined ? sourceLabel(entry) : undefined,
+    entry.logged ? translate("play:history.logged") : undefined,
+    entry.status === "abandoned"
+      ? translate(isUnfinished(entry) ? "play:history.unfinished" : "play:summary.abandoned")
       : undefined,
     decks.length > 0 ? formatList(decks) : undefined,
   ])
@@ -178,58 +172,76 @@ function toggled<T>(values: T[], value: T) {
 
 function HistoryRow({
   entry,
+  now,
   expanded,
   onPress,
 }: {
   entry: HistoryEntry
+  now: number
   expanded?: boolean
   onPress: () => void
 }) {
   const { theme, themed } = useAppTheme()
-  const badge = badgeFor(entry)
-  const badgeTone =
+  const group = entry.match?.games !== undefined
+  const nested = entry.scryveMatch?.gameNumber !== undefined
+  const named = entry.match?.opponents ? [] : namedPlayers(entry)
+  const colored = named.some((player) => player.color)
+  const others = othersLabel(entry, named.length)
+  const title = titleFor(entry)
+  const result = resultFor(entry)
+  const details = detailsFor(entry, now)
+  const tone = entry.status === "abandoned" ? "dim" : undefined
+  const resultColor =
     entry.outcome === "win"
       ? theme.colors.tint
       : entry.outcome === "loss"
         ? theme.colors.error
-        : theme.colors.textDim
-  const extraPlayers = entry.players.length - MAX_COLOR_DOTS
-  const group = entry.match?.games !== undefined
-  const nested = entry.scryveMatch?.gameNumber !== undefined
-  const title = titleFor(entry)
-  const subtitle = subtitleFor(entry)
-  const rowLabel = joinParts([translate(badge.accessibilityTx), title, subtitle])
+        : theme.colors.text
 
   return (
     <TouchableOpacity
       testID={rowTestId(entry)}
       accessibilityRole="button"
-      accessibilityLabel={rowLabel}
+      accessibilityLabel={joinParts([title, result, details])}
       {...(group ? { accessibilityState: { expanded: Boolean(expanded) } } : {})}
       activeOpacity={0.8}
       style={[themed($row), nested ? themed($nestedRow) : undefined]}
       onPress={onPress}
     >
-      <View style={[themed($badge), { borderColor: badgeTone }]}>
-        <Text weight="bold" size="sm" tx={badge.labelTx} style={{ color: badgeTone }} />
-      </View>
       <View style={$styles.flex1}>
-        <Text size="sm" weight="medium" numberOfLines={2} text={title} />
-        <Text size="xxs" numberOfLines={1} tone="dim" text={subtitle} />
-      </View>
-      {entry.match && !group ? null : (
-        <View style={themed($dots)}>
-          {entry.players.slice(0, MAX_COLOR_DOTS).map((player) => (
-            <View
-              key={player.id}
-              style={[themed($dot), player.color ? { backgroundColor: player.color } : undefined]}
-            />
-          ))}
-          {extraPlayers > 0 ? (
-            <Text size="xxs" tone="dim" text={formatSigned(extraPlayers)} />
+        {colored ? (
+          <View style={themed($players)}>
+            {named.map((player) => (
+              <View key={player.id} style={themed($player)}>
+                <View
+                  style={[
+                    themed($dot),
+                    player.color ? { backgroundColor: player.color } : undefined,
+                  ]}
+                />
+                <Text
+                  size="sm"
+                  weight="medium"
+                  numberOfLines={1}
+                  tone={tone}
+                  style={$playerName}
+                  text={player.name}
+                />
+              </View>
+            ))}
+            {others ? <Text size="sm" tone="dim" text={others} /> : null}
+          </View>
+        ) : (
+          <Text size="sm" weight="medium" numberOfLines={2} tone={tone} text={title} />
+        )}
+        <Text size="xxs" numberOfLines={1} tone="dim">
+          {result ? (
+            <Text size="xxs" weight="medium" style={{ color: resultColor }} text={result} />
           ) : null}
-        </View>
-      )}
+          {result ? separator("common:separator") : null}
+          {details}
+        </Text>
+      </View>
       {group ? (
         <Text size="xs" tone="dim" text={expanded ? EXPANDED_CARET : COLLAPSED_CARET} />
       ) : null}
@@ -241,12 +253,10 @@ function HistoryRowSkeleton({ testID = "history-skeleton-row" }: { testID?: stri
   const { themed } = useAppTheme()
   return (
     <View testID={testID} style={themed($row)}>
-      <View style={themed($skeletonBadge)} />
       <View style={themed($skeletonCopy)}>
         <View style={themed($skeletonTitle)} />
         <View style={themed($skeletonSubtitle)} />
       </View>
-      <View style={themed($skeletonDots)} />
     </View>
   )
 }
@@ -280,7 +290,6 @@ function ConnectedHistoryStatus({
         accessibilityLabel={translate("play:history.loadingConnectedLabel")}
         style={themed($row)}
       >
-        <View style={themed($skeletonBadge)} />
         <Text size="xs" tone="dim" tx="play:history.loadingConnected" />
       </View>
     )
@@ -333,7 +342,7 @@ export function HistoryScreen({
   }, [games, connectedPage])
   const now = Date.now()
   const visible = filterHistory(entries, filters, now)
-  const rows = daySections(visible, now).flatMap((section): HistoryListRow[] => [
+  const rows = historySections(visible, now).flatMap((section): HistoryListRow[] => [
     { kind: "heading", key: `heading:${section.label}`, label: section.label },
     ...section.data.flatMap((entry): HistoryListRow[] =>
       entry.match?.games && expandedMatches.includes(entry.key)
@@ -410,18 +419,29 @@ export function HistoryScreen({
         : translate("play:history.connectedUnavailable")
       : loadingMore
         ? translate("play:history.count.loadingMore", { count: countedGames.length })
-        : translate("play:history.count.record", {
-            count: countedGames.length,
-            wins: record.wins,
-            losses: record.losses,
-            draws: record.draws,
-          })
+        : record.wins + record.losses + record.draws === 0
+          ? translate("play:history.gameCount", { count: countedGames.length })
+          : translate("play:history.count.record", {
+              count: countedGames.length,
+              wins: record.wins,
+              losses: record.losses,
+              draws: record.draws,
+            })
 
   function patch(change: Partial<HistoryFilters>) {
     setFilters((current) => ({ ...current, ...change }))
   }
 
   const activeChips: { key: string; label: string; clear: () => void }[] = [
+    ...(filters.source === "all"
+      ? []
+      : [
+          {
+            key: "source",
+            label: sourceLabel({ source: filters.source }),
+            clear: () => patch({ source: "all" }),
+          },
+        ]),
     ...(filters.dateRange === "any"
       ? []
       : [
@@ -504,33 +524,16 @@ export function HistoryScreen({
         ListHeaderComponent={
           <View style={themed($headerBlock)}>
             <Text preset="heading" tx="play:history.title" />
-            <Text size="xs" tone="dim" text={countLabel} />
-            {headerNotice}
-            {pastGamesFailed ? <AlertNote text={translate("board:claim.saveFailed")} /> : null}
-            <View style={$chipRow}>
-              <ScrollView
-                horizontal
-                style={$filterScroll}
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={themed($chipScroll)}
-              >
-                {SOURCES.map((source) => (
-                  <FilterPill
-                    key={source.value}
-                    testID={`history-source-${source.value}`}
-                    label={translate(source.labelTx)}
-                    selected={filters.source === source.value}
-                    onPress={() => patch({ source: source.value })}
-                  />
-                ))}
-              </ScrollView>
+            <View style={themed($summaryRow)}>
+              <Text size="xs" tone="dim" style={$styles.flex1} text={countLabel} />
               <FilterButton
-                overlap
                 testID="history-filters-button"
                 count={filterCount}
                 onPress={() => setFiltersOpen(true)}
               />
             </View>
+            {headerNotice}
+            {pastGamesFailed ? <AlertNote text={translate("board:claim.saveFailed")} /> : null}
             {activeChips.length > 0 ? (
               <View style={themed($chipWrap)}>
                 {activeChips.map((chip) => (
@@ -548,10 +551,11 @@ export function HistoryScreen({
         }
         renderItem={({ item: row }) =>
           row.kind === "heading" ? (
-            <Text weight="bold" size="xs" style={themed($dayHeading)} text={row.label} />
+            <Text weight="bold" size="xs" style={themed($sectionHeading)} text={row.label} />
           ) : (
             <HistoryRow
               entry={row.entry}
+              now={now}
               expanded={expandedMatches.includes(row.entry.key)}
               onPress={() =>
                 row.entry.match?.games
@@ -648,6 +652,17 @@ export function HistoryScreen({
           style={themed($sheetScroll)}
           contentContainerStyle={themed([$sheetScrollContent, $dialogBody])}
         >
+          <FilterGroup heading={translate("play:history.filterSource")}>
+            {SOURCES.map((source) => (
+              <FilterPill
+                key={source.value}
+                testID={`history-source-${source.value}`}
+                label={translate(source.labelTx)}
+                selected={filters.source === source.value}
+                onPress={() => patch({ source: source.value })}
+              />
+            ))}
+          </FilterGroup>
           <FilterGroup heading={translate("play:history.filterDate")}>
             {DATE_RANGES.map((range) => (
               <FilterPill
@@ -770,7 +785,6 @@ export function HistoryScreen({
   )
 }
 
-const BADGE_SIZE = 32
 const DOT_SIZE = 8
 
 const $screen: ThemedStyle<ViewStyle> = () => ({ flex: 1, width: "100%" })
@@ -805,15 +819,10 @@ const $statusButton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingVertical: spacing.xxs,
   paddingHorizontal: spacing.md,
 })
-const $chipRow: ViewStyle = {
+const $summaryRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
-  minHeight: 44,
-}
-const $filterScroll: ViewStyle = { flex: 1 }
-const $chipScroll: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  gap: spacing.xs,
-  paddingEnd: spacing.md,
+  gap: spacing.sm,
 })
 const $chipWrap: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
@@ -821,7 +830,7 @@ const $chipWrap: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
 })
 const $dialogBody: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.md })
-const $dayHeading: ThemedStyle<TextStyle> = ({ colors, spacing }) => ({
+const $sectionHeading: ThemedStyle<TextStyle> = ({ colors, spacing }) => ({
   color: colors.textDim,
   textTransform: "uppercase",
   letterSpacing: 1,
@@ -829,7 +838,8 @@ const $dayHeading: ThemedStyle<TextStyle> = ({ colors, spacing }) => ({
   marginBottom: spacing.xs,
 })
 const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  minHeight: 68,
+  minHeight: HISTORY_ROW_HEIGHT,
+  marginStart: spacing.sm,
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.sm,
@@ -838,13 +848,7 @@ const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderBottomColor: colors.separator,
 })
 const $nestedRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  paddingStart: spacing.lg,
-})
-const $skeletonBadge: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  width: BADGE_SIZE,
-  height: BADGE_SIZE,
-  borderRadius: BADGE_SIZE / 2,
-  backgroundColor: colors.separator,
+  marginStart: spacing.xl,
 })
 const $skeletonCopy: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,
@@ -862,25 +866,19 @@ const $skeletonSubtitle: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
   borderRadius: radius.xs,
   backgroundColor: colors.separator,
 })
-const $skeletonDots: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  width: 38,
-  height: DOT_SIZE,
-  borderRadius: DOT_SIZE / 2,
-  backgroundColor: colors.separator,
-})
-const $badge: ThemedStyle<ViewStyle> = () => ({
-  width: BADGE_SIZE,
-  height: BADGE_SIZE,
-  borderRadius: BADGE_SIZE / 2,
-  borderWidth: 1,
+const $players: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  flexWrap: "wrap",
   alignItems: "center",
-  justifyContent: "center",
+  columnGap: spacing.sm,
 })
-const $dots: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+const $player: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.xxs,
+  maxWidth: "100%",
 })
+const $playerName: TextStyle = { flexShrink: 1 }
 const $dot: ThemedStyle<ViewStyle> = ({ colors }) => ({
   width: DOT_SIZE,
   height: DOT_SIZE,
