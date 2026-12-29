@@ -117,6 +117,7 @@ import { DeckView } from "@/features/decks/DeckView"
 import { loadGuestDecks } from "@/features/decks/guestDeck"
 import { isLocalDeckSyncing, useLocalDeckSync } from "@/features/decks/localDeckSync"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
+import { OpenDeckAction, type OpenDeckActionId } from "@/features/decks/OpenDeckAction"
 import { PlayingNextSheet } from "@/features/decks/PlayingNextSheet"
 import {
   buildDeckPullListItems,
@@ -235,6 +236,7 @@ export type DeckDetailSummary = {
 
 type DeckDetailScreenProps = {
   reviewChanges?: boolean
+  openAction?: OpenDeckActionId
   access?: CloudAccess
   deckId: string
   summary?: DeckDetailSummary
@@ -379,6 +381,7 @@ function DeckDetailContent({
   onMovedToDevice,
   access,
   reviewChanges,
+  openAction,
   onOpenSuggestions,
 }: DeckDetailScreenProps) {
   const { themed, theme } = useAppTheme()
@@ -3108,6 +3111,7 @@ function DeckDetailContent({
           </View>
         </DialogCard>
       ) : null}
+      <OpenDeckAction requested={openAction} actions={deckActions} />
       {finishCurrent.sheet}
     </Screen>
   )

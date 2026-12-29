@@ -248,6 +248,7 @@ const MyCardsTab = memo(function MyCardsTab({
       params: {
         deckId: deck.deckId,
         ...(deck.reviewChanges ? { reviewChanges: "true" } : {}),
+        ...(deck.openAction ? { openAction: deck.openAction } : {}),
         deckName: deck.name,
         deckGame: deck.game,
         deckFormat: deck.format,

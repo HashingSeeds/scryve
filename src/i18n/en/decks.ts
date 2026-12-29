@@ -905,8 +905,18 @@ const decks = {
     // Deletes a binder or box. Its cards stay owned and move to Unsorted.
     deletePlace: "Delete",
     deletePlaceDetail: "Cards move to Unsorted",
-    // Starts picking cards to move together.
+    // Starts picking cards to move together, or decks and binders to delete together.
     select: "Select",
+    // Button under the picked decks and binders. {{count}} is how many are picked.
+    deleteSelected_one: "Delete {{count}}",
+    deleteSelected_other: "Delete {{count}}",
+    // Question before deleting one deck, binder or box. {{name}} is its name.
+    deleteItemTitle: "Delete {{name}}?",
+    // Question before deleting several decks and binders at once.
+    deleteItemsTitle_one: "Delete {{count}} item?",
+    deleteItemsTitle_other: "Delete {{count}} items?",
+    // Under either question. A deck, binder or box is deleted, but the cards the player owns in it are not.
+    deleteItemsBody: "Your cards move to Unsorted. Past games keep their record.",
     // Button under the picked cards. {{count}} is how many rows are picked.
     moveSelected_one: "Move {{count}} to…",
     moveSelected_other: "Move {{count}} to…",

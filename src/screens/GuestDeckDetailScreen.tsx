@@ -24,11 +24,7 @@ import {
 } from "@/features/collection/AddDeckToCollectionSheet"
 import { DeckPullSheet, TakeApartSheet, useDeckPlace } from "@/features/collection/BuiltDeck"
 import { useCatalogSync } from "@/features/collection/catalogSync"
-import {
-  deckPlace,
-  deleteBinderKeepingCards,
-  useCollectionRevision,
-} from "@/features/collection/collectionStore"
+import { deckPlace, useCollectionRevision } from "@/features/collection/collectionStore"
 import {
   buildDeckOwnershipIndex,
   moveDeckCardsFromPlace,
@@ -86,10 +82,10 @@ import {
 import { DeckVersionCompareSheet } from "@/features/decks/DeckVersionCompareSheet"
 import { type DeckVersionRename, DeckVersionsDialogs } from "@/features/decks/DeckVersionsDialogs"
 import { DeckView } from "@/features/decks/DeckView"
+import { deleteLocalDeck } from "@/features/decks/deleteDeck"
 import { deviceDeckSyncReadiness } from "@/features/decks/deviceDeckSyncReadiness"
 import {
   addGuestDeckVersion,
-  deleteGuestDeck,
   deleteGuestDeckVersion,
   guestDeckBringing,
   guestDeckRouteId,
@@ -106,6 +102,7 @@ import {
 } from "@/features/decks/guestDeck"
 import { isLocalDeckSyncing, useLocalDeckSyncing } from "@/features/decks/localDeckSync"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
+import { OpenDeckAction, type OpenDeckActionId } from "@/features/decks/OpenDeckAction"
 import { PlayingNextSheet } from "@/features/decks/PlayingNextSheet"
 import {
   forgetLocalDraft,
@@ -142,6 +139,7 @@ import { FREE_DECK_VERSIONS, MAX_DECK_VERSIONS } from "../../convex/lib/policy"
 import { picksCommander, tracksResults } from "../../convex/lib/systems"
 
 type GuestDeckDetailScreenProps = {
+  openAction?: OpenDeckActionId
   localId: string
   access?: CloudAccess
   onBack: () => void
@@ -186,6 +184,7 @@ function sameDraft(a: GuestDraft | undefined, b: GuestDraft | undefined) {
 export function GuestDeckDetailScreen({
   localId,
   access,
+  openAction,
   onBack,
   onSynced,
   onAddMatch,
@@ -1895,9 +1894,7 @@ export function GuestDeckDetailScreen({
               setDeleting(false)
               return
             }
-            deleteGuestDeck(localId)
-            deleteBinderKeepingCards(latest.deckKey ?? latest.localId)
-            forgetLocalDraft(localId)
+            deleteLocalDeck(latest)
             setLeaving(true)
           } catch (cause) {
             setError(
@@ -1907,6 +1904,7 @@ export function GuestDeckDetailScreen({
           }
         }}
       />
+      <OpenDeckAction requested={openAction} actions={deckActions} />
       {finishCurrent.sheet}
     </Screen>
   )

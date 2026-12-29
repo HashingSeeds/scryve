@@ -4,6 +4,9 @@ import { translate } from "@/i18n/translate"
 import type { CollectionSystem } from "./collectionGames"
 import { listBinders, type StoredBinder } from "./collectionStore"
 
+export type PlaceItem = { id: string; name: string; remove: () => void | Promise<void> }
+export type PlaceMenu = { item: PlaceItem; actions: DeckAction[]; x: number; y: number }
+
 export function listPlaces(game: CollectionSystem) {
   const here = (kind: "binder" | "deck") =>
     listBinders(kind)
