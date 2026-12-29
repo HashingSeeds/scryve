@@ -103,7 +103,7 @@ export type ScanSessionState = {
   scanIdByKey: Map<string, number>
   seenAt: Map<string, number>
   lastFrameKey?: string
-  starSeen?: { setCode: string; collectorNumber: string; at: number }
+  starSeen?: { setCode: string; collectorNumber: string; at: number; onOwnStrip: boolean }
   languageRead?: { key: string; last?: string; agreed?: string }
   tokenTitle?: { name: string; at: number }
   rivalToken?: string
@@ -291,12 +291,14 @@ function starStrip(
         middle(strip) > middle(line) &&
         middle(strip) < middle(star) - star.height / 2,
     )
+  const starred = collectorHintFromCardBottom([star.text], profile)
   return {
-    setCode: collectorHintFromCardBottom([star.text], profile).setCode,
-    collectorNumber: lines
-      .filter(isOverStar)
-      .map((line) => collectorHintFromCardBottom([line.text, star.text], profile).collectorNumber)
-      .find(Boolean),
+    setCode: starred.setCode,
+    collectorNumber:
+      lines
+        .filter(isOverStar)
+        .map((line) => collectorHintFromCardBottom([line.text, star.text], profile).collectorNumber)
+        .find(Boolean) ?? starred.collectorNumber,
   }
 }
 
@@ -678,24 +680,26 @@ export function stepScanSession(
     const setCode = (hint.setCode || lockedSet).toLowerCase()
     if (setCode && hint.collectorNumber) {
       const last = state.lastAccepted
-      const starredBefore = starMatches(state, last, now)
+      const strip = starStrip(profile, frameRead.bottomLineObjects, starLine)
+      const onOwnStrip =
+        strip.setCode !== undefined &&
+        strip.setCode === hint.setCode &&
+        strip.collectorNumber !== undefined &&
+        collectorKey(strip.collectorNumber) === collectorKey(hint.collectorNumber)
+      const starredBefore = state.starSeen?.onOwnStrip && starMatches(state, last, now)
       state.starSeen = {
         setCode: hint.isToken ? `t${setCode}` : setCode,
         collectorNumber: collectorKey(hint.collectorNumber),
         at: now,
+        onOwnStrip,
       }
       if (last?.finish === "nonfoil" && !ctx.finishLocked && starMatches(state, last, now)) {
-        const strip = starStrip(profile, frameRead.bottomLineObjects, starLine)
         const starIsOwn =
           starredBefore &&
+          onOwnStrip &&
           state.held !== undefined &&
           scanFrameName(state.held) === last.name &&
-          state.heldScanId === last.id &&
-          strip.setCode !== undefined &&
-          strip.setCode === hint.setCode &&
-          strip.collectorNumber !== undefined &&
-          last.collectorNumber !== undefined &&
-          collectorKey(strip.collectorNumber) === collectorKey(last.collectorNumber)
+          state.heldScanId === last.id
         upgrade({
           name: last.name,
           bottomHint: {},

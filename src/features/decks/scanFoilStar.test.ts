@@ -32,6 +32,11 @@ const FOIL_UNDERNEATH: Line[] = [
 ]
 
 const OTHER_SET_FOIL_CLOSE_UNDERNEATH: Line[] = [...NONFOIL, ["TST ★ EN", 838]]
+const ONE_LINE_FOIL: Line[] = [["56/280 TRK ★ EN", 822]]
+const ARTIST_SYMBOL_READ_AS_NUMBER: Line[] = [
+  ["C 0056", 800],
+  ["TRK ★ EN 1 CARLOS D", 822],
+]
 const SAME_SET_FOIL_CLOSE_UNDERNEATH: Line[] = [...NONFOIL, ["TRK ★ EN", 838]]
 
 type Later = { at: number; bottom: Line[] }
@@ -136,6 +141,25 @@ describe("a foil star read long after the card was added", () => {
   })
 
   it.each([
+    ["a set and number read as one line", ONE_LINE_FOIL],
+    ["an artist symbol misread as a number", ARTIST_SYMBOL_READ_AS_NUMBER],
+  ])("counts %s", (_, bottom) => {
+    expect(
+      cardAfterAddingNonfoilThen([
+        { at: 10_000, bottom },
+        { at: 10_125, bottom },
+      ])?.finish,
+    ).toBe("foil")
+  })
+
+  it.each([
+    [
+      "one read after a foil underneath showed its star",
+      [
+        { at: 10_000, bottom: OTHER_SET_FOIL_CLOSE_UNDERNEATH },
+        { at: 10_125, bottom: FOIL },
+      ],
+    ],
     ["one read, which can be a misread dot", [{ at: 10_000, bottom: FOIL }]],
     [
       "a star on a foil underneath",
