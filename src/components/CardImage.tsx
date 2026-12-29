@@ -200,7 +200,6 @@ export function CardImage({
   const active = fallback && fallback.expiresAt > Date.now() ? fallback : undefined
   const [lastRetry, setLastRetry] = useState({ key, failures: 0, trying: false })
   const retry = lastRetry.key === key ? lastRetry : { key, failures: 0, trying: false }
-  // why: an outage fails every image a card has, so once none are left each gets another turn.
   const retryUrls = active && !active.loading && !active.urls.length ? [...active.failed] : []
   const exhausted = retryUrls.length > 0
   const retryUrl = retry.trying ? retryUrls[retry.failures % retryUrls.length] : undefined
@@ -345,7 +344,6 @@ export function CardImage({
   }, [exhausted, online, retrying, key, failures])
   const handleError = () => {
     if (active && exhausted) {
-      // why: letting the answer expire mid-outage would drop the looked-up URLs still being retried.
       if (active.answered) publish(key, { ...active, expiresAt: Date.now() + 5 * 60_000 })
       setBlank(true)
       setLastRetry({ key, failures: failures + 1, trying: false })
@@ -420,7 +418,10 @@ export function CardImage({
             drawnUrl.current = shownUrl
             if (trying) failedOnlineUrl.current = undefined
             setBlank(false)
-            if (active && exhausted && trying) publish(key, { ...active, urls: [shownUrl] })
+            if (active && exhausted && trying) {
+              publish(key, { ...active, urls: [shownUrl] })
+              setLastRetry({ key, failures: 0, trying: false })
+            }
           }}
           onError={trying ? handleError : () => setBrokenSmallUrl(shownUrl)}
         />

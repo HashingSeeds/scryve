@@ -215,6 +215,13 @@ describe("CardImage without a connection", () => {
     expect(view.getByLabelText("Elf")).toBeTruthy()
     await wait(60_000)
     expect(view.getByTestId("card").props.source).toBe("https://cards.example/outage.jpg")
+
+    fireEvent(view.getByTestId("card"), "error")
+    await wait(2_000)
+    fireEvent(view.getByTestId("card"), "error")
+    expect(view.queryByTestId("card")).toBeNull()
+    await wait(4_000)
+    expect(view.getByTestId("card")).toBeTruthy()
   })
 
   it("retries a looked-up image through a ten-minute outage, then keeps it", async () => {
