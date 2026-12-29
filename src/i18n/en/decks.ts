@@ -621,8 +621,8 @@ const decks = {
     notInLockedSet: "Not in {{set}}",
     // Title of the scanner sheet where the player picks card types, sets and rarities. The phone then buzzes when a scanned card fits.
     lookingFor: "Looking for",
-    // At the bottom of the "Looking for" sheet: what the phone does for a card that fits the picks, and for one that doesn't. The two vibrations differ in length, not strength.
-    lookingForHow: "Long buzz: pull the card. Short tap: keep going.",
+    // At the bottom of the "Looking for" page: a long vibration means the card fits the picks, so the player pulls it from the stack. Must fit on one line of a phone, about 36 characters.
+    lookingForHow: "Long buzz: pull the card.",
     // Button in the scanner settings that opens the "Looking for" sheet, before anything is picked.
     lookFor: "Look for…",
     // The same button once things are picked. The count is how many card types, sets and rarities are picked.

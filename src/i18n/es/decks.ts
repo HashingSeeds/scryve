@@ -502,7 +502,7 @@ export default {
     setLockClear: "Quitar la colección fijada",
     notInLockedSet: "No está en {{set}}",
     lookingFor: "Qué buscar",
-    lookingForHow: "Vibración larga: saca la carta. Toque corto: sigue.",
+    lookingForHow: "Vibración larga: saca la carta.",
     lookFor: "Qué buscar…",
     lookingForCount: "Buscando: {{count}}",
     match: "Coincide",
