@@ -106,12 +106,7 @@ import { storage } from "@/utils/storage"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import { pickedCount, type CardFilterState } from "./cardFilters"
-import {
-  cardNameIndex,
-  closestNamesFromCardTop,
-  type CardNameIndex,
-  type CardNameMatch,
-} from "./cardNameMatch"
+import { closestNamesFromCardTop, type CardNameIndex, type CardNameMatch } from "./cardNameMatch"
 import {
   COLLECTOR_LANGUAGES,
   cardScanSpec,
@@ -202,6 +197,7 @@ import {
   type ScanUpgrade,
   type VisualPick,
 } from "./scanSession"
+import { cardNamesDownloaded, useCatalogNameIndex } from "./useCardNameIndex"
 import { useMagicCards } from "./useMagicCards"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
@@ -802,20 +798,22 @@ function ScanSession({
   const catalogGame = supportsJaCatalog && pokemonScanLanguage === "ja" ? jaCatalogGame : game
   const defaultCatalogLanguage = catalogGame === "pokemon-ja" ? "ja" : "en"
   const catalogSync = useCatalogSync(catalogGame, true)
-  const effectiveNameIndex = useMemo(() => {
-    if (catalogGame === game) return nameIndex
-    const names = catalogSync.version >= 0 ? catalogDb.listPrintingNames(catalogGame) : []
-    return names.length > 0 ? cardNameIndex(names) : undefined
-  }, [catalogGame, catalogSync.version, game, nameIndex])
-  const tokenIndex = useMemo(() => {
-    if (scanProfile !== "magic" || catalogSync.version < 0) return undefined
-    const names = catalogDb.listTokenNames(game)
-    return names.length > 0 ? cardNameIndex(names) : undefined
-  }, [catalogSync.version, game, scanProfile])
+  const jaNameIndex = useCatalogNameIndex(
+    "listPrintingNames",
+    catalogGame,
+    catalogSync.version,
+    catalogGame !== game && catalogSync.version >= 0,
+  )
+  const readsTokens = scanProfile === "magic" && catalogSync.version >= 0
+  const tokenIndex = useCatalogNameIndex("listTokenNames", game, catalogSync.version, readsTokens)
+  const awaitsTokens = readsTokens && !tokenIndex
+  const effectiveNameIndex =
+    catalogGame === game ? nameIndex : jaNameIndex?.names.length ? jaNameIndex : undefined
   const catalogUnavailable =
     !effectiveNameIndex &&
     catalogSync.supported &&
-    (catalogSync.offline || (!catalogSync.syncing && catalogSync.failed))
+    (catalogSync.offline || (!catalogSync.syncing && catalogSync.failed)) &&
+    !cardNamesDownloaded(catalogGame)
   const catalogLoading =
     !effectiveNameIndex && catalogSync.supported && !catalogSync.offline && catalogSync.syncing
   const cjkProbeState = useRef(newCjkOcrProbeState())
@@ -894,8 +892,8 @@ function ScanSession({
     setStatusState(resolved)
   }
   useEffect(() => {
-    if (effectiveNameIndex && status === "loading") setStatus("looking")
-  }, [effectiveNameIndex, status])
+    if (effectiveNameIndex && !awaitsTokens && status === "loading") setStatus("looking")
+  }, [awaitsTokens, effectiveNameIndex, status])
   const [searching, setSearching] = useState<{ replacing?: ScannedCard }>()
   const pickingFor = useRef<typeof searching>(undefined)
   const [previewing, setPreviewing] = useState<ScannedCard>()
@@ -1881,7 +1879,7 @@ function ScanSession({
 
   function readText(photo: CardPhotoText) {
     if (closingRef.current || !scanningRef.current || !view.current || !frame) return
-    if (looking && needsCardFile(picks) && !magicCards) {
+    if (awaitsTokens || (looking && needsCardFile(picks) && !magicCards)) {
       setStatus("loading")
       setCueNow(Date.now())
       return
