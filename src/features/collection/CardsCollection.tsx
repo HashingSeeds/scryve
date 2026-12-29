@@ -185,7 +185,6 @@ type CollectionProps = {
   format?: string
   initialQuery?: string
   back: BackAction
-  /** why: left out when the open binder holds one game, so its header offers no other. */
   onGameChange?: (game: CollectionSystem) => void
   view?: OpenedCards
   startsUnconfirmed?: boolean
@@ -200,7 +199,7 @@ type CollectionProps = {
   /** why: tabs stay mounted behind other screens, and the collection prompt is a native modal that would show over them. */
   active: boolean
   scanning: boolean
-  onScan: (place: ScanPlace) => void
+  onScan: (place?: ScanPlace) => void
 }
 
 export function CardsCollection(props: CollectionProps) {
@@ -448,7 +447,7 @@ function CollectionView({
   const openBinderGame = COLLECTION_GAMES.find((id) => id === openBinder?.game)
   const scopedGame: CollectionGame | undefined = isAll ? openBinderGame : concreteGame
 
-  function scanInto(place: ScanPlace) {
+  function scanInto(place?: ScanPlace) {
     if (!isAll && !capabilities.scanning) setScanUnavailableOpen(true)
     else onScan(place)
   }
@@ -1268,16 +1267,18 @@ function CollectionView({
 
   const pageActions = (
     <View style={$tabActions}>
-      {canReadCardText && openPlace ? (
+      {canReadCardText && view ? (
         <PressableIcon
           testID="collection-scan-button"
           icon="camera"
           size={22}
           color={theme.colors.tint}
           accessibilityRole="button"
-          accessibilityLabel={translate("decks:collection.scanInto", {
-            place: nameOf(openPlace.binderId),
-          })}
+          accessibilityLabel={
+            openPlace
+              ? translate("decks:collection.scanInto", { place: nameOf(openPlace.binderId) })
+              : translate("decks:cardSearch.scanLabel")
+          }
           containerStyle={$tabAction}
           onPress={() => scanInto(openPlace)}
         />

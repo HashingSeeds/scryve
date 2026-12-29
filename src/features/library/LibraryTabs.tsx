@@ -89,7 +89,7 @@ export function LibraryTabs({
   )
   const returnsAfterScan = useRef(Boolean(scanner))
   const scanInto = useCallback(
-    (place: ScanPlace) => setScanner(scanStart(systemRef.current, place)),
+    (place?: ScanPlace) => setScanner(scanStart(systemRef.current, place)),
     [],
   )
   const openedRef = useRef(opened)
@@ -220,7 +220,7 @@ const MyCardsTab = memo(function MyCardsTab({
   back: BackAction
   system: CollectionSystem
   scanning: boolean
-  onScan: (place: ScanPlace) => void
+  onScan: (place?: ScanPlace) => void
   ownerId?: string
   canSharePullList: boolean
   onRequestSignIn?: (reason: string) => void
@@ -315,7 +315,7 @@ const SearchTab = memo(function SearchTab({
   system: CollectionGame
   initialQuery?: string
   scanning: boolean
-  onScan: (place: ScanPlace) => void
+  onScan: (place?: ScanPlace) => void
   headerUtility: ReactElement
   onSystemChange: (system: CollectionGame) => void
 }) {

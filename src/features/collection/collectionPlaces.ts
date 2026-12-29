@@ -11,7 +11,6 @@ export type PlaceMenu = { item: PlaceItem; actions: DeckAction[]; x: number; y: 
 
 export type OpenedCards = { kind: "all" } | { kind: "place"; binderId: string | undefined }
 
-/** why: a binder made while My cards shows every game has none of its own, so its cards decide. */
 export function binderGame(binderId: string): CollectionGame | undefined {
   const games = new Set<string | undefined>(
     collectionTotals(COLLECTION_GAMES)
