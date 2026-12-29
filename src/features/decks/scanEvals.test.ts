@@ -6,11 +6,13 @@ import * as appUpdate from "@/features/updates/appUpdate"
 import { saveScanEvalSettings, scanEvalsOffered, sendScanEvals, useScanEval } from "./scanEvals"
 
 const mockFiles = new Map<string, string>()
+const mockUnzippable = new Set<string>()
 const mockUpload = jest.fn<Promise<{ status: number }>, [string, string]>()
 
 jest.mock("../../../modules/card-text-reader", () => ({
   canCaptureScans: true,
   zipDirectory: async (from: string, to: string) => {
+    if (mockUnzippable.has(from)) throw new Error("disk full")
     mockFiles.set(to, mockFiles.get(`${from}/session.json`) ?? "")
   },
 }))
@@ -106,6 +108,7 @@ async function scan(answer: string) {
 
 beforeEach(() => {
   mockFiles.clear()
+  mockUnzippable.clear()
   mockUpload.mockReset().mockResolvedValue({ status: 200 })
   jest.spyOn(appUpdate, "prereleaseBuild").mockReturnValue(true)
   saveScanEvalSettings({ on: true, sendTo: "https://library.example" })
@@ -163,4 +166,25 @@ it.each([
   await sendScanEvals()
   expect(mockUpload).toHaveBeenCalledTimes(2)
   expect(waitingZips()).toHaveLength(0)
+})
+
+it("sends a session finished while another is still uploading", async () => {
+  let finishFirst = (_: { status: number }) => {}
+  mockUpload.mockReturnValueOnce(new Promise((resolve) => (finishFirst = resolve)))
+  await scan("Labels are right")
+  jest.spyOn(Date.prototype, "getTime").mockReturnValue(1)
+  await scan("Labels are right")
+  expect(mockUpload).toHaveBeenCalledTimes(1)
+  finishFirst({ status: 200 })
+  for (let turn = 0; turn < 5; turn++) await flush()
+  expect(mockUpload).toHaveBeenCalledTimes(2)
+  expect(mockFiles.size).toBe(0)
+})
+
+it("still sends the rest when one session can't be zipped", async () => {
+  mockFiles.set("docs/scan-evals/scan-eval-1/session.json", "{}")
+  mockUnzippable.add("docs/scan-evals/scan-eval-1")
+  await scan("Labels are right")
+  expect(mockUpload).toHaveBeenCalledTimes(1)
+  expect([...mockFiles.keys()]).toEqual(["docs/scan-evals/scan-eval-1/session.json"])
 })

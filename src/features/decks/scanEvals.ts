@@ -176,20 +176,31 @@ async function videosClosed(directory: Directory) {
   while (stillWriting() && Date.now() < giveUpAt) await delay(250)
 }
 
-async function zipFinishedSessions() {
+async function zipSession(root: Directory, session: Directory) {
+  await videosClosed(session)
+  const partial = new File(Paths.cache, `${session.name}.zip`)
+  await zipDirectory(session.uri, partial.uri)
+  await partial.move(new File(root, `${session.name}.zip`), { overwrite: true })
+  session.delete()
+}
+
+async function zipEverySession() {
   const root = evalsRoot()
   if (!root.exists) return []
   for (const entry of root.list()) {
     if (!(entry instanceof Directory) || openSessions.has(entry.name)) continue
-    await videosClosed(entry)
-    const partial = new File(Paths.cache, `${entry.name}.zip`)
-    await zipDirectory(entry.uri, partial.uri)
-    await partial.move(new File(root, `${entry.name}.zip`), { overwrite: true })
-    entry.delete()
+    await zipSession(root, entry).catch(() => undefined)
   }
   return root
     .list()
-    .filter((entry) => entry instanceof File && entry.name.endsWith(".zip")) as File[]
+    .filter((entry): entry is File => entry instanceof File && entry.name.endsWith(".zip"))
+}
+
+let zipping: Promise<File[]> | undefined
+
+function zipFinishedSessions() {
+  zipping ??= zipEverySession().finally(() => (zipping = undefined))
+  return zipping
 }
 
 let sending: { abort: AbortController; sentBytes: number; seenBytes: number } | undefined
@@ -200,8 +211,9 @@ export async function sendScanEvals() {
   const run = { abort: new AbortController(), sentBytes: 0, seenBytes: -1 }
   sending = run
   try {
-    for (const zip of await zipFinishedSessions()) {
-      if (!sendTo) return
+    for (;;) {
+      const [zip] = await zipFinishedSessions()
+      if (!zip || !sendTo) return
       const { status } = await zip.upload(`${sendTo.replace(/\/+$/, "")}/${zip.name}`, {
         httpMethod: "PUT",
         signal: run.abort.signal,
@@ -241,13 +253,7 @@ export function useScanEvalSending() {
   }, [])
 }
 
-export async function waitingScanEvals() {
-  return sending
-    ? evalsRoot()
-        .list()
-        .filter((entry) => entry instanceof File)
-    : zipFinishedSessions()
-}
+export const waitingScanEvals = zipFinishedSessions
 
 export async function shareScanEval(zip: File) {
   if (Platform.OS === "ios") {
