@@ -65,7 +65,7 @@ export function CollectionScanner({
   onClose,
 }: {
   start: ScanStart
-  onGameChange?: (game: CollectionGame) => void
+  onGameChange: (game: CollectionGame) => void
   onClose: () => void
 }) {
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
@@ -256,7 +256,7 @@ export function CollectionScanner({
         resetSession()
         setGame(next)
         setAsksGame(false)
-        onGameChange?.(next)
+        onGameChange(next)
       }}
       nameIndex={nameIndex}
       singleton={false}

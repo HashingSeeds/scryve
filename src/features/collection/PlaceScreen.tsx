@@ -49,7 +49,15 @@ export function PlaceScreen({
         onScan={(place) => setScanner(scanStart(game, place))}
         onGameChange={ownGame ? undefined : setChosen}
       />
-      {scanner ? <CollectionScanner start={scanner} onClose={() => setScanner(undefined)} /> : null}
+      {scanner ? (
+        <CollectionScanner
+          start={scanner}
+          onGameChange={(next) => {
+            if (chosen !== "all") setChosen(next)
+          }}
+          onClose={() => setScanner(undefined)}
+        />
+      ) : null}
     </View>
   )
 }
