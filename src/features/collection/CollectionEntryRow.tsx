@@ -1,5 +1,5 @@
 import { TouchableOpacity, View } from "react-native"
-import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
+import type { ImageStyle, TextStyle, TouchableOpacityProps, ViewStyle } from "react-native"
 
 import { CardImage } from "@/components/CardImage"
 import { SelectBox } from "@/components/SelectBox"
@@ -86,6 +86,7 @@ export function CollectionEntryRow({
   place,
   selected,
   onPress,
+  onLongPress,
 }: {
   entry: StoredCollectionEntry
   retailCents: number
@@ -93,6 +94,7 @@ export function CollectionEntryRow({
   place?: string
   selected?: boolean
   onPress: () => void
+  onLongPress?: TouchableOpacityProps["onLongPress"]
 }) {
   const { themed } = useAppTheme()
   const selecting = selected !== undefined
@@ -111,6 +113,7 @@ export function CollectionEntryRow({
         accessibilityState={selecting ? { checked: selected } : undefined}
         style={themed($lead)}
         onPress={onPress}
+        onLongPress={onLongPress}
       >
         {waitForCatalog ? (
           <PendingCatalogThumbnail entry={entry} catalogGame={catalogGame} />

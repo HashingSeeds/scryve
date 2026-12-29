@@ -106,6 +106,7 @@ import {
   listCollectionEntries,
   LOCAL_COLLECTION_SCOPE,
   moveCollectionEntries,
+  removeCollectionEntries,
   renameBinder,
   updateCollectionEntry,
   useCollectionRevision,
@@ -159,7 +160,7 @@ function placeValue(place: PlaceSum | undefined) {
 
 type Opened = { kind: "all" } | { kind: "place"; binderId: string | undefined }
 type Menu =
-  | { kind: "move"; ids: readonly string[] }
+  | { kind: "move"; ids: readonly string[]; games: ReadonlySet<string> }
   | { kind: "tradeGame" }
   | { kind: "importExportGame" }
   | { kind: "pullListGame" }
@@ -259,6 +260,9 @@ function CollectionView({
   const [placeMenu, setPlaceMenu] = useState<PlaceMenu>()
   const [deleting, setDeleting] = useState<{ items: PlaceItem[]; busy?: boolean; error?: string }>()
   useCloseOnBack(active && placeSelection !== undefined, () => setPlaceSelection(undefined))
+  const [cardMenu, setCardMenu] = useState<{ entry: StoredCollectionEntry; x: number; y: number }>()
+  const [removing, setRemoving] = useState<{ ids: readonly string[]; copies: number }>()
+  useCloseOnBack(active && selection !== undefined, () => setSelection(undefined))
   const [sort, setSort] = useState<SortMode>("value")
   const [menu, setMenu] = useState<Menu>()
   const afterSheet = useRef<() => void>(undefined)
@@ -479,6 +483,28 @@ function CollectionView({
     setSelection(undefined)
   }
 
+  const selectedEntries = () => [...(selection ?? [])].flatMap((id) => getCollectionEntry(id) ?? [])
+  // why: a place deleted on another device leaves its id on cards that show as Unsorted, so the store can't look these up by place.
+  const openPlaceEntries = () =>
+    activeGames
+      .flatMap((id) => listCollectionEntries({ game: id }))
+      .filter((entry) => placeOf(entry) === openPlace?.binderId)
+
+  function openMove(entries: readonly StoredCollectionEntry[]) {
+    setMenu({
+      kind: "move",
+      ids: entries.map((entry) => entry.id),
+      games: new Set(entries.map((entry) => entry.game)),
+    })
+  }
+
+  function confirmRemove(entries: readonly StoredCollectionEntry[]) {
+    setRemoving({
+      ids: entries.map((entry) => entry.id),
+      copies: entries.reduce((sum, entry) => sum + entry.quantity, 0),
+    })
+  }
+
   function openImportExport() {
     if (scopedGame) openDialog({ kind: "importExport", game: scopedGame })
     else setMenu({ kind: "importExportGame" })
@@ -537,6 +563,15 @@ function CollectionView({
         }
       },
     },
+    ...(openPlace && totals.entries > 0
+      ? [
+          {
+            id: "move-all",
+            label: translate("decks:collection.moveAll"),
+            onPress: () => openMove(openPlaceEntries()),
+          },
+        ]
+      : []),
     ...(openBinder
       ? [
           ...(openBinder.kind === "deck"
@@ -548,6 +583,21 @@ function CollectionView({
                   onPress: () => openDialog({ kind: "name", binder: openBinder }),
                 },
               ]),
+        ]
+      : []),
+    ...(openPlace && totals.entries > 0
+      ? [
+          {
+            id: "clear-place",
+            label: translate("decks:collection.clearPlace"),
+            detail: translate("decks:collection.clearPlaceDetail"),
+            destructive: true,
+            onPress: () => confirmRemove(openPlaceEntries()),
+          },
+        ]
+      : []),
+    ...(openBinder
+      ? [
           {
             id: "delete-place",
             label: translate("decks:collection.deletePlace"),
@@ -578,12 +628,9 @@ function CollectionView({
       onPress: () => closeMenu(() => openDialog({ kind: "importExport", game })),
     }))
 
-  const moveActions = (ids: readonly string[]): DeckAction[] => {
-    const selectedGames = new Set(ids.map((id) => getCollectionEntry(id)?.game))
-    selectedGames.delete(undefined)
+  const moveActions = ({ ids, games }: Extract<Menu, { kind: "move" }>): DeckAction[] => {
     const compatiblePlaces = places.filter(
-      (binder) =>
-        !binder.game || [...selectedGames].every((selectedGame) => binder.game === selectedGame),
+      (binder) => !binder.game || [...games].every((selectedGame) => binder.game === selectedGame),
     )
     return [
       ...placeActions(
@@ -591,7 +638,7 @@ function CollectionView({
         (binderId) => placeTotals.get(binderId)?.cards ?? 0,
         "move",
         (binderId) => closeMenu(() => moveTo(ids, binderId)),
-      ),
+      ).filter(({ id }) => !openPlace || id !== `move-${openPlace.binderId ?? "unsorted"}`),
       {
         id: "move-new",
         label: translate("decks:collection.newPlace"),
@@ -1322,6 +1369,12 @@ function CollectionView({
             if (!next.delete(entry.id)) next.add(entry.id)
             setSelection(next)
           }}
+          onLongPress={
+            isSearch || selection
+              ? undefined
+              : ({ nativeEvent }) =>
+                  setCardMenu({ entry, x: nativeEvent.pageX, y: nativeEvent.pageY })
+          }
         />
       )
     },
@@ -1390,19 +1443,28 @@ function CollectionView({
       />
 
       {selection ? (
-        <View style={themed($selectionBar)}>
+        <View style={themed([$selectionBar, $selectionBarRow])}>
           <Button
             testID="collection-move-selected"
             preset="primary"
+            style={$flex1}
             text={translate("decks:collection.moveSelected", { count: selected.size })}
             disabled={selected.size === 0}
-            onPress={() => setMenu({ kind: "move", ids: [...selected] })}
+            onPress={() => openMove(selectedEntries())}
+          />
+          <Button
+            testID="collection-remove-selected"
+            preset="destructive"
+            style={$flex1}
+            tx="decks:collection.removeCards"
+            disabled={selected.size === 0}
+            onPress={() => confirmRemove(selectedEntries())}
           />
         </View>
       ) : null}
 
       {placeSelection ? (
-        <View style={themed([$selectionBar, $placeSelectionBar])}>
+        <View style={themed([$selectionBar, $selectionBarRow])}>
           <Button
             testID="places-select-cancel"
             tx="common:cancel"
@@ -1445,6 +1507,52 @@ function CollectionView({
           }
         }
       />
+      <PressMenu
+        menu={
+          cardMenu && {
+            testID: "card-menu",
+            title: cardMenu.entry.name,
+            x: cardMenu.x,
+            y: cardMenu.y,
+            onClose: () => setCardMenu(undefined),
+            actions: [
+              {
+                id: "move",
+                label: translate("decks:collection.move"),
+                onPress: () => openMove([cardMenu.entry]),
+              },
+              {
+                id: "select",
+                label: translate("decks:collection.select"),
+                onPress: () => setSelection(new Set([cardMenu.entry.id])),
+              },
+              {
+                id: "remove",
+                label: translate("decks:collection.removeCards"),
+                destructive: true,
+                onPress: () => confirmRemove([cardMenu.entry]),
+              },
+            ],
+          }
+        }
+      />
+      {removing ? (
+        <ConfirmDialog
+          visible
+          destructive
+          title={translate("decks:collection.removeCardsTitle", { count: removing.copies })}
+          message={translate("decks:collection.removeCardsBody")}
+          confirmText={translate("decks:collection.removeCards")}
+          confirmTestID="collection-confirm-remove"
+          backdropAccessibilityLabel={translate("common:cancel")}
+          onClose={() => setRemoving(undefined)}
+          onConfirm={() => {
+            removeCollectionEntries(removing.ids)
+            setRemoving(undefined)
+            setSelection(undefined)
+          }}
+        />
+      ) : null}
       {deleting ? (
         <ConfirmDialog
           visible
@@ -1470,7 +1578,7 @@ function CollectionView({
         visible={menu !== undefined}
         actions={
           menu?.kind === "move"
-            ? moveActions(menu.ids)
+            ? moveActions(menu)
             : menu?.kind === "tradeGame"
               ? tradeGameActions()
               : menu?.kind === "importExportGame"
@@ -1649,7 +1757,7 @@ function CollectionView({
                   testID={`collection-where-move-${copy.id}`}
                   tx="decks:collection.move"
                   onPress={() => {
-                    afterSheet.current = () => setMenu({ kind: "move", ids: [copy.id] })
+                    afterSheet.current = () => openMove([copy])
                     setEditingEntry(undefined)
                   }}
                 />
@@ -2047,7 +2155,7 @@ const $selectionBar: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderTopColor: colors.separator,
   backgroundColor: colors.background,
 })
-const $placeSelectionBar: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+const $selectionBarRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   gap: spacing.xs,
 })

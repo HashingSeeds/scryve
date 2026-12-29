@@ -8,6 +8,7 @@ import { Button } from "@/components/Button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
 import { Icon } from "@/components/Icon"
+import { PressMenu } from "@/components/PressMenu"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
@@ -42,6 +43,7 @@ export type DeckMultiSelectProps = {
   onPutInToBuy?: () => void
   onMoveTo?: () => void
   onRemove?: () => void
+  onRemoveCard?: (card: DeckCard) => void
 }
 
 const noop = () => {}
@@ -113,6 +115,7 @@ export function DeckView({
 }) {
   const { themed, theme } = useAppTheme()
   const [choosingCommander, setChoosingCommander] = useState(false)
+  const [cardMenu, setCardMenu] = useState<{ card: DeckCard; x: number; y: number }>()
   const [discarding, setDiscarding] = useState(false)
   const [addError, setAddError] = useState<string>()
   const [replaceCompleted, setReplaceCompleted] = useState(0)
@@ -289,7 +292,11 @@ export function DeckView({
         onMarkOwned={onMarkOwned}
         onFocus={onFocus}
         selectedKeys={multiSelect?.selectedKeys}
-        onStartSelection={multiSelect?.onStart}
+        onCardLongPress={
+          multiSelect?.onStart &&
+          ((card, { nativeEvent }) =>
+            setCardMenu({ card, x: nativeEvent.pageX, y: nativeEvent.pageY }))
+        }
         onToggleCard={multiSelect?.onToggleCard}
         onToggleSection={multiSelect?.onToggleSection}
         onReplace={
@@ -419,6 +426,34 @@ export function DeckView({
           }}
         />
       ) : null}
+      <PressMenu
+        menu={
+          cardMenu && {
+            testID: "deck-card-menu",
+            title: cardMenu.card.name,
+            x: cardMenu.x,
+            y: cardMenu.y,
+            onClose: () => setCardMenu(undefined),
+            actions: [
+              {
+                id: "select",
+                label: translate("decks:collection.select"),
+                onPress: () => multiSelect?.onStart?.(cardMenu.card),
+              },
+              ...(multiSelect?.onRemoveCard
+                ? [
+                    {
+                      id: "remove",
+                      label: translate("decks:multiSelect.remove"),
+                      destructive: true,
+                      onPress: () => multiSelect.onRemoveCard?.(cardMenu.card),
+                    },
+                  ]
+                : []),
+            ],
+          }
+        }
+      />
       <ConfirmDialog
         visible={discarding}
         title={translate("decks:detail.discardTitle")}

@@ -2024,13 +2024,10 @@ function DeckDetailContent({
       setBusy(false)
     }
   }
-  const removeSelected = () => {
-    if (!deck || !canEditCards || !multiSelect.selectedKeys) return
+  const removeCards = (keys: ReadonlySet<string>) => {
+    if (!deck || !canEditCards) return
     ensureDraft()
-    const editError = edit(
-      { type: "removeMany", keys: multiSelect.selectedKeys, undo: true },
-      { game, format: deck.format },
-    )
+    const editError = edit({ type: "removeMany", keys, undo: true }, { game, format: deck.format })
     setError(editError)
     if (!editError) multiSelect.exit()
   }
@@ -2240,6 +2237,19 @@ function DeckDetailContent({
           },
         ]
       : []),
+    ...(canEditCards && cards.length > 0
+      ? [
+          {
+            id: "clear",
+            label: translate("decks:actions.clear"),
+            destructive: true,
+            onPress: () => {
+              setDialog("none")
+              removeCards(new Set(cards.map(printingKey)))
+            },
+          },
+        ]
+      : []),
     {
       id: "delete",
       label: translate("decks:actions.delete"),
@@ -2388,7 +2398,12 @@ function DeckDetailContent({
                 onPutInToBuy:
                   canOpenCollection && isPlaySystemId(game) ? putSelectedInToBuy : undefined,
                 onMoveTo: canMoveSelected ? () => setDialog("moveSelected") : undefined,
-                onRemove: canEditCards ? removeSelected : undefined,
+                onRemove: canEditCards
+                  ? () => removeCards(new Set(multiSelect.selectedKeys))
+                  : undefined,
+                onRemoveCard: canEditCards
+                  ? (card) => removeCards(new Set([printingKey(card)]))
+                  : undefined,
               }
             : undefined
         }
