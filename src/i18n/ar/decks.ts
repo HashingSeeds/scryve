@@ -301,10 +301,11 @@ export default {
     withCount: "الفلاتر ({{count}})",
   },
   image: {
-    loading: "جارٍ التحميل…",
     missing: "لم يتم العثور على صورة",
+    offline: "الصورة غير متاحة دون إنترنت",
     loadingLabel: "البطاقة {{card}}: جارٍ تحميل الصورة",
     missingLabel: "البطاقة {{card}}: لم يتم العثور على صورة",
+    offlineLabel: "البطاقة {{card}}: الصورة غير متاحة دون إنترنت",
   },
   colors: {
     white: "أبيض",

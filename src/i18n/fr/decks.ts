@@ -298,10 +298,11 @@ export default {
     withCount: "Filtres ({{count}})",
   },
   image: {
-    loading: "Chargement…",
     missing: "Aucune image trouvée",
+    offline: "Image indisponible hors ligne",
     loadingLabel: "{{card}} : chargement de l’image",
     missingLabel: "{{card}} : aucune image trouvée",
+    offlineLabel: "{{card}} : image indisponible hors ligne",
   },
   colors: {
     white: "Blanc",

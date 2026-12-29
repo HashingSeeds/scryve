@@ -273,10 +273,11 @@ export default {
     withCount: "फ़िल्टर ({{count}})",
   },
   image: {
-    loading: "लोड हो रहा है…",
     missing: "इमेज नहीं मिली",
+    offline: "इमेज ऑफ़लाइन उपलब्ध नहीं है",
     loadingLabel: "{{card}}: इमेज लोड हो रही है",
     missingLabel: "{{card}}: इमेज नहीं मिली",
+    offlineLabel: "{{card}}: इमेज ऑफ़लाइन उपलब्ध नहीं है",
   },
   colors: {
     white: "सफ़ेद",
