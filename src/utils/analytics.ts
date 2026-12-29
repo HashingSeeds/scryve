@@ -117,7 +117,7 @@ const SCAN_COUNT_KEYS = [
   "same_card_readd_3_to_6s_count",
   "same_card_readd_over_6s_count",
 ] as const
-const SCAN_BOOLEAN_KEYS = ["used_zoom", "used_torch"] as const
+const SCAN_BOOLEAN_KEYS = ["used_torch"] as const
 const FOIL_FEATURE_NUMBER_KEYS = [
   "sample_frames",
   "card_tilt_x10",
