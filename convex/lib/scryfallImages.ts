@@ -29,3 +29,26 @@ export function scryfallImages(imageUris: Record<string, unknown> | null | undef
     ...(typeof smallImageUrl === "string" && smallImageUrl ? { smallImageUrl } : {}),
   }
 }
+
+const IMAGE_COPY_ORIGIN = "https://mtg-images.scryve.sow.care"
+const COPIED_SIZES: Record<string, string> = {
+  normal: "grid",
+  grid: "grid",
+  small: "thumb",
+  thumb: "thumb",
+}
+
+export function copiedScryfallImage(url: string) {
+  const match =
+    /^https:\/\/cards\.scryfall\.io\/(normal|grid|small|thumb)\/(front\/.+)\.(?:jpg|webp)\?(\d+)$/.exec(
+      url,
+    )
+  if (!match) return undefined
+  const [, size, path, version] = match
+  const key = `${COPIED_SIZES[size]}/${path}-${version}.webp`
+  return {
+    key,
+    url: `${IMAGE_COPY_ORIGIN}/${key}`,
+    sourceUrl: `${SCRYFALL_IMAGE_ORIGIN}/${COPIED_SIZES[size]}/${path}.webp?${version}`,
+  }
+}

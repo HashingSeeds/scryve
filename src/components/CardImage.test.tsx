@@ -245,10 +245,24 @@ describe("CardImage without a connection", () => {
     expect(mockAction).toHaveBeenCalledTimes(1)
   })
 
+  it("falls back from our copy to Scryfall, then tries both again", async () => {
+    const scryfall = "https://cards.scryfall.io/normal/front/a/b/ab.jpg?1"
+    const copy = "https://mtg-images.scryve.sow.care/grid/front/a/b/ab-1.webp"
+    const view = show({ source: scryfall })
+    expect(view.getByTestId("card").props.source).toBe(copy)
+    fireEvent(view.getByTestId("card"), "error")
+    expect(view.getByTestId("card").props.source).toBe(scryfall)
+    fireEvent(view.getByTestId("card"), "error")
+    await wait(2_000)
+    expect(view.getByTestId("card").props.source).toBe(copy)
+    fireEvent(view.getByTestId("card"), "load")
+    expect(view.getByLabelText("Elf")).toBeTruthy()
+  })
+
   it("loads a saved URL in a size Scryfall removed", () => {
-    const view = show({ source: "https://cards.scryfall.io/small/front/a/b/ab.jpg?1" })
+    const view = show({ source: "https://cards.scryfall.io/small/front/a/b/ab.jpg" })
     expect(view.getByTestId("card").props.source).toBe(
-      "https://cards.scryfall.io/thumb/front/a/b/ab.webp?1",
+      "https://cards.scryfall.io/thumb/front/a/b/ab.webp",
     )
   })
 

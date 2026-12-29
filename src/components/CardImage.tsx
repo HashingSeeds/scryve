@@ -19,7 +19,7 @@ import { imageRetryDelay } from "@/utils/imageRetry"
 import { configureImageMemoryCache } from "@/utils/memoryPressure"
 
 import { api } from "../../convex/_generated/api"
-import { currentScryfallImageUrl } from "../../convex/lib/scryfallImages"
+import { copiedScryfallImage, currentScryfallImageUrl } from "../../convex/lib/scryfallImages"
 
 configureImageMemoryCache()
 
@@ -324,12 +324,14 @@ export function CardImage({
   const [brokenSmallUrl, setBrokenSmallUrl] = useState<string>()
   const failedOnlineUrl = useRef<string>(undefined)
   const stalled = imageUrl !== undefined && stalledUrl === imageUrl
+  const [failedCopy, setFailedCopy] = useState<string>()
   useEffect(() => {
     if (!online) failedOnlineUrl.current = undefined
     if (!stalled || !online) return
     const timer = setTimeout(() => {
       setStalledUrl(undefined)
       setBrokenSmallUrl(undefined)
+      setFailedCopy(undefined)
     }, imageRetryDelay(1))
     return () => clearTimeout(timer)
   }, [stalled, online])
@@ -337,7 +339,10 @@ export function CardImage({
   useEffect(() => {
     if (!exhausted || !online || retrying) return
     const timer = setTimeout(
-      () => setLastRetry({ key, failures, trying: true }),
+      () => {
+        setLastRetry({ key, failures, trying: true })
+        setFailedCopy(undefined)
+      },
       imageRetryDelay(failures + 2),
     )
     return () => clearTimeout(timer)
@@ -361,6 +366,8 @@ export function CardImage({
   const trying = imageUrl !== undefined && !stalled
   const smallUrl = placeholder === imageUrl ? undefined : placeholder
   const shownUrl = trying ? imageUrl : smallUrl === brokenSmallUrl ? undefined : smallUrl
+  const copyUrl = shownUrl && copiedScryfallImage(shownUrl)?.url
+  const useCopy = copyUrl !== undefined && copyUrl !== failedCopy
   const drawnUrl = useRef<string>(undefined)
   const [blank, setBlank] = useState(false)
   useEffect(() => {
@@ -407,8 +414,10 @@ export function CardImage({
           recyclingKey={crossfadeKey ?? source ?? shownUrl}
           testID={testID}
           accessibilityLabel={label}
-          source={shownUrl}
-          placeholder={trying ? smallUrl : undefined}
+          source={useCopy ? copyUrl : shownUrl}
+          placeholder={
+            trying && smallUrl ? (copiedScryfallImage(smallUrl)?.url ?? smallUrl) : undefined
+          }
           placeholderContentFit="contain"
           style={StyleSheet.absoluteFill}
           contentFit="contain"
@@ -423,7 +432,11 @@ export function CardImage({
               setLastRetry({ key, failures: 0, trying: false })
             }
           }}
-          onError={trying ? handleError : () => setBrokenSmallUrl(shownUrl)}
+          onError={() => {
+            if (useCopy) setFailedCopy(copyUrl)
+            else if (trying) handleError()
+            else setBrokenSmallUrl(shownUrl)
+          }}
         />
       ) : (
         <View
