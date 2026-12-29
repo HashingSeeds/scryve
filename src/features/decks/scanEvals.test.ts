@@ -6,6 +6,7 @@ import * as appUpdate from "@/features/updates/appUpdate"
 import { saveScanEvalSettings, scanEvalsOffered, sendScanEvals, useScanEval } from "./scanEvals"
 
 const mockFiles = new Map<string, string>()
+const mockDisk = { full: false }
 const mockUnzippable = new Set<string>()
 const mockUpload = jest.fn<Promise<{ status: number }>, [string, string]>()
 
@@ -29,6 +30,7 @@ jest.mock("expo-file-system", () => {
       return this.uri.split("/").at(-1)
     }
     writeSync(text: string, options?: { append?: boolean }) {
+      if (mockDisk.full) throw new Error("disk full")
       mockFiles.set(this.uri, (options?.append ? (mockFiles.get(this.uri) ?? "") : "") + text)
     }
     async move(to: File) {
@@ -109,6 +111,7 @@ async function scan(answer: string) {
 beforeEach(() => {
   mockFiles.clear()
   mockUnzippable.clear()
+  mockDisk.full = false
   mockUpload.mockReset().mockResolvedValue({ status: 200 })
   jest.spyOn(appUpdate, "runningPrereleaseBuild").mockReturnValue(true)
   saveScanEvalSettings({ on: true, sendTo: "https://library.example" })
@@ -211,6 +214,17 @@ it("sends a session finished while another is still uploading", async () => {
   for (let turn = 0; turn < 5; turn++) await flush()
   expect(mockUpload).toHaveBeenCalledTimes(2)
   expect(mockFiles.size).toBe(0)
+})
+
+it("keeps scanning when the phone has no room to record", async () => {
+  const { result, rerender, unmount } = renderHook(
+    ({ cards }: { cards: (typeof solRing)[] }) => useScanEval("mtg", cards, {}),
+    { initialProps: { cards: [] } },
+  )
+  mockDisk.full = true
+  for (let read = 0; read < 50; read++) result.current?.noteFrame(frame)
+  rerender({ cards: [solRing] })
+  expect(() => unmount()).not.toThrow()
 })
 
 it("still sends the rest when one session can't be zipped", async () => {

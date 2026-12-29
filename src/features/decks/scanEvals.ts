@@ -61,6 +61,7 @@ export class ScanEvalSession {
   private frames = 0
   private confirmed = false
   private discarded = false
+  private stopped = false
 
   constructor(private readonly game: string) {
     this.directory = new Directory(evalsRoot(), `scan-eval-${this.startedAt.getTime()}`)
@@ -88,7 +89,7 @@ export class ScanEvalSession {
   }
 
   log(type: string, data: object) {
-    if (this.discarded) return
+    if (this.discarded || this.stopped) return
     this.lines.push(JSON.stringify({ type, at: Date.now(), ...data }))
     if (this.lines.length >= LINES_PER_WRITE) this.writeLines()
   }
@@ -127,7 +128,7 @@ export class ScanEvalSession {
 
   private discard() {
     this.discarded = true
-    this.directory.delete()
+    if (this.directory.exists) this.directory.delete()
   }
 
   finish() {
@@ -154,8 +155,9 @@ export class ScanEvalSession {
 
   private writeLines() {
     if (!this.lines.length) return
-    new File(this.directory, "log.jsonl").writeSync(`${this.lines.join("\n")}\n`, { append: true })
+    const text = `${this.lines.join("\n")}\n`
     this.lines = []
+    this.write("log.jsonl", text, { append: true })
   }
 
   private writeSession() {
@@ -167,12 +169,29 @@ export class ScanEvalSession {
       app: readAppInfo(),
       cards: this.labels(),
     }
-    new File(this.directory, "session.json").writeSync(JSON.stringify(session))
+    this.write("session.json", JSON.stringify(session))
+  }
+
+  private write(name: string, text: string, options?: { append: boolean }) {
+    try {
+      new File(this.directory, name).writeSync(text, options)
+    } catch {
+      this.stopped = true
+    }
+  }
+}
+
+function startSession(game: string) {
+  if (!recordsScanEvals()) return
+  try {
+    return new ScanEvalSession(game)
+  } catch {
+    return
   }
 }
 
 export function useScanEval(game: string, cards: readonly ScanEvalCard[], scanner: object) {
-  const [session] = useState(() => (recordsScanEvals() ? new ScanEvalSession(game) : undefined))
+  const [session] = useState(() => startSession(game))
   const scannerState = JSON.stringify(scanner)
   useEffect(() => session?.log("scanner", JSON.parse(scannerState)), [session, scannerState])
   useEffect(() => session?.noteCards(cards), [session, cards])
