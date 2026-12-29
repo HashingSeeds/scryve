@@ -193,7 +193,7 @@ function PlanePlate({
         <View style={[full ? $thumb : $iconThumb, $art]}>
           <PlanarGlyph face="planeswalk" size={16} color={ink} />
           <RetryImage
-            source={modeCardImage(planar.card, "art_crop")}
+            source={modeCardImage(planar.card, "art")}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             accessibilityIgnoresInvertColors
@@ -274,7 +274,7 @@ function SchemePlate({
         <View style={[full ? $thumb : $iconThumb, $art]}>
           <SchemeGlyph size={16} color={ink} />
           <RetryImage
-            source={modeCardImage(art, "art_crop")}
+            source={modeCardImage(art, "art")}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             accessibilityIgnoresInvertColors
