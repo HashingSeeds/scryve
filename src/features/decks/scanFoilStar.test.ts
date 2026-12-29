@@ -3,7 +3,7 @@ import { catalogDb } from "@/storage/catalogDb"
 
 import { cardNameIndex } from "./cardNameMatch"
 import { readScanFrame } from "./scanFrame"
-import { newScanSession, noteAccepted, stepScanSession } from "./scanSession"
+import { holdCameraAdd, newScanSession, noteAccepted, stepScanSession } from "./scanSession"
 import type { CardPhotoText } from "../../../modules/card-text-reader"
 
 type Line = [text: string, y: number]
@@ -31,14 +31,33 @@ const FOIL_UNDERNEATH: Line[] = [
   ["TRK ★ EN", 822],
 ]
 
-function finishAfterAddingNonfoilThen(later: { at: number; bottom: Line[] }[]) {
+const OTHER_SET_FOIL_CLOSE_UNDERNEATH: Line[] = [...NONFOIL, ["TST ★ EN", 838]]
+const SAME_SET_FOIL_CLOSE_UNDERNEATH: Line[] = [...NONFOIL, ["TRK ★ EN", 838]]
+
+type Later = { at: number; bottom: Line[] }
+
+const energize = (printingId: string, setCode: string, collectorNumber: string) => ({
+  game: "mtg",
+  printingId,
+  cardId: "energize",
+  name: "Energize",
+  nameNormalized: normalizePrintingName("Energize"),
+  setCode,
+  collectorNumber,
+  finishes: ["nonfoil" as const, "foil" as const],
+})
+
+function cardAfterAddingNonfoilThen(
+  later: Later[],
+  beforeLater?: (state: ReturnType<typeof newScanSession>) => void,
+) {
   const state = newScanSession()
-  let finish: string | undefined
   for (const { at, bottom } of [
     { at: 0, bottom: NONFOIL },
     { at: 125, bottom: NONFOIL },
     ...later,
   ]) {
+    if (at === later[0]?.at) beforeLater?.(state)
     const photo: CardPhotoText = {
       width: 630,
       height: 880,
@@ -76,11 +95,9 @@ function finishAfterAddingNonfoilThen(later: { at: number; bottom: Line[] }[]) {
       { read, photo, upsideDown: false, now: 1_000 + at },
       ({ next }) => {
         state.lastAccepted = next
-        finish = next.finish
       },
     )
     if (step.kind !== "accept") continue
-    finish = step.resolved.finish
     noteAccepted(
       state,
       {
@@ -96,39 +113,26 @@ function finishAfterAddingNonfoilThen(later: { at: number; bottom: Line[] }[]) {
       },
       1_000 + at,
     )
+    holdCameraAdd(state, step.frameKey, 1)
   }
-  return finish
+  return state.lastAccepted
 }
 
 describe("a foil star read long after the card was added", () => {
-  beforeEach(() =>
-    catalogDb.replacePrintings(
-      "mtg",
-      [
-        {
-          game: "mtg",
-          printingId: "energize",
-          cardId: "energize",
-          name: "Energize",
-          nameNormalized: normalizePrintingName("Energize"),
-          setCode: "trk",
-          collectorNumber: "56",
-          finishes: ["nonfoil", "foil"],
-        },
-      ],
-      "v1",
-    ),
-  )
-  afterEach(() => catalogDb.replacePrintings("mtg", [], "v0"))
+  beforeEach(() => catalogDb.replacePrintings("mtg", [energize("energize", "trk", "56")], "v1"))
+  afterEach(() => {
+    catalogDb.replacePrintings("mtg", [], "v0")
+    catalogDb.setMeta("mtg:set_years", "{}")
+  })
 
   it("makes the card in view a foil", () => {
     expect(
-      finishAfterAddingNonfoilThen([
+      cardAfterAddingNonfoilThen([
         { at: 4_000, bottom: NONFOIL },
         { at: 10_000, bottom: FOIL },
         { at: 10_125, bottom: FOIL },
       ]),
-    ).toBe("foil")
+    ).toMatchObject({ finish: "foil", printingId: "energize" })
   })
 
   it.each([
@@ -140,7 +144,53 @@ describe("a foil star read long after the card was added", () => {
         { at: 10_125, bottom: FOIL_UNDERNEATH },
       ],
     ],
+    [
+      "a star on a foil from another set just underneath",
+      [
+        { at: 10_000, bottom: OTHER_SET_FOIL_CLOSE_UNDERNEATH },
+        { at: 10_125, bottom: OTHER_SET_FOIL_CLOSE_UNDERNEATH },
+      ],
+    ],
+    [
+      "a star on a foil from the same set just underneath",
+      [
+        { at: 10_000, bottom: SAME_SET_FOIL_CLOSE_UNDERNEATH },
+        { at: 10_125, bottom: SAME_SET_FOIL_CLOSE_UNDERNEATH },
+      ],
+    ],
   ])("ignores %s", (_, later) => {
-    expect(finishAfterAddingNonfoilThen([{ at: 4_000, bottom: NONFOIL }, ...later])).toBe("nonfoil")
+    expect(cardAfterAddingNonfoilThen([{ at: 4_000, bottom: NONFOIL }, ...later])?.finish).toBe(
+      "nonfoil",
+    )
+  })
+
+  const tilted: Later[] = [
+    { at: 10_000, bottom: FOIL },
+    { at: 10_125, bottom: FOIL },
+  ]
+
+  it("leaves a copy added from search alone", () => {
+    const card = cardAfterAddingNonfoilThen(tilted, (state) => {
+      if (state.lastAccepted) state.lastAccepted = { ...state.lastAccepted, id: 2 }
+    })
+    expect(card).toMatchObject({ id: 2, finish: "nonfoil" })
+  })
+
+  it("keeps the printing when an earlier frame misread the year", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [energize("energize", "trk", "56"), energize("reprint", "old", "9")],
+      "v2",
+    )
+    catalogDb.setMeta("mtg:set_years", JSON.stringify({ trk: 2026, old: 2015 }))
+    const card = cardAfterAddingNonfoilThen(tilted, (state) => {
+      if (state.lastAccepted)
+        state.lastAccepted = {
+          ...state.lastAccepted,
+          evidence: "none",
+          printed: { copyrightYear: 2015 },
+        }
+    })
+    expect(card).toMatchObject({ finish: "foil", printingId: "energize" })
   })
 })

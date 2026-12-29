@@ -270,21 +270,34 @@ function primaryFoilStar(profile: CollectorScanProfile, lines: readonly CardText
     : undefined
 }
 
-function numberOverStar(
+function starStrip(
   profile: CollectorScanProfile,
   lines: readonly CardTextLine[],
   star: CardTextLine,
 ) {
   const middle = (line: CardTextLine) => line.y + line.height / 2
-  return lines
-    .filter(
-      (line) =>
-        line !== star &&
-        Math.abs(middle(star) - middle(line)) <= star.height * 2 &&
-        Math.abs(star.x - line.x) <= star.height * 3,
+  const strips = lines.filter((line) => {
+    const { setCode, language } = collectorHintFromCardBottom([line.text], profile)
+    return Boolean(setCode || language)
+  })
+  const isOverStar = (line: CardTextLine) =>
+    line !== star &&
+    Math.abs(middle(star) - middle(line)) <= star.height * 2 &&
+    Math.abs(star.x - line.x) <= star.height * 3 &&
+    // why: a foil underneath can sit so close that its star is also near this card's number, but this card's own set line is then between them.
+    !strips.some(
+      (strip) =>
+        strip !== line &&
+        middle(strip) > middle(line) &&
+        middle(strip) < middle(star) - star.height / 2,
     )
-    .map((line) => collectorHintFromCardBottom([line.text, star.text], profile).collectorNumber)
-    .find(Boolean)
+  return {
+    setCode: collectorHintFromCardBottom([star.text], profile).setCode,
+    collectorNumber: lines
+      .filter(isOverStar)
+      .map((line) => collectorHintFromCardBottom([line.text, star.text], profile).collectorNumber)
+      .find(Boolean),
+  }
 }
 
 function starMatches(
@@ -401,7 +414,7 @@ export function planUpgrade(
   const wantsEraRefine =
     PRINTING_EVIDENCE_RANK[last.evidence] < PRINTING_EVIDENCE_RANK.setOrNumber &&
     wrongEra(lastPrinting)
-  const wantsPrintingRefine = refinesEvidence(evidence) || wantsEraRefine
+  const wantsPrintingRefine = !late && (refinesEvidence(evidence) || wantsEraRefine)
   // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
   const wantsArtRefine = Boolean(
     (input.artHash || input.faceSignature) && last.printingId && !last.symbolOnly,
@@ -672,14 +685,17 @@ export function stepScanSession(
         at: now,
       }
       if (last?.finish === "nonfoil" && !ctx.finishLocked && starMatches(state, last, now)) {
-        const ownNumber = numberOverStar(profile, frameRead.bottomLineObjects, starLine)
+        const strip = starStrip(profile, frameRead.bottomLineObjects, starLine)
         const starIsOwn =
           starredBefore &&
           state.held !== undefined &&
           scanFrameName(state.held) === last.name &&
-          ownNumber !== undefined &&
+          state.heldScanId === last.id &&
+          strip.setCode !== undefined &&
+          strip.setCode === hint.setCode &&
+          strip.collectorNumber !== undefined &&
           last.collectorNumber !== undefined &&
-          collectorKey(ownNumber) === collectorKey(last.collectorNumber)
+          collectorKey(strip.collectorNumber) === collectorKey(last.collectorNumber)
         upgrade({
           name: last.name,
           bottomHint: {},
