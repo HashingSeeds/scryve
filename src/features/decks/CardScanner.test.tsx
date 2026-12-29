@@ -515,6 +515,29 @@ it("restores a removed card at the price that arrived while it was gone", async 
   fetcher.mockRestore()
 })
 
+it("a long press in the log offers the card's actions, and Remove takes it out", async () => {
+  const { view } = await scanFrames(false, [solRing, solRing, solRing, solRing])
+  const settle = (action: () => void) =>
+    act(async () => {
+      action()
+      await jest.advanceTimersByTimeAsync(200)
+    })
+  await settle(() => fireEvent.press(view.getByLabelText(/^Review/)))
+  await settle(() =>
+    fireEvent(
+      within(view.getByTestId(/^card-scan-review-row-/)).getByText("Sol Ring"),
+      "longPress",
+    ),
+  )
+  const menu = within(view.getByTestId("card-scan-review-menu"))
+  expect(menu.getByTestId("card-scan-review-menu-printing")).toBeTruthy()
+  expect(menu.getByTestId("card-scan-review-menu-wrong-card")).toBeTruthy()
+
+  await settle(() => fireEvent.press(menu.getByTestId("card-scan-review-menu-remove")))
+  expect(view.queryByTestId("card-scan-review-menu")).toBeNull()
+  expect(view.queryByTestId(/^card-scan-review-row-/)).toBeNull()
+})
+
 it("Android back closes the open menu, then the scanner", async () => {
   const onClose = jest.fn()
   const pick = jest.fn()
