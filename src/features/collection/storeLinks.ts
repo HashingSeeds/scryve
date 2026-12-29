@@ -109,17 +109,3 @@ export function cardKingdomBuilderUrl(
   if (useAffiliate && partner) params.set("partner", partner)
   return `https://www.cardkingdom.com/builder?${params.toString()}`
 }
-
-export function cardKingdomCardUrl(
-  card: StoreCardInput,
-  options: { buylist?: boolean; affiliate?: boolean } = {},
-): string {
-  const useAffiliate = options.affiliate ?? affiliateLinksEnabled()
-  const query = encodeURIComponent(card.name)
-  const path = options.buylist
-    ? `https://www.cardkingdom.com/purchasing/mtg_singles?filter[search]=mtg_advanced&filter[name]=${query}`
-    : `https://www.cardkingdom.com/catalog/search?search=header&filter[name]=${query}`
-  const partner = cardKingdomPartner()
-  if (!useAffiliate || !partner) return path
-  return `${path}&partner=${encodeURIComponent(partner)}`
-}

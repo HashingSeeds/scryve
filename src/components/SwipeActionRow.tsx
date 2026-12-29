@@ -28,7 +28,6 @@ export type SwipeActionRowProps = {
   actionLabel: string
   actionAccessibilityLabel?: string
   actionIcon?: IconTypes
-  actionWidth?: number
   backgroundColor?: string
   onAction: () => void
   testID?: string
@@ -43,14 +42,12 @@ export function SwipeActionRow({
   actionLabel,
   actionAccessibilityLabel,
   actionIcon,
-  actionWidth,
   backgroundColor,
   onAction,
   testID,
   children,
 }: SwipeActionRowProps) {
-  const effectiveActionWidth =
-    actionWidth ?? (actionIcon ? ICON_ACTION_WIDTH : DEFAULT_ACTION_WIDTH)
+  const actionWidth = actionIcon ? ICON_ACTION_WIDTH : DEFAULT_ACTION_WIDTH
   const { themed, theme } = useAppTheme()
   const reducedMotion = useReducedMotion()
   const isRTL = I18nManager.isRTL
@@ -63,7 +60,7 @@ export function SwipeActionRow({
   const [open, setOpen] = useState(false)
 
   function snapTo(nextOpen: boolean, immediate = false) {
-    const target = nextOpen ? effectiveActionWidth : 0
+    const target = nextOpen ? actionWidth : 0
     setOpen(nextOpen)
     onOpenChangeRef.current?.(nextOpen)
     if (immediate || reducedMotion) {
@@ -105,24 +102,24 @@ export function SwipeActionRow({
       .onUpdate((event) => {
         const next = Math.min(
           Math.max(dragStart.current - towardEnd * event.translationX, 0),
-          effectiveActionWidth,
+          actionWidth,
         )
         reveal.set(next)
       })
       .onEnd((event) => {
         const current = Math.min(
           Math.max(dragStart.current - towardEnd * event.translationX, 0),
-          effectiveActionWidth,
+          actionWidth,
         )
         const shouldOpen =
-          current >= effectiveActionWidth * REVEAL_THRESHOLD ||
+          current >= actionWidth * REVEAL_THRESHOLD ||
           -towardEnd * event.velocityX > REVEAL_VELOCITY
         snapTo(shouldOpen)
       })
     if (testID) gesture.withTestId(`${testID}-pan`)
     return gesture
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, effectiveActionWidth, towardEnd, testID, reducedMotion])
+  }, [enabled, actionWidth, towardEnd, testID, reducedMotion])
 
   const $foreground = useAnimatedStyle(() => ({
     transform: [{ translateX: -towardEnd * reveal.get() }],
@@ -135,7 +132,7 @@ export function SwipeActionRow({
           style={[
             themed($actionSlot),
             actionIcon ? $actionSlotCentered : undefined,
-            { width: effectiveActionWidth },
+            { width: actionWidth },
           ]}
           pointerEvents={open ? "auto" : "none"}
           importantForAccessibility={open ? "yes" : "no-hide-descendants"}

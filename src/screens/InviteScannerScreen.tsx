@@ -33,9 +33,7 @@ function wasScannerCancellation(cause: unknown): boolean {
 export function InviteScannerScreen({
   onInvite,
   onCancel,
-  embedded = false,
 }: {
-  embedded?: boolean
   onInvite: (invite: InvitePayload) => void
   onCancel: () => void
 }) {
@@ -129,7 +127,6 @@ export function InviteScannerScreen({
   if (Platform.OS === "web") {
     return (
       <ScannerLayout
-        embedded={embedded}
         titleTx="connected:scanner.title"
         bodyTx="connected:scanner.webUnavailable"
         bodyTxOptions={{ length: INVITE_CODE_LENGTH }}
@@ -144,7 +141,6 @@ export function InviteScannerScreen({
     const canAsk = permission?.canAskAgain !== false
     return (
       <ScannerLayout
-        embedded={embedded}
         titleTx="connected:scanner.permission.title"
         bodyTx="connected:scanner.permission.body"
         notice={
@@ -177,7 +173,6 @@ export function InviteScannerScreen({
   if (!modernScannerAvailable) {
     return (
       <ScannerLayout
-        embedded={embedded}
         titleTx="connected:scanner.title"
         notice={<AlertNote text={translate("connected:scanner.nativeUnavailable")} />}
         actions={
@@ -189,7 +184,6 @@ export function InviteScannerScreen({
 
   return (
     <ScannerLayout
-      embedded={embedded}
       titleTx="connected:scanner.title"
       bodyTx="connected:scanner.body"
       notice={error ? <AlertNote text={error} /> : undefined}
@@ -209,38 +203,28 @@ export function InviteScannerScreen({
 }
 
 function ScannerLayout({
-  embedded,
   titleTx,
   bodyTx,
   bodyTxOptions,
   notice,
   actions,
 }: {
-  embedded?: boolean
   titleTx: TxKeyPath
   bodyTx?: TxKeyPath
   bodyTxOptions?: TextProps["txOptions"]
   notice?: ReactNode
   actions: ReactNode
 }) {
-  const {
-    themed,
-    theme: { colors },
-  } = useAppTheme()
+  const { themed } = useAppTheme()
   return (
     <Screen
       preset="fixed"
-      safeAreaEdges={embedded ? ["bottom"] : ["top", "bottom"]}
-      backgroundColor={embedded ? colors.surface : undefined}
+      safeAreaEdges={["top", "bottom"]}
       contentContainerStyle={themed($screen)}
     >
       <ScrollView style={$styles.flex1} contentContainerStyle={themed($content)}>
         <View style={themed($hero)}>
-          <Text
-            preset={embedded ? "subheading" : "heading"}
-            accessibilityRole="header"
-            tx={titleTx}
-          />
+          <Text preset="heading" accessibilityRole="header" tx={titleTx} />
           {bodyTx ? <Text size="sm" tone="dim" tx={bodyTx} txOptions={bodyTxOptions} /> : null}
         </View>
         {notice}

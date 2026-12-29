@@ -40,7 +40,6 @@ export default {
     },
     game: "गेम",
     chooseGame: "नए गेम इससे शुरू करें",
-    closeGameChoices: "गेम के विकल्प बंद करें",
     haptics: {
       label: "हैप्टिक फ़ीडबैक",
     },

@@ -79,10 +79,8 @@ describe("card details cache", () => {
     expect(loadCardDetails(memoryStore(values))).toEqual(loadCardDetails(store))
   })
 
-  it("migrates legacy MMKV card details into SQLite and reflects external database clears", () => {
-    storage.set(DETAILS_KEY, JSON.stringify({ ring: solRing }))
-    expect(readCardDetail("ring")).toEqual(solRing)
-    expect(storage.getString(DETAILS_KEY)).toBeUndefined()
+  it("reads SQLite once and reflects external database clears", () => {
+    saveCardDetails({ ring: solRing })
     const listSpy = jest.spyOn(localCardDb, "listCardDetails")
     expect(loadCardDetails()).toEqual({ ring: solRing })
     expect(loadCardDetails()).toEqual({ ring: solRing })
@@ -92,21 +90,18 @@ describe("card details cache", () => {
     expect(loadCardDetails()).toEqual({})
   })
 
-  it("keeps legacy and newly saved details readable in memory when SQLite writes fail and flushes them on recovery", () => {
-    storage.set(DETAILS_KEY, JSON.stringify({ ring: solRing }))
+  it("keeps newly saved details readable in memory when SQLite writes fail and flushes them on recovery", () => {
     const upsert = jest.spyOn(localCardDb, "upsertCardDetails").mockImplementation(() => {
       throw new Error("disk full")
     })
     const errorLog = jest.spyOn(console, "error").mockImplementation(() => {})
-    expect(readCardDetail("ring")).toEqual(solRing)
     saveCardDetails({ bolt: { typeLine: "Instant" } })
     expect(readCardDetail("bolt")).toEqual({ typeLine: "Instant" })
-    expect(loadCardDetails()).toEqual({ ring: solRing, bolt: { typeLine: "Instant" } })
+    expect(loadCardDetails()).toEqual({ bolt: { typeLine: "Instant" } })
     upsert.mockRestore()
 
     saveCardDetails({ island: { typeLine: "Land" } })
     expect(loadCardDetails()).toEqual({
-      ring: solRing,
       bolt: { typeLine: "Instant" },
       island: { typeLine: "Land" },
     })
@@ -127,27 +122,6 @@ describe("card details cache", () => {
     expect(loadCardDetails()).toEqual({ ring: solRing })
   })
 
-  it("keeps newer SQLite card details when a legacy migration retries", () => {
-    storage.set(DETAILS_KEY, JSON.stringify({ ring: solRing, bolt: { typeLine: "Old" } }))
-    const upsert = jest.spyOn(localCardDb, "upsertCardDetails").mockImplementationOnce(() => {
-      throw new Error("disk full")
-    })
-    const errorLog = jest.spyOn(console, "error").mockImplementation(() => {})
-    expect(readCardDetail("ring")).toEqual(solRing)
-    upsert.mockRestore()
-
-    const updatedRing = { oracleText: "Updated text", typeLine: "Artifact" }
-    saveCardDetails({ ring: updatedRing })
-
-    expect(loadCardDetails()).toEqual({
-      ring: updatedRing,
-      bolt: { typeLine: "Old" },
-    })
-    expect(storage.getString(DETAILS_KEY)).toBeUndefined()
-    expect(readCardDetail("ring")).toEqual(updatedRing)
-    errorLog.mockRestore()
-  })
-
   it("retries SQLite reads after a transient listCardDetails failure without an intervening write", () => {
     saveCardDetails({ ring: solRing })
     const list = jest.spyOn(localCardDb, "listCardDetails").mockImplementationOnce(() => {
@@ -160,16 +134,6 @@ describe("card details cache", () => {
     expect(loadCardDetails()).toEqual({ ring: solRing })
     expect(readCardDetail("ring")).toEqual(solRing)
     errorLog.mockRestore()
-  })
-
-  it("replaces an unreadable SQLite row with valid legacy details during migration", () => {
-    localCardDb.upsertCardDetails([{ key: "ring", payload: "not-json{", accessedAt: 1 }], 1500)
-    storage.set(DETAILS_KEY, JSON.stringify({ ring: solRing }))
-
-    expect(readCardDetail("ring")).toEqual(solRing)
-    expect(storage.getString(DETAILS_KEY)).toBeUndefined()
-    expect(loadCardDetails()).toEqual({ ring: solRing })
-    expect(localCardDb.getCardDetail("ring")).toBe(JSON.stringify(solRing))
   })
 
   it("clears pending and cached card details when storage.clear runs", () => {

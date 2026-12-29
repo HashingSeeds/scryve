@@ -75,7 +75,6 @@ import {
   variantCounter,
 } from "../../../convex/lib/systems"
 import {
-  applyTableAction,
   customCounterId,
   EMPTY_TABLE,
   findCustomCounter,
@@ -85,14 +84,11 @@ import {
   type TableState,
 } from "../../../convex/lib/table"
 import {
-  applyModeAction,
   ARCHENEMY_LIFE,
-  isModeAction,
   isValidModeSetup,
   modeGameFields,
   startModes,
   systemPlaysModeSetup,
-  type ModeAction,
   type ModeSetup,
 } from "../../../convex/lib/tableModes"
 import {
@@ -101,14 +97,7 @@ import {
   teamSeatsMessage,
   type TeamVariant,
 } from "../../../convex/lib/teamVariants"
-import {
-  applyTurnAction,
-  isTurnAction,
-  startedByChange,
-  turnGroupOf,
-  turnLead,
-  type Turn,
-} from "../../../convex/lib/turns"
+import { startedByChange, turnLead, type Turn } from "../../../convex/lib/turns"
 import { isValidTeams, teamTableRules, TWO_HEADED_GIANT } from "../../../convex/lib/twoHeadedGiant"
 
 export {
@@ -301,9 +290,6 @@ function teamsFor(
 
 export const localTeams = (game: Pick<LocalGame, "variant" | "turnGroups">) =>
   isTeamVariant(game.variant) ? game.turnGroups : undefined
-
-const sharesLife = (game: LocalGame, playerId: PlayerId, other: PlayerId) =>
-  turnGroupOf(localTeams(game), playerId).includes(other)
 
 export function newMatch(bestOf: MatchBestOf, seatCount: number, now?: number): LocalGameMatch {
   return {
@@ -499,9 +485,6 @@ export const teamSeats = (game: Pick<LocalGame, "players" | "variant" | "turnGro
 
 export { COMMANDER_SLOTS, commanderDamageKey }
 
-// why: the old local rules stay for a week as the fallback an update can switch back to. Remove with the legacy branches after 2026-11-20.
-export const localRules = { engine: true }
-
 export const clampedCommanderDelta = (total: number, delta: number) =>
   Math.max(0, Math.min(MAX_COMMANDER_DAMAGE, total + delta)) - total
 
@@ -621,28 +604,6 @@ export function applyLocalTableAction(
   context: { operationId: string; now: number },
 ): LocalGame {
   if (game.status !== "active") return game
-  if (localRules.engine) return engineTableAction(game, action, context)
-  if (isTurnAction(action)) {
-    const turn = applyTurnAction(game.turn, action, {
-      ...context,
-      isSeat: (playerId) => game.players.some(({ id }) => id === playerId),
-      groups: game.turnGroups,
-    })
-    return turn === null ? game : withLogged(withTurn(game, turn, context.now), context.operationId)
-  }
-  const applied = isModeAction(action)
-    ? applyLocalModeAction(game, action, context)
-    : applyBoardTableAction(game, action, context)
-  return applied === game
-    ? game
-    : withLogged(startTurnOnChange(applied, context.now), context.operationId)
-}
-
-function engineTableAction(
-  game: LocalGame,
-  action: TableAction,
-  context: { operationId: string; now: number },
-): LocalGame {
   const outcome = writeLocalGame(
     game,
     { kind: "table", action, operationId: context.operationId },
@@ -781,74 +742,9 @@ export function localLogPositions(
   return (operationId) => positions.get(operationId)
 }
 
-function applyLocalModeAction(
-  game: LocalGame,
-  action: ModeAction,
-  context: { operationId: string; now: number },
-): LocalGame {
-  const table = game.table ?? EMPTY_TABLE
-  const modes = applyModeAction(table.modes, action, {
-    turn: game.turn,
-    now: context.now,
-    operationId: context.operationId,
-  })
-  if (!modes || modes === table.modes) return game
-  return {
-    ...game,
-    table: { ...table, modes },
-    updatedAt: Math.max(game.updatedAt, context.now),
-  }
-}
-
 export function startTurnOnChange(game: LocalGame, now: number): LocalGame {
   const turn = startedByChange(game.turn, now)
   return turn ? withTurn(game, turn, now) : game
-}
-
-function applyBoardTableAction(
-  game: LocalGame,
-  action: TableAction,
-  context: { operationId: string; now: number },
-): LocalGame {
-  const table = game.table ?? EMPTY_TABLE
-  const teams = localTeams(game)
-  const change = applyTableAction(teams ? { ...table, turnGroups: teams } : table, action, {
-    rules: localTableRules(game),
-    operationId: context.operationId,
-    lifeOf: (playerId) => game.players.find(({ id }) => id === playerId)?.life,
-  })
-  if (
-    !change ||
-    (change.table.players === table.players && change.table.designations === table.designations)
-  )
-    return game
-  const counted = countedChange(table, change.table, action)
-  const { turnGroups: _groups, ...changed } = change.table
-  const players = game.players.map((player) => {
-    const delta = change.life
-      .filter((life) => life.playerId === player.id)
-      .reduce((total, life) => total + life.delta, 0)
-    return delta === 0 ? player : { ...player, life: player.life + delta }
-  })
-  return {
-    ...game,
-    table: changed,
-    players,
-    ...(counted
-      ? {
-          counterLog: [
-            ...(game.counterLog ?? []),
-            {
-              ...counted,
-              operationId: context.operationId,
-              playerId: action.playerId as PlayerId,
-              at: context.now,
-            },
-          ].slice(-MAX_COUNTER_LOG),
-        }
-      : {}),
-    updatedAt: Math.max(game.updatedAt, context.now),
-  }
 }
 
 const MAX_COUNTER_LOG = 400
@@ -894,82 +790,7 @@ export function reduceGameEvent(game: LocalGame, event: GameEvent): LocalGame {
     return game
   }
   if (game.status !== "active") return game
-  if (localRules.engine && isCompensatable(event)) return engineEvent(game, event)
-
-  if (event.type === "life.changed") {
-    if (!isLifeDelta(event.delta)) return game
-    const playerIndex = game.players.findIndex(({ id }) => id === event.playerId)
-    if (playerIndex < 0) return game
-    if (event.compensatesOperationId) {
-      const target = game.events.find(
-        (candidate): candidate is LifeChangedEvent =>
-          candidate.type === "life.changed" &&
-          candidate.operationId === event.compensatesOperationId &&
-          candidate.playerId === event.playerId &&
-          candidate.delta === -event.delta,
-      )
-      if (
-        !target ||
-        target.compensatesOperationId ||
-        compensatedOperationIds(game).has(event.compensatesOperationId)
-      )
-        return game
-    }
-
-    const players = game.players.map((player) =>
-      sharesLife(game, event.playerId, player.id)
-        ? { ...player, life: player.life + event.delta }
-        : player,
-    )
-    return {
-      ...game,
-      players,
-      events: [...game.events, event],
-      updatedAt: Math.max(game.updatedAt, event.clientCreatedAt),
-    }
-  }
-
-  if (event.type === "commanderDamage.assigned") {
-    if (event.fromPlayerId === event.toPlayerId) return game
-    if (!Number.isInteger(event.delta) || event.delta === 0) return game
-    const source = game.players.some(({ id }) => id === event.fromPlayerId)
-    const targetIndex = game.players.findIndex(({ id }) => id === event.toPlayerId)
-    if (!source || targetIndex < 0) return game
-    if (event.compensatesOperationId) {
-      const compensated = game.events.find(
-        (candidate): candidate is CommanderDamageAssignedEvent =>
-          candidate.type === "commanderDamage.assigned" &&
-          candidate.operationId === event.compensatesOperationId &&
-          candidate.fromPlayerId === event.fromPlayerId &&
-          candidate.toPlayerId === event.toPlayerId &&
-          candidate.commander === event.commander &&
-          candidate.delta === -event.delta,
-      )
-      if (
-        !compensated ||
-        compensated.compensatesOperationId ||
-        compensatedOperationIds(game).has(event.compensatesOperationId)
-      )
-        return game
-    }
-
-    const key = commanderDamageKey(event.fromPlayerId, event.toPlayerId, event.commander)
-    const total = (game.commanderDamage?.[key] ?? 0) + event.delta
-    if (total < 0 || total > MAX_COMMANDER_DAMAGE) return game
-
-    const players = game.players.map((player) =>
-      sharesLife(game, event.toPlayerId, player.id)
-        ? { ...player, life: player.life - event.delta }
-        : player,
-    )
-    return {
-      ...game,
-      players,
-      commanderDamage: { ...game.commanderDamage, [key]: total },
-      events: [...game.events, event],
-      updatedAt: Math.max(game.updatedAt, event.clientCreatedAt),
-    }
-  }
+  if (isCompensatable(event)) return engineEvent(game, event)
 
   const status = event.type === "game.finished" ? "finished" : "abandoned"
   const result = event.type === "game.finished" ? sanitizeGameResult(game, event.result) : undefined
@@ -1111,26 +932,6 @@ export function canUndo(game: LocalGame, actorId: ActorId): boolean {
       event.actorId === actorId &&
       !compensated.has(event.operationId),
   )
-}
-
-export function undoableTurn(game: LocalGame, actorId: ActorId) {
-  const turn = game.turn
-  if (!turn?.previous) return undefined
-  const compensated = compensatedOperationIds(game)
-  const lastChange = game.events.findLast(
-    (event): event is CompensatableEvent =>
-      isCompensatable(event) &&
-      !event.compensatesOperationId &&
-      event.actorId === actorId &&
-      !compensated.has(event.operationId),
-  )
-  const positionOf = localLogPositions(game)
-  if (
-    lastChange &&
-    (positionOf(lastChange.operationId) ?? -Infinity) > (positionOf(turn.operationId) ?? -Infinity)
-  )
-    return undefined
-  return { playerId: turn.previous.playerId, turnOperationId: turn.operationId }
 }
 
 export function defaultCommandContext(deviceId: DeviceId): CommandContext {

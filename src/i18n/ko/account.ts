@@ -40,7 +40,6 @@ export default {
     },
     game: "게임",
     chooseGame: "새 게임 시작 설정",
-    closeGameChoices: "게임 선택 닫기",
     haptics: {
       label: "햅틱 피드백",
     },

@@ -5,7 +5,7 @@ import type { FunctionReturnType } from "convex/server"
 import type { FocusedCardDetails } from "@/components/CardFocusDialog"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { localCardDb } from "@/storage/localDb"
-import { onStorageClear, storage } from "@/utils/storage"
+import { onStorageClear, remove, storage } from "@/utils/storage"
 
 import { readCardFaces } from "./cardFaces"
 import { cardDetailsKey, cardSection, type DeckCard } from "./deckCards"
@@ -23,6 +23,9 @@ export interface CardDetailStore {
 
 const DETAILS_KEY = "scryve.cards.details.v1"
 const MAX_DETAILS_ENTRIES = 1500
+
+// why: phones kept these in SQLite from v0.2.4 on, so the old copy only takes up space.
+if (!localCardDb.sharesLegacyStorage) remove(DETAILS_KEY)
 
 let accessClock = 0
 
@@ -52,54 +55,6 @@ function parseDetails(raw: string | undefined): FocusedCardDetails | undefined {
   } catch {
     return undefined
   }
-}
-
-function readLegacyCardDetails(): Record<string, FocusedCardDetails> {
-  let raw: string | undefined
-  try {
-    raw = storage.getString(DETAILS_KEY)
-  } catch {
-    return {}
-  }
-  if (!raw) return {}
-  let parsed: unknown = null
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    try {
-      storage.remove(DETAILS_KEY)
-    } catch {}
-    return {}
-  }
-  const legacy: Record<string, FocusedCardDetails> = {}
-  if (typeof parsed === "object" && parsed !== null) {
-    const candidates: [string, FocusedCardDetails][] = []
-    for (const [key, value] of Object.entries(parsed)) {
-      if (!isDetails(value)) continue
-      legacy[key] = value
-      candidates.push([key, value])
-    }
-    if (candidates.length > 0) {
-      try {
-        const rows: { key: string; payload: string; accessedAt: number }[] = []
-        for (const [key, value] of candidates) {
-          if (parseDetails(localCardDb.getCardDetail(key)) !== undefined) continue
-          const preferred = pendingSqliteDetails.get(key) ?? value
-          rows.push({ key, payload: JSON.stringify(preferred), accessedAt: nextAccessedAt() })
-        }
-        if (rows.length > 0) {
-          localCardDb.upsertCardDetails(rows, MAX_DETAILS_ENTRIES)
-        }
-      } catch (error) {
-        console.error("[card-details-cache] failed to migrate legacy details", error)
-        return legacy
-      }
-    }
-  }
-  try {
-    storage.remove(DETAILS_KEY)
-  } catch {}
-  return legacy
 }
 
 const sessionDetails = new WeakMap<CardDetailStore, Map<string, FocusedCardDetails>>()
@@ -141,10 +96,9 @@ onStorageClear(() => {
 })
 
 function sqliteDetailsSnapshot(): Record<string, FocusedCardDetails> {
-  const legacy = readLegacyCardDetails()
   const revision = localCardDb.cardDetailsRevision()
   if (cachedSqliteDetails && cachedSqliteRevision === revision) return cachedSqliteDetails
-  const merged = new Map<string, FocusedCardDetails>(Object.entries(legacy))
+  const merged = new Map<string, FocusedCardDetails>()
   let loadedFromDb = false
   try {
     for (const row of localCardDb.listCardDetails()) {
@@ -257,14 +211,13 @@ export function readCardDetail(
   if (blobStore) return detailsFor(blobStore).get(key)
   const pending = pendingSqliteDetails.get(key)
   if (pending) return pending
-  const legacy = readLegacyCardDetails()
   if (cachedSqliteDetails && cachedSqliteRevision === localCardDb.cardDetailsRevision()) {
     return cachedSqliteDetails[key]
   }
   try {
-    return parseDetails(localCardDb.getCardDetail(key)) ?? legacy[key]
+    return parseDetails(localCardDb.getCardDetail(key))
   } catch {
-    return legacy[key]
+    return undefined
   }
 }
 

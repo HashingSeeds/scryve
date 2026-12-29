@@ -21,7 +21,6 @@ export interface FilterChipsProps {
   onSelect: (id: string) => void
   testID?: string
   accessibilityLabel?: string
-  edgeInset?: number
 }
 
 export function FilterChips({
@@ -30,7 +29,6 @@ export function FilterChips({
   onSelect,
   testID,
   accessibilityLabel,
-  edgeInset,
 }: FilterChipsProps) {
   const { themed } = useAppTheme()
   const { scrollProps, itemLayout } = useRevealSelected(selectedId)
@@ -42,10 +40,7 @@ export function FilterChips({
       horizontal
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[
-        themed($row),
-        edgeInset === undefined ? undefined : { paddingHorizontal: edgeInset },
-      ]}
+      contentContainerStyle={themed($row)}
     >
       {chips.map((chip) => (
         <View key={chip.id} onLayout={itemLayout(chip.id)}>
