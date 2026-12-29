@@ -1178,7 +1178,6 @@ export default {
   build: {
     find: "ابحث عن بطاقة أو أضفها",
     browse: "كل البطاقات",
-    done: "تم",
     catalogResults: "من الكتالوج",
     noMatches: "لا توجد نتائج مطابقة",
     add: "أضف البطاقة {{card}}",

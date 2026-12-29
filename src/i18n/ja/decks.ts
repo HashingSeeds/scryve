@@ -962,7 +962,6 @@ export default {
   build: {
     find: "カードを探す・追加",
     browse: "すべてのカード",
-    done: "完了",
     catalogResults: "カタログから",
     noMatches: "一致するカードがありません",
     add: "{{card}}を追加",
