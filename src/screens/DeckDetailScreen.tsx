@@ -2411,6 +2411,7 @@ function DeckDetailContent({
           draft.undo
             ? {
                 name: draft.undo.name,
+                reprinted: draft.undo.reprinted,
                 restore: () => edit({ type: "undo" }, { game, format: deck.format }),
               }
             : undefined

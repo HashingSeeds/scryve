@@ -881,6 +881,7 @@ export default {
     cardsUnavailable: "オフラインではカードリストを利用できません。",
     noCards: "まだカードがありません。下から最初のカードを追加してください。",
     removed: "{{card}}を外しました",
+    printingChanged: "{{card}}の収録版を変更しました",
     savedOnDevice: "デバイスに保存済み",
   },
   issues: {

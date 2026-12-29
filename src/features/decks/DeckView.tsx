@@ -110,7 +110,7 @@ export function DeckView({
   commanderWarnings?: string[]
   onNoteChange: (note: string) => void
   onFocus: (card: DeckCard) => void
-  undo?: { name: string; restore: () => void }
+  undo?: { name: string; reprinted?: boolean; restore: () => void }
   multiSelect?: DeckMultiSelectProps
 }) {
   const { themed, theme } = useAppTheme()
@@ -386,7 +386,7 @@ export function DeckView({
               <Text
                 size="xs"
                 style={$flex}
-                tx="decks:deckView.removed"
+                tx={undo.reprinted ? "decks:deckView.printingChanged" : "decks:deckView.removed"}
                 txOptions={{ card: undo.name }}
               />
               <TextAction tx="common:undo" onPress={undo.restore} />

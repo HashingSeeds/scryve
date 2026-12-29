@@ -991,6 +991,7 @@ export default {
     cardsUnavailable: "Liste de cartes indisponible hors ligne.",
     noCards: "Aucune carte pour l’instant. Ajoutez votre première carte ci-dessous.",
     removed: "Carte retirée : {{card}}",
+    printingChanged: "Version modifiée : {{card}}",
     savedOnDevice: "Enregistré sur l’appareil",
   },
   issues: {

@@ -916,6 +916,7 @@ export default {
     cardsUnavailable: "ऑफ़लाइन में कार्ड लिस्ट उपलब्ध नहीं है।",
     noCards: "अभी कोई कार्ड नहीं है। नीचे से अपना पहला कार्ड जोड़ें।",
     removed: "{{card}} हट गया",
+    printingChanged: "{{card}} की प्रिंटिंग बदली गई",
     savedOnDevice: "डिवाइस पर सेव हो गया",
   },
   issues: {

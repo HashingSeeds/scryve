@@ -1097,6 +1097,7 @@ export default {
     cardsUnavailable: "قائمة البطاقات غير متاحة دون إنترنت.",
     noCards: "لا توجد بطاقات بعد. أضف أول بطاقة أدناه.",
     removed: "تمت إزالة البطاقة {{card}}",
+    printingChanged: "تم تغيير طبعة {{card}}",
     savedOnDevice: "تم الحفظ على الجهاز",
   },
   issues: {

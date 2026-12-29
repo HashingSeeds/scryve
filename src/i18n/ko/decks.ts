@@ -871,6 +871,7 @@ export default {
     cardsUnavailable: "오프라인에서는 카드 리스트를 사용할 수 없습니다.",
     noCards: "아직 카드가 없습니다. 아래에서 첫 카드를 추가하세요.",
     removed: "{{card}} 제거됨",
+    printingChanged: "{{card}}의 판본을 변경했습니다",
     savedOnDevice: "기기에 저장됨",
   },
   issues: {

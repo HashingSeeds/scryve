@@ -1481,7 +1481,11 @@ export function GuestDeckDetailScreen({
         }
         undo={
           current.undo
-            ? { name: current.undo.name, restore: () => edit({ type: "undo" }, rules) }
+            ? {
+                name: current.undo.name,
+                reprinted: current.undo.reprinted,
+                restore: () => edit({ type: "undo" }, rules),
+              }
             : undefined
         }
         error={

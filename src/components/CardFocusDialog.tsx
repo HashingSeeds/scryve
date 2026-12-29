@@ -163,6 +163,7 @@ export interface CardFocusDialogProps {
 }
 
 const CARD_ASPECT_RATIO = 488 / 680
+const PRINTING_ROWS_HEIGHT = 112
 
 const COLOR_LABEL_KEYS = {
   W: "decks:colors.white",
@@ -324,6 +325,7 @@ export function CardFocusDialog({
     (step: number) => {
       if (printings.length < 2 || !focusedPrinting) return
       const at = printings.indexOf(focusedPrinting)
+      setFaceIndex(0)
       setSelectedPrintingId(printings[(at + step + printings.length) % printings.length].printingId)
     },
     [printings, focusedPrinting],
@@ -571,6 +573,19 @@ export function CardFocusDialog({
     .filter(Boolean)
     .join(". ")
   const closeLabel = translate("decks:cardFocus.close")
+  // why: a deck's pinned actions leave little height, and full-width art would push the printing and its offer out of sight.
+  const $art = switchesPrinting
+    ? [
+        $cardImage,
+        {
+          width: Math.min(
+            focusedImageWidth,
+            Math.max(160, (viewportHeight - PRINTING_ROWS_HEIGHT) * CARD_ASPECT_RATIO),
+          ),
+          opacity: viewportHeight ? 1 : 0,
+        },
+      ]
+    : $cardImage
 
   return (
     <Sheet
@@ -634,7 +649,7 @@ export function CardFocusDialog({
                   source={printingImageUrl}
                   placeholder={printingThumbnailUrl}
                   estimatedWidth={focusedImageWidth}
-                  style={$cardImage}
+                  style={$art}
                 />
               </GestureDetector>
             ) : (
@@ -646,7 +661,7 @@ export function CardFocusDialog({
                 source={printingImageUrl}
                 placeholder={printingThumbnailUrl}
                 estimatedWidth={focusedImageWidth}
-                style={$cardImage}
+                style={$art}
               />
             )
           ) : (
@@ -658,7 +673,7 @@ export function CardFocusDialog({
               source={displayImageUrl}
               placeholder={smallImageUrl}
               estimatedWidth={focusedImageWidth}
-              style={$cardImage}
+              style={$art}
             />
           )}
           {showCycler && focusedPrinting ? (

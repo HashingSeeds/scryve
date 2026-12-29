@@ -6,11 +6,15 @@ import { PrintingPickerSheet } from "@/features/collection/PrintingPickerSheet"
 import { supportsCardPricing } from "@/features/collection/systemCapabilities"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
+import { readCardDetail, saveCardDetails } from "./cardDetailsCache"
+import { systemDefinition } from "../../../convex/lib/systems"
+
 type PrintedCard = {
   name: string
   oracleId?: string
   scryfallId?: string
   printingId?: string
+  cardId?: string
   providerCardId?: string
   imageUrl?: string
   smallImageUrl?: string
@@ -18,15 +22,42 @@ type PrintedCard = {
 
 type Replace<Card> = (previous: Card, next: Card) => string | undefined
 
-function withPrinting<Card extends PrintedCard>(card: Card, printing: CatalogPrinting): Card {
+export function withPrinting<Card extends PrintedCard>(
+  card: Card,
+  printing: CatalogPrinting,
+): Card {
+  const { printingId, cardId } = printing
+  const usesScryfall =
+    systemDefinition(printing.game)?.integration.capabilities.cardCatalog.provider === "scryfall"
   return {
     ...card,
-    scryfallId: printing.printingId,
-    ...(card.printingId ? { printingId: printing.printingId } : {}),
-    ...(card.providerCardId ? { providerCardId: printing.printingId } : {}),
+    ...(usesScryfall
+      ? {
+          scryfallId: printingId,
+          ...(card.printingId ? { printingId } : {}),
+          ...(card.providerCardId ? { providerCardId: printingId } : {}),
+        }
+      : { scryfallId: undefined, printingId, cardId, providerCardId: cardId }),
     imageUrl: printing.imageUrl ?? card.imageUrl,
     smallImageUrl: printing.smallImageUrl ?? printing.imageUrl ?? card.smallImageUrl,
   }
+}
+
+/** why: the server only answers for printings it has seen, and a card with no type falls to the deck's Other section. */
+function carryDetails(card: PrintedCard, next: PrintedCard, printing: CatalogPrinting) {
+  const known = card.scryfallId ? readCardDetail(card.scryfallId) : undefined
+  if (!known || !next.scryfallId || readCardDetail(next.scryfallId)) return
+  saveCardDetails({
+    [next.scryfallId]: {
+      ...known,
+      faceDetails: undefined,
+      imageUrl: printing.imageUrl,
+      smallImageUrl: printing.smallImageUrl,
+      setName: printing.setName,
+      collectorNumber: printing.collectorNumber,
+      rarity: printing.rarity,
+    },
+  })
 }
 
 /**
@@ -40,6 +71,11 @@ export function useChangePrinting<Card extends PrintedCard>(game: string) {
   const [error, setError] = useState<string>()
   const presence = useSheetPresence(card)
   const shown = presence.shown
+  const reprint = (previous: Card, printing: CatalogPrinting, replace: Replace<Card>) => {
+    const next = withPrinting(previous, printing)
+    carryDetails(previous, next, printing)
+    return replace(previous, next)
+  }
 
   return {
     focusProps(
@@ -62,7 +98,7 @@ export function useChangePrinting<Card extends PrintedCard>(game: string) {
       const next = afterFocus.current
       afterFocus.current = undefined
       if (!next) return
-      const error = next.printing && replace(next.card, withPrinting(next.card, next.printing))
+      const error = next.printing && reprint(next.card, next.printing, replace)
       setError(error)
       if (!next.printing || error) setCard(next.card)
     },
@@ -77,7 +113,7 @@ export function useChangePrinting<Card extends PrintedCard>(game: string) {
           choosesCopy={false}
           error={error}
           onPick={({ printing }) => {
-            const error = replace(shown, withPrinting(shown, printing))
+            const error = reprint(shown, printing, replace)
             setError(error)
             if (!error) setCard(undefined)
           }}

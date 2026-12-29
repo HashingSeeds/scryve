@@ -982,6 +982,7 @@ export default {
     cardsUnavailable: "Lista de cartas no disponible sin conexión.",
     noCards: "Aún no hay cartas. Agrega tu primera carta abajo.",
     removed: "Se quitó {{card}}",
+    printingChanged: "Se cambió la impresión de {{card}}",
     savedOnDevice: "Guardado en el dispositivo",
   },
   issues: {
