@@ -56,7 +56,7 @@ export function SectionHeader({
           onPress={onToggle}
         >
           <Text preset="sectionLabel" text={label} />
-          {count === undefined ? null : <Text preset="sectionLabel" text={count} />}
+          {count === undefined ? null : <Text preset="sectionLabel" weight="normal" text={count} />}
           <Icon
             icon="caretRight"
             size={14}
