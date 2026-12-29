@@ -78,15 +78,14 @@ class CardScanRecorder(private val context: Context, private val options: CardCa
   @Volatile private var lastStartAt = 0L
   @Volatile private var video: Pair<String, VideoClock>? = null
 
+  private val quality = if (options.videoShortSide < 1080) Quality.HD else Quality.FHD
+
   val videoCapture: VideoCapture<Recorder>? = if (options.videoBitsPerSecond <= 0) null else {
     VideoCapture.withOutput(
       Recorder.Builder()
         .setAspectRatio(AspectRatio.RATIO_4_3)
         .setQualitySelector(
-          QualitySelector.from(
-            if (options.videoShortSide < 1080) Quality.HD else Quality.FHD,
-            FallbackStrategy.lowerQualityOrHigherThan(Quality.HD),
-          ),
+          QualitySelector.from(quality, FallbackStrategy.lowerQualityOrHigherThan(quality)),
         )
         .setTargetVideoEncodingBitRate(options.videoBitsPerSecond)
         .build(),
