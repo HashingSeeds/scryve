@@ -727,6 +727,17 @@ describe("looking for cards from a set", () => {
     expect(view.queryByTestId("card-scan-show-prices")).toBeNull()
   })
 
+  it("keeps the picks when Android's back button closes the page", async () => {
+    const { view } = await lookForFoundations()
+    fireEvent.press(view.getByTestId("card-scan-settings"))
+    fireEvent.press(view.getByTestId("card-scan-looking-for"))
+    fireEvent.press(view.getByTestId("card-filter-rarity-rare"))
+    act(() => view.UNSAFE_getAllByType(Modal)[0].props.onRequestClose())
+    expect(view.queryByTestId("card-scan-looking-for-page")).toBeNull()
+    fireEvent.press(view.getByTestId("card-scan-settings"))
+    expect(view.getByText("Looking for: 2")).toBeTruthy()
+  })
+
   it("shows no price control once anything is picked, even after clearing", async () => {
     const { view } = await lookForFoundations()
     fireEvent.press(view.getByTestId("card-scan-settings"))

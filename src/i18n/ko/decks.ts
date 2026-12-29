@@ -469,7 +469,7 @@ export default {
     setLockClear: "세트 고정 해제",
     notInLockedSet: "{{set}} 세트에 없음",
     lookingFor: "찾는 조건",
-    lookingForHow: "긴 진동: 카드를 꺼내세요. 짧은 진동: 계속 진행하세요.",
+    lookingForHow: "긴 진동: 카드를 꺼내세요.",
     lookFor: "찾는 조건…",
     lookingForCount: "찾는 조건: {{count}}",
     match: "일치",

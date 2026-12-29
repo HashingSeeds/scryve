@@ -137,7 +137,7 @@ import {
   stepLanguageMismatchHint,
 } from "./languageMismatchHint"
 import { isLookedFor, LOOKING_FOR_FILTERS, needsCardFile } from "./lookingFor"
-import { LookingForPicker } from "./LookingForPicker"
+import { LookingForPage } from "./LookingForPage"
 import { createScanAnalyticsController, type ScanAnalyticsSnapshot } from "./scanAnalytics"
 import {
   assessScanConfidence,
@@ -980,12 +980,12 @@ function ScanSession({
   const [condition, setCondition] = useState<CardCondition>("NM")
   const [setLock, setSetLock] = useState(initialSetLock?.toUpperCase() ?? "")
   const lockedSet = looking ? "" : setLock.trim().toUpperCase()
-  const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock" | "lookingFor">()
+  const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock">()
   const lastSheet = useRef(settingsSheet)
   if (settingsSheet) lastSheet.current = settingsSheet
-  const magicCards = useMagicCards(
-    settingsSheet === "lookingFor" || needsCardFile(picks) ? game : "",
-  )
+  const [choosingPicks, setChoosingPicks] = useState(false)
+  const closePicks = useRef<() => void>(undefined)
+  const magicCards = useMagicCards(needsCardFile(picks) ? game : "")
   const [pickingLanguage, setPickingLanguage] = useState<ScannedCard>()
   const [choosingExtra, setChoosingExtra] = useState<ScannedCard>()
   const pendingReplace = useRef<ScannedCard>(undefined)
@@ -2996,6 +2996,7 @@ function ScanSession({
     searching || pickingPrinting || previewing || choosingExtra || replacingCard,
   )
   requestCloseRef.current = () => {
+    if (choosingPicks) return closePicks.current?.()
     if (popoverOpen) {
       if (pickingFinish) dismissFinishMenu(pickingFinish)
       setPickingLanguage(undefined)
@@ -3105,6 +3106,7 @@ function ScanSession({
     !choosingExtra &&
     !replacingCard &&
     !settingsSheet &&
+    !choosingPicks &&
     !choosingInto &&
     !choosingGame &&
     !choosingCatalogLanguage &&
@@ -3549,8 +3551,10 @@ function ScanSession({
                   style={[$overlay, { paddingBottom: overlayBottomPadding }]}
                   accessible={false}
                   onPress={addAnother}
-                  accessibilityElementsHidden={reviewing}
-                  importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
+                  accessibilityElementsHidden={reviewing || choosingPicks}
+                  importantForAccessibility={
+                    reviewing || choosingPicks ? "no-hide-descendants" : "auto"
+                  }
                 >
                   {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
                   <View
@@ -4401,6 +4405,20 @@ function ScanSession({
             </View>
           </View>
         ) : null}
+        {choosingPicks ? (
+          <LookingForPage
+            game={game}
+            initialPicked={picks}
+            closeRef={closePicks}
+            onClose={(next) => {
+              setChoosingPicks(false)
+              setPicks(next)
+              if (pickedCount(LOOKING_FOR_FILTERS, next) === 0) return
+              forgetSetLockRejections()
+              onHidePrices()
+            }}
+          />
+        ) : null}
       </GestureHandlerRootView>
       {previewing ? (
         <Sheet visible testID="card-scan-preview-sheet" onClose={() => setPreviewing(undefined)}>
@@ -4773,21 +4791,8 @@ function ScanSession({
         onClose={() => setSettingsSheet(undefined)}
         testID="card-scan-settings-sheet"
       >
-        <View style={themed(lastSheet.current === "lookingFor" ? $lookingForSheet : $scanSheet)}>
-          {lastSheet.current === "lookingFor" ? (
-            <LookingForPicker
-              game={game}
-              magicCards={magicCards}
-              picked={picks}
-              onChange={(next) => {
-                setPicks(next)
-                if (pickedCount(LOOKING_FOR_FILTERS, next) === 0) return
-                forgetSetLockRejections()
-                onHidePrices()
-              }}
-              onDone={() => setSettingsSheet(undefined)}
-            />
-          ) : lastSheet.current === "setLock" ? (
+        <View style={themed($scanSheet)}>
+          {lastSheet.current === "setLock" ? (
             <>
               <Text preset="subheading" tx="decks:cardScan.setLockTitle" />
               <TextField
@@ -4819,7 +4824,13 @@ function ScanSession({
               setLock={setLock}
               lookingFor={
                 canLookFor && systemDefinition(game)?.cardFilters
-                  ? { picked, onOpen: () => setSettingsSheet("lookingFor") }
+                  ? {
+                      picked,
+                      onOpen: () => {
+                        setSettingsSheet(undefined)
+                        setChoosingPicks(true)
+                      },
+                    }
                   : undefined
               }
               showPrices={showPrices}
@@ -5043,10 +5054,6 @@ const $previewThumbPlaceholder: ViewStyle = {
   backgroundColor: "rgba(255,255,255,0.08)",
 }
 const $skipped: ViewStyle = { opacity: 0.4 }
-const $lookingForSheet: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  gap: spacing.sm,
-  flexShrink: 1,
-})
 const $thumbFrame: ViewStyle = {
   width: READOUT_IMAGE.width + 6,
   height: READOUT_IMAGE.height + 6,

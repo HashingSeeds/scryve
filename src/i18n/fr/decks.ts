@@ -508,7 +508,7 @@ export default {
     setLockClear: "Retirer la limite d’extension",
     notInLockedSet: "Pas dans {{set}}",
     lookingFor: "Cartes recherchées",
-    lookingForHow: "Vibration longue : sortez la carte. Vibration courte : continuez.",
+    lookingForHow: "Longue vibration : sortez la carte.",
     lookFor: "Rechercher…",
     lookingForCount: "Recherche : {{count}}",
     match: "Correspond",
