@@ -31,8 +31,7 @@ const FOIL_UNDERNEATH: Line[] = [
   ["TRK ★ EN", 822],
 ]
 
-/** Shows Energize at 0 ms and 125 ms to add it, then each later read, and returns the saved finish. */
-function savedFinish(later: { at: number; bottom: Line[] }[]) {
+function finishAfterAddingNonfoilThen(later: { at: number; bottom: Line[] }[]) {
   const state = newScanSession()
   let finish: string | undefined
   for (const { at, bottom } of [
@@ -124,7 +123,7 @@ describe("a foil star read long after the card was added", () => {
 
   it("makes the card in view a foil", () => {
     expect(
-      savedFinish([
+      finishAfterAddingNonfoilThen([
         { at: 4_000, bottom: NONFOIL },
         { at: 10_000, bottom: FOIL },
         { at: 10_125, bottom: FOIL },
@@ -142,6 +141,6 @@ describe("a foil star read long after the card was added", () => {
       ],
     ],
   ])("ignores %s", (_, later) => {
-    expect(savedFinish([{ at: 4_000, bottom: NONFOIL }, ...later])).toBe("nonfoil")
+    expect(finishAfterAddingNonfoilThen([{ at: 4_000, bottom: NONFOIL }, ...later])).toBe("nonfoil")
   })
 })
