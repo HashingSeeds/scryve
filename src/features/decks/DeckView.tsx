@@ -115,11 +115,17 @@ export function DeckView({
 }) {
   const { themed, theme } = useAppTheme()
   const [choosingCommander, setChoosingCommander] = useState(false)
-  const [cardMenu, setCardMenu] = useState<{ card: DeckCard; x: number; y: number }>()
+  const [cardMenu, setCardMenu] = useState<{
+    card: DeckCard
+    version?: string
+    x: number
+    y: number
+  }>()
   const [discarding, setDiscarding] = useState(false)
   const [addError, setAddError] = useState<string>()
   const [replaceCompleted, setReplaceCompleted] = useState(0)
   if (discarding && changes === 0) setDiscarding(false)
+  if (cardMenu && cardMenu.version !== version?.label) setCardMenu(undefined)
   const selecting = multiSelect?.selectedKeys !== undefined
   const selectedCount = multiSelect?.selectedCount ?? 0
   useCloseOnBack(selecting, multiSelect?.onExit ?? noop)
@@ -295,7 +301,12 @@ export function DeckView({
         onCardLongPress={
           multiSelect?.onStart &&
           ((card, { nativeEvent }) =>
-            setCardMenu({ card, x: nativeEvent.pageX, y: nativeEvent.pageY }))
+            setCardMenu({
+              card,
+              version: version?.label,
+              x: nativeEvent.pageX,
+              y: nativeEvent.pageY,
+            }))
         }
         onToggleCard={multiSelect?.onToggleCard}
         onToggleSection={multiSelect?.onToggleSection}
