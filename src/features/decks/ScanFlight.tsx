@@ -13,6 +13,8 @@ import { Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import { radius } from "@/theme/radius"
 
+import { currentScryfallImageUrl } from "../../../convex/lib/scryfallImages"
+
 export const SCAN_FLIGHT_MS = 500
 // why: Reanimated 4 changed the default mass from 1 to 4, which overshoots enough to shrink the landing card to half size.
 const FLIGHT_SPRING = { damping: 18, stiffness: 140, mass: 1 }
@@ -69,7 +71,7 @@ export function ScanFlight({
       </View>
       {imageUrl ? (
         <Image
-          source={imageUrl}
+          source={currentScryfallImageUrl(imageUrl)}
           style={$art}
           contentFit="contain"
           cachePolicy="memory-disk"

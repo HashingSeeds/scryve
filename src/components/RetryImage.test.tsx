@@ -18,7 +18,7 @@ afterEach(() => {
   jest.useRealTimers()
 })
 
-it("loads again after reconnecting, even when the failure arrives late, then gives up", async () => {
+it("loads again after reconnecting, even when the failure arrives late, then keeps trying less often", async () => {
   setSharedOnline(false)
   const view = render(<RetryImage testID="image" source="https://cards.example/art.jpg" />)
   act(() => setSharedOnline(true))
@@ -26,6 +26,8 @@ it("loads again after reconnecting, even when the failure arrives late, then giv
   expect(view.queryByTestId("image")).toBeNull()
   await wait(2_000)
   fireEvent(view.getByTestId("image"), "error")
-  await wait(60_000)
+  await wait(3_900)
   expect(view.queryByTestId("image")).toBeNull()
+  await wait(100)
+  expect(view.getByTestId("image")).toBeTruthy()
 })
