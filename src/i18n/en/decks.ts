@@ -872,11 +872,13 @@ const decks = {
     // Menu action that copies a deck or the To buy list as text, ready to paste into a store.
     // ko: Use 목록 복사.
     copyList: "Copy list",
-    // Action beside the To buy heading: creates and shares a checklist link so a game store employee can pull these cards. Keep it short.
-    // fr: Partager la liste pour boutique.
-    // ja: ピッキングリストを共有.
-    // ko: 준비 목록 공유.
-    sharePullList: "Share pull list",
+    // Action beside the To buy heading: creates and shares a checklist link so a game store employee can pull these cards. A share icon sits beside it, so only name the list.
+    // ar: Use قائمة التجهيز.
+    // es: Use Lista para tienda.
+    // fr: Use Liste pour boutique.
+    // ja: Use ピッキングリスト.
+    // ko: Use 준비 목록.
+    sharePullList: "Pull list",
     // Shown when a signed-out player tries to create a shareable store pull list from To buy.
     signInToSharePullList: "Sign in to share a pull list.",
     // Marks a To buy card as bought.
@@ -2011,8 +2013,12 @@ const decks = {
     updateFailed: "Could not update this card. Try again.",
     // Owner menu action to share or copy the pull list link again.
     shareLink: "Share link",
-    // Text sent with the pull list link in the system share sheet.
-    shareMessage: "{{title}} pull list on Scryve: {{url}}",
+    // Text sent with the pull list link in the system share sheet, which cuts off the end. Start with the words for "pull list" where the grammar allows. {{title}} is a deck's name or "To buy".
+    // es: Use lista para tienda.
+    // fr: Use liste pour boutique.
+    // ja: Use ピッキングリスト.
+    // ko: Use 준비 목록.
+    shareMessage: "Pull list ({{title}}) on Scryve: {{url}}",
     shareFailed: "Could not share this pull list.",
     // Owner action to delete/deactivate the pull list link.
     revoke: "Revoke link",
