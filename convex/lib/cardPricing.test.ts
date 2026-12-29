@@ -1,5 +1,4 @@
 import {
-  compressScryfallImagePath,
   decodeFinishes,
   decodeMtgPricesPack,
   decodeMtgPrintingsPack,
@@ -17,14 +16,12 @@ describe("cardPricing", () => {
     expect(decodeFinishes(mask)).toEqual(["nonfoil", "foil", "etched"])
     expect(decodeFinishes(encodeFinishes([]))).toEqual(["nonfoil"])
 
-    const compressed = compressScryfallImagePath(
-      "https://cards.scryfall.io/normal/front/a/b/abcd.jpg?1234",
-    )
-    expect(compressed).toBe("front/a/b/abcd.jpg?1234")
-    expect(expandScryfallImageUrls(compressed)).toEqual({
+    const images = {
       imageUrl: "https://cards.scryfall.io/normal/front/a/b/abcd.jpg?1234",
-      smallImageUrl: "https://cards.scryfall.io/small/front/a/b/abcd.jpg?1234",
-    })
+      smallImageUrl: "https://cards.scryfall.io/thumb/front/a/b/abcd.webp?1234",
+    }
+    expect(expandScryfallImageUrls("front/a/b/abcd.jpg?1234")).toEqual(images)
+    expect(expandScryfallImageUrls(images.imageUrl)).toEqual(images)
   })
 
   it("decodes printings and prices packs and adjusts prices by finish and condition", () => {
@@ -57,7 +54,7 @@ describe("cardPricing", () => {
         finishes: ["nonfoil", "foil"],
         tcgplayerId: 504123,
         imageUrl: "https://cards.scryfall.io/normal/front/1/2/scry-1.jpg",
-        smallImageUrl: "https://cards.scryfall.io/small/front/1/2/scry-1.jpg",
+        smallImageUrl: "https://cards.scryfall.io/thumb/front/1/2/scry-1.webp",
       },
     ])
 

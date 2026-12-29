@@ -200,6 +200,30 @@ describe("CardImage without a connection", () => {
     expect(view.getByTestId("card").props.source).toBe(small)
   })
 
+  it("keeps retrying a card with no other image until its host is back", async () => {
+    const view = show({ source: "https://cards.example/outage.jpg" })
+    fireEvent(view.getByTestId("card"), "error")
+    await wait(2_000)
+    fireEvent(view.getByTestId("card"), "error")
+    expect(view.queryByTestId("card")).toBeNull()
+    await wait(4_000)
+    fireEvent(view.getByTestId("card"), "error")
+    await wait(4_000)
+    expect(view.queryByTestId("card")).toBeNull()
+    await wait(4_000)
+    fireEvent(view.getByTestId("card"), "load")
+    expect(view.getByLabelText("Elf")).toBeTruthy()
+    await wait(60_000)
+    expect(view.getByTestId("card").props.source).toBe("https://cards.example/outage.jpg")
+  })
+
+  it("loads a saved URL in a size Scryfall removed", () => {
+    const view = show({ source: "https://cards.scryfall.io/small/front/a/b/ab.jpg?1" })
+    expect(view.getByTestId("card").props.source).toBe(
+      "https://cards.scryfall.io/thumb/front/a/b/ab.webp?1",
+    )
+  })
+
   it("doesn't count a failure from before the connection returned", async () => {
     setSharedOnline(false)
     const view = show({ cardId: "flaky-card" })
