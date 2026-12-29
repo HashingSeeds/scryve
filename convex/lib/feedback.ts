@@ -137,7 +137,6 @@ function newIssueUrl(request: Doc<"feedbackRequests">, app: string | undefined) 
     "",
     ...(app ? [`Scryve ${app}`] : []),
     ...(request.updateId ? [`Update: ${request.updateId}`] : []),
-    // why: GitHub links a full SHA on its own.
     ...(request.commit ? [`Commit: ${request.commit}`] : []),
     ...(request.sentryEventId ? [`Sentry: ${sentryUrl(request.sentryEventId)}`] : []),
     `Feedback: ${request._id}`,
