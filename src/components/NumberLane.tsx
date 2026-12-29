@@ -6,7 +6,7 @@ import { useAppTheme } from "@/theme/context"
 import { textEnd } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
 
-import { Icon } from "./Icon"
+import { Icon, PressableIcon } from "./Icon"
 import { Text, type TextProps } from "./Text"
 
 export const NUMBER_LANE_WIDTH = 56
@@ -68,6 +68,30 @@ export function SectionHeader({
   )
 }
 
+export function SectionAddButton({
+  label,
+  onPress,
+  testID,
+}: {
+  label: string
+  onPress: () => void
+  testID?: string
+}) {
+  const { theme } = useAppTheme()
+  return (
+    <PressableIcon
+      testID={testID}
+      icon="plus"
+      size={20}
+      color={theme.colors.brandText}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      containerStyle={$addButton}
+      onPress={onPress}
+    />
+  )
+}
+
 const $number: TextStyle = {
   width: NUMBER_LANE_WIDTH,
   textAlign: textEnd,
@@ -87,4 +111,10 @@ const $toggle: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   alignItems: "center",
   gap: spacing.xxs,
 })
+const $addButton: ViewStyle = {
+  width: 44,
+  height: 44,
+  alignItems: "flex-end",
+  justifyContent: "center",
+}
 const $caretOpen: ImageStyle = { transform: [{ rotate: "90deg" }] }
