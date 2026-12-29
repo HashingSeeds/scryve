@@ -67,6 +67,7 @@ jobs:
           work=$(mktemp -d)
           mkdir "$work/images"
           aws s3api list-objects-v2 --bucket "$bucket" --query 'Contents[].Key' --output json | jq '. // []' > "$work/copied.json"
-          pnpm -s sync:mtg-images "$work/images" "$work/copied.json" ${SYNC_LIMIT:+"$SYNC_LIMIT"}
+          pnpm -s sync:mtg-images "$work/images" "$work/copied.json" ${SYNC_LIMIT:+"$SYNC_LIMIT"} || failed=1
           aws s3 cp "$work/images" "s3://$bucket" --recursive --only-show-errors \
             --content-type image/webp --cache-control "public, max-age=31536000, immutable"
+          exit "${failed:-0}"
