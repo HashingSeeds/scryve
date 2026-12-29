@@ -136,6 +136,7 @@ export default {
         "Enregistre la caméra pendant que vous scannez, sans son, et l’envoie à la bibliothèque de scans.",
       sendTo: "Envoyer vers",
       share: "Pas encore envoyé : {{megabytes}} Mo. Partager autrement",
+      shareUnanswered: "Étiquettes jamais vérifiées : {{megabytes}} Mo. Partager sans vérification",
     },
     backToPreview: "Retour à l’aperçu",
     backToPreviewFailed: "Impossible de revenir à l’aperçu. Réessayez.",

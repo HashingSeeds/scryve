@@ -21,6 +21,8 @@ const FILES_CLOSE_WAIT_MS = 10_000
 const STALLED_SEND_MS = 30_000
 const ANSWERED = "answered"
 const UNANSWERED_ZIP = "unanswered-"
+
+export const wasAnswered = (zip: File) => !zip.name.startsWith(UNANSWERED_ZIP)
 const CAPTURE = {
   videoBitsPerSecond: 12_000_000,
   videoShortSide: 1080,
@@ -266,7 +268,7 @@ export async function sendScanEvals() {
   try {
     for (;;) {
       const zips = await zipFinishedSessions()
-      const zip = zips.find(({ name }) => !name.startsWith(UNANSWERED_ZIP))
+      const zip = zips.find(wasAnswered)
       if (!zip || !sendTo || !recordsScanEvals()) return
       run.movedAt = Date.now()
       const { status } = await zip.upload(`${sendTo.replace(/\/+$/, "")}/${zip.name}`, {

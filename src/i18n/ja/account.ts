@@ -131,6 +131,7 @@ export default {
       helper: "スキャン中に音声なしでカメラを録画し、スキャンライブラリに送信します。",
       sendTo: "送信先",
       share: "未送信：{{megabytes}}MB。別の方法で共有",
+      shareUnanswered: "ラベル未確認：{{megabytes}}MB。未確認のまま共有",
     },
     backToPreview: "プレビューに戻る",
     backToPreviewFailed: "プレビューに戻れませんでした。もう一度お試しください。",

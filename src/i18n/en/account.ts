@@ -152,6 +152,8 @@ const account = {
       // Label of a field for a web address.
       sendTo: "Send to",
       share: "Not sent yet: {{megabytes}} MB. Share it another way",
+      // A recording left behind when the app closed before asking whether its labels were right.
+      shareUnanswered: "Labels never checked: {{megabytes}} MB. Share it unchecked",
     },
     backToPreview: "Back to preview",
     backToPreviewFailed: "Could not go back to preview. Try again.",

@@ -135,6 +135,7 @@ export default {
         "Graba la cámara mientras escaneas, sin sonido, y lo envía a la biblioteca de escaneos.",
       sendTo: "Enviar a",
       share: "Aún sin enviar: {{megabytes}} MB. Compártelo de otra forma",
+      shareUnanswered: "Etiquetas nunca revisadas: {{megabytes}} MB. Compártelo sin revisar",
     },
     backToPreview: "Volver a la vista previa",
     backToPreviewFailed: "No se pudo volver a la vista previa. Inténtalo de nuevo.",

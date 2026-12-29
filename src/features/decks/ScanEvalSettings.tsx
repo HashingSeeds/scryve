@@ -11,6 +11,7 @@ import {
   sendScanEvals,
   shareScanEval,
   waitingScanEvals,
+  wasAnswered,
 } from "./scanEvals"
 
 export function ScanEvalSettings() {
@@ -50,7 +51,11 @@ export function ScanEvalSettings() {
         <ListItem
           key={zip.name}
           testID="scan-evals-share"
-          tx="account:settings.scanEvals.share"
+          tx={
+            wasAnswered(zip)
+              ? "account:settings.scanEvals.share"
+              : "account:settings.scanEvals.shareUnanswered"
+          }
           txOptions={{ megabytes: Math.ceil((zip.size ?? 0) / 1_000_000) }}
           onPress={() => void shareScanEval(zip).catch(refreshWaiting)}
         />
