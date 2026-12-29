@@ -160,7 +160,12 @@ function placeValue(place: PlaceSum | undefined) {
 
 type Opened = { kind: "all" } | { kind: "place"; binderId: string | undefined }
 type Menu =
-  | { kind: "move"; ids: readonly string[]; games: ReadonlySet<string> }
+  | {
+      kind: "move"
+      ids: readonly string[]
+      games: ReadonlySet<string>
+      from: ReadonlySet<string | undefined>
+    }
   | { kind: "tradeGame" }
   | { kind: "importExportGame" }
   | { kind: "pullListGame" }
@@ -495,6 +500,7 @@ function CollectionView({
       kind: "move",
       ids: entries.map((entry) => entry.id),
       games: new Set(entries.map((entry) => entry.game)),
+      from: new Set(entries.map(placeOf)),
     })
   }
 
@@ -628,7 +634,7 @@ function CollectionView({
       onPress: () => closeMenu(() => openDialog({ kind: "importExport", game })),
     }))
 
-  const moveActions = ({ ids, games }: Extract<Menu, { kind: "move" }>): DeckAction[] => {
+  const moveActions = ({ ids, games, from }: Extract<Menu, { kind: "move" }>): DeckAction[] => {
     const compatiblePlaces = places.filter(
       (binder) => !binder.game || [...games].every((selectedGame) => binder.game === selectedGame),
     )
@@ -638,7 +644,10 @@ function CollectionView({
         (binderId) => placeTotals.get(binderId)?.cards ?? 0,
         "move",
         (binderId) => closeMenu(() => moveTo(ids, binderId)),
-      ).filter(({ id }) => !openPlace || id !== `move-${openPlace.binderId ?? "unsorted"}`),
+      ).filter(
+        ({ id }) =>
+          from.size > 1 || ![...from].some((place) => id === `move-${place ?? "unsorted"}`),
+      ),
       {
         id: "move-new",
         label: translate("decks:collection.newPlace"),
