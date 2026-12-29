@@ -1143,7 +1143,6 @@ function CollectionView({
         collapsed={bindersCollapsed}
         onToggle={() => setBindersCollapsed(!bindersCollapsed)}
         label={translate("decks:collection.binders")}
-        count={binders.length || undefined}
         style={themed($placesHeader)}
         action={
           <SectionAddButton

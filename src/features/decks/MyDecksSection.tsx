@@ -130,7 +130,6 @@ export function MyDecksSection({
         collapsed={collapsed}
         onToggle={() => setCollapsed(!collapsed)}
         label={translate("decks:shelf.title")}
-        count={rows.length || undefined}
         action={
           <SectionAddButton
             testID="my-cards-add-deck"

@@ -2,7 +2,6 @@ import type { ReactNode } from "react"
 import type { ImageStyle, StyleProp, TextStyle, ViewStyle } from "react-native"
 import { TouchableOpacity, View } from "react-native"
 
-import { formatNumber, joinParts } from "@/i18n/format"
 import { useAppTheme } from "@/theme/context"
 import { textEnd } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
@@ -47,16 +46,12 @@ export function SectionHeader({
         <TouchableOpacity
           testID={testID ? `${testID}-toggle` : undefined}
           accessibilityRole="button"
-          accessibilityLabel={joinParts([
-            label,
-            typeof count === "number" ? formatNumber(count) : count,
-          ])}
+          accessibilityLabel={label}
           accessibilityState={{ expanded: !collapsed }}
           style={themed($toggle)}
           onPress={onToggle}
         >
           <Text preset="sectionLabel" text={label} />
-          {count === undefined ? null : <Text preset="sectionLabel" weight="normal" text={count} />}
           <Icon
             icon="caretRight"
             size={14}
@@ -68,9 +63,7 @@ export function SectionHeader({
         <Text preset="sectionLabel" text={label} accessibilityRole="header" style={$label} />
       )}
       {action}
-      {count === undefined || onToggle ? null : (
-        <TrailingNumber preset="sectionLabel" value={count} />
-      )}
+      {count === undefined ? null : <TrailingNumber preset="sectionLabel" value={count} />}
     </View>
   )
 }
