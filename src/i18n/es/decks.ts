@@ -316,6 +316,7 @@ export default {
     close: "Cerrar detalles de la carta",
     moveTo: "Mover una copia a {{section}}",
     changePrinting: "Cambiar edición",
+    usePrinting: "Usar esta impresión",
     printings: "Impresiones",
     previousPrinting: "Impresión anterior",
     nextPrinting: "Siguiente impresión",

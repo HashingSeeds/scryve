@@ -297,6 +297,7 @@ export default {
     close: "カードの詳細を閉じる",
     moveTo: "一枚を{{section}}に移動",
     changePrinting: "収録版を変更",
+    usePrinting: "このバージョンを使う",
     printings: "バージョン",
     previousPrinting: "前のバージョン",
     nextPrinting: "次のバージョン",

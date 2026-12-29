@@ -290,6 +290,7 @@ export default {
     close: "카드 정보 닫기",
     moveTo: "{{section}}(으)로 하나 이동",
     changePrinting: "프린트 변경",
+    usePrinting: "이 판본 사용",
     printings: "판본",
     previousPrinting: "이전 판본",
     nextPrinting: "다음 판본",

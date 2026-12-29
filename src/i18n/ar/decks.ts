@@ -324,6 +324,7 @@ export default {
     close: "إغلاق تفاصيل البطاقة",
     moveTo: "انقل نسخة واحدة إلى {{section}}",
     changePrinting: "تغيير الإصدار",
+    usePrinting: "استخدم هذا الإصدار",
     printings: "الإصدارات",
     previousPrinting: "الإصدار السابق",
     nextPrinting: "الإصدار التالي",

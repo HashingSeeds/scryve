@@ -296,6 +296,7 @@ export default {
     close: "कार्ड विवरण बंद करें",
     moveTo: "एक कॉपी {{section}} में ले जाएँ",
     changePrinting: "प्रिंटिंग बदलें",
+    usePrinting: "यह प्रिंटिंग इस्तेमाल करें",
     printings: "प्रिंटिंग्स",
     previousPrinting: "पिछली प्रिंटिंग",
     nextPrinting: "अगली प्रिंटिंग",

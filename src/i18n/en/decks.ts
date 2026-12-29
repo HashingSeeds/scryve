@@ -341,6 +341,8 @@ const decks = {
     moveTo: "Move one to {{section}}",
     // Opens a list of this card's printings so the player can pick the one they have or want.
     changePrinting: "Change printing",
+    // Button under a printing the player swiped to. Tapping it makes their copy that printing.
+    usePrinting: "Use this printing",
     // Header of the list of every printing of this card.
     printings: "Printings",
     // Shows the previous printing of this card.
