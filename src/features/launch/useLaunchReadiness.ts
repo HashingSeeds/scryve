@@ -34,7 +34,6 @@ export function useLaunchReadiness() {
   const ready = languageReady || launchDeadlineReached
 
   useEffect(() => {
-    // why: text falls back to a system font, and a fixed fingerprint keeps each web build from opening a new Sentry issue for a dropped download.
     if (fontError) reportCrash(fontError, ErrorType.HANDLED, { fingerprint: ["font-load"] })
   }, [fontError])
 
