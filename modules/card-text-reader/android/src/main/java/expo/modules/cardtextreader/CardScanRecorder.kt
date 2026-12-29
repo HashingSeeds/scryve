@@ -143,6 +143,8 @@ class CardScanRecorder(private val context: Context, private val options: CardCa
     val bytes = nv21(image, SensorCrop(0, 0, width, height, 0, 0))
     // why: ML Kit reads the same buffers next, from wherever their position was left.
     image.planes.forEach { it.buffer.rewind() }
+    // why: the app packs the folder once no .part is left, so this one counts from the moment it is queued.
+    part.createNewFile()
     stills.execute {
       runCatching {
         part.outputStream().use {
@@ -160,7 +162,7 @@ class CardScanRecorder(private val context: Context, private val options: CardCa
           saveAttributes()
         }
         part.renameTo(file)
-      }
+      }.onFailure { part.delete() }
       savingStill.set(false)
     }
     note["frame"] = file.name

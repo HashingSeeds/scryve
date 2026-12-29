@@ -59,13 +59,19 @@ final class CardScanRecorder {
     note["frame"] = name
     let url = options.directory.appendingPathComponent(name)
     let partURL = url.appendingPathExtension("part")
+    // why: the app packs the folder once no .part is left, so this one counts from the moment it is queued.
+    FileManager.default.createFile(atPath: partURL.path, contents: nil)
     let quality = options.frameQuality
     stills.async { [images, stillSlot] in
       let image = CIImage(cvPixelBuffer: buffer).oriented(.right)
       let key = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-      try? images.writeJPEGRepresentation(
-        of: image, to: partURL, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, options: [key: quality])
-      try? FileManager.default.moveItem(at: partURL, to: url)
+      do {
+        try images.writeJPEGRepresentation(
+          of: image, to: partURL, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, options: [key: quality])
+        try FileManager.default.moveItem(at: partURL, to: url)
+      } catch {
+        try? FileManager.default.removeItem(at: partURL)
+      }
       stillSlot.signal()
     }
     return note
