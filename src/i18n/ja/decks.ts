@@ -586,16 +586,14 @@ export default {
     syncingPrices: "価格を同期中…",
     syncingCollection: "コレクションを同期中…",
     collectionSyncFailed: "コレクションの同期に失敗しました。再試行しています",
-    savedOnDevice: "コレクションはこのデバイスに保存されています。",
-    savedOnAndroid:
-      "コレクションはこのデバイスに保存されています。Googleのスマートフォンバックアップには約{{limit}}種類のカードを保存できます。",
-    savedOnAndroidFull:
-      "コレクションはこのデバイスに保存されていますが、約{{limit}}種類まで保存できるGoogleのスマートフォンバックアップには大きすぎる可能性があります。",
-    proSyncs:
-      "Proでは最大{{limit}}種類をアカウントに同期します。各ゲームのコピーをエクスポートすることもできます。",
-    vendorSyncs:
-      "Vendorでは最大{{limit}}種類をアカウントに同期します。各ゲームのコピーをエクスポートすることもできます。",
-    savedInBrowser: "コレクションはこのブラウザにのみ保存されます。",
+    savedOnDevice: "このデバイスのみ",
+    savedInBrowser: "このブラウザのみ",
+    androidBackupFull:
+      "コレクションが大きすぎて、Googleのスマートフォンバックアップ（約{{limit}}種類のカードまで）に収まらない可能性があります。",
+    androidBackupExport: "エクスポート",
+    androidBackupDismiss: "非表示にする",
+    proSyncs: "Proでは最大{{limit}}種類のカードをアカウントに同期できます。",
+    vendorSyncs: "Vendorでは最大{{limit}}種類のカードをアカウントに同期できます。",
     collectionSyncFull: "コレクションが大きすぎて同期できません",
     claim: {
       title: "このアカウントにカードを追加しますか？",

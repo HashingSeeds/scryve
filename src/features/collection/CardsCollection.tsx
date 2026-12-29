@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Platform, Pressable, TouchableOpacity, View } from "react-native"
+import { Platform, Pressable, ScrollView, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useConvex } from "convex/react"
 import { useMMKVBoolean } from "react-native-mmkv"
@@ -77,6 +77,7 @@ import {
   type CardPrintingRef,
 } from "./cardPricing"
 import { useCatalogSync } from "./catalogSync"
+import { AndroidBackupPrompt, SyncLimitNote } from "./CollectionBackup"
 import { CollectionClaimPrompt } from "./CollectionClaimPrompt"
 import { CollectionEntryRow, entryDetail } from "./CollectionEntryRow"
 import {
@@ -109,7 +110,6 @@ import { cardPriceText, PriceText, UnpricedDetail } from "./MissingPrice"
 import { useOtherStores } from "./otherStores"
 import { OtherStoresPrompt } from "./OtherStoresPrompt"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
-import { SavedHereNote } from "./SavedHereNote"
 import { NO_STORE_PICKS, type StorePicks } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
@@ -150,9 +150,13 @@ function placeValue(place: PlaceSum | undefined) {
 
 type Opened = { kind: "all" } | { kind: "place"; binderId: string | undefined }
 type Menu =
-  { kind: "move"; ids: readonly string[] } | { kind: "tradeGame" } | { kind: "pullListGame" }
+  | { kind: "move"; ids: readonly string[] }
+  | { kind: "tradeGame" }
+  | { kind: "importExportGame" }
+  | { kind: "pullListGame" }
 type Dialog =
-  { kind: "name"; binder?: StoredBinder; moveIds?: readonly string[] } | { kind: "importExport" }
+  | { kind: "name"; binder?: StoredBinder; moveIds?: readonly string[] }
+  | { kind: "importExport"; game: CollectionGame }
 type ScopedToBuy = { game: CollectionGame; entry: ToBuyEntry }
 
 type CollectionProps = {
@@ -387,11 +391,14 @@ function CollectionView({
     ) : null
 
   function exportEntries(exportGame: CollectionGame) {
+    const exportPlaces = collectionTotals([exportGame]).filter(
+      (row) => !openPlace || placeOf(row) === openPlace.binderId,
+    )
     return collectionPage({
-      places: owned.places.filter((place) => place.game === exportGame),
+      places: exportPlaces,
       sort,
       offset: 0,
-      limit: totals.entries,
+      limit: exportPlaces.reduce((sum, { entries }) => sum + entries, 0),
     }).map(({ entry }) => entry)
   }
 
@@ -420,7 +427,6 @@ function CollectionView({
 
   const openBinderGame = COLLECTION_GAMES.find((id) => id === openBinder?.game)
   const scopedGame: CollectionGame | undefined = isAll ? openBinderGame : concreteGame
-  const importExportGame = scopedGame
 
   function scanInto(place: ScanPlace) {
     if (!isAll && !capabilities.scanning) setScanUnavailableOpen(true)
@@ -459,16 +465,17 @@ function CollectionView({
     setSelection(undefined)
   }
 
+  function openImportExport() {
+    if (scopedGame) openDialog({ kind: "importExport", game: scopedGame })
+    else setMenu({ kind: "importExportGame" })
+  }
+
   const collectionActions = (): DeckAction[] => [
-    ...(importExportGame
-      ? [
-          {
-            id: "import-export",
-            label: translate("decks:collection.importExport"),
-            onPress: () => openDialog({ kind: "importExport" }),
-          },
-        ]
-      : []),
+    {
+      id: "import-export",
+      label: translate("decks:collection.importExport"),
+      onPress: openImportExport,
+    },
     {
       id: "trade",
       label: translate("decks:collection.trade"),
@@ -514,6 +521,12 @@ function CollectionView({
           setTradeGame(id)
           setTradeOpen(true)
         }),
+    }))
+  const importExportGameActions = (): DeckAction[] =>
+    COLLECTION_GAMES.map((game) => ({
+      id: `import-export-game-${game}`,
+      label: collectionGameLabel(game),
+      onPress: () => closeMenu(() => openDialog({ kind: "importExport", game })),
     }))
 
   const moveActions = (ids: readonly string[]): DeckAction[] => {
@@ -996,33 +1009,35 @@ function CollectionView({
       <PlaceRow
         testID="collection-place-all"
         name={allCardsHeading}
-        detail={
-          !showValue ||
-          otherStoresIncluded ||
-          totals.buylistCents > 0 ||
-          syncingPrices ||
-          collectionSync
-            ? joinParts([
-                !showValue
-                  ? translate("decks:collection.pricingUnavailable", { game: systemLabel })
-                  : "",
-                otherStoresIncluded,
-                showValue && totals.buylistCents > 0
-                  ? translate("decks:collection.buylistTotal", {
-                      total: formatCurrency(totals.buylistCents, "USD"),
-                    })
-                  : "",
-                syncingPrices ? translate("decks:collection.syncingPrices") : "",
-                collectionSync ? translate(COLLECTION_SYNC_TEXT[collectionSync]) : "",
-              ])
-            : undefined
-        }
+        detail={joinParts([
+          !showValue ? translate("decks:collection.pricingUnavailable", { game: systemLabel }) : "",
+          otherStoresIncluded,
+          showValue && totals.buylistCents > 0
+            ? translate("decks:collection.buylistTotal", {
+                total: formatCurrency(totals.buylistCents, "USD"),
+              })
+            : "",
+          syncingPrices ? translate("decks:collection.syncingPrices") : "",
+          collectionSync ? translate(COLLECTION_SYNC_TEXT[collectionSync]) : "",
+          savedHereOnly && totals.entries > 0
+            ? translate(
+                Platform.OS === "web"
+                  ? "decks:collection.savedInBrowser"
+                  : "decks:collection.savedOnDevice",
+              )
+            : "",
+        ])}
         cards={totals.cards}
         value={placeValue(totals)}
         showValue={showValue}
         onPress={() => openView({ kind: "all" })}
       />
-      {savedHereOnly ? <SavedHereNote revision={revision} /> : null}
+      {savedHereOnly && Platform.OS === "android" ? (
+        <AndroidBackupPrompt
+          revision={revision}
+          onExport={() => setMenu({ kind: "importExportGame" })}
+        />
+      ) : null}
       {otherStoresPrompt}
       {totals.unconfirmedCards > 0 ? (
         <TextAction
@@ -1316,9 +1331,11 @@ function CollectionView({
             ? moveActions(menu.ids)
             : menu?.kind === "tradeGame"
               ? tradeGameActions()
-              : menu?.kind === "pullListGame"
-                ? pullListGameActions()
-                : []
+              : menu?.kind === "importExportGame"
+                ? importExportGameActions()
+                : menu?.kind === "pullListGame"
+                  ? pullListGameActions()
+                  : []
         }
         onClose={() => closeMenu()}
         onDismissed={() => {
@@ -1367,7 +1384,7 @@ function CollectionView({
         </DialogCard>
       ) : null}
 
-      {dialog?.kind === "importExport" && importExportGame ? (
+      {dialog?.kind === "importExport" ? (
         <DialogCard
           visible
           onClose={() => setDialog(undefined)}
@@ -1384,57 +1401,64 @@ function CollectionView({
               onPress={() => setDialog(undefined)}
             />
           </View>
-          <TextField
-            testID="collection-import-input"
-            value={importText}
-            onChangeText={setImportText}
-            placeholderTx="decks:collection.importPlaceholder"
-            multiline
-            style={$multiline}
-          />
-          {importMessage ? <Text size="xs" style={themed($tint)} text={importMessage} /> : null}
-          <View style={themed($dialogButtons)}>
-            <Button
-              testID="collection-import-submit"
-              preset="primary"
-              tx="decks:collection.importAction"
-              disabled={!importText.trim()}
-              onPress={() => {
-                const { imported, skipped } = importCollectionText(
-                  importText,
-                  importExportGame,
-                  openPlace?.binderId,
-                )
-                setImportText("")
-                setImportMessage(
-                  translate("decks:collection.importedSummary", { imported, skipped }),
-                )
-              }}
+          <ScrollView
+            style={$dialogScroll}
+            contentContainerStyle={themed($dialogScrollContent)}
+            keyboardShouldPersistTaps="handled"
+          >
+            <TextField
+              testID="collection-import-input"
+              value={importText}
+              onChangeText={setImportText}
+              placeholderTx="decks:collection.importPlaceholder"
+              multiline
+              style={$multiline}
             />
-            <Button
-              testID="collection-export-copy"
-              tx="decks:collection.exportCopy"
-              onPress={() => {
-                const scopedEntries = exportEntries(importExportGame)
-                void Clipboard.setStringAsync(exportCollectionCsv(scopedEntries)).then(() =>
-                  setImportMessage(translate("decks:collection.exportCopied")),
-                )
-              }}
-            />
-            <Button
-              testID="collection-export-list-copy"
-              tx="decks:collection.copyList"
-              onPress={() => {
-                const scopedEntries = exportEntries(importExportGame)
-                void Clipboard.setStringAsync(exportCollectionText(scopedEntries)).then(
-                  (copied) => {
-                    if (copied) setImportMessage(translate("account:settings.copied"))
-                  },
-                  () => {},
-                )
-              }}
-            />
-          </View>
+            {savedHereOnly && Platform.OS !== "web" ? <SyncLimitNote /> : null}
+            {importMessage ? <Text size="xs" style={themed($tint)} text={importMessage} /> : null}
+            <View style={themed($dialogButtons)}>
+              <Button
+                testID="collection-import-submit"
+                preset="primary"
+                tx="decks:collection.importAction"
+                disabled={!importText.trim()}
+                onPress={() => {
+                  const { imported, skipped } = importCollectionText(
+                    importText,
+                    dialog.game,
+                    openPlace?.binderId,
+                  )
+                  setImportText("")
+                  setImportMessage(
+                    translate("decks:collection.importedSummary", { imported, skipped }),
+                  )
+                }}
+              />
+              <Button
+                testID="collection-export-copy"
+                tx="decks:collection.exportCopy"
+                onPress={() => {
+                  const scopedEntries = exportEntries(dialog.game)
+                  void Clipboard.setStringAsync(exportCollectionCsv(scopedEntries)).then(() =>
+                    setImportMessage(translate("decks:collection.exportCopied")),
+                  )
+                }}
+              />
+              <Button
+                testID="collection-export-list-copy"
+                tx="decks:collection.copyList"
+                onPress={() => {
+                  const scopedEntries = exportEntries(dialog.game)
+                  void Clipboard.setStringAsync(exportCollectionText(scopedEntries)).then(
+                    (copied) => {
+                      if (copied) setImportMessage(translate("account:settings.copied"))
+                    },
+                    () => {},
+                  )
+                }}
+              />
+            </View>
+          </ScrollView>
         </DialogCard>
       ) : null}
 
@@ -1878,6 +1902,8 @@ const $addButton: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({
   borderRadius: radius.sm,
 })
 const $tint: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.tint })
+const $dialogScroll: ViewStyle = { flexGrow: 0, flexShrink: 1 }
+const $dialogScrollContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.lg })
 const $multiline: ViewStyle = { minHeight: 100 }
 const $dialogButtons: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
 const $toBuyActions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
