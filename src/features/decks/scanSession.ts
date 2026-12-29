@@ -256,6 +256,9 @@ export function holdRescan(
 
 const lineMiddle = (line: CardTextLine) => line.y + line.height / 2
 
+const sharesLeftEdge = (line: CardTextLine, setLine: CardTextLine) =>
+  Math.abs(setLine.x - line.x) <= setLine.height * 3
+
 function isSetLine(profile: CollectorScanProfile, line: CardTextLine) {
   const { setCode, language } = collectorHintFromCardBottom([line.text], profile)
   return Boolean(setCode || language)
@@ -289,7 +292,7 @@ function numberBeforeSet(profile: CollectorScanProfile, line: CardTextLine) {
 
 function leftEdgeNumber(profile: CollectorScanProfile, line: CardTextLine, setLine: CardTextLine) {
   if (line === setLine || isSetLine(profile, line)) return undefined
-  if (Math.abs(setLine.x - line.x) > setLine.height * 3) return undefined
+  if (!sharesLeftEdge(line, setLine)) return undefined
   const own = collectorHintFromCardBottom([setLine.text], profile).collectorNumber
   const { collectorNumber } = collectorHintFromCardBottom([line.text, setLine.text], profile)
   return collectorNumber === own ? undefined : collectorNumber
@@ -309,6 +312,7 @@ function numberOver(
           (other) =>
             lineMiddle(other) > lineMiddle(line) &&
             lineMiddle(other) < lineMiddle(setLine) &&
+            sharesLeftEdge(other, setLine) &&
             isSetLine(profile, other),
         ),
     )

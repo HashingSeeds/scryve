@@ -299,6 +299,14 @@ describe("a foil underneath while the card is being added", () => {
       ] satisfies Line[],
     ],
     [
+      "beside an artist's name that reads like a set line",
+      [
+        ["C 0056", 800],
+        ["→ DAN FRAZIER", 812, { x: 200 }],
+        ["TRK ★ EN", 822],
+      ] satisfies Line[],
+    ],
+    [
       "when power and toughness is the only number read",
       [
         ["16/16", 800, { x: 520 }],
