@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 
+import { cardEffectIndex } from "../../../convex/lib/cardEffects"
 import { encodeLocalCards, type LocalCard, localCardsPath } from "../../../convex/lib/localCards"
 import {
   addOfficialBulkRuling,
@@ -92,7 +93,15 @@ export async function buildMagicDataset(
     if (localCard) localCards.push(localCard)
   }
   cards.sort(compareCardNames)
-  return { dataset: { version, cards, textIndex: magicTextIndex(cards) }, localCards }
+  return {
+    dataset: {
+      version,
+      cards,
+      textIndex: magicTextIndex(cards),
+      effectIndex: cardEffectIndex(cards),
+    },
+    localCards,
+  }
 }
 
 export async function buildMagicRulings(
