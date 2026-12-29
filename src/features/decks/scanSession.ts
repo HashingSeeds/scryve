@@ -255,47 +255,57 @@ export function holdRescan(
 }
 
 function primaryFoilStar(profile: CollectorScanProfile, lines: readonly CardTextLine[]) {
-  const collectorLines = lines.filter((line) => {
-    const parsed = collectorHintFromCardBottom([line.text], profile)
-    return Boolean(parsed.setCode || parsed.language || parsed.isFoilStar || line.foilStar)
-  })
-  if (collectorLines.length === 0) return undefined
-  // why: pick the lowest line in the frame so a foil card peeking above cannot override this card's collector strip; the parsed set hint can come from that card, so it must not steer the pick.
-  let primary = collectorLines[0]
-  for (let i = 1; i < collectorLines.length; i += 1) {
-    if (collectorLines[i].y > primary.y) primary = collectorLines[i]
-  }
-  return primary.foilStar || collectorHintFromCardBottom([primary.text], profile).isFoilStar
-    ? primary
-    : undefined
+  const collectorLines = lines
+    .filter((line) => {
+      const parsed = collectorHintFromCardBottom([line.text], profile)
+      return Boolean(parsed.setCode || parsed.language || parsed.isFoilStar || line.foilStar)
+    })
+    .sort((a, b) => b.y - a.y)
+  const isStarred = (line: CardTextLine) =>
+    Boolean(line.foilStar || collectorHintFromCardBottom([line.text], profile).isFoilStar)
+  const numbered = collectorLines.filter((line) => numberOver(profile, lines, line) !== undefined)
+  if (numbered.length > 0) return numbered.every(isStarred) ? numbered[0] : undefined
+  const lowest = collectorLines[0]
+  if (!lowest || !isStarred(lowest)) return undefined
+  const anotherCardsNumberInView = lines.some(
+    (line) => line !== lowest && numberWith(profile, line, lowest) !== undefined,
+  )
+  return anotherCardsNumberInView ? undefined : lowest
 }
 
-function starStrip(
+function numberWith(profile: CollectorScanProfile, line: CardTextLine, strip: CardTextLine) {
+  const own = collectorHintFromCardBottom([strip.text], profile).collectorNumber
+  const { collectorNumber } = collectorHintFromCardBottom([line.text, strip.text], profile)
+  return collectorNumber === own ? undefined : collectorNumber
+}
+
+function numberOver(
   profile: CollectorScanProfile,
   lines: readonly CardTextLine[],
-  star: CardTextLine,
+  strip: CardTextLine,
 ) {
   const middle = (line: CardTextLine) => line.y + line.height / 2
-  const strips = lines.filter((line) => {
+  const isStrip = (line: CardTextLine) => {
     const { setCode, language } = collectorHintFromCardBottom([line.text], profile)
     return Boolean(setCode || language)
-  })
-  const isOverStar = (line: CardTextLine) =>
-    line !== star &&
-    Math.abs(middle(star) - middle(line)) <= star.height * 2 &&
-    Math.abs(star.x - line.x) <= star.height * 3 &&
-    !strips.some(
-      (strip) => strip !== line && middle(strip) > middle(line) && middle(strip) < middle(star),
-    )
-  const starred = collectorHintFromCardBottom([star.text], profile)
-  return {
-    setCode: starred.setCode,
-    collectorNumber:
-      lines
-        .filter(isOverStar)
-        .map((line) => collectorHintFromCardBottom([line.text, star.text], profile).collectorNumber)
-        .find(Boolean) ?? starred.collectorNumber,
   }
+  return lines
+    .filter(
+      (line) =>
+        line !== strip &&
+        middle(line) - middle(strip) <= strip.height / 2 &&
+        middle(strip) - middle(line) <= strip.height * 2 &&
+        Math.abs(strip.x - line.x) <= strip.height * 3 &&
+        !lines.some(
+          (other) =>
+            other !== line &&
+            middle(other) > middle(line) &&
+            middle(other) < middle(strip) &&
+            isStrip(other),
+        ),
+    )
+    .map((line) => numberWith(profile, line, strip))
+    .find((number) => number !== undefined)
 }
 
 function starMatches(
@@ -676,12 +686,14 @@ export function stepScanSession(
     const setCode = (hint.setCode || lockedSet).toLowerCase()
     if (setCode && hint.collectorNumber) {
       const last = state.lastAccepted
-      const strip = starStrip(profile, frameRead.bottomLineObjects, starLine)
+      const strip = collectorHintFromCardBottom([starLine.text], profile)
+      const stripNumber =
+        numberOver(profile, frameRead.bottomLineObjects, starLine) ?? strip.collectorNumber
       const onOwnStrip =
         strip.setCode !== undefined &&
         strip.setCode === hint.setCode &&
-        strip.collectorNumber !== undefined &&
-        collectorKey(strip.collectorNumber) === collectorKey(hint.collectorNumber)
+        stripNumber !== undefined &&
+        collectorKey(stripNumber) === collectorKey(hint.collectorNumber)
       const starredBefore = state.starSeen?.onOwnStrip && starMatches(state, last, now)
       state.starSeen = {
         setCode: hint.isToken ? `t${setCode}` : setCode,

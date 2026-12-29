@@ -226,3 +226,44 @@ describe("a foil star read long after the card was added", () => {
     expect(card).toMatchObject({ finish: "foil", printingId: "energize" })
   })
 })
+
+describe("a foil underneath while the card is being added", () => {
+  beforeEach(() => catalogDb.replacePrintings("mtg", [energize("energize", "trk", "56")], "v1"))
+  afterEach(() => catalogDb.replacePrintings("mtg", [], "v0"))
+
+  it.each([
+    ["another set", OTHER_SET_FOIL_CLOSE_UNDERNEATH],
+    ["the same set", SAME_SET_FOIL_CLOSE_UNDERNEATH],
+    [
+      "the only set line read",
+      [
+        ["C 0056", 740],
+        ["TRK ★ EN", 845],
+      ] satisfies Line[],
+    ],
+    [
+      "a card showing its number too",
+      [...NONFOIL, ["U 0033", 855], ["TRK ★ EN", 877]] satisfies Line[],
+    ],
+  ])("ignores its star from %s", (_, bottom) => {
+    expect(
+      cardAfterAddingNonfoilThen([
+        { at: 500, bottom },
+        { at: 1_000, bottom },
+      ])?.finish,
+    ).toBe("nonfoil")
+  })
+
+  it.each([
+    ["over a nonfoil underneath", [...FOIL, ["TST • EN", 850]] satisfies Line[]],
+    [
+      "on a tilted card, where the number reads level with it",
+      [
+        ["C 0056", 823],
+        ["TRK ★ EN", 822],
+      ] satisfies Line[],
+    ],
+  ])("still counts this card's own star %s", (_, bottom) => {
+    expect(cardAfterAddingNonfoilThen([{ at: 500, bottom }])?.finish).toBe("foil")
+  })
+})
