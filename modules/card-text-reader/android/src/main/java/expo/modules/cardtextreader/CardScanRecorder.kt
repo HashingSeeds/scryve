@@ -140,33 +140,41 @@ class CardScanRecorder(private val context: Context, private val options: CardCa
     lastStillAt = now
     val file = File(options.directory, "frame-${System.currentTimeMillis()}.jpg")
     val part = File(options.directory, "${file.name}.part")
-    val bytes = nv21(image, SensorCrop(0, 0, width, height, 0, 0))
-    // why: ML Kit reads the same buffers next, from wherever their position was left.
-    image.planes.forEach { it.buffer.rewind() }
-    // why: the app packs the folder once no .part is left, so this one counts from the moment it is queued.
-    part.createNewFile()
-    stills.execute {
-      runCatching {
-        part.outputStream().use {
-          YuvImage(bytes, ImageFormat.NV21, width, height, null)
-            .compressToJpeg(Rect(0, 0, width, height), options.frameQuality, it)
-        }
-        val orientation = when (rotation) {
-          90 -> ExifInterface.ORIENTATION_ROTATE_90
-          180 -> ExifInterface.ORIENTATION_ROTATE_180
-          270 -> ExifInterface.ORIENTATION_ROTATE_270
-          else -> ExifInterface.ORIENTATION_NORMAL
-        }
-        ExifInterface(part.path).apply {
-          setAttribute(ExifInterface.TAG_ORIENTATION, orientation.toString())
-          saveAttributes()
-        }
-        part.renameTo(file)
-      }.onFailure { part.delete() }
+    try {
+      val bytes = nv21(image, SensorCrop(0, 0, width, height, 0, 0))
+      // why: ML Kit reads the same buffers next, from wherever their position was left.
+      image.planes.forEach { it.buffer.rewind() }
+      // why: the app packs the folder once no .part is left, so this one counts from the moment it is queued.
+      part.createNewFile()
+      stills.execute {
+        runCatching { saveStill(bytes, width, height, rotation, part, file) }.onFailure { part.delete() }
+        savingStill.set(false)
+      }
+    } catch (_: Exception) {
+      part.delete()
       savingStill.set(false)
+      return note
     }
     note["frame"] = file.name
     return note
+  }
+
+  private fun saveStill(bytes: ByteArray, width: Int, height: Int, rotation: Int, part: File, file: File) {
+    part.outputStream().use {
+      YuvImage(bytes, ImageFormat.NV21, width, height, null)
+        .compressToJpeg(Rect(0, 0, width, height), options.frameQuality, it)
+    }
+    val orientation = when (rotation) {
+      90 -> ExifInterface.ORIENTATION_ROTATE_90
+      180 -> ExifInterface.ORIENTATION_ROTATE_180
+      270 -> ExifInterface.ORIENTATION_ROTATE_270
+      else -> ExifInterface.ORIENTATION_NORMAL
+    }
+    ExifInterface(part.path).apply {
+      setAttribute(ExifInterface.TAG_ORIENTATION, orientation.toString())
+      saveAttributes()
+    }
+    check(part.renameTo(file))
   }
 
   fun finish() {

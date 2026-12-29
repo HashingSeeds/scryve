@@ -132,7 +132,7 @@ export function prereleaseBuild() {
 export function runningPrereleaseBuild() {
   const runsStoreCode =
     Updates.channel === "production" ||
-    (Updates.channel === BETA_CHANNEL && Updates.isEmbeddedLaunch)
+    (Updates.channel === BETA_CHANNEL && (Updates.isEmbeddedLaunch || Updates.isEmergencyLaunch))
   return prereleaseBuild() && !runsStoreCode
 }
 
