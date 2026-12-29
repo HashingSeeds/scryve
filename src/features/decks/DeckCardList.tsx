@@ -8,7 +8,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react"
-import { Platform, View } from "react-native"
+import { View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 
 import { Button } from "@/components/Button"
@@ -332,7 +332,6 @@ export function DeckCardList({
   return (
     <>
       <List
-        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         style={$flex}
         contentContainerStyle={themed($deckListContent)}
         data={listRows}
