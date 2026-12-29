@@ -344,7 +344,7 @@ export const LifeCard = memo(function LifeCard({
   // why: the total sits over the name, between the grid in one corner and the bag in the other, so it clears only the name unless it is wide enough to reach over the grid, as on a compact seat.
   const cornerReach = Math.max(
     Number(identityCorner.position.left ?? 0) + gridAlong,
-    identityCorner.trailing.right + 2 * (trailingButtonSize + identityMetrics.gap),
+    identityCorner.trailing.right + trailingButtonSize + identityMetrics.gap,
   )
   const textScale = Math.min(useWindowDimensions().fontScale, LIFE_MAX_FONT_SCALE)
   // why: the readout's ink at a font size, as drawn at `scale`: the total and OUT grow with the system text size up to LIFE_MAX_FONT_SCALE, while a lethal amount and its mark keep their size.
@@ -372,29 +372,31 @@ export const LifeCard = memo(function LifeCard({
             },
           })
   const uncappedLife = fontSizeFor(shownDigits)
-  const overGrid = inkAt(uncappedLife).width / 2 + stackGap > zoneRun / 2 - cornerReach
-  // why: a team zone centers its grid under the total, so the total always clears it. The strip starts its padding below `footMin`.
   const teamGrid = !!team && gridDepth > 0
-  const underLife = teamGrid
-    ? gridDepth - spacing.xxs
-    : overGrid
-      ? footRow
-      : (identityRowHeight + markArt.height) / 2
-  const pairBottom = contentHigh - footMin - underLife - stackGap
   const stacked = (headMark || teamGrid) && cardSize.width > 0
   const stackMark = headMark ? { height: markArt.height, gap: markGap } : { height: 0, gap: 0 }
-  // why: the total gets whatever the mark, the gaps and what sits under it leave.
-  const lifeRoom = stacked ? pairBottom - headMarkTop - stackMark.height - stackMark.gap : undefined
   // why: the drawn ink grows linearly with the font, plus a fixed line under an out seat's total, so the largest font that fits solves that line.
   const inkPerPoint = (inkAt(200).height - inkAt(100).height) / 100
   const inkFixed = inkAt(100).height - 100 * inkPerPoint
-  // why: a seat reused by a smaller board first draws at its old card size, which can leave no room, and Android throws on a font of 0.
-  const resolvedLifeFontSize = Math.min(
-    uncappedLife,
-    lifeRoom === undefined
-      ? Number.POSITIVE_INFINITY
-      : Math.max((lifeRoom - inkFixed) / inkPerPoint, LIFE_FONT_MIN),
-  )
+  // why: the total gets whatever the mark, the gaps and what sits under it leave.
+  const lifeOver = (underLife: number) => {
+    const pairBottom = contentHigh - footMin - underLife - stackGap
+    const lifeRoom = pairBottom - headMarkTop - stackMark.height - stackMark.gap
+    // why: a seat reused by a smaller board first draws at its old card size, which can leave no room, and Android throws on a font of 0.
+    const fits = stacked
+      ? Math.max((lifeRoom - inkFixed) / inkPerPoint, LIFE_FONT_MIN)
+      : Number.POSITIVE_INFINITY
+    return { pairBottom, fontSize: Math.min(uncappedLife, fits) }
+  }
+  const overName = lifeOver((identityRowHeight + markArt.height) / 2)
+  // why: measured at the size the total draws over the name, since a short seat's height cap can already keep it clear of the corners.
+  const overGrid = inkAt(overName.fontSize).width / 2 + stackGap > zoneRun / 2 - cornerReach
+  // why: a team zone centers its grid under the total, so the total always clears it. The strip starts its padding below `footMin`.
+  const { pairBottom, fontSize: resolvedLifeFontSize } = teamGrid
+    ? lifeOver(gridDepth - spacing.xxs)
+    : overGrid
+      ? lifeOver(footRow)
+      : overName
 
   const [editorOpen, setEditorOpen] = useState(false)
   const calculator = !!playSystemRules(system).counter.calculator
