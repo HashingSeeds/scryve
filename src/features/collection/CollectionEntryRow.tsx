@@ -2,7 +2,7 @@ import { TouchableOpacity, View } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 
 import { CardImage } from "@/components/CardImage"
-import { Icon } from "@/components/Icon"
+import { SelectBox } from "@/components/SelectBox"
 import { Text } from "@/components/Text"
 import { formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -10,7 +10,6 @@ import { catalogDb } from "@/storage/catalogDb"
 import type { StoredCollectionEntry } from "@/storage/localDbTypes"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
-import { accessibleForeground } from "@/utils/colorContrast"
 
 import { useCatalogSync } from "./catalogSync"
 import { updateCollectionEntry } from "./collectionStore"
@@ -95,7 +94,7 @@ export function CollectionEntryRow({
   selected?: boolean
   onPress: () => void
 }) {
-  const { themed, theme } = useAppTheme()
+  const { themed } = useAppTheme()
   const selecting = selected !== undefined
   const thumbnail = resolveCollectionEntryThumbnail(entry)
   const catalogGame = localizedCatalogGame(entry.game, entry.language)
@@ -145,11 +144,7 @@ export function CollectionEntryRow({
         {selecting ? (
           <>
             <Text size="sm" text={entry.quantity} style={$quantity} />
-            <View style={[themed($box), selected && themed($checkedBox)]}>
-              {selected ? (
-                <Icon icon="check" size={16} color={accessibleForeground(theme.colors.tint)} />
-              ) : null}
-            </View>
+            <SelectBox selected={selected} />
           </>
         ) : null}
       </TouchableOpacity>
@@ -210,18 +205,5 @@ const $step: ViewStyle = {
   justifyContent: "center",
 }
 const $stepGlyph: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.brandText })
-const $box: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
-  width: 22,
-  height: 22,
-  borderRadius: radius.sm,
-  borderWidth: 1.5,
-  borderColor: colors.border,
-  alignItems: "center",
-  justifyContent: "center",
-})
-const $checkedBox: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  borderColor: colors.tint,
-  backgroundColor: colors.tint,
-})
 // why: a minimum width keeps the − button still while a count stays under three digits.
 const $quantity: TextStyle = { minWidth: 28, textAlign: "center", fontVariant: ["tabular-nums"] }

@@ -45,6 +45,7 @@ import { Header, HEADER_HEIGHT } from "@/components/Header"
 import { Icon, type IconTypes } from "@/components/Icon"
 import { List } from "@/components/List"
 import { SectionHeader } from "@/components/NumberLane"
+import { $pressAction, $pressPopover, PressPopover } from "@/components/PressMenu"
 import { Screen } from "@/components/Screen"
 import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
@@ -97,7 +98,6 @@ import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { useAppTheme } from "@/theme/context"
-import { startFromLeft } from "@/theme/direction"
 import { radius } from "@/theme/radius"
 import { spacing } from "@/theme/spacing"
 import type { ThemedStyle } from "@/theme/types"
@@ -908,7 +908,6 @@ function ScanSession({
   const [openSwipeId, setOpenSwipeId] = useState<number>()
   const [reviewMenu, setReviewMenu] = useState<{ card: ScannedCard; x: number; y: number }>()
   const [reviewSheetBounds, setReviewSheetBounds] = useState({ width: 0, height: 0 })
-  const [reviewPopoverHeight, setReviewPopoverHeight] = useState(168)
   const reviewSheetRef = useRef<View>(null)
   type PendingUndo = {
     card: ScannedCard
@@ -3026,6 +3025,45 @@ function ScanSession({
     void close()
   }
 
+  const reviewMenuActions = (target: ScannedCard): DeckAction[] => [
+    ...(canEditPrinting(target)
+      ? [
+          {
+            id: "printing",
+            label: translate("decks:cardScan.editPrinting"),
+            onPress: () => setPickingPrinting({ card: target }),
+          },
+        ]
+      : []),
+    ...(deck &&
+    target.slot?.kind === "extra" &&
+    onReplaceExtra &&
+    replaceTargets?.({ id: target.id, name: target.name, cardId: target.cardId }).length
+      ? [
+          {
+            id: "replace",
+            label: translate("decks:cardScan.replaceAction"),
+            onPress: () => setReplacingCard(target),
+          },
+        ]
+      : []),
+    ...(removeCard
+      ? [
+          {
+            id: "wrong-card",
+            label: translate("decks:cardScan.wrongCard"),
+            onPress: () => setSearching({ replacing: target }),
+          },
+          {
+            id: "remove",
+            label: translate("decks:cardScan.remove"),
+            destructive: true,
+            onPress: () => removeFromReview(target),
+          },
+        ]
+      : []),
+  ]
+
   const canAsk = permission?.canAskAgain !== false
   // why: undefined shows nothing; an empty price says there is none.
   function shownPrice(card: ScannedCard): { price?: CardPrice } | undefined {
@@ -4274,122 +4312,18 @@ function ScanSession({
                   <Button testID="card-scan-undo" tx="common:undo" onPress={undoRemove} />
                 </View>
               ) : null}
-              {reviewMenu
-                ? (() => {
-                    const sheetW = reviewSheetBounds.width
-                    const sheetH = reviewSheetBounds.height
-                    const popW = sheetW > 0 ? Math.min(232, Math.max(180, sheetW - 16)) : 232
-                    const rawLeft =
-                      sheetW > 0
-                        ? Math.min(Math.max(reviewMenu.x - popW / 2, 8), sheetW - popW - 8)
-                        : 8
-                    const start = sheetW > 0 ? startFromLeft(rawLeft, popW, sheetW) : 8
-                    const placeAbove =
-                      sheetH > 0 && reviewMenu.y + 14 + reviewPopoverHeight > sheetH - 76
-                    const top = placeAbove
-                      ? Math.max(8, reviewMenu.y - reviewPopoverHeight - 14)
-                      : reviewMenu.y + 14
-                    const arrowLeft = Math.min(Math.max(reviewMenu.x - rawLeft - 6, 16), popW - 28)
-                    const arrowStart = startFromLeft(arrowLeft, 12, popW)
-                    const target = reviewMenu.card
-                    return (
-                      <>
-                        <Pressable
-                          testID="card-scan-review-menu-backdrop"
-                          style={$reviewMenuScrim}
-                          accessibilityRole="button"
-                          accessibilityLabel={translate("common:close")}
-                          onPress={() => setReviewMenu(undefined)}
-                        />
-                        <View
-                          testID="card-scan-review-menu"
-                          style={[themed($reviewPopover), { width: popW, start, top }]}
-                          onLayout={(event) =>
-                            setReviewPopoverHeight(event.nativeEvent.layout.height)
-                          }
-                        >
-                          <View
-                            pointerEvents="none"
-                            style={[
-                              themed($reviewPopoverArrow),
-                              placeAbove ? $reviewPopoverArrowBottom : $reviewPopoverArrowTop,
-                              { start: arrowStart },
-                            ]}
-                          />
-                          <View style={themed($reviewPopoverHeader)}>
-                            <Text
-                              size="xs"
-                              weight="semiBold"
-                              numberOfLines={1}
-                              text={cardLabel(target)}
-                            />
-                          </View>
-                          {canEditPrinting(target) ? (
-                            <TouchableOpacity
-                              accessibilityRole="button"
-                              style={themed($reviewPopoverAction)}
-                              onPress={() => {
-                                setReviewMenu(undefined)
-                                setPickingPrinting({ card: target })
-                              }}
-                            >
-                              <Text size="sm" weight="medium" tx="decks:cardScan.editPrinting" />
-                            </TouchableOpacity>
-                          ) : null}
-                          {deck &&
-                          target.slot?.kind === "extra" &&
-                          replaceTargets &&
-                          onReplaceExtra &&
-                          replaceTargets({
-                            id: target.id,
-                            name: target.name,
-                            cardId: target.cardId,
-                          }).length > 0 ? (
-                            <TouchableOpacity
-                              accessibilityRole="button"
-                              style={themed($reviewPopoverAction)}
-                              onPress={() => {
-                                setReviewMenu(undefined)
-                                setReplacingCard(target)
-                              }}
-                            >
-                              <Text size="sm" weight="medium" tx="decks:cardScan.replaceAction" />
-                            </TouchableOpacity>
-                          ) : null}
-                          {removeCard ? (
-                            <>
-                              <TouchableOpacity
-                                accessibilityRole="button"
-                                style={themed($reviewPopoverAction)}
-                                onPress={() => {
-                                  setReviewMenu(undefined)
-                                  setSearching({ replacing: target })
-                                }}
-                              >
-                                <Text size="sm" weight="medium" tx="decks:cardScan.wrongCard" />
-                              </TouchableOpacity>
-                              <TouchableOpacity
-                                accessibilityRole="button"
-                                style={themed($reviewPopoverAction)}
-                                onPress={() => {
-                                  setReviewMenu(undefined)
-                                  removeFromReview(target)
-                                }}
-                              >
-                                <Text
-                                  size="sm"
-                                  weight="semiBold"
-                                  style={{ color: theme.colors.error }}
-                                  tx="decks:cardScan.remove"
-                                />
-                              </TouchableOpacity>
-                            </>
-                          ) : null}
-                        </View>
-                      </>
-                    )
-                  })()
-                : null}
+              {reviewMenu ? (
+                <PressPopover
+                  testID="card-scan-review-menu"
+                  title={cardLabel(reviewMenu.card)}
+                  x={reviewMenu.x}
+                  y={reviewMenu.y}
+                  bounds={reviewSheetBounds}
+                  bottomInset={76}
+                  onClose={() => setReviewMenu(undefined)}
+                  actions={reviewMenuActions(reviewMenu.card)}
+                />
+              ) : null}
               <Button
                 testID="card-scan-keep-scanning"
                 preset="primary"
@@ -4487,7 +4421,7 @@ function ScanSession({
                   testID={`deck-action-${choice.key}`}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  style={[themed($reviewPopoverAction), $barPopoverRow]}
+                  style={[themed($pressAction), $barPopoverRow]}
                   onPress={() => {
                     const target = pickingFinish
                     setPickingFinish(undefined)
@@ -4914,7 +4848,7 @@ function ScanPopover({
         testID={`card-scan-${name}-sheet`}
         entering={reducedMotion ? undefined : FadeIn.duration(140)}
         exiting={reducedMotion ? undefined : FadeOut.duration(110)}
-        style={[themed($reviewPopover), style]}
+        style={[themed($pressPopover), style]}
       >
         {children}
       </Animated.View>
@@ -4962,7 +4896,7 @@ function ScanPopoverRow({
       accessibilityHint={note}
       accessibilityState={{ selected, disabled: Boolean(blocked) }}
       disabled={Boolean(blocked)}
-      style={[themed($reviewPopoverAction), $barPopoverRow]}
+      style={[themed($pressAction), $barPopoverRow]}
       onPress={onPress}
     >
       <View style={$popoverLabel}>
@@ -5222,53 +5156,6 @@ const $reviewMenuScrim: ViewStyle = {
   backgroundColor: "rgba(0,0,0,0.45)",
   zIndex: 10,
 }
-const $reviewPopover: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  position: "absolute",
-  zIndex: 11,
-  backgroundColor: colors.palette.neutral200,
-  borderRadius: radius.lg,
-  borderWidth: 1,
-  borderColor: colors.border,
-  padding: spacing.xs,
-  gap: 2,
-  shadowColor: "#000000",
-  shadowOpacity: 0.45,
-  shadowRadius: 16,
-  shadowOffset: { width: 0, height: 8 },
-  elevation: 12,
-})
-const $reviewPopoverArrow: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  position: "absolute",
-  width: 12,
-  height: 12,
-  backgroundColor: colors.palette.neutral200,
-  borderColor: colors.border,
-  transform: [{ rotate: "45deg" }],
-})
-const $reviewPopoverArrowTop: ViewStyle = {
-  top: -7,
-  borderTopWidth: 1,
-  borderStartWidth: 1,
-}
-const $reviewPopoverArrowBottom: ViewStyle = {
-  bottom: -7,
-  borderBottomWidth: 1,
-  borderEndWidth: 1,
-}
-const $reviewPopoverHeader: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  paddingHorizontal: spacing.xs,
-  paddingTop: spacing.xxxs,
-  paddingBottom: spacing.xs,
-  borderBottomWidth: 1,
-  borderBottomColor: colors.separator,
-  marginBottom: 2,
-})
-const $reviewPopoverAction: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  minHeight: 40,
-  justifyContent: "center",
-  paddingHorizontal: spacing.xs,
-  borderRadius: radius.sm,
-})
 const $reviewRow: ThemedStyle<ViewStyle> = ({ colors }) => ({
   minHeight: REVIEW_ROW_HEIGHT,
   flexDirection: "row",

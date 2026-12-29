@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
-import type { TextStyle, ViewStyle } from "react-native"
+import type { TextStyle, TouchableOpacityProps, ViewStyle } from "react-native"
 import { Platform, Pressable, ScrollView, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useConvex } from "convex/react"
@@ -10,10 +10,13 @@ import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
 import { CardFocusDialog, type BuyPrinting } from "@/components/CardFocusDialog"
 import { ChoiceButton } from "@/components/ChoiceButton"
+import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
 import { DialogCard } from "@/components/DialogCard"
 import { Icon, PressableIcon } from "@/components/Icon"
 import { NUMBER_LANE_WIDTH, SectionHeader, TrailingNumber } from "@/components/NumberLane"
+import { PressMenu } from "@/components/PressMenu"
+import { SelectBox } from "@/components/SelectBox"
 import { SelectField } from "@/components/SelectField"
 import { Tabs } from "@/components/Tabs"
 import { Text } from "@/components/Text"
@@ -64,6 +67,7 @@ import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { convexErrorMessage } from "@/utils/convexError"
 import { storage } from "@/utils/storage"
+import { useCloseOnBack } from "@/utils/useCloseOnBack"
 
 import {
   bestCardPrice,
@@ -85,7 +89,7 @@ import {
   exportCollectionText,
   importCollectionText,
 } from "./collectionImportExport"
-import { listPlaces, placeActions } from "./collectionPlaces"
+import { listPlaces, placeActions, type PlaceItem, type PlaceMenu } from "./collectionPlaces"
 import type { ScanPlace } from "./CollectionScanner"
 import {
   addCollectionCard,
@@ -246,6 +250,10 @@ function CollectionView({
   const [view, setView] = useState<Opened>()
   const [showsUnconfirmed, setShowsUnconfirmed] = useState(false)
   const [selection, setSelection] = useState<ReadonlySet<string>>()
+  const [placeSelection, setPlaceSelection] = useState<ReadonlyMap<string, PlaceItem>>()
+  const [placeMenu, setPlaceMenu] = useState<PlaceMenu>()
+  const [deleting, setDeleting] = useState<{ items: PlaceItem[]; busy?: boolean; error?: string }>()
+  useCloseOnBack(active && placeSelection !== undefined, () => setPlaceSelection(undefined))
   const [sort, setSort] = useState<SortMode>("value")
   const [menu, setMenu] = useState<Menu>()
   const afterSheet = useRef<() => void>(undefined)
@@ -404,6 +412,7 @@ function CollectionView({
 
   function openView(next: Opened | undefined, unconfirmed = false) {
     setSelection(undefined)
+    setPlaceSelection(undefined)
     setShowsUnconfirmed(unconfirmed)
     if (
       next?.kind !== view?.kind ||
@@ -470,7 +479,42 @@ function CollectionView({
     else setMenu({ kind: "importExportGame" })
   }
 
+  function togglePlace(item: PlaceItem) {
+    const next = new Map(placeSelection)
+    if (!next.delete(item.id)) next.set(item.id, item)
+    setPlaceSelection(next)
+  }
+
+  async function deletePlaces(items: PlaceItem[]) {
+    setDeleting({ items, busy: true })
+    const failed: PlaceItem[] = []
+    let error: string | undefined
+    for (const item of items) {
+      try {
+        await item.remove()
+      } catch (cause) {
+        failed.push(item)
+        error ??= convexErrorMessage(cause, translate("decks:detail.deleteFailed"))
+      }
+    }
+    setPlaceSelection(
+      placeSelection && failed.length > 0
+        ? new Map(failed.map((item) => [item.id, item]))
+        : undefined,
+    )
+    setDeleting(failed.length > 0 ? { items: failed, error } : undefined)
+  }
+
   const collectionActions = (): DeckAction[] => [
+    ...(tab === "places" && !view
+      ? [
+          {
+            id: "select-places",
+            label: translate("decks:collection.select"),
+            onPress: () => setPlaceSelection(new Map()),
+          },
+        ]
+      : []),
     {
       id: "import-export",
       label: translate("decks:collection.importExport"),
@@ -553,6 +597,12 @@ function CollectionView({
 
   const placeRow = (binderId: string | undefined) => {
     const total = placeTotals.get(binderId)
+    const binder = places.find((place) => place.id === binderId)
+    const item = binder && {
+      id: binder.id,
+      name: binder.name,
+      remove: () => deleteBinderKeepingCards(binder.id),
+    }
     return (
       <PlaceRow
         key={binderId ?? "unsorted"}
@@ -561,7 +611,28 @@ function CollectionView({
         cards={total?.cards ?? 0}
         value={placeValue(total)}
         showValue={showValue}
-        onPress={() => openView({ kind: "place", binderId })}
+        selected={placeSelection && binder ? placeSelection.has(binder.id) : undefined}
+        disabled={placeSelection !== undefined && !binder}
+        onPress={() =>
+          placeSelection && item ? togglePlace(item) : openView({ kind: "place", binderId })
+        }
+        onLongPress={
+          binder && item && !placeSelection
+            ? ({ nativeEvent }) =>
+                setPlaceMenu({
+                  item,
+                  x: nativeEvent.pageX,
+                  y: nativeEvent.pageY,
+                  actions: [
+                    {
+                      id: "rename",
+                      label: translate("decks:collection.renamePlace"),
+                      onPress: () => openDialog({ kind: "name", binder }),
+                    },
+                  ],
+                })
+            : undefined
+        }
       />
     )
   }
@@ -1030,6 +1101,7 @@ function CollectionView({
         cards={totals.cards}
         value={placeValue(totals)}
         showValue={showValue}
+        disabled={placeSelection !== undefined}
         onPress={() => openView({ kind: "all" })}
       />
       {savedHereOnly && Platform.OS === "android" ? (
@@ -1055,6 +1127,9 @@ function CollectionView({
             ownerId={ownerId}
             onSelect={onSelectDeck}
             onAddDeck={onAddDeck}
+            selection={placeSelection}
+            onToggle={togglePlace}
+            onMenu={setPlaceMenu}
           />
         </View>
       ) : null}
@@ -1321,6 +1396,70 @@ function CollectionView({
             onPress={() => setMenu({ kind: "move", ids: [...selected] })}
           />
         </View>
+      ) : null}
+
+      {placeSelection ? (
+        <View style={themed([$selectionBar, $placeSelectionBar])}>
+          <Button
+            testID="places-select-cancel"
+            tx="common:cancel"
+            style={$flex1}
+            onPress={() => setPlaceSelection(undefined)}
+          />
+          <Button
+            testID="places-delete-selected"
+            preset="destructive"
+            style={$flex1}
+            text={translate("decks:collection.deleteSelected", { count: placeSelection.size })}
+            disabled={placeSelection.size === 0}
+            onPress={() => setDeleting({ items: [...placeSelection.values()] })}
+          />
+        </View>
+      ) : null}
+
+      <PressMenu
+        menu={
+          placeMenu && {
+            testID: "place-menu",
+            title: placeMenu.item.name,
+            x: placeMenu.x,
+            y: placeMenu.y,
+            onClose: () => setPlaceMenu(undefined),
+            actions: [
+              ...placeMenu.actions,
+              {
+                id: "select",
+                label: translate("decks:collection.select"),
+                onPress: () => togglePlace(placeMenu.item),
+              },
+              {
+                id: "delete",
+                label: translate("common:delete"),
+                destructive: true,
+                onPress: () => setDeleting({ items: [placeMenu.item] }),
+              },
+            ],
+          }
+        }
+      />
+      {deleting ? (
+        <ConfirmDialog
+          visible
+          destructive
+          busy={deleting.busy}
+          title={
+            deleting.items.length === 1
+              ? translate("decks:collection.deleteItemTitle", { name: deleting.items[0].name })
+              : translate("decks:collection.deleteItemsTitle", { count: deleting.items.length })
+          }
+          message={translate("decks:collection.deleteItemsBody")}
+          notice={deleting.error ? <AlertNote text={deleting.error} /> : undefined}
+          confirmText={translate("common:delete")}
+          confirmTestID="places-confirm-delete"
+          backdropAccessibilityLabel={translate("common:cancel")}
+          onClose={() => setDeleting(undefined)}
+          onConfirm={() => void deletePlaces(deleting.items)}
+        />
       ) : null}
 
       <DeckActionsSheet
@@ -1761,7 +1900,10 @@ function PlaceRow({
   cards,
   value,
   showValue = true,
+  selected,
+  disabled,
   onPress,
+  onLongPress,
   testID,
 }: {
   name: string
@@ -1769,21 +1911,31 @@ function PlaceRow({
   cards: number
   value: string
   showValue?: boolean
+  selected?: boolean
+  disabled?: boolean
   onPress: () => void
+  onLongPress?: TouchableOpacityProps["onLongPress"]
   testID: string
 }) {
   const { themed, theme } = useAppTheme()
   return (
     <TouchableOpacity
       testID={testID}
-      accessibilityRole="button"
-      style={themed($placeRow)}
+      accessibilityRole={selected === undefined ? "button" : "checkbox"}
+      accessibilityState={{ checked: selected, disabled }}
+      disabled={disabled}
+      style={[themed($placeRow), disabled && $dimmed]}
       onPress={onPress}
+      onLongPress={onLongPress}
     >
       <Text weight="medium" numberOfLines={2} style={$flex1} text={name} />
       <TrailingNumber size="sm" value={cards} style={$placeCards} />
       {showValue ? <TrailingNumber size="sm" value={value} style={$placeValue} /> : null}
-      <Icon icon="caretRight" size={14} color={theme.colors.textDim} />
+      {selected === undefined ? (
+        <Icon icon="caretRight" size={14} color={theme.colors.textDim} />
+      ) : (
+        <SelectBox selected={selected} />
+      )}
       {detail ? <Text size="meta" tone="dim" style={$placeDetail} text={detail} /> : null}
     </TouchableOpacity>
   )
@@ -1876,6 +2028,7 @@ const $placeRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderBottomWidth: 1,
   borderBottomColor: colors.separator,
 })
+const $dimmed: ViewStyle = { opacity: 0.4 }
 const $placeDetail: TextStyle = { width: "100%" }
 const $placeCards: TextStyle = { width: "auto", minWidth: NUMBER_LANE_WIDTH }
 const $placeValue: TextStyle = { width: "auto", minWidth: 80 }
@@ -1890,6 +2043,10 @@ const $selectionBar: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderTopWidth: 1,
   borderTopColor: colors.separator,
   backgroundColor: colors.background,
+})
+const $placeSelectionBar: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  gap: spacing.xs,
 })
 const $addButton: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({
   minWidth: 40,
