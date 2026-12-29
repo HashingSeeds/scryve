@@ -125,10 +125,6 @@ export function framedLineObjectsFromCardBottom(
   return chosen.sort((a, b) => downTheCard(a) - downTheCard(b)).map(({ line }) => line)
 }
 
-export function framedLinesFromCardBottom(photo: CardPhotoText, framing: ScanFraming): string[] {
-  return framedLineObjectsFromCardBottom(photo, framing).map((line) => line.text)
-}
-
 export function outlinedCardInView(photo: CardPhotoText, view: Size) {
   const corners = photo.cardCorners
   if (corners?.length !== 4 || photo.width > photo.height !== view.width > view.height)
