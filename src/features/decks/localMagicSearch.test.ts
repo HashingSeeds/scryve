@@ -47,6 +47,11 @@ const search = (text: string, filters: Partial<MagicSearch> = {}) => {
   return found && { named: found.named.map((c) => c.name), found: found.found.map((c) => c.name) }
 }
 
+test("a typed AND goes to Scryfall, and an ordinary and stays on the phone", () => {
+  expect(search("dragon AND hoard")).toBeUndefined()
+  expect(search("dragon and hoard")).toBeDefined()
+})
+
 test("names holding every typed word come back A to Z, after the closest names", () => {
   expect(search("dragon")?.found).toEqual([
     "Ancient Copper Dragon",

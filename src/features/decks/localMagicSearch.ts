@@ -18,7 +18,8 @@ import {
 import { MAGIC_CARD_FILTERS, type CardFilterDefinition } from "../../../convex/lib/systems"
 import { stemRuleWord } from "../rules/comprehensiveRules"
 
-export const SCRYFALL_SYNTAX = /[:=<>!"()]|(^|\s)-|(^|\s)or(\s|$)/i
+/** why: a typed "AND" is a Scryfall operator, while "and" is just a word in a player's question. */
+export const SCRYFALL_SYNTAX = /[:=<>!"()]|(^|\s)-|(^|\s)([oO][rR]|AND)(\s|$)/
 export const NAME_MATCHES = 20
 /** why: a search on every keystroke drops frames on a phone unless it stops early. */
 export const TYPING_RESULTS = 60

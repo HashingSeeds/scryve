@@ -28,14 +28,21 @@ function savedMeta() {
   }
 }
 
-export async function fetchMagicCards(fetcher: typeof fetch = fetch): Promise<MagicCards> {
+/** why: `onOutdated` gets a saved file that only lacks effects, so cards show at once instead of waiting for the newer file. */
+export async function fetchMagicCards(
+  fetcher: typeof fetch = fetch,
+  onOutdated?: (cards: MagicCards) => void,
+): Promise<MagicCards> {
   const meta = savedMeta()
   const readSaved = meta && savedMagicCards()
+  let saved: MagicCards | undefined
   if (readSaved && Date.now() - meta.checkedAt < MAX_AGE_MS) {
-    const saved = parseMagicCards(await readSaved())
+    saved = parseMagicCards(await readSaved())
     // why: a file saved before legality, card text or effects were added keeps those searches off the device, so look for a newer one now.
-    if (saved.knowsLegality && saved.textCards.length > 0 && saved.effectIndex.size > 0)
-      return saved
+    if (saved.knowsLegality && saved.textCards.length > 0) {
+      if (saved.effectIndex.size > 0) return saved
+      onOutdated?.(saved)
+    }
   }
   const response = await fetcher(
     MAGIC_DATASET_URL,
@@ -44,7 +51,7 @@ export async function fetchMagicCards(fetcher: typeof fetch = fetch): Promise<Ma
   if (readSaved && (response?.status === 304 || !response?.ok)) {
     if (response?.status === 304)
       saveString(META_KEY, JSON.stringify({ ...meta, checkedAt: Date.now() }))
-    return parseMagicCards(await readSaved())
+    return saved ?? parseMagicCards(await readSaved())
   }
   if (!response?.ok)
     throw new Error(`Magic card file unavailable (${response?.status ?? "offline"})`)
@@ -91,18 +98,16 @@ export function subscribeMagicCards(listener: () => void) {
 /** why: the parsed file is tens of MB, so a session keeps one copy and every search screen shares it. */
 function loadMagicCards() {
   if (loading) return loading
-  const pending = fetchMagicCards()
+  const show = (cards: MagicCards) => {
+    if (loading !== pending) return
+    loaded = cards
+    notifyListeners()
+  }
+  const pending = fetchMagicCards(fetch, show)
   loading = pending
-  void pending.then(
-    (cards) => {
-      if (loading !== pending) return
-      loaded = cards
-      notifyListeners()
-    },
-    () => {
-      if (loading === pending) loading = undefined
-    },
-  )
+  void pending.then(show, () => {
+    if (loading === pending) loading = undefined
+  })
   return pending
 }
 
