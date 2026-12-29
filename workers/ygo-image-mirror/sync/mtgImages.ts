@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 
@@ -37,6 +37,7 @@ export async function downloadMtgImages(options: SyncOptions) {
     Array.from({ length: DOWNLOADS_AT_ONCE }, async () => {
       for (let next = queue.pop(); next; next = queue.pop()) {
         const [key, url] = next
+        const path = join(options.outDir, key)
         try {
           const image = await fetcher(url, {
             headers: SCRYFALL_HEADERS,
@@ -44,10 +45,10 @@ export async function downloadMtgImages(options: SyncOptions) {
           })
           if (!image.ok || image.headers.get("content-type") !== "image/webp")
             throw new Error(`Image returned status ${image.status}`)
-          const path = join(options.outDir, key)
           await mkdir(dirname(path), { recursive: true })
           await writeFile(path, new Uint8Array(await image.arrayBuffer()))
         } catch {
+          await rm(path, { force: true })
           failed += 1
         }
       }

@@ -38,7 +38,6 @@ const COPIED_SIZES: Record<string, string> = {
   thumb: "thumb",
 }
 
-/** why: the key holds Scryfall's version, so a changed image misses our copy and loads from Scryfall until the next sync, never showing the old one. */
 export function copiedScryfallImage(url: string) {
   const match =
     /^https:\/\/cards\.scryfall\.io\/(normal|grid|small|thumb)\/(front\/.+)\.(?:jpg|webp)\?(\d+)$/.exec(
