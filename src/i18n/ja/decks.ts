@@ -419,6 +419,14 @@ export default {
   },
   cardScan: {
     title: "カードをスキャン",
+    evals: {
+      recording: "● {{system}}",
+      title: "ラベルは正しいですか？",
+      detail: "この記録はスキャンライブラリに送られます。",
+      confirm: "ラベルは正しい",
+      unchecked: "未確認のまま送信",
+      delete: "記録を削除",
+    },
     loading: "カード名を読み込み中…",
     catalogOffline: "オンラインにしてカード名を取得してください",
     catalogRetry: "ダウンロード失敗。再試行",

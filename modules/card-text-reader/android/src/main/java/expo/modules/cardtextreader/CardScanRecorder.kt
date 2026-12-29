@@ -1,0 +1,146 @@
+package expo.modules.cardtextreader
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.ImageFormat
+import android.graphics.Rect
+import android.graphics.YuvImage
+import android.media.ExifInterface
+import android.media.Image
+import android.os.SystemClock
+import androidx.camera.core.AspectRatio
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import java.io.File
+import java.net.URI
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class CardCaptureOptions(
+  val directory: File,
+  val videoBitsPerSecond: Int,
+  val frameEveryMs: Long,
+  val frameQuality: Int,
+)
+
+internal fun parseCaptureOptions(raw: Map<String, Any>?): CardCaptureOptions? {
+  val directory = runCatching { File(URI(raw?.get("directory") as String)) }.getOrNull() ?: return null
+  fun number(key: String) = (raw?.get(key) as? Number)?.toDouble()
+  return CardCaptureOptions(
+    directory,
+    videoBitsPerSecond = number("videoBitsPerSecond")?.toInt() ?: 0,
+    frameEveryMs = number("frameEveryMs")?.toLong() ?: 0,
+    frameQuality = ((number("frameQuality") ?: 0.95) * 100).toInt().coerceIn(1, 100),
+  )
+}
+
+/** Where a moment falls in a video whose recording pauses, so paused time is not in the file. */
+internal class VideoClock(private val startedAt: Long) {
+  private var pausedAt: Long? = null
+  private var pausedMs = 0L
+
+  fun pause(now: Long) {
+    if (pausedAt == null) pausedAt = now
+  }
+
+  fun resume(now: Long) {
+    pausedAt?.let { pausedMs += now - it }
+    pausedAt = null
+  }
+
+  fun position(now: Long) = maxOf(0L, (pausedAt ?: now) - startedAt - pausedMs)
+}
+
+/** Saves the camera feed as video and the frames the scanner reads as JPEGs. */
+class CardScanRecorder(private val context: Context, private val options: CardCaptureOptions) {
+  private val stills = Executors.newSingleThreadExecutor()
+  private val savingStill = AtomicBoolean(false)
+  private var lastStillAt = 0L
+  private var recording: Recording? = null
+  @Volatile private var video: Pair<String, VideoClock>? = null
+
+  val videoCapture: VideoCapture<Recorder>? = if (options.videoBitsPerSecond <= 0) null else {
+    VideoCapture.withOutput(
+      Recorder.Builder()
+        .setAspectRatio(AspectRatio.RATIO_4_3)
+        .setQualitySelector(
+          QualitySelector.from(Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.HD)),
+        )
+        .setTargetVideoEncodingBitRate(options.videoBitsPerSecond)
+        .build(),
+    )
+  }
+
+  fun start() {
+    val capture = videoCapture ?: return
+    if (recording != null) return
+    val name = "video-${System.currentTimeMillis()}.mp4"
+    val part = File(options.directory, "$name.part")
+    recording = capture.output
+      .prepareRecording(context, FileOutputOptions.Builder(part).build())
+      .start(context.mainExecutor) { event ->
+        val now = SystemClock.elapsedRealtime()
+        when (event) {
+          is VideoRecordEvent.Start -> video = name to VideoClock(now)
+          is VideoRecordEvent.Pause -> video?.second?.pause(now)
+          is VideoRecordEvent.Resume -> video?.second?.resume(now)
+          is VideoRecordEvent.Finalize -> part.renameTo(File(options.directory, name))
+        }
+      }
+  }
+
+  fun setPaused(paused: Boolean) {
+    if (paused) recording?.pause() else recording?.resume()
+  }
+
+  /** Says where in the video this read frame is, and saves the frame itself when one is due. */
+  @SuppressLint("UnsafeOptInUsageError")
+  fun note(image: Image, width: Int, height: Int, rotation: Int, now: Long): Map<String, Any> {
+    val note = mutableMapOf<String, Any>()
+    video?.let { (name, clock) ->
+      note["video"] = name
+      note["videoMs"] = clock.position(now).toDouble()
+    }
+    val due = options.frameEveryMs > 0 && now - lastStillAt >= options.frameEveryMs
+    if (!due || !savingStill.compareAndSet(false, true)) return note
+    lastStillAt = now
+    val file = File(options.directory, "frame-${System.currentTimeMillis()}.jpg")
+    val bytes = nv21(image, SensorCrop(0, 0, width, height, 0, 0))
+    // why: ML Kit reads the same buffers next, from wherever their position was left.
+    image.planes.forEach { it.buffer.rewind() }
+    stills.execute {
+      runCatching {
+        file.outputStream().use {
+          YuvImage(bytes, ImageFormat.NV21, width, height, null)
+            .compressToJpeg(Rect(0, 0, width, height), options.frameQuality, it)
+        }
+        val orientation = when (rotation) {
+          90 -> ExifInterface.ORIENTATION_ROTATE_90
+          180 -> ExifInterface.ORIENTATION_ROTATE_180
+          270 -> ExifInterface.ORIENTATION_ROTATE_270
+          else -> ExifInterface.ORIENTATION_NORMAL
+        }
+        ExifInterface(file.path).apply {
+          setAttribute(ExifInterface.TAG_ORIENTATION, orientation.toString())
+          saveAttributes()
+        }
+      }
+      savingStill.set(false)
+    }
+    note["frame"] = file.name
+    return note
+  }
+
+  fun finish() {
+    recording?.stop()
+    recording = null
+    video = null
+    stills.shutdown()
+  }
+}

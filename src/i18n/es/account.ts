@@ -129,6 +129,13 @@ export default {
       label: "Actualizaciones beta",
       helper: "Recibe actualizaciones no publicadas antes que el resto. Pueden ser inestables.",
     },
+    scanEvals: {
+      label: "Grabar escaneos para evaluaciones",
+      helper:
+        "Graba la cámara mientras escaneas, sin sonido, y lo envía a la biblioteca de escaneos.",
+      sendTo: "Enviar a",
+      share: "Aún sin enviar: {{megabytes}} MB. Compártelo de otra forma",
+    },
     backToPreview: "Volver a la vista previa",
     backToPreviewFailed: "No se pudo volver a la vista previa. Inténtalo de nuevo.",
     copyDebugInfo: "Copiar información de depuración",

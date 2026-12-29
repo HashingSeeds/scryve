@@ -130,6 +130,13 @@ export default {
       helper:
         "Reçoit les mises à jour non publiées avant tout le monde. Elles peuvent être instables.",
     },
+    scanEvals: {
+      label: "Enregistrer les scans pour évaluation",
+      helper:
+        "Enregistre la caméra pendant que vous scannez, sans son, et l’envoie à la bibliothèque de scans.",
+      sendTo: "Envoyer vers",
+      share: "Pas encore envoyé : {{megabytes}} Mo. Partager autrement",
+    },
     backToPreview: "Retour à l’aperçu",
     backToPreviewFailed: "Impossible de revenir à l’aperçu. Réessayez.",
     copyDebugInfo: "Copier les infos de débogage",

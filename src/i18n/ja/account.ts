@@ -126,6 +126,12 @@ export default {
       label: "ベータ版アップデート",
       helper: "未公開のアップデートをいち早く受け取れます。動作が不安定な場合があります。",
     },
+    scanEvals: {
+      label: "評価用にスキャンを記録",
+      helper: "スキャン中に音声なしでカメラを録画し、スキャンライブラリに送信します。",
+      sendTo: "送信先",
+      share: "未送信：{{megabytes}}MB。別の方法で共有",
+    },
     backToPreview: "プレビューに戻る",
     backToPreviewFailed: "プレビューに戻れませんでした。もう一度お試しください。",
     copyDebugInfo: "デバッグ情報をコピー",

@@ -444,6 +444,14 @@ export default {
   },
   cardScan: {
     title: "Scanner des cartes",
+    evals: {
+      recording: "● {{system}}",
+      title: "Les étiquettes sont-elles correctes ?",
+      detail: "Cet enregistrement va dans la bibliothèque de scans.",
+      confirm: "Les étiquettes sont correctes",
+      unchecked: "Envoyer sans vérifier",
+      delete: "Supprimer l’enregistrement",
+    },
     loading: "Chargement des noms de cartes…",
     catalogOffline: "Connectez-vous pour obtenir les noms de cartes",
     catalogRetry: "Échec du téléchargement. Réessayer",
