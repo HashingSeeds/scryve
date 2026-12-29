@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
 
+import { CardFocusDialog } from "@/components/CardFocusDialog"
+import { saveCardDetails } from "@/features/decks/cardDetailsCache"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 
@@ -13,8 +15,12 @@ jest.mock("convex/react", () => ({
   useConvexConnectionState: () => ({ isWebSocketConnected: false }),
 }))
 
+const mockCatalogSync = jest.fn((_game: string, _enabled?: boolean) => ({
+  version: 1,
+  syncing: false,
+}))
 jest.mock("./catalogSync", () => ({
-  useCatalogSync: () => ({ version: 1, syncing: false }),
+  useCatalogSync: (game: string, enabled?: boolean) => mockCatalogSync(game, enabled),
 }))
 
 const printing = (printingId: string, setCode: string, finishes: string[]) => ({
@@ -40,7 +46,7 @@ const copy = {
   quantity: 1,
 }
 
-function renderCopy(overrides: { printingUnconfirmed?: boolean } = {}) {
+function renderCopy(overrides: Partial<typeof copy> & { printingUnconfirmed?: boolean } = {}) {
   const onSave = jest.fn()
   function Harness() {
     const [open, setOpen] = useState<OpenCopy<typeof copy> | undefined>({
@@ -97,4 +103,31 @@ describe("CopySheets", () => {
     await act(async () => fireEvent.press(screen.getByTestId("card-focus-printing-bar")))
     expect(await screen.findByTestId("printing-picker-confirm")).toBeTruthy()
   })
+
+  it("shows a Magic copy the details of its own printing, not another with the same card", async () => {
+    saveCardDetails({
+      "mtg:delver:": { typeLine: "Other printing" },
+      "delver-isd": { typeLine: "Own printing" },
+    })
+    renderCopy({ game: "mtg", name: "Delver", cardId: "delver", printingId: "delver-isd" })
+    expect(await screen.findByText("Own printing")).toBeTruthy()
+    expect(screen.queryByText("Other printing")).toBeNull()
+  })
+})
+
+it("opens a deck card without starting a catalog download", () => {
+  mockCatalogSync.mockClear()
+  render(
+    <ThemeProvider initialContext="dark">
+      <CardFocusDialog
+        card={{ ...copy, boardLabel: "Main deck" }}
+        visible
+        onChangePrinting={jest.fn()}
+        onClose={jest.fn()}
+        onDismissed={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(mockCatalogSync).toHaveBeenCalledWith("pokemon", false)
+  expect(mockCatalogSync).not.toHaveBeenCalledWith("pokemon", true)
 })

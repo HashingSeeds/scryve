@@ -47,7 +47,6 @@ export function CopySheets<T extends Copy>({
   const game = copy?.game ?? ""
   const { details, detailsError, detailsRetryAfterMs, retryDetails } = useCardDetails(
     copy && {
-      // why: Magic printings share a cardId but not their back art, so a cardId key would show the old printing's back.
       detailKey: cardDetailsKey(
         isScryfallSystem(game) ? { ...copy, scryfallId: copy.printingId } : copy,
         game,

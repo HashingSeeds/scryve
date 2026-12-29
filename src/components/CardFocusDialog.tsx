@@ -285,7 +285,6 @@ export function CardFocusDialog({
   const switchesPrinting = onChangePrinting !== undefined
   const showCycler =
     (showsPrices || switchesPrinting) && hasPricingCatalog && visible && card.game !== undefined
-  // why: a deck hides prices, and tapping its card must not start a catalog download.
   const syncPrintings =
     ((showsPrices && visible) || (format === "paupercommander" && visible)) &&
     hasPricingCatalog &&
