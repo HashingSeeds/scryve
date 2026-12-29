@@ -5,11 +5,6 @@ const EVENT_NAMES = [
   "outbox.drain",
   "mutation.ack",
   "error.handled",
-  "game.started",
-  "game.completed",
-  "game.dropped",
-  "deck.import",
-  "premium.blocked",
 ] as const
 
 export type TelemetryEventName = (typeof EVENT_NAMES)[number]
@@ -40,7 +35,6 @@ type SafeMetadata = {
   feature?: TelemetryFeature
   errorCode?: TelemetryErrorCode
   writeKind?: TelemetryWriteKind
-  analyticsId?: string
 }
 
 export interface TelemetryAdapter {
@@ -54,11 +48,6 @@ const isOneOf =
   <T extends string>(...values: readonly T[]) =>
   (value: unknown): boolean =>
     typeof value === "string" && (values as readonly string[]).includes(value)
-
-const LOCALLY_MINTED_ANALYTICS_ID = /^analytics_[0-9a-f]{32}$/
-
-const isLocallyMintedAnalyticsId = (value: unknown): boolean =>
-  typeof value === "string" && LOCALLY_MINTED_ANALYTICS_ID.test(value)
 
 const VALIDATORS: Record<keyof SafeMetadata, (value: unknown) => boolean> = {
   durationMs: isNonNegativeCount,
@@ -81,7 +70,6 @@ const VALIDATORS: Record<keyof SafeMetadata, (value: unknown) => boolean> = {
     "NETWORK_UNAVAILABLE",
   ),
   writeKind: isOneOf("life", "table", "commander.claim", "commander.resolve"),
-  analyticsId: isLocallyMintedAnalyticsId,
 }
 
 const RECOGNIZED_EVENT_NAMES: ReadonlySet<string> = new Set(EVENT_NAMES)
