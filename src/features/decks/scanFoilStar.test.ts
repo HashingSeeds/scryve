@@ -256,6 +256,13 @@ describe("a foil underneath while the card is being added", () => {
       ] satisfies Line[],
     ],
     [
+      "under a number and set read as one line without the language",
+      [
+        ["U 0056 TRK", 822],
+        ["TRK ★ EN", 845],
+      ] satisfies Line[],
+    ],
+    [
       "under a number, set and artist read as one line",
       [
         ["C 0056 TRK • EN 1 CARLOS D", 822],
@@ -305,6 +312,33 @@ describe("a foil underneath while the card is being added", () => {
         ["→ DAN FRAZIER", 812, { x: 200 }],
         ["TRK ★ EN", 822],
       ] satisfies Line[],
+    ],
+    [
+      "when its number, read into the same line, has no leading zeros",
+      [
+        ["C 0033", 740],
+        ["C 56 TRK ★ EN", 822],
+      ] satisfies Line[],
+    ],
+    [
+      "between another set line and its own number on a tilted card",
+      [
+        ["TRK • EN", 800],
+        ["TRK ★ EN", 810],
+        ["C 0056", 818],
+      ] satisfies Line[],
+    ],
+    [
+      "beside an artist's name level with it",
+      [
+        ["C 0056", 1610, { x: 325, height: 19 }],
+        ["TRK ★ EN", 1626, { x: 298, height: 30 }],
+        ["WDAN FRAZIER,", 1607, { x: 419, height: 35 }],
+      ] satisfies Line[],
+    ],
+    [
+      "over a copyright line that reads like a number and set",
+      [...FOIL, ["C 2026 CBS", 824, { x: 420 }]] satisfies Line[],
     ],
     [
       "when power and toughness is the only number read",

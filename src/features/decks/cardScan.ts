@@ -78,7 +78,7 @@ const LANG_PATTERN = [...COLLECTOR_LANGUAGES]
 const SET_AND_LANG = new RegExp(
   `\\b([A-Z0-9]{3,5})(?:\\s+[•·★*.-]?\\s*|\\s*[•·★*.-]\\s*)(${LANG_PATTERN})\\b`,
 )
-const SET_AND_GLUED_LANG = new RegExp(`\\b([A-Z0-9]{3,5})\\s+[•·★*.-]?(${LANG_PATTERN})(?=[A-Z])`)
+const SET_AND_GLUED_LANG = new RegExp(`\\b([A-Z0-9]{3,5})\\s+[•·★*.-](${LANG_PATTERN})(?=[A-Z])`)
 // why: Pokémon SV set boxes ("SVP EN", "PAF EN") can glue into "SVPEN 198" or "PAFEN 025/091" when OCR misses the 1px divider; requiring a 3-char set prefix and a following number (or standalone EN) prevents matching uppercase words like "RULES" as "RUL"+"ES".
 const POKEMON_GLUED_SET_LANG = new RegExp(
   `\\b([A-Z][A-Z0-9]{2})(?:(EN)(?=\\s+\\d|$)|(${LANG_PATTERN})(?=\\s+\\d))`,

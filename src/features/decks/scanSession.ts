@@ -256,9 +256,6 @@ export function holdRescan(
 
 const lineMiddle = (line: CardTextLine) => line.y + line.height / 2
 
-const sharesLeftEdge = (line: CardTextLine, setLine: CardTextLine) =>
-  Math.abs(setLine.x - line.x) <= setLine.height * 3
-
 function isSetLine(profile: CollectorScanProfile, line: CardTextLine) {
   const { setCode, language } = collectorHintFromCardBottom([line.text], profile)
   return Boolean(setCode || language)
@@ -270,6 +267,15 @@ function primaryFoilStar(profile: CollectorScanProfile, lines: readonly CardText
   const setLines = lines
     .filter((line) => isStarred(line) || isSetLine(profile, line))
     .sort((a, b) => b.y - a.y)
+  const starredSet = collectorHintFromCardBottom(
+    setLines.filter(isStarred).map((line) => line.text),
+    profile,
+  ).setCode
+  const unstarredWithoutLanguage = lines.some(
+    (line) =>
+      !isStarred(line) && starredSet && numberAndSetWithoutLanguage(profile, line) === starredSet,
+  )
+  if (unstarredWithoutLanguage) return undefined
   const numbered = setLines.filter(
     (line) => numberBeforeSet(profile, line) ?? numberOver(profile, lines, line),
   )
@@ -283,16 +289,22 @@ function primaryFoilStar(profile: CollectorScanProfile, lines: readonly CardText
   return anotherCardsNumberInView ? undefined : lowest
 }
 
+function numberAndSetWithoutLanguage(profile: CollectorScanProfile, line: CardTextLine) {
+  const { collectorNumber, candidateSetCodes } = collectorHintFromCardBottom([line.text], profile)
+  return collectorNumber && printsMagicRarity([line.text]) ? candidateSetCodes?.[0] : undefined
+}
+
 function numberBeforeSet(profile: CollectorScanProfile, line: CardTextLine) {
-  const { setCode } = collectorHintFromCardBottom([line.text], profile)
+  const { setCode, language } = collectorHintFromCardBottom([line.text], profile)
   if (!setCode) return undefined
-  const beforeSet = line.text.slice(0, line.text.toLowerCase().indexOf(setCode.toLowerCase()))
-  return collectorHintFromCardBottom([beforeSet], profile).collectorNumber
+  const beforeSet = line.text.slice(0, line.text.toLowerCase().indexOf(setCode))
+  const setLine = `${setCode} ${language}`.toUpperCase()
+  return collectorHintFromCardBottom([beforeSet, setLine], profile).collectorNumber
 }
 
 function leftEdgeNumber(profile: CollectorScanProfile, line: CardTextLine, setLine: CardTextLine) {
   if (line === setLine || isSetLine(profile, line)) return undefined
-  if (!sharesLeftEdge(line, setLine)) return undefined
+  if (Math.abs(setLine.x - line.x) > setLine.height * 3) return undefined
   const own = collectorHintFromCardBottom([setLine.text], profile).collectorNumber
   const { collectorNumber } = collectorHintFromCardBottom([line.text, setLine.text], profile)
   return collectorNumber === own ? undefined : collectorNumber
@@ -310,9 +322,8 @@ function numberOver(
         lineMiddle(setLine) - lineMiddle(line) <= Math.max(line.height, setLine.height) * 1.5 &&
         !lines.some(
           (other) =>
-            lineMiddle(other) > lineMiddle(line) &&
-            lineMiddle(other) < lineMiddle(setLine) &&
-            sharesLeftEdge(other, setLine) &&
+            lineMiddle(other) > Math.min(lineMiddle(line), lineMiddle(setLine)) &&
+            lineMiddle(other) < Math.max(lineMiddle(line), lineMiddle(setLine)) &&
             isSetLine(profile, other),
         ),
     )
