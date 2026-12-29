@@ -686,7 +686,9 @@ async function getClient() {
         customStorage: {
           getItem: (key) => (enabled ? loadString(SDK_PREFIX + key) : null),
           setItem: (key, value) => {
-            if (enabled && transportEnabled) saveString(SDK_PREFIX + key, value)
+            // why: a client replaced by resetAnalyticsId still saves its old ID each time the app returns to the foreground.
+            if (enabled && transportEnabled && analyticsId() === id)
+              saveString(SDK_PREFIX + key, value)
           },
         },
         defaultOptIn: false,
@@ -765,6 +767,16 @@ export function setAnalyticsEnabled(next: boolean) {
         .catch(() => undefined)
   } else captureAnalytics("app_opened", {})
   return saved
+}
+
+/** why: an SDK client keeps its ID for life, so account deletion needs a new client, not just a new saved ID. */
+export function resetAnalyticsId() {
+  const wasEnabled = enabled
+  if (wasEnabled) setAnalyticsEnabled(false)
+  storage.remove(ID_KEY)
+  loading = undefined
+  clearQueue = undefined
+  if (wasEnabled && saveString(ID_KEY, createClientId("analytics"))) setAnalyticsEnabled(true)
 }
 
 export function captureAnalytics<E extends keyof Events>(event: E, properties: Events[E]) {
