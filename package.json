@@ -55,6 +55,7 @@
     "check:ygo-worker": "wrangler types --check --cwd workers/ygo-image-mirror && tsrs --noEmit --fast -p workers/ygo-image-mirror/tsconfig.json && tsrs --noEmit --fast -p workers/ygo-image-mirror/sync/tsconfig.json && tsrs --noEmit --fast -p workers/ygo-image-mirror/test/tsconfig.json && pnpm test:ygo-worker && wrangler deploy --dry-run --cwd workers/ygo-image-mirror --env= --outdir .wrangler/dry-run-preview && wrangler deploy --dry-run --cwd workers/ygo-image-mirror --env production --outdir .wrangler/dry-run-production",
     "sync:ygo-images": "tsx workers/ygo-image-mirror/sync/index.ts",
     "sync:mtg-dataset": "tsx workers/ygo-image-mirror/sync/mtgDataset.ts",
+    "sync:mtg-images": "tsx workers/ygo-image-mirror/sync/mtgImages.ts",
     "sync:mtg-prices": "tsx workers/ygo-image-mirror/sync/mtgPrintingsAndPrices.ts",
     "sync:pokemon-prices": "tsx workers/ygo-image-mirror/sync/pokemonPrintingsAndPrices.ts",
     "sync:pokemon-ja-prices": "tsx workers/ygo-image-mirror/sync/pokemonJaPrintingsAndPrices.ts",
