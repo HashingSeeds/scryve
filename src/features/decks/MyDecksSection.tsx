@@ -5,10 +5,9 @@ import { useConvex } from "convex/react"
 import { useMMKVBoolean } from "react-native-mmkv"
 
 import { Icon } from "@/components/Icon"
-import { SectionHeader } from "@/components/NumberLane"
+import { SectionAddButton, SectionHeader } from "@/components/NumberLane"
 import { SelectBox } from "@/components/SelectBox"
 import { Text } from "@/components/Text"
-import { TextAction } from "@/components/TextAction"
 import type { PlaceItem, PlaceMenu } from "@/features/collection/collectionPlaces"
 import { listBinders, useCollectionRevision } from "@/features/collection/collectionStore"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
@@ -133,10 +132,9 @@ export function MyDecksSection({
         label={translate("decks:shelf.title")}
         count={rows.length || undefined}
         action={
-          <TextAction
+          <SectionAddButton
             testID="my-cards-add-deck"
-            tx="decks:collection.addPlace"
-            accessibilityLabel={translate("decks:shelf.addDeck")}
+            label={translate("decks:shelf.addDeck")}
             onPress={onAddDeck}
           />
         }

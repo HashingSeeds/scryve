@@ -2,11 +2,12 @@ import type { ReactNode } from "react"
 import type { ImageStyle, StyleProp, TextStyle, ViewStyle } from "react-native"
 import { TouchableOpacity, View } from "react-native"
 
+import { formatNumber, joinParts } from "@/i18n/format"
 import { useAppTheme } from "@/theme/context"
 import { textEnd } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
 
-import { Icon } from "./Icon"
+import { Icon, PressableIcon } from "./Icon"
 import { Text, type TextProps } from "./Text"
 
 export const NUMBER_LANE_WIDTH = 56
@@ -46,12 +47,16 @@ export function SectionHeader({
         <TouchableOpacity
           testID={testID ? `${testID}-toggle` : undefined}
           accessibilityRole="button"
-          accessibilityLabel={label}
+          accessibilityLabel={joinParts([
+            label,
+            typeof count === "number" ? formatNumber(count) : count,
+          ])}
           accessibilityState={{ expanded: !collapsed }}
           style={themed($toggle)}
           onPress={onToggle}
         >
           <Text preset="sectionLabel" text={label} />
+          {count === undefined ? null : <Text preset="sectionLabel" text={count} />}
           <Icon
             icon="caretRight"
             size={14}
@@ -63,8 +68,34 @@ export function SectionHeader({
         <Text preset="sectionLabel" text={label} accessibilityRole="header" style={$label} />
       )}
       {action}
-      {count === undefined ? null : <TrailingNumber preset="sectionLabel" value={count} />}
+      {count === undefined || onToggle ? null : (
+        <TrailingNumber preset="sectionLabel" value={count} />
+      )}
     </View>
+  )
+}
+
+export function SectionAddButton({
+  label,
+  onPress,
+  testID,
+}: {
+  label: string
+  onPress: () => void
+  testID?: string
+}) {
+  const { theme } = useAppTheme()
+  return (
+    <PressableIcon
+      testID={testID}
+      icon="plus"
+      size={20}
+      color={theme.colors.brandText}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      containerStyle={$addButton}
+      onPress={onPress}
+    />
   )
 }
 
@@ -87,4 +118,10 @@ const $toggle: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   alignItems: "center",
   gap: spacing.xxs,
 })
+const $addButton: ViewStyle = {
+  width: 44,
+  height: 44,
+  alignItems: "flex-end",
+  justifyContent: "center",
+}
 const $caretOpen: ImageStyle = { transform: [{ rotate: "90deg" }] }
