@@ -187,12 +187,20 @@ export class ScanEvalSession {
       app: readAppInfo(),
       cards: this.labels(),
     }
-    this.write("session.json", JSON.stringify(session))
+    this.save(() => {
+      const next = new File(this.directory, "session.json.next")
+      next.writeSync(JSON.stringify(session))
+      next.moveSync(new File(this.directory, "session.json"), { overwrite: true })
+    })
   }
 
   private write(name: string, text: string, options?: { append: boolean }) {
+    this.save(() => new File(this.directory, name).writeSync(text, options))
+  }
+
+  private save(write: () => void) {
     try {
-      new File(this.directory, name).writeSync(text, options)
+      write()
     } catch {
       this.stopped = true
       this.onStopped?.()

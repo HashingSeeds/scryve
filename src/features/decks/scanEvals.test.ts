@@ -36,10 +36,16 @@ jest.mock("expo-file-system", () => {
       return this.uri.split("/").at(-1)
     }
     writeSync(text: string, options?: { append?: boolean }) {
-      if (mockDisk.full) throw new Error("disk full")
+      if (mockDisk.full) {
+        if (!options?.append) mockFiles.set(this.uri, "")
+        throw new Error("disk full")
+      }
       mockFiles.set(this.uri, (options?.append ? (mockFiles.get(this.uri) ?? "") : "") + text)
     }
     async move(to: File) {
+      this.moveSync(to)
+    }
+    moveSync(to: File) {
       mockFiles.set(to.uri, mockFiles.get(this.uri) ?? "")
       mockFiles.delete(this.uri)
     }
@@ -245,6 +251,17 @@ it("keeps scanning when the phone has no room to record", async () => {
   expect(result.current.capture).toBeUndefined()
   rerender({ cards: [solRing] })
   expect(() => unmount()).not.toThrow()
+})
+
+it("keeps the labels already saved when the phone fills up", () => {
+  const { result, rerender } = renderHook(
+    ({ cards }: { cards: (typeof solRing)[] }) => useScanEval("mtg", cards, {}),
+    { initialProps: { cards: [solRing] } },
+  )
+  mockDisk.full = true
+  rerender({ cards: [{ ...solRing, id: 2 }, solRing] })
+  const saved = mockFiles.get(`${result.current.session?.capture.directory}/session.json`) ?? ""
+  expect(JSON.parse(saved).cards).toHaveLength(1)
 })
 
 it("still sends the rest when one session can't be zipped", async () => {
