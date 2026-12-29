@@ -835,7 +835,6 @@ const $sectionHeading: ThemedStyle<TextStyle> = ({ colors, spacing }) => ({
   textTransform: "uppercase",
   letterSpacing: 1,
   marginTop: spacing.md,
-  marginBottom: spacing.xs,
 })
 const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   minHeight: HISTORY_ROW_HEIGHT,
