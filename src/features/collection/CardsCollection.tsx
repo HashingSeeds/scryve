@@ -268,7 +268,8 @@ function CollectionView({
   const [movedBought, setMovedBought] = useState<{ game: CollectionSystem; copies: number }>()
   const movedBoughtCopies = movedBought?.game === game ? movedBought.copies : undefined
   const [showsUnconfirmed, setShowsUnconfirmed] = useState(startsUnconfirmed)
-  const [selection, setSelection] = useState<ReadonlySet<string>>()
+  const [selection, setSelection] =
+    useState<ReadonlyMap<string, StoredCollectionEntry["quantity"]>>()
   const [placeSelection, setPlaceSelection] = useState<ReadonlyMap<string, PlaceItem>>()
   const [placeMenu, setPlaceMenu] = useState<PlaceMenu>()
   const [deleting, setDeleting] = useState<{ items: PlaceItem[]; busy?: boolean; error?: string }>()
@@ -485,10 +486,11 @@ function CollectionView({
 
   function selectAll() {
     const rows = collectionPage({ ...owned, offset: 0, limit: totals.entries })
-    setSelection(new Set(rows.map(({ entry }) => entry.id)))
+    setSelection(new Map(rows.map(({ entry }) => [entry.id, entry.quantity])))
   }
 
-  const selectedEntries = () => [...(selection ?? [])].flatMap((id) => getCollectionEntry(id) ?? [])
+  const selectedEntries = () =>
+    [...(selection?.keys() ?? [])].flatMap((id) => getCollectionEntry(id) ?? [])
   // why: a place deleted on another device leaves its id on cards that show as Unsorted, so the store can't look these up by place.
   const openPlaceEntries = () =>
     activeGames
@@ -698,7 +700,7 @@ function CollectionView({
     )
   }
 
-  const selected = selection ?? new Set<string>()
+  const selectedCopies = [...(selection?.values() ?? [])].reduce((sum, copies) => sum + copies, 0)
   const allCardsHeading = translate("decks:collection.allCards")
   const entriesSummary = (
     <>
@@ -746,7 +748,7 @@ function CollectionView({
           <TextAction
             testID="collection-select"
             tx={selection ? "common:cancel" : "decks:collection.select"}
-            onPress={() => setSelection(selection ? undefined : new Set())}
+            onPress={() => setSelection(selection ? undefined : new Map())}
           />
         ) : null}
       </View>
@@ -1391,8 +1393,8 @@ function CollectionView({
           selected={selection ? selection.has(entry.id) : undefined}
           onPress={() => {
             if (!selection) return setOpenEntry({ copy: entry, sheet: "card" })
-            const next = new Set(selection)
-            if (!next.delete(entry.id)) next.add(entry.id)
+            const next = new Map(selection)
+            if (!next.delete(entry.id)) next.set(entry.id, entry.quantity)
             setSelection(next)
           }}
           onLongPress={
@@ -1463,8 +1465,8 @@ function CollectionView({
             testID="collection-move-selected"
             preset="primary"
             style={$flex1}
-            text={translate("decks:collection.moveSelected", { count: selected.size })}
-            disabled={selected.size === 0}
+            text={translate("decks:collection.moveSelected", { count: selectedCopies })}
+            disabled={selection.size === 0}
             onPress={() => openMove(selectedEntries())}
           />
           <Button
@@ -1472,7 +1474,7 @@ function CollectionView({
             preset="destructive"
             style={$flex1}
             tx="decks:collection.removeCards"
-            disabled={selected.size === 0}
+            disabled={selection.size === 0}
             onPress={() => confirmRemove(selectedEntries())}
           />
         </View>
@@ -1539,7 +1541,8 @@ function CollectionView({
               {
                 id: "select",
                 label: translate("decks:collection.select"),
-                onPress: () => setSelection(new Set([cardMenu.entry.id])),
+                onPress: () =>
+                  setSelection(new Map([[cardMenu.entry.id, cardMenu.entry.quantity]])),
               },
               {
                 id: "remove",
