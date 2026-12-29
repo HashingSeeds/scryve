@@ -88,24 +88,6 @@ export function lobbyDetail(
   ])
 }
 
-export function seatDetail({
-  controlledByMe,
-  seat,
-  deckName,
-  versionName,
-}: {
-  controlledByMe: boolean
-  seat: number
-  deckName?: string
-  versionName?: string
-}) {
-  const who = controlledByMe
-    ? translate("connected:yourSeat")
-    : translate("connected:seatNumber", { seat })
-  const deck = deckName ? joinParts([deckName, versionName]) : translate("connected:noDeckSelected")
-  return joinParts([who, deck])
-}
-
 export type LobbyExitAction = "leave" | "abandon"
 
 export function lobbyExitCopy(action: LobbyExitAction) {

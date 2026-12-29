@@ -5,7 +5,7 @@ import { useMutation } from "convex/react"
 
 import { Button } from "@/components/Button"
 import { ChoiceButton } from "@/components/ChoiceButton"
-import { DialogCard, type DialogOrigin } from "@/components/DialogCard"
+import { DialogCard } from "@/components/DialogCard"
 import { PlayerMark } from "@/components/PlayerMark"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
@@ -49,23 +49,11 @@ const NOTE_MAX_LENGTH = 500
 export function PlayerActionsDialog({
   publicId,
   players,
-  origin,
   onClose,
-  onRole,
-  onInvite,
-  onWatch,
-  visible = true,
-  onDismissed,
 }: {
   publicId: string
   players: ReportablePlayer[]
-  origin?: DialogOrigin
   onClose: () => void
-  onRole?: () => void
-  onInvite?: () => void
-  onWatch?: () => void
-  visible?: boolean
-  onDismissed?: () => void
 }) {
   const { themed } = useAppTheme()
   const report = useMutation(api.moderation.reportPlayer)
@@ -94,11 +82,9 @@ export function PlayerActionsDialog({
 
   return (
     <DialogCard
-      visible={visible}
-      onDismissed={onDismissed}
+      visible
       onClose={onClose}
       closeDisabled={busy}
-      origin={origin}
       backdropTestID="player-actions-backdrop"
       backdropAccessibilityLabel={translate("connected:playerActions.close")}
       dialogTestID="player-actions-dialog"
@@ -185,27 +171,6 @@ export function PlayerActionsDialog({
         <View style={themed($section)}>
           <Text preset="subheading" tx="connected:playerActions.title" />
           <Text size="xs" tone="dim" tx="connected:playerActions.description" />
-          {onRole ? (
-            <Button
-              testID="role-from-players-button"
-              tx="connected:playerActions.yourRole"
-              onPress={onRole}
-            />
-          ) : null}
-          {onInvite ? (
-            <Button
-              testID="invite-from-players-button"
-              tx="connected:invite.label"
-              onPress={onInvite}
-            />
-          ) : null}
-          {onWatch ? (
-            <Button
-              testID="watch-from-players-button"
-              tx="connected:watch.label"
-              onPress={onWatch}
-            />
-          ) : null}
           {error ? (
             <Text testID="player-actions-error" accessibilityRole="alert" text={error} />
           ) : null}

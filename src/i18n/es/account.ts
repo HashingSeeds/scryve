@@ -40,7 +40,6 @@ export default {
     },
     game: "Juego",
     chooseGame: "Empezar partidas nuevas con",
-    closeGameChoices: "Cerrar opciones de juego",
     haptics: {
       label: "Respuesta háptica",
     },

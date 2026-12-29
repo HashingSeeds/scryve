@@ -38,7 +38,6 @@ import { captureAnalytics } from "@/utils/analytics"
 import { convexErrorCode, convexErrorMessage } from "@/utils/convexError"
 import { emitTelemetry } from "@/utils/telemetry"
 
-import { InviteScannerScreen } from "./InviteScannerScreen"
 import { api } from "../../convex/_generated/api"
 import { PLAYER_COLOR_CHOICES } from "../../convex/lib/appearance"
 import { CLIENT_VARIANTS } from "../../convex/lib/tableModes"
@@ -56,7 +55,7 @@ function joinErrorText(cause: unknown) {
 }
 
 export function JoinConnectedScreen({
-  inviteToken,
+  inviteToken: token,
   access,
   onJoined,
   onScan,
@@ -64,11 +63,9 @@ export function JoinConnectedScreen({
   initialCode = "",
   initialSeat,
   onBack,
-  embedded = false,
   onCodeChange,
   nearby,
 }: {
-  embedded?: boolean
   nearby?: ReactNode
   onCodeChange?: (code: string) => void
   inviteToken?: string
@@ -81,10 +78,7 @@ export function JoinConnectedScreen({
   initialSeat?: number
   onBack?: () => void
 }) {
-  const {
-    themed,
-    theme: { colors },
-  } = useAppTheme()
+  const { themed } = useAppTheme()
   const { titleVisible, onScroll } = useCollapsingTitle()
   const { user } = useUser()
   const isWebSocketConnected = useConvexOnline()
@@ -95,10 +89,7 @@ export function JoinConnectedScreen({
   const { finishCurrentThen, sheet } = useFinishCurrentGame({ ownerId: access?.ownerId })
   const [code, setCode] = useState(initialCode)
   const [guestName, setGuestName] = useState(loadGuestDisplayName)
-  const [scanning, setScanning] = useState(false)
-  const [scannedToken, setScannedToken] = useState<string>()
   const [invitedSeat, setInvitedSeat] = useState(initialSeat)
-  const token = scannedToken ?? inviteToken
   const pendingSeatRef = useRef<number | undefined>(undefined)
   const inFlightRef = useRef(false)
   const attemptRef = useRef(0)
@@ -146,18 +137,6 @@ export function JoinConnectedScreen({
     setInvitedSeat(undefined)
     onCodeChange?.(value)
   }
-  function chooseToken(value?: string) {
-    attemptRef.current += 1
-    inFlightRef.current = false
-    setBusy(false)
-    pendingJoin.cancel()
-    setScannedToken(value)
-    setError(undefined)
-    setGuestRateLimited(false)
-    setOpenSeats(undefined)
-    setInvitedSeat(undefined)
-  }
-
   function join(seat?: number) {
     if (busy || inFlightRef.current) return
     captureAnalytics("connection_attempt", { action: "join", stage: "started" })
@@ -385,50 +364,19 @@ export function JoinConnectedScreen({
   const joinOfflineNotice = onlineOnlyNotice("join")
   const showGuestNameField = isGuest && (!nearby || !lanPlayAvailable())
 
-  if (scanning)
-    return (
-      <InviteScannerScreen
-        embedded={embedded}
-        onCancel={() => setScanning(false)}
-        onInvite={(invite) => {
-          setError(undefined)
-          if (invite.kind === "token") {
-            chooseToken(invite.token)
-            setInvitedSeat(invite.seat)
-          } else if (invite.kind === "code") {
-            chooseToken(undefined)
-            changeCode(invite.code)
-            setInvitedSeat(invite.seat)
-          } else {
-            setError(translate("connected:scanner.untrusted"))
-          }
-          setScanning(false)
-        }}
-      />
-    )
-
   return (
-    <Screen
-      preset="fixed"
-      safeAreaEdges={["bottom"]}
-      backgroundColor={embedded ? colors.surface : undefined}
-      contentContainerStyle={themed($screen)}
-    >
-      {!embedded ? <Header title={titleVisible ? title : ""} onBack={onBack} /> : null}
+    <Screen preset="fixed" safeAreaEdges={["bottom"]} contentContainerStyle={themed($screen)}>
+      <Header title={titleVisible ? title : ""} onBack={onBack} />
       <ScrollView
         style={$styles.flex1}
-        contentContainerStyle={[themed($content), embedded && themed($embeddedContent)]}
+        contentContainerStyle={themed($content)}
         onScroll={onScroll}
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
       >
         {token ? null : nearby}
         <View style={themed($hero)}>
-          <Text
-            preset={embedded ? "subheading" : "heading"}
-            accessibilityRole="header"
-            text={title}
-          />
+          <Text preset="heading" accessibilityRole="header" text={title} />
           <Text
             size="sm"
             tone="dim"
@@ -473,7 +421,7 @@ export function JoinConnectedScreen({
                 tx="connected:join.signedOutHint"
               />
             ) : null}
-            {onScan || embedded ? (
+            {onScan ? (
               <Button
                 testID="scan-invite-button"
                 tx="connected:join.scan"
@@ -483,15 +431,11 @@ export function JoinConnectedScreen({
                   inFlightRef.current = false
                   setBusy(false)
                   pendingJoin.cancel()
-                  if (onScan) onScan()
-                  else setScanning(true)
+                  onScan()
                 }}
               />
             ) : null}
           </View>
-        ) : null}
-        {scannedToken ? (
-          <Button tx="connected:join.differentInvitation" onPress={() => chooseToken(undefined)} />
         ) : null}
         {user?.username ? (
           <View style={themed($section)}>
@@ -550,8 +494,8 @@ export function JoinConnectedScreen({
           <AlertNote text={joinOfflineNotice} />
         ) : null}
       </ScrollView>
-      <BottomActionBar style={embedded ? themed($embeddedFooter) : undefined}>
-        <View style={embedded ? themed($embeddedActions) : undefined}>
+      <BottomActionBar>
+        <View>
           <Button
             testID="claim-seat-button"
             disabled={
@@ -569,10 +513,9 @@ export function JoinConnectedScreen({
                   : translate("connected:join.join")
             }
             preset="primary"
-            style={embedded ? undefined : themed($primaryAction)}
+            style={themed($primaryAction)}
             onPress={() => join(invitedSeat)}
           />
-          {embedded ? <View style={$footerSpace} /> : null}
         </View>
       </BottomActionBar>
       {sheet}
@@ -606,24 +549,3 @@ const $limitActions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 const $codeInput: ThemedStyle<TextStyle> = () => ({ letterSpacing: 4 })
 const $primaryAction: ThemedStyle<ViewStyle> = () => ({ minHeight: 52 })
 const $secondaryAction: ThemedStyle<ViewStyle> = () => ({ minHeight: 48 })
-
-const $embeddedContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  width: "100%",
-  maxWidth: 720,
-  alignSelf: "center",
-  paddingTop: 0,
-  gap: spacing.md,
-})
-const $embeddedFooter: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  backgroundColor: colors.surface,
-  paddingHorizontal: spacing.md,
-  paddingTop: spacing.sm,
-})
-const $footerSpace: ViewStyle = { height: 44 }
-
-const $embeddedActions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  width: "100%",
-  maxWidth: 720 - spacing.md * 2,
-  alignSelf: "center",
-  gap: spacing.xs,
-})

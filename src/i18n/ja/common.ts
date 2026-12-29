@@ -23,9 +23,6 @@ export default {
     content: "データが見つかりません。更新するか、アプリを再読み込みしてください。",
   },
   appMenu: {
-    more: "その他",
-    moreUpdateReady: "その他、アップデートの準備ができました",
-    moreStoreUpdate: "その他、アプリのアップデートがあります",
     menu: "メニュー",
     menuUpdateReady: "メニュー、アップデートの準備完了",
     menuStoreUpdate: "メニュー、アプリのアップデートあり",
@@ -36,7 +33,6 @@ export default {
     support: "サポート",
     account: "アカウント",
     signIn: "サインイン",
-    closeMenu: "メニューを閉じる",
     nearbyOnlyOn: "近くのデバイスのみ：オン",
     nearbyOnlyOff: "近くのデバイスのみ：オフ",
   },
