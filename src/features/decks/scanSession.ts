@@ -281,10 +281,10 @@ function primaryFoilStar(profile: CollectorScanProfile, lines: readonly CardText
 }
 
 function numberBeforeSet(profile: CollectorScanProfile, line: CardTextLine) {
-  const { setCode, collectorNumber } = collectorHintFromCardBottom([line.text], profile)
-  if (!setCode || !collectorNumber) return undefined
-  const text = line.text.toLowerCase()
-  return text.indexOf(collectorNumber) < text.indexOf(setCode) ? collectorNumber : undefined
+  const { setCode } = collectorHintFromCardBottom([line.text], profile)
+  if (!setCode) return undefined
+  const beforeSet = line.text.slice(0, line.text.toLowerCase().indexOf(setCode.toLowerCase()))
+  return collectorHintFromCardBottom([beforeSet], profile).collectorNumber
 }
 
 function leftEdgeNumber(profile: CollectorScanProfile, line: CardTextLine, setLine: CardTextLine) {
@@ -304,7 +304,7 @@ function numberOver(
     .filter(
       (line) =>
         lineMiddle(line) - lineMiddle(setLine) <= setLine.height &&
-        lineMiddle(setLine) - lineMiddle(line) <= setLine.height * 2 &&
+        lineMiddle(setLine) - lineMiddle(line) <= Math.max(line.height, setLine.height) * 1.5 &&
         !lines.some(
           (other) =>
             lineMiddle(other) > lineMiddle(line) &&

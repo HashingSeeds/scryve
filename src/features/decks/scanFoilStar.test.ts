@@ -249,6 +249,20 @@ describe("a foil underneath while the card is being added", () => {
       ] satisfies Line[],
     ],
     [
+      "the only set line read, two lines under this card's number",
+      [
+        ["C 0056", 800],
+        ["TRK ★ EN", 838],
+      ] satisfies Line[],
+    ],
+    [
+      "under a number, set and artist read as one line",
+      [
+        ["C 0056 TRK • EN 1 CARLOS D", 822],
+        ["TRK ★ EN", 845],
+      ] satisfies Line[],
+    ],
+    [
       "a card showing its number too",
       [...NONFOIL, ["U 0033", 855], ["TRK ★ EN", 877]] satisfies Line[],
     ],
@@ -275,6 +289,13 @@ describe("a foil underneath while the card is being added", () => {
       [
         ["C 0056", 825, { height: 42 }],
         ["TRK ★ EN", 801, { height: 42 }],
+      ] satisfies Line[],
+    ],
+    [
+      "when its set line reads shorter than its number",
+      [
+        ["C 0056", 800],
+        ["TRK ★ EN", 830.5, { height: 12 }],
       ] satisfies Line[],
     ],
     [
