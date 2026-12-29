@@ -217,7 +217,7 @@ describe("CardImage without a connection", () => {
     expect(view.getByTestId("card").props.source).toBe("https://cards.example/outage.jpg")
   })
 
-  it("retries a looked-up image that failed, and keeps it once it loads", async () => {
+  it("retries a looked-up image through a ten-minute outage, then keeps it", async () => {
     const lookedUp = "https://cards.example/looked-up.jpg"
     mockAction.mockResolvedValue([lookedUp])
     const view = show({ source: undefined, cardId: "lookup-outage" })
@@ -225,8 +225,13 @@ describe("CardImage without a connection", () => {
     fireEvent(view.getByTestId("card"), "error")
     await wait(2_000)
     fireEvent(view.getByTestId("card"), "error")
-    expect(view.queryByTestId("card")).toBeNull()
+    mockAction.mockRejectedValue(new Error("lookup down"))
     await wait(4_000)
+    for (let minute = 0; minute < 10; minute += 1) {
+      fireEvent(view.getByTestId("card"), "error")
+      expect(view.queryByTestId("card")).toBeNull()
+      await wait(60_000)
+    }
     fireEvent(view.getByTestId("card"), "load")
     await wait(60_000)
     expect(view.getByTestId("card").props.source).toBe(lookedUp)

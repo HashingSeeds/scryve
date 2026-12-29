@@ -344,7 +344,9 @@ export function CardImage({
     return () => clearTimeout(timer)
   }, [exhausted, online, retrying, key, failures])
   const handleError = () => {
-    if (exhausted) {
+    if (active && exhausted) {
+      // why: letting the answer expire mid-outage would drop the looked-up URLs still being retried.
+      if (active.answered) publish(key, { ...active, expiresAt: Date.now() + 5 * 60_000 })
       setBlank(true)
       setLastRetry({ key, failures: failures + 1, trying: false })
       return
