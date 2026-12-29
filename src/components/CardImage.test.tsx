@@ -217,6 +217,22 @@ describe("CardImage without a connection", () => {
     expect(view.getByTestId("card").props.source).toBe("https://cards.example/outage.jpg")
   })
 
+  it("retries a looked-up image that failed, and keeps it once it loads", async () => {
+    const lookedUp = "https://cards.example/looked-up.jpg"
+    mockAction.mockResolvedValue([lookedUp])
+    const view = show({ source: undefined, cardId: "lookup-outage" })
+    await wait(60_000)
+    fireEvent(view.getByTestId("card"), "error")
+    await wait(2_000)
+    fireEvent(view.getByTestId("card"), "error")
+    expect(view.queryByTestId("card")).toBeNull()
+    await wait(4_000)
+    fireEvent(view.getByTestId("card"), "load")
+    await wait(60_000)
+    expect(view.getByTestId("card").props.source).toBe(lookedUp)
+    expect(mockAction).toHaveBeenCalledTimes(1)
+  })
+
   it("loads a saved URL in a size Scryfall removed", () => {
     const view = show({ source: "https://cards.scryfall.io/small/front/a/b/ab.jpg?1" })
     expect(view.getByTestId("card").props.source).toBe(

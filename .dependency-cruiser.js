@@ -38,6 +38,7 @@ const SRC_SHARED_RULES_ENTRIES = [
   "policy.ts",
   "pullLists.ts",
   "rulesSources.ts",
+  "scryfallImages.ts",
   "seatPass.ts",
   "syncLimits.ts",
   "systems/index.ts",

@@ -198,13 +198,13 @@ export function CardImage({
   const snapshot = useCallback(() => fallbacks.get(key), [key])
   const fallback = useSyncExternalStore(subscribe, snapshot, snapshot)
   const active = fallback && fallback.expiresAt > Date.now() ? fallback : undefined
-  const [lastResort, setLastResort] = useState({ key, failures: 0, trying: false })
-  const ownRetry = lastResort.key === key ? lastResort : { key, failures: 0, trying: false }
-  // why: with no other image to show, the card's own is the only one left to retry.
-  const exhausted = Boolean(source && active && !active.loading && !active.urls.length)
-  const imageUrl = active
-    ? (active.urls[0] ?? (exhausted && ownRetry.trying ? source : undefined))
-    : source
+  const [lastRetry, setLastRetry] = useState({ key, failures: 0, trying: false })
+  const retry = lastRetry.key === key ? lastRetry : { key, failures: 0, trying: false }
+  // why: an outage fails every image a card has, so once none are left each gets another turn.
+  const retryUrls = active && !active.loading && !active.urls.length ? [...active.failed] : []
+  const exhausted = retryUrls.length > 0
+  const retryUrl = retry.trying ? retryUrls[retry.failures % retryUrls.length] : undefined
+  const imageUrl = active ? (active.urls[0] ?? retryUrl) : source
   const [measuredWidth, setMeasuredWidth] = useState<number>()
   const flatStyle = StyleSheet.flatten(style)
   const { exactWidth, initialWidth } = resolveCardImageWidth(flatStyle, estimatedWidth)
@@ -334,19 +334,19 @@ export function CardImage({
     }, imageRetryDelay(1))
     return () => clearTimeout(timer)
   }, [stalled, online])
-  const { failures, trying: retryingOwn } = ownRetry
+  const { failures, trying: retrying } = retry
   useEffect(() => {
-    if (!exhausted || !online || retryingOwn) return
+    if (!exhausted || !online || retrying) return
     const timer = setTimeout(
-      () => setLastResort({ key, failures, trying: true }),
+      () => setLastRetry({ key, failures, trying: true }),
       imageRetryDelay(failures + 2),
     )
     return () => clearTimeout(timer)
-  }, [exhausted, online, retryingOwn, key, failures])
+  }, [exhausted, online, retrying, key, failures])
   const handleError = () => {
     if (exhausted) {
       setBlank(true)
-      setLastResort({ key, failures: failures + 1, trying: false })
+      setLastRetry({ key, failures: failures + 1, trying: false })
       return
     }
     if (failedOnlineUrl.current === imageUrl) {
@@ -418,10 +418,7 @@ export function CardImage({
             drawnUrl.current = shownUrl
             if (trying) failedOnlineUrl.current = undefined
             setBlank(false)
-            if (exhausted && trying) {
-              fallbacks.delete(key)
-              listeners.forEach((listener) => listener())
-            }
+            if (active && exhausted && trying) publish(key, { ...active, urls: [shownUrl] })
           }}
           onError={trying ? handleError : () => setBrokenSmallUrl(shownUrl)}
         />
