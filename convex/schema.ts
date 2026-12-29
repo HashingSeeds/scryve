@@ -1058,6 +1058,8 @@ export default defineSchema({
     platform: v.optional(v.string()),
     sentryEventId: v.optional(v.string()),
     runtimeVersion: v.optional(v.string()),
+    updateId: v.optional(v.string()),
+    commit: v.optional(v.string()),
     issue: v.optional(v.number()),
     fixedIn: v.optional(feedbackFix),
     awaitingStore: v.optional(v.union(v.literal("ios"), v.literal("android"))),
