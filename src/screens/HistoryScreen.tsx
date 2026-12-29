@@ -185,7 +185,8 @@ function HistoryRow({
   const title = titleFor(entry, named, others)
   const result = resultFor(entry)
   const details = detailsFor(entry, now)
-  const tone = entry.status === "abandoned" ? "dim" : undefined
+  const abandoned = entry.status === "abandoned"
+  const tone = abandoned ? "dim" : undefined
   const resultColor =
     entry.outcome === "win"
       ? theme.colors.tint
@@ -229,7 +230,7 @@ function HistoryRow({
         ) : (
           <Text size="sm" weight="medium" numberOfLines={2} tone={tone} text={title} />
         )}
-        <Text size="xxs" numberOfLines={1} tone="dim">
+        <Text size="xxs" numberOfLines={abandoned ? 2 : 1} tone="dim">
           {result ? (
             <Text size="xxs" weight="medium" style={{ color: resultColor }} text={result} />
           ) : null}
