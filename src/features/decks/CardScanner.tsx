@@ -3486,8 +3486,8 @@ function ScanSession({
         style={$screen}
         // why: iOS drops a second sheet asked for while the first slides in, so a quick second tap must not land.
         pointerEvents={popoverOpen || cardSheetOpen || settingsSheet ? "none" : "auto"}
-        accessibilityElementsHidden={popoverOpen}
-        importantForAccessibility={popoverOpen ? "no-hide-descendants" : "auto"}
+        accessibilityElementsHidden={popoverOpen || choosingPicks}
+        importantForAccessibility={popoverOpen || choosingPicks ? "no-hide-descendants" : "auto"}
       >
         <Screen
           preset="fixed"
@@ -3551,10 +3551,8 @@ function ScanSession({
                   style={[$overlay, { paddingBottom: overlayBottomPadding }]}
                   accessible={false}
                   onPress={addAnother}
-                  accessibilityElementsHidden={reviewing || choosingPicks}
-                  importantForAccessibility={
-                    reviewing || choosingPicks ? "no-hide-descendants" : "auto"
-                  }
+                  accessibilityElementsHidden={reviewing}
+                  importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
                 >
                   {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
                   <View
@@ -4405,21 +4403,21 @@ function ScanSession({
             </View>
           </View>
         ) : null}
-        {choosingPicks ? (
-          <LookingForPage
-            game={game}
-            initialPicked={picks}
-            closeRef={closePicks}
-            onClose={(next) => {
-              setChoosingPicks(false)
-              setPicks(next)
-              if (pickedCount(LOOKING_FOR_FILTERS, next) === 0) return
-              forgetSetLockRejections()
-              onHidePrices()
-            }}
-          />
-        ) : null}
       </GestureHandlerRootView>
+      {choosingPicks ? (
+        <LookingForPage
+          game={game}
+          initialPicked={picks}
+          closeRef={closePicks}
+          onClose={(next) => {
+            setChoosingPicks(false)
+            setPicks(next)
+            if (pickedCount(LOOKING_FOR_FILTERS, next) === 0) return
+            forgetSetLockRejections()
+            onHidePrices()
+          }}
+        />
+      ) : null}
       {previewing ? (
         <Sheet visible testID="card-scan-preview-sheet" onClose={() => setPreviewing(undefined)}>
           <View style={themed($previewSheet)}>
