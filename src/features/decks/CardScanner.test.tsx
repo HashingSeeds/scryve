@@ -560,6 +560,14 @@ it("Android back closes the open menu, then the scanner", async () => {
   expect(onClose).toHaveBeenCalledTimes(1)
 })
 
+it("Done in the scan log closes the scanner", async () => {
+  const onClose = jest.fn()
+  const { view } = await scanFrames(false, [], { onClose })
+  fireEvent.press(view.getByTestId("card-scan-review"))
+  await act(async () => fireEvent.press(view.getByTestId("card-scan-review-done")))
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
 it("one sheet opens at a time, and settings asked for along with search opens after it", async () => {
   const { view } = await scanFrames(false, [])
   act(() => {

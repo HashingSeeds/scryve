@@ -4288,16 +4288,25 @@ function ScanSession({
                   actions={reviewMenuActions(reviewMenu.card)}
                 />
               ) : null}
-              <Button
-                testID="card-scan-keep-scanning"
-                preset="primary"
-                tx="decks:cardScan.keepScanning"
-                onPress={() => {
-                  setOpenSwipeId(undefined)
-                  setReviewMenu(undefined)
-                  setReviewing(false)
-                }}
-              />
+              <View style={$reviewActions}>
+                <Button
+                  testID="card-scan-review-done"
+                  style={$reviewAction}
+                  tx="common:done"
+                  onPress={() => void close()}
+                />
+                <Button
+                  testID="card-scan-keep-scanning"
+                  preset="primary"
+                  style={$reviewAction}
+                  tx="decks:cardScan.keepScanning"
+                  onPress={() => {
+                    setOpenSwipeId(undefined)
+                    setReviewMenu(undefined)
+                    setReviewing(false)
+                  }}
+                />
+              </View>
             </View>
           </View>
         ) : null}
@@ -5152,6 +5161,8 @@ const $previewActions: ViewStyle = {
   width: "100%",
   gap: spacing.xs,
 }
+const $reviewActions: ViewStyle = { flexDirection: "row", gap: spacing.xs }
+const $reviewAction: ViewStyle = { flex: 1 }
 const $addedName: ViewStyle = { flex: 1, minWidth: 0, gap: 2 }
 const $undoBar: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
