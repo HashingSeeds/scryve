@@ -12,6 +12,7 @@ import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
 import { modeCardImage } from "./modeCards"
+import { ModeRulesText } from "./ModeRulesText"
 import type { BoardModes, ModeLogRow } from "./useBoardModes"
 import type { ModeCard } from "../../../convex/lib/modeDecks"
 
@@ -101,7 +102,12 @@ export function ModesDialog({ modes }: { modes: BoardModes }) {
               preset="subheading"
               text={planar.card ? planar.card.name : translate("board:planar.ownCards")}
             />
-            {planar.card ? <PlaneImage card={planar.card} /> : null}
+            {planar.card ? (
+              <>
+                <PlaneImage card={planar.card} />
+                <ModeRulesText card={planar.card} size="sm" />
+              </>
+            ) : null}
             <View style={themed($row)}>
               <PlanarDieButton planar={planar} seat={dialogSeat} testID="planar-dialog-die" />
               <View style={$grow}>
@@ -153,12 +159,14 @@ export function ModesDialog({ modes }: { modes: BoardModes }) {
                   <View style={themed($schemeCell)}>
                     <Text size="xs" weight="medium" tx="board:scheme.last" />
                     <SchemeImage card={scheme.shown} />
+                    <ModeRulesText card={scheme.shown} size="xs" />
                   </View>
                 ) : null}
                 {scheme.ongoing.map(({ index, card }) => (
                   <View key={index} style={themed($schemeCell)}>
                     <Text size="xs" weight="medium" tx="board:scheme.ongoing" />
                     <SchemeImage card={card} />
+                    <ModeRulesText card={card} size="xs" />
                     {scheme.mine ? (
                       <Button
                         testID={`scheme-abandon-${index}`}
