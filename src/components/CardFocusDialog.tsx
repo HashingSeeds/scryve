@@ -229,21 +229,26 @@ function printingLine(details: FocusedCardDetails) {
   ])
 }
 
-/** why: a neighbor loads only its thumbnail until the player slides to it, then keeps its full art while it slides away. */
-function PrintingArt({
-  focused,
-  source,
-  placeholder,
-  ...props
-}: ComponentProps<typeof CardImage> & { focused: boolean }) {
-  const [full, setFull] = useState(focused)
+type PrintingArtProps = ComponentProps<typeof CardImage> & { printingId: string; focused: boolean }
+
+/** why: a neighbor loads only its thumbnail until the player slides to it, then keeps the art and face it was showing while it slides away. */
+function PrintingArt({ printingId, focused, ...image }: PrintingArtProps) {
+  const { cardId, source, placeholder, crossfadeKey } = image
   const [slidIn] = useState(!focused)
-  if (focused && !full) setFull(true)
+  const [opened, setOpened] =
+    useState<
+      Pick<PrintingArtProps, "printingId" | "cardId" | "source" | "placeholder" | "crossfadeKey">
+    >()
+  if (focused && (opened?.crossfadeKey !== crossfadeKey || opened?.source !== source))
+    setOpened({ printingId, cardId, source, placeholder, crossfadeKey })
+  const kept = !focused && opened?.printingId === printingId ? opened : undefined
   return (
     <CardImage
-      {...props}
-      source={full ? source : (placeholder ?? source)}
-      placeholder={placeholder}
+      {...image}
+      cardId={kept ? kept.cardId : cardId}
+      source={kept ? kept.source : focused ? source : (placeholder ?? source)}
+      placeholder={kept ? kept.placeholder : placeholder}
+      crossfadeKey={kept ? kept.crossfadeKey : crossfadeKey}
       // why: Android fades the thumbnail out before the full art fades in, so a card that just landed would blink.
       transition={slidIn ? 0 : undefined}
     />
@@ -676,6 +681,7 @@ export function CardFocusDialog({
                   step === 0 ? (
                     <PrintingArt
                       focused
+                      printingId={focusedPrinting.printingId}
                       game={card.game}
                       cardId={printingCardId}
                       testID="card-focus-image"
@@ -690,6 +696,7 @@ export function CardFocusDialog({
                   ) : (
                     <PrintingArt
                       focused={false}
+                      printingId={printingAt(step).printingId}
                       game={card.game}
                       accessibilityLabel={printingAt(step).name}
                       crossfadeKey={`${printingAt(step).printingId}:0`}

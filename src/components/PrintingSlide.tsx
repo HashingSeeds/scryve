@@ -5,6 +5,7 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler"
 import Animated, {
   runOnJS,
   runOnUI,
+  type SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -18,6 +19,15 @@ const FLICK_VELOCITY = 400
 const TURN_FRACTION = 0.25
 const FADE_SWIPE_DISTANCE = 24
 
+function land(target: SharedValue<number>, offset: SharedValue<number>, step: number) {
+  "worklet"
+  const page = target.get() + step
+  target.set(page)
+  // why: only the cards one page either side are drawn, so fast steps skip ahead instead of sliding over a gap.
+  offset.set(Math.min(page + 1, Math.max(page - 1, offset.get())))
+  offset.set(withTiming(page, { duration: SLIDE_DURATION_MS }))
+}
+
 /**
  * why: pages count up and down without ever wrapping or resetting, so a card keeps its page while
  * it slides to the middle, and there is no jump back to hide once it lands.
@@ -29,15 +39,9 @@ export function usePrintingSlide(slides: boolean, onStep: (step: number, slides:
   const pageWidth = useSharedValue(0)
 
   const pan = useMemo(() => {
-    const land = (step: number) => {
+    const pagesDragged = (translationX: number) => {
       "worklet"
-      target.set(target.get() + step)
-      offset.set(withTiming(target.get(), { duration: SLIDE_DURATION_MS }))
-    }
-    const dragged = (translationX: number) => {
-      "worklet"
-      const pages = pageWidth.get() ? (-towardEnd * translationX) / pageWidth.get() : 0
-      return Math.min(1, Math.max(-1, grabbedAt.get() + pages))
+      return pageWidth.get() ? (-towardEnd * translationX) / pageWidth.get() : 0
     }
     return Gesture.Pan()
       .activeOffsetX([-12, 12])
@@ -47,34 +51,33 @@ export function usePrintingSlide(slides: boolean, onStep: (step: number, slides:
         grabbedAt.set(offset.get() - target.get())
       })
       .onUpdate((event) => {
-        if (slides) offset.set(target.get() + dragged(event.translationX))
+        if (!slides) return
+        const dragged = grabbedAt.get() + pagesDragged(event.translationX)
+        offset.set(target.get() + Math.min(1, Math.max(-1, dragged)))
       })
-      .onEnd((event) => {
+      .onEnd((event, success) => {
+        if (!success) return
         const swiped = -towardEnd * Math.sign(event.translationX)
         if (!slides) {
           if (Math.abs(event.translationX) > FADE_SWIPE_DISTANCE) runOnJS(onStep)(swiped, false)
           return
         }
-        const moved = dragged(event.translationX)
         const velocity = -towardEnd * event.velocityX
-        const flicked = Math.abs(velocity) > FLICK_VELOCITY
-        const heading = Math.sign(flicked ? velocity : moved)
-        const turns = flicked ? heading === swiped : Math.abs(moved) > TURN_FRACTION
-        land(turns ? heading : 0)
-        if (turns) runOnJS(onStep)(heading, true)
+        const turns =
+          Math.abs(velocity) > FLICK_VELOCITY
+            ? Math.sign(velocity) === swiped
+            : Math.abs(pagesDragged(event.translationX)) > TURN_FRACTION
+        land(target, offset, turns ? swiped : 0)
+        if (turns) runOnJS(onStep)(swiped, true)
       })
       .onFinalize((_, success) => {
-        if (!success && slides) land(0)
+        if (!success && slides) land(target, offset, 0)
       })
   }, [slides, onStep, target, offset, grabbedAt, pageWidth])
 
   const slideBy = (step: number) => {
     onStep(step, slides)
-    if (!slides) return
-    runOnUI(() => {
-      target.set(target.get() + step)
-      offset.set(withTiming(target.get(), { duration: SLIDE_DURATION_MS }))
-    })()
+    if (slides) runOnUI(land)(target, offset, step)
   }
 
   return { slides, pan, offset, pageWidth, slideBy }
