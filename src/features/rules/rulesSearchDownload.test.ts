@@ -77,7 +77,6 @@ function openOnWifi(...games: string[]) {
   for (const game of games) app.openedRules(game)
   return app
 }
-/** why: a new player hasn't said what they play, so only the games a test opens count. */
 const saveSettings = (settings: Partial<LocalSettings>) =>
   (
     require("@/features/game/localPersistence") as typeof import("@/features/game/localPersistence")

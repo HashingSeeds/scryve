@@ -20,7 +20,6 @@ const RECHECK_MS = 86_400_000
 
 export const rulesSearchSupported = ruleEncoder !== null
 
-/** why: `games` only grows, so switching games never throws away a file; `installed` lists just the files on this phone. */
 type Saved = { games?: readonly string[]; mobileData?: boolean; installed?: RulesSearchManifest }
 
 const fileFor = ({ id }: RulesSearchFile) => new File(ruleEncoder!.folder, `${id}.bin`)
@@ -65,7 +64,6 @@ async function install(games: readonly string[], signal: AbortSignal) {
   if (!response.ok) throw new Error(`Rules search is unavailable (${response.status})`)
   const published = decodeRulesSearchManifest(await response.json())
   const played = Object.entries(published.games).filter(([game]) => games.includes(game))
-  // why: the model is most of the download, and it does nothing without a game's rules.
   if (played.length === 0) return
   const manifest = { ...published, games: Object.fromEntries(played) }
   for (const file of rulesSearchFiles(manifest)) {
