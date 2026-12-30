@@ -16,7 +16,6 @@ import {
 const HOST = "https://ygo-images.scryve.sow.care"
 const RECHECK_MS = 86_400_000
 
-/** why: `games` only grows, so switching games never throws away a file; `installed` lists just the files on this phone. */
 type Saved = { games?: readonly string[]; installed?: GameFilesManifest }
 
 type GameFilesOptions = {
@@ -71,7 +70,6 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
     if (!response.ok) throw new Error(`Game files are unavailable (${response.status})`)
     const latest = decodeGameFilesManifest(await response.json())
     const used = Object.entries(latest.games).filter(([game]) => games.includes(game))
-    // why: the model does nothing without a game's file.
     if (used.length === 0) return
     const manifest = { ...latest, games: Object.fromEntries(used) }
     for (const file of gameFilesIn(manifest)) {
