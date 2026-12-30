@@ -528,6 +528,16 @@ const decks = {
   },
   cardScan: {
     title: "Scan cards",
+    // Shown only to the people building Scryve, who record their scans to test the card scanner. "Labels" are the card names, printings and finishes the scanner wrote down.
+    evals: {
+      // The dot is a recording light. Keep it.
+      recording: "● {{system}}",
+      title: "Are the labels right?",
+      detail: "This recording goes to the scan library.",
+      confirm: "Labels are right",
+      unchecked: "Send unchecked",
+      delete: "Delete recording",
+    },
     loading: "Loading card names…",
     // Shown in the card scanner when the device is offline and has never downloaded card names for this game.
     catalogOffline: "Go online to get card names",

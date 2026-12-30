@@ -447,6 +447,14 @@ export default {
   },
   cardScan: {
     title: "مسح البطاقات",
+    evals: {
+      recording: "● تسجيل {{system}}",
+      title: "هل التسميات صحيحة؟",
+      detail: "يُرسَل هذا التسجيل إلى مكتبة المسح.",
+      confirm: "التسميات صحيحة",
+      unchecked: "إرسال دون تحقق",
+      delete: "حذف التسجيل",
+    },
     loading: "جارٍ تحميل أسماء البطاقات…",
     catalogOffline: "اتصل بالإنترنت لجلب أسماء البطاقات",
     catalogRetry: "فشل التنزيل. أعد المحاولة",

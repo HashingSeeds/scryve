@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { Button } from "@/components/Button"
 import { Text } from "@/components/Text"
+import { useScanEvalSending } from "@/features/decks/scanEvals"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -32,6 +33,7 @@ function isNoticeHeldOn(pathname: string) {
 
 export function UpdateReadyToastWithForegroundChecks() {
   useForegroundUpdateChecks()
+  useScanEvalSending()
   const { themed, theme } = useAppTheme()
   const insets = useSafeAreaInsets()
   const pathname = usePathname()

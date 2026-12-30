@@ -166,6 +166,7 @@ import {
   type ScanDeck,
 } from "./ScanControls"
 import { createScanDiagnostics, type ScanDiagnostics } from "./scanDiagnostics"
+import { useScanEval } from "./scanEvals"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
 import { readScanFrame, type CardCertainty, type PrintingCertainty } from "./scanFrame"
 import {
@@ -1089,6 +1090,13 @@ function ScanSession({
   useEffect(() => {
     addedRef.current = added
   }, [added])
+  const { session: scanEval, capture } = useScanEval(game, added, {
+    torchLevel,
+    lockedSet,
+    finish,
+    finishLocked,
+    condition,
+  })
 
   function buildScanSnapshot(counts?: {
     added_count: number
@@ -2933,9 +2941,10 @@ function ScanSession({
     })
   }
 
-  function switchGame(next: CollectionGame) {
+  async function switchGame(next: CollectionGame) {
     if (closingRef.current) return
     closingRef.current = true
+    if (scanEval) await scanEval.askLabels()
     flushAutoFinishSamples()
     scanAnalyticsRef.current?.interrupt("switch_game")
     updatePendingUndo(undefined)
@@ -2956,6 +2965,7 @@ function ScanSession({
     setClosing(true)
     await Promise.all(corrections.current)
     await addWaitingCards()
+    if (scanEval) await scanEval.askLabels()
     flushAutoFinishSamples()
     const results = (
       await Promise.all(
@@ -3509,7 +3519,11 @@ function ScanSession({
           contentContainerStyle={$screen}
         >
           <Header
-            title={systemLabel}
+            title={
+              scanEval
+                ? translate("decks:cardScan.evals.recording", { system: systemLabel })
+                : systemLabel
+            }
             titleTestID="card-scan-system"
             titleAccessibilityLabel={
               canSwitchGame ? joinParts([translate("decks:shelf.system"), systemLabel]) : undefined
@@ -3540,9 +3554,11 @@ function ScanSession({
                   Boolean(systemCaps.faceSignatures) || systemCaps.finishes.includes("foil")
                 }
                 energySymbols={scanProfile === "pokemon_tcg"}
+                capture={capture}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}
                 onText={(event) => {
                   const photo = event.nativeEvent
+                  scanEval?.noteFrame(photo)
                   count(photo)
                   const queued = pendingPhoto.current
                   pendingPhoto.current = photo
@@ -4525,7 +4541,7 @@ function ScanSession({
               selected={id === game}
               onPress={() => {
                 setChoosingGame(false)
-                if (id !== game) switchGame(id)
+                if (id !== game) void switchGame(id)
               }}
             />
           ))}

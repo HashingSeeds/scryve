@@ -1,8 +1,13 @@
 package expo.modules.cardtextreader
 
+import android.net.Uri
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class CardTextReaderModule : Module() {
   override fun definition() = ModuleDefinition {
@@ -10,6 +15,21 @@ class CardTextReaderModule : Module() {
 
     Constant("supportsJapaneseCardText") {
       isJapaneseCardTextSupported(appContext.reactContext)
+    }
+
+    Constant("canCaptureScans") { true }
+
+    AsyncFunction("zipDirectory") { from: Uri, to: Uri ->
+      val files = File(from.path!!).listFiles().orEmpty().filter { it.isFile }
+      ZipOutputStream(File(to.path!!).outputStream().buffered()).use { zip ->
+        // why: video and JPEGs are already compressed, so squeezing them again only costs time.
+        zip.setLevel(Deflater.NO_COMPRESSION)
+        for (file in files) {
+          zip.putNextEntry(ZipEntry(file.name))
+          file.inputStream().use { it.copyTo(zip) }
+          zip.closeEntry()
+        }
+      }
     }
 
     AsyncFunction("getJapaneseOcrStatus") { promise: Promise ->
@@ -105,6 +125,10 @@ class CardTextReaderModule : Module() {
 
       Prop("energySymbols") { view: CardTextCameraView, enabled: Boolean? ->
         view.energySymbols = enabled ?: false
+      }
+
+      Prop("capture") { view: CardTextCameraView, capture: Map<String, Any>? ->
+        view.setCapture(capture)
       }
 
       OnViewDestroys { view -> view.release() }
