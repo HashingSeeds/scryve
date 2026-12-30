@@ -48,8 +48,6 @@ export type SessionOutcome = {
   profile: CollectorScanProfile
   adds: SessionAdd[]
   frames: { at: number; kind: ScanStep["kind"]; name?: string }[]
-  // why: a settled card is read less often and without its picture, so these say how much work a session costs a phone.
-  pictures: number
 }
 
 // why: adds take the live queued-add path, where every late upgrade lands; a deck that refuses an upgrade is a live-only effect.
@@ -90,14 +88,12 @@ export function replaySession(
   }
   let focus = FULL_FOCUS
   let readAt = Number.NEGATIVE_INFINITY
-  let pictures = 0
   let carriedUpsideDown = false
   // why: a record's bands belong to the profile that produced them, as in match.ts.
   for (const frame of frames.filter((item) => !item.profile || item.profile === profile)) {
     if (frame.at - readAt < focus.readEveryMs) continue
     readAt = frame.at
     const { picture: seen, nearest } = focus.readsPicture ? frame : {}
-    if (seen) pictures += 1
     const photo = { ...toPhoto(frame), sceneChanged: frame.sceneChanged }
     carriedUpsideDown = nextUpsideDown(photo, carriedUpsideDown)
     // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
@@ -175,7 +171,7 @@ export function replaySession(
     )
     holdCameraAdd(state, step.frameKey, add.id)
   }
-  return { session: frames[0]?.session ?? "", profile, adds, frames: log, pictures }
+  return { session: frames[0]?.session ?? "", profile, adds, frames: log }
 }
 
 async function main() {

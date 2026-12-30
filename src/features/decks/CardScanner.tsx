@@ -2475,12 +2475,18 @@ function ScanSession({
     keepErrorOr(heldCardStatus(name))
   }
 
+  // why: the next read can accept the card, so it needs its picture again.
+  function lookAgain() {
+    releaseHeld(scanState.current)
+    setFocus(FULL_FOCUS)
+  }
+
   // why: holding the card that was just added reads as the same card, so another copy needs a tap.
   function addAnother() {
     if (!scanState.current.held || Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS)
       return
     rescanTargetIdRef.current = undefined
-    releaseHeld(scanState.current)
+    lookAgain()
     resetFrameCueTiming(frameCueState.current)
     setUpgradeWindowEndsAt(undefined)
     diagnostics.noteRepeatTap()
@@ -2490,7 +2496,7 @@ function ScanSession({
 
   function rescanLast(target: ScannedCard) {
     rescanTargetIdRef.current = target.id
-    releaseHeld(scanState.current)
+    lookAgain()
     resetFrameCueTiming(frameCueState.current)
     setUpgradeWindowEndsAt(undefined)
     setStatus("looking")
@@ -2725,7 +2731,7 @@ function ScanSession({
   function forgetSetLockRejections() {
     const heldName = scanFrameName(scanState.current.held)
     if (heldName && rejectedBySetLock.current.has(heldName)) {
-      releaseHeld(scanState.current)
+      lookAgain()
       setStatus("looking")
     }
     rejectedBySetLock.current.clear()
