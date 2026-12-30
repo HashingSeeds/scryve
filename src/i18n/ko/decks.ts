@@ -647,7 +647,7 @@ export default {
     deleteItemTitle: "{{name}}을(를) 삭제할까요?",
     deleteItemsTitle_other: "항목 {{count}}개를 삭제할까요?",
     deleteItemsBody: "카드는 미분류로 이동합니다. 지난 게임 기록은 유지됩니다.",
-    moveSelected_other: "{{count}}개 이동…",
+    moveSelected_other: "{{count}}장 이동…",
     move: "이동",
     where: "보관 위치",
     scanInto: "{{place}}에 스캔",

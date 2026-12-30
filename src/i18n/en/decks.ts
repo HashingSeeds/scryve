@@ -940,7 +940,7 @@ const decks = {
     deleteItemsTitle_other: "Delete {{count}} items?",
     // Under either question. A deck, binder or box is deleted, but the cards the player owns in it are not.
     deleteItemsBody: "Your cards move to Unsorted. Past games keep their record.",
-    // Button under the picked cards. {{count}} is how many rows are picked.
+    // Button under the picked cards. {{count}} is how many copies are picked.
     moveSelected_one: "Move {{count}} to…",
     moveSelected_other: "Move {{count}} to…",
     // Button beside the copies of a card in one binder or box; picks another place for them.

@@ -654,7 +654,7 @@ export default {
     deleteItemTitle: "{{name}}を削除しますか？",
     deleteItemsTitle_other: "{{count}}件を削除しますか？",
     deleteItemsBody: "カードは未分類に移動します。過去のゲームの記録は残ります。",
-    moveSelected_other: "{{count}}件を移動先へ…",
+    moveSelected_other: "{{count}}枚を移動…",
     move: "移動",
     where: "保管場所",
     scanInto: "{{place}}にスキャン",
