@@ -25,7 +25,6 @@ const SCRIPTS = path.resolve(__dirname, "../../../scripts/scan-model")
 // why: iPhones run TensorFlowLiteC 2.17, which reads weights stored after the flatbuffer as empty and then never matches a card, so a new model must hold them all inside it.
 const MODEL = path.join(SCRIPTS, "scan-model.tflite")
 const GAMES = ["mtg", "pokemon", "ygo", "onepiece", "gundam"] as const
-// why: a picture host that is down would otherwise publish a file that forgets most new cards.
 const MOST_FAILED_SHARE = 0.02
 
 type Built = Record<"printings" | "pictures" | "added" | "absent" | "failed", number>
@@ -36,7 +35,7 @@ async function printingsPath(game: string, json: (pathname: string) => Promise<u
   return catalogPackPath(game, "printings", printings)
 }
 
-async function buildCards(origin: string, folder: string) {
+export async function buildCards(origin: string, folder: string) {
   mkdirSync(folder, { recursive: true })
   const get = async (pathname: string) => {
     const response = await fetch(`${origin}${pathname}`, { signal: AbortSignal.timeout(120_000) })
@@ -51,7 +50,6 @@ async function buildCards(origin: string, folder: string) {
   }
   const published = await get(gameFilesManifestPath(GAME_FILE_FOLDERS.scanModel))
   const last = published && decodeGameFilesManifest(JSON.parse(published.toString("utf8")))
-  // why: another model sees the same picture as different numbers, so its rows can't be reused.
   const reusable = last?.model.id === fileId(await readFile(MODEL)) ? last.games : {}
   const games: Record<string, string> = {}
   for (const game of GAMES) {

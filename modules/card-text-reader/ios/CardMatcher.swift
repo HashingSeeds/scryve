@@ -85,7 +85,6 @@ final class CardPictures {
       if best.count > limit { best.removeLast() }
     }
     return best.compactMap { found in
-      // why: printings that share a picture tie, so any one of them names the card.
       (0..<count).first { row(at: $0) == found.row }.map {
         ["id": String(decoding: bytes[idRange($0)], as: UTF8.self), "score": Double(found.score)]
       }
@@ -93,7 +92,7 @@ final class CardPictures {
   }
 }
 
-/// why: the camera queue and the JS thread both score printings, so they share one mapped file.
+/// why: the camera queue and the JS thread open files at the same time, and without the lock one could get the other game's pictures.
 enum CardPicturesFile {
   private static let lock = NSLock()
   private static var open: CardPictures?

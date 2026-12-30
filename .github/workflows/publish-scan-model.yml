@@ -2,7 +2,6 @@ name: publish scan model
 
 on:
   schedule:
-    # why: a phone downloads a game's whole file again when any card is added, so new cards go out weekly.
     - cron: "11 10 * * 1"
   workflow_dispatch:
     inputs:
@@ -45,7 +44,6 @@ jobs:
       - name: Set up uv
         run: pipx install uv
 
-      # why: the first run reads every card's picture, which takes hours; later ones read only new cards.
       - name: Publish scan model
         env:
           YGO_MIRROR_BASE_URL: https://ygo-images.scryve.sow.care

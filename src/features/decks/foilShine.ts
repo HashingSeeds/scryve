@@ -11,7 +11,6 @@ const FIT_ROUNDS = 3
 const WIDE_SHIFT = 0.24
 const RAINBOW_SHIFT = 0.05
 
-// why: the card's edge and the table behind it change with every small slip of the outline.
 const INNER_CELLS = Array.from({ length: CELLS }, (_, cell) => cell).filter((cell) => {
   const row = Math.floor(cell / SHINE_COLUMNS)
   const column = cell % SHINE_COLUMNS
@@ -73,7 +72,6 @@ function shineOver(usual: Float32Array, values: Float32Array) {
         brightness[cell] += shine[at] / 3
       }
     }
-    // why: glare only adds light, so the brightest cells must not set the exposure.
     limit = quantile(brightness, 0.7)
   }
   const contrast = Math.max(quantile(values, 0.9) - quantile(values, 0.1), 0.08)
@@ -82,7 +80,6 @@ function shineOver(usual: Float32Array, values: Float32Array) {
   return shine
 }
 
-// why: glare moves a color back and forth along one line while foil takes it round the rainbow, so the narrower direction of its movement tells them apart.
 export function measureShine(grids: readonly Float32Array[]) {
   const cells = grids[0].length / 3
   const usual = new Float32Array(cells * 3)
@@ -96,7 +93,6 @@ export function measureShine(grids: readonly Float32Array[]) {
   const shifts = new Float32Array(cells)
   let rainbow = 0
   for (let cell = 0; cell < cells; cell += 1) {
-    // why: three color channels that sum to zero vary along two axes, so red against green and both against blue hold all of it.
     let a = 0
     let b = 0
     let aa = 0

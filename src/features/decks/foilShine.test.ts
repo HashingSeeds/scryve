@@ -5,7 +5,7 @@ type Paint = (x: number, y: number, frame: number) => [red: number, green: numbe
 const FRAMES = 14
 const picture = (x: number, y: number) => 90 + 50 * Math.sin(x * 1.3) * Math.cos(y * 0.9)
 
-function look(paint: Paint, card = 1, watch = newShineWatch()) {
+function look(paint: Paint, card = 1, watch = newShineWatch(), startsAt = 0) {
   return Array.from({ length: FRAMES }, (_, frame) => {
     let hex = ""
     for (let y = 0; y < SHINE_ROWS; y += 1)
@@ -14,7 +14,7 @@ function look(paint: Paint, card = 1, watch = newShineWatch()) {
           hex += Math.max(0, Math.min(255, Math.round(picture(x, y) + shine)))
             .toString(16)
             .padStart(2, "0")
-    return watchShine(watch, card, hex, frame * 300)
+    return watchShine(watch, card, hex, startsAt + frame * 300)
   }).some(Boolean)
 }
 
@@ -36,5 +36,6 @@ it("sees a rainbow moving over the card as foil, and white glare or steady light
 it("starts over with each card", () => {
   const watch = newShineWatch()
   look(rainbow, 1, watch)
-  expect(look(() => [0, 0, 0], 2, watch)).toBe(false)
+  expect(look(() => [0, 0, 0], 2, watch, FRAMES * 300)).toBe(false)
+  expect(watch.card).toBe(2)
 })

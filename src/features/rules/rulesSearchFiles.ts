@@ -6,7 +6,6 @@ import { ruleEncoder } from "../../../modules/rule-encoder"
 
 function gamesPlayed() {
   const { askWhatYouPlay, playedSystems = [], defaultSystem } = localGameRepository.loadSettings()
-  // why: a new player's settings start on Magic before they say what they play.
   if (askWhatYouPlay) return []
   return defaultSystem ? [...playedSystems, defaultSystem] : playedSystems
 }

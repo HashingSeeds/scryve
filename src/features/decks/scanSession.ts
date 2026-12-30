@@ -507,7 +507,6 @@ export function planUpgrade(
       },
       input.lookup,
     )
-  // why: a printing guessed before the picture was clear would otherwise limit the picture to copies of that guess.
   const guessed =
     PRINTING_EVIDENCE_RANK[last.evidence] < PRINTING_EVIDENCE_RANK.setOrNumber &&
     !wantsPrintingRefine
@@ -646,7 +645,6 @@ export function planShineUpgrade(
     starIsOwn: true,
     now,
   })
-  // why: shine is a strong hint but not a printed star, so the finish still asks for a check.
   return (
     planned?.change && {
       ...planned,

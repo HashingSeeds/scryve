@@ -90,7 +90,6 @@ internal class CardPictures private constructor(private val bytes: ByteBuffer) {
       rows[place] = row
     }
     return (0 until minOf(limit, rowCount)).map { place ->
-      // why: printings that share a picture tie, so any one of them names the card.
       val index = (0 until count).first { rowAt(it) == rows[place] }
       NearestPicture(idOf(index), scores[place].toDouble())
     }
@@ -105,7 +104,7 @@ internal class CardPictures private constructor(private val bytes: ByteBuffer) {
     private var path: String? = null
     private var open: CardPictures? = null
 
-    /** why: the camera and the JS thread both score printings, so they share one mapped file. */
+    /** why: the camera and the JS thread open files at the same time, and without the lock one could get the other game's pictures. */
     @Synchronized
     fun at(file: File): CardPictures? {
       if (path != file.path) {

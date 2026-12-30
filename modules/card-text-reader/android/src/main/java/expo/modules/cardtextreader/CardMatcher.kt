@@ -138,7 +138,6 @@ internal inline fun straightenCard(
       var light = 0
       var x = 0
       var y = 0
-      // why: the card is about twice this size in the frame, so four samples a pixel stand in for the average.
       for (sample in 0 until SAMPLES) {
         val s = (column + 0.25f + 0.5f * (sample and 1)) / MATCH_WIDTH
         val t = (row + 0.25f + 0.5f * (sample shr 1)) / MATCH_HEIGHT
@@ -162,7 +161,6 @@ internal inline fun straightenCard(
         light += lumaAt(x, y)
       }
       val luma = light.toFloat() / SAMPLES
-      // why: the sensor keeps color at half the detail of light, so one sample a pixel saves time at little cost.
       val blue = blueAt(x, y) - 128f
       val red = redAt(x, y) - 128f
       pixels[at++] = (luma + 1.402f * red).coerceIn(0f, 255f)

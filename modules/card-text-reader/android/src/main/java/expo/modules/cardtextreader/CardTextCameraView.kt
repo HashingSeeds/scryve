@@ -520,7 +520,6 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
           }
         }.getOrNull()
       }
-      // why: the model runs beside text recognition, so a read takes as long as the slower one instead of both.
       // why: leaving the scanner can shut the executor down first, and a throw here would leave the frame open.
       val matching = runCatching {
         Tasks.call(matchingExecutor) {

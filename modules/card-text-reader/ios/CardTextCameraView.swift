@@ -941,7 +941,6 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     var bottomLines: [[String: Any]] = []
     var bandLines: [[[String: Any]]] = []
     var bandCompletedAtMs: [Double?] = []
-    // why: the model runs beside text recognition, so a read takes as long as the slower one instead of both.
     var picture: [String: Any]?
     let matched = DispatchGroup()
 

@@ -70,7 +70,7 @@ def fetch(url):
         try:
             return urllib.request.urlopen(request, timeout=30).read()
         except urllib.error.HTTPError as error:
-            if error.code in (403, 404):
+            if error.code == 404:
                 return b""
         except OSError:
             pass

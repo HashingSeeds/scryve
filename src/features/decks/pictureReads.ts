@@ -1,4 +1,3 @@
-// why: the mean of the three clearest views settles copies that differ by one small symbol, which a blurred or glary view gets wrong.
 const VIEWS_KEPT = 3
 const VIEW_LASTS_MS = 3_000
 const SAME_CARD = 0.45

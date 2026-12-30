@@ -4,7 +4,6 @@ import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 export type NearestPicture = { id: string; score: number }
 
 export type CardPicture = {
-  // why: 1 means the same picture, and undefined a printing with no picture on the phone.
   score: (printingIds: readonly string[]) => readonly (number | undefined)[]
   nearest: readonly NearestPicture[]
 }

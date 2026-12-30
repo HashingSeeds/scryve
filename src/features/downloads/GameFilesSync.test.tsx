@@ -7,12 +7,17 @@ import { GameFilesSync } from "./GameFilesSync"
 
 const mockAllow = jest.fn()
 const mockSync = jest.fn()
+const mockScanAllow = jest.fn()
+const mockScanSync = jest.fn()
 let mockMobileData = false
 jest.mock("@/features/rules/rulesSearchFiles", () => ({
   rulesSearchFiles: { allow: (allowed: boolean) => mockAllow(allowed), sync: () => mockSync() },
 }))
 jest.mock("@/features/decks/scanModel", () => ({
-  scanModelFiles: { allow: () => {}, sync: () => {} },
+  scanModelFiles: {
+    allow: (allowed: boolean) => mockScanAllow(allowed),
+    sync: () => mockScanSync(),
+  },
 }))
 jest.mock("./mobileData", () => ({ useDownloadsOnMobileData: () => mockMobileData }))
 
@@ -24,6 +29,7 @@ function allowedOn(state: NetworkState, mobileData: boolean) {
   jest.mocked(useNetworkState).mockReturnValue(state)
   mockMobileData = mobileData
   render(<GameFilesSync />)
+  expect(mockScanAllow.mock.lastCall).toEqual(mockAllow.mock.lastCall)
   return mockAllow.mock.lastCall?.[0]
 }
 
@@ -37,6 +43,8 @@ it("uses mobile data only when the player allows it", () => {
 it("looks for files when the games someone plays change", () => {
   allowedOn(WIFI, false)
   mockSync.mockClear()
+  mockScanSync.mockClear()
   act(() => localGameRepository.saveSettings({ ...DEFAULT_LOCAL_SETTINGS, defaultSystem: "fab" }))
   expect(mockSync).toHaveBeenCalledTimes(1)
+  expect(mockScanSync).toHaveBeenCalledTimes(1)
 })

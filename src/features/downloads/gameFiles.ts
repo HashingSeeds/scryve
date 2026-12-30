@@ -21,7 +21,6 @@ type Saved = { games?: readonly string[]; installed?: GameFilesManifest }
 type GameFilesOptions = {
   key: string
   published: GameFilesFolder
-  // why: undefined where nothing on this phone can read the files, which turns every call into a no-op.
   folder: string | undefined
   gamesPlayed?: () => readonly string[]
 }
@@ -106,7 +105,6 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
     running = undefined
   }
 
-  /** why: a closed app loses its download, so each launch and return picks up at the first file still missing. It also looks for newer files once a day, and the installed set keeps working until all of the new one is here. */
   function sync() {
     if (!folder) return
     if (gamesPlayed) addGames(gamesPlayed())

@@ -30,6 +30,19 @@ class CardMatcherTest {
     assertEquals(1.0, scores[2]!!, 1e-6)
   }
 
+  @Test fun `printings that share a picture score alike and name one of themselves`() {
+    val pictures = listOf(picture(100, 0), picture(0, 100))
+    val ids = listOf("a", "b", "c")
+    val file = ByteBuffer.allocate((2 * ids.size + 3) * 4 + ids.size + pictures.size * PICTURE_SIZE)
+      .order(ByteOrder.LITTLE_ENDIAN)
+    listOf(3, 2, 0, 1, 2, 3, 0, 1, 1).forEach(file::putInt)
+    ids.forEach { file.put(it.toByteArray()) }
+    pictures.forEach(file::put)
+    val cards = CardPictures.of(file.rewind() as ByteBuffer)!!
+    assertEquals(listOf(0.0, 1.0, 1.0), cards.scores(picture(0, 50), ids))
+    assertEquals(listOf("b", "a"), cards.nearest(picture(0, 50), 8).map { it.id })
+  }
+
   @Test fun `refuses a file that was cut short`() {
     val file = cards("a" to picture(1))
     file.limit(file.limit() - 1)
