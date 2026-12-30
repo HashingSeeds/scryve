@@ -237,12 +237,15 @@ function PrintingArt({
   ...props
 }: ComponentProps<typeof CardImage> & { focused: boolean }) {
   const [full, setFull] = useState(focused)
+  const [slidIn] = useState(!focused)
   if (focused && !full) setFull(true)
   return (
     <CardImage
       {...props}
       source={full ? source : (placeholder ?? source)}
       placeholder={placeholder}
+      // why: Android fades the thumbnail out before the full art fades in, so a card that just landed would blink.
+      transition={slidIn ? 0 : undefined}
     />
   )
 }
