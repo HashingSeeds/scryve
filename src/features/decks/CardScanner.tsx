@@ -836,6 +836,7 @@ function ScanSession({
     nextPokemonLanguageIntent()
     setSavedPokemonLanguage(next)
     scanState.current = newScanSession()
+    setFocus(FULL_FOCUS)
     resetFrameCueTiming(frameCueState.current)
     setUpgradeWindowEndsAt(undefined)
     resetCjkOcrProbe(cjkProbeState.current)
