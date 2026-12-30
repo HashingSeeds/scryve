@@ -75,6 +75,8 @@ async function install(games: readonly string[], signal: AbortSignal) {
     try {
       await File.createDownloadTask(`${HOST}${rulesSearchFilePath(file.id)}`, partial, {
         signal,
+        // why: iPhones would otherwise finish it in the background, even after leaving Wi-Fi.
+        sessionType: "foreground",
       }).downloadAsync()
       signal.throwIfAborted()
       if (partial.size !== file.bytes) throw new Error("Rules search download was cut short")
