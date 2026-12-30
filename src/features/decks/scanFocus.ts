@@ -9,8 +9,8 @@ const WATCHING_SHINE: ScanFocus = { readsPicture: false, readEveryMs: 300 }
 
 /**
  * why: reading text and matching pictures is most of a scanning phone's heat, and a held card past
- * its upgrades can't change. Slow reads still catch another card, another printing of this one, or
- * a late foil star, and any read that isn't the held card starts everything again.
+ * its upgrades can't change. Slow reads still catch another card or a late foil star, and any read
+ * that isn't the held card starts everything again.
  */
 export function scanFocus(
   step: Pick<ScanStep, "kind">,
