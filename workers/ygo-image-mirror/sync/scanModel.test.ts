@@ -22,6 +22,7 @@ const PRINTINGS = {
     "c",
     1,
     0,
+    "",
   ]),
 }
 const currentModel = fileId(
@@ -62,6 +63,6 @@ it("reuses published pictures only when the same model made them", async () => {
 })
 
 it("refuses to publish when too many pictures can't be reached", async () => {
-  await expect(build({ model: currentModel, failed: 1 })).resolves.toHaveProperty("mtg")
-  await expect(build({ model: currentModel, failed: 5 })).rejects.toThrow("could not be reached")
+  await expect(build({ model: currentModel, failed: 2 })).resolves.toHaveProperty("mtg")
+  await expect(build({ model: currentModel, failed: 3 })).rejects.toThrow("could not be reached")
 })
