@@ -1092,7 +1092,6 @@ function ScanSession({
   }, [added])
   const { session: scanEval, capture } = useScanEval(game, added, {
     torchLevel,
-    zoom,
     lockedSet,
     finish,
     finishLocked,
