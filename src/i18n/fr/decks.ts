@@ -321,6 +321,7 @@ export default {
     close: "Fermer les détails de la carte",
     moveTo: "Déplacer un exemplaire vers : {{section}}",
     changePrinting: "Changer l’édition",
+    usePrinting: "Utiliser cette version",
     printings: "Impressions",
     previousPrinting: "Impression précédente",
     nextPrinting: "Impression suivante",
@@ -990,6 +991,7 @@ export default {
     cardsUnavailable: "Liste de cartes indisponible hors ligne.",
     noCards: "Aucune carte pour l’instant. Ajoutez votre première carte ci-dessous.",
     removed: "Carte retirée : {{card}}",
+    printingChanged: "Version modifiée : {{card}}",
     savedOnDevice: "Enregistré sur l’appareil",
   },
   issues: {

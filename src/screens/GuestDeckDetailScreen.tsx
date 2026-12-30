@@ -541,7 +541,9 @@ export function GuestDeckDetailScreen({
   const replaceCard = (previous: GuestCard, next: GuestCard) =>
     edit({ type: "replace", previous, next }, rules)
   const reprintCard = (previous: GuestCard, next: GuestCard) =>
-    edit({ type: "reprint", previous, next }, rules)
+    syncInFlight
+      ? translate("decks:localSync.syncing")
+      : edit({ type: "reprint", previous, next }, rules)
   const chooseCommander = (color?: GuestCard["commanderColor"]) => {
     if (!focusedCard) return
     setFocusedKey(undefined)
@@ -1479,7 +1481,11 @@ export function GuestDeckDetailScreen({
         }
         undo={
           current.undo
-            ? { name: current.undo.name, restore: () => edit({ type: "undo" }, rules) }
+            ? {
+                name: current.undo.name,
+                reprinted: current.undo.reprinted,
+                restore: () => edit({ type: "undo" }, rules),
+              }
             : undefined
         }
         error={
@@ -1823,6 +1829,7 @@ export function GuestDeckDetailScreen({
               focusedCard.cardId ??
               focusedCard.printingId ??
               focusedCard.providerCardId,
+            printingId: focusedCard.scryfallId ?? focusedCard.printingId,
             oracleId: focusedCard.oracleId,
             name: focusedCard.name,
             imageUrl: focusedCard.imageUrl,
@@ -1845,15 +1852,13 @@ export function GuestDeckDetailScreen({
           onClose={() => setFocusedKey(undefined)}
           onDismissed={() => {
             focus.onDismissed()
-            changePrinting.focusDismissed()
+            changePrinting.focusDismissed(reprintCard)
           }}
           // why: an edit made mid-sync is lost when the sync lands, so the card's edit controls wait for it.
           {...(syncInFlight
             ? {}
             : {
-                onChangePrinting: changePrinting.available
-                  ? () => changePrinting.start(focusedCard, () => setFocusedKey(undefined))
-                  : undefined,
+                ...changePrinting.focusProps(focusedCard, () => setFocusedKey(undefined)),
                 onSetCommander: singleCommander ? chooseCommander : undefined,
                 onIncrement: isCommanderPick(rules, focusedCard)
                   ? undefined
@@ -1882,9 +1887,7 @@ export function GuestDeckDetailScreen({
           }
         />
       ) : null}
-      {changePrinting.sheet((previous, next) =>
-        syncInFlight ? translate("decks:localSync.syncing") : reprintCard(previous, next),
-      )}
+      {changePrinting.sheet(reprintCard)}
       <ConfirmDialog
         visible={deleting && !sheets.shown}
         title={translate("decks:guestDetail.deleteTitle")}

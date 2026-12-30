@@ -297,6 +297,7 @@ export default {
     close: "カードの詳細を閉じる",
     moveTo: "一枚を{{section}}に移動",
     changePrinting: "収録版を変更",
+    usePrinting: "このバージョンを使う",
     printings: "バージョン",
     previousPrinting: "前のバージョン",
     nextPrinting: "次のバージョン",
@@ -880,6 +881,7 @@ export default {
     cardsUnavailable: "オフラインではカードリストを利用できません。",
     noCards: "まだカードがありません。下から最初のカードを追加してください。",
     removed: "{{card}}を外しました",
+    printingChanged: "{{card}}の収録版を変更しました",
     savedOnDevice: "デバイスに保存済み",
   },
   issues: {

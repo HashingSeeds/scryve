@@ -2411,6 +2411,7 @@ function DeckDetailContent({
           draft.undo
             ? {
                 name: draft.undo.name,
+                reprinted: draft.undo.reprinted,
                 restore: () => edit({ type: "undo" }, { game, format: deck.format }),
               }
             : undefined
@@ -2758,6 +2759,7 @@ function DeckDetailContent({
               focusedCard.cardId ??
               focusedCard.printingId ??
               focusedCard.providerCardId,
+            printingId: focusedCard.scryfallId ?? focusedCard.printingId,
             oracleId: focusedCard.oracleId,
             name: focusedCard.name,
             imageUrl: focusedCard.imageUrl,
@@ -2794,6 +2796,7 @@ function DeckDetailContent({
                   : () => addCard(focusedCard),
                 onDecrement: () => decrementFocusedCard(focusedCard),
                 move: focusedMove,
+                ...changePrinting.focusProps(focusedCard, () => setFocusedKey(undefined)),
               })}
           onMarkOwned={
             markFocusedOwned &&
@@ -2802,20 +2805,11 @@ function DeckDetailContent({
               setFocusedKey(undefined)
             })
           }
-          onChangePrinting={
-            changePrinting.available &&
-            !busy &&
-            !cardsUnavailable &&
-            !editableCached &&
-            !knownDeleted
-              ? () => changePrinting.start(focusedCard, () => setFocusedKey(undefined))
-              : undefined
-          }
           visible={focus.visible}
           onClose={() => setFocusedKey(undefined)}
           onDismissed={() => {
             focus.onDismissed()
-            changePrinting.focusDismissed()
+            changePrinting.focusDismissed(reprintCard)
           }}
         />
       ) : null}

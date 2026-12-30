@@ -2,6 +2,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogDb, CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import { countsOtherStores } from "./otherStores"
+import { systemCommerceCapabilities } from "./systemCapabilities"
 import {
   CONDITION_MULTIPLIERS,
   type CardCondition,
@@ -579,6 +580,18 @@ export function listCardPrintings(
   )
 }
 
+/** why: printing-level games (Pokémon) give each printing its own cardId, so those list by name. */
+export function listSwitchablePrintings(
+  game: string,
+  card: { name: string; cardId?: string },
+): CatalogPrinting[] {
+  return listCardPrintings(
+    game,
+    systemCommerceCapabilities(game).printingLevelIdentity ? { name: card.name } : card,
+    { cardIdMayBePrinting: true },
+  )
+}
+
 export function listCardPrintingsBatch(
   game: string,
   cards: readonly CardPrintingRef[],
@@ -762,7 +775,7 @@ export function estimateListPrices<T extends CardPrintingRef & { quantity: numbe
   })
 }
 
-function isScryfallSystem(game: string): boolean {
+export function isScryfallSystem(game: string): boolean {
   return systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
 }
 

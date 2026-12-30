@@ -170,6 +170,7 @@ describe("editDeck reprint", () => {
       ["Island", 1],
     ])
     expect(draft.undo?.cards.map((entry) => entry.scryfallId)).toEqual(["m10", "Island"])
+    expect(draft.undo?.reprinted).toBe(true)
   })
 
   it("merges every copy into a printing the deck already has", () => {

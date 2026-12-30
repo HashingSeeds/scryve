@@ -72,7 +72,6 @@ export function PrintingList({
   price,
   disabled,
   onPick,
-  header,
   empty,
 }: {
   game: string
@@ -84,7 +83,6 @@ export function PrintingList({
   price?: (printing: CatalogPrinting) => CardPrice | undefined
   disabled?: (printing: CatalogPrinting) => boolean
   onPick: (printing: CatalogPrinting) => void
-  header?: ReactElement
   empty?: ReactElement
 }) {
   const { themed, theme } = useAppTheme()
@@ -280,7 +278,6 @@ export function PrintingList({
             }
           : undefined
       }
-      ListHeaderComponent={header}
       ListEmptyComponent={empty}
       renderItem={({ item: row }) => {
         if (row.kind === "header") {

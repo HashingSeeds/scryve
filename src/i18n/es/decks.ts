@@ -316,6 +316,7 @@ export default {
     close: "Cerrar detalles de la carta",
     moveTo: "Mover una copia a {{section}}",
     changePrinting: "Cambiar edición",
+    usePrinting: "Usar esta impresión",
     printings: "Impresiones",
     previousPrinting: "Impresión anterior",
     nextPrinting: "Siguiente impresión",
@@ -981,6 +982,7 @@ export default {
     cardsUnavailable: "Lista de cartas no disponible sin conexión.",
     noCards: "Aún no hay cartas. Agrega tu primera carta abajo.",
     removed: "Se quitó {{card}}",
+    printingChanged: "Se cambió la impresión de {{card}}",
     savedOnDevice: "Guardado en el dispositivo",
   },
   issues: {

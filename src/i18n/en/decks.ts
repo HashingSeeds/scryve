@@ -341,6 +341,8 @@ const decks = {
     moveTo: "Move one to {{section}}",
     // Opens a list of this card's printings so the player can pick the one they have or want.
     changePrinting: "Change printing",
+    // Button under a printing the player swiped to. Tapping it makes their copy that printing.
+    usePrinting: "Use this printing",
     // Header of the list of every printing of this card.
     printings: "Printings",
     // Shows the previous printing of this card.
@@ -1320,6 +1322,8 @@ const decks = {
     cardsUnavailable: "Card list unavailable offline.",
     noCards: "No cards yet. Add your first card below.",
     removed: "Removed {{card}}",
+    // Next to an Undo button, after the player switched a deck card to another printing of the same card.
+    printingChanged: "Changed printing of {{card}}",
     savedOnDevice: "Saved on device",
   },
   // Deck building warnings shown above the card list. They never stop a save. Each says what is wrong, then how to fix it. Riftbound terms (Legend, Champion unit, Signature) and domain names (Fury, Calm, Mind, Body, Chaos, Order) follow the publisher's official wording.

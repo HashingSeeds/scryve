@@ -78,7 +78,6 @@ import {
   bestCardPrice,
   countedCents,
   lookupPrintingPrice,
-  normalizeCardFinish,
   normalizePrintingName,
   preferredFinish,
   resolveCardPrinting,
@@ -121,11 +120,11 @@ import {
 } from "./collectionStore"
 import { type CollectionSyncStatus, useCollectionSyncStatus } from "./collectionSync"
 import { collectionPage, collectionPricesSettling, collectionTotals } from "./collectionView"
+import { CopySheets, type OpenCopy } from "./CopySheets"
 import type { DeckOwnershipItem } from "./deckOwnership"
 import { cardPriceText, PriceText, UnpricedDetail } from "./MissingPrice"
 import { useOtherStores } from "./otherStores"
 import { OtherStoresPrompt } from "./OtherStoresPrompt"
-import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import { NO_STORE_PICKS, type StorePicks } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
@@ -294,7 +293,7 @@ function CollectionView({
   const [scanUnavailableOpen, setScanUnavailableOpen] = useState(false)
   const [buyCheckoutOpen, setBuyCheckoutOpen] = useState(false)
   const [buyPicks, setBuyPicks] = useState<StorePicks>(NO_STORE_PICKS)
-  const [editingEntry, setEditingEntry] = useState<StoredCollectionEntry>()
+  const [openEntry, setOpenEntry] = useState<OpenCopy<StoredCollectionEntry>>()
   // why: a To buy row names the card; tapping it opens the same dialog Search uses, so the player can see what they queued.
   const [buyFocus, setBuyFocus] = useState<ScopedToBuy>()
   const [conditionFocus, setConditionFocus] = useState<ScopedToBuy>()
@@ -1374,7 +1373,7 @@ function CollectionView({
           place={placeLabel || undefined}
           selected={selection ? selection.has(entry.id) : undefined}
           onPress={() => {
-            if (!selection) return setEditingEntry(entry)
+            if (!selection) return setOpenEntry({ copy: entry, sheet: "card" })
             const next = new Set(selection)
             if (!next.delete(entry.id)) next.add(entry.id)
             setSelection(next)
@@ -1425,10 +1424,6 @@ function CollectionView({
       </TouchableOpacity>
     ),
   }
-
-  const editingCopies = editingEntry
-    ? listCollectionEntries({ game: editingEntry.game, cardId: editingEntry.cardId })
-    : []
 
   return (
     <View style={$flex1}>
@@ -1715,60 +1710,56 @@ function CollectionView({
         </DialogCard>
       ) : null}
 
-      {editingEntry ? (
-        <PrintingPickerSheet
-          visible
-          game={editingEntry.game}
-          cardName={editingEntry.name}
-          cardId={editingEntry.cardId}
-          selectedPrintingId={editingEntry.printingId}
-          initialFinish={normalizeCardFinish(editingEntry.finish)}
-          initialCondition={editingEntry.condition as CardCondition}
-          onPick={({ printing, finish, condition }) => {
-            updateCollectionEntry(editingEntry.id, {
-              cardId: printing.cardId,
-              printingId: printing.printingId,
-              setCode: printing.setCode,
-              collectorNumber: printing.collectorNumber,
-              finish,
-              condition,
-              imageUrl: printing.imageUrl,
-              smallImageUrl: printing.smallImageUrl,
-            })
-            setEditingEntry(undefined)
-          }}
-          onClose={() => setEditingEntry(undefined)}
-          onDismissed={() => {
-            const then = afterSheet.current
-            afterSheet.current = undefined
-            then?.()
-          }}
-        >
-          <View>
-            <SectionHeader
-              label={translate("decks:collection.where")}
-              count={editingCopies.reduce((sum, copy) => sum + copy.quantity, 0)}
-            />
-            {editingCopies.map((copy) => (
-              <View key={copy.id} style={themed($whereRow)}>
-                <View style={$flex1}>
-                  <Text size="sm" numberOfLines={1} text={nameOf(copy.binderId)} />
-                  <Text size="meta" tone="dim" numberOfLines={1} text={entryDetail(copy, 0)} />
+      <CopySheets
+        open={openEntry}
+        onOpen={setOpenEntry}
+        onSave={(entry, { printing, finish, condition }) =>
+          updateCollectionEntry(entry.id, {
+            cardId: printing.cardId,
+            printingId: printing.printingId,
+            setCode: printing.setCode,
+            collectorNumber: printing.collectorNumber,
+            finish,
+            condition,
+            imageUrl: printing.imageUrl,
+            smallImageUrl: printing.smallImageUrl,
+          })
+        }
+        onDismissed={() => {
+          const then = afterSheet.current
+          afterSheet.current = undefined
+          then?.()
+        }}
+      >
+        {(entry) => {
+          const copies = listCollectionEntries({ game: entry.game, cardId: entry.cardId })
+          return (
+            <View>
+              <SectionHeader
+                label={translate("decks:collection.where")}
+                count={copies.reduce((sum, copy) => sum + copy.quantity, 0)}
+              />
+              {copies.map((copy) => (
+                <View key={copy.id} style={themed($whereRow)}>
+                  <View style={$flex1}>
+                    <Text size="sm" numberOfLines={1} text={nameOf(copy.binderId)} />
+                    <Text size="meta" tone="dim" numberOfLines={1} text={entryDetail(copy, 0)} />
+                  </View>
+                  <TrailingNumber size="sm" value={copy.quantity} />
+                  <TextAction
+                    testID={`collection-where-move-${copy.id}`}
+                    tx="decks:collection.move"
+                    onPress={() => {
+                      afterSheet.current = () => openMove([copy])
+                      setOpenEntry(undefined)
+                    }}
+                  />
                 </View>
-                <TrailingNumber size="sm" value={copy.quantity} />
-                <TextAction
-                  testID={`collection-where-move-${copy.id}`}
-                  tx="decks:collection.move"
-                  onPress={() => {
-                    afterSheet.current = () => openMove([copy])
-                    setEditingEntry(undefined)
-                  }}
-                />
-              </View>
-            ))}
-          </View>
-        </PrintingPickerSheet>
-      ) : null}
+              ))}
+            </View>
+          )
+        }}
+      </CopySheets>
 
       <TradeCalculatorModal
         visible={tradeOpen}
