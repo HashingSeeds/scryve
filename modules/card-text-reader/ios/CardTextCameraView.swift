@@ -15,7 +15,7 @@ private func secondsBetweenReads(_ state: ProcessInfo.ThermalState) -> TimeInter
 }
 // why: hiding the outline the moment one read misses the card makes it flicker on a steady card,
 // but reads slow down when the phone is hot, so a count of misses would leave it up too long.
-private let loseCardAfter: TimeInterval = 0.35
+private let loseCardAfter: TimeInterval = 0.5
 // why: a little room around the outline keeps a name that touches the card's edge whole.
 private let readMargin: CGFloat = 0.03
 // why: rejects the art box, the text box, and cards only partly in view.
@@ -24,6 +24,9 @@ private let maxDisplayZoom: CGFloat = 5.0
 // why: an MTG card is 63x88. The area inside its border and a stack with a card peeking out
 // are also card-like rectangles, but their shapes are further from it than a sleeve's.
 private let cardAspectTolerance: CGFloat = 0.07
+private let maxCornerSkew: CGFloat = 20
+// why: Vision's document finder often stops at the frame printed inside a card's black border.
+private let documentGrowth: CGFloat = 1.05
 private let fastConfidenceFloor: Float = 0.65
 private let sigCols = 16
 private let sigRows = 22
@@ -644,12 +647,39 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     request.quadratureTolerance = 25
     request.minimumConfidence = 0.5
     request.maximumObservations = 6
-    try? VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .right).perform([request])
+    let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .right)
+    try? handler.perform([request])
     let results = request.results ?? []
     let found = results.filter { rejection($0, aspect: aspect) == nil }.min {
       abs(widthOverHeight($0) - aspect) < abs(widthOverHeight($1) - aspect)
     }
-    return (found, results.map { describe($0, aspect: aspect) })
+    return (
+      found ?? detectDocument(handler, aspect: aspect),
+      results.map { describe($0, aspect: aspect) }
+    )
+  }
+
+  /// Finds cards whose edges the rectangle finder can't see, like a black border on a dark table.
+  private func detectDocument(_ handler: VNImageRequestHandler, aspect: CGFloat) -> VNRectangleObservation? {
+    let request = VNDetectDocumentSegmentationRequest()
+    try? handler.perform([request])
+    guard
+      let quad = request.results?.first,
+      rejection(quad, aspect: aspect) == nil,
+      cornerSkew(onScreen(corners(quad))) <= maxCornerSkew
+    else { return nil }
+    let center = midpoint(corners(quad))
+    func grown(_ point: CGPoint) -> CGPoint {
+      CGPoint(
+        x: center.x + (point.x - center.x) * documentGrowth,
+        y: center.y + (point.y - center.y) * documentGrowth)
+    }
+    return VNRectangleObservation(
+      requestRevision: request.revision,
+      topLeft: grown(quad.topLeft),
+      topRight: grown(quad.topRight),
+      bottomRight: grown(quad.bottomRight),
+      bottomLeft: grown(quad.bottomLeft))
   }
 
   private func rejection(_ quad: VNRectangleObservation, aspect: CGFloat) -> Rejection? {
@@ -1240,6 +1270,17 @@ private func readRegion(_ quad: VNRectangleObservation) -> CGRect {
 
 private func corners(_ quad: VNRectangleObservation) -> [CGPoint] {
   [quad.topLeft, quad.topRight, quad.bottomRight, quad.bottomLeft]
+}
+
+/// How far the corner furthest from square is off 90 degrees.
+private func cornerSkew(_ points: [CGPoint]) -> CGFloat {
+  points.indices.map { index in
+    let corner = points[index]
+    let before = points[(index + points.count - 1) % points.count]
+    let after = points[(index + 1) % points.count]
+    let turn = atan2(before.y - corner.y, before.x - corner.x) - atan2(after.y - corner.y, after.x - corner.x)
+    return abs(90 - acos(cos(turn)) * 180 / .pi)
+  }.max() ?? 0
 }
 
 private func polygonArea(_ points: [CGPoint]) -> CGFloat {
