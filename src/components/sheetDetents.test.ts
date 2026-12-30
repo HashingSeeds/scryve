@@ -62,6 +62,20 @@ describe("sheetHeights", () => {
     })
   })
 
+  it("never caps a short iPhone sheet's content at the height iOS gave the sheet", () => {
+    expect(
+      sheetHeights({
+        ...iphone,
+        windowWidth: 440,
+        presentedWidth: 384,
+        presentedHeight: 63,
+        presentedMaxHeight: 63,
+        presentedBottom: 928,
+        selectedHeight: 72,
+      }).fullMaxHeight,
+    ).toBe(836)
+  })
+
   it("fits both sheet sizes inside an iPad page sheet", () => {
     expect(sheetHeights(ipad)).toEqual({
       fullHeight: 650,

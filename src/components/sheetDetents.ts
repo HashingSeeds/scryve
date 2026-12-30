@@ -14,6 +14,7 @@ export function sheetDetents(
 }
 
 const FIT_TOP_GAP = 24
+const PAGE_SHEET_MIN_WINDOW_WIDTH = 600
 
 export type SheetHeights = {
   windowWidth: number
@@ -42,7 +43,9 @@ export function sheetHeights({
 }: SheetHeights): { fullHeight: number; fullMaxHeight: number; mediumMaxHeight: number } {
   const windowFullHeight = windowHeight - top - bottom
   const windowFullMaxHeight = windowHeight - top - Math.max(bottom, keyboard) - FIT_TOP_GAP
+  // why: iOS insets short iPhone sheets and gives them less height than asked, so capping content there shrinks the sheet again and again.
   const floating =
+    windowWidth >= PAGE_SHEET_MIN_WINDOW_WIDTH &&
     presentedHeight > 0 &&
     ((presentedWidth > 0 && presentedWidth < windowWidth - 1) ||
       (keyboard === 0 && presentedBottom < windowHeight - bottom - 1))
