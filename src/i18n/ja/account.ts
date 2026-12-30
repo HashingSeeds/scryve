@@ -135,6 +135,11 @@ export default {
       label: "ターン",
       helper: "誰のターンかを表示します。ターン表示をタップするとパスします。",
     },
+    mobileData: {
+      label: "モバイルデータ通信でゲームファイルをダウンロード",
+      helper:
+        "オフの場合、ルール検索を改善するファイルはWi-Fi接続まで待機します。ストレージ使用量：{{megabytes}}MB。",
+    },
     syncStats: {
       label: "マニア向け統計",
       helper:

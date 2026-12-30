@@ -18,6 +18,7 @@ export type SettingsItemId =
   | "openTo"
   | "haptics"
   | "turns"
+  | "mobileData"
   | "theme"
   | "appIcon"
   | "otherStores"
@@ -39,6 +40,7 @@ export interface SettingsItem {
 export interface SettingsOptions {
   appIcon: boolean
   blockedPlayers: boolean
+  mobileData?: boolean
   otherStores: OtherStoresChoice
   notifications?: { feedbackReplies: boolean; renewalReminders?: boolean }
 }
@@ -97,6 +99,11 @@ export function settingsItems(
       id: "turns",
       title: translate("account:settings.turns.label"),
       value: onOff(settings.turnTab === true),
+    },
+    options.mobileData !== undefined && {
+      id: "mobileData",
+      title: translate("account:settings.mobileData.label"),
+      value: onOff(options.mobileData),
     },
     {
       id: "theme",

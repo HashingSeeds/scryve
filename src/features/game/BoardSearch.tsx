@@ -41,11 +41,11 @@ import {
   type ComprehensiveRules,
   excerptSegments,
   RULE_PREVIEW_LINES,
-  searchRules,
 } from "@/features/rules/comprehensiveRules"
 import { gameRules, type GameRules, openRules, RULES_TEXT_IN_APP } from "@/features/rules/gameRules"
 import { useLocalCardSearch } from "@/features/rules/localCards"
 import { downloadRules, loadStoredRules } from "@/features/rules/rulesSource"
+import { useRuleSearch } from "@/features/rules/useRuleSearch"
 import { useRulesSearchAnalytics } from "@/features/rules/useRulesSearchAnalytics"
 import {
   type OpenSettings,
@@ -798,11 +798,12 @@ function useRuleHits(
     glossaryTerms,
     limit: 2,
   })
+  const results = useRuleSearch(system, source, loaded, source ? query : "")
   return useMemo(() => {
     if (!source || !query) return []
     const needle = query.trim().toLowerCase()
     const orderedRules = loaded
-      ? boardRuleRows(loaded, searchRules(loaded, query, 10), query, source.references)
+      ? boardRuleRows(loaded, results.slice(0, 10), query, source.references)
       : []
     const hasExactTerm = orderedRules[0]?.key.toLowerCase() === `term:${needle}`
     const toBoardRuling = (hit: (typeof rulingHits)[number]): BoardSearchHit => ({
@@ -823,7 +824,7 @@ function useRuleHits(
       ...(hasExactTerm ? orderedRules.slice(1) : orderedRules),
       ...otherRulings,
     ]
-  }, [loaded, query, source, rulingHits])
+  }, [loaded, query, results, source, rulingHits])
 }
 
 function useDeckNames(mine: MyDecks): string[] {

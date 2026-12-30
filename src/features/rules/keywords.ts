@@ -13,9 +13,9 @@ export type KeywordRule = {
   rules: Rule[]
 }
 
-const normalizeApostrophes = (text: string) => text.replace(/\u2019/g, "'")
+export const normalizeApostrophes = (text: string) => text.replace(/\u2019/g, "'")
 
-function glossaryTerms(term: string): string[] {
+export function glossaryTerms(term: string): string[] {
   return normalizeApostrophes(term)
     .replace(/[\u201c\u201d"]/g, "")
     .split(/,\s*/)

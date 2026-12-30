@@ -3,10 +3,18 @@ import path from "node:path"
 import { performance } from "node:perf_hooks"
 import { parseArgs } from "node:util"
 
-import { loadRules, rankOf, type RuleCase as Case, screenOpenedBy } from "./search-bench/corpus"
+import { encodeWithModel, nearestStatements, shareOfRulesWithVectors } from "./rule-vectors"
+import {
+  loadRules,
+  openedId,
+  rankOf,
+  type RuleCase as Case,
+  screenOpenedBy,
+} from "./search-bench/corpus"
 import {
   excerptSegments,
   findRules,
+  openedScreen,
   ruleContext,
   RULE_PREVIEW_CHARS,
   rulePreviewText,
@@ -14,7 +22,10 @@ import {
   type ComprehensiveRules,
   type RuleSearchResult,
 } from "../src/features/rules/comprehensiveRules"
+import { rankByMeaning, rulesByHash, searchesByMeaning } from "../src/features/rules/ruleMeaning"
 import type { RemoteTextRules, TextRules } from "../src/features/rules/rulesCatalog"
+import { ruleTokens } from "../src/features/rules/ruleTokens"
+import { finish } from "../src/features/rules/slices"
 
 // why: nobody tunes search against the held-out cases, so their score shows whether a change helps questions it never saw. Reading them to fix a miss turns them into practice cases.
 // why: a player types two or three words and starts over the moment the list is empty or wrong, so the typing cases (held-out questions cut to what a player types, written without seeing results) are scored at every keystroke, and their floor counts searches that survive the whole way.
@@ -42,6 +53,7 @@ const { values } = parseArgs({
     misses: { type: "boolean", default: false },
     typing: { type: "boolean", default: false },
     observe: { type: "boolean", default: false },
+    meaning: { type: "boolean", default: false },
     system: { type: "string" },
     cases: { type: "string" },
     record: { type: "string" },
@@ -52,6 +64,30 @@ const before: Record<string, string[]> = values.against
   ? JSON.parse(readFileSync(values.against, "utf8"))
   : {}
 const answered: Record<string, string[]> = {}
+
+function searchByMeaning(
+  system: System,
+  source: TextRules,
+  rules: ComprehensiveRules,
+  queries: string[],
+) {
+  const byHash = finish(rulesByHash(rules))
+  const nearest = nearestStatements(system)
+  const encoded = encodeWithModel(
+    "query",
+    queries.map((query) => ruleTokens(query)),
+  )
+  const searches = new Map(queries.map((query, at) => [query, nearest(encoded[at])]))
+  return (query: string) => {
+    const byWords = searchRules(rules, query)
+    const search = searches.get(query)
+    if (!search || !searchesByMeaning(query, byWords)) return byWords
+    return rankByMeaning(byHash, search, byWords, (result) => {
+      const id = openedId(source, result)
+      return id && openedScreen(id)
+    })
+  }
+}
 
 function instantQuery(query: string) {
   const parts = query.trim().split(/\s+/)
@@ -101,6 +137,14 @@ function evaluate(
 ) {
   const cases: Case[] = JSON.parse(readFileSync(file, "utf8"))
   const typed = SETS[set].typed || Boolean(values.cases && values.typing)
+  const search = values.meaning
+    ? searchByMeaning(
+        system,
+        source,
+        rules,
+        cases.map(({ query }) => query),
+      )
+    : (query: string) => searchRules(rules, query)
   const problems: string[] = []
   const seen = new Set<string>()
   for (const [at, { query, rules: wanted }] of cases.entries()) {
@@ -137,7 +181,7 @@ function evaluate(
     let fastest = Infinity
     for (let run = 0; run < 3; run++) {
       const start = performance.now()
-      results = searchRules(rules, entry.query)
+      results = search(entry.query)
       fastest = Math.min(fastest, performance.now() - start)
     }
     timings.push(fastest)
@@ -248,6 +292,13 @@ async function main() {
   let ok = true
   for (const system of systems) {
     const { source, rules } = await loadRules(system)
+    const covered = shareOfRulesWithVectors(system, rules)
+    if (covered < 1) {
+      console.log(
+        `  fail: only ${Math.floor(covered * 100)}% of ${system} rules have a meaning vector; run pnpm rules:vectors`,
+      )
+      ok = false
+    }
     const sets = (Object.keys(SETS) as CaseSet[]).filter(
       (set) => !values.cases || set === "practice",
     )

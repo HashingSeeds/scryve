@@ -64,6 +64,8 @@
     "sync:local-cards": "tsx workers/ygo-image-mirror/sync/localCards.ts",
     "app-icons": "tsx scripts/app-icons.ts",
     "rules:eval": "tsx scripts/rules-search-eval.ts",
+    "rules:vectors": "tsx scripts/rule-vectors.ts",
+    "rules:publish": "tsx workers/ygo-image-mirror/sync/rulesSearch.ts",
     "rules:previews": "tsx scripts/rules-search-eval.ts --system mtg --cases scripts/rules-search/mtg.previews.json --misses",
     "rules:practice": "tsx scripts/rules-search-eval.ts --system mtg --cases scripts/rules-search/mtg.real-practice.json --typing --observe --misses",
     "board:practice": "tsx scripts/board-search-eval.ts --misses",

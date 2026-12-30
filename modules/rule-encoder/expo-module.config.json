@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["RuleEncoderModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.ruleencoder.RuleEncoderModule"]
+  }
+}
