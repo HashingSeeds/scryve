@@ -15,7 +15,7 @@ import {
   searchesByMeaning,
   type RulesByHash,
 } from "./ruleMeaning"
-import { RULES_SEARCH_GAMES, rulesSearchUris, useInstalledRulesSearch } from "./rulesSearchDownload"
+import { openedRules, rulesSearchUris, useInstalledRulesSearch } from "./rulesSearchDownload"
 import { ruleTokens } from "./ruleTokens"
 import { runInSlices } from "./slices"
 import type { RulesSearchManifest } from "../../../convex/lib/rulesSearchFiles"
@@ -50,6 +50,7 @@ type Ranked = {
 }
 
 export function useRuleSearch(
+  game: string | undefined,
   source: TextRules | undefined,
   rules: ComprehensiveRules | undefined,
   query: string,
@@ -61,9 +62,11 @@ export function useRuleSearch(
   const [ranked, setRanked] = useState<Ranked>()
   const installed = useInstalledRulesSearch()
   useEffect(() => {
-    const game = source && RULES_SEARCH_GAMES[source.cacheKey]
+    if (game && source) openedRules(game)
+  }, [game, source])
+  useEffect(() => {
     const files = installed && game && rulesSearchUris(installed, game)
-    if (!ruleEncoder || !files || !rules || !searchesByMeaning(query, byWords)) return
+    if (!ruleEncoder || !files || !source || !rules || !searchesByMeaning(query, byWords)) return
     const encoder = ruleEncoder
     const preparing = prepareRules(rules)
     let active = true
@@ -84,7 +87,7 @@ export function useRuleSearch(
       active = false
       clearTimeout(timer)
     }
-  }, [byWords, installed, query, rules, source])
+  }, [byWords, game, installed, query, rules, source])
   const current =
     ranked?.rules === rules && ranked?.query === query && ranked?.installed === installed
   return current ? ranked.results : byWords

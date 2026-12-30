@@ -490,10 +490,4 @@ export default {
     noResults: "一致するルールはありません。",
     notFound: "このルールは、このバージョンのルールにはありません。",
   },
-  rulesSearch: {
-    title: "スマートなルール検索",
-    helper: "自分の言葉での質問からルールを見つけます。{{megabytes}}MBのダウンロードです。",
-    download: "ダウンロード",
-    notNow: "今はしない",
-  },
 } satisfies LocaleNamespace

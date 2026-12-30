@@ -577,10 +577,4 @@ export default {
     noResults: "لا توجد قواعد مطابقة.",
     notFound: "هذه القاعدة غير موجودة في هذا الإصدار من القواعد.",
   },
-  rulesSearch: {
-    title: "بحث أذكى في القواعد",
-    helper: "يجد القواعد من أسئلة بصياغتك الخاصة. حجم التنزيل: {{megabytes}} ميجابايت.",
-    download: "تنزيل",
-    notNow: "ليس الآن",
-  },
 } satisfies LocaleNamespace
