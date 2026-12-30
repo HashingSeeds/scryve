@@ -182,8 +182,9 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
     )
   }
 
-  async function measureWaiting() {
-    if (allowed) return
+  async function measureWaiting(game: string) {
+    if (!folder || allowed) return
+    addGames([game])
     const latest = await fetchLatest(saved.games ?? []).catch(() => undefined)
     if (allowed || !latest || latest.total === 0) return
     report({ step: "paused", games: latest.games, done: 0, total: latest.total })

@@ -48,3 +48,15 @@ it("looks for files when the games someone plays change", () => {
   expect(mockSync).toHaveBeenCalledTimes(1)
   expect(mockScanSync).toHaveBeenCalledTimes(1)
 })
+
+it("ends a one-time mobile data download when the connection changes", () => {
+  jest.mocked(useNetworkState).mockReturnValue(CELLULAR)
+  mockMobileData = false
+  const view = render(<GameFilesSync />)
+  mockScanAllow.mockClear()
+  view.rerender(<GameFilesSync />)
+  expect(mockScanAllow).not.toHaveBeenCalled()
+  jest.mocked(useNetworkState).mockReturnValue(OFFLINE)
+  view.rerender(<GameFilesSync />)
+  expect(mockScanAllow).toHaveBeenCalledWith(false)
+})

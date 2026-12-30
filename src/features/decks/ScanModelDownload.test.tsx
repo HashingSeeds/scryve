@@ -1,3 +1,4 @@
+import { useNetworkState } from "expo-network"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import type { GameFilesDownload } from "@/features/downloads/gameFiles"
@@ -16,7 +17,7 @@ jest.mock("./scanModel", () => ({
     useDownload: () => mockDownload,
     allow: (next: boolean) => mockAllow(next),
     sync: () => mockSync(),
-    measureWaiting: () => mockMeasure(),
+    measureWaiting: (game: string) => mockMeasure(game),
   },
 }))
 
@@ -54,8 +55,12 @@ it("shows the percent, then ready for a moment, then nothing", () => {
 })
 
 it("offers mobile data with the size when it waits for Wi-Fi", () => {
+  jest.mocked(useNetworkState).mockReturnValue({ isConnected: false })
   const view = render(strip())
-  expect(mockMeasure).toHaveBeenCalledTimes(1)
+  expect(mockMeasure).not.toHaveBeenCalled()
+  jest.mocked(useNetworkState).mockReturnValue({ isConnected: true })
+  view.rerender(strip())
+  expect(mockMeasure).toHaveBeenCalledWith("mtg")
   mockDownload = at("paused")
   view.rerender(strip())
   expect(view.getByText("Use mobile data (39 MB)")).toBeTruthy()

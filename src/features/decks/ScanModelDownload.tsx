@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { TouchableOpacity, View, type TextStyle, type ViewStyle } from "react-native"
+import { useNetworkState } from "expo-network"
 
 import { Text } from "@/components/Text"
 import { downloadedShare } from "@/features/downloads/gameFiles"
@@ -16,6 +17,7 @@ const HIT_SLOP = { top: 8, bottom: 8 }
 
 export function ScanModelDownload({ game }: { game: string }) {
   const { theme } = useAppTheme()
+  const connected = useNetworkState().isConnected !== false
   const installed = Boolean(scanModelFiles.useInstalled()?.games[game])
   const latest = scanModelFiles.useDownload()
   const download =
@@ -25,8 +27,8 @@ export function ScanModelDownload({ game }: { game: string }) {
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    if (!installed && latest.step === "idle") void scanModelFiles.measureWaiting()
-  }, [installed, latest.step])
+    if (connected && !installed && latest.step === "idle") void scanModelFiles.measureWaiting(game)
+  }, [connected, game, installed, latest.step])
   useEffect(() => {
     if (step === "downloading") sawDownload.current = true
     if (!installed || !sawDownload.current) return

@@ -272,8 +272,7 @@ it("counts a download across all its files, and says when it stopped", async () 
 
 it("says how much waits for Wi-Fi without downloading it", async () => {
   const app = open()
-  app.opened("mtg")
-  await app.measureWaiting()
+  await app.measureWaiting("mtg")
   await settle()
   expect(app.download()).toEqual({ step: "paused", games: ["mtg"], done: 0, total: 110 })
   expect(requested).toEqual([])
