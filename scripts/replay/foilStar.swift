@@ -78,12 +78,13 @@ func detectFoilStar(
   }
   let setBox = toFull(setRel)
   let langBox = toFull(langRel)
-  guard langBox.minX > setBox.maxX else { return false }
 
   let bufW = gray.height
   let bufH = gray.width
   let capH = Double(setBox.height) * Double(bufW)
   guard capH >= 12.0 else { return false }
+  // Vision boxes a run-together "40K*EN" as one word, which leaves no gap to sample.
+  guard langBox.minX > setBox.maxX else { return true }
 
   func lumaAt(vx: CGFloat, vy: CGFloat) -> Int {
     let ux = max(0, min(gray.width - 1, Int((vx * CGFloat(gray.width - 1)).rounded())))
