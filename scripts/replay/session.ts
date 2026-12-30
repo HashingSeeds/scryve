@@ -7,6 +7,7 @@ import { createScanCatalogLookup } from "../../src/features/collection/catalogSy
 import { nameFromPicture, type NearestPicture } from "../../src/features/collection/pictureMatch"
 import type { CollectorScanProfile } from "../../src/features/decks/cardScan"
 import { addPictureRead, newPictureReads } from "../../src/features/decks/pictureReads"
+import { FULL_FOCUS, scanFocus } from "../../src/features/decks/scanFocus"
 import { readScanFrame } from "../../src/features/decks/scanFrame"
 import {
   holdCameraAdd,
@@ -47,6 +48,8 @@ export type SessionOutcome = {
   profile: CollectorScanProfile
   adds: SessionAdd[]
   frames: { at: number; kind: ScanStep["kind"]; name?: string }[]
+  // why: a settled card is read less often and without its picture, so these say how much work a session costs a phone.
+  pictures: number
 }
 
 // why: adds take the live queued-add path, where every late upgrade lands; a deck that refuses an upgrade is a live-only effect.
@@ -85,9 +88,16 @@ export function replaySession(
       collectorNumber: next.collectorNumber,
     })
   }
+  let focus = FULL_FOCUS
+  let readAt = Number.NEGATIVE_INFINITY
+  let pictures = 0
   let carriedUpsideDown = false
   // why: a record's bands belong to the profile that produced them, as in match.ts.
   for (const frame of frames.filter((item) => !item.profile || item.profile === profile)) {
+    if (frame.at - readAt < focus.readEveryMs) continue
+    readAt = frame.at
+    const { picture: seen, nearest } = focus.readsPicture ? frame : {}
+    if (seen) pictures += 1
     const photo = { ...toPhoto(frame), sceneChanged: frame.sceneChanged }
     carriedUpsideDown = nextUpsideDown(photo, carriedUpsideDown)
     // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
@@ -95,10 +105,10 @@ export function replaySession(
     const lookup = createScanCatalogLookup()
     const numbers = upsideDown
       ? undefined
-      : addPictureRead(pictureReads, frame.picture, frame.nearest?.[0]?.score ?? 0, frame.at)
+      : addPictureRead(pictureReads, seen, nearest?.[0]?.score ?? 0, frame.at)
     const picture =
-      numbers && options.pictures && frame.nearest
-        ? { score: options.pictures(numbers), nearest: frame.nearest }
+      numbers && options.pictures && nearest
+        ? { score: options.pictures(numbers), nearest }
         : undefined
     const read = readScanFrame({
       game,
@@ -128,6 +138,7 @@ export function replaySession(
       },
       applyUpgrade,
     )
+    focus = scanFocus(step, state, frame.at)
     log.push({ at: frame.at, kind: step.kind, name: step.match?.name })
     if (step.kind !== "accept") continue
     const { resolved, bottomHint, judgment } = step
@@ -164,7 +175,7 @@ export function replaySession(
     )
     holdCameraAdd(state, step.frameKey, add.id)
   }
-  return { session: frames[0]?.session ?? "", profile, adds, frames: log }
+  return { session: frames[0]?.session ?? "", profile, adds, frames: log, pictures }
 }
 
 async function main() {

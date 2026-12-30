@@ -163,6 +163,16 @@ it("reads the rules text only while a basic land with no set code is in view", a
   }
 })
 
+it("slows down on a settled card and looks at everything again when another card slides in", async () => {
+  await scanFrames(false, [], { nameIndex: cardNameIndex(["Sol Ring", "Plains"]) })
+  for (let frame = 0; frame < 5; frame += 1) await sendFrame(named("Sol Ring"))
+  expect(mockCamera).toMatchObject({ readsPicture: true, readEveryMs: 0 })
+  for (let frame = 0; frame < 12; frame += 1) await sendFrame(named("Sol Ring"))
+  expect(mockCamera).toMatchObject({ readsPicture: false, readEveryMs: 600 })
+  await sendFrame(named("Plains"))
+  expect(mockCamera).toMatchObject({ readsPicture: true, readEveryMs: 0 })
+})
+
 it("keeps a rescanned land's set when the next land slides in with other wording", async () => {
   catalogDb.replacePrintings(
     "mtg",

@@ -171,6 +171,7 @@ import {
 import { createScanDiagnostics, type ScanDiagnostics } from "./scanDiagnostics"
 import { useScanEval } from "./scanEvals"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
+import { FULL_FOCUS, scanFocus } from "./scanFocus"
 import { readScanFrame, type CardCertainty, type PrintingCertainty } from "./scanFrame"
 import {
   frameCueEqual,
@@ -983,6 +984,7 @@ function ScanSession({
   const scanModel = useScanModel(catalogGame)
   const pictureReads = useRef(newPictureReads())
   const shineWatch = useRef(newShineWatch())
+  const [focus, setFocus] = useState(FULL_FOCUS)
   const watchesShine = usesMtgFoilStar && torchLevel > 0.001 && !finishLocked
   const scanModelProp = useMemo(
     () =>
@@ -1978,6 +1980,7 @@ function ScanSession({
       const shone = planShineUpgrade(scan, scanContext, now)
       if (shone) applyUpgrade(shone, frameRead.frameHint)
     }
+    setFocus(scanFocus(step, scan, now, watchesShine))
     const cameBack =
       step.kind === "held"
         ? unreadSince.current !== undefined && now - unreadSince.current >= REPEAT_GAP_MS
@@ -3605,6 +3608,8 @@ function ScanSession({
                 }
                 energySymbols={scanProfile === "pokemon_tcg"}
                 scanModel={scanModelProp}
+                readsPicture={focus.readsPicture}
+                readEveryMs={focus.readEveryMs}
                 capture={capture}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}
                 onText={(event) => {

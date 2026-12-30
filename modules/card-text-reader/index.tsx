@@ -127,6 +127,9 @@ type CardTextCameraProps = ViewProps & {
   faceSignatures?: boolean
   energySymbols?: boolean
   scanModel?: ScanModel
+  // why: binaries from before these ignore them and keep reading everything at full speed.
+  readsPicture?: boolean
+  readEveryMs?: number
   capture?: CardCaptureOptions
   colorRegions?: readonly CardColorRegion[]
   onText: (event: { nativeEvent: CardPhotoText }) => void

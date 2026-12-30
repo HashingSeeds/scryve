@@ -147,17 +147,19 @@ final class CardMatcher {
   deinit { TfLiteInterpreterDelete(interpreter) }
 
   /// Corners are Vision's normalized top left, top right, bottom right, bottom left.
-  func read(_ buffer: CVPixelBuffer, corners: [CGPoint]) -> [String: Any]? {
+  func read(_ buffer: CVPixelBuffer, corners: [CGPoint], colorsOnly: Bool) -> [String: Any]? {
     let startedAt = ProcessInfo.processInfo.systemUptime
-    guard let pixels = straighten(buffer, corners: corners), let picture = numbers(pixels) else {
+    let samplesColors = files.colorColumns > 0 && files.colorRows > 0
+    guard !colorsOnly || samplesColors, let pixels = straighten(buffer, corners: corners) else {
       return nil
     }
-    var fields: [String: Any] = ["picture": hex(picture.map { UInt8(bitPattern: $0) })]
+    var fields: [String: Any] = [:]
+    if samplesColors { fields["colors"] = hex(colors(pixels)) }
+    if colorsOnly { return fields }
+    guard let picture = numbers(pixels) else { return nil }
+    fields["picture"] = hex(picture.map { UInt8(bitPattern: $0) })
     if let cards = CardPicturesFile.at(files.cards) {
       fields["nearest"] = cards.nearest(picture, limit: Self.nearestCount)
-    }
-    if files.colorColumns > 0, files.colorRows > 0 {
-      fields["colors"] = hex(colors(pixels))
     }
     fields["pictureMs"] = (ProcessInfo.processInfo.systemUptime - startedAt) * 1000
     return fields
