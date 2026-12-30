@@ -170,7 +170,7 @@ internal inline fun straightenCard(
         light += lumaAt(x, y)
       }
       val luma = light.toFloat() / SAMPLES
-      // why: the sensor keeps color at half the detail of light, so one sample a pixel loses nothing.
+      // why: the sensor keeps color at half the detail of light, so one sample a pixel saves time at little cost.
       val blue = blueAt(x, y) - 128f
       val red = redAt(x, y) - 128f
       pixels[at++] = (luma + 1.402f * red).coerceIn(0f, 255f)

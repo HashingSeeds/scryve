@@ -144,6 +144,8 @@ export type ScanSessionFrame = {
   now: number
   lookup?: ScanCatalogLookup
   picture?: CardPicture
+  // why: a card that lands while the model rests waits one frame for its picture, or a quick swap would keep a guessed printing.
+  pictureResting?: boolean
 }
 
 // why: the live caller commits `next` only once the deck takes `change`, so a refused refinement leaves the old printing to retry.
@@ -1002,7 +1004,7 @@ export function stepScanSession(
     frameHint.language !== undefined &&
     frameHint.language !== "en" &&
     state.languageRead?.agreed === undefined
-  if (!(judgment.fastEligible && !withinCooldown && !languageUnresolved)) {
+  if (!(judgment.fastEligible && !withinCooldown && !languageUnresolved && !frame.pictureResting)) {
     state.votes = judgment.artRefuted ? [] : [...state.votes.slice(-2), frameKey]
     const votes = state.votes.filter((entry) => entry === frameKey).length
     if (votes < 2 || !judgment.voteSafe || languageUnresolved) {

@@ -66,12 +66,17 @@ const looksLike = (scores: Record<string, number>): CardPicture => ({
     .sort((a, b) => b.score - a.score),
 })
 
-type Frame = { top?: string[]; bottom?: string[]; picture?: CardPicture }
+type Frame = {
+  top?: string[]
+  bottom?: string[]
+  picture?: CardPicture
+  pictureResting?: boolean
+}
 
 function scan(frames: Frame[], ctx = context) {
   const state = newScanSession()
   const adds: { name: string; printingId?: string; finish: string; certainty: string }[] = []
-  frames.forEach(({ top = [], bottom = [], picture }, index) => {
+  frames.forEach(({ top = [], bottom = [], picture, pictureResting }, index) => {
     const now = index * 125
     const photo: CardPhotoText = {
       width: 630,
@@ -100,7 +105,7 @@ function scan(frames: Frame[], ctx = context) {
     const step = stepScanSession(
       state,
       ctx,
-      { read, photo, upsideDown: false, now, picture },
+      { read, photo, upsideDown: false, now, picture, pictureResting },
       (upgrade) => {
         state.lastAccepted = upgrade.next
         Object.assign(adds[upgrade.next.id], { printingId: upgrade.next.printingId })
@@ -148,6 +153,15 @@ it("corrects a printing guessed before the card was clear", () => {
   const picture = looksLike({ "bbb-2": 0.8, "aaa-1": 0.6, "cmd-261": 0.5 })
   const { adds } = scan([{ top: ["Sol Ring"] }, { top: ["Sol Ring"], picture }])
   expect(adds).toMatchObject([{ printingId: "bbb-2" }])
+})
+
+it("waits a frame for the picture of a card that lands while the model rests", () => {
+  const picture = looksLike({ "bbb-2": 0.8, "aaa-1": 0.6, "cmd-261": 0.5 })
+  const resting = { top: ["Sol Ring"], pictureResting: true }
+  expect(scan([resting]).adds).toEqual([])
+  expect(scan([resting, { top: ["Sol Ring"], picture }]).adds).toMatchObject([
+    { printingId: "bbb-2", certainty: "confirmed" },
+  ])
 })
 
 it("leaves printings that look alike to what was read", () => {

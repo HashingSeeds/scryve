@@ -1952,7 +1952,15 @@ function ScanSession({
     const step = stepScanSession(
       scan,
       scanContext,
-      { read: frameRead, photo, upsideDown, now, lookup, picture },
+      {
+        read: frameRead,
+        photo,
+        upsideDown,
+        now,
+        lookup,
+        picture,
+        pictureResting: Boolean(scanModel && cardSettled && photo.cardCorners && !photo.picture),
+      },
       (upgrade) =>
         applyUpgrade(
           upgrade,
