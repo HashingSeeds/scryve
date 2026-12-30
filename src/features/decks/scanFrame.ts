@@ -2,8 +2,8 @@ import { normalizePrintingName } from "@/features/collection/cardPricing"
 import {
   catalogSetYears,
   createScanCatalogLookup,
-  printsSetNumber,
   landWordingFits,
+  printsSetNumber,
   scanHintForCard,
   uniqueFuzzySetMatch,
   type ResolvedScanPrinting,
@@ -12,6 +12,7 @@ import {
 import { systemCommerceCapabilities } from "@/features/collection/systemCapabilities"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
+import { readCardBorder } from "./cardBorder"
 import {
   matchKey,
   nameFromYugiohEffect,
@@ -259,6 +260,7 @@ export function readScanFrame(input: {
     read: textRead ?? (energyType ? { name: `${energyType} Energy`, similarity: 0.99 } : undefined),
     // why: the art hash samples from the card's printed top, so an upside-down card hashes the wrong end.
     artHash: input.upsideDown ? undefined : photo.artHash,
+    border: readCardBorder(photo.regionColors),
     faceSignature: systemCommerceCapabilities(game).faceSignatures ? photo.signature : undefined,
   }
 }
@@ -268,7 +270,8 @@ export function scanBottomHint(
   profile: CollectorScanProfile,
   name: string,
   bottomLines: readonly string[],
-  frame: Pick<ScanFrameRead, "frameHint" | "recoveredHint">,
+  frame: Pick<ScanFrameRead, "frameHint" | "recoveredHint"> &
+    Partial<Pick<ScanFrameRead, "border">>,
   lookup?: ScanCatalogLookup,
 ): CollectorHint {
   const fromBottom = scanHintForCard(game, name, bottomLines, lookup)
@@ -284,7 +287,8 @@ export function scanBottomHint(
   ) {
     merged.variantHint = fromBottom.variantHint
   }
-  return merged
+  // why: a printed set code already names the set, so the border only speaks for cards that print none.
+  return frame.border && !merged.setCode ? { ...merged, border: frame.border } : merged
 }
 
 // why: fastEligible (adds alone) and voteSafe (a steady second frame adds it) ignore cooldown and vote history, which only the live session holds; replay must not claim them.
@@ -434,6 +438,7 @@ export function printingCertainty(input: {
       : evidence
   }
   const lockedSet = input.lockedSet.toLowerCase()
+  // why: a border can be misread, so it picks the default printing but never narrows this list to a confirmed one.
   const viablePrintings = resolved.alternates
     .filter(
       (row) =>

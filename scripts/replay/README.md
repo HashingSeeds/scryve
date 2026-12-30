@@ -11,10 +11,11 @@ decisions are keyed by sha256, and scoring joins a truth map by hash afterwards.
 ## Run on the mini (macOS)
 
 ```sh
-# 1. compile the CLI (shares CardArtHash.swift and CardEnergySample.swift with the camera module)
+# 1. compile the CLI (shares CardArtHash, CardEnergySample and CardColorRegions with the camera module)
 xcrun swiftc -O scripts/replay/main.swift scripts/replay/foilStar.swift \
   modules/card-text-reader/ios/CardArtHash.swift \
-  modules/card-text-reader/ios/CardEnergySample.swift -o /tmp/cardphoto-replay
+  modules/card-text-reader/ios/CardEnergySample.swift \
+  modules/card-text-reader/ios/CardColorRegions.swift -o /tmp/cardphoto-replay
 
 # 2. emit the band spec for a profile (band definitions live in TypeScript)
 pnpm tsx scripts/replay/spec.ts onepiece           # writes scripts/replay/.onepiece-raw-spec.json
@@ -117,6 +118,17 @@ in the order the cards were scanned.
 When you cut frames from a screen recording, crop just inside the app's white guide box, or `rectify`
 reads the box as the card. Drop frames where the camera is covered: the printing picker shows card
 images that replay as extra adds.
+
+## Color regions and borders
+
+A profile's `colorRegions` (`cardScanSpec` in `src/features/decks/cardScan.ts`) lists card-relative
+grids for the camera to sample. Native returns their YCbCr cells as `regionColors` and knows nothing
+about what they mean, so a new border, frame or era check is a JS change. Edges may run past 0 to 1,
+because the detector often outlines the frame inside the border. Coordinates past the photo repeat
+its edge pixels.
+
+`cardBorder.ts` reads Magic's black or white border this way, and `setBorders` in the Magic pack says
+which sets printed it.
 
 ## Basic Energy symbols
 
