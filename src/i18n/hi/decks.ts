@@ -629,7 +629,7 @@ export default {
     emptyToBuy: "यहाँ अभी कुछ नहीं है। “सर्च” में कोई कार्ड खोलें और “खरीदना है” पर टैप करें।",
     catalogHint: "कार्ड जोड़ने के लिए कैटलॉग सर्च करें",
     copyList: "लिस्ट कॉपी करें",
-    sharePullList: "पुल लिस्ट",
+    sharePullList: "पुल लिस्ट शेयर करें",
     signInToSharePullList: "पुल लिस्ट शेयर करने के लिए साइन इन करें।",
     markBought: "{{card}} को खरीदा हुआ मार्क करें",
     anyCondition: "कोई भी",

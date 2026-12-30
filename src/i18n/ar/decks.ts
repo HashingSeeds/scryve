@@ -686,7 +686,7 @@ export default {
     emptyToBuy: "لا شيء هنا بعد. افتح بطاقة في البحث واضغط على «للشراء».",
     catalogHint: "ابحث في الفهرس لإضافة بطاقات",
     copyList: "نسخ القائمة",
-    sharePullList: "قائمة التجهيز",
+    sharePullList: "مشاركة قائمة التجهيز",
     signInToSharePullList: "سجّل الدخول لمشاركة قائمة تجهيز.",
     markBought: "تمييز البطاقة {{card}} كمشتراة",
     anyCondition: "أي حالة",

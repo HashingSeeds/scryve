@@ -615,7 +615,7 @@ export default {
     emptyToBuy: "아직 아무것도 없습니다. 검색에서 카드를 열고 구매할 카드를 탭하세요.",
     catalogHint: "카탈로그를 검색해 카드를 추가하세요",
     copyList: "목록 복사",
-    sharePullList: "준비 목록",
+    sharePullList: "준비 목록 공유",
     signInToSharePullList: "준비 목록을 공유하려면 로그인하세요.",
     markBought: "{{card}}을(를) 구매 완료로 표시",
     anyCondition: "무관",

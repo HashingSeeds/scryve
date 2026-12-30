@@ -872,13 +872,14 @@ const decks = {
     // Menu action that copies a deck or the To buy list as text, ready to paste into a store.
     // ko: Use 목록 복사.
     copyList: "Copy list",
-    // Action beside the To buy heading: creates and shares a checklist link so a game store employee can pull these cards. A share icon sits beside it, so only name the list.
-    // ar: Use قائمة التجهيز.
-    // es: Use Lista para tienda.
-    // fr: Use Liste pour boutique.
-    // ja: Use ピッキングリスト.
-    // ko: Use 준비 목록.
-    sharePullList: "Pull list",
+    // Action beside the To buy heading: creates and shares a checklist link so a game store employee can pull these cards. The button is only a share icon; screen readers read this label.
+    // ar: For pull list, use قائمة التجهيز.
+    // es: For pull list, use lista para tienda.
+    // fr: For pull list, use liste pour boutique.
+    // hi: For pull list, use पुल लिस्ट.
+    // ja: For pull list, use ピッキングリスト.
+    // ko: For pull list, use 준비 목록.
+    sharePullList: "Share pull list",
     // Shown when a signed-out player tries to create a shareable store pull list from To buy.
     signInToSharePullList: "Sign in to share a pull list.",
     // Marks a To buy card as bought.

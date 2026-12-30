@@ -622,7 +622,7 @@ export default {
     emptyToBuy: "まだ何もありません。「検索」でカードを開き、「購入予定」をタップしてください。",
     catalogHint: "カタログを検索してカードを追加",
     copyList: "リストをコピー",
-    sharePullList: "ピッキングリスト",
+    sharePullList: "ピッキングリストを共有",
     signInToSharePullList: "ピッキングリストを共有するにはサインインしてください。",
     markBought: "{{card}}を購入済みにする",
     anyCondition: "指定なし",

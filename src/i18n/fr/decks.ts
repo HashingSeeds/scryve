@@ -666,7 +666,7 @@ export default {
     emptyToBuy: "Rien ici pour l’instant. Ouvrez une carte dans Recherche et touchez À acheter.",
     catalogHint: "Recherchez dans le catalogue pour ajouter des cartes",
     copyList: "Copier la liste",
-    sharePullList: "Liste pour boutique",
+    sharePullList: "Partager la liste pour boutique",
     signInToSharePullList: "Connectez-vous pour partager une liste pour boutique.",
     markBought: "Marquer {{card}} comme achetée",
     anyCondition: "Tout état",

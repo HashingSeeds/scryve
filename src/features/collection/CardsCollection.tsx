@@ -1042,10 +1042,15 @@ function CollectionView({
           />
         </View>
         {toBuyRemaining.length > 0 ? (
-          <TextAction
+          <PressableIcon
             testID="collection-share-pull-list"
             icon="share"
-            tx="decks:collection.sharePullList"
+            size={22}
+            color={theme.colors.tint}
+            accessibilityRole="button"
+            accessibilityLabel={translate("decks:collection.sharePullList")}
+            accessibilityState={{ disabled: creatingPullList }}
+            containerStyle={[$tabAction, creatingPullList && $dimmed]}
             disabled={creatingPullList}
             onPress={createToBuyPullList}
           />
