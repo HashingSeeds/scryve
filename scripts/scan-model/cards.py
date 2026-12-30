@@ -80,11 +80,13 @@ def fetch(url):
 
 
 def picture(url):
-    """None when the catalog links a picture that doesn't exist; an error when it couldn't be reached."""
+    """None when the catalog links a picture that doesn't exist; an error when it couldn't be read."""
     data = fetch(url)
-    image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
-    if image is None:
+    if not data:
         return None
+    image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise ConnectionError(url)
     card = cv2.resize(trim(image), (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)[:, :, ::-1]
     if not hasattr(own, "model"):
         own.model = Interpreter(model_path=str(MODEL), num_threads=1)
@@ -101,13 +103,13 @@ def main():
     printings = dict(job["printings"])
     by_url = {url: known[id] for id, url in printings.items() if id in known}
     missing = sorted({url for url in printings.values() if url not in by_url})
-    absent = failed = 0
+    absent, failed = 0, set()
     with ThreadPoolExecutor(8) as pool:
         for url, reading in [(url, pool.submit(picture, url)) for url in missing]:
             try:
                 found = reading.result()
             except ConnectionError:
-                failed += 1
+                failed.add(url)
                 continue
             if found is None:
                 absent += 1
@@ -116,9 +118,10 @@ def main():
     pictures = {id: known.get(id, by_url.get(url)) for id, url in printings.items()}
     pictures = {id: found for id, found in pictures.items() if found is not None}
     rows = write(job["out"], pictures)
-    added = len(missing) - absent - failed
-    counts = {"printings": len(pictures), "pictures": rows, "added": added}
-    print(json.dumps({**counts, "absent": absent, "failed": failed}))
+    lost = sum(id not in pictures and url in failed for id, url in printings.items())
+    added = len(missing) - absent - len(failed)
+    counts = {"wanted": len(printings), "printings": len(pictures), "pictures": rows}
+    print(json.dumps({**counts, "added": added, "absent": absent, "failed": lost}))
 
 
 main()

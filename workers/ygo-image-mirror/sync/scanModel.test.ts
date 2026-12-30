@@ -30,11 +30,18 @@ const currentModel = fileId(
 )
 const spawned = jest.mocked(spawnSync)
 
-function build({ model, failed = 0 }: { model: string; failed?: number }) {
+function build({ model, failed = 0, fresh }: { model: string; failed?: number; fresh?: boolean }) {
   spawned.mockReset()
   spawned.mockReturnValue({
     status: 0,
-    stdout: JSON.stringify({ printings: 100, pictures: 100, added: 0, absent: 0, failed }),
+    stdout: JSON.stringify({
+      wanted: 100,
+      printings: 100,
+      pictures: 100,
+      added: 0,
+      absent: 0,
+      failed,
+    }),
   } as ReturnType<typeof spawnSync>)
   const file = { id: ID, bytes: 1 }
   jest.spyOn(console, "log").mockImplementation(() => {})
@@ -46,7 +53,11 @@ function build({ model, failed = 0 }: { model: string; failed?: number }) {
       return Response.json({ printings: ID, prices: ID, pricesAsOf: 1 })
     return pathname.endsWith(".bin") ? new Response("cards") : Response.json(PRINTINGS)
   })
-  return buildCards("https://mirror.example", mkdtempSync(path.join(tmpdir(), "scan-model-")))
+  return buildCards(
+    "https://mirror.example",
+    mkdtempSync(path.join(tmpdir(), "scan-model-")),
+    fresh,
+  )
 }
 const previousForMagic = () => {
   const [, , options] = spawned.mock.calls[0]
@@ -59,6 +70,8 @@ it("reuses published pictures only when the same model made them", async () => {
   await build({ model: currentModel })
   expect(previousForMagic()).toContain("mtg.previous")
   await build({ model: "b".repeat(32) })
+  expect(previousForMagic()).toBeNull()
+  await build({ model: currentModel, fresh: true })
   expect(previousForMagic()).toBeNull()
 })
 

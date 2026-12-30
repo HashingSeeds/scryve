@@ -3,10 +3,16 @@ name: publish scan model
 on:
   schedule:
     - cron: "11 10 * * 1"
+    - cron: "11 14 1 * *"
   workflow_dispatch:
     inputs:
       dry_run:
         description: Build the files without uploading them
+        required: true
+        default: false
+        type: boolean
+      fresh:
+        description: Read every picture again, not only new cards
         required: true
         default: false
         type: boolean
@@ -48,4 +54,4 @@ jobs:
         env:
           YGO_MIRROR_BASE_URL: https://ygo-images.scryve.sow.care
           YGO_MIRROR_TOKEN: ${{ secrets.YGO_MIRROR_TOKEN }}
-        run: pnpm scan-model:publish ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: pnpm scan-model:publish ${{ inputs.dry_run && '--dry-run' || '' }} ${{ (inputs.fresh || github.event.schedule == '11 14 1 * *') && '--fresh' || '' }}

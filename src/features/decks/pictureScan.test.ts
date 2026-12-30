@@ -177,6 +177,24 @@ it("believes a sure picture over a roughly read name", () => {
   expect(adds).toMatchObject([{ name: "Mind Stone" }])
 })
 
+it("keeps a roughly read name that the printed code confirms", () => {
+  const picture = looksLike({ "ddd-4": 0.8, "eee-5": 0.4 })
+  const frame = { top: ["Mind Rocke"], bottom: ["U 0005", "EEE • EN"], picture }
+  expect(scan(Array(3).fill(frame)).adds).toMatchObject([{ printingId: "eee-5" }])
+})
+
+it("believes the picture over a card only its printed code named", () => {
+  const picture = looksLike({ "ddd-4": 0.8, "eee-5": 0.4 })
+  const frame = { top: ["12/12"], bottom: ["U 0005", "EEE • EN"], picture }
+  expect(scan(Array(3).fill(frame)).adds).toMatchObject([{ name: "Mind Stone" }])
+})
+
+it("compares the picked printing and the nearest card on the same views", () => {
+  const averaged = looksLike({ "bbb-2": 0.8, "aaa-1": 0.6, "ddd-4": 0.5 })
+  const picture = { ...averaged, nearest: [{ id: "ddd-4", score: 0.95 }] }
+  expect(scan([{ top: ["Sol Ring"], picture }]).adds).toMatchObject([{ printingId: "bbb-2" }])
+})
+
 it("turns a held card foil after it shone, unless the finish is locked", () => {
   const { state } = scan([{ top: ["Sol Ring"] }])
   expect(planShineUpgrade(state, { ...context, finishLocked: true }, 9_000)).toBeUndefined()

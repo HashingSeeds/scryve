@@ -27,7 +27,7 @@ const MODEL = path.join(SCRIPTS, "scan-model.tflite")
 const GAMES = ["mtg", "pokemon", "ygo", "onepiece", "gundam"] as const
 const MOST_FAILED_SHARE = 0.02
 
-type Built = Record<"printings" | "pictures" | "added" | "absent" | "failed", number>
+type Built = Record<"wanted" | "printings" | "pictures" | "added" | "absent" | "failed", number>
 
 async function printingsPath(game: string, json: (pathname: string) => Promise<unknown>) {
   if (!CATALOG_MANIFEST_GAMES.has(game)) return printingsPackPath(game)
@@ -35,7 +35,7 @@ async function printingsPath(game: string, json: (pathname: string) => Promise<u
   return catalogPackPath(game, "printings", printings)
 }
 
-export async function buildCards(origin: string, folder: string) {
+export async function buildCards(origin: string, folder: string, fresh = false) {
   mkdirSync(folder, { recursive: true })
   const get = async (pathname: string) => {
     const response = await fetch(`${origin}${pathname}`, { signal: AbortSignal.timeout(120_000) })
@@ -50,7 +50,7 @@ export async function buildCards(origin: string, folder: string) {
   }
   const published = await get(gameFilesManifestPath(GAME_FILE_FOLDERS.scanModel))
   const last = published && decodeGameFilesManifest(JSON.parse(published.toString("utf8")))
-  const reusable = last?.model.id === fileId(await readFile(MODEL)) ? last.games : {}
+  const reusable = !fresh && last?.model.id === fileId(await readFile(MODEL)) ? last.games : {}
   const games: Record<string, string> = {}
   for (const game of GAMES) {
     const out = path.join(folder, `${game}.cards`)
@@ -73,7 +73,7 @@ export async function buildCards(origin: string, folder: string) {
     if (status !== 0) throw new Error(`${game}: building card pictures failed; it needs uv`)
     const built = JSON.parse(stdout) as Built
     console.log(JSON.stringify({ event: "cards_built", game, ...built }))
-    if (built.failed > printings.length * MOST_FAILED_SHARE)
+    if (built.failed > built.wanted * MOST_FAILED_SHARE)
       throw new Error(`${game}: ${built.failed} pictures could not be reached`)
     games[game] = out
   }
@@ -83,7 +83,11 @@ export async function buildCards(origin: string, folder: string) {
 async function main(options: PublishOptions) {
   const at = process.argv.indexOf("--folder")
   const folder = at > 0 ? process.argv[at + 1] : path.join(SCRIPTS, ".build")
-  const games = await buildCards(mirrorOrigin(options.mirrorBaseUrl), folder)
+  const games = await buildCards(
+    mirrorOrigin(options.mirrorBaseUrl),
+    folder,
+    process.argv.includes("--fresh"),
+  )
   await publishGameFiles(GAME_FILE_FOLDERS.scanModel, { model: MODEL, games }, options)
 }
 

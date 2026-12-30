@@ -118,7 +118,6 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
         if (running !== mine) return
         running = undefined
         checked = { at: Date.now(), games: games.length }
-        // why: a game opened during the download still needs its file.
         sync()
       },
       () => {

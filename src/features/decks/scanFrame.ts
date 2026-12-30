@@ -140,6 +140,17 @@ function gundamTokenHint(
   return { setCode: token.setCode, collectorNumber: token.collectorNumber }
 }
 
+function printsCode(printing: CatalogPrinting, hint: CollectorHint) {
+  if (hint.passcode && printing.cardId === hint.passcode) return true
+  if (!hint.collectorNumber) return false
+  if (collectorKey(printing.collectorNumber) !== collectorKey(hint.collectorNumber)) return false
+  const denominator = hint.collectorDenominator?.toLowerCase().replace(/^0+/, "")
+  return (
+    printing.setCode === hint.setCode?.toLowerCase() ||
+    Boolean(denominator && collectorDenominatorKey(printing.collectorNumber) === denominator)
+  )
+}
+
 export function readScanFrame(input: {
   game: string
   profile: CollectorScanProfile
@@ -234,9 +245,17 @@ export function readScanFrame(input: {
     read ??
     (input.scanTokens ? magicToken : undefined) ??
     (profile === "yugioh" && nameIndex ? nameFromYugiohEffect(nameIndex, bottomLines) : undefined)
+  const printedCode = { ...frameHint, ...recoveredHint }
+  // why: with no name read, the code supplied it, and a power and toughness of 12/12 can pass for number 12.
+  const codeConfirmsName =
+    textRead !== undefined &&
+    topRead !== undefined &&
+    lookup
+      .findPrintingsByName(game, normalizePrintingName(textRead.name))
+      .some((printing) => printsCode(printing, printedCode))
   // why: a sure picture also outranks a name matched only roughly, where one misread letter can name another card. Tokens share pictures with the cards that make them, so only text names one.
   const pictureName =
-    textRead?.similarity === 1 || outsideCatalog || frameHint.isToken
+    textRead?.similarity === 1 || codeConfirmsName || outsideCatalog || frameHint.isToken
       ? undefined
       : input.pictureName?.()
   // why: below the fast gate, so a card only its picture named still needs a second frame that agrees.

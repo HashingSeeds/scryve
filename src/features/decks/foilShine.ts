@@ -7,7 +7,6 @@ const MS_BETWEEN_GRIDS = 240
 const MIN_GRIDS = 8
 const MS_BETWEEN_CHECKS = 700
 const FIT_ROUNDS = 3
-// why: under the phone's light, 38 Magic cards in one dark room, each seen for up to a minute or more: all 8 foils passed both and no nonfoil did.
 const WIDE_SHIFT = 0.24
 const RAINBOW_SHIFT = 0.05
 

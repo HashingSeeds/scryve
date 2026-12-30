@@ -49,6 +49,9 @@ export function matchPicture(
     })
     .sort((a, b) => b.score - a.score)
   const [best, next] = ranked
+  const [nearest] = picture.nearest
+  // why: `nearest` was scored on this frame alone, so its card is scored again on the averaged views the candidates used.
+  const nearestScore = nearest && picture.score([nearest.id])[0]
   if (!best) return undefined
   return {
     printing: best.printing,
@@ -56,7 +59,7 @@ export function matchPicture(
     sure: Boolean(
       next &&
       best.score - next.score > (codeRead ? SURE_LEAD_SAME_NUMBER : SURE_LEAD) &&
-      best.score > (picture.nearest[0]?.score ?? 0) - FAR_FROM_NEAREST,
+      best.score > (nearestScore ?? 0) - FAR_FROM_NEAREST,
     ),
   }
 }
