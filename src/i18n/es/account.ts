@@ -138,6 +138,11 @@ export default {
       label: "Turnos",
       helper: "Muestra de quién es el turno. Toca el indicador de turno para pasar.",
     },
+    mobileData: {
+      label: "Descargar archivos de juegos con datos móviles",
+      helper:
+        "Si está desactivado, los archivos que mejoran la búsqueda de reglas esperan a una red Wi-Fi. Almacenamiento usado: {{megabytes}} MB.",
+    },
     syncStats: {
       label: "Estadísticas para nerds",
       helper:

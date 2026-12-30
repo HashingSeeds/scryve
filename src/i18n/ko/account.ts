@@ -135,6 +135,11 @@ export default {
       label: "턴",
       helper: "현재 누구의 턴인지 표시합니다. 턴 칩을 탭하면 다음 플레이어에게 넘어갑니다.",
     },
+    mobileData: {
+      label: "모바일 데이터로 게임 파일 다운로드",
+      helper:
+        "꺼져 있으면 규칙 검색을 개선하는 파일이 Wi-Fi 연결을 기다립니다. 사용 중인 저장 공간: {{megabytes}} MB.",
+    },
     syncStats: {
       label: "전문가용 통계",
       helper:

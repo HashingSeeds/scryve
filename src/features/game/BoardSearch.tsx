@@ -798,7 +798,7 @@ function useRuleHits(
     glossaryTerms,
     limit: 2,
   })
-  const results = useRuleSearch(source, loaded, source ? query : "")
+  const results = useRuleSearch(system, source, loaded, source ? query : "")
   return useMemo(() => {
     if (!source || !query) return []
     const needle = query.trim().toLowerCase()

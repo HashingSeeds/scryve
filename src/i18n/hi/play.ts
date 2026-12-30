@@ -508,10 +508,4 @@ export default {
     noResults: "कोई नियम नहीं मिला।",
     notFound: "यह नियम इस वर्शन में नहीं है।",
   },
-  rulesSearch: {
-    title: "ज़्यादा स्मार्ट रूल्स सर्च",
-    helper: "आपके अपने शब्दों में पूछे सवालों से रूल्स ढूँढता है। {{megabytes}} एमबी डाउनलोड।",
-    download: "डाउनलोड करें",
-    notNow: "अभी नहीं",
-  },
 } satisfies LocaleNamespace

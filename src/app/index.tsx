@@ -17,7 +17,6 @@ import { discardActiveGame, localGamePhase } from "@/features/game/localSession"
 import { usePushBoardRules } from "@/features/game/usePushBoardRules"
 import { settingsForReturning, settingsForWelcome } from "@/features/game/welcomeSettings"
 import { lanPlayAvailable, savedHostedGame } from "@/features/lan/lanAvailability"
-import { chooseRulesSearch } from "@/features/rules/rulesSearchDownload"
 import { settingsHref } from "@/features/settings/settingsItems"
 import { restartIntoNewestUpdate } from "@/features/updates/appUpdate"
 import { updateFromStore, useStoreUpdate } from "@/features/updates/storeUpdate"
@@ -168,10 +167,9 @@ export default function Index() {
     }
     return (
       <WelcomeScreen
-        onStart={(answers) => {
+        onStart={(answers) =>
           finish(settingsForWelcome(localGameRepository.loadSettings(), answers))
-          if (answers.rulesSearch !== undefined) chooseRulesSearch(answers.rulesSearch)
-        }}
+        }
         onReturn={(newestDeck) =>
           finish(settingsForReturning(localGameRepository.loadSettings(), newestDeck))
         }

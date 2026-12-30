@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react"
 import { Directory, File } from "expo-file-system"
 
+import { localGameRepository } from "@/features/game/localPersistence"
 import { load, onStorageClear, save } from "@/utils/storage"
 
 import {
@@ -17,22 +18,10 @@ const HOST = "https://ygo-images.scryve.sow.care"
 const KEY = "scryve.rulesSearch.v1"
 const RECHECK_MS = 86_400_000
 
-export const RULES_SEARCH_MEGABYTES = 16
 export const rulesSearchSupported = ruleEncoder !== null
-/** why: only these games have published rules files; the key is each one's rules cache key. */
-export const RULES_SEARCH_GAMES: Readonly<Record<string, string>> = {
-  "scryve.rules": "mtg",
-  "scryve.rules.fab": "fab",
-}
-export const hasRulesSearch = (game: string | undefined) =>
-  Object.values(RULES_SEARCH_GAMES).some((each) => each === game)
 
-type Saved = { wanted?: boolean; installed?: RulesSearchManifest }
-
-export type RulesSearch =
-  | { status: "unasked" | "off" | "failed" }
-  | { status: "downloading"; share: number }
-  | { status: "ready"; installed: RulesSearchManifest }
+/** why: `games` only grows, so switching games never throws away a file; `installed` lists just the files on this phone. */
+type Saved = { games?: readonly string[]; mobileData?: boolean; installed?: RulesSearchManifest }
 
 const fileFor = ({ id }: RulesSearchFile) => new File(ruleEncoder!.folder, `${id}.bin`)
 const isDownloaded = (file: RulesSearchFile) => {
@@ -43,37 +32,26 @@ const isDownloaded = (file: RulesSearchFile) => {
 function read(): Saved {
   const value = load(KEY)
   if (!ruleEncoder || typeof value !== "object" || value === null) return {}
-  const { wanted, installed } = value as Saved
+  const { installed, ...rest } = value as Saved
   try {
     const manifest = decodeRulesSearchManifest(installed)
     // why: a phone restored from a backup remembers the download without having the files.
-    if (rulesSearchFiles(manifest).every(isDownloaded)) return { wanted, installed: manifest }
+    if (rulesSearchFiles(manifest).every(isDownloaded)) return { ...rest, installed: manifest }
   } catch {}
-  return { wanted }
+  return rest
 }
 
 let saved = read()
-let running: { controller: AbortController; share: number } | undefined
-let checkedAt = 0
+let allowed = false
+let running: AbortController | undefined
+let checked = { at: 0, games: 0 }
 let attempts = 0
-let current = describe()
 const listeners = new Set<() => void>()
-
-function describe(): RulesSearch {
-  if (!saved.wanted) return { status: saved.wanted === undefined ? "unasked" : "off" }
-  if (saved.installed) return { status: "ready", installed: saved.installed }
-  return running ? { status: "downloading", share: running.share } : { status: "failed" }
-}
-
-function notify() {
-  current = describe()
-  for (const listener of listeners) listener()
-}
 
 function remember(next: Saved) {
   saved = next
   save(KEY, next)
-  notify()
+  for (const listener of listeners) listener()
 }
 
 function clearFolder(except: readonly RulesSearchFile[] = []) {
@@ -82,96 +60,111 @@ function clearFolder(except: readonly RulesSearchFile[] = []) {
     if (!kept.has(entry.name)) entry.delete()
 }
 
-async function install({ signal }: AbortController, onShare: (share: number) => void) {
+async function install(games: readonly string[], signal: AbortSignal) {
   const response = await fetch(`${HOST}${RULES_SEARCH_MANIFEST_PATH}`, { signal })
   if (!response.ok) throw new Error(`Rules search is unavailable (${response.status})`)
-  const manifest = decodeRulesSearchManifest(await response.json())
-  const missing = rulesSearchFiles(manifest).filter((file) => !isDownloaded(file))
-  const total = missing.reduce((sum, { bytes }) => sum + bytes, 0)
-  let finished = 0
-  for (const file of missing) {
+  const published = decodeRulesSearchManifest(await response.json())
+  const played = Object.entries(published.games).filter(([game]) => games.includes(game))
+  // why: the model is most of the download, and it does nothing without a game's rules.
+  if (played.length === 0) return
+  const manifest = { ...published, games: Object.fromEntries(played) }
+  for (const file of rulesSearchFiles(manifest)) {
+    if (isDownloaded(file)) continue
     // why: a cancelled download can still be writing when the next one starts, so each gets its own file.
     const partial = new File(ruleEncoder!.folder, `${file.id}-${++attempts}.part`)
-    const task = File.createDownloadTask(`${HOST}${rulesSearchFilePath(file.id)}`, partial, {
-      signal,
-      // why: the files travel compressed, and a platform that unpacks them on the way can't say how long the download is.
-      onProgress: ({ bytesWritten, totalBytes }) =>
-        onShare(
-          (finished +
-            file.bytes * Math.min(1, bytesWritten / (totalBytes > 0 ? totalBytes : file.bytes))) /
-            total,
-        ),
-    })
     try {
-      await task.downloadAsync()
+      await File.createDownloadTask(`${HOST}${rulesSearchFilePath(file.id)}`, partial, {
+        signal,
+        // why: iPhones would otherwise finish it in the background, even after leaving Wi-Fi.
+        sessionType: "foreground",
+      }).downloadAsync()
       signal.throwIfAborted()
       if (partial.size !== file.bytes) throw new Error("Rules search download was cut short")
-      // why: with no wait after the check above, Remove can't clear the folder and then have this file land in it.
+      // why: with no wait after the check above, clearing the folder can't have this file land in it afterwards.
       partial.moveSync(fileFor(file))
     } catch (error) {
       if (partial.exists) partial.delete()
       throw error
     }
-    finished += file.bytes
   }
   signal.throwIfAborted()
-  checkedAt = Date.now()
-  remember({ wanted: true, installed: manifest })
+  remember({ ...saved, installed: manifest })
   clearFolder(rulesSearchFiles(manifest))
 }
 
+function addGames(games: readonly string[]) {
+  const all = [...new Set([...(saved.games ?? []), ...games])]
+  if (all.length !== (saved.games?.length ?? 0)) remember({ ...saved, games: all })
+}
+
+function gamesInSettings() {
+  const { askWhatYouPlay, playedSystems = [], defaultSystem } = localGameRepository.loadSettings()
+  // why: a new player's settings start on Magic before they say what they play.
+  if (askWhatYouPlay) return []
+  return defaultSystem ? [...playedSystems, defaultSystem] : playedSystems
+}
+
+function stop() {
+  running?.abort()
+  running = undefined
+}
+
 /** why: a closed app loses its download, so each launch and return picks up at the first file still missing. It also looks for newer rules once a day, and the installed set keeps working until all of the new one is here. */
-export function resumeRulesSearch() {
-  if (!ruleEncoder || !saved.wanted || running) return
-  if (saved.installed && Date.now() - checkedAt < RECHECK_MS) return
-  const mine = { controller: new AbortController(), share: 0 }
+export function syncRulesSearch() {
+  if (!ruleEncoder) return
+  addGames(gamesInSettings())
+  const games = saved.games ?? []
+  if (!allowed || running || games.length === 0) return
+  if (checked.games === games.length && Date.now() - checked.at < RECHECK_MS) return
+  const mine = new AbortController()
   running = mine
-  notify()
-  install(mine.controller, (share) => {
-    if (running !== mine || Math.floor(share * 100) === Math.floor(mine.share * 100)) return
-    mine.share = share
-    if (!saved.installed) notify()
-  })
-    .catch(() => {})
-    .finally(() => {
+  install(games, mine.signal).then(
+    () => {
       if (running !== mine) return
       running = undefined
-      notify()
-    })
+      checked = { at: Date.now(), games: games.length }
+      // why: a game opened during the download still needs its file.
+      syncRulesSearch()
+    },
+    () => {
+      if (running === mine) running = undefined
+    },
+  )
 }
 
-export function chooseRulesSearch(wanted: boolean) {
+export function allowRulesSearchDownloads(next: boolean) {
+  allowed = next
+  if (allowed) syncRulesSearch()
+  else stop()
+}
+
+export function openedRules(game: string) {
   if (!ruleEncoder) return
-  if (wanted) {
-    remember({ ...saved, wanted })
-    resumeRulesSearch()
-    return
-  }
-  forget({ wanted })
+  addGames([game])
+  syncRulesSearch()
 }
 
-function forget(next: Saved) {
-  running?.controller.abort()
-  running = undefined
-  remember(next)
-  clearFolder()
-}
+export const downloadOnMobileData = (mobileData: boolean) => remember({ ...saved, mobileData })
 
-if (ruleEncoder) onStorageClear(() => forget({}))
+if (ruleEncoder)
+  onStorageClear(() => {
+    stop()
+    checked = { at: 0, games: 0 }
+    remember({})
+    clearFolder()
+  })
 
-function subscribeRulesSearch(listener: () => void) {
+function subscribe(listener: () => void) {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
   }
 }
 
-export const rulesSearch = () => current
-export const useRulesSearch = () => useSyncExternalStore(subscribeRulesSearch, rulesSearch)
-export const useInstalledRulesSearch = () =>
-  useSyncExternalStore(subscribeRulesSearch, () =>
-    current.status === "ready" ? current.installed : undefined,
-  )
+export const installedRulesSearch = () => saved.installed
+export const useInstalledRulesSearch = () => useSyncExternalStore(subscribe, installedRulesSearch)
+export const useDownloadsOnMobileData = () =>
+  useSyncExternalStore(subscribe, () => saved.mobileData === true)
 
 export function rulesSearchUris({ model, games }: RulesSearchManifest, game: string) {
   const vectors = games[game]

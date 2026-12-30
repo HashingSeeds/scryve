@@ -8,8 +8,6 @@ const HEAD_TO_HEAD_SEATS = 2
 export interface WelcomeAnswers {
   gamesInOrderPicked: readonly (PlaySystemId | undefined)[]
   launchDestination: LaunchDestination
-  /** why: absent when the question wasn't shown, so Rules can still offer it later. */
-  rulesSearch?: boolean
 }
 
 export type NewestDeck = { game?: string; format?: string }

@@ -155,6 +155,11 @@ const account = {
       // ko: '현재 누구의 턴인지 표시합니다. 턴 칩을 탭하면 다음 플레이어에게 넘어갑니다.'
       helper: "Shows whose turn it is. Tap the turn chip to pass.",
     },
+    mobileData: {
+      label: "Download game files on mobile data",
+      helper:
+        "When off, files that improve rules search wait for Wi-Fi. Storage used: {{megabytes}} MB.",
+    },
     syncStats: {
       // Playful name for a hidden switch that shows technical timing numbers on the game board.
       // ko: Use YouTube's Korean name for the same menu: '전문가용 통계'.

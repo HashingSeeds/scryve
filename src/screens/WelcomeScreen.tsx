@@ -9,18 +9,12 @@ import { ScryveMark } from "@/components/ScryveMark"
 import { SegmentedControl } from "@/components/SegmentedControl"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
-import { Switch } from "@/components/Toggle/Switch"
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { SystemGrid, SystemTile } from "@/features/game/GamePicker"
 import type { LaunchDestination } from "@/features/game/localPersistence"
 import type { PlaySystemId } from "@/features/game/playSystems"
 import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { NewestDeck, WelcomeAnswers } from "@/features/game/welcomeSettings"
-import {
-  hasRulesSearch,
-  RULES_SEARCH_MEGABYTES,
-  rulesSearchSupported,
-} from "@/features/rules/rulesSearchDownload"
 import { LAUNCH_DESTINATION_TX } from "@/features/settings/settingsItems"
 import type { WelcomeBackProps } from "@/features/welcome/WelcomeBack"
 import type { TxKeyPath } from "@/i18n"
@@ -78,7 +72,6 @@ export function WelcomeScreen({ onStart, onReturn }: WelcomeScreenProps) {
   const [roles, setRoles] = useState<readonly LaunchDestination[]>(["play"])
   const [games, setGames] = useState<readonly (PlaySystemId | undefined)[]>([])
   const [chosenOpen, setChosenOpen] = useState<LaunchDestination>()
-  const [rulesSearch, setRulesSearch] = useState(true)
   const [step, setStep] = useState<"roles" | "games">("roles")
   useCloseOnBack(step === "games", () => setStep("roles"))
 
@@ -98,7 +91,6 @@ export function WelcomeScreen({ onStart, onReturn }: WelcomeScreenProps) {
     chosenOpen && opens.includes(chosenOpen) ? chosenOpen : (opens[0] ?? "play")
 
   if (step === "games") {
-    const offersRulesSearch = rulesSearchSupported && games.some(hasRulesSearch)
     return (
       <WelcomeFrame
         key="games"
@@ -120,13 +112,7 @@ export function WelcomeScreen({ onStart, onReturn }: WelcomeScreenProps) {
               testID="welcome-start"
               tx="play:welcome.start"
               disabled={games.length === 0}
-              onPress={() =>
-                onStart({
-                  gamesInOrderPicked: games,
-                  launchDestination,
-                  ...(offersRulesSearch ? { rulesSearch } : {}),
-                })
-              }
+              onPress={() => onStart({ gamesInOrderPicked: games, launchDestination })}
             />
           </>
         }
@@ -142,16 +128,6 @@ export function WelcomeScreen({ onStart, onReturn }: WelcomeScreenProps) {
             />
           )}
         </SystemGrid>
-        {offersRulesSearch ? (
-          <Switch
-            testID="welcome-rules-search"
-            labelTx="play:rulesSearch.title"
-            helperTx="play:rulesSearch.helper"
-            helperTxOptions={{ megabytes: RULES_SEARCH_MEGABYTES }}
-            value={rulesSearch}
-            onValueChange={setRulesSearch}
-          />
-        ) : null}
         {opens.length > 1 ? (
           <OpensTo opens={opens} selected={launchDestination} onSelect={setChosenOpen} />
         ) : null}

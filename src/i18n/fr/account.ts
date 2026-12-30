@@ -139,6 +139,11 @@ export default {
       label: "Tours",
       helper: "Indique à qui est le tour. Touchez la pastille du tour pour passer.",
     },
+    mobileData: {
+      label: "Télécharger les fichiers de jeu via les données mobiles",
+      helper:
+        "Si cette option est désactivée, les fichiers qui améliorent la recherche de règles attendent le Wi-Fi. Stockage utilisé : {{megabytes}} Mo.",
+    },
     syncStats: {
       label: "Stats pour les geeks",
       helper:

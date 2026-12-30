@@ -488,10 +488,4 @@ export default {
     noResults: "일치하는 룰이 없습니다.",
     notFound: "이 룰은 현재 버전의 룰에 없습니다.",
   },
-  rulesSearch: {
-    title: "더 스마트한 규칙 검색",
-    helper: "자유로운 표현으로 질문해도 규칙을 찾습니다. {{megabytes}} MB 다운로드입니다.",
-    download: "다운로드",
-    notNow: "나중에 하기",
-  },
 } satisfies LocaleNamespace

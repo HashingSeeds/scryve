@@ -64,7 +64,6 @@ import {
   type KeywordReminderHit,
 } from "@/features/rules/localCards"
 import { recentRules, rememberRule } from "@/features/rules/recentRules"
-import { RulesSearchOffer } from "@/features/rules/RulesSearchRow"
 import { useComprehensiveRules } from "@/features/rules/rulesSource"
 import { useRuleSearch } from "@/features/rules/useRuleSearch"
 import { useRulesSearchAnalytics } from "@/features/rules/useRulesSearchAnalytics"
@@ -276,7 +275,7 @@ export function RulesScreen({
     return searchKeywordReminders(system, query).filter((hit) => !source.keyword?.(rules, hit.term))
   }, [query, remindersVersion, ruleId, rules, source, system])
   useFocusEffect(useCallback(() => setRecent(recentRules(source.cacheKey)), [source.cacheKey]))
-  const results = useRuleSearch(source, rules, ruleId ? "" : query)
+  const results = useRuleSearch(system, source, rules, ruleId ? "" : query)
   const rows = useMemo(
     () =>
       !rules
@@ -950,7 +949,6 @@ export function RulesScreen({
       {messageBody ?? (
         <>
           {home ? searchBar : null}
-          {home && !searching ? <RulesSearchOffer game={system} style={themed($offer)} /> : null}
           {listNode}
         </>
       )}
@@ -1092,10 +1090,6 @@ const $list: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 const $searchBar: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingHorizontal: spacing.md,
   paddingBottom: spacing.xs,
-})
-const $offer: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  paddingHorizontal: spacing.md,
-  paddingBottom: spacing.sm,
 })
 const $message: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,

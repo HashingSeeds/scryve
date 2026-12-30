@@ -18,7 +18,7 @@ export type SettingsItemId =
   | "openTo"
   | "haptics"
   | "turns"
-  | "rulesSearch"
+  | "mobileData"
   | "theme"
   | "appIcon"
   | "otherStores"
@@ -40,7 +40,7 @@ export interface SettingsItem {
 export interface SettingsOptions {
   appIcon: boolean
   blockedPlayers: boolean
-  rulesSearch: boolean
+  mobileData?: boolean
   otherStores: OtherStoresChoice
   notifications?: { feedbackReplies: boolean; renewalReminders?: boolean }
 }
@@ -100,9 +100,10 @@ export function settingsItems(
       title: translate("account:settings.turns.label"),
       value: onOff(settings.turnTab === true),
     },
-    options.rulesSearch && {
-      id: "rulesSearch",
-      title: translate("play:rulesSearch.title"),
+    options.mobileData !== undefined && {
+      id: "mobileData",
+      title: translate("account:settings.mobileData.label"),
+      value: onOff(options.mobileData),
     },
     {
       id: "theme",

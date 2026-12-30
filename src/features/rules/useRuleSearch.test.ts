@@ -11,9 +11,10 @@ jest.mock("../../../modules/rule-encoder", () => ({
   ruleEncoder: { nearest: (...args: unknown[]) => mockNearest(...args) },
 }))
 let mockInstalled: boolean
+const mockOpened = jest.fn()
 const mockManifest = {}
 jest.mock("./rulesSearchDownload", () => ({
-  RULES_SEARCH_GAMES: { "scryve.rules": "mtg" },
+  openedRules: (game: string) => mockOpened(game),
   useInstalledRulesSearch: () => (mockInstalled ? mockManifest : undefined),
   rulesSearchUris: (_installed: unknown, game: string) => ({
     model: "file:///model",
@@ -56,10 +57,13 @@ beforeEach(() => {
 
 it("reorders by meaning only once typing pauses", async () => {
   mockNearest.mockResolvedValue([flying, 240, 0, 60])
-  const { result } = await renderHook(() => useRuleSearch(source, rules, "deathtouch creature"))
+  const { result } = await renderHook(() =>
+    useRuleSearch("mtg", source, rules, "deathtouch creature"),
+  )
   await pause(150)
   expect(mockNearest).not.toHaveBeenCalled()
   expect(ids(result.current)).toEqual(["702.2a"])
+  expect(mockOpened).toHaveBeenCalledWith("mtg")
   await pause(1000)
   expect(ids(result.current)).toEqual(["702.9a", "702.2a"])
 })
@@ -68,7 +72,7 @@ it("takes over the current search when the download finishes", async () => {
   mockInstalled = false
   mockNearest.mockResolvedValue([flying, 240, 0, 60])
   const { result, rerender } = await renderHook(() =>
-    useRuleSearch(source, rules, "deathtouch creature"),
+    useRuleSearch("mtg", source, rules, "deathtouch creature"),
   )
   await pause(1000)
   expect(mockNearest).not.toHaveBeenCalled()
@@ -90,7 +94,9 @@ it("takes over the current search when the download finishes", async () => {
 
 it("keeps the word matches when the model fails", async () => {
   mockNearest.mockRejectedValue(new Error("no model"))
-  const { result } = await renderHook(() => useRuleSearch(source, rules, "deathtouch creature"))
+  const { result } = await renderHook(() =>
+    useRuleSearch("mtg", source, rules, "deathtouch creature"),
+  )
   await pause(1000)
   expect(mockNearest).toHaveBeenCalled()
   expect(ids(result.current)).toEqual(["702.2a"])
