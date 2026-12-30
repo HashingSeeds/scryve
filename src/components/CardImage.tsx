@@ -15,9 +15,11 @@ import { LocalGameRepository } from "@/features/game/localPersistence"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { convexErrorCode, convexErrorRetryAfterMs } from "@/utils/convexError"
+import { imageRetryDelay } from "@/utils/imageRetry"
 import { configureImageMemoryCache } from "@/utils/memoryPressure"
 
 import { api } from "../../convex/_generated/api"
+import { copiedScryfallImage, currentScryfallImageUrl } from "../../convex/lib/scryfallImages"
 
 configureImageMemoryCache()
 
@@ -117,7 +119,6 @@ subscribeSharedOnline(() => {
   listeners.forEach((listener) => listener())
 })
 
-const RETRY_MS = 2_000
 const PULSE_DELAY_MS = 300
 
 /** why: card JPGs bake white into their rounded corners, and on iOS a clip near the scan's own radius still leaks a white sliver; 10% of width was the smallest that hid it. */
@@ -171,22 +172,26 @@ type Props = CardImageIdentity & {
   testID?: string
   compact?: boolean
   crossfadeKey?: string
+  transition?: number
   quarterTurned?: boolean
 }
 
 export function CardImage({
   game,
   cardId,
-  source,
-  placeholder,
+  source: savedSource,
+  placeholder: savedPlaceholder,
   style,
   estimatedWidth,
   accessibilityLabel,
   testID,
   compact,
   crossfadeKey,
+  transition = 150,
   quarterTurned,
 }: Props) {
+  const source = savedSource && currentScryfallImageUrl(savedSource)
+  const placeholder = savedPlaceholder && currentScryfallImageUrl(savedPlaceholder)
   const { theme } = useAppTheme()
   const online = useSharedOnline()
   const client = useConvex()
@@ -195,7 +200,12 @@ export function CardImage({
   const snapshot = useCallback(() => fallbacks.get(key), [key])
   const fallback = useSyncExternalStore(subscribe, snapshot, snapshot)
   const active = fallback && fallback.expiresAt > Date.now() ? fallback : undefined
-  const imageUrl = active ? active.urls[0] : source
+  const [lastRetry, setLastRetry] = useState({ key, failures: 0, trying: false })
+  const retry = lastRetry.key === key ? lastRetry : { key, failures: 0, trying: false }
+  const retryUrls = active && !active.loading && !active.urls.length ? [...active.failed] : []
+  const exhausted = retryUrls.length > 0
+  const retryUrl = retry.trying ? retryUrls[retry.failures % retryUrls.length] : undefined
+  const imageUrl = active ? (active.urls[0] ?? retryUrl) : source
   const [measuredWidth, setMeasuredWidth] = useState<number>()
   const flatStyle = StyleSheet.flatten(style)
   const { exactWidth, initialWidth } = resolveCardImageWidth(flatStyle, estimatedWidth)
@@ -316,16 +326,36 @@ export function CardImage({
   const [brokenSmallUrl, setBrokenSmallUrl] = useState<string>()
   const failedOnlineUrl = useRef<string>(undefined)
   const stalled = imageUrl !== undefined && stalledUrl === imageUrl
+  const [failedCopy, setFailedCopy] = useState<string>()
   useEffect(() => {
     if (!online) failedOnlineUrl.current = undefined
     if (!stalled || !online) return
     const timer = setTimeout(() => {
       setStalledUrl(undefined)
       setBrokenSmallUrl(undefined)
-    }, RETRY_MS)
+      setFailedCopy(undefined)
+    }, imageRetryDelay(1))
     return () => clearTimeout(timer)
   }, [stalled, online])
+  const { failures, trying: retrying } = retry
+  useEffect(() => {
+    if (!exhausted || !online || retrying) return
+    const timer = setTimeout(
+      () => {
+        setLastRetry({ key, failures, trying: true })
+        setFailedCopy(undefined)
+      },
+      imageRetryDelay(failures + 2),
+    )
+    return () => clearTimeout(timer)
+  }, [exhausted, online, retrying, key, failures])
   const handleError = () => {
+    if (active && exhausted) {
+      if (active.answered) publish(key, { ...active, expiresAt: Date.now() + 5 * 60_000 })
+      setBlank(true)
+      setLastRetry({ key, failures: failures + 1, trying: false })
+      return
+    }
     if (failedOnlineUrl.current === imageUrl) {
       recover(imageUrl)
       return
@@ -338,6 +368,8 @@ export function CardImage({
   const trying = imageUrl !== undefined && !stalled
   const smallUrl = placeholder === imageUrl ? undefined : placeholder
   const shownUrl = trying ? imageUrl : smallUrl === brokenSmallUrl ? undefined : smallUrl
+  const copyUrl = shownUrl && copiedScryfallImage(shownUrl)?.url
+  const useCopy = copyUrl !== undefined && copyUrl !== failedCopy
   const drawnUrl = useRef<string>(undefined)
   const [blank, setBlank] = useState(false)
   useEffect(() => {
@@ -347,15 +379,16 @@ export function CardImage({
     return () => clearTimeout(timer)
   }, [shownUrl])
 
-  const status = trying
-    ? "loading"
-    : !imageUrl && active?.answered
-      ? "missing"
-      : !online
-        ? "offline"
-        : active && !active.loading && !stalled
-          ? "missing"
-          : "loading"
+  const status =
+    trying && !exhausted
+      ? "loading"
+      : (!imageUrl || exhausted) && active?.answered
+        ? "missing"
+        : !online
+          ? "offline"
+          : active && !active.loading && !stalled
+            ? "missing"
+            : "loading"
   const empty = blank || (!shownUrl && status !== "loading")
   const label = empty
     ? translate(`decks:image.${status}Label`, { card: accessibilityLabel })
@@ -383,19 +416,29 @@ export function CardImage({
           recyclingKey={crossfadeKey ?? source ?? shownUrl}
           testID={testID}
           accessibilityLabel={label}
-          source={shownUrl}
-          placeholder={trying ? smallUrl : undefined}
+          source={useCopy ? copyUrl : shownUrl}
+          placeholder={
+            trying && smallUrl ? (copiedScryfallImage(smallUrl)?.url ?? smallUrl) : undefined
+          }
           placeholderContentFit="contain"
           style={StyleSheet.absoluteFill}
           contentFit="contain"
-          transition={150}
+          transition={transition}
           cachePolicy="memory-disk"
           onLoad={() => {
             drawnUrl.current = shownUrl
             if (trying) failedOnlineUrl.current = undefined
             setBlank(false)
+            if (active && exhausted && trying) {
+              publish(key, { ...active, urls: [shownUrl] })
+              setLastRetry({ key, failures: 0, trying: false })
+            }
           }}
-          onError={trying ? handleError : () => setBrokenSmallUrl(shownUrl)}
+          onError={() => {
+            if (useCopy) setFailedCopy(copyUrl)
+            else if (trying) handleError()
+            else setBrokenSmallUrl(shownUrl)
+          }}
         />
       ) : (
         <View

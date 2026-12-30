@@ -41,6 +41,7 @@ import { allRecord, keyStatsRecord, type DeckStatsRecord } from "@/features/deck
 import { deviceDeckSyncReadiness } from "@/features/decks/deviceDeckSyncReadiness"
 import { guestDeckLocalId, guestDeckRouteId, useGuestDecks } from "@/features/decks/guestDeck"
 import { useLocalDeckLeftovers, useLocalDeckSyncing } from "@/features/decks/localDeckSync"
+import type { OpenDeckActionId } from "@/features/decks/OpenDeckAction"
 import { useRecentDecks } from "@/features/decks/recentDecks"
 import { useLocalDeckSyncAction } from "@/features/decks/useLocalDeckSyncAction"
 import { loadedMagicCards } from "@/features/decks/useMagicCards"
@@ -83,6 +84,7 @@ export type DeckSelection = {
   game: string
   format: string
   cardQuantity?: number
+  openAction?: OpenDeckActionId
 }
 
 type DeckCollection = "all" | "favorites" | "recent"

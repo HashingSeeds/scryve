@@ -1,0 +1,73 @@
+name: sync Magic images
+
+on:
+  schedule:
+    - cron: "41 11 * * *"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: Optional maximum number of images to copy
+        required: false
+        type: string
+
+concurrency:
+  group: sync-mtg-images-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    environment: ygo-image-mirror-production
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Copy new Magic images
+        shell: bash
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SYNC_LIMIT: ${{ inputs.limit }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$SYNC_LIMIT" && ! "$SYNC_LIMIT" =~ ^[1-9][0-9]*$ ]]; then
+            echo "limit must be a positive integer" >&2
+            exit 1
+          fi
+
+          # R2's S3 keys are the API token's id and the SHA-256 of its value.
+          verify() {
+            curl -sf -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/$1/tokens/verify" | jq -er .result.id
+          }
+          AWS_ACCESS_KEY_ID=$(verify user || verify "accounts/$CLOUDFLARE_ACCOUNT_ID")
+          AWS_SECRET_ACCESS_KEY=$(printf %s "$CLOUDFLARE_API_TOKEN" | sha256sum | cut -d' ' -f1)
+          echo "::add-mask::$AWS_SECRET_ACCESS_KEY"
+          export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION=auto
+          export AWS_ENDPOINT_URL="https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com"
+
+          bucket=scryve-mtg-images
+          work=$(mktemp -d)
+          mkdir "$work/images"
+          aws s3api list-objects-v2 --bucket "$bucket" --query 'Contents[].Key' --output json | jq '. // []' > "$work/copied.json"
+          pnpm -s sync:mtg-images "$work/images" "$work/copied.json" ${SYNC_LIMIT:+"$SYNC_LIMIT"} || failed=1
+          aws s3 cp "$work/images" "s3://$bucket" --recursive --only-show-errors \
+            --content-type image/webp --cache-control "public, max-age=31536000, immutable"
+          exit "${failed:-0}"

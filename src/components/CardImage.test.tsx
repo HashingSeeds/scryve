@@ -200,6 +200,72 @@ describe("CardImage without a connection", () => {
     expect(view.getByTestId("card").props.source).toBe(small)
   })
 
+  it("keeps retrying a card with no other image until its host is back", async () => {
+    const view = show({ source: "https://cards.example/outage.jpg" })
+    fireEvent(view.getByTestId("card"), "error")
+    await wait(2_000)
+    fireEvent(view.getByTestId("card"), "error")
+    expect(view.queryByTestId("card")).toBeNull()
+    await wait(4_000)
+    fireEvent(view.getByTestId("card"), "error")
+    await wait(4_000)
+    expect(view.queryByTestId("card")).toBeNull()
+    await wait(4_000)
+    fireEvent(view.getByTestId("card"), "load")
+    expect(view.getByLabelText("Elf")).toBeTruthy()
+    await wait(60_000)
+    expect(view.getByTestId("card").props.source).toBe("https://cards.example/outage.jpg")
+
+    fireEvent(view.getByTestId("card"), "error")
+    await wait(2_000)
+    fireEvent(view.getByTestId("card"), "error")
+    expect(view.queryByTestId("card")).toBeNull()
+    await wait(4_000)
+    expect(view.getByTestId("card")).toBeTruthy()
+  })
+
+  it("retries a looked-up image through a ten-minute outage, then keeps it", async () => {
+    const lookedUp = "https://cards.example/looked-up.jpg"
+    mockAction.mockResolvedValue([lookedUp])
+    const view = show({ source: undefined, cardId: "lookup-outage" })
+    await wait(60_000)
+    fireEvent(view.getByTestId("card"), "error")
+    await wait(2_000)
+    fireEvent(view.getByTestId("card"), "error")
+    mockAction.mockRejectedValue(new Error("lookup down"))
+    await wait(4_000)
+    for (let minute = 0; minute < 10; minute += 1) {
+      fireEvent(view.getByTestId("card"), "error")
+      expect(view.queryByTestId("card")).toBeNull()
+      await wait(60_000)
+    }
+    fireEvent(view.getByTestId("card"), "load")
+    await wait(60_000)
+    expect(view.getByTestId("card").props.source).toBe(lookedUp)
+    expect(mockAction).toHaveBeenCalledTimes(1)
+  })
+
+  it("falls back from our copy to Scryfall, then tries both again", async () => {
+    const scryfall = "https://cards.scryfall.io/normal/front/a/b/ab.jpg?1"
+    const copy = "https://mtg-images.scryve.sow.care/grid/front/a/b/ab-1.webp"
+    const view = show({ source: scryfall })
+    expect(view.getByTestId("card").props.source).toBe(copy)
+    fireEvent(view.getByTestId("card"), "error")
+    expect(view.getByTestId("card").props.source).toBe(scryfall)
+    fireEvent(view.getByTestId("card"), "error")
+    await wait(2_000)
+    expect(view.getByTestId("card").props.source).toBe(copy)
+    fireEvent(view.getByTestId("card"), "load")
+    expect(view.getByLabelText("Elf")).toBeTruthy()
+  })
+
+  it("loads a saved URL in a size Scryfall removed", () => {
+    const view = show({ source: "https://cards.scryfall.io/small/front/a/b/ab.jpg" })
+    expect(view.getByTestId("card").props.source).toBe(
+      "https://cards.scryfall.io/thumb/front/a/b/ab.webp",
+    )
+  })
+
   it("doesn't count a failure from before the connection returned", async () => {
     setSharedOnline(false)
     const view = show({ cardId: "flaky-card" })

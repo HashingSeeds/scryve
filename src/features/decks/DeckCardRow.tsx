@@ -1,6 +1,6 @@
 import { useRef } from "react"
 import { TouchableOpacity, View } from "react-native"
-import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
+import type { GestureResponderEvent, ImageStyle, TextStyle, ViewStyle } from "react-native"
 import Svg, { Path } from "react-native-svg"
 
 import { CardImage } from "@/components/CardImage"
@@ -54,7 +54,7 @@ export function DeckCardRow({
   disabled?: boolean
   selected?: boolean
   onFocus: (card: DeckCard) => void
-  onLongPress?: (card: DeckCard) => void
+  onLongPress?: (card: DeckCard, event: GestureResponderEvent) => void
   onIncrement?: (card: DeckCard) => void
   onDecrement?: (card: DeckCard) => void
   issue?: string
@@ -96,10 +96,10 @@ export function DeckCardRow({
         }}
         onLongPress={
           onLongPress
-            ? () => {
+            ? (event) => {
                 if (selecting) return
                 suppressNextPressRef.current = true
-                onLongPress(card)
+                onLongPress(card, event)
               }
             : undefined
         }

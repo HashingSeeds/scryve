@@ -23,7 +23,7 @@ import {
 import type { ImageStyle, LayoutRectangle, StyleProp, TextStyle, ViewStyle } from "react-native"
 import { useCameraPermissions } from "expo-camera"
 import * as ScreenOrientation from "expo-screen-orientation"
-import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler"
+import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { useMMKVString } from "react-native-mmkv"
 import Animated, {
   FadeIn,
@@ -45,6 +45,7 @@ import { Header, HEADER_HEIGHT } from "@/components/Header"
 import { Icon, type IconTypes } from "@/components/Icon"
 import { List } from "@/components/List"
 import { SectionHeader } from "@/components/NumberLane"
+import { $pressAction, $pressPopover, PressPopover } from "@/components/PressMenu"
 import { Screen } from "@/components/Screen"
 import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
@@ -97,7 +98,6 @@ import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { useAppTheme } from "@/theme/context"
-import { startFromLeft } from "@/theme/direction"
 import { radius } from "@/theme/radius"
 import { spacing } from "@/theme/spacing"
 import type { ThemedStyle } from "@/theme/types"
@@ -137,7 +137,7 @@ import {
   stepLanguageMismatchHint,
 } from "./languageMismatchHint"
 import { isLookedFor, LOOKING_FOR_FILTERS, needsCardFile } from "./lookingFor"
-import { LookingForPicker } from "./LookingForPicker"
+import { LookingForPage } from "./LookingForPage"
 import { createScanAnalyticsController, type ScanAnalyticsSnapshot } from "./scanAnalytics"
 import {
   assessScanConfidence,
@@ -158,7 +158,6 @@ import {
   ON_CAMERA,
   ON_CAMERA_DIM,
   $scanSheet,
-  clampZoom,
   LastCardBar,
   nextTorchLevel,
   type ScanBarItem,
@@ -909,7 +908,6 @@ function ScanSession({
   const [openSwipeId, setOpenSwipeId] = useState<number>()
   const [reviewMenu, setReviewMenu] = useState<{ card: ScannedCard; x: number; y: number }>()
   const [reviewSheetBounds, setReviewSheetBounds] = useState({ width: 0, height: 0 })
-  const [reviewPopoverHeight, setReviewPopoverHeight] = useState(168)
   const reviewSheetRef = useRef<View>(null)
   type PendingUndo = {
     card: ScannedCard
@@ -943,7 +941,6 @@ function ScanSession({
     acc: newFoilFeatureAccumulator(),
   })
   const [torchLevel, setTorchLevel] = useState(0)
-  const [zoom, setZoom] = useState(1)
   const [cardUpsideDown, setCardUpsideDown] = useState(false)
   const frameCueState = useRef(newFrameCueState())
   const lastFrameCueRef = useRef<FrameCue>({ kind: "none" })
@@ -973,20 +970,17 @@ function ScanSession({
     probeCjkOcr,
   ])
   const [capabilities, setCapabilities] = useState<CardCameraCapabilities>()
-  const zoomRef = useRef(zoom)
-  zoomRef.current = zoom
-  const pinchStartZoom = useRef(1)
   const [finish, setFinish] = useState<CardFinish>("nonfoil")
   const [finishLocked, setFinishLocked] = useState(false)
   const [condition, setCondition] = useState<CardCondition>("NM")
   const [setLock, setSetLock] = useState(initialSetLock?.toUpperCase() ?? "")
   const lockedSet = looking ? "" : setLock.trim().toUpperCase()
-  const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock" | "lookingFor">()
+  const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock">()
   const lastSheet = useRef(settingsSheet)
   if (settingsSheet) lastSheet.current = settingsSheet
-  const magicCards = useMagicCards(
-    settingsSheet === "lookingFor" || needsCardFile(picks) ? game : "",
-  )
+  const [choosingPicks, setChoosingPicks] = useState(false)
+  const closePicks = useRef<() => void>(undefined)
+  const magicCards = useMagicCards(needsCardFile(picks) ? game : "")
   const [pickingLanguage, setPickingLanguage] = useState<ScannedCard>()
   const [choosingExtra, setChoosingExtra] = useState<ScannedCard>()
   const pendingReplace = useRef<ScannedCard>(undefined)
@@ -1051,7 +1045,6 @@ function ScanSession({
     energySymbolAdds: number
     tokenSkipped: number
     sizeRejected: number
-    usedZoom: boolean
     usedTorch: boolean
   }>({
     startedAt: Date.now(),
@@ -1065,7 +1058,6 @@ function ScanSession({
     energySymbolAdds: 0,
     tokenSkipped: 0,
     sizeRejected: 0,
-    usedZoom: false,
     usedTorch: false,
   })
   const { themed, theme } = useAppTheme()
@@ -1157,7 +1149,6 @@ function ScanSession({
         .length,
       finish_red_count: cameraTallies.filter((tally) => tally.confidence.finish === "red").length,
       finish_prompted_count: cameraTallies.filter((tally) => tally.prompted === "finish").length,
-      used_zoom: session.current.usedZoom,
       used_torch: session.current.usedTorch,
       ...diagnostics.summary(),
     }
@@ -3007,6 +2998,7 @@ function ScanSession({
     searching || pickingPrinting || previewing || choosingExtra || replacingCard,
   )
   requestCloseRef.current = () => {
+    if (choosingPicks) return closePicks.current?.()
     if (popoverOpen) {
       if (pickingFinish) dismissFinishMenu(pickingFinish)
       setPickingLanguage(undefined)
@@ -3035,6 +3027,45 @@ function ScanSession({
     }
     void close()
   }
+
+  const reviewMenuActions = (target: ScannedCard): DeckAction[] => [
+    ...(canEditPrinting(target)
+      ? [
+          {
+            id: "printing",
+            label: translate("decks:cardScan.editPrinting"),
+            onPress: () => setPickingPrinting({ card: target }),
+          },
+        ]
+      : []),
+    ...(deck &&
+    target.slot?.kind === "extra" &&
+    onReplaceExtra &&
+    replaceTargets?.({ id: target.id, name: target.name, cardId: target.cardId }).length
+      ? [
+          {
+            id: "replace",
+            label: translate("decks:cardScan.replaceAction"),
+            onPress: () => setReplacingCard(target),
+          },
+        ]
+      : []),
+    ...(removeCard
+      ? [
+          {
+            id: "wrong-card",
+            label: translate("decks:cardScan.wrongCard"),
+            onPress: () => setSearching({ replacing: target }),
+          },
+          {
+            id: "remove",
+            label: translate("decks:cardScan.remove"),
+            destructive: true,
+            onPress: () => removeFromReview(target),
+          },
+        ]
+      : []),
+  ]
 
   const canAsk = permission?.canAskAgain !== false
   // why: undefined shows nothing; an empty price says there is none.
@@ -3116,6 +3147,7 @@ function ScanSession({
     !choosingExtra &&
     !replacingCard &&
     !settingsSheet &&
+    !choosingPicks &&
     !choosingInto &&
     !choosingGame &&
     !choosingCatalogLanguage &&
@@ -3354,23 +3386,6 @@ function ScanSession({
     return items
   }
 
-  const pinchZoom = useMemo(() => {
-    const minZoom = capabilities?.minZoom ?? 1
-    const maxZoom = capabilities?.maxZoom ?? 1
-    const presets = capabilities?.zoomPresets
-    return Gesture.Pinch()
-      .enabled(maxZoom > minZoom)
-      .runOnJS(true)
-      .onStart(() => {
-        pinchStartZoom.current = zoomRef.current
-      })
-      .onUpdate((event) => {
-        const next = clampZoom(pinchStartZoom.current * event.scale, minZoom, maxZoom, presets)
-        if (Math.abs(next - 1) > 0.05) session.current.usedZoom = true
-        setZoom(next)
-      })
-  }, [capabilities])
-
   const canSwitchGame = Boolean(onGameChange && scannableSystems.length > 1)
   const displaySlot = displayCard?.slot
   const lastCanPickPrinting = Boolean(displayCard && canEditPrinting(displayCard))
@@ -3495,8 +3510,8 @@ function ScanSession({
         style={$screen}
         // why: iOS drops a second sheet asked for while the first slides in, so a quick second tap must not land.
         pointerEvents={popoverOpen || cardSheetOpen || settingsSheet ? "none" : "auto"}
-        accessibilityElementsHidden={popoverOpen}
-        importantForAccessibility={popoverOpen ? "no-hide-descendants" : "auto"}
+        accessibilityElementsHidden={popoverOpen || choosingPicks}
+        importantForAccessibility={popoverOpen || choosingPicks ? "no-hide-descendants" : "auto"}
       >
         <Screen
           preset="fixed"
@@ -3532,7 +3547,6 @@ function ScanSession({
                 guide={frame}
                 torch={torchLevel > 0.001}
                 torchLevel={torchLevel}
-                zoom={zoom}
                 foilLanguages={usesMtgFoilStar ? COLLECTOR_LANGUAGES : undefined}
                 ocrBands={scanBands}
                 cardAspect={scanSpec.cardAspect}
@@ -3560,400 +3574,398 @@ function ScanSession({
                   }, 0)
                 }}
               />
-              <GestureDetector gesture={pinchZoom}>
-                <Pressable
-                  testID="card-scan-add-another"
-                  style={[$overlay, { paddingBottom: overlayBottomPadding }]}
-                  accessible={false}
-                  onPress={addAnother}
-                  accessibilityElementsHidden={reviewing}
-                  importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
+              <Pressable
+                testID="card-scan-add-another"
+                style={[$overlay, { paddingBottom: overlayBottomPadding }]}
+                accessible={false}
+                onPress={addAnother}
+                accessibilityElementsHidden={reviewing}
+                importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
+              >
+                {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
+                <View
+                  style={$readout}
+                  onStartShouldSetResponder={() => true}
+                  onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
                 >
-                  {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
-                  <View
-                    style={$readout}
-                    onStartShouldSetResponder={() => true}
-                    onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
-                  >
-                    {displayCard ? (
-                      <>
-                        <View style={$readoutMain}>
+                  {displayCard ? (
+                    <>
+                      <View style={$readoutMain}>
+                        <TouchableOpacity
+                          testID="card-scan-preview"
+                          accessibilityRole="button"
+                          accessibilityLabel={cardConfidenceLabel(displayCard)}
+                          onPress={() => {
+                            if (lastCanPickPrinting) setPickingPrinting({ card: displayCard })
+                            else setPreviewing(displayCard)
+                          }}
+                        >
+                          <View
+                            testID="card-scan-preview-thumb-border"
+                            style={[
+                              $previewThumbFrame,
+                              confidenceBorderStyle(thumbCard?.confidence?.card ?? "green", true),
+                            ]}
+                          >
+                            <View style={$previewThumbClip}>
+                              {thumbCard?.imageUrl ? (
+                                <CardImage
+                                  game={game}
+                                  source={thumbCard.imageUrl}
+                                  crossfadeKey={String(thumbCard.id)}
+                                  compact
+                                  style={$previewReadoutImage}
+                                  accessibilityLabel={thumbCard.name}
+                                />
+                              ) : (
+                                <View style={$previewThumbPlaceholder} />
+                              )}
+                              {!displayInFlight ? (
+                                <CardFinishOverlay
+                                  finish={displayCard.finish}
+                                  variant={
+                                    lastPrinting
+                                      ? copyVariant(lastPrinting, displayCard.finish, game)
+                                      : undefined
+                                  }
+                                  width={PREVIEW_IMAGE.width}
+                                  height={PREVIEW_IMAGE.height}
+                                  badgeSize={22}
+                                />
+                              ) : null}
+                            </View>
+                          </View>
+                        </TouchableOpacity>
+                        <View style={$readoutRight}>
                           <TouchableOpacity
-                            testID="card-scan-preview"
                             accessibilityRole="button"
                             accessibilityLabel={cardConfidenceLabel(displayCard)}
+                            style={$readoutHeaderTap}
                             onPress={() => {
                               if (lastCanPickPrinting) setPickingPrinting({ card: displayCard })
                               else setPreviewing(displayCard)
                             }}
                           >
-                            <View
-                              testID="card-scan-preview-thumb-border"
-                              style={[
-                                $previewThumbFrame,
-                                confidenceBorderStyle(thumbCard?.confidence?.card ?? "green", true),
-                              ]}
-                            >
-                              <View style={$previewThumbClip}>
-                                {thumbCard?.imageUrl ? (
-                                  <CardImage
-                                    game={game}
-                                    source={thumbCard.imageUrl}
-                                    crossfadeKey={String(thumbCard.id)}
-                                    compact
-                                    style={$previewReadoutImage}
-                                    accessibilityLabel={thumbCard.name}
-                                  />
-                                ) : (
-                                  <View style={$previewThumbPlaceholder} />
-                                )}
-                                {!displayInFlight ? (
-                                  <CardFinishOverlay
-                                    finish={displayCard.finish}
-                                    variant={
-                                      lastPrinting
-                                        ? copyVariant(lastPrinting, displayCard.finish, game)
-                                        : undefined
-                                    }
-                                    width={PREVIEW_IMAGE.width}
-                                    height={PREVIEW_IMAGE.height}
-                                    badgeSize={22}
-                                  />
-                                ) : null}
-                              </View>
+                            <View style={$readoutInfoRow}>
+                              <Text
+                                size="sm"
+                                weight="semiBold"
+                                numberOfLines={2}
+                                style={[$onCamera, $readoutName]}
+                                text={cardLabel(displayCard)}
+                              />
+                              {displaySlot ? null : renderPrice(displayCard, READOUT_PRICE)}
                             </View>
+                            {lastDetails ||
+                            slotStatus ||
+                            displaySlot?.kind === "extra" ||
+                            (!pendingOffer && displayCard.matchDetail) ? (
+                              <Text size="xs" numberOfLines={1} style={$readoutMetaText}>
+                                {joinParts([
+                                  lastDetails,
+                                  slotStatus,
+                                  !pendingOffer ? (displayCard.matchDetail ?? "") : "",
+                                  displaySlot?.kind === "extra" && displaySlot.replaced
+                                    ? translate("decks:cardScan.replacedCard", {
+                                        card: displaySlot.replaced.name,
+                                      })
+                                    : "",
+                                ])}
+                                {displaySlot?.kind === "extra" && !displaySlot.replaced ? (
+                                  <>
+                                    {lastDetails ? separator("common:separator") : null}
+                                    <Text
+                                      size="xs"
+                                      style={$onCameraWarn}
+                                      tx="decks:cardScan.extra"
+                                    />
+                                  </>
+                                ) : null}
+                              </Text>
+                            ) : null}
+                            {pendingOffer ? (
+                              <Text
+                                testID="card-scan-offer-status"
+                                size="xs"
+                                numberOfLines={1}
+                                style={$onCameraWarn}
+                                text={pendingOffer.feedback.message}
+                              />
+                            ) : displayCard.looked === "skipped" ? (
+                              <Text
+                                testID="card-scan-no-match"
+                                size="xs"
+                                style={$onCameraDim}
+                                tx="decks:cardScan.noMatch"
+                              />
+                            ) : displayCard.state !== "added" ? (
+                              <Text
+                                size="xs"
+                                style={$onCameraDim}
+                                tx={`decks:cardScan.state.${displayCard.state}`}
+                              />
+                            ) : null}
                           </TouchableOpacity>
-                          <View style={$readoutRight}>
-                            <TouchableOpacity
-                              accessibilityRole="button"
-                              accessibilityLabel={cardConfidenceLabel(displayCard)}
-                              style={$readoutHeaderTap}
-                              onPress={() => {
-                                if (lastCanPickPrinting) setPickingPrinting({ card: displayCard })
-                                else setPreviewing(displayCard)
-                              }}
-                            >
-                              <View style={$readoutInfoRow}>
-                                <Text
-                                  size="sm"
-                                  weight="semiBold"
-                                  numberOfLines={2}
-                                  style={[$onCamera, $readoutName]}
-                                  text={cardLabel(displayCard)}
-                                />
-                                {displaySlot ? null : renderPrice(displayCard, READOUT_PRICE)}
-                              </View>
-                              {lastDetails ||
-                              slotStatus ||
-                              displaySlot?.kind === "extra" ||
-                              (!pendingOffer && displayCard.matchDetail) ? (
-                                <Text size="xs" numberOfLines={1} style={$readoutMetaText}>
-                                  {joinParts([
-                                    lastDetails,
-                                    slotStatus,
-                                    !pendingOffer ? (displayCard.matchDetail ?? "") : "",
-                                    displaySlot?.kind === "extra" && displaySlot.replaced
-                                      ? translate("decks:cardScan.replacedCard", {
-                                          card: displaySlot.replaced.name,
-                                        })
-                                      : "",
-                                  ])}
-                                  {displaySlot?.kind === "extra" && !displaySlot.replaced ? (
-                                    <>
-                                      {lastDetails ? separator("common:separator") : null}
-                                      <Text
-                                        size="xs"
-                                        style={$onCameraWarn}
-                                        tx="decks:cardScan.extra"
-                                      />
-                                    </>
-                                  ) : null}
-                                </Text>
-                              ) : null}
-                              {pendingOffer ? (
-                                <Text
-                                  testID="card-scan-offer-status"
-                                  size="xs"
-                                  numberOfLines={1}
-                                  style={$onCameraWarn}
-                                  text={pendingOffer.feedback.message}
-                                />
-                              ) : displayCard.looked === "skipped" ? (
-                                <Text
-                                  testID="card-scan-no-match"
-                                  size="xs"
-                                  style={$onCameraDim}
-                                  tx="decks:cardScan.noMatch"
-                                />
-                              ) : displayCard.state !== "added" ? (
-                                <Text
-                                  size="xs"
-                                  style={$onCameraDim}
-                                  tx={`decks:cardScan.state.${displayCard.state}`}
-                                />
-                              ) : null}
-                            </TouchableOpacity>
-                            {into && !deck && displayCard.looked !== "skipped" ? (
-                              <View testID="card-scan-into-pill" style={$readoutDestination}>
-                                <Icon icon="forward" size={11} color={ON_CAMERA_DIM} />
-                                <Text
-                                  size="xxs"
-                                  weight="medium"
-                                  numberOfLines={1}
-                                  style={$readoutDestinationText}
-                                  text={into.label ?? into.title}
-                                />
-                              </View>
-                            ) : null}
-                            <LastCardBar items={barItems(displayCard)} />
-                          </View>
+                          {into && !deck && displayCard.looked !== "skipped" ? (
+                            <View testID="card-scan-into-pill" style={$readoutDestination}>
+                              <Icon icon="forward" size={11} color={ON_CAMERA_DIM} />
+                              <Text
+                                size="xxs"
+                                weight="medium"
+                                numberOfLines={1}
+                                style={$readoutDestinationText}
+                                text={into.label ?? into.title}
+                              />
+                            </View>
+                          ) : null}
+                          <LastCardBar items={barItems(displayCard)} />
                         </View>
-                        {pendingOffer &&
-                        (onAddOffList ||
-                          (onReplaceMatch && (offerSameCardTarget || showOfferReplacePicker))) ? (
-                          <View testID="card-scan-offer-actions" style={$offerActions}>
-                            {offerSameCardTarget && onReplaceMatch ? (
-                              <TouchableOpacity
-                                testID="card-scan-offer-replace-same"
-                                accessibilityRole="button"
-                                style={[$offerButton, { borderColor: theme.colors.tint }]}
-                                onPress={() =>
-                                  commitOfferReplace(pendingOffer.card, offerSameCardTarget.id)
-                                }
-                              >
-                                <Text
-                                  size="xs"
-                                  weight="semiBold"
-                                  numberOfLines={1}
-                                  style={{ color: theme.colors.tint }}
-                                  text={translate("decks:pullList.replaceCardAction", {
-                                    card: offerSameCardTarget.name,
-                                  })}
-                                />
-                              </TouchableOpacity>
-                            ) : null}
-                            {onAddOffList ? (
-                              <TouchableOpacity
-                                testID="card-scan-offer-add"
-                                accessibilityRole="button"
-                                style={[
-                                  $offerButton,
-                                  !offerSameCardTarget && { borderColor: theme.colors.tint },
-                                ]}
-                                onPress={() => commitOfferAdd(pendingOffer.card)}
-                              >
-                                <Text
-                                  size="xs"
-                                  weight="semiBold"
-                                  numberOfLines={1}
-                                  style={
-                                    offerSameCardTarget ? $onCamera : { color: theme.colors.tint }
-                                  }
-                                  tx="decks:pullList.addToListAction"
-                                />
-                              </TouchableOpacity>
-                            ) : null}
-                            {showOfferReplacePicker ? (
-                              <TouchableOpacity
-                                testID="card-scan-offer-replace"
-                                accessibilityRole="button"
-                                style={$offerButton}
-                                onPress={() => setReplacingCard(pendingOffer.card)}
-                              >
-                                <Text
-                                  size="xs"
-                                  weight="medium"
-                                  numberOfLines={1}
-                                  style={$onCamera}
-                                  tx="decks:cardScan.replaceAction"
-                                />
-                              </TouchableOpacity>
-                            ) : null}
-                          </View>
-                        ) : null}
-                      </>
-                    ) : (
-                      <View style={$readoutEmptyRow}>
-                        <Text
-                          size="sm"
-                          style={[$onCameraDim, $readoutEmptyText]}
-                          tx={emptyPromptTx}
-                        />
-                        {into ? (
-                          hasIntoOptions ? (
+                      </View>
+                      {pendingOffer &&
+                      (onAddOffList ||
+                        (onReplaceMatch && (offerSameCardTarget || showOfferReplacePicker))) ? (
+                        <View testID="card-scan-offer-actions" style={$offerActions}>
+                          {offerSameCardTarget && onReplaceMatch ? (
                             <TouchableOpacity
-                              testID="card-scan-into-empty"
-                              onLayout={(event) => {
-                                intoTriggers.current.empty = event.nativeEvent.layout
-                              }}
+                              testID="card-scan-offer-replace-same"
                               accessibilityRole="button"
-                              accessibilityLabel={intoTitle}
-                              style={$emptyDestination}
-                              onPress={() => setChoosingInto(true)}
+                              style={[$offerButton, { borderColor: theme.colors.tint }]}
+                              onPress={() =>
+                                commitOfferReplace(pendingOffer.card, offerSameCardTarget.id)
+                              }
+                            >
+                              <Text
+                                size="xs"
+                                weight="semiBold"
+                                numberOfLines={1}
+                                style={{ color: theme.colors.tint }}
+                                text={translate("decks:pullList.replaceCardAction", {
+                                  card: offerSameCardTarget.name,
+                                })}
+                              />
+                            </TouchableOpacity>
+                          ) : null}
+                          {onAddOffList ? (
+                            <TouchableOpacity
+                              testID="card-scan-offer-add"
+                              accessibilityRole="button"
+                              style={[
+                                $offerButton,
+                                !offerSameCardTarget && { borderColor: theme.colors.tint },
+                              ]}
+                              onPress={() => commitOfferAdd(pendingOffer.card)}
+                            >
+                              <Text
+                                size="xs"
+                                weight="semiBold"
+                                numberOfLines={1}
+                                style={
+                                  offerSameCardTarget ? $onCamera : { color: theme.colors.tint }
+                                }
+                                tx="decks:pullList.addToListAction"
+                              />
+                            </TouchableOpacity>
+                          ) : null}
+                          {showOfferReplacePicker ? (
+                            <TouchableOpacity
+                              testID="card-scan-offer-replace"
+                              accessibilityRole="button"
+                              style={$offerButton}
+                              onPress={() => setReplacingCard(pendingOffer.card)}
                             >
                               <Text
                                 size="xs"
                                 weight="medium"
                                 numberOfLines={1}
                                 style={$onCamera}
-                                text={intoTitle}
+                                tx="decks:cardScan.replaceAction"
                               />
-                              <Icon icon="chevronDown" size={13} color={theme.colors.tint} />
                             </TouchableOpacity>
-                          ) : (
-                            <View testID="card-scan-into-empty" style={$emptyDestination}>
-                              <Text
-                                size="xs"
-                                weight="medium"
-                                numberOfLines={1}
-                                style={$onCameraDim}
-                                text={intoTitle}
-                              />
-                            </View>
-                          )
-                        ) : null}
-                      </View>
-                    )}
-                  </View>
-                  <View
-                    testID="card-scan-frame-slot"
-                    style={[$frameSlot, { height: (screenWidth * FRAME_WIDTH * 88) / 63 }]}
-                    pointerEvents="box-none"
-                    onLayout={(event) => setFrame(frameIn(event.nativeEvent.layout))}
-                  >
-                    {frame ? (
-                      <Animated.View
-                        pointerEvents="box-none"
-                        style={[
-                          $frame,
-                          pausedOnSame && $framePaused,
-                          { width: frame.width, height: frame.height },
-                          flashingFrame,
-                        ]}
-                      >
-                        <View style={$hintSlot} pointerEvents="box-none">
-                          {frameCue.kind === "catalogOffline" ? (
-                            <FramePill
-                              testID="card-scan-catalog-offline"
-                              tx="decks:cardScan.catalogOffline"
-                            />
-                          ) : frameCue.kind === "catalogRetry" ? (
-                            <FramePill
-                              testID="card-scan-catalog-retry"
-                              color={CAMERA_WARN}
-                              onPress={catalogSync.retry}
-                              tx="decks:cardScan.catalogRetry"
-                            />
-                          ) : frameCue.kind === "catalogLoading" ? (
-                            <FramePill
-                              testID="card-scan-catalog-loading"
-                              tx="decks:cardScan.loading"
-                            />
-                          ) : frameCue.kind === "matched" ? (
-                            <FramePill
-                              testID="card-scan-match-feedback"
-                              icon="check"
-                              color={theme.colors.tint}
-                              onPress={addAnother}
-                              text={frameCue.message}
-                            />
-                          ) : frameCue.kind === "rejected" ? (
-                            <FramePill
-                              testID="card-scan-rejected"
-                              color={SCAN_RED}
-                              text={frameCue.message}
-                            />
-                          ) : frameCue.kind === "alreadyInDeck" ? (
-                            <FramePill
-                              testID="card-scan-rejected"
-                              color={SCAN_RED}
-                              tx="decks:cardScan.alreadyInDeck"
-                            />
-                          ) : frameCue.kind === "added" ? (
-                            <FramePill
-                              testID="card-scan-added"
-                              icon="check"
-                              color={theme.colors.tint}
-                              tx="decks:cardScan.added"
-                            />
-                          ) : frameCue.kind === "same" ? (
-                            <FramePill
-                              testID="card-scan-same-pill"
-                              icon="check"
-                              color={theme.colors.tint}
-                              onPress={addAnother}
-                              tx="decks:cardScan.same"
-                            />
-                          ) : frameCue.kind === "languageHint" ? (
-                            <FramePill
-                              testID="card-scan-language-hint"
-                              color={theme.colors.tint}
-                              onPress={() => {
-                                if (jaBothReady) {
-                                  applyPokemonScanLanguage("ja")
-                                } else {
-                                  dismissLanguageMismatchHint(languageHintState.current)
-                                  setShowLanguageHint(false)
-                                  setChoosingCatalogLanguage(true)
-                                }
-                              }}
-                              tx="decks:cardScan.switchToJapaneseHint"
-                            />
-                          ) : frameCue.kind === "chineseHint" ? (
-                            <FramePill
-                              testID="card-scan-chinese-hint"
-                              tx="decks:cardScan.chineseComingSoonHint"
-                            />
-                          ) : frameCue.kind === "tooFar" ? (
-                            <FramePill
-                              testID="card-scan-distance-cue"
-                              tx="decks:cardScan.moveCloserForSet"
-                            />
-                          ) : frameCue.kind === "unsure" ? (
-                            <FramePill testID="card-scan-unsure-cue" tx="decks:cardScan.unsure" />
                           ) : null}
                         </View>
-                        {frameCue.kind === "collectorGuide" && last ? (
-                          <View
-                            testID="card-scan-collector-guide"
-                            pointerEvents="box-none"
-                            style={[
-                              $collectorGuideWrap,
-                              cardUpsideDown ? $collectorGuideTop : $collectorGuideBottom,
-                            ]}
+                      ) : null}
+                    </>
+                  ) : (
+                    <View style={$readoutEmptyRow}>
+                      <Text
+                        size="sm"
+                        style={[$onCameraDim, $readoutEmptyText]}
+                        tx={emptyPromptTx}
+                      />
+                      {into ? (
+                        hasIntoOptions ? (
+                          <TouchableOpacity
+                            testID="card-scan-into-empty"
+                            onLayout={(event) => {
+                              intoTriggers.current.empty = event.nativeEvent.layout
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={intoTitle}
+                            style={$emptyDestination}
+                            onPress={() => setChoosingInto(true)}
                           >
-                            <View style={$inFrameCueRow}>
-                              {frameCue.mode === "rescan" ? (
-                                <TouchableOpacity
-                                  testID="card-scan-rescan"
-                                  accessibilityRole="button"
-                                  style={[$rescanPill, { backgroundColor: theme.colors.tint }]}
-                                  onPress={() => rescanLast(last)}
-                                >
-                                  <Text
-                                    size="xs"
-                                    weight="semiBold"
-                                    style={$rescanText}
-                                    tx="decks:cardScan.rescan"
-                                  />
-                                </TouchableOpacity>
-                              ) : frameCue.mode === "moveCloser" ? (
-                                <FramePill
-                                  testID="card-scan-set-closer"
-                                  color={CAMERA_WARN}
-                                  tx="decks:cardScan.moveCloserForSet"
-                                />
-                              ) : null}
-                            </View>
-                            <View style={$collectorGuideBox} pointerEvents="none" />
+                            <Text
+                              size="xs"
+                              weight="medium"
+                              numberOfLines={1}
+                              style={$onCamera}
+                              text={intoTitle}
+                            />
+                            <Icon icon="chevronDown" size={13} color={theme.colors.tint} />
+                          </TouchableOpacity>
+                        ) : (
+                          <View testID="card-scan-into-empty" style={$emptyDestination}>
+                            <Text
+                              size="xs"
+                              weight="medium"
+                              numberOfLines={1}
+                              style={$onCameraDim}
+                              text={intoTitle}
+                            />
                           </View>
+                        )
+                      ) : null}
+                    </View>
+                  )}
+                </View>
+                <View
+                  testID="card-scan-frame-slot"
+                  style={[$frameSlot, { height: (screenWidth * FRAME_WIDTH * 88) / 63 }]}
+                  pointerEvents="box-none"
+                  onLayout={(event) => setFrame(frameIn(event.nativeEvent.layout))}
+                >
+                  {frame ? (
+                    <Animated.View
+                      pointerEvents="box-none"
+                      style={[
+                        $frame,
+                        pausedOnSame && $framePaused,
+                        { width: frame.width, height: frame.height },
+                        flashingFrame,
+                      ]}
+                    >
+                      <View style={$hintSlot} pointerEvents="box-none">
+                        {frameCue.kind === "catalogOffline" ? (
+                          <FramePill
+                            testID="card-scan-catalog-offline"
+                            tx="decks:cardScan.catalogOffline"
+                          />
+                        ) : frameCue.kind === "catalogRetry" ? (
+                          <FramePill
+                            testID="card-scan-catalog-retry"
+                            color={CAMERA_WARN}
+                            onPress={catalogSync.retry}
+                            tx="decks:cardScan.catalogRetry"
+                          />
+                        ) : frameCue.kind === "catalogLoading" ? (
+                          <FramePill
+                            testID="card-scan-catalog-loading"
+                            tx="decks:cardScan.loading"
+                          />
+                        ) : frameCue.kind === "matched" ? (
+                          <FramePill
+                            testID="card-scan-match-feedback"
+                            icon="check"
+                            color={theme.colors.tint}
+                            onPress={addAnother}
+                            text={frameCue.message}
+                          />
+                        ) : frameCue.kind === "rejected" ? (
+                          <FramePill
+                            testID="card-scan-rejected"
+                            color={SCAN_RED}
+                            text={frameCue.message}
+                          />
+                        ) : frameCue.kind === "alreadyInDeck" ? (
+                          <FramePill
+                            testID="card-scan-rejected"
+                            color={SCAN_RED}
+                            tx="decks:cardScan.alreadyInDeck"
+                          />
+                        ) : frameCue.kind === "added" ? (
+                          <FramePill
+                            testID="card-scan-added"
+                            icon="check"
+                            color={theme.colors.tint}
+                            tx="decks:cardScan.added"
+                          />
+                        ) : frameCue.kind === "same" ? (
+                          <FramePill
+                            testID="card-scan-same-pill"
+                            icon="check"
+                            color={theme.colors.tint}
+                            onPress={addAnother}
+                            tx="decks:cardScan.same"
+                          />
+                        ) : frameCue.kind === "languageHint" ? (
+                          <FramePill
+                            testID="card-scan-language-hint"
+                            color={theme.colors.tint}
+                            onPress={() => {
+                              if (jaBothReady) {
+                                applyPokemonScanLanguage("ja")
+                              } else {
+                                dismissLanguageMismatchHint(languageHintState.current)
+                                setShowLanguageHint(false)
+                                setChoosingCatalogLanguage(true)
+                              }
+                            }}
+                            tx="decks:cardScan.switchToJapaneseHint"
+                          />
+                        ) : frameCue.kind === "chineseHint" ? (
+                          <FramePill
+                            testID="card-scan-chinese-hint"
+                            tx="decks:cardScan.chineseComingSoonHint"
+                          />
+                        ) : frameCue.kind === "tooFar" ? (
+                          <FramePill
+                            testID="card-scan-distance-cue"
+                            tx="decks:cardScan.moveCloserForSet"
+                          />
+                        ) : frameCue.kind === "unsure" ? (
+                          <FramePill testID="card-scan-unsure-cue" tx="decks:cardScan.unsure" />
                         ) : null}
-                      </Animated.View>
-                    ) : null}
-                  </View>
-                  <View style={$spacer} />
-                </Pressable>
-              </GestureDetector>
+                      </View>
+                      {frameCue.kind === "collectorGuide" && last ? (
+                        <View
+                          testID="card-scan-collector-guide"
+                          pointerEvents="box-none"
+                          style={[
+                            $collectorGuideWrap,
+                            cardUpsideDown ? $collectorGuideTop : $collectorGuideBottom,
+                          ]}
+                        >
+                          <View style={$inFrameCueRow}>
+                            {frameCue.mode === "rescan" ? (
+                              <TouchableOpacity
+                                testID="card-scan-rescan"
+                                accessibilityRole="button"
+                                style={[$rescanPill, { backgroundColor: theme.colors.tint }]}
+                                onPress={() => rescanLast(last)}
+                              >
+                                <Text
+                                  size="xs"
+                                  weight="semiBold"
+                                  style={$rescanText}
+                                  tx="decks:cardScan.rescan"
+                                />
+                              </TouchableOpacity>
+                            ) : frameCue.mode === "moveCloser" ? (
+                              <FramePill
+                                testID="card-scan-set-closer"
+                                color={CAMERA_WARN}
+                                tx="decks:cardScan.moveCloserForSet"
+                              />
+                            ) : null}
+                          </View>
+                          <View style={$collectorGuideBox} pointerEvents="none" />
+                        </View>
+                      ) : null}
+                    </Animated.View>
+                  ) : null}
+                </View>
+                <View style={$spacer} />
+              </Pressable>
               {frame && !reviewing ? (
                 <ScanRail
                   bottom={railBottom}
@@ -3978,14 +3990,6 @@ function ScanSession({
                       return next
                     })
                   }
-                  zoom={
-                    capabilities && capabilities.maxZoom > capabilities.minZoom ? zoom : undefined
-                  }
-                  zoomPresets={capabilities?.zoomPresets}
-                  onZoom={(next) => {
-                    if (Math.abs(next - 1) > 0.05) session.current.usedZoom = true
-                    setZoom(next)
-                  }}
                   language={
                     hasPokemonLanguagePicker
                       ? {
@@ -4289,136 +4293,55 @@ function ScanSession({
                   <Button testID="card-scan-undo" tx="common:undo" onPress={undoRemove} />
                 </View>
               ) : null}
-              {reviewMenu
-                ? (() => {
-                    const sheetW = reviewSheetBounds.width
-                    const sheetH = reviewSheetBounds.height
-                    const popW = sheetW > 0 ? Math.min(232, Math.max(180, sheetW - 16)) : 232
-                    const rawLeft =
-                      sheetW > 0
-                        ? Math.min(Math.max(reviewMenu.x - popW / 2, 8), sheetW - popW - 8)
-                        : 8
-                    const start = sheetW > 0 ? startFromLeft(rawLeft, popW, sheetW) : 8
-                    const placeAbove =
-                      sheetH > 0 && reviewMenu.y + 14 + reviewPopoverHeight > sheetH - 76
-                    const top = placeAbove
-                      ? Math.max(8, reviewMenu.y - reviewPopoverHeight - 14)
-                      : reviewMenu.y + 14
-                    const arrowLeft = Math.min(Math.max(reviewMenu.x - rawLeft - 6, 16), popW - 28)
-                    const arrowStart = startFromLeft(arrowLeft, 12, popW)
-                    const target = reviewMenu.card
-                    return (
-                      <>
-                        <Pressable
-                          testID="card-scan-review-menu-backdrop"
-                          style={$reviewMenuScrim}
-                          accessibilityRole="button"
-                          accessibilityLabel={translate("common:close")}
-                          onPress={() => setReviewMenu(undefined)}
-                        />
-                        <View
-                          testID="card-scan-review-menu"
-                          style={[themed($reviewPopover), { width: popW, start, top }]}
-                          onLayout={(event) =>
-                            setReviewPopoverHeight(event.nativeEvent.layout.height)
-                          }
-                        >
-                          <View
-                            pointerEvents="none"
-                            style={[
-                              themed($reviewPopoverArrow),
-                              placeAbove ? $reviewPopoverArrowBottom : $reviewPopoverArrowTop,
-                              { start: arrowStart },
-                            ]}
-                          />
-                          <View style={themed($reviewPopoverHeader)}>
-                            <Text
-                              size="xs"
-                              weight="semiBold"
-                              numberOfLines={1}
-                              text={cardLabel(target)}
-                            />
-                          </View>
-                          {canEditPrinting(target) ? (
-                            <TouchableOpacity
-                              accessibilityRole="button"
-                              style={themed($reviewPopoverAction)}
-                              onPress={() => {
-                                setReviewMenu(undefined)
-                                setPickingPrinting({ card: target })
-                              }}
-                            >
-                              <Text size="sm" weight="medium" tx="decks:cardScan.editPrinting" />
-                            </TouchableOpacity>
-                          ) : null}
-                          {deck &&
-                          target.slot?.kind === "extra" &&
-                          replaceTargets &&
-                          onReplaceExtra &&
-                          replaceTargets({
-                            id: target.id,
-                            name: target.name,
-                            cardId: target.cardId,
-                          }).length > 0 ? (
-                            <TouchableOpacity
-                              accessibilityRole="button"
-                              style={themed($reviewPopoverAction)}
-                              onPress={() => {
-                                setReviewMenu(undefined)
-                                setReplacingCard(target)
-                              }}
-                            >
-                              <Text size="sm" weight="medium" tx="decks:cardScan.replaceAction" />
-                            </TouchableOpacity>
-                          ) : null}
-                          {removeCard ? (
-                            <>
-                              <TouchableOpacity
-                                accessibilityRole="button"
-                                style={themed($reviewPopoverAction)}
-                                onPress={() => {
-                                  setReviewMenu(undefined)
-                                  setSearching({ replacing: target })
-                                }}
-                              >
-                                <Text size="sm" weight="medium" tx="decks:cardScan.wrongCard" />
-                              </TouchableOpacity>
-                              <TouchableOpacity
-                                accessibilityRole="button"
-                                style={themed($reviewPopoverAction)}
-                                onPress={() => {
-                                  setReviewMenu(undefined)
-                                  removeFromReview(target)
-                                }}
-                              >
-                                <Text
-                                  size="sm"
-                                  weight="semiBold"
-                                  style={{ color: theme.colors.error }}
-                                  tx="decks:cardScan.remove"
-                                />
-                              </TouchableOpacity>
-                            </>
-                          ) : null}
-                        </View>
-                      </>
-                    )
-                  })()
-                : null}
-              <Button
-                testID="card-scan-keep-scanning"
-                preset="primary"
-                tx="decks:cardScan.keepScanning"
-                onPress={() => {
-                  setOpenSwipeId(undefined)
-                  setReviewMenu(undefined)
-                  setReviewing(false)
-                }}
-              />
+              {reviewMenu ? (
+                <PressPopover
+                  testID="card-scan-review-menu"
+                  title={cardLabel(reviewMenu.card)}
+                  x={reviewMenu.x}
+                  y={reviewMenu.y}
+                  bounds={reviewSheetBounds}
+                  bottomInset={76}
+                  onClose={() => setReviewMenu(undefined)}
+                  actions={reviewMenuActions(reviewMenu.card)}
+                />
+              ) : null}
+              <View style={$reviewActions}>
+                <Button
+                  testID="card-scan-review-done"
+                  style={$reviewAction}
+                  tx="common:done"
+                  onPress={() => void close()}
+                />
+                <Button
+                  testID="card-scan-keep-scanning"
+                  preset="primary"
+                  style={$reviewAction}
+                  tx="decks:cardScan.keepScanning"
+                  onPress={() => {
+                    setOpenSwipeId(undefined)
+                    setReviewMenu(undefined)
+                    setReviewing(false)
+                  }}
+                />
+              </View>
             </View>
           </View>
         ) : null}
       </GestureHandlerRootView>
+      {choosingPicks ? (
+        <LookingForPage
+          game={game}
+          initialPicked={picks}
+          closeRef={closePicks}
+          onClose={(next) => {
+            setChoosingPicks(false)
+            setPicks(next)
+            if (pickedCount(LOOKING_FOR_FILTERS, next) === 0) return
+            forgetSetLockRejections()
+            onHidePrices()
+          }}
+        />
+      ) : null}
       {previewing ? (
         <Sheet visible testID="card-scan-preview-sheet" onClose={() => setPreviewing(undefined)}>
           <View style={themed($previewSheet)}>
@@ -4488,7 +4411,7 @@ function ScanSession({
                   testID={`deck-action-${choice.key}`}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  style={[themed($reviewPopoverAction), $barPopoverRow]}
+                  style={[themed($pressAction), $barPopoverRow]}
                   onPress={() => {
                     const target = pickingFinish
                     setPickingFinish(undefined)
@@ -4790,21 +4713,8 @@ function ScanSession({
         onClose={() => setSettingsSheet(undefined)}
         testID="card-scan-settings-sheet"
       >
-        <View style={themed(lastSheet.current === "lookingFor" ? $lookingForSheet : $scanSheet)}>
-          {lastSheet.current === "lookingFor" ? (
-            <LookingForPicker
-              game={game}
-              magicCards={magicCards}
-              picked={picks}
-              onChange={(next) => {
-                setPicks(next)
-                if (pickedCount(LOOKING_FOR_FILTERS, next) === 0) return
-                forgetSetLockRejections()
-                onHidePrices()
-              }}
-              onDone={() => setSettingsSheet(undefined)}
-            />
-          ) : lastSheet.current === "setLock" ? (
+        <View style={themed($scanSheet)}>
+          {lastSheet.current === "setLock" ? (
             <>
               <Text preset="subheading" tx="decks:cardScan.setLockTitle" />
               <TextField
@@ -4836,7 +4746,13 @@ function ScanSession({
               setLock={setLock}
               lookingFor={
                 canLookFor && systemDefinition(game)?.cardFilters
-                  ? { picked, onOpen: () => setSettingsSheet("lookingFor") }
+                  ? {
+                      picked,
+                      onOpen: () => {
+                        setSettingsSheet(undefined)
+                        setChoosingPicks(true)
+                      },
+                    }
                   : undefined
               }
               showPrices={showPrices}
@@ -4922,7 +4838,7 @@ function ScanPopover({
         testID={`card-scan-${name}-sheet`}
         entering={reducedMotion ? undefined : FadeIn.duration(140)}
         exiting={reducedMotion ? undefined : FadeOut.duration(110)}
-        style={[themed($reviewPopover), style]}
+        style={[themed($pressPopover), style]}
       >
         {children}
       </Animated.View>
@@ -4970,7 +4886,7 @@ function ScanPopoverRow({
       accessibilityHint={note}
       accessibilityState={{ selected, disabled: Boolean(blocked) }}
       disabled={Boolean(blocked)}
-      style={[themed($reviewPopoverAction), $barPopoverRow]}
+      style={[themed($pressAction), $barPopoverRow]}
       onPress={onPress}
     >
       <View style={$popoverLabel}>
@@ -5060,10 +4976,6 @@ const $previewThumbPlaceholder: ViewStyle = {
   backgroundColor: "rgba(255,255,255,0.08)",
 }
 const $skipped: ViewStyle = { opacity: 0.4 }
-const $lookingForSheet: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  gap: spacing.sm,
-  flexShrink: 1,
-})
 const $thumbFrame: ViewStyle = {
   width: READOUT_IMAGE.width + 6,
   height: READOUT_IMAGE.height + 6,
@@ -5234,53 +5146,6 @@ const $reviewMenuScrim: ViewStyle = {
   backgroundColor: "rgba(0,0,0,0.45)",
   zIndex: 10,
 }
-const $reviewPopover: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  position: "absolute",
-  zIndex: 11,
-  backgroundColor: colors.palette.neutral200,
-  borderRadius: radius.lg,
-  borderWidth: 1,
-  borderColor: colors.border,
-  padding: spacing.xs,
-  gap: 2,
-  shadowColor: "#000000",
-  shadowOpacity: 0.45,
-  shadowRadius: 16,
-  shadowOffset: { width: 0, height: 8 },
-  elevation: 12,
-})
-const $reviewPopoverArrow: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  position: "absolute",
-  width: 12,
-  height: 12,
-  backgroundColor: colors.palette.neutral200,
-  borderColor: colors.border,
-  transform: [{ rotate: "45deg" }],
-})
-const $reviewPopoverArrowTop: ViewStyle = {
-  top: -7,
-  borderTopWidth: 1,
-  borderStartWidth: 1,
-}
-const $reviewPopoverArrowBottom: ViewStyle = {
-  bottom: -7,
-  borderBottomWidth: 1,
-  borderEndWidth: 1,
-}
-const $reviewPopoverHeader: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  paddingHorizontal: spacing.xs,
-  paddingTop: spacing.xxxs,
-  paddingBottom: spacing.xs,
-  borderBottomWidth: 1,
-  borderBottomColor: colors.separator,
-  marginBottom: 2,
-})
-const $reviewPopoverAction: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  minHeight: 40,
-  justifyContent: "center",
-  paddingHorizontal: spacing.xs,
-  borderRadius: radius.sm,
-})
 const $reviewRow: ThemedStyle<ViewStyle> = ({ colors }) => ({
   minHeight: REVIEW_ROW_HEIGHT,
   flexDirection: "row",
@@ -5313,6 +5178,8 @@ const $previewActions: ViewStyle = {
   width: "100%",
   gap: spacing.xs,
 }
+const $reviewActions: ViewStyle = { flexDirection: "row", gap: spacing.xs }
+const $reviewAction: ViewStyle = { flex: 1 }
 const $addedName: ViewStyle = { flex: 1, minWidth: 0, gap: 2 }
 const $undoBar: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",

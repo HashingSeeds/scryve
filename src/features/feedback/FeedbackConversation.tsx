@@ -4,6 +4,7 @@ import { router } from "expo-router"
 import * as Updates from "expo-updates"
 import { useMutation, useQuery } from "convex/react"
 
+import { buildRuntimeIdentity } from "@/devtools/runtimeIdentity"
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
 import { useLastingOffline } from "@/features/connected/useLastingOffline"
@@ -80,6 +81,7 @@ export function FeedbackConversation({
       sentryEventId = captureBugReport({ kind, body, screenshots: attached })
       setSentry({ draft: sentryDraft, eventId: sentryEventId })
     }
+    const { updateId, gitSha } = buildRuntimeIdentity()
     const created = await submit({
       key,
       kind,
@@ -88,6 +90,8 @@ export function FeedbackConversation({
       appVersion: appVersion(),
       platform: Platform.OS,
       ...(Updates.runtimeVersion ? { runtimeVersion: Updates.runtimeVersion } : {}),
+      ...(updateId ? { updateId } : {}),
+      ...(gitSha ? { commit: gitSha } : {}),
       ...(sentryEventId ? { sentryEventId } : {}),
     })
     if (!mounted.current) return

@@ -35,7 +35,7 @@ function PlaneImage({ card }: { card: ModeCard }) {
     >
       {width > 0 ? (
         <CardImage
-          source={modeCardImage(card, "large")}
+          source={modeCardImage(card, "display")}
           accessibilityLabel={card.name}
           quarterTurned
           style={[
@@ -57,7 +57,7 @@ function SchemeImage({ card }: { card: ModeCard }) {
   return (
     <CardImage
       accessibilityLabel={card.name}
-      source={modeCardImage(card, "large")}
+      source={modeCardImage(card, "display")}
       style={$scheme}
     />
   )
