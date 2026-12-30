@@ -46,12 +46,16 @@ class CardMatcherTest {
     // The sensor sees the card turned: its left half is dark on the upright card.
     val pixels = FloatArray(MATCH_WIDTH * MATCH_HEIGHT * 3)
     val corners = listOf(Point(100f, 100f), Point(500f, 100f), Point(500f, 660f), Point(100f, 660f))
-    straightenCard(corners, 960, 720, 90, pixels) { _, sensorY, yuv ->
-      val uprightX = 720 - sensorY
-      yuv[0] = if (uprightX < 300) 20 else 220
-      yuv[1] = 128
-      yuv[2] = 128
-    }
+    straightenCard(
+      corners,
+      960,
+      720,
+      90,
+      pixels,
+      lumaAt = { _, sensorY -> if (720 - sensorY < 300) 20 else 220 },
+      blueAt = { _, _ -> 128 },
+      redAt = { _, _ -> 128 },
+    )
     val middle = MATCH_HEIGHT / 2 * MATCH_WIDTH
     assertEquals(20f, pixels[(middle + 10) * 3], 1f)
     assertEquals(220f, pixels[(middle + MATCH_WIDTH - 10) * 3], 1f)

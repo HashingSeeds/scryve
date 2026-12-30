@@ -27,6 +27,7 @@ internal class CardMatcher(private val files: ScanModelFiles) {
   private val input =
     ByteBuffer.allocateDirect(pixels.size * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
   private val output = Array(1) { FloatArray(PICTURE_SIZE) }
+  private var matchedAt = 0L
 
   init {
     check(interpreter.getInputTensor(0).numBytes() == input.capacity())
@@ -34,7 +35,10 @@ internal class CardMatcher(private val files: ScanModelFiles) {
     CardPictures.at(files.cards)
   }
 
-  /** why: reads the luma copy and the frame's own chroma planes, so it must finish before the frame closes. */
+  /**
+   * why: reads the luma copy and the frame's own chroma planes, so it must finish before the frame closes.
+   * Within `restMs` of the last picture, it only samples colors, which keeps the phone cooler.
+   */
   fun read(
     image: Image,
     luma: ByteArray,
@@ -43,28 +47,44 @@ internal class CardMatcher(private val files: ScanModelFiles) {
     sensorHeight: Int,
     rotation: Int,
     corners: List<Point>,
+    restMs: Long,
   ): Map<String, Any>? {
     val startedAt = SystemClock.elapsedRealtime()
+    val resting = startedAt - matchedAt < restMs
+    val samplesColors = files.colorColumns > 0 && files.colorRows > 0
+    if (resting && !samplesColors) return null
     val u = image.planes[1]
     val v = image.planes[2]
-    straightenCard(corners, sensorWidth, sensorHeight, rotation, pixels) { x, y, yuv ->
-      yuv[0] = luma[y * lumaStride + x].toInt() and 0xff
-      yuv[1] = u.buffer.get((y shr 1) * u.rowStride + (x shr 1) * u.pixelStride).toInt() and 0xff
-      yuv[2] = v.buffer.get((y shr 1) * v.rowStride + (x shr 1) * v.pixelStride).toInt() and 0xff
-    }
+    val uBuffer = u.buffer
+    val vBuffer = v.buffer
+    val uRow = u.rowStride
+    val vRow = v.rowStride
+    val uStep = u.pixelStride
+    val vStep = v.pixelStride
+    straightenCard(
+      corners,
+      sensorWidth,
+      sensorHeight,
+      rotation,
+      pixels,
+      lumaAt = { x, y -> luma[y * lumaStride + x].toInt() and 0xff },
+      blueAt = { x, y -> uBuffer.get((y shr 1) * uRow + (x shr 1) * uStep).toInt() and 0xff },
+      redAt = { x, y -> vBuffer.get((y shr 1) * vRow + (x shr 1) * vStep).toInt() and 0xff },
+    )
+    val fields = mutableMapOf<String, Any>()
+    if (samplesColors) fields["colors"] = hex(colorGrid(pixels, files.colorColumns, files.colorRows))
+    if (resting) return fields
     input.rewind()
     input.asFloatBuffer().put(pixels)
     interpreter.run(input, output)
     val largest = output[0].maxOf { abs(it) }
     if (!largest.isFinite() || largest <= 0f) return null
     val picture = ByteArray(PICTURE_SIZE) { (output[0][it] / largest * 127).roundToInt().toByte() }
-    val fields = mutableMapOf<String, Any>("picture" to hex(picture))
+    matchedAt = startedAt
+    fields["picture"] = hex(picture)
     CardPictures.at(files.cards)?.let { cards ->
       fields["nearest"] =
         cards.nearest(picture, NEAREST_COUNT).map { mapOf("id" to it.id, "score" to it.score) }
-    }
-    if (files.colorColumns > 0 && files.colorRows > 0) {
-      fields["colors"] = hex(colorGrid(pixels, files.colorColumns, files.colorRows))
     }
     fields["pictureMs"] = (SystemClock.elapsedRealtime() - startedAt).toDouble()
     return fields
@@ -93,7 +113,7 @@ internal fun colorGrid(pixels: FloatArray, columns: Int, rows: Int): ByteArray {
 
 /**
  * Fills `pixels` with the card pulled straight, as rows of red, green and blue from 0 to 255.
- * `yuvAt` puts one sensor pixel's full-range BT.601 values in the array it is given.
+ * The three lookups give one sensor pixel's full-range BT.601 values.
  */
 internal inline fun straightenCard(
   corners: List<Point>,
@@ -101,7 +121,9 @@ internal inline fun straightenCard(
   sensorHeight: Int,
   rotation: Int,
   pixels: FloatArray,
-  yuvAt: (Int, Int, IntArray) -> Unit,
+  lumaAt: (Int, Int) -> Int,
+  blueAt: (Int, Int) -> Int,
+  redAt: (Int, Int) -> Int,
 ) {
   // Maps the unit square onto the card's corners in perspective: top left, top right, bottom right, bottom left.
   val (p0, p1, p2, p3) = corners
@@ -118,13 +140,12 @@ internal inline fun straightenCard(
   val b = p3.x - p0.x + h * p3.x
   val d = p1.y - p0.y + g * p1.y
   val e = p3.y - p0.y + h * p3.y
-  val yuv = IntArray(3)
   var at = 0
   for (row in 0 until MATCH_HEIGHT) {
     for (column in 0 until MATCH_WIDTH) {
+      var light = 0
+      var x = 0
       var y = 0
-      var cb = 0
-      var cr = 0
       // why: the card is about twice this size in the frame, so four samples a pixel stand in for the average.
       for (sample in 0 until SAMPLES) {
         val s = (column + 0.25f + 0.5f * (sample and 1)) / MATCH_WIDTH
@@ -144,14 +165,14 @@ internal inline fun straightenCard(
           270 -> ux
           else -> uy
         }
-        yuvAt(px.toInt().coerceIn(0, sensorWidth - 1), py.toInt().coerceIn(0, sensorHeight - 1), yuv)
-        y += yuv[0]
-        cb += yuv[1]
-        cr += yuv[2]
+        x = px.toInt().coerceIn(0, sensorWidth - 1)
+        y = py.toInt().coerceIn(0, sensorHeight - 1)
+        light += lumaAt(x, y)
       }
-      val luma = y.toFloat() / SAMPLES
-      val blue = cb.toFloat() / SAMPLES - 128f
-      val red = cr.toFloat() / SAMPLES - 128f
+      val luma = light.toFloat() / SAMPLES
+      // why: the sensor keeps color at half the detail of light, so one sample a pixel loses nothing.
+      val blue = blueAt(x, y) - 128f
+      val red = redAt(x, y) - 128f
       pixels[at++] = (luma + 1.402f * red).coerceIn(0f, 255f)
       pixels[at++] = (luma - 0.344136f * blue - 0.714136f * red).coerceIn(0f, 255f)
       pixels[at++] = (luma + 1.772f * blue).coerceIn(0f, 255f)

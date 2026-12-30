@@ -124,6 +124,10 @@ public class CardTextReaderModule: Module {
         view.setEnergySymbols(enabled ?? false)
       }
 
+      Prop("pictureRestMs") { (view: CardTextCameraView, milliseconds: Double?) in
+        view.setPictureRest(milliseconds ?? 0)
+      }
+
       Prop("scanModel") { (view: CardTextCameraView, model: ScanModelRecord?) in
         view.setScanModel(model.map {
           CardMatcher.Files(

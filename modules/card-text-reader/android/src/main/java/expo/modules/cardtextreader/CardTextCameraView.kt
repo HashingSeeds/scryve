@@ -108,6 +108,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   @Volatile var artBand: ScanBand? = null
   @Volatile var faceSignatures = true
   @Volatile var energySymbols = false
+  @Volatile var pictureRestMs = 0L
 
   /** why: in view points, as React Native lays it out, not pixels. */
   @Volatile var guide: Box? = null
@@ -475,7 +476,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       // why: leaving the scanner can shut the executor down first, and a throw here would leave the frame open.
       val matching = runCatching {
         Tasks.call(matchingExecutor) {
-          matcher?.read(image, plane, planeRowStride, frame.width, frame.height, rotation, card.corners)
+          matcher?.read(image, plane, planeRowStride, frame.width, frame.height, rotation, card.corners, pictureRestMs)
         }
       }.getOrElse { Tasks.forResult(null) }
       Tasks.whenAllComplete(jobs.map { it.third } + matching)

@@ -341,6 +341,7 @@ type AcceptOptions = {
 const ALTERNATE_COUNT = 5
 const UNLOGGED_DRAFT_ID = -1
 const ADD_BATCH_SIZE = 10
+const SETTLED_PICTURE_REST_MS = 600
 const ADD_BATCH_WAIT_MS = 1500
 // why: a tap meant for the readout or a button just after a card is added should not add it again.
 const ADD_ANOTHER_DEBOUNCE_MS = 350
@@ -982,6 +983,7 @@ function ScanSession({
   const scanModel = useScanModel(catalogGame)
   const pictureReads = useRef(newPictureReads())
   const shineWatch = useRef(newShineWatch())
+  const [cardSettled, setCardSettled] = useState(false)
   const watchesShine = usesMtgFoilStar && torchLevel > 0.001 && !finishLocked
   const scanModelProp = useMemo(
     () =>
@@ -1958,6 +1960,11 @@ function ScanSession({
             ? { ...frameRead.frameHint, ...frameRead.recoveredHint }
             : frameRead.frameHint,
         ),
+    )
+    // why: past the upgrade window a held card's printing can't change, so the model rests until another card shows.
+    setCardSettled(
+      step.kind === "held" &&
+        now - (scan.lastAccepted?.acceptedAt ?? now) > IN_FRAME_UPGRADE_WINDOW_MS,
     )
     // why: only a frame that read as the held card counts, so a card sliding over it can't pass for shine.
     if (
@@ -3590,6 +3597,7 @@ function ScanSession({
                 }
                 energySymbols={scanProfile === "pokemon_tcg"}
                 scanModel={scanModelProp}
+                pictureRestMs={cardSettled ? SETTLED_PICTURE_REST_MS : 0}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}
                 onText={(event) => {
                   const photo = event.nativeEvent

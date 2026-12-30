@@ -101,6 +101,7 @@ type CardTextCameraProps = ViewProps & {
   faceSignatures?: boolean
   energySymbols?: boolean
   scanModel?: ScanModel
+  pictureRestMs?: number
   onText: (event: { nativeEvent: CardPhotoText }) => void
   onCapabilities?: (event: { nativeEvent: CardCameraCapabilities }) => void
 }
