@@ -28,6 +28,7 @@ export function SectionHeader({
   action,
   collapsed,
   onToggle,
+  inlineCount = false,
   style,
   testID,
 }: {
@@ -36,34 +37,52 @@ export function SectionHeader({
   action?: ReactNode
   collapsed?: boolean
   onToggle?: () => void
+  inlineCount?: boolean
   style?: StyleProp<ViewStyle>
   testID?: string
 }) {
   const { themed, theme } = useAppTheme()
+  const heading = onToggle ? (
+    <TouchableOpacity
+      testID={testID ? `${testID}-toggle` : undefined}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ expanded: !collapsed }}
+      style={themed($toggle)}
+      onPress={onToggle}
+    >
+      <Text preset="sectionLabel" text={label} />
+      <Icon
+        icon="caretRight"
+        size={14}
+        color={theme.colors.textDim}
+        style={collapsed ? undefined : $caretOpen}
+      />
+    </TouchableOpacity>
+  ) : (
+    <Text
+      preset="sectionLabel"
+      text={label}
+      accessibilityRole="header"
+      style={inlineCount ? themed($inlineLabel) : $label}
+    />
+  )
   return (
     <View testID={testID} style={[themed($header), style]}>
-      {onToggle ? (
-        <TouchableOpacity
-          testID={testID ? `${testID}-toggle` : undefined}
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          accessibilityState={{ expanded: !collapsed }}
-          style={themed($toggle)}
-          onPress={onToggle}
-        >
-          <Text preset="sectionLabel" text={label} />
-          <Icon
-            icon="caretRight"
-            size={14}
-            color={theme.colors.textDim}
-            style={collapsed ? undefined : $caretOpen}
-          />
-        </TouchableOpacity>
+      {inlineCount ? (
+        <View style={$inlineHeading}>
+          {heading}
+          {count === undefined ? null : (
+            <Text size="meta" weight="normal" tone="dim" style={$inlineCountText} text={count} />
+          )}
+        </View>
       ) : (
-        <Text preset="sectionLabel" text={label} accessibilityRole="header" style={$label} />
+        heading
       )}
       {action}
-      {count === undefined ? null : <TrailingNumber preset="sectionLabel" value={count} />}
+      {!inlineCount && count !== undefined ? (
+        <TrailingNumber preset="sectionLabel" value={count} />
+      ) : null}
     </View>
   )
 }
@@ -104,6 +123,14 @@ const $header: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.sm,
 })
 const $label: TextStyle = { flex: 1 }
+const $inlineLabel: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.text })
+const $inlineHeading: ViewStyle = {
+  flex: 1,
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 6,
+}
+const $inlineCountText: TextStyle = { fontVariant: ["tabular-nums"] }
 const $toggle: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,
   minHeight: 44,
