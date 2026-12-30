@@ -92,8 +92,8 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<
 > = {
   mtg: {
     printingsAndPrices: true,
-    // why: bumping this downloads the MTG pack again once on every install, past the CDN's day-long copy, so set release years reach players before the weekly check.
-    printingsPackRevision: "years1",
+    // why: bumping this downloads the MTG pack again once on every install, past the CDN's day-long copy, so new set data such as border colors reaches players before the weekly check.
+    printingsPackRevision: "borders1",
     scanning: true,
     scanProfile: "magic",
     foilStarDetection: true,
