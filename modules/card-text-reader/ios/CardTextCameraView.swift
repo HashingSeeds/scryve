@@ -730,7 +730,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let bg = refSamples[refSamples.count / 6]
     let ink = refSamples[(refSamples.count * 9) / 10]
     let contrast = ink - bg
-    guard contrast >= 18 else { return false }
+    guard contrast >= 8 else { return false }
     let thresh = bg + Int(Double(contrast) * 0.45)
 
     let gx0 = setBox.maxX
