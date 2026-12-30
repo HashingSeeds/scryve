@@ -166,6 +166,7 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
     if (checked.games === games.length && Date.now() - checked.at < RECHECK_MS) return
     const mine = new AbortController()
     running = mine
+    if (download.step !== "idle") report({ ...download, step: "downloading" })
     install(games, mine.signal).then(
       () => {
         if (running !== mine) return
@@ -212,10 +213,8 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
     sync,
     allow(next: boolean) {
       allowed = next
-      if (allowed) {
-        if (download.step === "paused") report(IDLE)
-        sync()
-      } else stop()
+      if (allowed) sync()
+      else stop()
     },
     opened(game: string) {
       if (!folder) return

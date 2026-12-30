@@ -278,6 +278,7 @@ it("says how much waits for Wi-Fi without downloading it", async () => {
   expect(requested).toEqual([])
 
   app.allow(true)
+  expect(app.download()).toMatchObject({ step: "downloading", done: 0 })
   await settle()
   expect(app.download()).toEqual({ step: "idle" })
   expect(app.installed()).toBeDefined()
