@@ -70,7 +70,8 @@ def fetch(url):
         try:
             return urllib.request.urlopen(request, timeout=30).read()
         except urllib.error.HTTPError as error:
-            if error.code == 404:
+            # why: TCGplayer's storage answers 403 for a picture it doesn't have, while a host that blocks us answers 403 for them all.
+            if error.code == 404 or b"<Code>AccessDenied</Code>" in error.read():
                 return b""
         except OSError:
             pass
