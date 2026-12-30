@@ -71,8 +71,9 @@ def fetch(url):
             return urllib.request.urlopen(request, timeout=30).read()
         except urllib.error.HTTPError as error:
             # why: TCGplayer's storage answers 403 for a picture it doesn't have, while a host that blocks us answers 403 for them all.
-            if error.code == 404 or b"<Code>AccessDenied</Code>" in error.read():
-                return b""
+            denied = error.code == 403 and b"<Code>AccessDenied</Code>" in error.read()
+            if error.code == 404 or (denied and "tcgplayer" in url):
+                return None
         except OSError:
             pass
         if wait is not None:
@@ -83,9 +84,9 @@ def fetch(url):
 def picture(url):
     """None when the catalog links a picture that doesn't exist; an error when it couldn't be read."""
     data = fetch(url)
-    if not data:
+    if data is None:
         return None
-    image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
     if image is None:
         raise ConnectionError(url)
     card = cv2.resize(trim(image), (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)[:, :, ::-1]
