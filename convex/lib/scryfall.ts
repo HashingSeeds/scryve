@@ -1,5 +1,6 @@
 import { ConvexError } from "convex/values"
 
+import { scryfallImages } from "./scryfallImages"
 import { internal } from "../_generated/api"
 import type { ActionCtx } from "../_generated/server"
 
@@ -136,14 +137,6 @@ function cardOrFaceField(
   return stringField(card, key) ?? joinedFaceField(faces, key, separator)
 }
 
-function sizedImageUrl(
-  imageUris: Record<string, unknown> | null,
-  faceImages: Record<string, unknown> | null,
-  size: "normal" | "small",
-) {
-  return stringField(imageUris, size) ?? stringField(faceImages, size)
-}
-
 function standaloneCommanderEligibility(
   card: Record<string, unknown>,
   firstFace: Record<string, unknown> | null,
@@ -177,9 +170,7 @@ export function normalizeScryfallCard(value: unknown): CardReference | null {
   const imageUris = objectRecord(card.image_uris)
   const faces = Array.isArray(card.card_faces) ? card.card_faces : []
   const firstFace = objectRecord(faces[0])
-  const faceImages = firstFace ? objectRecord(firstFace.image_uris) : null
-  const imageUrl = sizedImageUrl(imageUris, faceImages, "normal")
-  const smallImageUrl = sizedImageUrl(imageUris, faceImages, "small")
+  const images = scryfallImages(imageUris ?? objectRecord(firstFace?.image_uris))
   const manaCost = cardOrFaceField(card, faces, "mana_cost", FACE_INLINE_SEPARATOR)
   const typeLine = cardOrFaceField(card, faces, "type_line", FACE_INLINE_SEPARATOR)
   const oracleText = cardOrFaceField(card, faces, "oracle_text", FACE_ORACLE_SEPARATOR)
@@ -189,16 +180,12 @@ export function normalizeScryfallCard(value: unknown): CardReference | null {
           const face = objectRecord(value)
           const name = stringField(face, "name")
           if (!name) return null
-          const images = objectRecord(face?.image_uris)
-          const imageUrl = stringField(images, "normal")
-          const smallImageUrl = stringField(images, "small")
           const manaCost = stringField(face, "mana_cost")
           const typeLine = stringField(face, "type_line")
           const oracleText = stringField(face, "oracle_text")
           return {
             name,
-            ...(imageUrl ? { imageUrl } : {}),
-            ...(smallImageUrl ? { smallImageUrl } : {}),
+            ...scryfallImages(objectRecord(face?.image_uris)),
             ...(manaCost ? { manaCost } : {}),
             ...(typeLine ? { typeLine } : {}),
             ...(oracleText ? { oracleText } : {}),
@@ -238,8 +225,7 @@ export function normalizeScryfallCard(value: unknown): CardReference | null {
     scryfallId: card.id,
     oracleId,
     name: card.name,
-    ...(imageUrl ? { imageUrl } : {}),
-    ...(smallImageUrl ? { smallImageUrl } : {}),
+    ...images,
     ...(manaCost ? { manaCost } : {}),
     ...(typeLine ? { typeLine } : {}),
     ...(oracleText ? { oracleText } : {}),

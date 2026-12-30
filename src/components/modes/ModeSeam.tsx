@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { View } from "react-native"
-import { Image } from "expo-image"
+import { StyleSheet, View } from "react-native"
 import Svg, { Circle, Path, Rect } from "react-native-svg"
 
 import { faceLabel, modeCardImage } from "@/features/modes/modeCards"
@@ -18,6 +17,7 @@ import { useAppTheme } from "@/theme/context"
 
 import type { PlanarFace } from "../../../convex/lib/tableModes"
 import { BoardPressable } from "../BoardPressable"
+import { RetryImage } from "../RetryImage"
 import { Text } from "../Text"
 
 const GAP = 4
@@ -190,12 +190,15 @@ function PlanePlate({
       ]}
     >
       {planar.card ? (
-        <Image
-          source={modeCardImage(planar.card, "art_crop")}
-          style={full ? $thumb : $iconThumb}
-          contentFit="cover"
-          accessibilityIgnoresInvertColors
-        />
+        <View style={[full ? $thumb : $iconThumb, $art]}>
+          <PlanarGlyph face="planeswalk" size={16} color={ink} />
+          <RetryImage
+            source={modeCardImage(planar.card, "art")}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            accessibilityIgnoresInvertColors
+          />
+        </View>
       ) : (
         <PlanarGlyph face="planeswalk" size={16} color={ink} />
       )}
@@ -268,12 +271,15 @@ function SchemePlate({
       ]}
     >
       {art && !due ? (
-        <Image
-          source={modeCardImage(art, "art_crop")}
-          style={full ? $thumb : $iconThumb}
-          contentFit="cover"
-          accessibilityIgnoresInvertColors
-        />
+        <View style={[full ? $thumb : $iconThumb, $art]}>
+          <SchemeGlyph size={16} color={ink} />
+          <RetryImage
+            source={modeCardImage(art, "art")}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            accessibilityIgnoresInvertColors
+          />
+        </View>
       ) : full && due ? null : (
         <SchemeGlyph size={16} color={ink} />
       )}
@@ -439,6 +445,7 @@ const $icon: ViewStyle = {
 }
 const $thumb = { width: 26, height: 26, borderRadius: 5 }
 const $iconThumb = { width: ICON_WIDTH - 4, height: PLATE_HEIGHT - 4, borderRadius: 7 }
+const $art: ViewStyle = { alignItems: "center", justifyContent: "center", overflow: "hidden" }
 const $plateText: ViewStyle = { flexShrink: 1 }
 const $badge: ViewStyle = {
   position: "absolute",

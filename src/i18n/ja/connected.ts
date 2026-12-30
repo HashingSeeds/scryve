@@ -502,7 +502,6 @@ export default {
     seatTaken: "その席はたった今埋まりました。別の席を選んでください。",
     failed: "ロビーに参加できませんでした",
     scan: "QRコードをスキャン",
-    differentInvitation: "別の招待を使う",
     joiningAs: "@{{username}}として参加します",
     pickSeat: "席を選ぶ",
     pickSeatBody: "空いている各席には、進行中のゲームのカウンターがそれぞれ引き継がれます。",

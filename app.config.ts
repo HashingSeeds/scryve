@@ -38,7 +38,9 @@ const RELEASE_NOTES: { notes: string[]; newSince: Record<string, number> } | nul
   : null
 const nonEmpty = (value: string | undefined) => value?.trim() || undefined
 const RELEASE_COMMIT =
-  nonEmpty(process.env.EAS_BUILD_GIT_COMMIT_HASH) ?? nonEmpty(process.env.GITHUB_SHA)
+  nonEmpty(process.env.EAS_BUILD_GIT_COMMIT_HASH) ??
+  nonEmpty(process.env.GITHUB_SHA) ??
+  nonEmpty(process.env.CF_PAGES_COMMIT_SHA)
 const DEV_GIT_SHA =
   IS_DEV || IS_PREVIEW
     ? (nonEmpty(process.env.EXPO_PUBLIC_GIT_SHA) ??

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
+import { type ReactNode, useEffect, useMemo, useRef } from "react"
 import { I18nManager, Pressable, View, type ViewStyle } from "react-native"
 import { Gesture, GestureDetector } from "react-native-gesture-handler"
 import Animated, {
@@ -23,12 +23,11 @@ const SNAP_DURATION_MS = 180
 export type SwipeActionRowProps = {
   resetKey: string | number
   enabled?: boolean
-  isOpen?: boolean
-  onOpenChange?: (open: boolean) => void
+  isOpen: boolean
+  onOpenChange: (open: boolean) => void
   actionLabel: string
   actionAccessibilityLabel?: string
   actionIcon?: IconTypes
-  actionWidth?: number
   backgroundColor?: string
   onAction: () => void
   testID?: string
@@ -43,55 +42,38 @@ export function SwipeActionRow({
   actionLabel,
   actionAccessibilityLabel,
   actionIcon,
-  actionWidth,
   backgroundColor,
   onAction,
   testID,
   children,
 }: SwipeActionRowProps) {
-  const effectiveActionWidth =
-    actionWidth ?? (actionIcon ? ICON_ACTION_WIDTH : DEFAULT_ACTION_WIDTH)
+  const actionWidth = actionIcon ? ICON_ACTION_WIDTH : DEFAULT_ACTION_WIDTH
   const { themed, theme } = useAppTheme()
   const reducedMotion = useReducedMotion()
   const isRTL = I18nManager.isRTL
   const towardEnd = isRTL ? -1 : 1
 
-  const reveal = useSharedValue(0)
+  const open = enabled && isOpen
+  const reveal = useSharedValue(open ? actionWidth : 0)
   const dragStart = useRef(0)
   const onOpenChangeRef = useRef(onOpenChange)
   onOpenChangeRef.current = onOpenChange
-  const [open, setOpen] = useState(false)
+  const shownKey = useRef(resetKey)
 
-  function snapTo(nextOpen: boolean, immediate = false) {
-    const target = nextOpen ? effectiveActionWidth : 0
-    setOpen(nextOpen)
-    onOpenChangeRef.current?.(nextOpen)
-    if (immediate || reducedMotion) {
-      reveal.set(target)
-    } else {
-      reveal.set(withTiming(target, { duration: SNAP_DURATION_MS }))
-    }
+  function slideTo(nextOpen: boolean) {
+    const target = nextOpen ? actionWidth : 0
+    reveal.set(reducedMotion ? target : withTiming(target, { duration: SNAP_DURATION_MS }))
   }
 
   useEffect(() => {
-    reveal.set(0)
-    dragStart.current = 0
-    setOpen(false)
-  }, [resetKey, reveal])
-
-  useEffect(() => {
-    if (!enabled) {
-      reveal.set(0)
-      dragStart.current = 0
-      setOpen(false)
-      return
+    if (shownKey.current === resetKey) {
+      slideTo(open)
+    } else {
+      shownKey.current = resetKey
+      reveal.set(open ? actionWidth : 0)
     }
-    if (isOpen === false && open) {
-      setOpen(false)
-      if (reducedMotion) reveal.set(0)
-      else reveal.set(withTiming(0, { duration: SNAP_DURATION_MS }))
-    }
-  }, [enabled, isOpen, open, reducedMotion, reveal])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, resetKey])
 
   const pan = useMemo(() => {
     const gesture = Gesture.Pan()
@@ -105,24 +87,25 @@ export function SwipeActionRow({
       .onUpdate((event) => {
         const next = Math.min(
           Math.max(dragStart.current - towardEnd * event.translationX, 0),
-          effectiveActionWidth,
+          actionWidth,
         )
         reveal.set(next)
       })
       .onEnd((event) => {
         const current = Math.min(
           Math.max(dragStart.current - towardEnd * event.translationX, 0),
-          effectiveActionWidth,
+          actionWidth,
         )
         const shouldOpen =
-          current >= effectiveActionWidth * REVEAL_THRESHOLD ||
+          current >= actionWidth * REVEAL_THRESHOLD ||
           -towardEnd * event.velocityX > REVEAL_VELOCITY
-        snapTo(shouldOpen)
+        slideTo(shouldOpen)
+        onOpenChangeRef.current(shouldOpen)
       })
     if (testID) gesture.withTestId(`${testID}-pan`)
     return gesture
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, effectiveActionWidth, towardEnd, testID, reducedMotion])
+  }, [enabled, actionWidth, towardEnd, testID, reducedMotion])
 
   const $foreground = useAnimatedStyle(() => ({
     transform: [{ translateX: -towardEnd * reveal.get() }],
@@ -135,7 +118,7 @@ export function SwipeActionRow({
           style={[
             themed($actionSlot),
             actionIcon ? $actionSlotCentered : undefined,
-            { width: effectiveActionWidth },
+            { width: actionWidth },
           ]}
           pointerEvents={open ? "auto" : "none"}
           importantForAccessibility={open ? "yes" : "no-hide-descendants"}
@@ -150,7 +133,8 @@ export function SwipeActionRow({
               { backgroundColor: theme.colors.error },
             ]}
             onPress={() => {
-              snapTo(false, true)
+              reveal.set(0)
+              onOpenChange(false)
               onAction()
             }}
           >

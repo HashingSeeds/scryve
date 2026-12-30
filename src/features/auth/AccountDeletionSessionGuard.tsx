@@ -10,6 +10,7 @@ import {
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { writeSessionHint } from "@/features/auth/sessionHint"
 import { localGameRepository } from "@/features/game/localPersistence"
+import { resetAnalyticsId } from "@/utils/analytics"
 
 import { api } from "../../../convex/_generated/api"
 
@@ -34,7 +35,7 @@ function SignedInDeletionGuard() {
       isValidReceiptToken(deletion.receiptToken) &&
       loadAccountDeletionReceiptToken() !== deletion.receiptToken
     ) {
-      localGameRepository.resetAnalyticsId()
+      resetAnalyticsId()
       saveAccountDeletionReceiptToken(deletion.receiptToken)
     }
     if (auth.userId) localGameRepository.releaseAccountGames(auth.userId)

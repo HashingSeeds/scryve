@@ -40,7 +40,6 @@ export default {
     },
     game: "اللعبة",
     chooseGame: "بدء المباريات الجديدة على",
-    closeGameChoices: "إغلاق خيارات اللعبة",
     haptics: {
       label: "الاستجابة اللمسية",
     },

@@ -23,9 +23,6 @@ export default {
     content: "No se encontraron datos. Prueba a actualizar o a reiniciar la app.",
   },
   appMenu: {
-    more: "Más",
-    moreUpdateReady: "Más, actualización lista",
-    moreStoreUpdate: "Más, actualización de la app disponible",
     menu: "Menú",
     menuUpdateReady: "Menú, actualización lista",
     menuStoreUpdate: "Menú, actualización de la app disponible",
@@ -36,7 +33,6 @@ export default {
     support: "Ayuda",
     account: "Cuenta",
     signIn: "Iniciar sesión",
-    closeMenu: "Cerrar menú",
     nearbyOnlyOn: "Solo cercanas: activado",
     nearbyOnlyOff: "Solo cercanas: desactivado",
   },

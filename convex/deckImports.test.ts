@@ -74,8 +74,8 @@ function resolvedPreconResponse(url: string, deckName = "Avengers Assemble") {
           set_name: "Marvel's Spider-Man",
           legalities: { commander: "legal", paupercommander: "not_legal" },
           image_uris: {
-            normal: "https://cards.scryfall.io/normal/captain-america.jpg",
-            small: "https://cards.scryfall.io/small/captain-america.jpg",
+            jpeg: "https://cards.scryfall.io/normal/captain-america.jpg",
+            thumb: "https://cards.scryfall.io/small/captain-america.jpg",
           },
         },
       ],

@@ -45,7 +45,6 @@ const account = {
     // Heading of the picker for the game and format new games start with.
     // ja: Heading for the defaults new games start with: 新しいゲームの初期設定.
     chooseGame: "Start new games as",
-    closeGameChoices: "Close game choices",
     haptics: {
       label: "Haptic feedback",
     },

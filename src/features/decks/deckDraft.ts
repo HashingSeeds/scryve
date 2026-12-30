@@ -20,7 +20,7 @@ export type DeckDraft = {
   note: string
   metadataRevision?: number
   fromCache: boolean
-  undo?: { name: string; cards: DeckCard[] }
+  undo?: { name: string; cards: DeckCard[]; reprinted?: boolean }
   commanderSelected: boolean
 }
 
@@ -218,7 +218,7 @@ function addIdentityCard<T extends DeckCard>(
 export type DeckEdits<Card extends DeckCard = DeckCard> = {
   cards: Card[]
   note?: string
-  undo?: { name: string; cards: Card[] }
+  undo?: { name: string; cards: Card[]; reprinted?: boolean }
   commanderSelected?: boolean
 }
 
@@ -298,7 +298,7 @@ export function editDeck<Draft extends DeckEdits>(
         : draft.cards.map((card) =>
             card === entry ? { ...edit.next, quantity: entry.quantity } : card,
           )
-      return { ...draft, cards, undo: { name: entry.name, cards: draft.cards } }
+      return { ...draft, cards, undo: { name: entry.name, cards: draft.cards, reprinted: true } }
     }
     case "move": {
       const entry = draft.cards.find((card) => printingKey(card) === printingKey(edit.card))

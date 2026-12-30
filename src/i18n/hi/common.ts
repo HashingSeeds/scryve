@@ -23,9 +23,6 @@ export default {
     content: "कोई डेटा नहीं मिला। रिफ़्रेश करें या ऐप दोबारा खोलें।",
   },
   appMenu: {
-    more: "और",
-    moreUpdateReady: "और, अपडेट तैयार है",
-    moreStoreUpdate: "और, ऐप अपडेट उपलब्ध है",
     menu: "मेन्यू",
     menuUpdateReady: "मेन्यू, अपडेट तैयार",
     menuStoreUpdate: "मेन्यू, ऐप अपडेट उपलब्ध",
@@ -36,7 +33,6 @@ export default {
     support: "सपोर्ट",
     account: "खाता",
     signIn: "साइन इन करें",
-    closeMenu: "मेन्यू बंद करें",
     nearbyOnlyOn: "सिर्फ़ आस-पास: चालू",
     nearbyOnlyOff: "सिर्फ़ आस-पास: बंद",
   },

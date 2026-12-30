@@ -571,7 +571,6 @@ export default {
     seatTaken: "تم أخذ هذا المقعد للتو. اختر مقعدًا آخر.",
     failed: "تعذّر الانضمام إلى الغرفة",
     scan: "مسح رمز QR",
-    differentInvitation: "استخدم دعوة مختلفة",
     joiningAs: "الانضمام باسم @{{username}}",
     pickSeat: "اختر مقعدك",
     pickSeatBody: "لكل مقعد مفتوح عداداته الخاصة من المباراة الجارية بالفعل.",

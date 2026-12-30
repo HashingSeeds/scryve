@@ -38,8 +38,8 @@ describe("normalizeScryfallCard", () => {
         collector_number: "168",
         rarity: "common",
         image_uris: {
-          normal: "https://cards.scryfall.io/normal/elves.jpg",
-          small: "https://cards.scryfall.io/small/elves.jpg",
+          jpeg: "https://cards.scryfall.io/normal/elves.jpg",
+          thumb: "https://cards.scryfall.io/small/elves.jpg",
         },
       }),
     ).toEqual({
@@ -71,8 +71,8 @@ describe("normalizeScryfallCard", () => {
             type_line: "Creature — Human Wizard",
             oracle_text: "At the beginning of your upkeep, look at the top card.",
             image_uris: {
-              normal: "https://cards.scryfall.io/normal/delver.jpg",
-              small: "https://cards.scryfall.io/small/delver.jpg",
+              jpeg: "https://cards.scryfall.io/normal/delver.jpg",
+              thumb: "https://cards.scryfall.io/small/delver.jpg",
             },
           },
           {
@@ -228,13 +228,13 @@ describe("physical card faces", () => {
     mana_cost: "{U}",
     type_line: "Creature",
     oracle_text: "Front rules",
-    image_uris: { normal: "front.jpg", small: "front-small.jpg" },
+    image_uris: { jpeg: "front.jpg", thumb: "front-small.jpg" },
   }
   const back = {
     name: "Back",
     type_line: "Creature",
     oracle_text: "Back rules",
-    image_uris: { normal: "back.jpg", small: "back-small.jpg" },
+    image_uris: { jpeg: "back.jpg", thumb: "back-small.jpg" },
   }
   const card = { id: "test", name: "Front // Back", card_faces: [front, back] }
 
@@ -267,7 +267,7 @@ describe("physical card faces", () => {
   })
 
   it("records a checked sentinel for shared-image split and adventure cards", () => {
-    expect(normalizeScryfallCard({ ...card, image_uris: { normal: "shared.jpg" } })).toMatchObject({
+    expect(normalizeScryfallCard({ ...card, image_uris: { jpeg: "shared.jpg" } })).toMatchObject({
       faceDetails: "[]",
       imageUrl: "shared.jpg",
     })

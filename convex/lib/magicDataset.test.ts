@@ -24,12 +24,12 @@ const card = {
       name: "Delver of Secrets",
       type_line: "Creature — Human Wizard",
       oracle_text: "At the beginning of your upkeep, look at the top card of your library.",
-      image_uris: { normal: "https://cards.scryfall.io/normal/front/delver.jpg?1" },
+      image_uris: { jpeg: "https://cards.scryfall.io/normal/front/delver.jpg?1" },
     },
     {
       name: "Insectile Aberration",
       oracle_text: "Flying",
-      image_uris: { normal: "https://cards.scryfall.io/normal/back/delver.jpg?1" },
+      image_uris: { jpeg: "https://cards.scryfall.io/normal/back/delver.jpg?1" },
     },
   ],
 }

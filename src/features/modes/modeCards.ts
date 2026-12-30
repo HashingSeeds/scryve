@@ -1,13 +1,14 @@
 import { translate } from "@/i18n/translate"
 
 import type { ModeCard } from "../../../convex/lib/modeDecks"
+import { SCRYFALL_IMAGE_ORIGIN } from "../../../convex/lib/scryfallImages"
 import type { ModeLogEntry, PlanarFace } from "../../../convex/lib/tableModes"
 
-type ImageSize = "normal" | "large" | "art_crop"
+type ImageSize = "display" | "art"
 
 /** why: Scryfall's CDN path is built from the id alone, so a card shows without an API call. */
-export const modeCardImage = (card: Pick<ModeCard, "id">, size: ImageSize = "normal") =>
-  `https://cards.scryfall.io/${size}/front/${card.id[0]}/${card.id[1]}/${card.id}.jpg`
+export const modeCardImage = (card: Pick<ModeCard, "id">, size: ImageSize) =>
+  `${SCRYFALL_IMAGE_ORIGIN}/${size}/front/${card.id[0]}/${card.id[1]}/${card.id}.webp`
 
 export const faceLabel = (face: PlanarFace) => translate(`board:planar.faces.${face}`)
 

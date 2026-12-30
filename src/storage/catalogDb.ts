@@ -924,7 +924,8 @@ const nativeCatalogDb: CatalogDb = {
   listTokenNames(game) {
     return openCatalogNativeDb()
       .getAllSync<{ name: string }>(
-        "SELECT DISTINCT name FROM printings WHERE game = ? AND name LIKE '% Token'",
+        // why: SQLite picks an index without the name, which reads every Magic printing from disk.
+        "SELECT DISTINCT name FROM printings INDEXED BY idx_printings_name_order WHERE game = ? AND name_normalized LIKE '%token'",
         [game],
       )
       .flatMap((row) => tokenPrintedName(row.name) ?? [])

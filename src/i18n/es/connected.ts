@@ -538,7 +538,6 @@ export default {
     seatTaken: "Ese asiento acaba de ocuparse. Elige otro asiento.",
     failed: "No pudiste unirte a la sala",
     scan: "Escanear código QR",
-    differentInvitation: "Usar otra invitación",
     joiningAs: "Te unes como @{{username}}",
     pickSeat: "Elige tu asiento",
     pickSeatBody: "Cada asiento libre conserva sus propios contadores de la partida ya en curso.",

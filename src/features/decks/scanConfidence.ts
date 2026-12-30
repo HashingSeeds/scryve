@@ -51,20 +51,6 @@ export function uncertainDimensions(
   return dims
 }
 
-export function targetedReviewDimension(
-  confidence: ScanConfidence,
-  actions: {
-    canFixCard: boolean
-    canPickPrinting: boolean
-    canPickFinish: boolean
-  },
-): ConfidenceDimension | undefined {
-  if (confidence.card === "red" && actions.canFixCard) return "card"
-  if (confidence.printing === "red" && actions.canPickPrinting) return "printing"
-  if (confidence.finish === "red" && actions.canPickFinish) return "finish"
-  return undefined
-}
-
 export type ScanConfidenceInput = {
   judgment: Pick<
     ScanFrameJudgment,

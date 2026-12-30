@@ -85,7 +85,6 @@ function TabItem({
   onPress: () => void
 }) {
   const { themed, theme } = useAppTheme()
-  const color = selected ? theme.colors.tint : theme.colors.textDim
   return (
     <Pressable
       testID={testID}
@@ -95,17 +94,24 @@ function TabItem({
       style={themed($item)}
       onPress={onPress}
     >
-      <View>
-        <Icon icon={icon} size={24} color={color} />
-      </View>
-      <Text
-        size="xxs"
-        weight="medium"
-        numberOfLines={1}
-        maxFontSizeMultiplier={TAB_MAX_FONT_SCALE}
-        style={{ color }}
-        text={label}
-      />
+      {({ pressed }) => {
+        const color = selected || pressed ? theme.colors.tint : theme.colors.textDim
+        return (
+          <>
+            <View>
+              <Icon icon={icon} size={24} color={color} />
+            </View>
+            <Text
+              size="xxs"
+              weight="medium"
+              numberOfLines={1}
+              maxFontSizeMultiplier={TAB_MAX_FONT_SCALE}
+              style={{ color }}
+              text={label}
+            />
+          </>
+        )
+      }}
     </Pressable>
   )
 }
