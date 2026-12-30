@@ -99,6 +99,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   private var energySymbols = false
   private var matcherFiles: CardMatcher.Files?
   private var matcher: CardMatcher?
+  private var readsPicture = true
+  private var readEvery: TimeInterval = 0
   private let matching = DispatchQueue(label: "expo.modules.cardtextreader.matching", qos: .userInitiated)
   private var colorRegions: [ColorRegion] = []
   private var accurateFallback = false
@@ -466,7 +468,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     recorder?.append(sampleBuffer)
     let thermalState = ProcessInfo.processInfo.thermalState
     let frameAt = Date()
-    guard !reading, frameAt.timeIntervalSince(lastFrameAt) >= secondsBetweenReads(thermalState)
+    guard !reading,
+      frameAt.timeIntervalSince(lastFrameAt) >= max(readEvery, secondsBetweenReads(thermalState))
     else { return }
     lastFrameAt = frameAt
     // why: the back camera delivers landscape buffers; the scanner is locked to portrait,
@@ -539,6 +542,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let hashedBand = artBand
     let includeFaceSignatures = faceSignatures
     let includeEnergy = energySymbols
+    let includePicture = readsPicture
     let regions = colorRegions
     let frameStartMs = ProcessInfo.processInfo.systemUptime * 1000.0
     let cycleId = acquisitionTimer.beginFrame(
@@ -577,6 +581,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         artBand: hashedBand,
         faceSignatures: includeFaceSignatures,
         energySymbols: includeEnergy,
+        readsPicture: includePicture,
         colorRegions: regions,
         startedAtMs: frameStartMs,
         cycleId: effectiveCycleId,
@@ -594,6 +599,14 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       self.matcher = files.flatMap(CardMatcher.init)
       if let files { _ = CardPicturesFile.at(files.cards) }
     }
+  }
+
+  func setReadsPicture(_ enabled: Bool) {
+    frames.async { [weak self] in self?.readsPicture = enabled }
+  }
+
+  func setReadEvery(_ milliseconds: Double) {
+    frames.async { [weak self] in self?.readEvery = milliseconds / 1000 }
   }
 
   private func sampleLumaSignature(_ buffer: CVPixelBuffer) -> [UInt8]? {
@@ -929,6 +942,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     artBand: OcrBand?,
     faceSignatures: Bool,
     energySymbols: Bool,
+    readsPicture: Bool,
     colorRegions: [ColorRegion],
     startedAtMs: Double,
     cycleId: Int,
@@ -947,7 +961,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     if let card {
       let quad = corners(card)
       matching.async(group: matched) { [weak self] in
-        picture = self?.matcher?.read(buffer, corners: quad)
+        picture = self?.matcher?.read(buffer, corners: quad, colorsOnly: !readsPicture)
       }
       for (index, band) in bands.enumerated() {
         let region = bandRegion(card, band: band)
