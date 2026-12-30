@@ -172,6 +172,7 @@ type Props = CardImageIdentity & {
   testID?: string
   compact?: boolean
   crossfadeKey?: string
+  transition?: number
   quarterTurned?: boolean
 }
 
@@ -186,6 +187,7 @@ export function CardImage({
   testID,
   compact,
   crossfadeKey,
+  transition = 150,
   quarterTurned,
 }: Props) {
   const source = savedSource && currentScryfallImageUrl(savedSource)
@@ -421,7 +423,7 @@ export function CardImage({
           placeholderContentFit="contain"
           style={StyleSheet.absoluteFill}
           contentFit="contain"
-          transition={150}
+          transition={transition}
           cachePolicy="memory-disk"
           onLoad={() => {
             drawnUrl.current = shownUrl

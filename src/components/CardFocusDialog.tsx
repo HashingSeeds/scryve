@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react"
 import type { GestureResponderEvent, TextStyle, ViewStyle } from "react-native"
 import {
   AccessibilityInfo,
@@ -10,7 +18,6 @@ import {
   View,
 } from "react-native"
 import { type ImageStyle } from "expo-image"
-import { Gesture, GestureDetector } from "react-native-gesture-handler"
 
 import { AlertNote } from "@/components/AlertNote"
 import { Button, type ButtonAccessoryProps } from "@/components/Button"
@@ -24,6 +31,7 @@ import {
   popoverScroll,
   type KeywordAnchor,
 } from "@/components/KeywordPopover"
+import { PrintingSlide, usePrintingSlide } from "@/components/PrintingSlide"
 import { RetryableError } from "@/components/RetryableError"
 import { SegmentedControl } from "@/components/SegmentedControl"
 import { SelectField } from "@/components/SelectField"
@@ -66,7 +74,6 @@ import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { useAppTheme } from "@/theme/context"
-import { towardEnd } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
 import { captureAnalytics } from "@/utils/analytics"
 import { accessibleForeground } from "@/utils/colorContrast"
@@ -222,6 +229,32 @@ function printingLine(details: FocusedCardDetails) {
   ])
 }
 
+type PrintingArtProps = ComponentProps<typeof CardImage> & { printingId: string; focused: boolean }
+
+/** why: a neighbor loads only its thumbnail until the player slides to it, then keeps the art and face it was showing while it slides away. */
+function PrintingArt({ printingId, focused, ...image }: PrintingArtProps) {
+  const { cardId, source, placeholder, crossfadeKey } = image
+  const [slidIn] = useState(!focused)
+  const [opened, setOpened] =
+    useState<
+      Pick<PrintingArtProps, "printingId" | "cardId" | "source" | "placeholder" | "crossfadeKey">
+    >()
+  if (focused && (opened?.crossfadeKey !== crossfadeKey || opened?.source !== source))
+    setOpened({ printingId, cardId, source, placeholder, crossfadeKey })
+  const kept = !focused && opened?.printingId === printingId ? opened : undefined
+  return (
+    <CardImage
+      {...image}
+      cardId={kept ? kept.cardId : cardId}
+      source={kept ? kept.source : focused ? source : (placeholder ?? source)}
+      placeholder={kept ? kept.placeholder : placeholder}
+      crossfadeKey={kept ? kept.crossfadeKey : crossfadeKey}
+      // why: Android fades the thumbnail out before the full art fades in, so a card that just landed would blink.
+      transition={slidIn ? 0 : undefined}
+    />
+  )
+}
+
 export function CardFocusDialog({
   card,
   details,
@@ -309,9 +342,14 @@ export function CardFocusDialog({
   }, [showCycler, showsPrices, card.game, printings, version])
   // why: printing tracked by id, not index, so catalog refreshes keep the one on screen; a dropped id falls back to the first.
   const initialPrintingId = card.printingId ?? card.cardId
-  const [selectedPrintingId, setSelectedPrintingId] = useState(initialPrintingId)
+  const [{ page, printingId: selectedPrintingId }, setSelected] = useState({
+    page: 0,
+    printingId: initialPrintingId,
+  })
+  const selectPrinting = (printingId?: string) =>
+    setSelected((current) => ({ ...current, printingId }))
   useEffect(() => {
-    setSelectedPrintingId(initialPrintingId)
+    selectPrinting(initialPrintingId)
     setPrintingsOpen(false)
   }, [initialPrintingId, card.name])
   const printingIndex = selectedPrintingId
@@ -320,27 +358,24 @@ export function CardFocusDialog({
   // why: a new printing may not be in the local pack yet. Never substitute another set's price or id.
   const focusedPrinting =
     printingIndex >= 0 ? printings[printingIndex] : card.printingId ? undefined : printings[0]
+  const printingAt = (step: number) =>
+    printings[(Math.max(0, printingIndex) + step + printings.length) % printings.length]
   const cycle = useCallback(
-    (step: number) => {
-      if (printings.length < 2 || !focusedPrinting) return
-      const at = printings.indexOf(focusedPrinting)
+    (step: number, slides: boolean) => {
       setFaceIndex(0)
-      setSelectedPrintingId(printings[(at + step + printings.length) % printings.length].printingId)
+      // why: a second swipe can land before the first one redraws, so each step starts from the latest printing.
+      setSelected((current) => {
+        const at = printings.findIndex((item) => item.printingId === current.printingId)
+        const next = (Math.max(0, at) + step + printings.length) % printings.length
+        return {
+          page: slides ? current.page + step : current.page,
+          printingId: printings[next].printingId,
+        }
+      })
     },
-    [printings, focusedPrinting],
+    [printings],
   )
-  const pan = useMemo(
-    () =>
-      Gesture.Pan()
-        .runOnJS(true)
-        .activeOffsetX([-12, 12])
-        .onEnd((event) => {
-          if (Math.abs(event.translationX) > 24) {
-            cycle(event.translationX * towardEnd < 0 ? 1 : -1)
-          }
-        }),
-    [cycle],
-  )
+  const slide = usePrintingSlide(reducedMotion === false, cycle)
   useOtherStores()
   const ownPrinting = printings.find((candidate) => candidate.printingId === initialPrintingId)
   const copyFinish =
@@ -638,19 +673,41 @@ export function CardFocusDialog({
         <View ref={content} style={[themed($scrollContent), $grow]}>
           {showCycler && focusedPrinting && printings.length > 0 ? (
             printings.length > 1 ? (
-              <GestureDetector gesture={pan} touchAction="pan-y">
-                <CardImage
-                  game={card.game}
-                  cardId={printingCardId}
-                  testID="card-focus-image"
-                  accessibilityLabel={imageAccessibilityLabel}
-                  // why: the catalog stores front art only, so the back face keeps the face image.
-                  source={printingImageUrl}
-                  placeholder={printingThumbnailUrl}
-                  estimatedWidth={focusedImageWidth}
-                  style={$art}
-                />
-              </GestureDetector>
+              <PrintingSlide
+                slide={slide}
+                page={page}
+                artStyle={$art}
+                renderCardAtStep={(step) =>
+                  step === 0 ? (
+                    <PrintingArt
+                      focused
+                      printingId={focusedPrinting.printingId}
+                      game={card.game}
+                      cardId={printingCardId}
+                      testID="card-focus-image"
+                      accessibilityLabel={imageAccessibilityLabel}
+                      crossfadeKey={`${focusedPrinting.printingId}:${faceIndex}`}
+                      // why: the catalog stores front art only, so the back face keeps the face image.
+                      source={printingImageUrl}
+                      placeholder={printingThumbnailUrl}
+                      estimatedWidth={focusedImageWidth}
+                      style={$art}
+                    />
+                  ) : (
+                    <PrintingArt
+                      focused={false}
+                      printingId={printingAt(step).printingId}
+                      game={card.game}
+                      accessibilityLabel={printingAt(step).name}
+                      crossfadeKey={`${printingAt(step).printingId}:0`}
+                      source={printingAt(step).imageUrl}
+                      placeholder={printingAt(step).smallImageUrl}
+                      estimatedWidth={focusedImageWidth}
+                      style={$art}
+                    />
+                  )
+                }
+              />
             ) : (
               <CardImage
                 game={card.game}
@@ -686,7 +743,7 @@ export function CardFocusDialog({
                 accessibilityRole="button"
                 accessibilityLabel={translate("decks:cardFocus.previousPrinting")}
                 disabled={printings.length < 2}
-                onPress={() => cycle(-1)}
+                onPress={() => slide.slideBy(-1)}
               />
               <Pressable
                 testID="card-focus-printing-bar"
@@ -712,7 +769,7 @@ export function CardFocusDialog({
                 accessibilityRole="button"
                 accessibilityLabel={translate("decks:cardFocus.nextPrinting")}
                 disabled={printings.length < 2}
-                onPress={() => cycle(1)}
+                onPress={() => slide.slideBy(1)}
               />
             </View>
           ) : null}
@@ -877,7 +934,7 @@ export function CardFocusDialog({
             selectedPrintingId={focusedPrinting?.printingId}
             price={(item) => printingPrices.get(item.printingId)}
             onPick={(item) => {
-              setSelectedPrintingId(item.printingId)
+              selectPrinting(item.printingId)
               setPrintingsOpen(false)
             }}
           />

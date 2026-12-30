@@ -1,5 +1,8 @@
 import { useState } from "react"
+import { AccessibilityInfo } from "react-native"
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
+import { State } from "react-native-gesture-handler"
+import { fireGestureHandler, getByGestureTestId } from "react-native-gesture-handler/jest-utils"
 
 import { CardFocusDialog } from "@/components/CardFocusDialog"
 import { saveCardDetails } from "@/features/decks/cardDetailsCache"
@@ -91,6 +94,33 @@ describe("CopySheets", () => {
         condition: "LP",
       }),
     )
+  })
+
+  it("turns to the next printing only on a flick or a long enough drag", async () => {
+    jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValueOnce(false)
+    renderCopy()
+    await act(async () => {})
+    const strip = screen.getByTestId("card-focus-printing-strip")
+    fireEvent(strip, "layout", { nativeEvent: { layout: { width: 400, height: 500 } } })
+    const swipe = (translationX: number, velocityX = 0, end: State = State.END) =>
+      act(() =>
+        fireGestureHandler(getByGestureTestId("card-focus-printing-pan"), [
+          { state: State.BEGAN, translationX: 0, velocityX: 0 },
+          { state: State.ACTIVE, translationX, velocityX },
+          { state: end, translationX, velocityX },
+        ]),
+      )
+
+    swipe(-60)
+    expect(screen.getByLabelText(/^DF/)).toBeTruthy()
+    swipe(-60, -900)
+    expect(screen.getByLabelText(/^B2/)).toBeTruthy()
+    swipe(-200)
+    expect(screen.getByLabelText(/^DF/)).toBeTruthy()
+    swipe(-200, 0, State.CANCELLED)
+    expect(screen.getByLabelText(/^DF/)).toBeTruthy()
+    swipe(-200, 900)
+    expect(screen.getByLabelText(/^DF/)).toBeTruthy()
   })
 
   it("offers a guessed printing so the player can confirm it", () => {
