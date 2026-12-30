@@ -3,7 +3,11 @@ import { DEFAULT_LOCAL_SETTINGS, type LocalSettings } from "@/features/game/loca
 import type { GameFilesManifest } from "../../../convex/lib/gameFiles"
 
 const mockFiles = new Map<string, number>()
-let mockDownload: (url: string, options: { signal: AbortSignal }) => Promise<number>
+type DownloadOptions = {
+  signal: AbortSignal
+  onProgress: (progress: { bytesWritten: number }) => void
+}
+let mockDownload: (url: string, options: DownloadOptions) => Promise<number>
 
 jest.mock("../../../modules/rule-encoder", () => ({ ruleEncoder: { folder: "file:///rules" } }))
 jest.mock("expo-file-system", () => {
@@ -28,7 +32,7 @@ jest.mock("expo-file-system", () => {
     delete() {
       mockFiles.delete(this.uri)
     }
-    static createDownloadTask(url: string, to: File, options: { signal: AbortSignal }) {
+    static createDownloadTask(url: string, to: File, options: DownloadOptions) {
       return {
         downloadAsync: async () => {
           mockFiles.set(to.uri, await mockDownload(url, options))
@@ -234,5 +238,48 @@ it("downloads again when a restored phone remembers files it doesn't have", asyn
   expect(app.installed()).toBeUndefined()
   app.allow(true)
   await settle()
+  expect(app.installed()).toBeDefined()
+})
+
+it("counts a download across all its files, and says when it stopped", async () => {
+  const seen: number[] = []
+  let fail = true
+  const app = open()
+  const note = () => {
+    const download = app.download()
+    if (download.step === "downloading") seen.push(download.done)
+  }
+  mockDownload = async (url, { onProgress }) => {
+    const bytes = sizes[letterIn(url)]
+    onProgress({ bytesWritten: bytes / 2 })
+    note()
+    if (fail && letterIn(url) === "b") throw new Error("offline")
+    return bytes
+  }
+  app.allow(true)
+  app.opened("mtg")
+  await settle()
+  expect(seen).toEqual([50, 105])
+  expect(app.download()).toMatchObject({ step: "failed", games: ["mtg"], total: 110 })
+
+  fail = false
+  app.sync()
+  await settle()
+  expect(seen).toEqual([50, 105, 5])
+  expect(app.download()).toEqual({ step: "idle" })
+  expect(app.installed()).toBeDefined()
+})
+
+it("says how much waits for Wi-Fi without downloading it", async () => {
+  const app = open()
+  app.opened("mtg")
+  await app.measureWaiting()
+  await settle()
+  expect(app.download()).toEqual({ step: "paused", games: ["mtg"], done: 0, total: 110 })
+  expect(requested).toEqual([])
+
+  app.allow(true)
+  await settle()
+  expect(app.download()).toEqual({ step: "idle" })
   expect(app.installed()).toBeDefined()
 })

@@ -183,6 +183,7 @@ import {
   type RawFrameStatus,
 } from "./scanFrameCue"
 import { useScanModel } from "./scanModel"
+import { ScanModelDownload } from "./ScanModelDownload"
 import type { PrintingEvidence } from "./scanReconcile"
 import {
   holdCameraAdd,
@@ -3632,6 +3633,7 @@ function ScanSession({
                 accessibilityElementsHidden={reviewing}
                 importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
               >
+                <ScanModelDownload key={catalogGame} game={catalogGame} />
                 {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
                 <View
                   style={$readout}

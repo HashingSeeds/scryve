@@ -13,6 +13,7 @@ import { ValueField } from "@/components/ValueField"
 import { OTHER_STORES_CHOICES, useOtherStores } from "@/features/collection/otherStores"
 import { affiliateLinksEnabled, setAffiliateLinksEnabled } from "@/features/collection/storeLinks"
 import { scanModelFiles } from "@/features/decks/scanModel"
+import { downloadedShare } from "@/features/downloads/gameFiles"
 import { downloadOnMobileData, useDownloadsOnMobileData } from "@/features/downloads/mobileData"
 import { MAX_PLAYERS, MIN_PLAYERS } from "@/features/game/domain"
 import { GameTypeList } from "@/features/game/GameTypeList"
@@ -126,6 +127,9 @@ export function SettingsScreen({
     installedFiles
       .flatMap((installed) => (installed ? gameFilesIn(installed) : []))
       .reduce((sum, { bytes }) => sum + bytes, 0) / 1e6,
+  )
+  const downloads = [rulesSearchFiles.useDownload(), scanModelFiles.useDownload()].flatMap(
+    (download) => (download.step === "downloading" ? [download] : []),
   )
   const [analyticsError, setAnalyticsError] = useState("")
   const update = (changes: Partial<LocalSettings>) => {
@@ -267,6 +271,19 @@ export function SettingsScreen({
               value={mobileData}
               onValueChange={downloadOnMobileData}
             />
+            {downloads.length > 0 ? (
+              <Text
+                testID="game-files-progress"
+                preset="formHelper"
+                tx="account:settings.mobileData.downloading"
+                txOptions={{
+                  share: downloadedShare({
+                    done: downloads.reduce((sum, { done }) => sum + done, 0),
+                    total: downloads.reduce((sum, { total }) => sum + total, 0),
+                  }),
+                }}
+              />
+            ) : null}
           </SettingsAnchor>
         ) : null}
         <Text tx="account:settings.appearance" preset="subheading" accessibilityRole="header" />

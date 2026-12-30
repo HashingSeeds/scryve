@@ -451,6 +451,13 @@ export default {
     loading: "Cargando nombres de cartas…",
     catalogOffline: "Conéctate para obtener nombres de cartas",
     catalogRetry: "Error de descarga. Reintentar",
+    matching: {
+      downloading: "Mejor detección: {{share, percent}}",
+      needsWifi: "Mejor detección necesita red Wi-Fi",
+      useMobileData: "Usar datos móviles ({{megabytes}} MB)",
+      ready: "Mejor detección lista",
+      failed: "Descarga detenida",
+    },
     unsure: "Mantén la carta plana",
     same: "Toca para añadir otra",
     added: "Añadida",
