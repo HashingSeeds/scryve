@@ -375,7 +375,8 @@ export function CardFocusDialog({
     },
     [printings],
   )
-  const slide = usePrintingSlide(reducedMotion === false, cycle)
+  const hasOtherPrintings = printings.length > 1
+  const slide = usePrintingSlide(reducedMotion === false, hasOtherPrintings, cycle)
   useOtherStores()
   const ownPrinting = printings.find((candidate) => candidate.printingId === initialPrintingId)
   const copyFinish =
@@ -677,55 +678,42 @@ export function CardFocusDialog({
         contentContainerStyle={$grow}
       >
         <View ref={content} style={[themed($scrollContent), $grow]}>
-          {showCycler && focusedPrinting && printings.length > 0 ? (
-            printings.length > 1 ? (
-              <PrintingSlide
-                slide={slide}
-                page={page}
-                artStyle={$art}
-                renderCardAtStep={(step) =>
-                  step === 0 ? (
-                    <PrintingArt
-                      focused
-                      printingId={focusedPrinting.printingId}
-                      game={card.game}
-                      cardId={printingCardId}
-                      testID="card-focus-image"
-                      accessibilityLabel={imageAccessibilityLabel}
-                      crossfadeKey={`${focusedPrinting.printingId}:${faceIndex}`}
-                      // why: the catalog stores front art only, so the back face keeps the face image.
-                      source={printingImageUrl}
-                      placeholder={printingThumbnailUrl}
-                      estimatedWidth={focusedImageWidth}
-                      style={$art}
-                    />
-                  ) : (
-                    <PrintingArt
-                      focused={false}
-                      printingId={printingAt(step).printingId}
-                      game={card.game}
-                      accessibilityLabel={printingAt(step).name}
-                      crossfadeKey={`${printingAt(step).printingId}:0`}
-                      source={printingAt(step).imageUrl}
-                      placeholder={printingAt(step).smallImageUrl}
-                      estimatedWidth={focusedImageWidth}
-                      style={$art}
-                    />
-                  )
-                }
-              />
-            ) : (
-              <CardImage
-                game={card.game}
-                cardId={printingCardId}
-                testID="card-focus-image"
-                accessibilityLabel={imageAccessibilityLabel}
-                source={printingImageUrl}
-                placeholder={printingThumbnailUrl}
-                estimatedWidth={focusedImageWidth}
-                style={$art}
-              />
-            )
+          {showCycler && focusedPrinting ? (
+            <PrintingSlide
+              slide={slide}
+              page={page}
+              artStyle={$art}
+              renderCardAtStep={(step) =>
+                step === 0 ? (
+                  <PrintingArt
+                    focused
+                    printingId={focusedPrinting.printingId}
+                    game={card.game}
+                    cardId={printingCardId}
+                    testID="card-focus-image"
+                    accessibilityLabel={imageAccessibilityLabel}
+                    crossfadeKey={`${focusedPrinting.printingId}:${faceIndex}`}
+                    // why: the catalog stores front art only, so the back face keeps the face image.
+                    source={printingImageUrl}
+                    placeholder={printingThumbnailUrl}
+                    estimatedWidth={focusedImageWidth}
+                    style={$art}
+                  />
+                ) : (
+                  <PrintingArt
+                    focused={false}
+                    printingId={printingAt(step).printingId}
+                    game={card.game}
+                    accessibilityLabel={printingAt(step).name}
+                    crossfadeKey={`${printingAt(step).printingId}:0`}
+                    source={printingAt(step).imageUrl}
+                    placeholder={printingAt(step).smallImageUrl}
+                    estimatedWidth={focusedImageWidth}
+                    style={$art}
+                  />
+                )
+              }
+            />
           ) : (
             <CardImage
               game={card.game}
@@ -740,17 +728,17 @@ export function CardFocusDialog({
           )}
           {showCycler && focusedPrinting ? (
             <View style={themed($printingBar)}>
-              <PressableIcon
-                testID="card-focus-printing-prev"
-                icon="back"
-                size={18}
-                color={theme.colors.tint}
-                containerStyle={printings.length < 2 ? $dimmed : undefined}
-                accessibilityRole="button"
-                accessibilityLabel={translate("decks:cardFocus.previousPrinting")}
-                disabled={printings.length < 2}
-                onPress={() => slide.slideBy(-1)}
-              />
+              {hasOtherPrintings ? (
+                <PressableIcon
+                  testID="card-focus-printing-prev"
+                  icon="back"
+                  size={18}
+                  color={theme.colors.tint}
+                  accessibilityRole="button"
+                  accessibilityLabel={translate("decks:cardFocus.previousPrinting")}
+                  onPress={() => slide.slideBy(-1)}
+                />
+              ) : null}
               <Pressable
                 testID="card-focus-printing-bar"
                 accessibilityRole="button"
@@ -766,17 +754,17 @@ export function CardFocusDialog({
                 />
                 <Icon icon="chevronDown" size={16} color={theme.colors.textDim} />
               </Pressable>
-              <PressableIcon
-                testID="card-focus-printing-next"
-                icon="forward"
-                size={18}
-                color={theme.colors.tint}
-                containerStyle={printings.length < 2 ? $dimmed : undefined}
-                accessibilityRole="button"
-                accessibilityLabel={translate("decks:cardFocus.nextPrinting")}
-                disabled={printings.length < 2}
-                onPress={() => slide.slideBy(1)}
-              />
+              {hasOtherPrintings ? (
+                <PressableIcon
+                  testID="card-focus-printing-next"
+                  icon="forward"
+                  size={18}
+                  color={theme.colors.tint}
+                  accessibilityRole="button"
+                  accessibilityLabel={translate("decks:cardFocus.nextPrinting")}
+                  onPress={() => slide.slideBy(1)}
+                />
+              ) : null}
             </View>
           ) : null}
           {onUsePrinting &&
@@ -1027,7 +1015,6 @@ export function CardFocusDialog({
 }
 
 const $scrollBody: ViewStyle = { flex: 1 }
-const $dimmed: ViewStyle = { opacity: 0.4 }
 const $changePrinting: ViewStyle = { alignSelf: "flex-start" }
 const $usePrinting: ViewStyle = { alignSelf: "center", alignItems: "center" }
 const $printingText: TextStyle = { flexShrink: 1 }

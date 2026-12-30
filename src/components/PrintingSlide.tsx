@@ -17,6 +17,7 @@ import { towardEnd } from "@/theme/direction"
 const SLIDE_DURATION_MS = 220
 const FLICK_VELOCITY = 400
 const TURN_FRACTION = 0.25
+const LONE_CARD_RESISTANCE = 0.2
 const FADE_SWIPE_DISTANCE = 24
 
 function land(target: SharedValue<number>, offset: SharedValue<number>, step: number) {
@@ -32,7 +33,11 @@ function land(target: SharedValue<number>, offset: SharedValue<number>, step: nu
  * why: pages count up and down without ever wrapping or resetting, so a card keeps its page while
  * it slides to the middle, and there is no jump back to hide once it lands.
  */
-export function usePrintingSlide(slides: boolean, onStep: (step: number, slides: boolean) => void) {
+export function usePrintingSlide(
+  slides: boolean,
+  hasOthers: boolean,
+  onStep: (step: number, slides: boolean) => void,
+) {
   const target = useSharedValue(0)
   const offset = useSharedValue(0)
   const grabbedAt = useSharedValue(0)
@@ -52,35 +57,39 @@ export function usePrintingSlide(slides: boolean, onStep: (step: number, slides:
       })
       .onUpdate((event) => {
         if (!slides) return
-        const dragged = grabbedAt.get() + pagesDragged(event.translationX)
+        // why: a lone card gives a little and springs back, so a swipe reads as "no other printings" instead of ignored.
+        const follow = hasOthers ? 1 : LONE_CARD_RESISTANCE
+        const dragged = grabbedAt.get() + pagesDragged(event.translationX) * follow
         offset.set(target.get() + Math.min(1, Math.max(-1, dragged)))
       })
       .onEnd((event, success) => {
         if (!success) return
         const swiped = -towardEnd * Math.sign(event.translationX)
         if (!slides) {
-          if (Math.abs(event.translationX) > FADE_SWIPE_DISTANCE) runOnJS(onStep)(swiped, false)
+          if (hasOthers && Math.abs(event.translationX) > FADE_SWIPE_DISTANCE)
+            runOnJS(onStep)(swiped, false)
           return
         }
         const velocity = -towardEnd * event.velocityX
         const turns =
-          Math.abs(velocity) > FLICK_VELOCITY
+          hasOthers &&
+          (Math.abs(velocity) > FLICK_VELOCITY
             ? Math.sign(velocity) === swiped
-            : Math.abs(pagesDragged(event.translationX)) > TURN_FRACTION
+            : Math.abs(pagesDragged(event.translationX)) > TURN_FRACTION)
         land(target, offset, turns ? swiped : 0)
         if (turns) runOnJS(onStep)(swiped, true)
       })
       .onFinalize((_, success) => {
         if (!success && slides) land(target, offset, 0)
       })
-  }, [slides, onStep, target, offset, grabbedAt, pageWidth])
+  }, [slides, hasOthers, onStep, target, offset, grabbedAt, pageWidth])
 
   const slideBy = (step: number) => {
     onStep(step, slides)
     if (slides) runOnUI(land)(target, offset, step)
   }
 
-  return { slides, pan, offset, pageWidth, slideBy }
+  return { slides, hasOthers, pan, offset, pageWidth, slideBy }
 }
 
 type Props = {
@@ -92,13 +101,13 @@ type Props = {
 
 export function PrintingSlide({ slide, page, artStyle, renderCardAtStep }: Props) {
   const { theme } = useAppTheme()
-  const { slides, pan, offset, pageWidth } = slide
+  const { slides, hasOthers, pan, offset, pageWidth } = slide
   const [measured, setMeasured] = useState(false)
   const gap = theme.spacing.md
   const $slide = useAnimatedStyle(() => ({
     transform: [{ translateX: -towardEnd * offset.get() * pageWidth.get() }],
   }))
-  const steps = slides && measured ? ([-1, 0, 1] as const) : ([0] as const)
+  const steps = slides && hasOthers && measured ? ([-1, 0, 1] as const) : ([0] as const)
 
   return (
     <GestureDetector gesture={pan} touchAction="pan-y">
