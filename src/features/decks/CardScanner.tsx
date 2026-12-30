@@ -2477,7 +2477,6 @@ function ScanSession({
     keepErrorOr(heldCardStatus(name))
   }
 
-  // why: the next read can accept the card, so it needs its picture again.
   function lookAgain() {
     releaseHeld(scanState.current)
     setFocus(FULL_FOCUS)
