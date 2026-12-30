@@ -99,7 +99,6 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   private var energySymbols = false
   private var matcherFiles: CardMatcher.Files?
   private var matcher: CardMatcher?
-  private var pictureRest: TimeInterval = 0
   private let matching = DispatchQueue(label: "expo.modules.cardtextreader.matching", qos: .userInitiated)
   private var accurateFallback = false
   private var foilMatcher = FoilMatcher.make(languages: defaultFoilLanguages)
@@ -559,10 +558,6 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     }
   }
 
-  func setPictureRest(_ milliseconds: Double) {
-    matching.async { [weak self] in self?.pictureRest = milliseconds / 1000 }
-  }
-
   private func sampleLumaSignature(_ buffer: CVPixelBuffer) -> [UInt8]? {
     guard CVPixelBufferGetPlaneCount(buffer) > 0 else { return nil }
     CVPixelBufferLockBaseAddress(buffer, .readOnly)
@@ -911,8 +906,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     if let card {
       let quad = corners(card)
       matching.async(group: matched) { [weak self] in
-        guard let self else { return }
-        picture = self.matcher?.read(buffer, corners: quad, rest: self.pictureRest)
+        picture = self?.matcher?.read(buffer, corners: quad)
       }
       for (index, band) in bands.enumerated() {
         let region = bandRegion(card, band: band)

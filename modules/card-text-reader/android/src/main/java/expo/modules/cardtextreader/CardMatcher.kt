@@ -27,7 +27,6 @@ internal class CardMatcher(private val files: ScanModelFiles) {
   private val input =
     ByteBuffer.allocateDirect(pixels.size * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
   private val output = Array(1) { FloatArray(PICTURE_SIZE) }
-  private var matchedAt = 0L
 
   init {
     check(interpreter.getInputTensor(0).numBytes() == input.capacity())
@@ -35,10 +34,7 @@ internal class CardMatcher(private val files: ScanModelFiles) {
     CardPictures.at(files.cards)
   }
 
-  /**
-   * why: reads the luma copy and the frame's own chroma planes, so it must finish before the frame closes.
-   * Within `restMs` of the last picture, it only samples colors, which keeps the phone cooler.
-   */
+  /** why: reads the luma copy and the frame's own chroma planes, so it must finish before the frame closes. */
   fun read(
     image: Image,
     luma: ByteArray,
@@ -47,12 +43,8 @@ internal class CardMatcher(private val files: ScanModelFiles) {
     sensorHeight: Int,
     rotation: Int,
     corners: List<Point>,
-    restMs: Long,
   ): Map<String, Any>? {
     val startedAt = SystemClock.elapsedRealtime()
-    val resting = startedAt - matchedAt < restMs
-    val samplesColors = files.colorColumns > 0 && files.colorRows > 0
-    if (resting && !samplesColors) return null
     val u = image.planes[1]
     val v = image.planes[2]
     val uBuffer = u.buffer
@@ -71,20 +63,19 @@ internal class CardMatcher(private val files: ScanModelFiles) {
       blueAt = { x, y -> uBuffer.get((y shr 1) * uRow + (x shr 1) * uStep).toInt() and 0xff },
       redAt = { x, y -> vBuffer.get((y shr 1) * vRow + (x shr 1) * vStep).toInt() and 0xff },
     )
-    val fields = mutableMapOf<String, Any>()
-    if (samplesColors) fields["colors"] = hex(colorGrid(pixels, files.colorColumns, files.colorRows))
-    if (resting) return fields
     input.rewind()
     input.asFloatBuffer().put(pixels)
     interpreter.run(input, output)
     val largest = output[0].maxOf { abs(it) }
     if (!largest.isFinite() || largest <= 0f) return null
     val picture = ByteArray(PICTURE_SIZE) { (output[0][it] / largest * 127).roundToInt().toByte() }
-    matchedAt = startedAt
-    fields["picture"] = hex(picture)
+    val fields = mutableMapOf<String, Any>("picture" to hex(picture))
     CardPictures.at(files.cards)?.let { cards ->
       fields["nearest"] =
         cards.nearest(picture, NEAREST_COUNT).map { mapOf("id" to it.id, "score" to it.score) }
+    }
+    if (files.colorColumns > 0 && files.colorRows > 0) {
+      fields["colors"] = hex(colorGrid(pixels, files.colorColumns, files.colorRows))
     }
     fields["pictureMs"] = (SystemClock.elapsedRealtime() - startedAt).toDouble()
     return fields

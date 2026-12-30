@@ -130,10 +130,6 @@ class CardTextReaderModule : Module() {
         view.energySymbols = enabled ?: false
       }
 
-      Prop("pictureRestMs") { view: CardTextCameraView, milliseconds: Double? ->
-        view.pictureRestMs = milliseconds?.toLong() ?: 0L
-      }
-
       Prop("scanModel") { view: CardTextCameraView, model: ScanModelRecord? ->
         view.setScanModel(
           model?.let {
