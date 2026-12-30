@@ -1,8 +1,9 @@
 import { useState } from "react"
-import { AccessibilityInfo } from "react-native"
+import { AccessibilityInfo, StyleSheet } from "react-native"
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
 import { State } from "react-native-gesture-handler"
 import { fireGestureHandler, getByGestureTestId } from "react-native-gesture-handler/jest-utils"
+import type { ReactTestInstance } from "react-test-renderer"
 
 import { CardFocusDialog } from "@/components/CardFocusDialog"
 import { saveCardDetails } from "@/features/decks/cardDetailsCache"
@@ -121,6 +122,27 @@ describe("CopySheets", () => {
     expect(screen.getByLabelText(/^DF/)).toBeTruthy()
     swipe(-200, 900)
     expect(screen.getByLabelText(/^DF/)).toBeTruthy()
+  })
+
+  it("hides the arrows and never turns the page when a card has only one printing", async () => {
+    catalogDb.replacePrintings("pokemon", [printing("df-10", "df", ["foil"])], "v2")
+    jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValueOnce(false)
+    renderCopy()
+    await act(async () => {})
+    expect(screen.queryByTestId("card-focus-printing-prev")).toBeNull()
+    expect(screen.queryByTestId("card-focus-printing-next")).toBeNull()
+
+    const strip = screen.getByTestId("card-focus-printing-strip")
+    fireEvent(strip, "layout", { nativeEvent: { layout: { width: 400, height: 500 } } })
+    act(() =>
+      fireGestureHandler(getByGestureTestId("card-focus-printing-pan"), [
+        { state: State.BEGAN, translationX: 0, velocityX: 0 },
+        { state: State.ACTIVE, translationX: -200, velocityX: -900 },
+        { state: State.END, translationX: -200, velocityX: -900 },
+      ]),
+    )
+    const pages = strip.children as ReactTestInstance[]
+    expect(pages.map((page) => StyleSheet.flatten(page.props.style).start)).toEqual(["0%"])
   })
 
   it("offers a guessed printing so the player can confirm it", () => {
