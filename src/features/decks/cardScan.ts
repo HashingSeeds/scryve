@@ -1,3 +1,5 @@
+import { BORDER_REGIONS, type CardBorder, type CardScanColorRegion } from "./cardBorder"
+
 const NAME_CHARACTERS = /[^\p{L}\p{N}\s'’,:!.&-]/gu
 const MANA_COSTS = /\{[^}]*\}/gu
 const MANA_COSTS_AND_NUMBERS = /\{[^}]*\}|(?<![\p{L}\p{N}])\p{N}+(?![\p{L}\p{N}])/gu
@@ -168,6 +170,7 @@ export type CollectorHint = {
   variantHint?: string
   // why: Revised prints its tap symbol text on two lines and every later early set on one; "tapSymbol" is a read too partial to tell.
   landWording?: "tapWords" | "tapSymbol" | "tapSymbolOneLine" | "tapSymbolTwoLines"
+  border?: CardBorder
   // why: set by scanHintForCard from the card's own printings (Magic) or parsed from "Illus. <name>" (Pokémon).
   artist?: string
 }
@@ -190,6 +193,7 @@ export interface CardScanSpec {
   readonly androidOcrBands?: readonly CardScanOcrBand[]
   readonly landTextBand?: CardScanOcrBand
   readonly artBand?: CardScanOcrBand
+  readonly colorRegions?: readonly CardScanColorRegion[]
   readonly stopWords: readonly string[]
   readonly exactStopWords?: readonly string[]
   readonly stopWordMinLength: number
@@ -695,6 +699,7 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
       { top: 0.69, bottom: 1 },
     ],
     landTextBand: { top: 0.6, bottom: 0.8 },
+    colorRegions: BORDER_REGIONS,
     stopWords: [
       "artifact",
       "battle",

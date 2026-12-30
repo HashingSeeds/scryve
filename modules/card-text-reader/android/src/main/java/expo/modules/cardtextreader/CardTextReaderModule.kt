@@ -160,6 +160,10 @@ class CardTextReaderModule : Module() {
         view.setCapture(capture)
       }
 
+      Prop("colorRegions") { view: CardTextCameraView, regions: List<Map<String, Any>>? ->
+        view.setColorRegions(regions)
+      }
+
       OnViewDestroys { view -> view.release() }
     }
   }

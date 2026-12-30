@@ -29,6 +29,17 @@ struct ReplayBand: Decodable {
   let languages: [String]?
 }
 
+struct ReplayColorRegion: Decodable {
+  let key: String
+  let left: Double
+  let right: Double
+  let top: Double
+  let bottom: Double
+  let cols: Double
+  let rows: Double
+  let subsamples: Double?
+}
+
 struct ReplaySpec: Decodable {
   let mode: String
   let profile: String?
@@ -36,6 +47,7 @@ struct ReplaySpec: Decodable {
   let artBand: [String: Double]?
   let cardAspect: Double
   let foilLanguages: [String]?
+  let colorRegions: [ReplayColorRegion]?
 }
 
 var replayFoilMatcher = FoilMatcher.make(languages: defaultFoilLanguages)
@@ -87,6 +99,7 @@ struct ReplayRecord: Codable {
   var artHash: String?
   var signature: String?
   var energy: [String: String]?
+  var regionColors: [String: String]?
 }
 
 func sha256Hex(_ data: Data) -> String {
@@ -299,33 +312,61 @@ func imageYCbCr(_ image: CGImage) -> (bytes: [UInt8], width: Int, height: Int)? 
   return (out, width, height)
 }
 
+typealias ReplayCorners = (topLeft: CGPoint, topRight: CGPoint, bottomLeft: CGPoint, bottomRight: CGPoint)
+
 // Same corner convention as lumaSampler: x right, y up, both normalized.
+func ycbcrSampler(_ image: CGImage) -> ((CGFloat, CGFloat) -> EnergyPixel)? {
+  guard let (bytes, width, height) = imageYCbCr(image) else { return nil }
+  return { vx, vy in
+    let bx = max(0, min(width - 1, Int((vx * CGFloat(width - 1)).rounded())))
+    let by = max(0, min(height - 1, Int(((1 - vy) * CGFloat(height - 1)).rounded())))
+    let index = (by * width + bx) * 3
+    return (Int(bytes[index]), Int(bytes[index + 1]), Int(bytes[index + 2]))
+  }
+}
+
 func energyImageSample(
   _ image: CGImage,
-  corners: (topLeft: CGPoint, topRight: CGPoint, bottomLeft: CGPoint, bottomRight: CGPoint) = (
+  corners: ReplayCorners = (
     CGPoint(x: 0, y: 1),
     CGPoint(x: 1, y: 1),
     CGPoint(x: 0, y: 0),
     CGPoint(x: 1, y: 0)
   )
 ) -> [String: String]? {
-  guard let (bytes, width, height) = imageYCbCr(image) else { return nil }
+  guard let pixelAt = ycbcrSampler(image) else { return nil }
   return energySample(
     topLeft: corners.topLeft,
     topRight: corners.topRight,
     bottomLeft: corners.bottomLeft,
     bottomRight: corners.bottomRight,
-    lumaAt: { vx, vy in
-      let bx = max(0, min(width - 1, Int((vx * CGFloat(width - 1)).rounded())))
-      let by = max(0, min(height - 1, Int(((1 - vy) * CGFloat(height - 1)).rounded())))
-      return Int(bytes[(by * width + bx) * 3])
-    },
-    pixelAt: { vx, vy in
-      let bx = max(0, min(width - 1, Int((vx * CGFloat(width - 1)).rounded())))
-      let by = max(0, min(height - 1, Int(((1 - vy) * CGFloat(height - 1)).rounded())))
-      let index = (by * width + bx) * 3
-      return (Int(bytes[index]), Int(bytes[index + 1]), Int(bytes[index + 2]))
-    }
+    lumaAt: { pixelAt($0, $1).y },
+    pixelAt: pixelAt
+  )
+}
+
+// why: regions can sit outside the outline, so they sample the photo the card was found in, never a crop.
+func colorRegionSample(
+  _ image: CGImage,
+  card: VNRectangleObservation,
+  spec: ReplaySpec
+) -> [String: String]? {
+  let regions = parseColorRegions(spec.colorRegions?.map { region in
+    var item: [String: Any] = [
+      "key": region.key, "left": region.left, "right": region.right, "top": region.top,
+      "bottom": region.bottom, "cols": region.cols, "rows": region.rows,
+    ]
+    if let subsamples = region.subsamples { item["subsamples"] = subsamples }
+    return item
+  })
+  guard !regions.isEmpty, let pixelAt = ycbcrSampler(image) else { return nil }
+  return colorRegionCells(
+    regions,
+    topLeft: card.topLeft,
+    topRight: card.topRight,
+    bottomLeft: card.bottomLeft,
+    bottomRight: card.bottomRight,
+    pixelAt: pixelAt
   )
 }
 
@@ -482,7 +523,8 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
       bottomLines: bottomLines,
       artHash: hashes.artHash,
       signature: hashes.signature,
-      energy: spec.profile == "pokemon_tcg" ? energyImageSample(hashImage) : nil
+      energy: spec.profile == "pokemon_tcg" ? energyImageSample(hashImage) : nil,
+      regionColors: colorRegionSample(image, card: found, spec: spec)
     )
   }
 
@@ -705,7 +747,8 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
     bottomLines: bottomLines,
     artHash: hashedArt,
     signature: signature,
-    energy: energy
+    energy: energy,
+    regionColors: colorRegionSample(workingImage, card: card, spec: spec)
   )
 }
 

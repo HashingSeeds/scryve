@@ -85,9 +85,11 @@ describe("replay parity with the camera module", () => {
     expect(replaySource).toContain("ocrBandRegion(")
     expect(replaySource).toContain("artHash(")
     expect(replaySource).toContain("faceSignature(")
+    expect(replaySource).toContain("colorRegionCells(")
     expect(replaySource).not.toMatch(/^func ocrBandRegion/m)
     expect(replaySource).not.toMatch(/^func artHash/m)
     expect(replaySource).not.toMatch(/^func faceSignature/m)
+    expect(replaySource).not.toMatch(/^func colorRegionCells/m)
   })
 
   it("samples the Basic Energy grids the matcher reads, on both platforms", () => {

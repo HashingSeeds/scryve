@@ -152,6 +152,10 @@ public class CardTextReaderModule: Module {
             model: $0.model, cards: $0.cards, colorColumns: $0.colorColumns, colorRows: $0.colorRows)
         })
       }
+
+      Prop("colorRegions") { (view: CardTextCameraView, regions: [[String: Any]]?) in
+        view.setColorRegions(regions)
+      }
     }
   }
 }
