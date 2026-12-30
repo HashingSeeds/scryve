@@ -6,6 +6,8 @@ import { Button } from "@/components/Button"
 import { ListItem } from "@/components/ListItem"
 import { Text } from "@/components/Text"
 import { Switch } from "@/components/Toggle/Switch"
+import { scanEvalSettings, scanEvalsOffered } from "@/features/decks/scanEvals"
+import { ScanEvalSettings } from "@/features/decks/ScanEvalSettings"
 import { APP_INFO_FIELDS, appInfoLine, readAppInfo } from "@/features/updates/appInfo"
 import {
   backToPreview,
@@ -21,7 +23,7 @@ import { analyticsId } from "@/utils/analytics"
 
 import { SettingsPage } from "./SettingsPage"
 
-const BETA_UNLOCK_TAPS = 5
+const UNLOCK_TAPS = 5
 
 export interface AboutScreenProps {
   onBack: () => void
@@ -65,7 +67,7 @@ export function AboutScreen({
               accessibilityLabel={appInfoLine(field, value)}
               text={appInfoLine(field, shorten ? `${value.slice(0, 12)}…` : value)}
               onPress={
-                field === "version" && isStoreBuild()
+                field === "version" && (isStoreBuild() || scanEvalsOffered())
                   ? () => setVersionTaps((taps) => taps + 1)
                   : undefined
               }
@@ -79,16 +81,21 @@ export function AboutScreen({
           <Text size="xs" tone="dim" tx="account:settings.appInfo.analyticsIdHint" />
         </View>
       ) : null}
-      {isStoreBuild() && (beta || versionTaps >= BETA_UNLOCK_TAPS) ? (
+      {isStoreBuild() && (beta || versionTaps >= UNLOCK_TAPS) ? (
         <Switch
           testID="beta-updates-switch"
           labelTx="account:settings.beta.label"
           helperTx="account:settings.beta.helper"
           value={beta}
           onValueChange={(value) => {
-            if (setBetaUpdates(value)) setBeta(value)
+            if (!setBetaUpdates(value)) return
+            setBeta(value)
+            setVersionTaps(0)
           }}
         />
+      ) : null}
+      {scanEvalsOffered() && (scanEvalSettings().on || versionTaps >= UNLOCK_TAPS) ? (
+        <ScanEvalSettings />
       ) : null}
       {canOpenPrPreview() && isPrChannel(Updates.channel) ? (
         <Button

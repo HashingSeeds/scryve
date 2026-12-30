@@ -27,6 +27,24 @@ public class CardTextReaderModule: Module {
       return folder.absoluteString
     }
 
+    Constant("canCaptureScans") { true }
+
+    AsyncFunction("zipDirectory") { (from: URL, to: URL) in
+      var coordinationError: NSError?
+      var copyError: Error?
+      NSFileCoordinator().coordinate(
+        readingItemAt: from, options: .forUploading, error: &coordinationError
+      ) { zipped in
+        do {
+          try? FileManager.default.removeItem(at: to)
+          try FileManager.default.copyItem(at: zipped, to: to)
+        } catch {
+          copyError = error
+        }
+      }
+      if let error = coordinationError ?? copyError { throw error }
+    }
+
     AsyncFunction("prepareHaptics") {
       self.addedHaptic.prepare()
       self.hitHaptic.prepare()
@@ -118,6 +136,10 @@ public class CardTextReaderModule: Module {
 
       Prop("faceSignatures") { (view: CardTextCameraView, enabled: Bool?) in
         view.setFaceSignatures(enabled ?? true)
+      }
+
+      Prop("capture") { (view: CardTextCameraView, capture: [String: Any]?) in
+        view.setCapture(capture)
       }
 
       Prop("energySymbols") { (view: CardTextCameraView, enabled: Bool?) in

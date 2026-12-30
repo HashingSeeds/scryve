@@ -67,7 +67,18 @@ export type CardPhotoText = {
   // why: colorColumns x colorRows cells of red, green and blue bytes, as hex.
   colors?: string
   pictureMs?: number
+  capture?: CardCaptureNote
   detection?: { rectangles: CardRectangle[]; thermal?: "nominal" | "fair" | "serious" | "critical" }
+}
+
+export type CardCaptureNote = { video?: string; videoMs?: number; frame?: string }
+
+export type CardCaptureOptions = {
+  directory: string
+  videoBitsPerSecond: number
+  videoShortSide: number
+  frameEveryMs: number
+  frameQuality: number
 }
 
 export type CardCameraCapabilities = {
@@ -101,6 +112,7 @@ type CardTextCameraProps = ViewProps & {
   faceSignatures?: boolean
   energySymbols?: boolean
   scanModel?: ScanModel
+  capture?: CardCaptureOptions
   onText: (event: { nativeEvent: CardPhotoText }) => void
   onCapabilities?: (event: { nativeEvent: CardCameraCapabilities }) => void
 }
@@ -111,6 +123,8 @@ type CardTextReaderModule = {
   haptic?: (kind: "added") => Promise<void>
   prepareHaptics?: () => Promise<void>
   supportsJapaneseCardText?: boolean
+  canCaptureScans?: boolean
+  zipDirectory?: (from: string, to: string) => Promise<void>
   getJapaneseOcrStatus?: () => Promise<JapaneseOcrStatus>
   downloadJapaneseOcr?: () => Promise<void>
   scanModelFolder?: string
@@ -127,6 +141,13 @@ export const scanModelFolder = nativeModule?.scanModelFolder
 
 export const scorePrintings = (cards: string, picture: string, ids: readonly string[]) =>
   nativeModule?.scorePrintings?.(cards, picture, ids).map((score) => score ?? undefined) ?? []
+
+/** why: updates reach binaries from before scans could be recorded. */
+export const canCaptureScans = Boolean(nativeModule?.canCaptureScans)
+
+export async function zipDirectory(from: string, to: string) {
+  await nativeModule?.zipDirectory?.(from, to)
+}
 
 /** why: iOS Vision (16.4+) has scoped Japanese OCR; Android requires a binary with ML Kit Japanese + Play Services; web has no native reader. */
 export function supportsJapaneseCardText(

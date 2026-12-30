@@ -126,6 +126,13 @@ export default {
       label: "베타 업데이트",
       helper: "정식 출시 전 업데이트를 먼저 받습니다. 불안정할 수 있습니다.",
     },
+    scanEvals: {
+      label: "평가용 스캔 녹화",
+      helper: "스캔하는 동안 소리 없이 카메라를 녹화해 스캔 라이브러리로 전송합니다.",
+      sendTo: "전송 대상",
+      share: "아직 전송되지 않음: {{megabytes}} MB. 다른 방법으로 공유",
+      shareUnanswered: "확인되지 않은 라벨: {{megabytes}} MB. 확인 없이 공유",
+    },
     backToPreview: "미리보기로 돌아가기",
     backToPreviewFailed: "미리보기로 돌아갈 수 없습니다. 다시 시도하세요.",
     copyDebugInfo: "디버그 정보 복사",

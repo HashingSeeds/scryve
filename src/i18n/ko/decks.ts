@@ -414,6 +414,14 @@ export default {
   },
   cardScan: {
     title: "카드 스캔",
+    evals: {
+      recording: "● {{system}}",
+      title: "라벨이 맞나요?",
+      detail: "이 녹화는 스캔 라이브러리로 전송됩니다.",
+      confirm: "라벨 맞음",
+      unchecked: "확인 없이 전송",
+      delete: "녹화 삭제",
+    },
     loading: "카드 이름 불러오는 중…",
     catalogOffline: "온라인에 연결해 카드 이름을 받으세요",
     catalogRetry: "다운로드 실패. 다시 시도",

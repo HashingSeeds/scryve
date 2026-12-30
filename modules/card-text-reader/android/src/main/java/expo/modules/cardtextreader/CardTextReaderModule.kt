@@ -9,6 +9,9 @@ import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import java.io.File
 import java.net.URI
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class ScanModelRecord : Record {
   @Field val model: String = ""
@@ -23,6 +26,21 @@ class CardTextReaderModule : Module() {
 
     Constant("supportsJapaneseCardText") {
       isJapaneseCardTextSupported(appContext.reactContext)
+    }
+
+    Constant("canCaptureScans") { true }
+
+    AsyncFunction("zipDirectory") { from: Uri, to: Uri ->
+      val files = File(from.path!!).listFiles().orEmpty().filter { it.isFile }
+      ZipOutputStream(File(to.path!!).outputStream().buffered()).use { zip ->
+        // why: video and JPEGs are already compressed, so squeezing them again only costs time.
+        zip.setLevel(Deflater.NO_COMPRESSION)
+        for (file in files) {
+          zip.putNextEntry(ZipEntry(file.name))
+          file.inputStream().use { it.copyTo(zip) }
+          zip.closeEntry()
+        }
+      }
     }
 
     AsyncFunction("getJapaneseOcrStatus") { promise: Promise ->
@@ -136,6 +154,10 @@ class CardTextReaderModule : Module() {
             ScanModelFiles(File(URI(it.model)), File(URI(it.cards)), it.colorColumns, it.colorRows)
           },
         )
+      }
+
+      Prop("capture") { view: CardTextCameraView, capture: Map<String, Any>? ->
+        view.setCapture(capture)
       }
 
       OnViewDestroys { view -> view.release() }

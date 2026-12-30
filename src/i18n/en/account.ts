@@ -145,6 +145,16 @@ const account = {
       // hi: “नए अपडेट बाकी लोगों से पहले पाएँ। इनमें गड़बड़ हो सकती है।” (बाकी सबसे पहले reads as “first of all”.)
       helper: "Gets unreleased updates before everyone else. They may be unstable.",
     },
+    // A hidden setting for the people building Scryve. "Evals" are recorded scans used to test the card scanner.
+    scanEvals: {
+      label: "Record scans for evals",
+      helper: "Records the camera while you scan, without sound, and sends it to the scan library.",
+      // Label of a field for a web address.
+      sendTo: "Send to",
+      share: "Not sent yet: {{megabytes}} MB. Share it another way",
+      // A recording left behind when the app closed before asking whether its labels were right.
+      shareUnanswered: "Labels never checked: {{megabytes}} MB. Share it unchecked",
+    },
     backToPreview: "Back to preview",
     backToPreviewFailed: "Could not go back to preview. Try again.",
     copyDebugInfo: "Copy debug info",

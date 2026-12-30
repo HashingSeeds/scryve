@@ -19,6 +19,7 @@ import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCase
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -89,9 +90,12 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private var pendingSceneChangedForTimer = false
   private var focusedGuide = false
   private var torchCurrentlyOn = false
+  private var captureOptions: CardCaptureOptions? = null
+  @Volatile private var recorder: CardScanRecorder? = null
 
   @Volatile var active = false
     set(value) {
+      if (field != value) appContext.mainQueue.launch { recorder?.setPaused(!value) }
       field = value
       if (!value) {
         acquisitionTimer.reset()
@@ -202,6 +206,17 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       matcherFiles = files
       matcher?.close()
       matcher = files?.let { runCatching { CardMatcher(it) }.getOrNull() }
+    }
+  }
+
+  fun setCapture(raw: Map<String, Any>?) {
+    val options = parseCaptureOptions(raw)
+    if (options == captureOptions) return
+    captureOptions = options
+    appContext.mainQueue.launch {
+      recorder?.finish()
+      recorder = options?.let { CardScanRecorder(context, it) }
+      if (recorder?.videoCapture != null) cameraProvider?.let(::bind)
     }
   }
 
@@ -316,12 +331,24 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
       .build()
       .also { it.setAnalyzer(analysisExecutor, ::analyze) }
-    val group = UseCaseGroup.Builder().addUseCase(preview).addUseCase(analysis).build()
-    provider.unbindAll()
-    val bound = provider.bindToLifecycle(activity, CameraSelector.DEFAULT_BACK_CAMERA, group)
+    fun bindGroup(video: UseCase?): Camera {
+      val group = UseCaseGroup.Builder().addUseCase(preview).addUseCase(analysis)
+        .apply { video?.let(::addUseCase) }
+        .build()
+      provider.unbindAll()
+      useCases = group
+      return provider.bindToLifecycle(activity, CameraSelector.DEFAULT_BACK_CAMERA, group)
+    }
+    val video = recorder?.videoCapture
+    // why: a phone that can't run preview, reading and video together still scans, without video.
+    val withVideo = video?.let { runCatching { bindGroup(it) }.getOrNull() }
+    val bound = withVideo ?: bindGroup(null)
     camera = bound
     cameraProvider = provider
-    useCases = group
+    if (withVideo != null) {
+      recorder?.setPaused(!active)
+      runCatching { recorder?.start() }
+    }
     applyZoom()
     applyTorch()
     emitCapabilities(bound)
@@ -408,6 +435,9 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       frame.close()
       return
     }
+    val capture = runCatching {
+      recorder?.note(image, frame.width, frame.height, rotation, now)
+    }.getOrNull()
     val bands = configuredOcrBands
     val sceneChangedForTimer = pendingSceneChangedForTimer
     pendingSceneChangedForTimer = false
@@ -526,6 +556,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
             if (faceSignatureFields != null) photo.putAll(faceSignatureFields)
             if (energy != null) photo["energy"] = energy
             if (matching.isSuccessful) matching.result?.let(photo::putAll)
+            if (capture != null) photo["capture"] = capture
             if (pendingSceneChanged) {
               photo["sceneChanged"] = true
               pendingSceneChanged = false
@@ -563,6 +594,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
             "processingMs" to (SystemClock.elapsedRealtime() - now).toDouble(),
             "detection" to mapOf("rectangles" to detection.rectangles.map(::describe), "thermal" to heat),
           )
+          if (capture != null) photo["capture"] = capture
           if (pendingSceneChanged) {
             photo["sceneChanged"] = true
             pendingSceneChanged = false
@@ -694,6 +726,8 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     pendingSceneChangedForTimer = false
     motionGate.reset()
     acquisitionTimer.reset()
+    recorder?.finish()
+    recorder = null
     camera?.cameraControl?.enableTorch(false)
     camera = null
     useCases?.let { group -> cameraProvider?.unbind(*group.useCases.toTypedArray()) }

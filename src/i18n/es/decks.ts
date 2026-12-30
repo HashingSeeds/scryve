@@ -440,6 +440,14 @@ export default {
   },
   cardScan: {
     title: "Escanear cartas",
+    evals: {
+      recording: "● {{system}}",
+      title: "¿Son correctas las etiquetas?",
+      detail: "Esta grabación va a la biblioteca de escaneos.",
+      confirm: "Etiquetas correctas",
+      unchecked: "Enviar sin revisar",
+      delete: "Eliminar grabación",
+    },
     loading: "Cargando nombres de cartas…",
     catalogOffline: "Conéctate para obtener nombres de cartas",
     catalogRetry: "Error de descarga. Reintentar",

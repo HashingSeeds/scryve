@@ -128,6 +128,14 @@ export function prereleaseBuild() {
   )
 }
 
+/** why: turning beta on names the channel before any beta code runs: until the restart, and after an offline one that falls back to the store's bundle. */
+export function runningPrereleaseBuild() {
+  const runsStoreCode =
+    Updates.channel === "production" ||
+    (Updates.channel === BETA_CHANNEL && (Updates.isEmbeddedLaunch || Updates.isEmergencyLaunch))
+  return prereleaseBuild() && !runsStoreCode
+}
+
 export function isPrChannel(channel: string | null | undefined): channel is string {
   return !!channel && PR_CHANNEL.test(channel)
 }
