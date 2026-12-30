@@ -649,23 +649,23 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     request.maximumObservations = 6
     let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .right)
     try? handler.perform([request])
-    let results = request.results ?? []
-    let found = results.filter { rejection($0, aspect: aspect) == nil }.min {
+    var results = request.results ?? []
+    var found = results.filter { rejection($0, aspect: aspect) == nil }.min {
       abs(widthOverHeight($0) - aspect) < abs(widthOverHeight($1) - aspect)
     }
-    return (
-      found ?? detectDocument(handler, aspect: aspect),
-      results.map { describe($0, aspect: aspect) }
-    )
+    if found == nil, let document = detectDocument(handler) {
+      results.append(document)
+      if rejection(document, aspect: aspect) == nil { found = document }
+    }
+    return (found, results.map { describe($0, aspect: aspect) })
   }
 
   /// Finds cards whose edges the rectangle finder can't see, like a black border on a dark table.
-  private func detectDocument(_ handler: VNImageRequestHandler, aspect: CGFloat) -> VNRectangleObservation? {
+  private func detectDocument(_ handler: VNImageRequestHandler) -> VNRectangleObservation? {
     let request = VNDetectDocumentSegmentationRequest()
     try? handler.perform([request])
     guard
       let quad = request.results?.first,
-      rejection(quad, aspect: aspect) == nil,
       cornerSkew(onScreen(corners(quad))) <= maxCornerSkew
     else { return nil }
     let center = midpoint(corners(quad))
