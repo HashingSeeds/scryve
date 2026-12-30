@@ -48,11 +48,11 @@ import {
   ruleContext,
   rulePreviewText,
   ruleReferences,
-  searchRules,
   type ComprehensiveRules,
   type GlossaryEntry,
   type Rule,
   type RuleChapter,
+  type RuleSearchResult,
   type RuleSection,
 } from "@/features/rules/comprehensiveRules"
 import { RULES_TEXT_IN_APP, type TextRules } from "@/features/rules/gameRules"
@@ -65,6 +65,7 @@ import {
 } from "@/features/rules/localCards"
 import { recentRules, rememberRule } from "@/features/rules/recentRules"
 import { useComprehensiveRules } from "@/features/rules/rulesSource"
+import { useRuleSearch } from "@/features/rules/useRuleSearch"
 import { useRulesSearchAnalytics } from "@/features/rules/useRulesSearchAnalytics"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -145,6 +146,7 @@ function homeRows(
   {
     tab,
     query,
+    results,
     open,
     recent,
     cards,
@@ -153,6 +155,7 @@ function homeRows(
   }: {
     tab: Tab
     query: string
+    results: readonly RuleSearchResult[]
     open: ReadonlySet<string>
     recent: string[]
     cards: readonly LocalCard[]
@@ -161,7 +164,7 @@ function homeRows(
   },
 ): Row[] {
   if (query.trim()) {
-    const found = searchRules(rules, query).map((result): Row =>
+    const found = results.map((result): Row =>
       result.kind === "term"
         ? {
             kind: "term",
@@ -272,14 +275,15 @@ export function RulesScreen({
     return searchKeywordReminders(system, query).filter((hit) => !source.keyword?.(rules, hit.term))
   }, [query, remindersVersion, ruleId, rules, source, system])
   useFocusEffect(useCallback(() => setRecent(recentRules(source.cacheKey)), [source.cacheKey]))
+  const results = useRuleSearch(system, source, rules, ruleId ? "" : query)
   const rows = useMemo(
     () =>
       !rules
         ? []
         : ruleId
           ? readerRows(rules, ruleId)
-          : homeRows(rules, { tab, query, open, recent, cards, rulings, reminders }),
-    [rules, ruleId, tab, query, open, recent, cards, rulings, reminders],
+          : homeRows(rules, { tab, query, results, open, recent, cards, rulings, reminders }),
+    [rules, ruleId, tab, query, results, open, recent, cards, rulings, reminders],
   )
   const targetIndex = rows.findIndex((row) => row.kind === "rule" && row.target)
   const activeEntry = entryKey ?? ruleId ?? "home"

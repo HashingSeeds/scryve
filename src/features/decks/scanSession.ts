@@ -105,7 +105,7 @@ export type ScanSessionState = {
   scanIdByKey: Map<string, number>
   seenAt: Map<string, number>
   lastFrameKey?: string
-  starSeen?: { setCode: string; collectorNumber: string; at: number }
+  starSeen?: { setCode: string; collectorNumber: string; at: number; onOwnStrip: boolean }
   languageRead?: { key: string; last?: string; agreed?: string }
   tokenTitle?: { name: string; at: number }
   rivalToken?: string
@@ -256,20 +256,81 @@ export function holdRescan(
   holdCameraAdd(state, key, target.id)
 }
 
-function primaryFoilStar(profile: CollectorScanProfile, lines: readonly CardTextLine[]): boolean {
-  const collectorLines = lines.filter((line) => {
-    const parsed = collectorHintFromCardBottom([line.text], profile)
-    return Boolean(parsed.setCode || parsed.language || parsed.isFoilStar || line.foilStar)
-  })
-  if (collectorLines.length === 0) return false
-  // why: pick the lowest line in the frame so a foil card peeking above cannot override this card's collector strip; the parsed set hint can come from that card, so it must not steer the pick.
-  let primary = collectorLines[0]
-  for (let i = 1; i < collectorLines.length; i += 1) {
-    if (collectorLines[i].y > primary.y) primary = collectorLines[i]
-  }
-  return Boolean(
-    primary.foilStar || collectorHintFromCardBottom([primary.text], profile).isFoilStar,
+const lineMiddle = (line: CardTextLine) => line.y + line.height / 2
+
+function isSetLine(profile: CollectorScanProfile, line: CardTextLine) {
+  const { setCode, language } = collectorHintFromCardBottom([line.text], profile)
+  return Boolean(setCode || language)
+}
+
+function primaryFoilStar(profile: CollectorScanProfile, lines: readonly CardTextLine[]) {
+  const isStarred = (line: CardTextLine) =>
+    Boolean(line.foilStar || collectorHintFromCardBottom([line.text], profile).isFoilStar)
+  const setLines = lines
+    .filter((line) => isStarred(line) || isSetLine(profile, line))
+    .sort((a, b) => b.y - a.y)
+  const starredSet = collectorHintFromCardBottom(
+    setLines.filter(isStarred).map((line) => line.text),
+    profile,
+  ).setCode
+  const unstarredWithoutLanguage = lines.some(
+    (line) =>
+      !isStarred(line) && starredSet && numberAndSetWithoutLanguage(profile, line) === starredSet,
   )
+  if (unstarredWithoutLanguage) return undefined
+  const numbered = setLines.filter(
+    (line) => numberBeforeSet(profile, line) ?? numberOver(profile, lines, line),
+  )
+  if (numbered.length > 0) return numbered.every(isStarred) ? numbered[0] : undefined
+  const lowest = setLines[0]
+  if (!lowest || !isStarred(lowest)) return undefined
+  const anotherCardsNumberInView = lines.some(
+    (line) =>
+      lineMiddle(line) < lineMiddle(lowest) && leftEdgeNumber(profile, line, lowest) !== undefined,
+  )
+  return anotherCardsNumberInView ? undefined : lowest
+}
+
+function numberAndSetWithoutLanguage(profile: CollectorScanProfile, line: CardTextLine) {
+  const { collectorNumber, candidateSetCodes } = collectorHintFromCardBottom([line.text], profile)
+  return collectorNumber && printsMagicRarity([line.text]) ? candidateSetCodes?.[0] : undefined
+}
+
+function numberBeforeSet(profile: CollectorScanProfile, line: CardTextLine) {
+  const { setCode, language } = collectorHintFromCardBottom([line.text], profile)
+  if (!setCode) return undefined
+  const beforeSet = line.text.slice(0, line.text.toLowerCase().indexOf(setCode))
+  const setLine = `${setCode} ${language}`.toUpperCase()
+  return collectorHintFromCardBottom([beforeSet, setLine], profile).collectorNumber
+}
+
+function leftEdgeNumber(profile: CollectorScanProfile, line: CardTextLine, setLine: CardTextLine) {
+  if (line === setLine || isSetLine(profile, line)) return undefined
+  if (Math.abs(setLine.x - line.x) > setLine.height * 3) return undefined
+  const own = collectorHintFromCardBottom([setLine.text], profile).collectorNumber
+  const { collectorNumber } = collectorHintFromCardBottom([line.text, setLine.text], profile)
+  return collectorNumber === own ? undefined : collectorNumber
+}
+
+function numberOver(
+  profile: CollectorScanProfile,
+  lines: readonly CardTextLine[],
+  setLine: CardTextLine,
+) {
+  return lines
+    .filter(
+      (line) =>
+        lineMiddle(line) - lineMiddle(setLine) <= setLine.height &&
+        lineMiddle(setLine) - lineMiddle(line) <= Math.max(line.height, setLine.height) * 1.5 &&
+        !lines.some(
+          (other) =>
+            lineMiddle(other) > Math.min(lineMiddle(line), lineMiddle(setLine)) &&
+            lineMiddle(other) < Math.max(lineMiddle(line), lineMiddle(setLine)) &&
+            isSetLine(profile, other),
+        ),
+    )
+    .map((line) => leftEdgeNumber(profile, line, setLine))
+    .find((number) => number !== undefined)
 }
 
 function starMatches(
@@ -328,6 +389,7 @@ export function planUpgrade(
     frameHasFoilStar: boolean
     lockedSet: string
     contradicted: boolean
+    starIsOwn?: boolean
     artHash?: string
     faceSignature?: string
     now: number
@@ -340,7 +402,8 @@ export function planUpgrade(
   if (!last || last.name !== input.name) return
   const { printed } = last
   const bottomHint = { ...input.bottomHint, ...printed }
-  if (input.now - last.acceptedAt > IN_FRAME_UPGRADE_WINDOW_MS) return
+  const late = input.now - last.acceptedAt > IN_FRAME_UPGRADE_WINDOW_MS
+  if (late && !input.starIsOwn) return
   const gameFinishes = systemCommerceCapabilities(game).finishes
   const lastPrinting = last.printingId ? catalogDb.getPrinting(game, last.printingId) : undefined
   const lastFinish =
@@ -386,7 +449,7 @@ export function planUpgrade(
   const wantsEraRefine =
     PRINTING_EVIDENCE_RANK[last.evidence] < PRINTING_EVIDENCE_RANK.setOrNumber &&
     eraMisses(lastPrinting) > 0
-  const wantsPrintingRefine = refinesEvidence(evidence) || wantsEraRefine
+  const wantsPrintingRefine = !late && (refinesEvidence(evidence) || wantsEraRefine)
   // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
   const wantsArtRefine = Boolean(
     (input.artHash || input.faceSignature) && last.printingId && !last.symbolOnly,
@@ -415,7 +478,7 @@ export function planUpgrade(
         ...(effectiveVariantHint ? { variantHint: effectiveVariantHint } : {}),
       }
   // why: a foil star or language upgrade resolves against the symbol's guessed set and number, where a face match would only pick among that guess's siblings.
-  const visualMatch = !last.symbolOnly || wantsPrintingRefine
+  const visualMatch = !late && (!last.symbolOnly || wantsPrintingRefine)
   const refined = resolveScannedPrinting(
     game,
     input.name,
@@ -640,29 +703,48 @@ export function stepScanSession(
   else state.languageRead = undefined
   const readLastFrame = state.lastFrameKey
   state.lastFrameKey = match && scanFrameKey(profile, match.name, frameHint)
-  const frameHasFoilStar =
-    !upsideDown &&
-    Boolean(systemCommerceCapabilities(game).foilStarDetection) &&
-    primaryFoilStar(profile, frameRead.bottomLineObjects)
-  if (frameHasFoilStar) {
+  const starLine =
+    !upsideDown && systemCommerceCapabilities(game).foilStarDetection
+      ? primaryFoilStar(profile, frameRead.bottomLineObjects)
+      : undefined
+  const frameHasFoilStar = Boolean(starLine)
+  if (starLine) {
     // why: the star often shows only when the card tilts and its name leaves the frame, so the set and collector number on the starred strip identify the card instead.
     const hint = collectorHintFromCardBottom(frameBottomLines, profile)
     const setCode = (hint.setCode || lockedSet).toLowerCase()
     if (setCode && hint.collectorNumber) {
+      const last = state.lastAccepted
+      const strip = collectorHintFromCardBottom([starLine.text], profile)
+      const stripNumber =
+        numberOver(profile, frameRead.bottomLineObjects, starLine) ?? strip.collectorNumber
+      const onOwnStrip =
+        strip.setCode !== undefined &&
+        strip.setCode === hint.setCode &&
+        stripNumber !== undefined &&
+        collectorKey(stripNumber) === collectorKey(hint.collectorNumber)
+      const starredBefore = state.starSeen?.onOwnStrip && starMatches(state, last, now)
       state.starSeen = {
         setCode: hint.isToken ? `t${setCode}` : setCode,
         collectorNumber: collectorKey(hint.collectorNumber),
         at: now,
+        onOwnStrip,
       }
-      const last = state.lastAccepted
-      if (last?.finish === "nonfoil" && !ctx.finishLocked && starMatches(state, last, now))
+      if (last?.finish === "nonfoil" && !ctx.finishLocked && starMatches(state, last, now)) {
+        const starIsOwn =
+          starredBefore &&
+          onOwnStrip &&
+          state.held !== undefined &&
+          scanFrameName(state.held) === last.name &&
+          state.heldScanId === last.id
         upgrade({
           name: last.name,
           bottomHint: {},
           frameHasFoilStar: true,
           lockedSet: "",
           contradicted: false,
+          starIsOwn,
         })
+      }
     }
   }
   if (!rowsFromCardTop.length && !read) {

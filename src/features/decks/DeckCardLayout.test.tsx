@@ -4,6 +4,8 @@ import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { CardFocusDialog } from "@/components/CardFocusDialog"
 import { DeckListSkeleton } from "@/components/DeckLoadingState"
+import { Text } from "@/components/Text"
+import * as cardPricing from "@/features/collection/cardPricing"
 import { PrintingList } from "@/features/collection/PrintingList"
 import { CARD_META_STRIP_HEIGHT, CardMetaStrip } from "@/features/decks/CardMetaStrip"
 import { DeckCardList } from "@/features/decks/DeckCardList"
@@ -14,9 +16,11 @@ import type { BoardModes } from "@/features/modes/useBoardModes"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 
+const mockImageLookup = jest.fn().mockResolvedValue([])
+
 jest.mock("convex/react", () => ({
   useConvex: () => ({
-    action: jest.fn().mockResolvedValue([]),
+    action: mockImageLookup,
     query: jest.fn().mockResolvedValue(null),
   }),
   useAction: () => jest.fn().mockResolvedValue([]),
@@ -65,7 +69,7 @@ describe("CardMetaStrip and DeckCardRow layout stability", () => {
 
     view.rerender(
       <ThemeProvider initialContext="dark">
-        <CardMetaStrip priceCents={250} owned={1} needed={1} reserveSpace />
+        <CardMetaStrip price={{ cents: 250 }} owned={1} needed={1} reserveSpace />
       </ThemeProvider>,
     )
 
@@ -114,7 +118,7 @@ describe("CardMetaStrip and DeckCardRow layout stability", () => {
           format="commander"
           editing={false}
           subtitle="Artifact"
-          priceCents={250}
+          price={{ cents: 250 }}
           owned={1}
           needed={1}
           reserveMetaSpace
@@ -190,6 +194,33 @@ describe("DeckCardList ownership header stability", () => {
   })
 })
 
+describe("DeckCardList search", () => {
+  it("keeps the same field and everything above it while searching", () => {
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <DeckCardList
+          header={<Text testID="deck-header" text="Dad's Deck" />}
+          actions={{ lead: { label: "Play", testID: "start-game", onPress: jest.fn() } }}
+          game="mtg"
+          format="commander"
+          cards={[SAMPLE_CARD]}
+          analysis={undefined}
+          canAdd={false}
+          onFocus={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    const input = view.getByTestId("deck-search-input")
+
+    fireEvent(input, "focus")
+    fireEvent.changeText(input, "sol")
+
+    expect(view.getByTestId("deck-search-input")).toBe(input)
+    expect(view.getByTestId("deck-header")).toBeTruthy()
+    expect(view.getByTestId("start-game")).toBeTruthy()
+  })
+})
+
 describe("ModesDialog PlaneImage layout reservation", () => {
   it("reserves landscape aspect ratio before onLayout fires", () => {
     const modes: BoardModes = {
@@ -256,7 +287,7 @@ describe("PrintingList grid onLayout stability", () => {
                 finishes: ["nonfoil"],
               },
             ]}
-            priceCents={() => 150}
+            price={() => ({ cents: 150 })}
             onPick={jest.fn()}
           />
         </Profiler>
@@ -280,6 +311,48 @@ describe("CardFocusDialog async details layout stability", () => {
     quantity: 1,
     boardLabel: "Catalog",
   }
+
+  it("never shows the first printing's art under another printing", () => {
+    const printing = (id: string, images: object) => ({
+      printingId: id,
+      cardId: id,
+      name: card.name,
+      setCode: id,
+      setName: id,
+      collectorNumber: "1",
+      ...images,
+    })
+    mockImageLookup.mockClear()
+    const list = jest
+      .spyOn(cardPricing, "listCardPrintings")
+      .mockReturnValue([
+        printing(card.cardId, { imageUrl: card.imageUrl }),
+        printing("small-only", { smallImageUrl: "https://cards.example/other-small.jpg" }),
+        printing("no-art", {}),
+      ] as ReturnType<typeof cardPricing.listCardPrintings>)
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardFocusDialog
+          card={{ ...card, smallImageUrl: "https://cards.example/first-small.jpg" }}
+          pricing="prominent"
+          visible
+          onClose={jest.fn()}
+          onDismissed={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.getByTestId("card-focus-image").props.placeholder).toMatchObject([
+      { uri: "https://cards.example/first-small.jpg" },
+    ])
+    fireEvent.press(view.getByTestId("card-focus-printing-next"))
+    expect(view.getByTestId("card-focus-image").props.source).toMatchObject([
+      { uri: "https://cards.example/other-small.jpg" },
+    ])
+    fireEvent.press(view.getByTestId("card-focus-printing-next"))
+    expect(view.queryByTestId("card-focus-image")).toBeNull()
+    expect(mockImageLookup).not.toHaveBeenCalled()
+    list.mockRestore()
+  })
 
   it("defers CardRulings until async card details settle so oracle text does not shift rulings down", () => {
     const view = render(

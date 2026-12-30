@@ -3,8 +3,9 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { setTimeout as wait } from "node:timers/promises"
 
+import { cardEffectIndex } from "../../convex/lib/cardEffects"
 import { fetchCardNameCatalog } from "../../convex/lib/cardNameCatalog"
-import { MAGIC_DATASET_URL } from "../../convex/lib/magicDataset"
+import { MAGIC_DATASET_URL, type MagicDataset } from "../../convex/lib/magicDataset"
 import { objectRecord, SCRYFALL_BASE_URL, SCRYFALL_HEADERS } from "../../convex/lib/scryfall"
 import { catalogNameIndex } from "../../src/features/decks/cardNameMatch"
 import { parseMagicCards } from "../../src/features/decks/localMagicSearch"
@@ -113,7 +114,10 @@ export async function loadMagicCards(file?: string) {
     JSON.stringify(await fetchCardNameCatalog(scryfall)),
   )
   const catalog: { names: string; alternateNames: string } = JSON.parse(names)
-  return { magicCards: parseMagicCards(text), nameIndex: catalogNameIndex(catalog) }
+  const dataset: MagicDataset = JSON.parse(text)
+  // why: the published file may predate a change to the effects, and this must score the code in the checkout.
+  const current = JSON.stringify({ ...dataset, effectIndex: cardEffectIndex(dataset.cards) })
+  return { magicCards: parseMagicCards(current), nameIndex: catalogNameIndex(catalog) }
 }
 
 export async function taggedCards(tag: string) {

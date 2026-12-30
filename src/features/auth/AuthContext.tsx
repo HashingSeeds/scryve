@@ -34,6 +34,7 @@ import {
   reconnectAfterOutage,
   reconnectConvexOnNetworkReturn,
 } from "@/features/connected/convexReconnect"
+import { ShareConvexOnline, ShareDeviceOnline } from "@/features/connected/sharedOnline"
 import { scopedOwnerId } from "@/features/decks/decksSync"
 import { DeckSyncSession } from "@/features/decks/DeckSyncSession"
 import { LocalGamePublishSession } from "@/features/game/LocalGamePublishSession"
@@ -433,6 +434,7 @@ export function ConfiguredAuth({
 
   return (
     <ConvexProviderWithAuth client={client} useAuth={convexUseAuth}>
+      <ShareConvexOnline />
       <AutoAssignUsernameSession
         signedIn={Boolean(isLoaded && isSignedIn && !signingOut && !reauthenticating)}
       />
@@ -508,6 +510,7 @@ export function CloudProviders({ children }: { children: ReactNode }) {
   if (!config.configured) {
     return (
       <AuthAccessContext.Provider value={fallback}>
+        <ShareDeviceOnline />
         {localReady ? children : null}
       </AuthAccessContext.Provider>
     )

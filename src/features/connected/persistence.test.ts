@@ -220,19 +220,6 @@ describe("connected MMKV repository", () => {
     expect(storage.getString(failedKey)).toBeUndefined()
   })
 
-  it("migrates a legacy unversioned outbox once and rejects malformed records", () => {
-    const storage = new MemoryStorage()
-    const legacy = { ...action("operation-legacy"), schemaVersion: undefined }
-    storage.set(
-      CONNECTED_KEYS.legacyOutbox("game-public"),
-      JSON.stringify([legacy, { secret: "no" }]),
-    )
-    const repository = new ConnectedGameRepository(storage)
-    expect(stored(repository).pending).toHaveLength(1)
-    expect(storage.getString(CONNECTED_KEYS.legacyOutbox("game-public"))).toBeUndefined()
-    expect(stored(repository).pending).toHaveLength(1)
-  })
-
   it("rejects explicit future pending and nested failed-action versions", () => {
     const storage = new MemoryStorage()
     const repository = new ConnectedGameRepository(storage)
@@ -380,20 +367,6 @@ describe("connected MMKV repository", () => {
       true,
     )
     expect(accountB.isMembershipMigrationComplete()).toBe(false)
-  })
-
-  it("retains account-A legacy actions when account B migrates first", () => {
-    const storage = new MemoryStorage()
-    const legacyA = { ...action("operation-legacy-a", 1, "user-a"), schemaVersion: undefined }
-    storage.set(CONNECTED_KEYS.legacyOutbox("game-public"), JSON.stringify([legacyA]))
-    expect(stored(new ConnectedGameRepository(storage, "user-b")).pending).toEqual([])
-    expect(storage.getString(CONNECTED_KEYS.legacyOutbox("game-public"))).toBeDefined()
-    expect(
-      stored(new ConnectedGameRepository(storage, "user-a")).pending.map(
-        (item) => item.event.operationId,
-      ),
-    ).toEqual(["operation-legacy-a"])
-    expect(storage.getString(CONNECTED_KEYS.legacyOutbox("game-public"))).toBeUndefined()
   })
 
   it("rejects unknown confirmed-projection schema versions", () => {

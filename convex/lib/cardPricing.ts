@@ -1,4 +1,5 @@
 import { objectRecord } from "./scryfall"
+import { currentScryfallImageUrl, SCRYFALL_IMAGE_ORIGIN } from "./scryfallImages"
 
 export const MTG_PRINTINGS_PATH = "/datasets/mtg/printings.json"
 export const MTG_PRICES_PATH = "/datasets/mtg/prices.json"
@@ -138,7 +139,7 @@ export interface DecodedPrice {
   usdFirstEdCents?: number
 }
 
-const SCRYFALL_IMAGE_PREFIX = "https://cards.scryfall.io/"
+const SCRYFALL_JPEG_PREFIX = `${SCRYFALL_IMAGE_ORIGIN}/normal/`
 const RARITY_CODES: Record<string, string> = {
   common: "c",
   uncommon: "u",
@@ -189,29 +190,26 @@ export function decodeRarity(code: string): string {
   return RARITY_NAMES[code] ?? code
 }
 
-export function compressScryfallImagePath(imageUrl: string | undefined): string {
-  if (!imageUrl) return ""
-  if (!imageUrl.startsWith(SCRYFALL_IMAGE_PREFIX)) return imageUrl
-  const rest = imageUrl.slice(SCRYFALL_IMAGE_PREFIX.length)
-  if (rest.startsWith("normal/")) return rest.slice("normal/".length)
-  if (rest.startsWith("small/")) return rest.slice("small/".length)
-  return imageUrl
-}
-
 export function expandScryfallImageUrls(imagePath: string): {
   imageUrl?: string
   smallImageUrl?: string
 } {
   if (!imagePath) return {}
-  if (imagePath.startsWith("http://") || imagePath.startsWith("https://")) {
-    const smallImageUrl = imagePath.endsWith("/high.webp")
-      ? `${imagePath.slice(0, -"/high.webp".length)}/low.webp`
+  const scryfallPath = imagePath.startsWith(SCRYFALL_JPEG_PREFIX)
+    ? imagePath.slice(SCRYFALL_JPEG_PREFIX.length)
+    : /^https?:/.test(imagePath)
+      ? undefined
       : imagePath
-    return { imageUrl: imagePath, smallImageUrl }
-  }
+  if (scryfallPath !== undefined)
+    return {
+      imageUrl: `${SCRYFALL_JPEG_PREFIX}${scryfallPath}`,
+      smallImageUrl: currentScryfallImageUrl(`${SCRYFALL_IMAGE_ORIGIN}/small/${scryfallPath}`),
+    }
   return {
-    imageUrl: `${SCRYFALL_IMAGE_PREFIX}normal/${imagePath}`,
-    smallImageUrl: `${SCRYFALL_IMAGE_PREFIX}small/${imagePath}`,
+    imageUrl: imagePath,
+    smallImageUrl: imagePath.endsWith("/high.webp")
+      ? `${imagePath.slice(0, -"/high.webp".length)}/low.webp`
+      : imagePath,
   }
 }
 

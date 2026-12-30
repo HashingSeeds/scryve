@@ -25,7 +25,12 @@ import {
   validatePlayerNames,
 } from "./domain"
 import { gameShape } from "./gameShape"
-import { applyClaimDecisions, type ClaimDecision } from "./localGameClaims"
+import {
+  applyClaimDecisions,
+  isDeviceGameOwner,
+  releaseGameToDevice,
+  type ClaimDecision,
+} from "./localGameClaims"
 import { localGameRecap } from "./localRecap"
 import { isSeatOrder, playerGridLayoutForCount } from "./playerLayouts"
 import {
@@ -90,7 +95,6 @@ export const WIDE_ACTIVE_SCHEMA_VERSION = 2
 
 export const LOCAL_KEYS = {
   device: "count.local.device.v1",
-  analytics: "count.local.analytics.v1",
   settings: "count.local.settings.v1",
   legacySettings: "count.local.settings",
   active: "count.local.active.v1",
@@ -807,7 +811,7 @@ function parseSummary(value: unknown): LocalGameSummary | null {
     : null
 }
 
-function parseStoredGame(value: unknown): LocalGame | null {
+export function parseStoredGame(value: unknown): LocalGame | null {
   if (!isRecord(value) || !Array.isArray(value.events)) return null
   const events: GameEvent[] = []
   for (const raw of value.events) {
@@ -897,20 +901,6 @@ export class LocalGameRepository {
     if (existing) return asDeviceId(existing)
     const created = asDeviceId(createClientId("device"))
     this.storage.set(LOCAL_KEYS.device, created)
-    return created
-  }
-
-  getAnalyticsId(): string {
-    const existing = this.storage.getString(LOCAL_KEYS.analytics)
-    if (existing) return existing
-    const created = createClientId("analytics")
-    this.storage.set(LOCAL_KEYS.analytics, created)
-    return created
-  }
-
-  resetAnalyticsId(): string {
-    const created = createClientId("analytics")
-    this.storage.set(LOCAL_KEYS.analytics, created)
     return created
   }
 
@@ -1399,6 +1389,22 @@ export class LocalGameRepository {
     }
   }
 
+  /** why: a deleted account can never sign in again, so its games would stay hidden on this device for good. */
+  releaseAccountGames(ownerId: string): void {
+    const deviceId = this.getDeviceId()
+    const history = this.loadHistory()
+    const next = history.map((game) => releaseGameToDevice(game, ownerId, deviceId))
+    const active = this.loadActiveGame()
+    const activeReleased = active && releaseGameToDevice(active, ownerId, deviceId)
+    if (activeReleased && activeReleased !== active) this.saveActiveGame(activeReleased)
+    if (next.every((game, index) => game === history[index])) return
+    next.forEach((game, index) => {
+      if (game !== history[index]) this.patchHistoryDetail(game.id, { account: game.account })
+    })
+    this.writeHistoryIndex(next)
+    this.notifyHistoryChanged()
+  }
+
   loadDeferredClaims(ownerId: string): Set<string> {
     return new Set(this.readDeferredClaims()[ownerId])
   }
@@ -1458,9 +1464,12 @@ export class LocalGameRepository {
     this.settlePublish(gameId, "failed")
   }
 
+  // why: an upload can answer after its account was deleted and its game released; settling it would let the cap drop the only copy.
   private settlePublish(gameId: string, publish: "published" | "failed"): void {
     this.patchSummary(gameId, (game) =>
-      game.publish === "pending" ? { ...game, publish } : undefined,
+      game.publish === "pending" && !isDeviceGameOwner(game.account?.ownerId ?? "")
+        ? { ...game, publish }
+        : undefined,
     )
   }
 

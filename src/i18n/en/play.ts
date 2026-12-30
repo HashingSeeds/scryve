@@ -252,6 +252,9 @@ const play = {
     leaveGameTitle: "Leave this game?",
     cancelLeaveGame: "Stay in this game",
     leaveGameMessage: "You will leave this game. Other players and their history stay unchanged.",
+    // Shown instead of leaveGameMessage to a player without an account, whose seat and result are lost when they leave a running game.
+    leaveGameGuestMessage:
+      "You won't get your seat back, and this game won't be saved to your History. The other players can keep playing.",
     leaveGameConfirm: "Leave game",
     // ko: 'mark' is the player's on-board shape: 모양 (색상과 모양). 표식 is only Flesh and Blood's Marked.
     closeAppearancePicker: "Close color and mark picker",
@@ -466,6 +469,13 @@ const play = {
       draw: "Draw",
       unrecorded: "No result",
     },
+    // The player won this game. Starts a line, as in "Won · 8:45 PM · Local".
+    won: "Won",
+    // The player lost this game. Starts a line, as in "Lost · Ana won · 8:45 PM".
+    lost: "Lost",
+    // Ends a list of player names with how many more have no name, as in "Ana, Ben + 2 others".
+    others_one: "+ {{count}} other",
+    others_other: "+ {{count}} others",
     podSolo: "Solo",
     podMax: "{{max}}+ players",
     podSize_one: "{{count}} player",
@@ -473,8 +483,6 @@ const play = {
     formatWithSystem: "{{format}} ({{system}})",
     today: "Today",
     yesterday: "Yesterday",
-    // Badge for an abandoned game. A symbol; keep it exactly.
-    badgeAbandoned: "⊘",
     // Tag on a local game that was discarded before anyone won. It never counts toward stats.
     unfinished: "Unfinished",
     // ar: Write "جارية". قيد التقدم is a calque.
@@ -487,7 +495,6 @@ const play = {
     gameCount_other: "{{count}} games",
     roundShort: "R{{round}}",
     gameNumber: "Game {{number}}",
-    wonBy: "Won by {{names}}",
     loadingConnectedLabel: "Loading connected history",
     loadingConnected: "Loading connected history…",
     connectedUnavailable: "Connected history unavailable",
@@ -517,6 +524,8 @@ const play = {
     filtersLoadedNote: "Filters apply to loaded games. Load more to search further back.",
     dismissFilters: "Dismiss filters",
     filters: "Filters",
+    // Filter heading over All, Local, Connected and Manual: how the game was recorded.
+    filterSource: "Source",
     filterDate: "Date",
     filterPlayers: "Players",
     filterDecks: "Decks",

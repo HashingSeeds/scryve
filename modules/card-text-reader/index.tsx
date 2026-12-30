@@ -74,7 +74,18 @@ export type CardPhotoText = {
   cardCorners?: Point[]
   // why: native sends this once when motion settles into a new scene, so orientation can reset per card.
   sceneChanged?: boolean
+  capture?: CardCaptureNote
   detection?: { rectangles: CardRectangle[]; thermal?: "nominal" | "fair" | "serious" | "critical" }
+}
+
+export type CardCaptureNote = { video?: string; videoMs?: number; frame?: string }
+
+export type CardCaptureOptions = {
+  directory: string
+  videoBitsPerSecond: number
+  videoShortSide: number
+  frameEveryMs: number
+  frameQuality: number
 }
 
 export type CardCameraCapabilities = {
@@ -100,6 +111,7 @@ type CardTextCameraProps = ViewProps & {
   artBand?: CardScanBand
   faceSignatures?: boolean
   energySymbols?: boolean
+  capture?: CardCaptureOptions
   colorRegions?: readonly CardColorRegion[]
   onText: (event: { nativeEvent: CardPhotoText }) => void
   onCapabilities?: (event: { nativeEvent: CardCameraCapabilities }) => void
@@ -111,15 +123,24 @@ type CardTextReaderModule = {
   haptic?: (kind: "added") => Promise<void>
   prepareHaptics?: () => Promise<void>
   supportsJapaneseCardText?: boolean
+  canCaptureScans?: boolean
+  zipDirectory?: (from: string, to: string) => Promise<void>
   getJapaneseOcrStatus?: () => Promise<JapaneseOcrStatus>
   downloadJapaneseOcr?: () => Promise<void>
 }
-export type ScanHaptic = "added" | "rejected"
+export type ScanHaptic = "added" | "rejected" | "match"
 
 const nativeModule = requireOptionalNativeModule<CardTextReaderModule>("CardTextReader")
 
 /** why: null on web, Jest, and binaries built before the module existed. */
 export const canReadCardText = nativeModule !== null
+
+/** why: updates reach binaries from before scans could be recorded. */
+export const canCaptureScans = Boolean(nativeModule?.canCaptureScans)
+
+export async function zipDirectory(from: string, to: string) {
+  await nativeModule?.zipDirectory?.(from, to)
+}
 
 /** why: iOS Vision (16.4+) has scoped Japanese OCR; Android requires a binary with ML Kit Japanese + Play Services; web has no native reader. */
 export function supportsJapaneseCardText(
@@ -165,12 +186,12 @@ export async function downloadJapaneseOcr(
 }
 
 // why: iOS fixes a vibration at about 400ms, so Android matches it.
-const REJECTED_BUZZ_MS = 400
+const LONG_BUZZ_MS = 400
 
 /** why: binaries without the native haptic fall back to expo-haptics. */
 export function scanHaptic(kind: ScanHaptic) {
-  if (kind === "rejected") {
-    Vibration.vibrate(REJECTED_BUZZ_MS)
+  if (kind !== "added") {
+    Vibration.vibrate(LONG_BUZZ_MS)
     return
   }
   const played =

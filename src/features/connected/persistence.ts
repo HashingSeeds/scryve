@@ -70,7 +70,6 @@ export const CONNECTED_KEYS = {
     `count.connected.membership-migration.v1.${ownerScoped(ownerId)}`,
   resumeIndex: (ownerId: string, deployment: string) =>
     `count.connected.resume.v1.${deployment}.${ownerScoped(ownerId)}`,
-  legacyOutbox: (gameId: string) => `count.connected.outbox.v0.${gameId}`,
 } as const
 
 function parseJson(value: string | undefined): unknown {
@@ -312,6 +311,9 @@ function resumeIndexKeys(storage: ConnectedStringStorage, deployment: string): s
     .filter((key) => key.startsWith(prefix) && /^\d+:/.test(key.slice(prefix.length)))
 }
 
+// why: every game a player joins without an account is stored under this one owner.
+export const GUEST_OWNER_ID = "guest"
+
 export function loadNewestResumeGame(
   ownerId: string,
   storage: ConnectedStringStorage = mmkvStorage,
@@ -457,7 +459,7 @@ export class ConnectedGameRepository {
   ) {}
 
   outbox(gameId: string, sender?: OutboxSender<PendingLifeAction>): ConnectedOutbox {
-    const outbox = createOutbox({
+    return createOutbox({
       storage: this.storage,
       keys: {
         pendingIndex: CONNECTED_KEYS.outboxIndex(gameId, this.ownerId),
@@ -470,8 +472,6 @@ export class ConnectedGameRepository {
       limits: this.limits,
       sender,
     })
-    this.migrateLegacyOutbox(gameId, outbox)
-    return outbox
   }
 
   private ownsActor(action: PendingLifeAction): boolean {
@@ -582,19 +582,5 @@ export class ConnectedGameRepository {
     outbox.clear()
     this.storage.remove(CONNECTED_KEYS.projection(projection.publicId, this.ownerId))
     return true
-  }
-
-  private migrateLegacyOutbox(gameId: string, outbox: ConnectedOutbox): void {
-    const legacyKey = CONNECTED_KEYS.legacyOutbox(gameId)
-    const legacy = parseJson(this.storage.getString(legacyKey))
-    if (!Array.isArray(legacy)) return
-    const remaining: unknown[] = []
-    for (const candidate of legacy) {
-      const action = parsePending(candidate)
-      if (!action || action.event.gameId !== gameId) continue
-      if (!this.ownsActor(action) || !outbox.enqueue(action)) remaining.push(candidate)
-    }
-    if (remaining.length) this.storage.set(legacyKey, JSON.stringify(remaining))
-    else this.storage.remove(legacyKey)
   }
 }

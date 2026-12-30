@@ -8,7 +8,8 @@ export default {
     title: "Inicia sesión o crea una cuenta",
     subtitle: "Usa una cuenta existente o crea una gratis.",
   },
-  localGamesStay: "Las partidas locales se quedan en este dispositivo.",
+  localGamesStay:
+    "Las partidas locales se quedan en este dispositivo. Las que añadiste a esta cuenta volverán a mostrarse cuando inicies sesión de nuevo.",
   legal: {
     heading: "Legal",
     privacyPolicy: "Política de privacidad",
@@ -39,7 +40,6 @@ export default {
     },
     game: "Juego",
     chooseGame: "Empezar partidas nuevas con",
-    closeGameChoices: "Cerrar opciones de juego",
     haptics: {
       label: "Respuesta háptica",
     },
@@ -77,6 +77,12 @@ export default {
         Prism: "Prisma",
         Holo: "Holo",
       },
+    },
+    prices: "Precios de cartas",
+    otherStores: {
+      label: "Cuando solo otra tienda tiene precio",
+      helper:
+        "El precio de TCGplayer siempre va primero. «Contar» suma el precio de la otra tienda a tus totales.",
     },
     notifications: {
       heading: "Notificaciones",
@@ -123,6 +129,14 @@ export default {
       label: "Actualizaciones beta",
       helper: "Recibe actualizaciones no publicadas antes que el resto. Pueden ser inestables.",
     },
+    scanEvals: {
+      label: "Grabar escaneos para evaluaciones",
+      helper:
+        "Graba la cámara mientras escaneas, sin sonido, y lo envía a la biblioteca de escaneos.",
+      sendTo: "Enviar a",
+      share: "Aún sin enviar: {{megabytes}} MB. Compártelo de otra forma",
+      shareUnanswered: "Etiquetas nunca revisadas: {{megabytes}} MB. Compártelo sin revisar",
+    },
     backToPreview: "Volver a la vista previa",
     backToPreviewFailed: "No se pudo volver a la vista previa. Inténtalo de nuevo.",
     copyDebugInfo: "Copiar información de depuración",
@@ -131,6 +145,11 @@ export default {
     turns: {
       label: "Turnos",
       helper: "Muestra de quién es el turno. Toca el indicador de turno para pasar.",
+    },
+    mobileData: {
+      label: "Descargar archivos de juegos con datos móviles",
+      helper:
+        "Si está desactivado, los archivos que mejoran la búsqueda de reglas esperan a una red Wi-Fi. Almacenamiento usado: {{megabytes}} MB.",
     },
     syncStats: {
       label: "Estadísticas para nerds",
@@ -223,7 +242,7 @@ export default {
       },
       local: {
         title: "Las partidas locales se quedan en este dispositivo",
-        body: "El historial de partidas sin conexión se guarda solo en este dispositivo. No está vinculado a tu cuenta y no se borra de forma remota.",
+        body: "Las partidas sin conexión del Historial de este dispositivo se quedan ahí, incluidas las que añadiste a tu cuenta.",
       },
       feedback: {
         title: "Los comentarios enviados sin tu cuenta se conservan",

@@ -1,9 +1,17 @@
 import { buildFinishedLocalGameSnapshot } from "@/features/connected/localGameSnapshot"
-import { LocalGameRepository } from "@/features/game/localPersistence"
+import { asActorId, asDeviceId, asOperationId } from "@/features/game/domain"
+import { localGameRepository, LocalGameRepository } from "@/features/game/localPersistence"
 import { localGameRecap } from "@/features/game/localRecap"
 import type { PlayerId } from "@/features/game/types"
+import { storage } from "@/utils/storage"
 
-import { archiveLanGame, lanLocalGame } from "./lanArchive"
+import {
+  addFinishedPage,
+  archiveLanGame,
+  archiveLanGuestGame,
+  lanGameForGuests,
+  lanLocalGame,
+} from "./lanArchive"
 import {
   admitLanGuest,
   applyLanWrite,
@@ -13,7 +21,10 @@ import {
   lanRoundId,
   setLanDeck,
   startLanRound,
+  parseHostMessage,
+  type FinishedGameMessage,
 } from "./lanGame"
+import { encodeLine, MAX_LINE_BYTES } from "./lineReader"
 import { MemoryStorage } from "../../../test/support/memoryStorage"
 
 const NOW = 1_700_000_000_000
@@ -317,4 +328,44 @@ describe("lanLocalGame", () => {
     expect(summary).toMatchObject({ id: "lan_game-1" })
     expect(summary?.publish).toBeUndefined()
   })
+})
+
+it("sends guests a long game in small messages, and each saves its own copy", () => {
+  storage.clearAll()
+  const game = finishedRound()
+  const id = lanRoundId(game)
+  const short = lanLocalGame(game, {
+    result: { kind: "win", winnerPlayerIds: ["guest"] },
+    ownerId: "host-account",
+    seatPassHashes: { ["guest" as PlayerId]: HASH },
+  })
+  const events = Array.from({ length: 240 }, (_, index) => ({
+    ...short.events[0],
+    operationId: asOperationId(`life-operation-${index}`),
+    actorId: asActorId("account-secret"),
+    deviceId: asDeviceId("device-secret"),
+  }))
+  const lines = lanGameForGuests({ ...short, events }).map(encodeLine)
+  expect(Math.max(...lines.map((line) => line.length))).toBeLessThan(MAX_LINE_BYTES)
+  expect(lines.join()).not.toMatch(/secret|host-account|seatPassHashes/)
+
+  const received = lines
+    .flatMap((line) => parseHostMessage(line) ?? [])
+    .reduce<FinishedGameMessage["game"] | undefined>(
+      (pages, message) => (message.type === "finished" ? addFinishedPage(pages, message) : pages),
+      undefined,
+    )
+  archiveLanGuestGame(received, "another_game", "guest")
+  archiveLanGuestGame(received, "lan_game", "joined-later")
+  expect(localGameRepository.loadHistoryDetail(id)).toBeNull()
+
+  archiveLanGuestGame(received, "lan_game", "guest")
+  const saved = localGameRepository.loadHistoryDetail(id)?.game
+  expect(saved).toMatchObject({
+    account: { ownerId: localGameRepository.getDeviceId(), mePlayerId: "guest" },
+    result: { kind: "win", winnerPlayerIds: ["guest"] },
+  })
+  expect(saved?.events.map(({ operationId }) => operationId)).toEqual(
+    events.map(({ operationId }) => operationId),
+  )
 })

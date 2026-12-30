@@ -552,6 +552,32 @@ describe("feedback", () => {
     })
   })
 
+  it("shows a report's update and commit on its card and in the issue it files", async () => {
+    const t = makeConvexTest()
+    const updateId = "019a1b2c-3d4e-7f50-8a6b-7c8d9e0f1a2b"
+    const commit = "0123456789abcdef0123456789abcdef01234567"
+    const report = async (build: { updateId?: string; commit?: string }) => {
+      const requestId = await t.mutation(api.feedback.submit, {
+        key: ME,
+        kind: "bug",
+        body: "Numbers look weird",
+        includeAccount: false,
+        platform: "ios",
+        ...build,
+      })
+      return feedbackCard((await t.query(internal.feedback.apolloCardInput, { requestId }))!)
+    }
+    const card = await report({ updateId, commit })
+    expect(card.meta).toMatchObject({ update: "019a1b2c · 0123456" })
+    const action = card.actions.find(({ id }) => id === "file_issue")
+    const url = action && "url" in action ? action.url : ""
+    expect(new URL(url).searchParams.get("body")).toContain(
+      `Update: ${updateId}\nCommit: ${commit}\n`,
+    )
+    expect((await report({ commit })).meta).toMatchObject({ update: "bundled · 0123456" })
+    expect((await report({})).meta).not.toHaveProperty("update")
+  })
+
   it("links an issue from Matthew's reply, ignoring anything but a number", async () => {
     const t = makeConvexTest()
     const requestId = await submit(t)

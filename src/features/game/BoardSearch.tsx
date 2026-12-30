@@ -24,7 +24,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import type { AccountEntry } from "@/components/AppUtilityMenu"
 import { CardFocusDialog } from "@/components/CardFocusDialog"
-import { Icon } from "@/components/Icon"
+import { PressableIcon, Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import { TextField, type TextFieldAccessoryProps } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
@@ -41,11 +41,11 @@ import {
   type ComprehensiveRules,
   excerptSegments,
   RULE_PREVIEW_LINES,
-  searchRules,
 } from "@/features/rules/comprehensiveRules"
 import { gameRules, type GameRules, openRules, RULES_TEXT_IN_APP } from "@/features/rules/gameRules"
 import { useLocalCardSearch } from "@/features/rules/localCards"
 import { downloadRules, loadStoredRules } from "@/features/rules/rulesSource"
+import { useRuleSearch } from "@/features/rules/useRuleSearch"
 import { useRulesSearchAnalytics } from "@/features/rules/useRulesSearchAnalytics"
 import {
   type OpenSettings,
@@ -91,6 +91,8 @@ const SCREENS = [
 const MIN_QUERY = 2
 const TAB_HEIGHT = 40
 const FIELD_HEIGHT = 46
+// why: the panel sits over the menu's petals, so its header holds their text cap and keeps its height at any text size.
+const HEADER_MAX_FONT_SCALE = 1.2
 // why: the tabs draw at 40pt, so the slop keeps a 44pt target.
 const TAB_SLOP = { top: 2, bottom: 2, left: 8, right: 8 }
 const ROW_GLYPH = 20
@@ -105,6 +107,10 @@ const KEEP_FOCUS =
   Platform.OS === "web"
     ? { onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault() }
     : {}
+
+function canScan(system: SystemId | undefined) {
+  return canReadCardText && (!system || supportsCardScanning(system))
+}
 
 /** why: the open game menu's search, so a card, a rule, a setting or a screen is two taps from the board. */
 export function BoardSearch({
@@ -269,6 +275,7 @@ export function BoardSearch({
                 accessibilityLabel={translate(`board:search.placeholder.${tab}`)}
                 placeholder={translate(`board:search.placeholder.${tab}`)}
                 placeholderTextColor={colors.board.muted}
+                maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
                 value={query}
                 onChangeText={(text) => update({ query: text })}
                 onFocus={() => update({ focused: true })}
@@ -282,6 +289,18 @@ export function BoardSearch({
                 containerStyle={$fieldSlot}
                 style={themed($input)}
               />
+              {!searching && canScan(system) ? (
+                <PressableIcon
+                  testID="board-search-scan"
+                  icon="camera"
+                  size={ROW_GLYPH}
+                  color={colors.board.accent}
+                  accessibilityRole="button"
+                  accessibilityLabel={translate("board:search.scanCard")}
+                  containerStyle={$scan}
+                  onPress={() => leave(() => openCards(system, "scan"))}
+                />
+              ) : null}
               {searching ? (
                 <Pressable
                   testID="board-search-cancel"
@@ -294,6 +313,7 @@ export function BoardSearch({
                     tx="common:cancel"
                     size="sm"
                     weight="semiBold"
+                    maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
                     style={{ color: colors.board.accent }}
                   />
                 </Pressable>
@@ -309,6 +329,7 @@ export function BoardSearch({
                     text={screenLabels.account}
                     size="sm"
                     weight="semiBold"
+                    maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
                     style={{
                       color: accountEntry === "signIn" ? colors.board.accent : colors.board.text,
                     }}
@@ -469,7 +490,7 @@ function BoardSearchResults({
       label: screenLabels[screen],
     })),
     settings: listsSettings ? settings : [],
-    scan: canReadCardText && (!system || supportsCardScanning(system)),
+    scan: canScan(system),
   })
   // why: told only while the box holds a real query, so an idle menu opening adds no capture work.
   const reportRuleSearch = useRulesSearchAnalytics(
@@ -610,6 +631,7 @@ function Tab({
         size="xs"
         weight="semiBold"
         numberOfLines={1}
+        maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
         style={{ color: selected ? colors.board.text : colors.board.muted }}
       />
     </Pressable>
@@ -776,11 +798,12 @@ function useRuleHits(
     glossaryTerms,
     limit: 2,
   })
+  const results = useRuleSearch(system, source, loaded, source ? query : "")
   return useMemo(() => {
     if (!source || !query) return []
     const needle = query.trim().toLowerCase()
     const orderedRules = loaded
-      ? boardRuleRows(loaded, searchRules(loaded, query, 10), query, source.references)
+      ? boardRuleRows(loaded, results.slice(0, 10), query, source.references)
       : []
     const hasExactTerm = orderedRules[0]?.key.toLowerCase() === `term:${needle}`
     const toBoardRuling = (hit: (typeof rulingHits)[number]): BoardSearchHit => ({
@@ -801,7 +824,7 @@ function useRuleHits(
       ...(hasExactTerm ? orderedRules.slice(1) : orderedRules),
       ...otherRulings,
     ]
-  }, [loaded, query, source, rulingHits])
+  }, [loaded, query, results, source, rulingHits])
 }
 
 function useDeckNames(mine: MyDecks): string[] {
@@ -840,6 +863,12 @@ const $box: ThemedStyle<ViewStyle> = ({ colors }) => ({
 })
 const $fieldRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $fieldSlot: ViewStyle = { flex: 1 }
+const $scan: ViewStyle = {
+  width: 44,
+  height: FIELD_HEIGHT,
+  alignItems: "center",
+  justifyContent: "center",
+}
 // why: Cancel sits inside the box, so the box keeps its width when searching starts.
 const $cancel: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   alignSelf: "stretch",

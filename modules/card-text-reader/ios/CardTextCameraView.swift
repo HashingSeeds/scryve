@@ -116,6 +116,9 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   private var outlined = false
   private var viewSize = CGSize.zero
   private var imageSize = CGSize(width: 1080, height: 1920)
+  private var captureOptions: CardCaptureOptions?
+  private var recorder: CardScanRecorder?
+  private var backgroundObserver: NSObjectProtocol?
 
   required init(appContext: AppContext? = nil) {
     previewLayer = AVCaptureVideoPreviewLayer(session: session)
@@ -128,6 +131,27 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     outline.lineJoin = .round
     layer.addSublayer(outline)
     frames.async { [weak self] in self?.configure() }
+    // why: iOS stops the video encoder in the background, so the video ends there and a new one starts on return.
+    backgroundObserver = NotificationCenter.default.addObserver(
+      forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil
+    ) { [weak self] _ in
+      self?.frames.async { [weak self] in self?.recorder?.finish() }
+    }
+  }
+
+  deinit {
+    if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
+    recorder?.finish()
+  }
+
+  func setCapture(_ raw: [String: Any]?) {
+    let options = CardCaptureOptions(raw)
+    frames.async { [weak self] in
+      guard let self, options != self.captureOptions else { return }
+      self.captureOptions = options
+      self.recorder?.finish()
+      self.recorder = options.map(CardScanRecorder.init)
+    }
   }
 
   func setGuide(_ rect: CGRect?) {
@@ -280,6 +304,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         self.acquisitionTimer.reset()
         self.applyTorch()
         self.session.stopRunning()
+        self.recorder?.finish()
       }
     }
   }
@@ -435,6 +460,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       if outlined { lose() }
       return
     }
+    recorder?.append(sampleBuffer)
     let thermalState = ProcessInfo.processInfo.thermalState
     let frameAt = Date()
     guard !reading, frameAt.timeIntervalSince(lastFrameAt) >= secondsBetweenReads(thermalState)
@@ -502,6 +528,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     }
 
     reading = true
+    let capture = recorder?.note(buffer, sample: sampleBuffer)
     let sceneChanged = pendingSceneChanged
     pendingSceneChanged = false
     let aspect = cardAspect
@@ -550,7 +577,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         colorRegions: regions,
         startedAtMs: frameStartMs,
         cycleId: effectiveCycleId,
-        newlyLatchedOutlineMs: newlyLatchedOutlineMs
+        newlyLatchedOutlineMs: newlyLatchedOutlineMs,
+        capture: capture
       )
       self?.frames.async { self?.reading = false }
     }
@@ -703,7 +731,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     }
     let setBox = toFull(setRel)
     let langBox = toFull(langRel)
-    guard langBox.minX > setBox.maxX, CVPixelBufferGetPlaneCount(buffer) > 0 else { return false }
+    guard CVPixelBufferGetPlaneCount(buffer) > 0 else { return false }
 
     CVPixelBufferLockBaseAddress(buffer, .readOnly)
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
@@ -714,6 +742,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let bufH = CVPixelBufferGetHeightOfPlane(buffer, 0)
     let capH = Double(setBox.height) * Double(bufW)
     guard capH >= 12.0 else { return false }
+    // Vision boxes a run-together "40K*EN" as one word, which leaves no gap to sample.
+    guard langBox.minX > setBox.maxX else { return true }
 
     func lumaAt(vx: CGFloat, vy: CGFloat) -> Int {
       let bx = max(0, min(bufW - 1, Int(((1 - vy) * CGFloat(bufW - 1)).rounded())))
@@ -740,7 +770,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let bg = refSamples[refSamples.count / 6]
     let ink = refSamples[(refSamples.count * 9) / 10]
     let contrast = ink - bg
-    guard contrast >= 18 else { return false }
+    guard contrast >= 8 else { return false }
     let thresh = bg + Int(Double(contrast) * 0.45)
 
     let gx0 = setBox.maxX
@@ -890,7 +920,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     colorRegions: [ColorRegion],
     startedAtMs: Double,
     cycleId: Int,
-    newlyLatchedOutlineMs: Double?
+    newlyLatchedOutlineMs: Double?,
+    capture: [String: Any]?
   ) {
     let width = Double(size.width)
     let height = Double(size.height)
@@ -956,6 +987,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     ]
     if !bandLines.isEmpty { photo["bandLines"] = bandLines }
     if sceneChanged { photo["sceneChanged"] = true }
+    if let capture { photo["capture"] = capture }
     if let card {
       photo["cardCorners"] = corners(card).map { ["x": $0.x * width, "y": (1 - $0.y) * height] }
       if let artBand, let hash = hashArt(buffer, card: card, band: artBand) {

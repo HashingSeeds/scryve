@@ -255,6 +255,27 @@ describe("Pokémon catalog manifest", () => {
     expect((await worker.fetch(new Request(`${ORIGIN}${pricesPath}`), env)).status).toBe(200)
   })
 
+  it("publishes rules search only once its model and rules are stored", async () => {
+    const [model, rules] = ["d", "e"].map((letter) => letter.repeat(32))
+    const folder = "/datasets/rules-search/v1"
+    const manifest = { model: { id: model, bytes: 9 }, games: { mtg: { id: rules, bytes: 7 } } }
+    expect((await put(`${folder}/../${model}.bin`, await gzip([]))).status).not.toBe(200)
+    expect((await put(`${folder}/${model}.bin`, await gzip("model"))).status).toBe(200)
+    expect((await put(`${folder}/manifest.json`, await gzip(manifest))).status).toBe(409)
+    expect((await put(`${folder}/${rules}.bin`, await gzip("rules"))).status).toBe(200)
+    expect((await put(`${folder}/manifest.json`, await gzip(manifest))).status).toBe(200)
+    expect((await put(`${folder}/${model}.bin`, await gzip("another"))).status).toBe(200)
+
+    const file = await worker.fetch(new Request(`${ORIGIN}${folder}/${model}.bin`), env)
+    expect(file.headers.get("cache-control")).toBe("public, max-age=31536000, immutable")
+    expect(file.headers.get("content-type")).toBe("application/octet-stream")
+    const unpacked = file.body!.pipeThrough(new DecompressionStream("gzip"))
+    await expect(new Response(unpacked).json()).resolves.toBe("model")
+    const listed = await worker.fetch(new Request(`${ORIGIN}${folder}/manifest.json`), env)
+    expect(listed.headers.get("cache-control")).toBe("public, max-age=300")
+    await listed.body?.cancel()
+  })
+
   it("serves Japanese Pokémon manifest and immutable packs isolated from English", async () => {
     const jaPrintingsPath = `/datasets/pokemon-ja/packs/printings-${PRINTINGS_ID}.json`
     const jaPricesPath = `/datasets/pokemon-ja/packs/prices-${PRICES_ID}.json`

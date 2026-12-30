@@ -15,8 +15,14 @@ import { router, useFocusEffect } from "expo-router"
 import { AppTabBar, type AppTab } from "@/components/AppTabBar"
 import { AppUtilityHeaderButton } from "@/components/AppUtilityMenu"
 import { useAccountEntry } from "@/features/auth/useAccountEntry"
-import { CardsCollection, type CollectionSystem } from "@/features/collection/CardsCollection"
-import { COLLECTION_GAMES } from "@/features/collection/collectionGames"
+import { CardsCollection } from "@/features/collection/CardsCollection"
+import { COLLECTION_GAMES, type CollectionSystem } from "@/features/collection/collectionGames"
+import type { OpenedCards } from "@/features/collection/collectionPlaces"
+import {
+  CollectionScanner,
+  type ScanPlace,
+  scanStart,
+} from "@/features/collection/CollectionScanner"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
 import { useEventsEntry } from "@/features/events/openEvents"
 import { localGameRepository } from "@/features/game/localPersistence"
@@ -27,12 +33,15 @@ import type { DeckSelection } from "@/screens/DecksScreen"
 import type { HistorySource } from "@/screens/historyEntries"
 import { captureAnalytics } from "@/utils/analytics"
 
+import { canReadCardText } from "../../../modules/card-text-reader"
+
 export function LibraryTabs({
   initial,
   focus,
   back,
   decksSystem,
   cardsGame,
+  searchQuery,
   historySource,
   scan,
 }: {
@@ -41,6 +50,7 @@ export function LibraryTabs({
   back: BackAction
   decksSystem?: string
   cardsGame?: string
+  searchQuery?: string
   historySource?: HistorySource
   scan?: boolean
 }) {
@@ -65,6 +75,22 @@ export function LibraryTabs({
       COLLECTION_GAMES.find((id) => id === cardsGame) ??
       COLLECTION_GAMES.find((id) => id === decksSystem) ??
       playSystemId(localGameRepository.loadActiveGame()?.system),
+  )
+  const [linkedQuery, setLinkedQuery] = useState(searchQuery)
+  const changeSearchGame = useCallback((next: CollectionGame) => {
+    setSearchGame(next)
+    setLinkedQuery(undefined)
+  }, [])
+  const system = tab === "search" ? searchGame : tab === "cards" ? myCardsSystem : "all"
+  const systemRef = useRef(system)
+  systemRef.current = system
+  const [scanner, setScanner] = useState(() =>
+    scan && canReadCardText ? scanStart(system) : undefined,
+  )
+  const returnsAfterScan = useRef(Boolean(scanner))
+  const scanInto = useCallback(
+    (place?: ScanPlace) => setScanner(scanStart(systemRef.current, place)),
+    [],
   )
   const openedRef = useRef(opened)
   openedRef.current = opened
@@ -114,7 +140,8 @@ export function LibraryTabs({
                 active={focused && tab === "cards"}
                 back={back}
                 system={myCardsSystem}
-                scan={scan}
+                scanning={Boolean(scanner)}
+                onScan={scanInto}
                 ownerId={account.ownerId}
                 canSharePullList={Boolean(account.isSignedIn)}
                 onRequestSignIn={account.requestSignIn}
@@ -126,8 +153,11 @@ export function LibraryTabs({
                 active={focused && tab === "search"}
                 back={back}
                 system={searchGame}
+                initialQuery={linkedQuery}
+                scanning={Boolean(scanner)}
+                onScan={scanInto}
                 headerUtility={headerUtility}
-                onSystemChange={setSearchGame}
+                onSystemChange={changeSearchGame}
               />
             )}
           </View>
@@ -149,7 +179,27 @@ export function LibraryTabs({
           <LazyEventsTab back={back} headerRight={headerUtility} inTabBar />
         </View>
       ) : null}
-      <AppTabBar tab={tab} showEvents={showEvents} onSelect={selectTab} />
+      <AppTabBar
+        tab={tab}
+        showEvents={showEvents}
+        onSelect={selectTab}
+        onScan={canReadCardText ? () => setScanner(scanStart(system)) : undefined}
+      />
+      {scanner ? (
+        <CollectionScanner
+          start={scanner}
+          onGameChange={(next) => {
+            if (tab === "search") changeSearchGame(next)
+            else if (system !== "all") setMyCardsSystem(next)
+          }}
+          onClose={() => {
+            setScanner(undefined)
+            if (!returnsAfterScan.current) return
+            returnsAfterScan.current = false
+            back.onPress()
+          }}
+        />
+      ) : null}
     </View>
   )
 }
@@ -158,7 +208,8 @@ const MyCardsTab = memo(function MyCardsTab({
   active,
   back,
   system,
-  scan,
+  scanning,
+  onScan,
   ownerId,
   canSharePullList,
   onRequestSignIn,
@@ -168,7 +219,8 @@ const MyCardsTab = memo(function MyCardsTab({
   active: boolean
   back: BackAction
   system: CollectionSystem
-  scan?: boolean
+  scanning: boolean
+  onScan: (place?: ScanPlace) => void
   ownerId?: string
   canSharePullList: boolean
   onRequestSignIn?: (reason: string) => void
@@ -197,6 +249,7 @@ const MyCardsTab = memo(function MyCardsTab({
       params: {
         deckId: deck.deckId,
         ...(deck.reviewChanges ? { reviewChanges: "true" } : {}),
+        ...(deck.openAction ? { openAction: deck.openAction } : {}),
         deckName: deck.name,
         deckGame: deck.game,
         deckFormat: deck.format,
@@ -204,6 +257,23 @@ const MyCardsTab = memo(function MyCardsTab({
       },
     })
   }, [])
+
+  const onOpenCards = useCallback(
+    (cards: OpenedCards, unconfirmed?: boolean) => {
+      if (navigating.current) return
+      navigating.current = true
+      router.navigate({
+        pathname: "/connected/decks/place",
+        params: {
+          system,
+          ...(cards.kind === "all" ? { all: "true" } : {}),
+          ...(cards.kind === "place" && cards.binderId ? { binderId: cards.binderId } : {}),
+          ...(unconfirmed ? { unconfirmed: "true" } : {}),
+        },
+      })
+    },
+    [system],
+  )
 
   const onOpenPullList = useCallback((token: string) => {
     router.push({ pathname: "/deck/[token]", params: { token } })
@@ -215,7 +285,8 @@ const MyCardsTab = memo(function MyCardsTab({
       active={active}
       back={back}
       game={system}
-      scan={scan}
+      scanning={scanning}
+      onScan={onScan}
       ownerId={ownerId}
       canSharePullList={canSharePullList}
       onRequestSignIn={onRequestSignIn}
@@ -224,6 +295,7 @@ const MyCardsTab = memo(function MyCardsTab({
       onGameChange={onSystemChange}
       onAddDeck={onAddDeck}
       onSelectDeck={onSelectDeck}
+      onOpenCards={onOpenCards}
     />
   )
 })
@@ -232,12 +304,18 @@ const SearchTab = memo(function SearchTab({
   active,
   back,
   system,
+  initialQuery,
+  scanning,
+  onScan,
   headerUtility,
   onSystemChange,
 }: {
   active: boolean
   back: BackAction
   system: CollectionGame
+  initialQuery?: string
+  scanning: boolean
+  onScan: (place?: ScanPlace) => void
   headerUtility: ReactElement
   onSystemChange: (system: CollectionGame) => void
 }) {
@@ -246,7 +324,10 @@ const SearchTab = memo(function SearchTab({
       surface="search"
       game={system}
       format={playSystemFormat(system)}
+      initialQuery={initialQuery}
       back={back}
+      scanning={scanning}
+      onScan={onScan}
       headerUtility={headerUtility}
       onGameChange={(next) => {
         if (next !== "all") onSystemChange(next)

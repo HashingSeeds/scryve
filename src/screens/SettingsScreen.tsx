@@ -10,6 +10,7 @@ import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import { Switch } from "@/components/Toggle/Switch"
 import { ValueField } from "@/components/ValueField"
+import { OTHER_STORES_CHOICES, useOtherStores } from "@/features/collection/otherStores"
 import { affiliateLinksEnabled, setAffiliateLinksEnabled } from "@/features/collection/storeLinks"
 import { MAX_PLAYERS, MIN_PLAYERS } from "@/features/game/domain"
 import { GameTypeList } from "@/features/game/GameTypeList"
@@ -22,6 +23,12 @@ import {
 import { counterLabel, defaultStartingLife, playSystemRules } from "@/features/game/playSystems"
 import { RENEWAL_REMINDER_DAYS, type PushKind } from "@/features/notifications/prefs"
 import {
+  downloadOnMobileData,
+  rulesSearchSupported,
+  useDownloadsOnMobileData,
+  useInstalledRulesSearch,
+} from "@/features/rules/rulesSearchDownload"
+import {
   defaultGameLabel,
   LAUNCH_DESTINATION_TX,
   type SettingsItemId,
@@ -29,12 +36,14 @@ import {
 } from "@/features/settings/settingsItems"
 import { copyDebugInfo } from "@/features/updates/appInfo"
 import { AppUpdateStatus } from "@/features/updates/AppUpdateStatus"
+import { formatNumber } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { analyticsEnabled, analyticsConfigured, setAnalyticsEnabled } from "@/utils/analytics"
 
 import { SettingsPage, SettingsRow } from "./SettingsPage"
+import { rulesSearchFiles } from "../../convex/lib/rulesSearchFiles"
 import { startingValueRange } from "../../convex/lib/systems"
 
 const THEMES: ThemePreference[] = ["system", "light", "dark"]
@@ -113,6 +122,12 @@ export function SettingsScreen({
   const [copyStatus, setCopyStatus] = useState<CopyStatus>("idle")
   const [sharing, setSharing] = useState(analyticsEnabled)
   const [storeLinks, setStoreLinks] = useState(affiliateLinksEnabled)
+  const otherStores = useOtherStores()
+  const mobileData = useDownloadsOnMobileData()
+  const rulesSearch = useInstalledRulesSearch()
+  const downloadedMegabytes = rulesSearch
+    ? Math.round(rulesSearchFiles(rulesSearch).reduce((sum, { bytes }) => sum + bytes, 0) / 1e6)
+    : 0
   const [analyticsError, setAnalyticsError] = useState("")
   const update = (changes: Partial<LocalSettings>) => {
     const next = { ...settings, ...changes }
@@ -243,6 +258,18 @@ export function SettingsScreen({
             onValueChange={(value) => update({ turnTab: value || undefined })}
           />
         </SettingsAnchor>
+        {rulesSearchSupported ? (
+          <SettingsAnchor id="mobileData">
+            <Switch
+              testID="mobile-data-switch"
+              labelTx="account:settings.mobileData.label"
+              helperTx="account:settings.mobileData.helper"
+              helperTxOptions={{ megabytes: formatNumber(downloadedMegabytes) }}
+              value={mobileData}
+              onValueChange={downloadOnMobileData}
+            />
+          </SettingsAnchor>
+        ) : null}
         <Text tx="account:settings.appearance" preset="subheading" accessibilityRole="header" />
         <SettingsAnchor id="theme">
           <Text tx="account:settings.theme.heading" style={themed($label)} />
@@ -269,6 +296,24 @@ export function SettingsScreen({
             />
           </SettingsAnchor>
         ) : null}
+        <Text tx="account:settings.prices" preset="subheading" accessibilityRole="header" />
+        <SettingsAnchor id="otherStores">
+          <Text tx="account:settings.otherStores.label" style={themed($label)} />
+          <Text tx="account:settings.otherStores.helper" size="xs" />
+        </SettingsAnchor>
+        <View style={themed($row)}>
+          {OTHER_STORES_CHOICES.map((choice) => (
+            <ChoiceButton
+              key={choice}
+              compact
+              testID={`other-stores-${choice}`}
+              tx={`decks:collection.otherStoresChoice.${choice}`}
+              selected={otherStores.choice === choice}
+              style={themed($choice)}
+              onPress={() => otherStores.choose(choice)}
+            />
+          ))}
+        </View>
         {notifications ? (
           <>
             <Text

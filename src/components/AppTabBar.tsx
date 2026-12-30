@@ -1,3 +1,4 @@
+import { Fragment } from "react"
 import type { ViewStyle } from "react-native"
 import { Platform, Pressable, StyleSheet, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -23,10 +24,12 @@ export function AppTabBar({
   tab,
   showEvents = true,
   onSelect,
+  onScan,
 }: {
   tab: AppTab
   showEvents?: boolean
   onSelect: (tab: AppTab) => void
+  onScan?: () => void
 }) {
   const { themed, theme } = useAppTheme()
   const { bottom } = useSafeAreaInsets()
@@ -44,14 +47,23 @@ export function AppTabBar({
       style={[themed($bar), { paddingBottom: bottomPadding }]}
     >
       {visibleTabs.map(({ id, icon, labelTx }) => (
-        <TabItem
-          key={id}
-          testID={`app-tab-${id}`}
-          icon={icon}
-          label={translate(labelTx)}
-          selected={tab === id}
-          onPress={() => onSelect(id)}
-        />
+        <Fragment key={id}>
+          <TabItem
+            testID={`app-tab-${id}`}
+            icon={icon}
+            label={translate(labelTx)}
+            selected={tab === id}
+            onPress={() => onSelect(id)}
+          />
+          {id === "search" && onScan ? (
+            <TabItem
+              testID="app-tab-scan"
+              icon="camera"
+              label={translate("common:appNavigation.scan")}
+              onPress={onScan}
+            />
+          ) : null}
+        </Fragment>
       ))}
     </View>
   )
@@ -68,32 +80,38 @@ function TabItem({
   icon: IconTypes
   label: string
   accessibilityLabel?: string
-  selected: boolean
+  selected?: boolean
   testID: string
   onPress: () => void
 }) {
   const { themed, theme } = useAppTheme()
-  const color = selected ? theme.colors.tint : theme.colors.textDim
   return (
     <Pressable
       testID={testID}
-      accessibilityRole="tab"
+      accessibilityRole={selected === undefined ? "button" : "tab"}
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected }}
       style={themed($item)}
       onPress={onPress}
     >
-      <View>
-        <Icon icon={icon} size={24} color={color} />
-      </View>
-      <Text
-        size="xxs"
-        weight="medium"
-        numberOfLines={1}
-        maxFontSizeMultiplier={TAB_MAX_FONT_SCALE}
-        style={{ color }}
-        text={label}
-      />
+      {({ pressed }) => {
+        const color = selected || pressed ? theme.colors.tint : theme.colors.textDim
+        return (
+          <>
+            <View>
+              <Icon icon={icon} size={24} color={color} />
+            </View>
+            <Text
+              size="xxs"
+              weight="medium"
+              numberOfLines={1}
+              maxFontSizeMultiplier={TAB_MAX_FONT_SCALE}
+              style={{ color }}
+              text={label}
+            />
+          </>
+        )
+      }}
     </Pressable>
   )
 }

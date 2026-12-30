@@ -414,8 +414,8 @@ const $composer: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
 })
 const $inputWrapper: ViewStyle = { minHeight: COMPOSER_BUTTON_SIZE }
-/** why: a stretched multiline input pins its first line to the top, above the buttons' center. */
-const $input: TextStyle = { alignSelf: "center", maxHeight: 120 }
+/** why: iOS draws multiline text at the top of its input, so the input hugs its lines (no minimum height) and centers instead. */
+const $input: TextStyle = { alignSelf: "center", minHeight: 0, maxHeight: 120 }
 const $composerButton: ThemedStyle<ViewStyle> = () => ({
   width: COMPOSER_BUTTON_SIZE,
   height: COMPOSER_BUTTON_SIZE,

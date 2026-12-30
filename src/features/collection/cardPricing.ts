@@ -1,6 +1,8 @@
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogDb, CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 
+import { countsOtherStores } from "./otherStores"
+import { systemCommerceCapabilities } from "./systemCapabilities"
 import {
   CONDITION_MULTIPLIERS,
   type CardCondition,
@@ -67,7 +69,11 @@ export function preferredFinish(
 }
 
 export interface PrintingPriceSummary {
+  /** why: what totals add up: TCGplayer's price, or another store's when TCGplayer has none and the player counts those. */
   retailCents?: number
+  /** why: another store's price, only when TCGplayer has none. */
+  otherCents?: number
+  otherStore?: OtherStore
   buylistCents?: number
   eurCents?: number
   updatedAt?: string
@@ -97,10 +103,22 @@ function pickPriceCents(
   )?.[field]
 }
 
+const OTHER_STORES = ["cardkingdom", "manapool"] as const
+export type OtherStore = (typeof OTHER_STORES)[number]
+
+function pickOtherStore(rows: readonly CatalogPrice[], finish: CardFinish) {
+  for (const store of OTHER_STORES) {
+    const cents = pickPriceCents(rows, store, finish, "retailCents")
+    if (cents !== undefined) return { store, cents }
+  }
+  return undefined
+}
+
 export function summarizePrintingPrices(
   rows: readonly CatalogPrice[],
   finish = "nonfoil",
   condition = "NM",
+  countOtherStores = countsOtherStores(),
 ): PrintingPriceSummary {
   if (rows.length === 0) return {}
   const normalizedFinish = normalizeCardFinish(finish)
@@ -111,34 +129,60 @@ export function summarizePrintingPrices(
   const tcg = pickPriceCents(rows, "tcgplayer", normalizedFinish, "retailCents")
   const ckBuylist = pickPriceCents(rows, "cardkingdom_buylist", normalizedFinish, "buylistCents")
   const eur = pickPriceCents(rows, "cardmarket", normalizedFinish, "retailCents")
+  const other = tcg === undefined ? pickOtherStore(rows, normalizedFinish) : undefined
+  const otherCents = scale(other?.cents)
   return {
-    retailCents: scale(tcg),
+    retailCents: scale(tcg) ?? (countOtherStores ? otherCents : undefined),
+    otherCents,
+    otherStore: other?.store,
     buylistCents: scale(ckBuylist),
     eurCents: scale(eur),
     updatedAt: rows[0]?.updatedAt,
   }
 }
 
-export function bestRetailPriceCents(
+export interface CardPrice {
+  cents: number
+  /** why: set only when TCGplayer has no price, so whoever shows this one names the store. */
+  store?: OtherStore
+}
+
+export function bestCardPrice(
   rows: readonly CatalogPrice[] | undefined,
   condition: CardCondition = "NM",
-): number | undefined {
+): CardPrice | undefined {
   if (!rows || rows.length === 0) return undefined
   for (const finish of RETAIL_FINISH_ORDER) {
-    const cents = summarizePrintingPrices(rows, finish, condition).retailCents
-    if (cents !== undefined && cents > 0) return cents
+    const cents = summarizePrintingPrices(rows, finish, condition, false).retailCents
+    if (cents !== undefined) return { cents }
+  }
+  for (const finish of RETAIL_FINISH_ORDER) {
+    const other = pickOtherStore(rows, finish)
+    if (other)
+      return {
+        cents: Math.round(other.cents * CONDITION_MULTIPLIERS[condition]),
+        store: other.store,
+      }
   }
   return undefined
 }
 
-// why: every price and total is TCGplayer's. This one is only ever shown beside the store's name, as that store lists it.
+export function summaryPrice(summary: PrintingPriceSummary): CardPrice | undefined {
+  const cents = summary.otherCents ?? summary.retailCents
+  return cents === undefined ? undefined : { cents, store: summary.otherStore }
+}
+
+/** why: what a price adds to a total: another store's counts only when the player chose that. */
+export function countedCents(price: CardPrice | undefined): number | undefined {
+  return price && (!price.store || countsOtherStores()) ? price.cents : undefined
+}
+
+// why: only ever shown beside the store's name, as that store lists it.
 export function otherStorePrice(game: string, printingId: string, finish: string) {
-  const rows = catalogDb.getPricesForPrinting(game, printingId)
-  for (const store of ["cardkingdom", "manapool"] as const) {
-    const cents = pickPriceCents(rows, store, normalizeCardFinish(finish), "retailCents")
-    if (cents !== undefined) return { store, cents }
-  }
-  return undefined
+  return pickOtherStore(
+    catalogDb.getPricesForPrinting(game, printingId),
+    normalizeCardFinish(finish),
+  )
 }
 
 export function lookupPrintingPrice(
@@ -155,6 +199,7 @@ function summarizeLocalizedPrintingPrice(
   game: string,
   entry: { printingId: string; finish: string; condition: string; language?: string },
   getRows: (catalogGame: string, printingId: string) => readonly CatalogPrice[] | undefined,
+  countOtherStores?: boolean,
 ): PrintingPriceSummary {
   const catalogGame = localizedCatalogGame(game, entry.language)
   const localizedRows = getRows(catalogGame, entry.printingId)
@@ -164,7 +209,18 @@ function summarizeLocalizedPrintingPrice(
       : catalogGame !== game
         ? getRows(game, entry.printingId)
         : undefined
-  return rows && rows.length > 0 ? summarizePrintingPrices(rows, entry.finish, entry.condition) : {}
+  return rows && rows.length > 0
+    ? summarizePrintingPrices(rows, entry.finish, entry.condition, countOtherStores)
+    : {}
+}
+
+export function unitPrice(
+  game: string,
+  entry: { printingId: string; finish: string; condition: string; language?: string },
+): PrintingPriceSummary {
+  return summarizeLocalizedPrintingPrice(game, entry, (catalogGame, printingId) =>
+    catalogDb.getPricesForPrinting(catalogGame, printingId),
+  )
 }
 
 export function unitRetailCents(
@@ -177,49 +233,29 @@ export function unitRetailCents(
     printingUnconfirmed?: boolean
   },
 ): number {
-  if (entry.printingUnconfirmed) return 0
-  return (
-    summarizeLocalizedPrintingPrice(game, entry, (catalogGame, printingId) =>
-      catalogDb.getPricesForPrinting(catalogGame, printingId),
-    ).retailCents ?? 0
-  )
+  return entry.printingUnconfirmed ? 0 : (unitPrice(game, entry).retailCents ?? 0)
 }
 
-export function pricePrintingSummaries(
+export function bestPriceByPrinting(
   game: string,
   printingIds: readonly string[],
-  finish = "nonfoil",
-  condition = "NM",
-): Map<string, PrintingPriceSummary> {
-  const result = new Map<string, PrintingPriceSummary>()
+): Map<string, CardPrice> {
+  const result = new Map<string, CardPrice>()
   if (printingIds.length === 0) return result
   const rowsByPrinting = catalogDb.getPricesBatch(game, printingIds)
   for (const [printingId, rows] of rowsByPrinting) {
-    result.set(printingId, summarizePrintingPrices(rows, finish, condition))
+    const price = bestCardPrice(rows)
+    if (price) result.set(printingId, price)
   }
   return result
 }
 
-export function bestRetailCentsByPrinting(
-  game: string,
-  printingIds: readonly string[],
-): Map<string, number> {
-  const result = new Map<string, number>()
-  if (printingIds.length === 0) return result
-  const rowsByPrinting = catalogDb.getPricesBatch(game, printingIds)
-  for (const [printingId, rows] of rowsByPrinting) {
-    const cents = bestRetailPriceCents(rows)
-    if (cents !== undefined) result.set(printingId, cents)
-  }
-  return result
-}
-
-export function bestRetailCentsForIds(
+export function bestPricesForIds(
   game: string,
   printingIds: readonly (string | undefined)[],
-): (number | undefined)[] {
+): (CardPrice | undefined)[] {
   if (printingIds.length === 0 || !catalogDb.hasPrices(game)) {
-    return new Array<number | undefined>(printingIds.length)
+    return new Array<CardPrice | undefined>(printingIds.length)
   }
   const directIds = printingIds.filter((id): id is string => id !== undefined)
   const directPrices =
@@ -227,7 +263,7 @@ export function bestRetailCentsForIds(
       ? catalogDb.getPricesBatch(game, directIds)
       : new Map<string, CatalogPrice[]>()
   return printingIds.map((printingId) =>
-    printingId ? bestRetailPriceCents(directPrices.get(printingId)) : undefined,
+    printingId ? bestCardPrice(directPrices.get(printingId)) : undefined,
   )
 }
 
@@ -236,6 +272,7 @@ export interface ValuedCollectionEntry<
 > {
   entry: T
   retailCents: number
+  otherCents: number
   buylistCents: number
 }
 
@@ -276,6 +313,7 @@ export function valueCollectionEntries<
     pricesByCatalogGame.set(catalogGame, catalogDb.getPricesBatch(catalogGame, printingIds))
   }
   const summaryCache = new Map<string, PrintingPriceSummary>()
+  const countOtherStores = countsOtherStores()
   const items: ValuedCollectionEntry<T>[] = new Array(entries.length)
   let cards = 0
   let retailCents = 0
@@ -286,14 +324,23 @@ export function valueCollectionEntries<
     const cacheKey = `${catalogGame}\u0000${entry.printingId}\u0000${entry.finish}\u0000${entry.condition}`
     let summary = summaryCache.get(cacheKey)
     if (!summary) {
-      summary = summarizeLocalizedPrintingPrice(game, entry, (catalogGame, printingId) =>
-        pricesByCatalogGame.get(catalogGame)?.get(printingId),
+      summary = summarizeLocalizedPrintingPrice(
+        game,
+        entry,
+        (catalogGame, printingId) => pricesByCatalogGame.get(catalogGame)?.get(printingId),
+        countOtherStores,
       )
       summaryCache.set(cacheKey, summary)
     }
+    const unitOther = entry.printingUnconfirmed ? 0 : (summary.otherCents ?? 0)
     const unitRetail = entry.printingUnconfirmed ? 0 : (summary.retailCents ?? 0)
     const unitBuylist = entry.printingUnconfirmed ? 0 : (summary.buylistCents ?? 0)
-    items[i] = { entry, retailCents: unitRetail, buylistCents: unitBuylist }
+    items[i] = {
+      entry,
+      retailCents: unitRetail,
+      otherCents: unitOther,
+      buylistCents: unitBuylist,
+    }
     cards += entry.quantity
     retailCents += unitRetail * entry.quantity
     buylistCents += unitBuylist * entry.quantity
@@ -533,6 +580,18 @@ export function listCardPrintings(
   )
 }
 
+/** why: printing-level games (Pokémon) give each printing its own cardId, so those list by name. */
+export function listSwitchablePrintings(
+  game: string,
+  card: { name: string; cardId?: string },
+): CatalogPrinting[] {
+  return listCardPrintings(
+    game,
+    systemCommerceCapabilities(game).printingLevelIdentity ? { name: card.name } : card,
+    { cardIdMayBePrinting: true },
+  )
+}
+
 export function listCardPrintingsBatch(
   game: string,
   cards: readonly CardPrintingRef[],
@@ -655,7 +714,7 @@ export function estimateListPrices<T extends CardPrintingRef & { quantity: numbe
     exactRawIds.size > 0 ? db.getPricesBatch(game, [...exactRawIds]) : new Map()
   const exactPriceByRawId = new Map<string, number>()
   for (const rawId of exactRawIds) {
-    const cents = bestRetailPriceCents(pricesByPrinting.get(rawId))
+    const cents = countedCents(bestCardPrice(pricesByPrinting.get(rawId)))
     if (cents !== undefined) exactPriceByRawId.set(rawId, cents)
   }
 
@@ -680,12 +739,20 @@ export function estimateListPrices<T extends CardPrintingRef & { quantity: numbe
       for (const [id, rows] of extraPrices) pricesByPrinting.set(id, rows)
     }
     for (let i = 0; i < unresolved.length; i += 1) {
-      let lowest: number | undefined
+      let lowest: CardPrice | undefined
       for (const printing of groups[i]) {
-        const cents = bestRetailPriceCents(pricesByPrinting.get(printing.printingId))
-        if (cents !== undefined && (lowest === undefined || cents < lowest)) lowest = cents
+        const price = bestCardPrice(pricesByPrinting.get(printing.printingId))
+        if (!price) continue
+        // why: TCGplayer comes first here too, so another store's lower price never replaces its price.
+        const better =
+          !lowest ||
+          (Boolean(lowest.store) === Boolean(price.store)
+            ? price.cents < lowest.cents
+            : !price.store)
+        if (better) lowest = price
       }
-      if (lowest !== undefined) fallbackPriceByCard.set(unresolved[i], lowest)
+      const cents = countedCents(lowest)
+      if (cents !== undefined) fallbackPriceByCard.set(unresolved[i], cents)
     }
   }
 
@@ -708,7 +775,7 @@ export function estimateListPrices<T extends CardPrintingRef & { quantity: numbe
   })
 }
 
-function isScryfallSystem(game: string): boolean {
+export function isScryfallSystem(game: string): boolean {
   return systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
 }
 

@@ -547,7 +547,6 @@ export default {
     seatTaken: "Cette place vient d’être prise. Choisissez-en une autre.",
     failed: "Impossible de rejoindre le salon",
     scan: "Scanner le QR code",
-    differentInvitation: "Utiliser une autre invitation",
     joiningAs: "Vous rejoignez en tant que @{{username}}",
     pickSeat: "Choisissez votre place",
     pickSeatBody: "Chaque place libre conserve ses propres compteurs de la partie déjà en cours.",

@@ -2,7 +2,6 @@ import { pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 
 import {
-  compressScryfallImagePath,
   encodeFinishes,
   encodeRarity,
   MANA_POOL_PRICE_COLUMN,
@@ -17,6 +16,7 @@ import {
   trimPriceTuple,
 } from "../../../convex/lib/cardPricing"
 import { objectRecord, SCRYFALL_BASE_URL, SCRYFALL_HEADERS } from "../../../convex/lib/scryfall"
+import { scryfallImages } from "../../../convex/lib/scryfallImages"
 
 import { mirrorOrigin } from "./index"
 
@@ -416,17 +416,11 @@ function printingVariant(raw: Record<string, unknown>): string | undefined {
   return undefined
 }
 
-function printingImagePath(raw: Record<string, unknown>): string {
-  const imageUris = objectRecord(raw.image_uris)
+/** why: installed versions expand a short path into Scryfall's removed small JPEG, but use a full URL as is. */
+function printingImageUrl(raw: Record<string, unknown>): string {
   const face = Array.isArray(raw.card_faces) ? objectRecord(raw.card_faces[0]) : null
-  const faceUris = objectRecord(face?.image_uris)
-  const url =
-    (typeof imageUris?.normal === "string" && imageUris.normal) ||
-    (typeof faceUris?.normal === "string" && faceUris.normal) ||
-    (typeof imageUris?.small === "string" && imageUris.small) ||
-    (typeof faceUris?.small === "string" && faceUris.small) ||
-    ""
-  return compressScryfallImagePath(url)
+  const imageUris = objectRecord(raw.image_uris) ?? objectRecord(face?.image_uris)
+  return scryfallImages(imageUris).imageUrl ?? ""
 }
 
 function printingArtist(raw: Record<string, unknown>): string {
@@ -546,7 +540,7 @@ export async function buildMtgPrintingsAndPrices(
       encodeRarity(typeof raw.rarity === "string" ? raw.rarity : undefined),
       encodeFinishes(finishes),
       tcgplayerId,
-      printingImagePath(raw),
+      printingImageUrl(raw),
       printingArtist(raw),
     ]
     if (variant) row.push(variant)

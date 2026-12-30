@@ -18,6 +18,7 @@ export function useRulesSearchAnalytics(
   const latest = useRef({ system, search, midGame, searchSurface })
   latest.current = { system, search, midGame, searchSurface }
   const pending = useRef<Search | undefined>(undefined)
+  const counted = useRef<string | undefined>(undefined)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const opens = useRef(0)
   const picks = useRef(0)
@@ -28,6 +29,7 @@ export function useRulesSearchAnalytics(
     const settled = pending.current
     if (!settled) return
     pending.current = undefined
+    counted.current = settled.query
     opens.current = 0
     picks.current = 0
     captureAnalytics("rules_search", {
@@ -42,8 +44,11 @@ export function useRulesSearchAnalytics(
 
   const key = search ? `${search.query}\n${search.results.join(",")}` : ""
   useEffect(() => {
+    const next = latest.current.search
+    if (next && next.query === counted.current) return
     clearTimeout(timer.current)
-    pending.current = latest.current.search
+    counted.current = undefined
+    pending.current = next
     if (pending.current) timer.current = setTimeout(flush, SETTLE_MS)
   }, [key, flush])
   useEffect(() => flush, [flush])

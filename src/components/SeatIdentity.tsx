@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, type ReactElement, type ReactNode } from "react"
+import { useEffect, useState, type ReactElement, type ReactNode } from "react"
 import type { StyleProp, TextStyle, ViewStyle } from "react-native"
 import { useWindowDimensions, View } from "react-native"
 import Animated, {
@@ -102,8 +102,6 @@ export interface SeatIdentityProps {
   foil?: boolean
   staleSince?: number
   markOnly?: boolean
-  markHidden?: boolean
-  nameStyle?: ComponentProps<typeof Animated.View>["style"]
   style?: StyleProp<ViewStyle>
   /** why: a commander seat's mark is its sword, so the card wraps the mark alone and the name stays free for the seat panel. */
   renderMark?: (mark: ReactElement) => ReactNode
@@ -123,8 +121,6 @@ export function SeatIdentity({
   foil,
   staleSince,
   markOnly,
-  markHidden,
-  nameStyle,
   style,
   renderMark,
   onPressName,
@@ -141,7 +137,7 @@ export function SeatIdentity({
       insetSwordColor={insetSwordColor}
       foil={foil}
       size={art.size}
-      style={[$mark, art.trim, markHidden && $hidden]}
+      style={[$mark, art.trim]}
     />
   )
   const glyph = metrics.icon / 2
@@ -169,7 +165,7 @@ export function SeatIdentity({
   return (
     <View testID={`seat-identity-seat-${seatNumber}`} style={[$row, { gap: metrics.gap }, style]}>
       {renderMark ? renderMark(mark) : mark}
-      <Animated.View testID={`life-status-seat-${seatNumber}`} style={[$text, nameStyle]}>
+      <Animated.View testID={`life-status-seat-${seatNumber}`} style={$text}>
         <LayoutAnimationConfig skipEntering>
           {markOnly ? null : (
             <Animated.View entering={NAME_IN} exiting={NAME_OUT}>
@@ -288,7 +284,6 @@ function UpdatedAgo({ since, color }: { since: number; color: string }) {
 
 const $row: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $mark: ViewStyle = { opacity: PLAYER_MARK_MUTED_OPACITY }
-const $hidden: ViewStyle = { opacity: 0 }
 const $text: ViewStyle = { flexShrink: 1, alignItems: "flex-start" }
 const $nameRow: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 }
 const $name: TextStyle = { flexShrink: 1 }

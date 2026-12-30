@@ -3,8 +3,13 @@ import { supportsAlternateIcons } from "expo-alternate-app-icons"
 
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
+import { useOtherStores } from "@/features/collection/otherStores"
 import { pushSupported } from "@/features/notifications/device"
 import { usePushPref } from "@/features/notifications/prefs"
+import {
+  rulesSearchSupported,
+  useDownloadsOnMobileData,
+} from "@/features/rules/rulesSearchDownload"
 
 import type { SettingsOptions } from "./settingsItems"
 
@@ -17,14 +22,18 @@ export function useSettingsOptions(): SettingsOptions {
   const renews = hasCloudSession && billing.isCountPro
   const feedbackReplies = usePushPref("feedbackReplies")
   const renewalReminders = usePushPref("renewalReminders")
+  const { choice: otherStores } = useOtherStores()
+  const mobileData = useDownloadsOnMobileData()
   return useMemo(
     () => ({
       appIcon: supportsAlternateIcons,
       blockedPlayers: hasCloudSession,
+      mobileData: rulesSearchSupported ? mobileData : undefined,
+      otherStores,
       notifications: notifies
         ? { feedbackReplies, renewalReminders: renews ? renewalReminders : undefined }
         : undefined,
     }),
-    [feedbackReplies, hasCloudSession, notifies, renewalReminders, renews],
+    [feedbackReplies, hasCloudSession, mobileData, notifies, otherStores, renewalReminders, renews],
   )
 }

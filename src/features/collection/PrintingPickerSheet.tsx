@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Pressable, ScrollView, TouchableOpacity, View } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 
@@ -20,11 +20,17 @@ import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
 import { CardFinishOverlay } from "./CardFinishOverlay"
-import { listCardPrintings, summarizePrintingPrices } from "./cardPricing"
+import {
+  listSwitchablePrintings,
+  summarizePrintingPrices,
+  summaryPrice,
+  type CardPrice,
+} from "./cardPricing"
 import { CardSearchPane, type CardSearchPaneProps } from "./CardSearchPane"
 import { useCatalogSync } from "./catalogSync"
-import { MissingPrice } from "./MissingPrice"
+import { PriceText } from "./MissingPrice"
 import { NoPriceActions } from "./NoPriceActions"
+import { useOtherStores } from "./otherStores"
 import {
   groupPrintingsByFinish,
   copyVariant,
@@ -88,12 +94,12 @@ export function PrintingPickerSheet({
   initialCondition = "NM",
   choosesCopy = true,
   commitOnSelect = false,
+  showPrices = true,
   cardSearch,
   error,
   onPick,
   onClose,
   onDismissed,
-  children,
 }: {
   visible: boolean
   game: string
@@ -106,12 +112,12 @@ export function PrintingPickerSheet({
   // why: a deck picks only the printing; finish and condition describe a collection copy.
   choosesCopy?: boolean
   commitOnSelect?: boolean
+  showPrices?: boolean
   cardSearch?: PrintingPickerCardSearch
   error?: string
   onPick: (result: PrintingPickResult) => void
   onClose: () => void
   onDismissed?: () => void
-  children?: ReactElement
 }) {
   const { themed, theme } = useAppTheme()
   const { version, syncing } = useCatalogSync(game, visible)
@@ -132,13 +138,8 @@ export function PrintingPickerSheet({
   const printings = useMemo(() => {
     if (!visible || isSearching) return []
     void version
-    // why: on printing-level games (Pokémon) cardId identifies a single printing, so listing by name lets the user switch across every set printing of that Pokémon.
-    return listCardPrintings(
-      game,
-      systemCaps.printingLevelIdentity ? { name: cardName } : { name: cardName, cardId },
-      { cardIdMayBePrinting: true },
-    )
-  }, [visible, isSearching, game, cardId, cardName, systemCaps.printingLevelIdentity, version])
+    return listSwitchablePrintings(game, { name: cardName, cardId })
+  }, [visible, isSearching, game, cardId, cardName, version])
 
   useEffect(() => {
     if (!visible) {
@@ -242,6 +243,7 @@ export function PrintingPickerSheet({
     )
   }, [visible, game, printings, version])
 
+  const { choice: otherStores } = useOtherStores()
   const priceSummaryForPrinting = useCallback(
     (
       item: CatalogPrinting,
@@ -249,13 +251,15 @@ export function PrintingPickerSheet({
       targetCondition = condition,
     ) => {
       const rows = priceRowsByPrinting.get(item.printingId)
-      return rows ? summarizePrintingPrices(rows, targetFinish, targetCondition) : {}
+      return rows
+        ? summarizePrintingPrices(rows, targetFinish, targetCondition, otherStores === "count")
+        : {}
     },
-    [priceRowsByPrinting, resolveFinishForPrinting, condition],
+    [priceRowsByPrinting, resolveFinishForPrinting, condition, otherStores],
   )
 
-  const priceCentsForPrinting = useCallback(
-    (item: CatalogPrinting) => priceSummaryForPrinting(item).retailCents,
+  const priceForPrinting = useCallback(
+    (item: CatalogPrinting) => summaryPrice(priceSummaryForPrinting(item)),
     [priceSummaryForPrinting],
   )
 
@@ -277,29 +281,20 @@ export function PrintingPickerSheet({
     })
   }, [finishGroups])
 
-  const previewPriceCents = useMemo(() => {
-    if (!previewPrinting) return undefined
-    return priceSummaryForPrinting(previewPrinting, previewFinish).retailCents
-  }, [previewPrinting, previewFinish, priceSummaryForPrinting])
+  const previewPrice = useMemo(
+    () => (previewPrinting ? priceSummaryForPrinting(previewPrinting, previewFinish) : {}),
+    [previewPrinting, previewFinish, priceSummaryForPrinting],
+  )
+  const previewPriceCents = previewPrice.retailCents
+  const previewLacksPrice = previewPriceCents === undefined || previewPrice.otherCents !== undefined
   const conditionPrices = useMemo(() => {
-    const map = new Map<CardCondition, number | undefined>()
-    if (!conditionOpen || !previewPrinting) return map
+    const map = new Map<CardCondition, CardPrice | undefined>()
+    if (!showPrices || !conditionOpen || !previewPrinting) return map
     for (const option of CONDITIONS) {
-      const cents =
-        option === condition
-          ? previewPriceCents
-          : priceSummaryForPrinting(previewPrinting, previewFinish, option).retailCents
-      map.set(option, cents)
+      map.set(option, summaryPrice(priceSummaryForPrinting(previewPrinting, previewFinish, option)))
     }
     return map
-  }, [
-    conditionOpen,
-    previewPrinting,
-    condition,
-    previewPriceCents,
-    previewFinish,
-    priceSummaryForPrinting,
-  ])
+  }, [showPrices, conditionOpen, previewPrinting, previewFinish, priceSummaryForPrinting])
   const previewImageUrl = previewPrinting?.imageUrl ?? previewPrinting?.smallImageUrl
   const showFilter = printings.length > 1
   const isFullSheet = isSearching || printings.length > 2
@@ -393,7 +388,7 @@ export function PrintingPickerSheet({
           </View>
           {previewPrinting ? (
             <View style={$headerRight}>
-              {previewPriceCents !== undefined ? (
+              {!showPrices ? null : !previewLacksPrice ? (
                 <Text
                   size="md"
                   weight="semiBold"
@@ -401,13 +396,11 @@ export function PrintingPickerSheet({
                   text={formatCurrency(previewPriceCents, "USD")}
                 />
               ) : (
-                <MissingPrice
+                <PriceText
                   testID="printing-picker-no-price"
                   stacked
                   size="sm"
-                  game={game}
-                  printingId={previewPrinting.printingId}
-                  finish={previewFinish}
+                  price={summaryPrice(previewPrice)}
                 />
               )}
               {previewImageUrl ? (
@@ -427,7 +420,7 @@ export function PrintingPickerSheet({
             </View>
           ) : null}
         </View>
-        {previewPrinting && previewPriceCents === undefined ? (
+        {showPrices && previewPrinting && previewLacksPrice ? (
           <NoPriceActions
             game={game}
             printing={previewPrinting}
@@ -570,7 +563,6 @@ export function PrintingPickerSheet({
           printings={listSections ? undefined : shownPrintings}
           sections={listSections}
           selectedPrintingId={previewPrinting?.printingId}
-          header={children}
           empty={
             filter.trim() && printings.length > 0 ? (
               <Text
@@ -586,8 +578,7 @@ export function PrintingPickerSheet({
               />
             )
           }
-          priceCents={priceCentsForPrinting}
-          finishOf={resolveFinishForPrinting}
+          price={showPrices ? priceForPrinting : undefined}
           onPick={(item) => {
             setConditionOpen(false)
             if (!choosesCopy) {
@@ -640,14 +631,14 @@ export function PrintingPickerSheet({
                 {
                   top: conditionRowBottom + 6,
                   width: showFilter
-                    ? Math.min(264, Math.max(220, containerWidth || 264))
+                    ? Math.min(320, Math.max(220, containerWidth || 320))
                     : containerWidth || "100%",
                 },
               ]}
             >
               {CONDITIONS.map((option) => {
                 const selected = option === condition
-                const cents = conditionPrices.get(option)
+                const optionPrice = conditionPrices.get(option)
                 const shortCode = translate(`decks:cardScan.condition.${option}`)
                 const fullName = translate(`decks:cardScan.conditionName.${option}`)
                 return (
@@ -667,16 +658,18 @@ export function PrintingPickerSheet({
                         size="sm"
                         weight={selected ? "semiBold" : "medium"}
                         numberOfLines={1}
+                        style={$conditionName}
                         text={fullName}
                       />
                       <Text size="xs" tone="dim" text={shortCode} />
                     </View>
-                    {cents !== undefined ? (
-                      <Text
+                    {optionPrice ? (
+                      <PriceText
+                        stacked
                         size="xs"
                         weight="semiBold"
                         style={[$tabular, selected && { color: theme.colors.tint }]}
-                        text={formatCurrency(cents, "USD")}
+                        price={optionPrice}
                       />
                     ) : null}
                   </TouchableOpacity>
@@ -846,6 +839,7 @@ const $conditionOptionSelected: ThemedStyle<ViewStyle> = ({ colors }) => ({
   borderWidth: 1,
   borderColor: colors.tint,
 })
+const $conditionName: TextStyle = { flexShrink: 1 }
 const $conditionOptionLabel: ViewStyle = {
   flex: 1,
   minWidth: 0,

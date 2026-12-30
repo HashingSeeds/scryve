@@ -30,6 +30,7 @@ import {
   type PulledRecord,
   type SyncRecord,
 } from "./collectionOutbox"
+import { countsOtherStores } from "./otherStores"
 
 export type { BinderKind, StoredBinder, StoredCollectionEntry }
 export { LOCAL_COLLECTION_SCOPE }
@@ -443,6 +444,19 @@ export function removeCollectionEntry(id: string, now = Date.now()): void {
   notifyCollection()
 }
 
+export function removeCollectionEntries(ids: readonly string[], now = Date.now()): void {
+  const scope = activeScope
+  const queued = new Map<string, SyncRecord>()
+  localCardDb.transaction(() => {
+    for (const id of ids) {
+      const entry = localCardDb.getCollectionEntry(id, { ownerScope: scope })
+      if (entry) dropEntry(entry, now, queued)
+    }
+    enqueueSyncRecords(scope, [...queued.values()])
+  })
+  notifyCollection()
+}
+
 type CopyKey = Pick<
   StoredCollectionEntry,
   | "printingId"
@@ -828,6 +842,7 @@ let valuedCache:
   | {
       game: string
       revision: number
+      countOtherStores: boolean
       catalogVersion: number
       items: ValuedCollectionEntry<StoredCollectionEntry>[]
     }
@@ -836,10 +851,12 @@ let valuedCache:
 // why: DecksScreen remounts the shelf on every segment switch; without this one-slot cache each remount re-listed and re-valued the whole collection.
 export function valuedCollection(game: string): ValuedCollectionEntry<StoredCollectionEntry>[] {
   const version = catalogVersion(game)
+  const countOtherStores = countsOtherStores()
   if (
     valuedCache?.game === game &&
     valuedCache.revision === revision &&
-    valuedCache.catalogVersion === version
+    valuedCache.catalogVersion === version &&
+    valuedCache.countOtherStores === countOtherStores
   ) {
     return valuedCache.items
   }
@@ -847,7 +864,7 @@ export function valuedCollection(game: string): ValuedCollectionEntry<StoredColl
     game,
     localCardDb.listCollectionEntries({ game, ownerScope: activeScope }),
   ).items
-  valuedCache = { game, revision, catalogVersion: version, items }
+  valuedCache = { game, revision, catalogVersion: version, countOtherStores, items }
   return items
 }
 

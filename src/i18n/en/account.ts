@@ -8,7 +8,8 @@ const account = {
     subtitle: "Use an existing account or create a free one.",
   },
   // ja: Stay means they are kept, not deleted: ローカルゲームはこのデバイスに残ります。 Never 保存されます.
-  localGamesStay: "Local games stay on this device.",
+  localGamesStay:
+    "Local games stay on this device. Ones you added to this account show again when you sign back in.",
   legal: {
     heading: "Legal",
     privacyPolicy: "Privacy Policy",
@@ -44,7 +45,6 @@ const account = {
     // Heading of the picker for the game and format new games start with.
     // ja: Heading for the defaults new games start with: 新しいゲームの初期設定.
     chooseGame: "Start new games as",
-    closeGameChoices: "Close game choices",
     haptics: {
       label: "Haptic feedback",
     },
@@ -87,6 +87,17 @@ const account = {
         Prism: "Prism",
         Holo: "Holo",
       },
+    },
+    // Heading over settings about card prices.
+    prices: "Card prices",
+    otherStores: {
+      // Label over three buttons (Count, Show only, Hide): what to do with a price from a store other than TCGplayer.
+      label: "When only another store has a price",
+      // "Count" is the name of the first button; use that button's exact label.
+      // ja: The button is 「含める」.
+      // ko: The button is '포함'. Say 판매처 for store, as in the label above.
+      helper:
+        "TCGplayer's price always comes first. Count adds the other store's price to your totals.",
     },
     notifications: {
       heading: "Notifications",
@@ -134,6 +145,16 @@ const account = {
       // hi: “नए अपडेट बाकी लोगों से पहले पाएँ। इनमें गड़बड़ हो सकती है।” (बाकी सबसे पहले reads as “first of all”.)
       helper: "Gets unreleased updates before everyone else. They may be unstable.",
     },
+    // A hidden setting for the people building Scryve. "Evals" are recorded scans used to test the card scanner.
+    scanEvals: {
+      label: "Record scans for evals",
+      helper: "Records the camera while you scan, without sound, and sends it to the scan library.",
+      // Label of a field for a web address.
+      sendTo: "Send to",
+      share: "Not sent yet: {{megabytes}} MB. Share it another way",
+      // A recording left behind when the app closed before asking whether its labels were right.
+      shareUnanswered: "Labels never checked: {{megabytes}} MB. Share it unchecked",
+    },
     backToPreview: "Back to preview",
     backToPreviewFailed: "Could not go back to preview. Try again.",
     copyDebugInfo: "Copy debug info",
@@ -143,6 +164,11 @@ const account = {
       label: "Turns",
       // ko: '현재 누구의 턴인지 표시합니다. 턴 칩을 탭하면 다음 플레이어에게 넘어갑니다.'
       helper: "Shows whose turn it is. Tap the turn chip to pass.",
+    },
+    mobileData: {
+      label: "Download game files on mobile data",
+      helper:
+        "When off, files that improve rules search wait for Wi-Fi. Storage used: {{megabytes}} MB.",
     },
     syncStats: {
       // Playful name for a hidden switch that shows technical timing numbers on the game board.
@@ -247,7 +273,7 @@ const account = {
       local: {
         // ja: Stay means they are kept, not deleted: ローカルゲームはこのデバイスに残ります. Never 保存されます.
         title: "Local games stay on this device",
-        body: "Offline game history is stored only on this device. It is not linked to your account and is not remotely erased.",
+        body: "The offline games in History on this device stay there, including ones you added to your account.",
       },
       feedback: {
         title: "Feedback sent without your account stays",

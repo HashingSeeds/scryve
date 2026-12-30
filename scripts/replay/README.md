@@ -100,6 +100,25 @@ Each output line lists the session's `adds` (printing after any upgrade, and `up
 and each frame's step (`accept`, `held`, `cooldown`, `steady`, `unread`, `empty`, `locked`).
 Adds behave like the live queued-add path; the deck, haptics and Wrong card fixes are not replayed.
 
+## Scoring recorded sessions
+
+`scoreSession.ts` compares `session.ts` output with confirmed card labels and reports cards found,
+missed and extra, plus set, number, finish and language for each card found. It works for every
+profile. A session's `session` value must match the record's `id`. Labels without `confirmed: true`
+are the scanner's own draft and never score.
+
+```sh
+pnpm tsx --tsconfig scripts/replay/tsconfig.json scripts/replay/scoreSession.ts \
+  /tmp/sessions.jsonl ~/path/to/record.json
+```
+
+`record.json` holds `{ "id", "cards": [{ "name", "set", "number", "finish", "language", "confirmed" }] }`
+in the order the cards were scanned.
+
+When you cut frames from a screen recording, crop just inside the app's white guide box, or `rectify`
+reads the box as the card. Drop frames where the camera is covered: the printing picker shows card
+images that replay as extra adds.
+
 ## Color regions and borders
 
 A profile's `colorRegions` (`cardScanSpec` in `src/features/decks/cardScan.ts`) lists card-relative
@@ -185,6 +204,7 @@ outlines on raw photos and glare or holo reflections that shift luminance and sa
 - `test/config/replayParity.test.ts` — parameter parity with the camera module.
 - `src/features/decks/scanSession.test.ts` — session replay: fast adds, two-of-three votes,
   blank vs glare resets, cooldown, refuted art, same-name codes and the upgrade window.
+- `test/config/replayScoreSession.test.ts` — session scoring: pairing copies, wrong finish, drafts.
 - `src/features/decks/scanReplayDecision.test.ts` — decision policy: wrong-game rejection,
   ambiguous same-code printings, art-hash confirmation, abstentions, and One Piece scan-spec
   regression through the production resolver.

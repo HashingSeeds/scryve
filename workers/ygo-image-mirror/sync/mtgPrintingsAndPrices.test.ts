@@ -25,7 +25,7 @@ describe("MTG printings and prices sync", () => {
         digital: false,
         layout: "normal",
         artist: "Mike Bierek",
-        image_uris: { normal: "https://cards.scryfall.io/normal/front/1/2/scry-sol-1.jpg" },
+        image_uris: { jpeg: "https://cards.scryfall.io/normal/front/1/2/scry-sol-1.jpg" },
         prices: { usd: "1.99", usd_foil: "4.50", eur: "1.25" },
       }),
       JSON.stringify({
@@ -40,7 +40,7 @@ describe("MTG printings and prices sync", () => {
         tcgplayer_id: 240138,
         digital: false,
         layout: "split",
-        image_uris: { normal: "https://cards.scryfall.io/normal/front/0/e/scry-fire-ice.jpg" },
+        image_uris: { jpeg: "https://cards.scryfall.io/normal/front/0/e/scry-fire-ice.jpg" },
         prices: { usd: "0.50" },
       }),
       ...[
@@ -197,6 +197,9 @@ describe("MTG printings and prices sync", () => {
     expect(decodeMtgPrintingsPack(printingsRaw).setBorders).toEqual({ cmm: ["black"] })
     expect(decodeMtgPricesPack(pricesRaw).ckOutOfStock).toEqual(["scry-sol-1:foil"])
     expect(decodeMtgPricesPack(pricesRaw).ckNames).toEqual({ "ora-wgp": "With Great Power..." })
+    expect(printingsRaw.rows[0][8]).toBe(
+      "https://cards.scryfall.io/normal/front/1/2/scry-sol-1.jpg",
+    )
     expect(decodeMtgPrintingsPack(printingsRaw).printings.slice(0, 1)).toEqual([
       {
         printingId: "scry-sol-1",
@@ -209,7 +212,7 @@ describe("MTG printings and prices sync", () => {
         finishes: ["nonfoil", "foil"],
         tcgplayerId: 504123,
         imageUrl: "https://cards.scryfall.io/normal/front/1/2/scry-sol-1.jpg",
-        smallImageUrl: "https://cards.scryfall.io/small/front/1/2/scry-sol-1.jpg",
+        smallImageUrl: "https://cards.scryfall.io/thumb/front/1/2/scry-sol-1.webp",
         artist: "Mike Bierek",
       },
     ])

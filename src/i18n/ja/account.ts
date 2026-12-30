@@ -8,7 +8,8 @@ export default {
     title: "サインインまたはアカウント作成",
     subtitle: "既存のアカウントを使うか、無料で作成してください。",
   },
-  localGamesStay: "ローカルゲームはこのデバイスに残ります。",
+  localGamesStay:
+    "ローカルゲームはこのデバイスに残ります。このアカウントに追加したゲームは、サインインし直すと再び表示されます。",
   legal: {
     heading: "法的情報",
     privacyPolicy: "プライバシーポリシー",
@@ -39,7 +40,6 @@ export default {
     },
     game: "ゲーム",
     chooseGame: "新しいゲームの初期設定",
-    closeGameChoices: "ゲームの選択を閉じる",
     haptics: {
       label: "触覚フィードバック",
     },
@@ -77,6 +77,12 @@ export default {
         Prism: "プリズム",
         Holo: "ホロ",
       },
+    },
+    prices: "カード価格",
+    otherStores: {
+      label: "他のストアにのみ価格がある場合",
+      helper:
+        "TCGplayerの価格が常に優先されます。「含める」にすると、他のストアの価格を合計に加えます。",
     },
     notifications: {
       heading: "通知",
@@ -120,6 +126,13 @@ export default {
       label: "ベータ版アップデート",
       helper: "未公開のアップデートをいち早く受け取れます。動作が不安定な場合があります。",
     },
+    scanEvals: {
+      label: "評価用にスキャンを記録",
+      helper: "スキャン中に音声なしでカメラを録画し、スキャンライブラリに送信します。",
+      sendTo: "送信先",
+      share: "未送信：{{megabytes}}MB。別の方法で共有",
+      shareUnanswered: "ラベル未確認：{{megabytes}}MB。未確認のまま共有",
+    },
     backToPreview: "プレビューに戻る",
     backToPreviewFailed: "プレビューに戻れませんでした。もう一度お試しください。",
     copyDebugInfo: "デバッグ情報をコピー",
@@ -128,6 +141,11 @@ export default {
     turns: {
       label: "ターン",
       helper: "誰のターンかを表示します。ターン表示をタップするとパスします。",
+    },
+    mobileData: {
+      label: "モバイルデータ通信でゲームファイルをダウンロード",
+      helper:
+        "オフの場合、ルール検索を改善するファイルはWi-Fi接続まで待機します。ストレージ使用量：{{megabytes}}MB。",
     },
     syncStats: {
       label: "マニア向け統計",
@@ -224,7 +242,7 @@ export default {
       },
       local: {
         title: "ローカルゲームはこのデバイスに残ります",
-        body: "オフラインのゲーム履歴はこのデバイスにのみ保存されています。アカウントには紐づいておらず、遠隔で消去されることもありません。",
+        body: "このデバイスの履歴にあるオフラインゲームは、このアカウントに追加したものも含めてそのまま残ります。",
       },
       feedback: {
         title: "アカウントなしで送信したフィードバックは残ります",

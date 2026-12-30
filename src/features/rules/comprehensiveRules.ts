@@ -22,7 +22,7 @@ export type RuleContext = {
   rule?: Rule
 }
 
-function baseRuleId(id: string) {
+export function openedScreen(id: string) {
   if (id.includes("-")) return id.split("-").slice(0, 3).join("-")
   return id.replace(/[a-z]+$/, "")
 }
@@ -33,7 +33,7 @@ export function findRules(rules: ComprehensiveRules, id: string) {
   if (section) return { section, rules: section.rules }
   const at = index.ruleIndexById.get(id)
   if (at === undefined) return undefined
-  const baseId = baseRuleId(id)
+  const baseId = openedScreen(id)
   return { section: index.sectionByRule[at], rules: index.groupByBase.get(baseId) ?? [] }
 }
 
@@ -42,7 +42,7 @@ export function ruleTopic(rule: Rule): string | undefined {
   return firstLine && !/[.:!?]/.test(firstLine) ? firstLine : undefined
 }
 
-function isHeadingOnlyRule(rule: Rule): boolean {
+export function isHeadingOnlyRule(rule: Rule): boolean {
   const topic = ruleTopic(rule)
   return topic !== undefined && topic === rule.text.trim()
 }
@@ -68,7 +68,7 @@ export function ruleContext(rules: ComprehensiveRules, id: string): RuleContext 
   const at = index.ruleIndexById.get(id)
   if (at === undefined) return undefined
   const baseRule = index.baseRuleByRule[at]
-  const baseId = baseRuleId(baseRule.id)
+  const baseId = openedScreen(baseRule.id)
   return {
     section: index.sectionByRule[at],
     baseRule,
@@ -230,7 +230,7 @@ function* buildSearchIndex(source: ComprehensiveRules): Sliced<SearchIndex> {
     for (const rule of section.rules) {
       const index = lengths.length
       const own = texts.get(rule.id) ?? []
-      const baseId = baseRuleId(rule.id)
+      const baseId = openedScreen(rule.id)
       if (rule.id === baseId) baseRules.set(baseId, rule)
       sectionByRule.push(section)
       baseRuleByRule.push(baseRules.get(baseId) ?? rule)
@@ -276,7 +276,7 @@ function* buildSearchIndex(source: ComprehensiveRules): Sliced<SearchIndex> {
       (source.references
         ? ruleReferences(entry.text, source.references).find((part) => typeof part !== "string")?.id
         : undefined)
-    const opens = cited && known.has(cited) ? baseRuleId(cited) : cited
+    const opens = cited && known.has(cited) ? openedScreen(cited) : cited
     const typed = words(entry.term)
     const stemmed = typed.filter((word) => !STOPWORDS.has(word)).map(stem)
     defined.push({
@@ -631,7 +631,7 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
     ([a, scoreA], [b, scoreB]) => scoreB - scoreA || a - b,
   )) {
     const rule = index.rules[at]
-    const screen = baseRuleId(rule.id)
+    const screen = openedScreen(rule.id)
     if (screens.has(screen)) continue
     screens.add(screen)
     let representative = rule
@@ -664,7 +664,7 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
     ...ranked.sort((a, b) => b.score - a.score),
   ]
     .filter(({ result, opens }) => {
-      if (result.kind === "rule") return !covered.has(baseRuleId(result.rule.id))
+      if (result.kind === "rule") return !covered.has(openedScreen(result.rule.id))
       if (opens) covered.add(opens)
       return true
     })

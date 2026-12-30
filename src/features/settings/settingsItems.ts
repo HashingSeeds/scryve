@@ -1,6 +1,7 @@
 import { Platform } from "react-native"
 import * as Application from "expo-application"
 
+import type { OtherStoresChoice } from "@/features/collection/otherStores"
 import { affiliateLinksEnabled } from "@/features/collection/storeLinks"
 import type { LaunchDestination, LocalSettings } from "@/features/game/localPersistence"
 import { counterLabel, playFormatLabel, playSystemShortLabel } from "@/features/game/playSystems"
@@ -17,8 +18,10 @@ export type SettingsItemId =
   | "openTo"
   | "haptics"
   | "turns"
+  | "mobileData"
   | "theme"
   | "appIcon"
+  | "otherStores"
   | "feedbackReplies"
   | "renewalReminders"
   | "shareUsage"
@@ -37,6 +40,8 @@ export interface SettingsItem {
 export interface SettingsOptions {
   appIcon: boolean
   blockedPlayers: boolean
+  mobileData?: boolean
+  otherStores: OtherStoresChoice
   notifications?: { feedbackReplies: boolean; renewalReminders?: boolean }
 }
 
@@ -95,12 +100,23 @@ export function settingsItems(
       title: translate("account:settings.turns.label"),
       value: onOff(settings.turnTab === true),
     },
+    options.mobileData !== undefined && {
+      id: "mobileData",
+      title: translate("account:settings.mobileData.label"),
+      value: onOff(options.mobileData),
+    },
     {
       id: "theme",
       title: translate("account:settings.theme.heading"),
       value: translate(`account:settings.theme.${settings.themePreference}`),
     },
     options.appIcon && { id: "appIcon", title: translate("account:settings.appIcon.heading") },
+    {
+      id: "otherStores",
+      title: translate("account:settings.otherStores.label"),
+      value: translate(`decks:collection.otherStoresChoice.${options.otherStores}`),
+      keywords: `${translate("decks:collection.hideOtherStores")} TCGplayer Card Kingdom Mana Pool`,
+    },
     notifications && {
       id: "feedbackReplies",
       title: translate("account:settings.notifications.feedbackReplies"),

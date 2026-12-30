@@ -8,6 +8,7 @@ import { Button } from "@/components/Button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
 import { Icon } from "@/components/Icon"
+import { PressMenu } from "@/components/PressMenu"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
@@ -42,6 +43,7 @@ export type DeckMultiSelectProps = {
   onPutInToBuy?: () => void
   onMoveTo?: () => void
   onRemove?: () => void
+  onRemoveCard?: (card: DeckCard) => void
 }
 
 const noop = () => {}
@@ -108,15 +110,22 @@ export function DeckView({
   commanderWarnings?: string[]
   onNoteChange: (note: string) => void
   onFocus: (card: DeckCard) => void
-  undo?: { name: string; restore: () => void }
+  undo?: { name: string; reprinted?: boolean; restore: () => void }
   multiSelect?: DeckMultiSelectProps
 }) {
   const { themed, theme } = useAppTheme()
   const [choosingCommander, setChoosingCommander] = useState(false)
+  const [cardMenu, setCardMenu] = useState<{
+    card: DeckCard
+    version?: string
+    x: number
+    y: number
+  }>()
   const [discarding, setDiscarding] = useState(false)
   const [addError, setAddError] = useState<string>()
   const [replaceCompleted, setReplaceCompleted] = useState(0)
   if (discarding && changes === 0) setDiscarding(false)
+  if (cardMenu && cardMenu.version !== version?.label) setCardMenu(undefined)
   const selecting = multiSelect?.selectedKeys !== undefined
   const selectedCount = multiSelect?.selectedCount ?? 0
   useCloseOnBack(selecting, multiSelect?.onExit ?? noop)
@@ -289,7 +298,16 @@ export function DeckView({
         onMarkOwned={onMarkOwned}
         onFocus={onFocus}
         selectedKeys={multiSelect?.selectedKeys}
-        onStartSelection={multiSelect?.onStart}
+        onCardLongPress={
+          multiSelect?.onStart &&
+          ((card, { nativeEvent }) =>
+            setCardMenu({
+              card,
+              version: version?.label,
+              x: nativeEvent.pageX,
+              y: nativeEvent.pageY,
+            }))
+        }
         onToggleCard={multiSelect?.onToggleCard}
         onToggleSection={multiSelect?.onToggleSection}
         onReplace={
@@ -368,7 +386,7 @@ export function DeckView({
               <Text
                 size="xs"
                 style={$flex}
-                tx="decks:deckView.removed"
+                tx={undo.reprinted ? "decks:deckView.printingChanged" : "decks:deckView.removed"}
                 txOptions={{ card: undo.name }}
               />
               <TextAction tx="common:undo" onPress={undo.restore} />
@@ -419,6 +437,34 @@ export function DeckView({
           }}
         />
       ) : null}
+      <PressMenu
+        menu={
+          cardMenu && {
+            testID: "deck-card-menu",
+            title: cardMenu.card.name,
+            x: cardMenu.x,
+            y: cardMenu.y,
+            onClose: () => setCardMenu(undefined),
+            actions: [
+              {
+                id: "select",
+                label: translate("decks:collection.select"),
+                onPress: () => multiSelect?.onStart?.(cardMenu.card),
+              },
+              ...(multiSelect?.onRemoveCard
+                ? [
+                    {
+                      id: "remove",
+                      label: translate("decks:multiSelect.remove"),
+                      destructive: true,
+                      onPress: () => multiSelect.onRemoveCard?.(cardMenu.card),
+                    },
+                  ]
+                : []),
+            ],
+          }
+        }
+      />
       <ConfirmDialog
         visible={discarding}
         title={translate("decks:detail.discardTitle")}

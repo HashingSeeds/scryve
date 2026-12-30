@@ -1,4 +1,6 @@
+import { localGameVisibleTo } from "@/features/game/localGameClaims"
 import { localGameRepository } from "@/features/game/localPersistence"
+import { localHistoryEntry } from "@/screens/historyEntries"
 
 import {
   archiveGuestGameLocally,
@@ -12,7 +14,7 @@ import {
   saveGuestDisplayName,
   saveGuestSession,
 } from "./guestSession"
-import type { ConnectedProjection } from "./model"
+import { type ConnectedProjection, toConnectedProjection } from "./model"
 
 function finishedProjection(publicId: string): ConnectedProjection {
   return {
@@ -126,6 +128,24 @@ describe("guestSession", () => {
       ],
     })
     expect(saved?.game.commanderDamage).toEqual({ "p1>p2": 21 })
+  })
+
+  it("keeps the winner, the guest's own seat and how long the game took", () => {
+    const publicId = `guest-result-${Date.now()}`
+    const guestResult = {
+      playerId: "p2",
+      startedAt: 1_000,
+      finishedAt: 541_000,
+      kind: "win",
+      winnerPlayerIds: ["p1"],
+    }
+    const projection = toConnectedProjection({ ...finishedProjection(publicId), guestResult })!
+    archiveGuestGameLocally(projection, localGameRepository)
+
+    const summary = localGameRepository.loadHistory().find(({ id }) => id === publicId)!
+    expect(summary).toMatchObject({ createdAt: 1_000, finishedAt: 541_000 })
+    expect(localHistoryEntry(summary)).toMatchObject({ outcome: "loss", winnerNames: ["Alex"] })
+    expect(localGameVisibleTo(summary)).toBe(true)
   })
 
   it("ignores non-finished projections when archiving locally", () => {

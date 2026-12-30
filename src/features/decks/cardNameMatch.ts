@@ -4,6 +4,7 @@ import {
   NAME_LINES_FROM_CARD_TOP,
   type CollectorScanProfile,
 } from "./cardScan"
+import { delay } from "../../utils/delay"
 
 const SHORTLIST_SIZE = 40
 const MIN_SIMILARITY = 0.85
@@ -122,45 +123,75 @@ function similarity(a: string, b: string) {
   return 1 - previous[b.length] / Math.max(a.length, b.length, 1)
 }
 
-export function cardNameIndex(
+type PrintedAlternates = readonly (readonly [printed: string, name: string])[]
+
+const INDEX_SLICE_NAMES = 2000
+
+function* indexNamesInSlices(
   names: string[],
-  printedAlternates: readonly (readonly [printed: string, name: string])[] = [],
-): CardNameIndex {
-  const faces: CardNameIndex["faces"] = names.flatMap((name, nameIndex) =>
-    [...new Set([name, ...name.split(" // ")])].map((face) => {
-      const key = matchKey(face)
-      return { key, nameIndex, wholeName: face === name, trigramCount: trigrams(key).size }
-    }),
-  )
-  const nameIndexes = new Map(names.map((name, nameIndex) => [name, nameIndex]))
-  for (const [printedName, name] of printedAlternates) {
-    const nameIndex = nameIndexes.get(name)
-    const key = matchKey(printedName)
-    if (nameIndex === undefined || !key) continue
-    faces.push({ key, nameIndex, wholeName: true, trigramCount: trigrams(key).size, printedName })
-  }
+  printedAlternates: PrintedAlternates,
+): Generator<void, CardNameIndex> {
+  const faces: CardNameIndex["faces"] = []
   const facesByTrigram = new Map<string, number[]>()
   const exactByKey = new Map<string, number>()
-  faces.forEach((face, faceIndex) => {
+  const nameIndexes = new Map<string, number>()
+  function addFace(face: Omit<CardNameIndex["faces"][number], "trigramCount">) {
+    const grams = trigrams(face.key)
+    const faceIndex = faces.push({ ...face, trigramCount: grams.size }) - 1
     const previous = exactByKey.get(face.key)
     if (previous === undefined || (face.wholeName && !faces[previous].wholeName)) {
       exactByKey.set(face.key, faceIndex)
     }
-    for (const gram of trigrams(face.key)) {
+    for (const gram of grams) {
       const posting = facesByTrigram.get(gram)
       if (posting) posting.push(faceIndex)
       else facesByTrigram.set(gram, [faceIndex])
     }
-  })
+  }
+  for (const [nameIndex, name] of names.entries()) {
+    nameIndexes.set(name, nameIndex)
+    for (const face of new Set([name, ...name.split(" // ")])) {
+      addFace({ key: matchKey(face), nameIndex, wholeName: face === name })
+    }
+    if (nameIndex % INDEX_SLICE_NAMES === INDEX_SLICE_NAMES - 1) yield
+  }
+  for (const [alternateIndex, [printedName, name]] of printedAlternates.entries()) {
+    const nameIndex = nameIndexes.get(name)
+    const key = matchKey(printedName)
+    if (nameIndex !== undefined && key) addFace({ key, nameIndex, wholeName: true, printedName })
+    if (alternateIndex % INDEX_SLICE_NAMES === INDEX_SLICE_NAMES - 1) yield
+  }
   return { names, faces, facesByTrigram, exactByKey }
 }
 
-export function catalogNameIndex(catalog: { names: string; alternateNames: string }) {
+export function cardNameIndex(names: string[], printedAlternates: PrintedAlternates = []) {
+  const slices = indexNamesInSlices(names, printedAlternates)
+  let slice = slices.next()
+  while (!slice.done) slice = slices.next()
+  return slice.value
+}
+
+/** why: indexing every Magic name in one block froze the opening scanner for most of a second. */
+export async function loadCardNameIndex(names: string[], printedAlternates?: PrintedAlternates) {
+  const slices = indexNamesInSlices(names, printedAlternates ?? [])
+  let slice = slices.next()
+  while (!slice.done) {
+    await delay(0)
+    slice = slices.next()
+  }
+  return slice.value
+}
+
+export function catalogNames(catalog: { names: string; alternateNames: string }) {
   const alternates = catalog.alternateNames
     .split("\n")
     .map((line) => line.split("\t"))
     .flatMap(([printed, name]) => (printed && name ? [[printed, name] as const] : []))
-  return cardNameIndex(catalog.names.split("\n"), alternates)
+  return [catalog.names.split("\n"), alternates] as const
+}
+
+export function catalogNameIndex(catalog: { names: string; alternateNames: string }) {
+  return cardNameIndex(...catalogNames(catalog))
 }
 
 function endsOnWholeWord(face: string, end: number) {

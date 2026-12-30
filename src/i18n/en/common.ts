@@ -23,9 +23,6 @@ const common = {
     content: "No data found. Try refreshing or reloading the app.",
   },
   appMenu: {
-    more: "More",
-    moreUpdateReady: "More, update ready",
-    moreStoreUpdate: "More, app update available",
     // Top-right header button on the main tabs that opens Account, Settings, and Support.
     menu: "Menu",
     menuUpdateReady: "Menu, update ready",
@@ -37,7 +34,6 @@ const common = {
     support: "Support",
     account: "Account",
     signIn: "Sign in",
-    closeMenu: "Close utility menu",
     nearbyOnlyOn: "Nearby only: On",
     nearbyOnlyOff: "Nearby only: Off",
   },
@@ -49,6 +45,8 @@ const common = {
     myCards: "My cards",
     // Bottom bar tab that opens card search and lookup.
     search: "Search",
+    // Bottom bar button that opens the camera to scan a card and see its price. A verb, as short as possible.
+    scan: "Scan",
     // Bottom bar tab that opens game history and stats.
     history: "History",
     // Bottom bar tab that opens events.

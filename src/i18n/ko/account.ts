@@ -8,7 +8,8 @@ export default {
     title: "로그인 또는 계정 만들기",
     subtitle: "기존 계정을 사용하거나 무료 계정을 만드세요.",
   },
-  localGamesStay: "로컬 게임은 이 기기에 저장됩니다.",
+  localGamesStay:
+    "로컬 게임은 이 기기에 남습니다. 이 계정에 추가한 게임은 다시 로그인하면 다시 표시됩니다.",
   legal: {
     heading: "법적 고지",
     privacyPolicy: "개인정보 처리방침",
@@ -39,7 +40,6 @@ export default {
     },
     game: "게임",
     chooseGame: "새 게임 시작 설정",
-    closeGameChoices: "게임 선택 닫기",
     haptics: {
       label: "햅틱 피드백",
     },
@@ -77,6 +77,11 @@ export default {
         Prism: "프리즘",
         Holo: "홀로",
       },
+    },
+    prices: "카드 가격",
+    otherStores: {
+      label: "다른 판매처에만 가격이 있을 때",
+      helper: "TCGplayer 가격이 항상 우선합니다. '포함'은 다른 판매처의 가격을 합계에 더합니다.",
     },
     notifications: {
       heading: "알림",
@@ -121,6 +126,13 @@ export default {
       label: "베타 업데이트",
       helper: "정식 출시 전 업데이트를 먼저 받습니다. 불안정할 수 있습니다.",
     },
+    scanEvals: {
+      label: "평가용 스캔 녹화",
+      helper: "스캔하는 동안 소리 없이 카메라를 녹화해 스캔 라이브러리로 전송합니다.",
+      sendTo: "전송 대상",
+      share: "아직 전송되지 않음: {{megabytes}} MB. 다른 방법으로 공유",
+      shareUnanswered: "확인되지 않은 라벨: {{megabytes}} MB. 확인 없이 공유",
+    },
     backToPreview: "미리보기로 돌아가기",
     backToPreviewFailed: "미리보기로 돌아갈 수 없습니다. 다시 시도하세요.",
     copyDebugInfo: "디버그 정보 복사",
@@ -129,6 +141,11 @@ export default {
     turns: {
       label: "턴",
       helper: "현재 누구의 턴인지 표시합니다. 턴 칩을 탭하면 다음 플레이어에게 넘어갑니다.",
+    },
+    mobileData: {
+      label: "모바일 데이터로 게임 파일 다운로드",
+      helper:
+        "꺼져 있으면 규칙 검색을 개선하는 파일이 Wi-Fi 연결을 기다립니다. 사용 중인 저장 공간: {{megabytes}} MB.",
     },
     syncStats: {
       label: "전문가용 통계",
@@ -219,7 +236,7 @@ export default {
       },
       local: {
         title: "로컬 게임은 이 기기에 남습니다",
-        body: "오프라인 게임 기록은 이 기기에만 저장됩니다. 계정에 연결되어 있지 않으며 원격으로 삭제되지 않습니다.",
+        body: "이 기기의 기록에 있는 오프라인 게임은 계정에 추가한 게임을 포함해 그대로 남습니다.",
       },
       feedback: {
         title: "계정 없이 보낸 피드백은 남습니다",

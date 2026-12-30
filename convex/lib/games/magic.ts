@@ -13,17 +13,16 @@ import { internal } from "../../_generated/api"
 import type { Doc } from "../../_generated/dataModel"
 import type { ActionCtx } from "../../_generated/server"
 import { SCRYFALL_RATE_LIMIT_BLOCK_MS, fetchScryfall, normalizeScryfallCard } from "../scryfall"
+import { scryfallImages } from "../scryfallImages"
 
 function faceFromValue(value: unknown, index: number): CardFace | null {
   const face = objectRecord(value)
   if (!face) return null
-  const images = objectRecord(face.image_uris)
   return {
     index,
     ...(stringValue(face.name) ? { name: stringValue(face.name) } : {}),
     ...(stringValue(face.oracle_text) ? { text: stringValue(face.oracle_text) } : {}),
-    ...(stringValue(images?.normal) ? { imageUrl: stringValue(images?.normal) } : {}),
-    ...(stringValue(images?.small) ? { smallImageUrl: stringValue(images?.small) } : {}),
+    ...scryfallImages(objectRecord(face.image_uris)),
   }
 }
 
@@ -33,7 +32,6 @@ export function normalizeScryfallCatalogCard(value: unknown): NormalizedCard | n
   const name = stringValue(card?.name)
   if (!card || !providerCardId || !name) return null
   const cardId = stringValue(card.oracle_id) ?? providerCardId
-  const imageUris = objectRecord(card.image_uris)
   const rawFaces = Array.isArray(card.card_faces) ? card.card_faces : []
   const faces =
     rawFaces.length > 0
@@ -46,10 +44,7 @@ export function normalizeScryfallCatalogCard(value: unknown): NormalizedCard | n
             index: 0,
             name,
             ...(stringValue(card.oracle_text) ? { text: stringValue(card.oracle_text) } : {}),
-            ...(stringValue(imageUris?.normal) ? { imageUrl: stringValue(imageUris?.normal) } : {}),
-            ...(stringValue(imageUris?.small)
-              ? { smallImageUrl: stringValue(imageUris?.small) }
-              : {}),
+            ...scryfallImages(objectRecord(card.image_uris)),
           },
         ]
   return {

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react"
 import type { GestureResponderEvent, TextStyle, ViewStyle } from "react-native"
 import {
   AccessibilityInfo,
@@ -10,7 +18,6 @@ import {
   View,
 } from "react-native"
 import { type ImageStyle } from "expo-image"
-import { Gesture, GestureDetector } from "react-native-gesture-handler"
 
 import { AlertNote } from "@/components/AlertNote"
 import { Button, type ButtonAccessoryProps } from "@/components/Button"
@@ -24,6 +31,7 @@ import {
   popoverScroll,
   type KeywordAnchor,
 } from "@/components/KeywordPopover"
+import { PrintingSlide, usePrintingSlide } from "@/components/PrintingSlide"
 import { RetryableError } from "@/components/RetryableError"
 import { SegmentedControl } from "@/components/SegmentedControl"
 import { SelectField } from "@/components/SelectField"
@@ -31,13 +39,23 @@ import { Sheet } from "@/components/Sheet"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import {
-  bestRetailCentsByPrinting,
+  bestPriceByPrinting,
   listCardPrintings,
-  preferredFinish,
+  listSwitchablePrintings,
+  summaryPrice,
+  unitPrice,
+  type CardPrice,
+  type OtherStore,
 } from "@/features/collection/cardPricing"
 import { useCatalogSync } from "@/features/collection/catalogSync"
+import { cardPriceText } from "@/features/collection/MissingPrice"
+import { useOtherStores } from "@/features/collection/otherStores"
+import { copyVariant, resolvePrintingFinish } from "@/features/collection/printingFinishes"
 import { PrintingList } from "@/features/collection/PrintingList"
-import { supportsCardPricing } from "@/features/collection/systemCapabilities"
+import {
+  supportsCardPricing,
+  systemCommerceCapabilities,
+} from "@/features/collection/systemCapabilities"
 import { readCardFaces } from "@/features/decks/cardFaces"
 import { COMMANDER_COLORS } from "@/features/decks/colorMatch"
 import { commanderRuleProblem } from "@/features/decks/commanderSelection"
@@ -51,16 +69,17 @@ import { gameRules } from "@/features/rules/gameRules"
 import type { KeywordRule } from "@/features/rules/keywords"
 import { lookupKeywordReminder, useKeywordRemindersVersion } from "@/features/rules/localCards"
 import { loadStoredRules } from "@/features/rules/rulesSource"
-import { formatCopies, formatCurrency, formatList, joinParts } from "@/i18n/format"
+import { formatCopies, formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { useAppTheme } from "@/theme/context"
-import { towardEnd } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
 import { captureAnalytics } from "@/utils/analytics"
 import { accessibleForeground } from "@/utils/colorContrast"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
+import type { CardCondition, CardFinish } from "../../convex/lib/cardPricing"
 import { isCardRulingsGame } from "../../convex/lib/cardRulings"
 import { extractKeywordReminder } from "../../convex/lib/magicDataset"
 import { systemDefinition } from "../../convex/lib/systems"
@@ -84,6 +103,7 @@ export type BuyPrinting = {
   setCode?: string
   collectorNumber?: string
   priceCents?: number
+  priceStore?: OtherStore
 }
 
 export type FocusedCardDetails = {
@@ -108,6 +128,13 @@ export type FocusedCardDetails = {
   hasUncommonPrinting?: "true"
 }
 
+export type FocusedCopy = {
+  finish: CardFinish
+  condition: CardCondition
+  language?: string
+  printingUnconfirmed?: boolean
+}
+
 export interface CardFocusDialogProps {
   card: FocusedCard
   details?: FocusedCardDetails
@@ -124,7 +151,10 @@ export interface CardFocusDialogProps {
   allowBackground?: boolean
   hasUncommonPrinting?: boolean
   onAdd?: () => string | undefined
+  copy?: FocusedCopy
   onChangePrinting?: () => void
+  onUsePrinting?: (printing: CatalogPrinting, finish: CardFinish | undefined) => void
+  children?: ReactNode
   /** why: price follows intent — hidden while organizing a deck, dim while browsing the catalog. */
   pricing?: "hidden" | "dim" | "prominent"
   /** why: the collection's To buy tab adds the printing the player is looking at, with its price. */
@@ -140,6 +170,7 @@ export interface CardFocusDialogProps {
 }
 
 const CARD_ASPECT_RATIO = 488 / 680
+const PRINTING_ROWS_HEIGHT = 112
 
 const COLOR_LABEL_KEYS = {
   W: "decks:colors.white",
@@ -198,6 +229,32 @@ function printingLine(details: FocusedCardDetails) {
   ])
 }
 
+type PrintingArtProps = ComponentProps<typeof CardImage> & { printingId: string; focused: boolean }
+
+/** why: a neighbor loads only its thumbnail until the player slides to it, then keeps the art and face it was showing while it slides away. */
+function PrintingArt({ printingId, focused, ...image }: PrintingArtProps) {
+  const { cardId, source, placeholder, crossfadeKey } = image
+  const [slidIn] = useState(!focused)
+  const [opened, setOpened] =
+    useState<
+      Pick<PrintingArtProps, "printingId" | "cardId" | "source" | "placeholder" | "crossfadeKey">
+    >()
+  if (focused && (opened?.crossfadeKey !== crossfadeKey || opened?.source !== source))
+    setOpened({ printingId, cardId, source, placeholder, crossfadeKey })
+  const kept = !focused && opened?.printingId === printingId ? opened : undefined
+  return (
+    <CardImage
+      {...image}
+      cardId={kept ? kept.cardId : cardId}
+      source={kept ? kept.source : focused ? source : (placeholder ?? source)}
+      placeholder={kept ? kept.placeholder : placeholder}
+      crossfadeKey={kept ? kept.crossfadeKey : crossfadeKey}
+      // why: Android fades the thumbnail out before the full art fades in, so a card that just landed would blink.
+      transition={slidIn ? 0 : undefined}
+    />
+  )
+}
+
 export function CardFocusDialog({
   card,
   details,
@@ -214,7 +271,10 @@ export function CardFocusDialog({
   allowBackground = false,
   hasUncommonPrinting: knownUncommonPrinting = false,
   onAdd,
+  copy,
   onChangePrinting,
+  onUsePrinting,
+  children,
   pricing = "hidden",
   onBuy,
   toBuyCount,
@@ -254,34 +314,42 @@ export function CardFocusDialog({
     return () => clearTimeout(timer)
   }, [visible, card.cardId, card.name, detailsPending])
   const hasPricingCatalog = supportsCardPricing(card.game)
-  const showCycler = pricing !== "hidden" && hasPricingCatalog && visible && card.game !== undefined
+  const showsPrices = pricing !== "hidden"
+  const switchesPrinting = onChangePrinting !== undefined
+  const showCycler =
+    (showsPrices || switchesPrinting) && hasPricingCatalog && visible && card.game !== undefined
   const syncPrintings =
-    (showCycler || (format === "paupercommander" && visible)) &&
+    ((showsPrices && visible) || (format === "paupercommander" && visible)) &&
     hasPricingCatalog &&
     card.game !== undefined
   const { version } = useCatalogSync(card.game ?? "", syncPrintings)
   const printings = useMemo(() => {
     if (!showCycler || !card.game) return []
     void version
-    return listCardPrintings(
-      card.game,
-      { name: card.name, cardId: card.cardId },
-      { cardIdMayBePrinting: true },
-    )
-  }, [showCycler, card.game, card.cardId, card.name, version])
+    const ref = { name: card.name, cardId: card.cardId }
+    return switchesPrinting
+      ? listSwitchablePrintings(card.game, ref)
+      : listCardPrintings(card.game, ref, { cardIdMayBePrinting: true })
+  }, [showCycler, switchesPrinting, card.game, card.cardId, card.name, version])
   const printingPrices = useMemo(() => {
-    if (!showCycler || !card.game || printings.length === 0) return new Map<string, number>()
+    if (!showCycler || !showsPrices || !card.game || printings.length === 0)
+      return new Map<string, CardPrice>()
     void version
-    return bestRetailCentsByPrinting(
+    return bestPriceByPrinting(
       card.game,
       printings.map((item) => item.printingId),
     )
-  }, [showCycler, card.game, printings, version])
+  }, [showCycler, showsPrices, card.game, printings, version])
   // why: printing tracked by id, not index, so catalog refreshes keep the one on screen; a dropped id falls back to the first.
   const initialPrintingId = card.printingId ?? card.cardId
-  const [selectedPrintingId, setSelectedPrintingId] = useState(initialPrintingId)
+  const [{ page, printingId: selectedPrintingId }, setSelected] = useState({
+    page: 0,
+    printingId: initialPrintingId,
+  })
+  const selectPrinting = (printingId?: string) =>
+    setSelected((current) => ({ ...current, printingId }))
   useEffect(() => {
-    setSelectedPrintingId(initialPrintingId)
+    selectPrinting(initialPrintingId)
     setPrintingsOpen(false)
   }, [initialPrintingId, card.name])
   const printingIndex = selectedPrintingId
@@ -290,33 +358,56 @@ export function CardFocusDialog({
   // why: a new printing may not be in the local pack yet. Never substitute another set's price or id.
   const focusedPrinting =
     printingIndex >= 0 ? printings[printingIndex] : card.printingId ? undefined : printings[0]
+  const printingAt = (step: number) =>
+    printings[(Math.max(0, printingIndex) + step + printings.length) % printings.length]
   const cycle = useCallback(
-    (step: number) => {
-      if (printings.length < 2 || !focusedPrinting) return
-      const at = printings.indexOf(focusedPrinting)
-      setSelectedPrintingId(printings[(at + step + printings.length) % printings.length].printingId)
+    (step: number, slides: boolean) => {
+      setFaceIndex(0)
+      // why: a second swipe can land before the first one redraws, so each step starts from the latest printing.
+      setSelected((current) => {
+        const at = printings.findIndex((item) => item.printingId === current.printingId)
+        const next = (Math.max(0, at) + step + printings.length) % printings.length
+        return {
+          page: slides ? current.page + step : current.page,
+          printingId: printings[next].printingId,
+        }
+      })
     },
-    [printings, focusedPrinting],
+    [printings],
   )
-  const pan = useMemo(
-    () =>
-      Gesture.Pan()
-        .runOnJS(true)
-        .activeOffsetX([-12, 12])
-        .onEnd((event) => {
-          if (Math.abs(event.translationX) > 24) {
-            cycle(event.translationX * towardEnd < 0 ? 1 : -1)
-          }
-        }),
-    [cycle],
-  )
-  const printingPrice = focusedPrinting ? printingPrices.get(focusedPrinting.printingId) : undefined
+  const hasOtherPrintings = printings.length > 1
+  const slide = usePrintingSlide(reducedMotion === false, hasOtherPrintings, cycle)
+  useOtherStores()
+  const ownPrinting = printings.find((candidate) => candidate.printingId === initialPrintingId)
+  const copyFinish =
+    copy && focusedPrinting && card.game
+      ? resolvePrintingFinish(
+          focusedPrinting,
+          copy.finish,
+          ownPrinting && copyVariant(ownPrinting, copy.finish, card.game),
+          systemCommerceCapabilities(card.game).finishes,
+          card.game,
+        )
+      : undefined
+  const printingPrice =
+    focusedPrinting && copy && copyFinish && card.game
+      ? summaryPrice(
+          unitPrice(card.game, {
+            ...copy,
+            printingId: focusedPrinting.printingId,
+            finish: copyFinish,
+          }),
+        )
+      : focusedPrinting && printingPrices.get(focusedPrinting.printingId)
   const printingBarText = focusedPrinting
     ? joinParts([
         focusedPrinting.setCode.toUpperCase(),
         focusedPrinting.collectorNumber ? `#${focusedPrinting.collectorNumber}` : undefined,
-        translate("decks:cardScan.condition.NM"),
-        printingPrice ? formatCurrency(printingPrice) : undefined,
+        copyFinish &&
+          ((card.game && copyVariant(focusedPrinting, copyFinish, card.game)) ??
+            translate(`decks:cardScan.finish.${copyFinish}`)),
+        showsPrices && translate(`decks:cardScan.condition.${copy?.condition ?? "NM"}`),
+        printingPrice && cardPriceText(printingPrice),
       ])
     : ""
   const buyPrinting: BuyPrinting = {
@@ -327,7 +418,8 @@ export function CardFocusDialog({
     cardId: focusedPrinting?.cardId ?? card.cardId,
     setCode: focusedPrinting ? focusedPrinting.setCode : card.setCode,
     collectorNumber: focusedPrinting ? focusedPrinting.collectorNumber : card.collectorNumber,
-    priceCents: printingPrice,
+    priceCents: printingPrice?.cents,
+    priceStore: printingPrice?.store,
   }
   const bought = onBuy && toBuyCount ? toBuyCount(buyPrinting) : 0
   useEffect(() => {
@@ -369,8 +461,13 @@ export function CardFocusDialog({
   const remindersVersion = useKeywordRemindersVersion()
   const faces = readCardFaces(details?.faceDetails)
   const face = faces[faceIndex]
-  const visibleDetails = face ?? details
-  const visibleName = face?.name ?? card.name
+  // why: Pokémon printings that share a name are different cards, so this card's text and rulings are wrong for them.
+  const previewsOtherCard = Boolean(
+    ownPrinting && focusedPrinting && focusedPrinting.cardId !== ownPrinting.cardId,
+  )
+  const visibleDetails = previewsOtherCard ? undefined : (face ?? details)
+  const visibleName =
+    previewsOtherCard && focusedPrinting ? focusedPrinting.name : (face?.name ?? card.name)
   useEffect(() => {
     const source = gameRules(card.game)
     if (source?.kind !== "text" || !source.keyword) return
@@ -484,6 +581,7 @@ export function CardFocusDialog({
   const awaitingDetails = detailsPending && !detailsHoldExpired
   const showRulings =
     hasRulings &&
+    !previewsOtherCard &&
     Boolean(rulingsGame) &&
     (!awaitingDetails || initialRulingsOpen || Boolean(focusRulingKey))
   const imageCredit = systemDefinition(card.game)?.integration.rights.imageCredit
@@ -492,7 +590,16 @@ export function CardFocusDialog({
   const displayImageUrl = face
     ? (face.imageUrl ?? smallImageUrl)
     : (details?.imageUrl ?? card.imageUrl ?? smallImageUrl)
-  const cachedThumbnailUrl = displayImageUrl === smallImageUrl ? undefined : smallImageUrl
+  const otherPrinting =
+    faceIndex === 0 && focusedPrinting && focusedPrinting.printingId !== initialPrintingId
+      ? focusedPrinting
+      : undefined
+  const printingImageUrl = otherPrinting
+    ? (otherPrinting.imageUrl ?? otherPrinting.smallImageUrl)
+    : ((faceIndex === 0 ? focusedPrinting?.imageUrl : undefined) ?? displayImageUrl)
+  const printingCardId =
+    faceIndex === 0 && !otherPrinting && !focusedPrinting?.imageUrl ? card.cardId : undefined
+  const printingThumbnailUrl = otherPrinting ? otherPrinting.smallImageUrl : smallImageUrl
   const imageAccessibilityLabel = [
     visibleName,
     visibleDetails?.typeLine,
@@ -501,6 +608,19 @@ export function CardFocusDialog({
     .filter(Boolean)
     .join(". ")
   const closeLabel = translate("decks:cardFocus.close")
+  // why: a deck's pinned actions leave little height, and full-width art would push the printing and its offer out of sight.
+  const $art = switchesPrinting
+    ? [
+        $cardImage,
+        {
+          width: Math.min(
+            focusedImageWidth,
+            Math.max(160, (viewportHeight - PRINTING_ROWS_HEIGHT) * CARD_ASPECT_RATIO),
+          ),
+          opacity: viewportHeight ? 1 : 0,
+        },
+      ]
+    : $cardImage
 
   return (
     <Sheet
@@ -512,7 +632,13 @@ export function CardFocusDialog({
       testID="card-focus-dialog"
     >
       <View style={themed($header)}>
-        <Text preset="subheading" style={themed($name)} text={visibleName} />
+        {/* why: Android focuses the sheet's first selectable text as it opens, and the scroll view jumps to it when that is the rules text. */}
+        <Text
+          preset="subheading"
+          selectable={Platform.OS === "android"}
+          style={themed($name)}
+          text={visibleName}
+        />
         <PressableIcon
           testID="card-focus-close"
           icon="x"
@@ -552,39 +678,42 @@ export function CardFocusDialog({
         contentContainerStyle={$grow}
       >
         <View ref={content} style={[themed($scrollContent), $grow]}>
-          {showCycler && focusedPrinting && printings.length > 0 ? (
-            printings.length > 1 ? (
-              <GestureDetector gesture={pan} touchAction="pan-y">
-                <CardImage
-                  game={card.game}
-                  cardId={faceIndex === 0 && !focusedPrinting.imageUrl ? card.cardId : undefined}
-                  testID="card-focus-image"
-                  accessibilityLabel={imageAccessibilityLabel}
-                  // why: the catalog stores front art only, so the back face keeps the face image.
-                  source={
-                    faceIndex === 0
-                      ? (focusedPrinting.imageUrl ?? displayImageUrl)
-                      : displayImageUrl
-                  }
-                  placeholder={cachedThumbnailUrl}
-                  estimatedWidth={focusedImageWidth}
-                  style={$cardImage}
-                />
-              </GestureDetector>
-            ) : (
-              <CardImage
-                game={card.game}
-                cardId={faceIndex === 0 && !focusedPrinting.imageUrl ? card.cardId : undefined}
-                testID="card-focus-image"
-                accessibilityLabel={imageAccessibilityLabel}
-                source={
-                  faceIndex === 0 ? (focusedPrinting.imageUrl ?? displayImageUrl) : displayImageUrl
-                }
-                placeholder={cachedThumbnailUrl}
-                estimatedWidth={focusedImageWidth}
-                style={$cardImage}
-              />
-            )
+          {showCycler && focusedPrinting ? (
+            <PrintingSlide
+              slide={slide}
+              page={page}
+              artStyle={$art}
+              renderCardAtStep={(step) =>
+                step === 0 ? (
+                  <PrintingArt
+                    focused
+                    printingId={focusedPrinting.printingId}
+                    game={card.game}
+                    cardId={printingCardId}
+                    testID="card-focus-image"
+                    accessibilityLabel={imageAccessibilityLabel}
+                    crossfadeKey={`${focusedPrinting.printingId}:${faceIndex}`}
+                    // why: the catalog stores front art only, so the back face keeps the face image.
+                    source={printingImageUrl}
+                    placeholder={printingThumbnailUrl}
+                    estimatedWidth={focusedImageWidth}
+                    style={$art}
+                  />
+                ) : (
+                  <PrintingArt
+                    focused={false}
+                    printingId={printingAt(step).printingId}
+                    game={card.game}
+                    accessibilityLabel={printingAt(step).name}
+                    crossfadeKey={`${printingAt(step).printingId}:0`}
+                    source={printingAt(step).imageUrl}
+                    placeholder={printingAt(step).smallImageUrl}
+                    estimatedWidth={focusedImageWidth}
+                    style={$art}
+                  />
+                )
+              }
+            />
           ) : (
             <CardImage
               game={card.game}
@@ -592,50 +721,63 @@ export function CardFocusDialog({
               testID="card-focus-image"
               accessibilityLabel={imageAccessibilityLabel}
               source={displayImageUrl}
-              placeholder={cachedThumbnailUrl}
+              placeholder={smallImageUrl}
               estimatedWidth={focusedImageWidth}
-              style={$cardImage}
+              style={$art}
             />
           )}
           {showCycler && focusedPrinting ? (
             <View style={themed($printingBar)}>
-              <PressableIcon
-                testID="card-focus-printing-prev"
-                icon="back"
-                size={18}
-                color={theme.colors.tint}
-                containerStyle={printings.length < 2 ? $dimmed : undefined}
-                accessibilityRole="button"
-                accessibilityLabel={translate("decks:cardFocus.previousPrinting")}
-                disabled={printings.length < 2}
-                onPress={() => cycle(-1)}
-              />
+              {hasOtherPrintings ? (
+                <PressableIcon
+                  testID="card-focus-printing-prev"
+                  icon="back"
+                  size={18}
+                  color={theme.colors.tint}
+                  accessibilityRole="button"
+                  accessibilityLabel={translate("decks:cardFocus.previousPrinting")}
+                  onPress={() => slide.slideBy(-1)}
+                />
+              ) : null}
               <Pressable
                 testID="card-focus-printing-bar"
                 accessibilityRole="button"
                 accessibilityLabel={printingBarText}
+                accessibilityHint={translate("decks:cardFocus.changePrinting")}
                 style={themed($printingInfo)}
-                onPress={() => setPrintingsOpen(true)}
+                onPress={onChangePrinting ?? (() => setPrintingsOpen(true))}
               >
                 <Text
                   size="sm"
                   text={printingBarText}
-                  style={pricing === "dim" ? themed($dimText) : undefined}
+                  style={[$printingText, pricing === "dim" && themed($dimText)]}
                 />
+                <Icon icon="chevronDown" size={16} color={theme.colors.textDim} />
               </Pressable>
-              <PressableIcon
-                testID="card-focus-printing-next"
-                icon="forward"
-                size={18}
-                color={theme.colors.tint}
-                containerStyle={printings.length < 2 ? $dimmed : undefined}
-                accessibilityRole="button"
-                accessibilityLabel={translate("decks:cardFocus.nextPrinting")}
-                disabled={printings.length < 2}
-                onPress={() => cycle(1)}
-              />
+              {hasOtherPrintings ? (
+                <PressableIcon
+                  testID="card-focus-printing-next"
+                  icon="forward"
+                  size={18}
+                  color={theme.colors.tint}
+                  accessibilityRole="button"
+                  accessibilityLabel={translate("decks:cardFocus.nextPrinting")}
+                  onPress={() => slide.slideBy(1)}
+                />
+              ) : null}
             </View>
           ) : null}
+          {onUsePrinting &&
+          focusedPrinting &&
+          (copy?.printingUnconfirmed || focusedPrinting.printingId !== initialPrintingId) ? (
+            <TextAction
+              testID="card-focus-use-printing"
+              tx="decks:cardFocus.usePrinting"
+              style={$usePrinting}
+              onPress={() => onUsePrinting(focusedPrinting, copyFinish)}
+            />
+          ) : null}
+          {children}
           {onBuy ? (
             <View style={themed($buyAction)}>
               <Button
@@ -718,7 +860,7 @@ export function CardFocusDialog({
               />
             ) : null}
             {printing && !focusedPrinting ? <Text size="xs" tone="dim" text={printing} /> : null}
-            {onChangePrinting ? (
+            {onChangePrinting && !focusedPrinting ? (
               <TextAction
                 testID="card-focus-change-printing"
                 tx="decks:cardFocus.changePrinting"
@@ -784,10 +926,9 @@ export function CardFocusDialog({
             fill
             printings={printings}
             selectedPrintingId={focusedPrinting?.printingId}
-            priceCents={(item) => printingPrices.get(item.printingId)}
-            finishOf={(item) => preferredFinish(item)}
+            price={(item) => printingPrices.get(item.printingId)}
             onPick={(item) => {
-              setSelectedPrintingId(item.printingId)
+              selectPrinting(item.printingId)
               setPrintingsOpen(false)
             }}
           />
@@ -874,8 +1015,9 @@ export function CardFocusDialog({
 }
 
 const $scrollBody: ViewStyle = { flex: 1 }
-const $dimmed: ViewStyle = { opacity: 0.4 }
 const $changePrinting: ViewStyle = { alignSelf: "flex-start" }
+const $usePrinting: ViewStyle = { alignSelf: "center", alignItems: "center" }
+const $printingText: TextStyle = { flexShrink: 1 }
 // why: blank space under short card text still counts as outside the keyword popover.
 const $grow: ViewStyle = { flexGrow: 1 }
 const $scrollContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.sm })
@@ -935,8 +1077,10 @@ const $printingBar: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   alignItems: "center",
   gap: spacing.xs,
 })
-const $printingInfo: ThemedStyle<ViewStyle> = () => ({
+const $printingInfo: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,
+  flexDirection: "row",
+  gap: spacing.xxs,
   minHeight: 44,
   alignItems: "center",
   justifyContent: "center",

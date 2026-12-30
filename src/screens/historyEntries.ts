@@ -1,4 +1,5 @@
 import { matchScoreAfter, matchScoreLabel } from "@/features/game/domain"
+import { isDeviceGameOwner } from "@/features/game/localGameClaims"
 import {
   counterValueLabel,
   NO_PLAY_SYSTEM,
@@ -12,8 +13,8 @@ import {
 import { winnerNames as teamWinnerNames } from "@/features/game/teams"
 import type { LocalGameMatch, LocalGameSummary } from "@/features/game/types"
 import { type TxKeyPath } from "@/i18n"
-import { formatDate, formatRecord } from "@/i18n/format"
-import { translate } from "@/i18n/translate"
+import { formatDate, formatRecord, formatTime } from "@/i18n/format"
+import { translate, translateForStorage } from "@/i18n/translate"
 
 export type HistorySource = "local" | "connected" | "manual"
 export type HistoryOutcome = "win" | "loss" | "draw" | "unrecorded"
@@ -65,6 +66,8 @@ export interface HistoryEntry {
   format: string
   match?: HistoryMatchDetails
   scryveMatch?: HistoryMatchRef
+  /** why: the account holds a fuller record of this game than the phone, so it opens from the server. */
+  onAccount?: true
 }
 
 /** why: a local game is only ever abandoned by Discard, which keeps it on this device as unfinished. It shows as a row but counts as no game. */
@@ -242,6 +245,23 @@ export function localHistoryEntry(game: LocalGameSummary): HistoryEntry {
         ? playFormatLabel(system, game.format)
         : noFormatLabel(system, game.startingLife, game.logged),
   }
+}
+
+export function withDeviceGames(
+  connected: readonly HistoryEntry[],
+  games: readonly LocalGameSummary[],
+): HistoryEntry[] {
+  const entries = new Map(connected.map((entry) => [entry.key, entry]))
+  for (const game of games) {
+    const entry = localHistoryEntry(game)
+    const guestCopy = game.account && isDeviceGameOwner(game.account.ownerId)
+    const saved =
+      entries.get(`connected:${game.id}`) ?? (guestCopy ? entries.get(entry.key) : undefined)
+    // why: a guest's own copy lacks the deck and account the server knows once that guest claims the seat. Any other device copy keeps its winner line and seat outcome, so it overrides the server row.
+    if (saved) entries.set(saved.key, { ...saved, onAccount: true })
+    else entries.set(entry.key, entry)
+  }
+  return [...entries.values()]
 }
 
 export type ScryveMatchSummary = {
@@ -497,6 +517,18 @@ export function entryPlayerNames(entry: HistoryEntry) {
   return entry.players.map((player) => player.name).filter(Boolean)
 }
 
+export function namedPlayers({ players }: HistoryEntry) {
+  // why: boards save the default as displayed, so an Arabic name keeps native digits, while connected and logged games save the storage form.
+  const defaults = players.flatMap((_, index) => {
+    const number = index + 1
+    return [
+      translate("board:playerNames.default", { number }),
+      translateForStorage("board:playerNames.default", { number }),
+    ]
+  })
+  return players.filter(({ name }) => name && !defaults.includes(name))
+}
+
 export function filtersActive(filters: HistoryFilters) {
   return (
     filters.source !== "all" ||
@@ -622,23 +654,36 @@ function startOfDay(timestamp: number) {
   return date.getTime()
 }
 
-export function dayLabel(timestamp: number, now: number) {
-  const daysAgo = Math.round((startOfDay(now) - startOfDay(timestamp)) / DAY_MS)
+function daysBefore(timestamp: number, now: number) {
+  return Math.round((startOfDay(now) - startOfDay(timestamp)) / DAY_MS)
+}
+
+function sectionLabel(timestamp: number, now: number) {
+  const daysAgo = daysBefore(timestamp, now)
   if (daysAgo <= 0) return translate("play:history.today")
   if (daysAgo === 1) return translate("play:history.yesterday")
   const date = new Date(timestamp)
   if (daysAgo < 7) return formatDate(date, { weekday: "long" })
   return formatDate(date, {
     month: "long",
-    day: "numeric",
     ...(date.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }),
   })
 }
 
-export function daySections(entries: HistoryEntry[], now: number) {
+export function whenLabel(entry: HistoryEntry, now: number) {
+  const timed = !entry.logged && entry.source !== "manual"
+  if (daysBefore(entry.finishedAt, now) < 7) return timed ? formatTime(entry.finishedAt) : undefined
+  return formatDate(entry.finishedAt, {
+    month: "short",
+    day: "numeric",
+    ...(timed ? { hour: "numeric", minute: "2-digit" } : {}),
+  })
+}
+
+export function historySections(entries: HistoryEntry[], now: number) {
   const sections: { label: string; data: HistoryEntry[] }[] = []
   for (const entry of entries) {
-    const label = dayLabel(entry.finishedAt, now)
+    const label = sectionLabel(entry.finishedAt, now)
     const current = sections.at(-1)
     if (current?.label === label) current.data.push(entry)
     else sections.push({ label, data: [entry] })

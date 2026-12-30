@@ -31,6 +31,7 @@ import { useLaunchReadiness } from "@/features/launch/useLaunchReadiness"
 import { AccountLegalAcceptance } from "@/features/legal/AccountLegalAcceptance"
 import { PushDeviceSync } from "@/features/notifications/PushDeviceSync"
 import { QuickActionsSync } from "@/features/quickActions/QuickActionsSync"
+import { RulesSearchSync } from "@/features/rules/RulesSearchSync"
 import { RulesSourcesSync } from "@/features/rules/RulesSourcesSync"
 import { reloadApp } from "@/features/updates/appUpdate"
 import { RestartCurtain } from "@/features/updates/RestartCurtain"
@@ -110,6 +111,7 @@ function Root() {
               {postInteractive ? <PushDeviceSync /> : null}
               {postInteractive ? <QuickActionsSync /> : null}
               {postInteractive ? <RulesSourcesSync /> : null}
+              {postInteractive ? <RulesSearchSync /> : null}
               <LocalGameClaimPrompt />
               <AppStack />
               {postInteractive ? <UpdateReadyToastWithForegroundChecks /> : null}

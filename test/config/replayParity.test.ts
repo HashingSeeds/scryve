@@ -178,7 +178,7 @@ describe("replay parity with the camera module", () => {
       ["let text = candidate.string", "let langBox = toFull(langRel)"],
       [
         "let capH = Double(setBox.height) * Double(bufW)",
-        "guard capH >= 12.0 else { return false }",
+        "guard langBox.minX > setBox.maxX else { return true }",
       ],
       ["let defaultFoilLanguages = [", "]"],
       ["let baseIgnoredSetTokens: Set<String> = [", "]"],

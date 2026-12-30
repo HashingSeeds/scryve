@@ -33,16 +33,6 @@ export function requestReturnToGame(boardKey: string) {
   pendingBoardKey = boardKey
 }
 
-export function isReturnToGamePendingForTests(boardKey: string) {
-  return pendingBoardKey === boardKey
-}
-
-export function resetReturnToGameForTests() {
-  mountedBoards.clear()
-  openMenus.clear()
-  pendingBoardKey = undefined
-}
-
 /** why: the board waits until it is focused again, so its search and menu close where the player can see them. */
 export function useOnReturnToGame(onReturn: () => void) {
   const navigation = useContext(NavigationContext)

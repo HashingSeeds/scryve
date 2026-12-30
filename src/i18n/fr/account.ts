@@ -8,7 +8,8 @@ export default {
     title: "Se connecter ou créer un compte",
     subtitle: "Utilisez un compte existant ou créez-en un gratuitement.",
   },
-  localGamesStay: "Les parties locales restent sur cet appareil.",
+  localGamesStay:
+    "Les parties locales restent sur cet appareil. Celles que vous avez ajoutées à ce compte réapparaissent quand vous vous reconnectez.",
   legal: {
     heading: "Mentions légales",
     privacyPolicy: "Politique de confidentialité",
@@ -39,7 +40,6 @@ export default {
     },
     game: "Jeu",
     chooseGame: "Démarrer les nouvelles parties en",
-    closeGameChoices: "Fermer les choix de jeu",
     haptics: {
       label: "Retour haptique",
     },
@@ -77,6 +77,12 @@ export default {
         Prism: "Prisme",
         Holo: "Holo",
       },
+    },
+    prices: "Prix des cartes",
+    otherStores: {
+      label: "Quand seule une autre boutique a un prix",
+      helper:
+        "Le prix TCGplayer passe toujours en premier. « Compter » ajoute le prix de l’autre boutique à vos totaux.",
     },
     notifications: {
       heading: "Notifications",
@@ -124,6 +130,14 @@ export default {
       helper:
         "Reçoit les mises à jour non publiées avant tout le monde. Elles peuvent être instables.",
     },
+    scanEvals: {
+      label: "Enregistrer les scans pour évaluation",
+      helper:
+        "Enregistre la caméra pendant que vous scannez, sans son, et l’envoie à la bibliothèque de scans.",
+      sendTo: "Envoyer vers",
+      share: "Pas encore envoyé : {{megabytes}} Mo. Partager autrement",
+      shareUnanswered: "Étiquettes jamais vérifiées : {{megabytes}} Mo. Partager sans vérification",
+    },
     backToPreview: "Retour à l’aperçu",
     backToPreviewFailed: "Impossible de revenir à l’aperçu. Réessayez.",
     copyDebugInfo: "Copier les infos de débogage",
@@ -132,6 +146,11 @@ export default {
     turns: {
       label: "Tours",
       helper: "Indique à qui est le tour. Touchez la pastille du tour pour passer.",
+    },
+    mobileData: {
+      label: "Télécharger les fichiers de jeu via les données mobiles",
+      helper:
+        "Si cette option est désactivée, les fichiers qui améliorent la recherche de règles attendent le Wi-Fi. Stockage utilisé : {{megabytes}} Mo.",
     },
     syncStats: {
       label: "Stats pour les geeks",
@@ -227,7 +246,7 @@ export default {
       },
       local: {
         title: "Les parties locales restent sur cet appareil",
-        body: "L’historique des parties hors ligne est stocké uniquement sur cet appareil. Il n’est pas lié à votre compte et n’est pas effacé à distance.",
+        body: "Les parties hors ligne de l’Historique sur cet appareil y restent, y compris celles que vous avez ajoutées à votre compte.",
       },
       feedback: {
         title: "Les retours envoyés sans votre compte sont conservés",
