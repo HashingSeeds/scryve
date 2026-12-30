@@ -8,7 +8,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react"
-import { Platform, View } from "react-native"
+import { View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 
 import { Button } from "@/components/Button"
@@ -88,7 +88,6 @@ export function DeckCardList({
   onToggleCard,
   onToggleSection,
 }: {
-  /** why: hidden while the player searches, so results stay above the keyboard. */
   header: ReactNode
   actions?: { lead: DeckPageAction; trail?: DeckPageAction; hand?: boolean }
   afterActions?: ReactNode
@@ -132,7 +131,6 @@ export function DeckCardList({
   const [includeSideboard, setIncludeSideboard] = useState(false)
   const [printingPicks, setPrintingPicks] = useState<StorePicks>(NO_STORE_PICKS)
   const [query, setQuery] = useState("")
-  const [searchFocused, setSearchFocused] = useState(false)
   const [showingIssues, setShowingIssues] = useState(false)
   const [issuesOpen, setIssuesOpen] = useState(false)
   // why: the ownership chain is hundreds of sqlite reads, so it settles one commit after the list mounts; rows paint first and show placeholders until then.
@@ -150,7 +148,7 @@ export function DeckCardList({
   )
   // why: matching folds case and accents, so "elesh" finds "Elesh Norn" and "jace" the Planeswalker.
   const queryKey = query.trim().length >= 2 ? matchKey(query) : ""
-  const searching = searchFocused || queryKey !== ""
+  const searching = queryKey !== ""
   useEffect(() => {
     if (searching || !issueLine?.cards.length) setShowingIssues(false)
     if (!issueLine?.hasHiddenDeckLevel) setIssuesOpen(false)
@@ -334,8 +332,6 @@ export function DeckCardList({
   return (
     <>
       <List
-        key={searching ? "search" : "list"}
-        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         style={$flex}
         contentContainerStyle={themed($deckListContent)}
         data={listRows}
@@ -345,8 +341,8 @@ export function DeckCardList({
         extraData={extraData}
         ListHeaderComponent={
           <>
-            {searching ? null : header}
-            {!searching && actionRow.length > 0 ? (
+            {header}
+            {actionRow.length > 0 ? (
               <View style={themed($actions)}>
                 {actionRow.map((action) => (
                   <Button
@@ -361,7 +357,7 @@ export function DeckCardList({
                 ))}
               </View>
             ) : null}
-            {searching ? null : afterActions}
+            {afterActions}
             <DeckBuildTools
               analysis={hasCards ? analysis?.analysis : undefined}
               findDisabled={addDisabled || !canAdd}
@@ -369,13 +365,6 @@ export function DeckCardList({
               onQueryChange={(text) => {
                 onQueryChange?.()
                 setQuery(text)
-              }}
-              onFocus={() => setSearchFocused(true)}
-              onBlur={() => setSearchFocused(false)}
-              searching={searching}
-              onExitSearch={() => {
-                setQuery("")
-                setSearchFocused(false)
               }}
               onFind={onFind}
               onAnalysis={() => setAnalysisSheet("overview")}

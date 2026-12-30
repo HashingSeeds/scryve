@@ -1062,7 +1062,6 @@ export default {
   build: {
     find: "Buscar o añadir una carta",
     browse: "Todas las cartas",
-    done: "Listo",
     catalogResults: "Del catálogo",
     noMatches: "Sin coincidencias",
     add: "Añadir {{card}}",

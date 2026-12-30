@@ -1,11 +1,10 @@
-import { useCallback, useRef, type ComponentRef } from "react"
+import { useCallback } from "react"
 import { TouchableOpacity, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 import Svg, { Circle, Path } from "react-native-svg"
 
 import { Icon, PressableIcon } from "@/components/Icon"
 import { Text } from "@/components/Text"
-import { TextAction } from "@/components/TextAction"
 import { TextField, type TextFieldAccessoryProps } from "@/components/TextField"
 import { formatList } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -26,10 +25,6 @@ export function DeckBuildTools({
   findDisabled,
   query,
   onQueryChange,
-  onFocus,
-  onBlur,
-  searching,
-  onExitSearch,
   onFind,
   onAnalysis,
 }: {
@@ -39,17 +34,11 @@ export function DeckBuildTools({
   /** why: typed search filters the deck in place, even when adding is off; without it the field stays a button into the full search. */
   query?: string
   onQueryChange?: (text: string) => void
-  onFocus?: () => void
-  onBlur?: () => void
-  /** why: while the player is searching, the header collapses to the field so results stay visible above the keyboard. */
-  searching?: boolean
-  onExitSearch?: () => void
   /** why: a viewer who cannot add cards gets the filter without a Browse action. */
   onFind?: () => void
   onAnalysis: () => void
 }) {
   const { themed, theme } = useAppTheme()
-  const inputRef = useRef<ComponentRef<typeof TextField>>(null)
   const filterAccessory = useCallback(
     ({ style }: TextFieldAccessoryProps) => (
       <PressableIcon
@@ -84,7 +73,7 @@ export function DeckBuildTools({
 
   return (
     <View style={themed($tools)}>
-      {!searching && (analysis || analysisPending) ? (
+      {analysis || analysisPending ? (
         <TouchableOpacity
           testID="open-deck-analysis"
           accessibilityRole="button"
@@ -106,35 +95,17 @@ export function DeckBuildTools({
         </TouchableOpacity>
       ) : null}
       {onQueryChange ? (
-        <View style={themed($searchRow)}>
-          <TextField
-            ref={inputRef}
-            testID="deck-search-input"
-            placeholderTx="decks:build.find"
-            value={query}
-            onChangeText={onQueryChange}
-            onFocus={onFocus}
-            onBlur={onBlur}
-            autoCapitalize="none"
-            autoCorrect={false}
-            clearable
-            LeftAccessory={SearchAccessory}
-            RightAccessory={onFind && !searching ? filterAccessory : undefined}
-            containerStyle={themed($searchField)}
-          />
-          {searching ? (
-            <TextAction
-              testID="deck-search-done"
-              tx="decks:build.done"
-              size="xs"
-              style={$touch}
-              onPress={() => {
-                inputRef.current?.blur()
-                onExitSearch?.()
-              }}
-            />
-          ) : null}
-        </View>
+        <TextField
+          testID="deck-search-input"
+          placeholderTx="decks:build.find"
+          value={query}
+          onChangeText={onQueryChange}
+          autoCapitalize="none"
+          autoCorrect={false}
+          clearable
+          LeftAccessory={SearchAccessory}
+          RightAccessory={onFind ? filterAccessory : undefined}
+        />
       ) : (
         <TouchableOpacity
           testID="deck-add-cards"
@@ -238,7 +209,6 @@ function Stat({ label, value = "–" }: { label: string; value?: string | number
 
 const $disabled: ViewStyle = { opacity: 0.4 }
 const $tabular: TextStyle = { fontVariant: ["tabular-nums"] }
-const $touch: ViewStyle = { minHeight: 44, justifyContent: "center" }
 const $stat: ViewStyle = { flexDirection: "row", alignItems: "baseline", gap: 4 }
 const $barStack: ViewStyle = {
   width: 6,
@@ -250,12 +220,6 @@ const $tools: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
   paddingTop: spacing.sm,
 })
-const $searchRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flexDirection: "row",
-  alignItems: "center",
-  gap: spacing.xs,
-})
-const $searchField: ViewStyle = { flex: 1 }
 const $find: ThemedStyle<ViewStyle> = ({ colors, radius: r, spacing }) => ({
   minHeight: 44,
   flexDirection: "row",
