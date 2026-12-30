@@ -34,21 +34,22 @@ internal class CardMatcher(private val files: ScanModelFiles) {
     CardPictures.at(files.cards)
   }
 
-  /** why: reads the luma copy and the frame's own chroma planes, so it must finish before the frame closes. */
+  /** why: reads the frame's own planes, so it must finish before the frame closes, and a new camera binding can't swap them. */
   fun read(
     image: Image,
-    luma: ByteArray,
-    lumaStride: Int,
     sensorWidth: Int,
     sensorHeight: Int,
     rotation: Int,
     corners: List<Point>,
   ): Map<String, Any>? {
     val startedAt = SystemClock.elapsedRealtime()
+    val y = image.planes[0]
     val u = image.planes[1]
     val v = image.planes[2]
+    val yBuffer = y.buffer
     val uBuffer = u.buffer
     val vBuffer = v.buffer
+    val yRow = y.rowStride
     val uRow = u.rowStride
     val vRow = v.rowStride
     val uStep = u.pixelStride
@@ -59,7 +60,7 @@ internal class CardMatcher(private val files: ScanModelFiles) {
       sensorHeight,
       rotation,
       pixels,
-      lumaAt = { x, y -> luma[y * lumaStride + x].toInt() and 0xff },
+      lumaAt = { x, y -> yBuffer.get(y * yRow + x).toInt() and 0xff },
       blueAt = { x, y -> uBuffer.get((y shr 1) * uRow + (x shr 1) * uStep).toInt() and 0xff },
       redAt = { x, y -> vBuffer.get((y shr 1) * vRow + (x shr 1) * vStep).toInt() and 0xff },
     )

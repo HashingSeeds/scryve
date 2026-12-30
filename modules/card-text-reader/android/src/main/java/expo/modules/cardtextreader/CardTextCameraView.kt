@@ -505,7 +505,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       // why: leaving the scanner can shut the executor down first, and a throw here would leave the frame open.
       val matching = runCatching {
         Tasks.call(matchingExecutor) {
-          matcher?.read(image, plane, planeRowStride, frame.width, frame.height, rotation, card.corners)
+          matcher?.read(image, frame.width, frame.height, rotation, card.corners)
         }
       }.getOrElse { Tasks.forResult(null) }
       Tasks.whenAllComplete(jobs.map { it.third } + matching)
