@@ -14,10 +14,15 @@ const syncAll = () => ALL_FILES.forEach((files) => files.sync())
 
 export function GameFilesSync() {
   const wifi = useWifiConnected() === true
-  const connected = useNetworkState().isConnected !== false
+  const { isConnected, type } = useNetworkState()
+  const connected = isConnected !== false
   const mobileData = useDownloadsOnMobileData()
   const allowed = wifi || (mobileData && connected)
-  useEffect(() => ALL_FILES.forEach((files) => files.allow(allowed)), [allowed])
+  useEffect(
+    () => ALL_FILES.forEach((files) => files.allow(allowed)),
+    // why: the scanner can allow one download on mobile data, and that ends when the connection changes.
+    [allowed, connected, type],
+  )
   useEffect(() => localGameRepository.onSettingsChanged(syncAll), [])
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {

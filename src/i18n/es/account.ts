@@ -150,6 +150,7 @@ export default {
       label: "Descargar archivos de juegos con datos móviles",
       helper:
         "Si está desactivado, los archivos que mejoran la búsqueda de reglas y el escaneo de cartas esperan a una red Wi-Fi. Almacenamiento usado: {{megabytes}} MB.",
+      downloading: "Descargando: {{share, percent}}",
     },
     syncStats: {
       label: "Estadísticas para nerds",
