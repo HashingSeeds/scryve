@@ -11,12 +11,13 @@ class CardMatcherTest {
 
   private fun cards(vararg rows: Pair<String, ByteArray>): ByteBuffer {
     val ids = rows.map { it.first.toByteArray() }
-    val file = ByteBuffer.allocate(8 + rows.size * 4 + ids.sumOf { it.size } + rows.size * PICTURE_SIZE)
+    val file = ByteBuffer.allocate((2 * rows.size + 3) * 4 + ids.sumOf { it.size } + rows.size * PICTURE_SIZE)
       .order(ByteOrder.LITTLE_ENDIAN)
-    file.putInt(rows.size)
+    repeat(2) { file.putInt(rows.size) }
     ids.runningFold(0) { at, id -> at + id.size }.forEach(file::putInt)
+    rows.indices.reversed().forEach(file::putInt)
     ids.forEach(file::put)
-    rows.forEach { file.put(it.second) }
+    rows.reversed().forEach { file.put(it.second) }
     return file.rewind() as ByteBuffer
   }
 

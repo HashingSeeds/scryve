@@ -4,14 +4,18 @@ import type { CardPicture } from "../../src/features/collection/pictureMatch"
 
 const SIZE = 256
 
-/** Reads the same card files the app downloads, so a replay scores pictures as a phone would. */
 export function openCardPictures(path: string) {
   const file = readFileSync(path)
-  const count = file.readInt32LE(0)
-  const idBytes = file.readInt32LE(4)
-  const ids = file.toString("utf8", 8, 8 + idBytes).split("\n")
-  const rows = new Int8Array(file.buffer, file.byteOffset + 8 + idBytes, count * SIZE)
-  const rowOf = new Map(ids.map((id, row) => [id, row]))
+  const int = (index: number) => file.readInt32LE(index * 4)
+  const count = int(0)
+  const idsAt = (2 * count + 3) * 4
+  const rows = new Int8Array(file.buffer, file.byteOffset + idsAt + int(count + 2), int(1) * SIZE)
+  const rowOf = new Map(
+    Array.from({ length: count }, (_, index) => [
+      file.toString("utf8", idsAt + int(index + 2), idsAt + int(index + 3)),
+      int(count + 3 + index),
+    ]),
+  )
   return (hex: string): CardPicture["score"] => {
     const picture = new Int8Array(Buffer.from(hex, "hex"))
     return (printingIds) =>

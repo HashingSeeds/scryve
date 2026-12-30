@@ -3,16 +3,18 @@ import { act, render } from "@testing-library/react-native"
 
 import { DEFAULT_LOCAL_SETTINGS, localGameRepository } from "@/features/game/localPersistence"
 
-import { RulesSearchSync } from "./RulesSearchSync"
+import { GameFilesSync } from "./GameFilesSync"
 
 const mockAllow = jest.fn()
 const mockSync = jest.fn()
 let mockMobileData = false
-jest.mock("./rulesSearchDownload", () => ({
-  allowRulesSearchDownloads: (allowed: boolean) => mockAllow(allowed),
-  syncRulesSearch: () => mockSync(),
-  useDownloadsOnMobileData: () => mockMobileData,
+jest.mock("@/features/rules/rulesSearchFiles", () => ({
+  rulesSearchFiles: { allow: (allowed: boolean) => mockAllow(allowed), sync: () => mockSync() },
 }))
+jest.mock("@/features/decks/scanModel", () => ({
+  scanModelFiles: { allow: () => {}, sync: () => {} },
+}))
+jest.mock("./mobileData", () => ({ useDownloadsOnMobileData: () => mockMobileData }))
 
 const WIFI = { isConnected: true, type: NetworkStateType.WIFI }
 const CELLULAR = { isConnected: true, type: NetworkStateType.CELLULAR }
@@ -21,7 +23,7 @@ const OFFLINE = { isConnected: false, type: NetworkStateType.NONE }
 function allowedOn(state: NetworkState, mobileData: boolean) {
   jest.mocked(useNetworkState).mockReturnValue(state)
   mockMobileData = mobileData
-  render(<RulesSearchSync />)
+  render(<GameFilesSync />)
   return mockAllow.mock.lastCall?.[0]
 }
 

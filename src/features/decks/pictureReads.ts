@@ -45,7 +45,6 @@ function average(views: readonly View[]) {
   return first.values.map((_, i) => views.reduce((sum, { values }) => sum + values[i], 0))
 }
 
-/** Takes the model's numbers for this frame (signed bytes, as hex) and how closely they match any card, and returns the card's numbers averaged over its clearest recent views. */
 export function addPictureRead(
   reads: PictureReads,
   picture: string | undefined,

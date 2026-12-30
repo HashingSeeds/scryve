@@ -148,7 +148,6 @@ export function readScanFrame(input: {
   photo: CardPhotoText
   framing: ScanFraming
   upsideDown: boolean
-  /** The card the picture alone names, used when no text names one exactly. */
   pictureName?: () => string | undefined
   lookup?: ScanCatalogLookup
 }) {
@@ -269,7 +268,10 @@ export function readScanFrame(input: {
     sublineSuspect,
     usedCollectorFallback,
     energyType,
-    read: pictureRead ?? textRead ?? (energyType ? { name: `${energyType} Energy`, similarity: 0.99 } : undefined),
+    read:
+      pictureRead ??
+      textRead ??
+      (energyType ? { name: `${energyType} Energy`, similarity: 0.99 } : undefined),
     // why: the art hash samples from the card's printed top, so an upside-down card hashes the wrong end.
     artHash: input.upsideDown ? undefined : photo.artHash,
     faceSignature: systemCommerceCapabilities(game).faceSignatures ? photo.signature : undefined,
@@ -314,7 +316,12 @@ export function judgeScanFrame(input: {
   lockedSet: string
   resolved: Pick<
     ResolvedScanPrinting,
-    "printing" | "alternates" | "artHashSelected" | "signatureSelected" | "pictureSelected" | "setYears"
+    | "printing"
+    | "alternates"
+    | "artHashSelected"
+    | "signatureSelected"
+    | "pictureSelected"
+    | "setYears"
   >
   detected: boolean
 }) {
@@ -424,7 +431,12 @@ export function printingCertainty(input: {
   evidence: PrintingEvidence
   resolved: Pick<
     ResolvedScanPrinting,
-    "printing" | "alternates" | "artHashSelected" | "signatureSelected" | "pictureSelected" | "setYears"
+    | "printing"
+    | "alternates"
+    | "artHashSelected"
+    | "signatureSelected"
+    | "pictureSelected"
+    | "setYears"
   >
 }) {
   const { game, resolved } = input

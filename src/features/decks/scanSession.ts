@@ -615,7 +615,6 @@ export function planUpgrade(
   }
 }
 
-/** Turns the held card foil after it shone like one, in the printing already picked. */
 export function planShineUpgrade(
   state: ScanSessionState,
   ctx: ScanSessionContext,
@@ -633,7 +632,13 @@ export function planShineUpgrade(
     now,
   })
   // why: shine is a strong hint but not a printed star, so the finish still asks for a check.
-  return planned?.change && { ...planned, fromShine: true, next: { ...planned.next, foilStar: undefined } }
+  return (
+    planned?.change && {
+      ...planned,
+      fromShine: true,
+      next: { ...planned.next, foilStar: undefined },
+    }
+  )
 }
 
 // why: records the set of a card added or corrected on a set or number read, so later Magic frames can weigh a bare number against it and guess an unread printing from it.

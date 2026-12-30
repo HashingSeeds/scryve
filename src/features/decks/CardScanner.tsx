@@ -310,7 +310,6 @@ type ScannedCard = CardNameMatch & {
   symbolOnly?: boolean
   looked?: "matched" | "skipped"
   confidence?: ScanConfidence
-  /** The printings that look most like the scanned card, best first. */
   closestPrintings?: string[]
   state: "adding" | "retrying" | "added" | "failed"
 }
@@ -1900,7 +1899,9 @@ function ScanSession({
     const upsideDown = nextUpsideDown(photo, cardUpsideDown)
     if (upsideDown !== cardUpsideDown) setCardUpsideDown(upsideDown)
     const framing = { view: view.current, frame }
-    const pictureRead = upsideDown ? undefined : addPictureRead(
+    const pictureRead = upsideDown
+      ? undefined
+      : addPictureRead(
           pictureReads.current,
           photo.picture,
           photo.nearest?.[0]?.score ?? 0,

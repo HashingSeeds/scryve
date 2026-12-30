@@ -3,17 +3,14 @@ import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 export type NearestPicture = { id: string; score: number }
 
-/** What the scan model saw in one frame. */
 export type CardPicture = {
-  /** 1 for the same picture; undefined for a printing with no picture on the phone. */
+  // why: 1 means the same picture, and undefined a printing with no picture on the phone.
   score: (printingIds: readonly string[]) => readonly (number | undefined)[]
-  /** The game's closest pictures, best first. */
   nearest: readonly NearestPicture[]
 }
 
 export type PictureMatch = {
   printing: CatalogPrinting
-  /** Best first, so the picker can put the likeliest printings on top. */
   closest: string[]
   sure: boolean
 }
@@ -69,7 +66,6 @@ const SURE_NAME_LEAD = 0.08
 // why: a hand, a card back or a blurred frame still has a nearest card, but only a weak one.
 const SURE_NAME_SCORE = 0.55
 
-/** The card whose pictures look most like the one in view, when no card with another name comes close. */
 export function nameFromPicture(game: string, { nearest }: CardPicture): string | undefined {
   const [best, ...rest] = nearest
   if (!best || best.score < SURE_NAME_SCORE) return undefined

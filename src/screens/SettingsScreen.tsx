@@ -12,6 +12,8 @@ import { Switch } from "@/components/Toggle/Switch"
 import { ValueField } from "@/components/ValueField"
 import { OTHER_STORES_CHOICES, useOtherStores } from "@/features/collection/otherStores"
 import { affiliateLinksEnabled, setAffiliateLinksEnabled } from "@/features/collection/storeLinks"
+import { scanModelFiles } from "@/features/decks/scanModel"
+import { downloadOnMobileData, useDownloadsOnMobileData } from "@/features/downloads/mobileData"
 import { MAX_PLAYERS, MIN_PLAYERS } from "@/features/game/domain"
 import { GameTypeList } from "@/features/game/GameTypeList"
 import { gameTypeDetail, gameTypeId, newGameTypes, type GameType } from "@/features/game/gameTypes"
@@ -22,12 +24,7 @@ import {
 } from "@/features/game/localPersistence"
 import { counterLabel, defaultStartingLife, playSystemRules } from "@/features/game/playSystems"
 import { RENEWAL_REMINDER_DAYS, type PushKind } from "@/features/notifications/prefs"
-import {
-  downloadOnMobileData,
-  rulesSearchSupported,
-  useDownloadsOnMobileData,
-  useInstalledRulesSearch,
-} from "@/features/rules/rulesSearchDownload"
+import { rulesSearchFiles } from "@/features/rules/rulesSearchFiles"
 import {
   defaultGameLabel,
   LAUNCH_DESTINATION_TX,
@@ -43,7 +40,7 @@ import type { ThemedStyle } from "@/theme/types"
 import { analyticsEnabled, analyticsConfigured, setAnalyticsEnabled } from "@/utils/analytics"
 
 import { SettingsPage, SettingsRow } from "./SettingsPage"
-import { rulesSearchFiles } from "../../convex/lib/rulesSearchFiles"
+import { gameFilesIn } from "../../convex/lib/gameFiles"
 import { startingValueRange } from "../../convex/lib/systems"
 
 const THEMES: ThemePreference[] = ["system", "light", "dark"]
@@ -124,10 +121,12 @@ export function SettingsScreen({
   const [storeLinks, setStoreLinks] = useState(affiliateLinksEnabled)
   const otherStores = useOtherStores()
   const mobileData = useDownloadsOnMobileData()
-  const rulesSearch = useInstalledRulesSearch()
-  const downloadedMegabytes = rulesSearch
-    ? Math.round(rulesSearchFiles(rulesSearch).reduce((sum, { bytes }) => sum + bytes, 0) / 1e6)
-    : 0
+  const installedFiles = [rulesSearchFiles.useInstalled(), scanModelFiles.useInstalled()]
+  const downloadedMegabytes = Math.round(
+    installedFiles
+      .flatMap((installed) => (installed ? gameFilesIn(installed) : []))
+      .reduce((sum, { bytes }) => sum + bytes, 0) / 1e6,
+  )
   const [analyticsError, setAnalyticsError] = useState("")
   const update = (changes: Partial<LocalSettings>) => {
     const next = { ...settings, ...changes }
@@ -258,7 +257,7 @@ export function SettingsScreen({
             onValueChange={(value) => update({ turnTab: value || undefined })}
           />
         </SettingsAnchor>
-        {rulesSearchSupported ? (
+        {rulesSearchFiles.supported ? (
           <SettingsAnchor id="mobileData">
             <Switch
               testID="mobile-data-switch"

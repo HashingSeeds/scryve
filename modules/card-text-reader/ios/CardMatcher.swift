@@ -3,13 +3,13 @@ import CoreImage
 import ExpoModulesCore
 import TensorFlowLiteC
 
-/// Every printing's picture as 256 signed bytes, read straight from the downloaded file:
-/// count, count + 1 id offsets (Int32, little endian), the ids sorted by byte, then the rows.
+/// Every printing's picture as 256 signed bytes, read straight from the file scripts/scan-model/cards.py writes, which describes the layout.
 final class CardPictures {
   static let size = 256
   let url: URL
   private let bytes: Data
   private let count: Int
+  private let rowCount: Int
   private let idsAt: Int
   private let rowsAt: Int
 
@@ -20,19 +20,22 @@ final class CardPictures {
     self.url = url
     self.bytes = bytes
     count = Self.int(bytes, 0)
-    idsAt = 4 + (count + 1) * 4
+    rowCount = Self.int(bytes, 1)
+    idsAt = (2 * count + 3) * 4
     guard count > 0, bytes.count > idsAt else { return nil }
-    rowsAt = idsAt + Self.int(bytes, count + 1)
-    guard bytes.count == rowsAt + count * Self.size else { return nil }
+    rowsAt = idsAt + Self.int(bytes, count + 2)
+    guard bytes.count == rowsAt + rowCount * Self.size else { return nil }
   }
 
   private static func int(_ bytes: Data, _ index: Int) -> Int {
     bytes.withUnsafeBytes { Int(Int32(littleEndian: $0.loadUnaligned(fromByteOffset: index * 4, as: Int32.self))) }
   }
 
-  private func idRange(_ row: Int) -> Range<Int> {
-    (idsAt + Self.int(bytes, row + 1))..<(idsAt + Self.int(bytes, row + 2))
+  private func idRange(_ index: Int) -> Range<Int> {
+    (idsAt + Self.int(bytes, index + 2))..<(idsAt + Self.int(bytes, index + 3))
   }
+
+  private func row(at index: Int) -> Int { Self.int(bytes, count + 3 + index) }
 
   private func row(of id: String) -> Int? {
     let wanted = Array(id.utf8)
@@ -41,7 +44,7 @@ final class CardPictures {
     while low <= high {
       let middle = (low + high) / 2
       let found = bytes[idRange(middle)]
-      if found.elementsEqual(wanted) { return middle }
+      if found.elementsEqual(wanted) { return row(at: middle) }
       if found.lexicographicallyPrecedes(wanted) { low = middle + 1 } else { high = middle - 1 }
     }
     return nil
@@ -76,13 +79,16 @@ final class CardPictures {
 
   func nearest(_ picture: [Int8], limit: Int) -> [[String: Any]] {
     var best: [(row: Int, score: Float)] = []
-    score(0..<count, picture) { row, score in
+    score(0..<rowCount, picture) { row, score in
       if best.count == limit, score <= best[limit - 1].score { return }
       best.insert((row, score), at: best.firstIndex { score > $0.score } ?? best.count)
       if best.count > limit { best.removeLast() }
     }
-    return best.map {
-      ["id": String(decoding: bytes[idRange($0.row)], as: UTF8.self), "score": Double($0.score)]
+    return best.compactMap { found in
+      // why: printings that share a picture tie, so any one of them names the card.
+      (0..<count).first { row(at: $0) == found.row }.map {
+        ["id": String(decoding: bytes[idRange($0)], as: UTF8.self), "score": Double(found.score)]
+      }
     }
   }
 }

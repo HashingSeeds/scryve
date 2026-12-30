@@ -83,7 +83,6 @@ export interface ResolvedScanPrinting {
   artHashSelected: boolean
   signatureSelected: boolean
   pictureSelected?: boolean
-  /** Printings that look most like the card in view, best first. */
   closestPrintings?: string[]
   setYears?: Map<string, number>
 }

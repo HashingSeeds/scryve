@@ -2,8 +2,8 @@ import { readFileSync, writeFileSync } from "node:fs"
 
 import { catalogGame } from "./game"
 import { catalogIndex, hydrateCatalog, tokenNameIndex, toPhoto, type ReplayRecord } from "./match"
-import { createScanCatalogLookup } from "../../src/features/collection/catalogSync"
 import { openCardPictures } from "./pictures"
+import { createScanCatalogLookup } from "../../src/features/collection/catalogSync"
 import { nameFromPicture, type NearestPicture } from "../../src/features/collection/pictureMatch"
 import type { CollectorScanProfile } from "../../src/features/decks/cardScan"
 import { addPictureRead, newPictureReads } from "../../src/features/decks/pictureReads"
@@ -93,7 +93,9 @@ export function replaySession(
     // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
     const upsideDown = frame.rescue === "flip" ? false : carriedUpsideDown
     const lookup = createScanCatalogLookup()
-    const numbers = upsideDown ? undefined : addPictureRead(pictureReads, frame.picture, frame.nearest?.[0]?.score ?? 0, frame.at)
+    const numbers = upsideDown
+      ? undefined
+      : addPictureRead(pictureReads, frame.picture, frame.nearest?.[0]?.score ?? 0, frame.at)
     const picture =
       numbers && options.pictures && frame.nearest
         ? { score: options.pictures(numbers), nearest: frame.nearest }

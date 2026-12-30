@@ -142,7 +142,7 @@ export default {
     mobileData: {
       label: "Télécharger les fichiers de jeu via les données mobiles",
       helper:
-        "Si cette option est désactivée, les fichiers qui améliorent la recherche de règles attendent le Wi-Fi. Stockage utilisé : {{megabytes}} Mo.",
+        "Si cette option est désactivée, les fichiers améliorant la recherche de règles et le scan de cartes attendent le Wi-Fi. Stockage utilisé : {{megabytes}} Mo.",
     },
     syncStats: {
       label: "Stats pour les geeks",

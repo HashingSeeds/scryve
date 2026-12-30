@@ -2,25 +2,26 @@ import { useEffect } from "react"
 import { AppState } from "react-native"
 import { useNetworkState } from "expo-network"
 
+import { scanModelFiles } from "@/features/decks/scanModel"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { useWifiConnected } from "@/features/lan/useWifiConnected"
+import { rulesSearchFiles } from "@/features/rules/rulesSearchFiles"
 
-import {
-  allowRulesSearchDownloads,
-  syncRulesSearch,
-  useDownloadsOnMobileData,
-} from "./rulesSearchDownload"
+import { useDownloadsOnMobileData } from "./mobileData"
 
-export function RulesSearchSync() {
+const ALL_FILES = [rulesSearchFiles, scanModelFiles]
+const syncAll = () => ALL_FILES.forEach((files) => files.sync())
+
+export function GameFilesSync() {
   const wifi = useWifiConnected() === true
   const connected = useNetworkState().isConnected !== false
   const mobileData = useDownloadsOnMobileData()
   const allowed = wifi || (mobileData && connected)
-  useEffect(() => allowRulesSearchDownloads(allowed), [allowed])
-  useEffect(() => localGameRepository.onSettingsChanged(syncRulesSearch), [])
+  useEffect(() => ALL_FILES.forEach((files) => files.allow(allowed)), [allowed])
+  useEffect(() => localGameRepository.onSettingsChanged(syncAll), [])
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") syncRulesSearch()
+      if (state === "active") syncAll()
     })
     return () => subscription.remove()
   }, [])

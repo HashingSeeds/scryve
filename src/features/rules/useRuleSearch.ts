@@ -15,10 +15,10 @@ import {
   searchesByMeaning,
   type RulesByHash,
 } from "./ruleMeaning"
-import { openedRules, rulesSearchUris, useInstalledRulesSearch } from "./rulesSearchDownload"
+import { rulesSearchFiles } from "./rulesSearchFiles"
 import { ruleTokens } from "./ruleTokens"
 import { runInSlices } from "./slices"
-import type { RulesSearchManifest } from "../../../convex/lib/rulesSearchFiles"
+import type { GameFilesManifest } from "../../../convex/lib/gameFiles"
 import { ruleEncoder } from "../../../modules/rule-encoder"
 
 const TYPING_PAUSE_MS = 200
@@ -45,7 +45,7 @@ function openedBy(source: TextRules, result: RuleSearchResult) {
 type Ranked = {
   rules: ComprehensiveRules
   query: string
-  installed: RulesSearchManifest
+  installed: GameFilesManifest
   results: RuleSearchResult[]
 }
 
@@ -60,12 +60,12 @@ export function useRuleSearch(
     [query, rules],
   )
   const [ranked, setRanked] = useState<Ranked>()
-  const installed = useInstalledRulesSearch()
+  const installed = rulesSearchFiles.useInstalled()
   useEffect(() => {
-    if (game && source) openedRules(game)
+    if (game && source) rulesSearchFiles.opened(game)
   }, [game, source])
   useEffect(() => {
-    const files = installed && game && rulesSearchUris(installed, game)
+    const files = installed && game && rulesSearchFiles.uris(installed, game)
     if (!ruleEncoder || !files || !source || !rules || !searchesByMeaning(query, byWords)) return
     const encoder = ruleEncoder
     const preparing = prepareRules(rules)
@@ -74,7 +74,7 @@ export function useRuleSearch(
       try {
         const [byHash, nearest] = await Promise.all([
           preparing,
-          encoder.nearest(ruleTokens(query), files.model, files.vectors, NEAREST_STATEMENTS),
+          encoder.nearest(ruleTokens(query), files.model, files.file, NEAREST_STATEMENTS),
         ])
         if (!active) return
         const results = rankByMeaning(byHash, nearest, byWords, (result) =>

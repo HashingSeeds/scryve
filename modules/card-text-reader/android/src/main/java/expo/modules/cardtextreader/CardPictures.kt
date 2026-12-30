@@ -12,15 +12,18 @@ internal const val PICTURE_SIZE = 256
 internal data class NearestPicture(val id: String, val score: Double)
 
 /**
- * Every printing's picture as 256 signed bytes, read straight from the downloaded file:
- * count, count + 1 id offsets (Int32, little endian), the ids sorted by byte, then the rows.
+ * Every printing's picture as 256 signed bytes, read straight from the file
+ * scripts/scan-model/cards.py writes, which describes the layout.
  */
 internal class CardPictures private constructor(private val bytes: ByteBuffer) {
   private val count = bytes.getInt(0)
-  private val idsAt = 4 + (count + 1) * 4
-  private val rowsAt = idsAt + bytes.getInt(4 + count * 4)
+  private val rowCount = bytes.getInt(4)
+  private val idsAt = (2 * count + 3) * 4
+  private val rowsAt = idsAt + bytes.getInt((count + 2) * 4)
 
-  private fun idStart(row: Int) = idsAt + bytes.getInt(4 + row * 4)
+  private fun idStart(index: Int) = idsAt + bytes.getInt((index + 2) * 4)
+
+  private fun rowAt(index: Int) = bytes.getInt((count + 3 + index) * 4)
 
   private fun rowOf(id: String): Int? {
     val wanted = id.toByteArray()
@@ -29,15 +32,15 @@ internal class CardPictures private constructor(private val bytes: ByteBuffer) {
     while (low <= high) {
       val middle = (low + high) / 2
       val order = compareId(middle, wanted)
-      if (order == 0) return middle
+      if (order == 0) return rowAt(middle)
       if (order < 0) low = middle + 1 else high = middle - 1
     }
     return null
   }
 
-  private fun compareId(row: Int, wanted: ByteArray): Int {
-    val start = idStart(row)
-    val length = idStart(row + 1) - start
+  private fun compareId(index: Int, wanted: ByteArray): Int {
+    val start = idStart(index)
+    val length = idStart(index + 1) - start
     for (i in 0 until minOf(length, wanted.size)) {
       val order = (bytes.get(start + i).toInt() and 0xff) - (wanted[i].toInt() and 0xff)
       if (order != 0) return order
@@ -74,7 +77,7 @@ internal class CardPictures private constructor(private val bytes: ByteBuffer) {
     val at = bytes.duplicate()
     val rows = IntArray(limit)
     val scores = FloatArray(limit) { Float.NEGATIVE_INFINITY }
-    for (row in 0 until count) {
+    for (row in 0 until rowCount) {
       val score = score(row, picture, length, values, at)
       if (score <= scores[limit - 1]) continue
       var place = limit - 1
@@ -86,12 +89,16 @@ internal class CardPictures private constructor(private val bytes: ByteBuffer) {
       scores[place] = score
       rows[place] = row
     }
-    return (0 until minOf(limit, count)).map { NearestPicture(idOf(rows[it]), scores[it].toDouble()) }
+    return (0 until minOf(limit, rowCount)).map { place ->
+      // why: printings that share a picture tie, so any one of them names the card.
+      val index = (0 until count).first { rowAt(it) == rows[place] }
+      NearestPicture(idOf(index), scores[place].toDouble())
+    }
   }
 
-  private fun idOf(row: Int): String {
-    val start = idStart(row)
-    return String(ByteArray(idStart(row + 1) - start) { bytes.get(start + it) })
+  private fun idOf(index: Int): String {
+    val start = idStart(index)
+    return String(ByteArray(idStart(index + 1) - start) { bytes.get(start + it) })
   }
 
   companion object {
@@ -112,9 +119,9 @@ internal class CardPictures private constructor(private val bytes: ByteBuffer) {
       bytes.order(ByteOrder.LITTLE_ENDIAN)
       if (bytes.limit() < 8) return null
       val count = bytes.getInt(0)
-      val idsAt = 4 + (count + 1L) * 4
+      val idsAt = (2L * count + 3) * 4
       if (count <= 0 || bytes.limit() <= idsAt) return null
-      val size = idsAt + bytes.getInt(4 + count * 4) + count.toLong() * PICTURE_SIZE
+      val size = idsAt + bytes.getInt((count + 2) * 4) + bytes.getInt(4).toLong() * PICTURE_SIZE
       return if (bytes.limit().toLong() == size) CardPictures(bytes) else null
     }
 

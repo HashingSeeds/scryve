@@ -40,7 +40,6 @@ function quantile(values: Float32Array, share: number) {
   return sorted[Math.round((sorted.length - 1) * share)]
 }
 
-/** Each cell's color once the usual picture, the exposure and its overall brightness are taken out, so mostly shine. */
 function shineOver(usual: Float32Array, values: Float32Array) {
   const cells = values.length / 3
   const shine = new Float32Array(values.length)
@@ -83,7 +82,7 @@ function shineOver(usual: Float32Array, values: Float32Array) {
   return shine
 }
 
-/** How far the card's colors move over a look, and how much of that goes round the rainbow instead of back and forth as glare does. */
+// why: glare moves a color back and forth along one line while foil takes it round the rainbow, so the narrower direction of its movement tells them apart.
 export function measureShine(grids: readonly Float32Array[]) {
   const cells = grids[0].length / 3
   const usual = new Float32Array(cells * 3)
@@ -126,7 +125,6 @@ export function measureShine(grids: readonly Float32Array[]) {
   return { shift: quantile(shifts, 0.9), rainbow: rainbow / cells }
 }
 
-/** Adds a frame that read as the given scanned card, and says whether that card has shone like a foil over the last few seconds. */
 export function watchShine(
   watch: ShineWatch,
   card: number,
