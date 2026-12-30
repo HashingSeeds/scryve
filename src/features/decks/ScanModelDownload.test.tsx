@@ -9,14 +9,12 @@ import { ScanModelDownload } from "./ScanModelDownload"
 let mockInstalled: { games: Record<string, object> } | undefined
 let mockDownload: GameFilesDownload
 const mockDownloadOnce = jest.fn()
-const mockSync = jest.fn()
 const mockMeasure = jest.fn()
 jest.mock("./scanModel", () => ({
   scanModelFiles: {
     useInstalled: () => mockInstalled,
     useDownload: () => mockDownload,
     downloadOnce: () => mockDownloadOnce(),
-    sync: () => mockSync(),
     measureWaiting: (game: string) => mockMeasure(game),
   },
 }))
@@ -77,7 +75,7 @@ it("looks up the size for a game opened while another one waits", () => {
 it("retries a download that stopped", () => {
   mockDownload = at("failed", 5)
   fireEvent.press(render(strip()).getByTestId("scan-model-retry"))
-  expect(mockSync).toHaveBeenCalledTimes(1)
+  expect(mockDownloadOnce).toHaveBeenCalledTimes(1)
 })
 
 it("stays away for a game that has its files or never gets any", () => {

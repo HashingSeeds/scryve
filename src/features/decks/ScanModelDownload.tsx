@@ -79,7 +79,7 @@ export function ScanModelDownload({ game }: { game: string }) {
       accessibilityRole="button"
       hitSlop={HIT_SLOP}
       style={$strip}
-      onPress={() => (paused ? scanModelFiles.downloadOnce() : scanModelFiles.sync())}
+      onPress={() => scanModelFiles.downloadOnce()}
     >
       <Text
         size="xs"

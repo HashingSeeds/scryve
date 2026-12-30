@@ -159,6 +159,10 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
     report(IDLE)
   }
 
+  function endOneTime() {
+    if (allowedOnce) allowed = allowedOnce = false
+  }
+
   function sync() {
     if (!folder) return
     if (gamesPlayed) addGames(gamesPlayed())
@@ -173,13 +177,14 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
         if (running !== mine) return
         running = undefined
         checked = { at: Date.now(), games: games.length }
-        if (allowedOnce) allowed = allowedOnce = false
+        endOneTime()
         report(IDLE)
         sync()
       },
       () => {
         if (running !== mine) return
         running = undefined
+        endOneTime()
         if (download.step === "downloading") report({ ...download, step: "failed" })
       },
     )
@@ -222,6 +227,7 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
     downloadOnce() {
       allowedOnce ||= !allowed
       allowed = true
+      checked = { at: 0, games: 0 }
       sync()
     },
     opened(game: string) {

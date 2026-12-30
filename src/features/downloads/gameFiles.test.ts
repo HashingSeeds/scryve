@@ -290,3 +290,33 @@ it("says how much waits for Wi-Fi without downloading it", async () => {
   expect(app.download()).toMatchObject({ step: "paused", total: 5 })
   expect(requested).toEqual([])
 })
+
+it("asks again after a one-time download fails", async () => {
+  const complete = mockDownload
+  mockDownload = async () => 3
+  const app = open()
+  await app.measureWaiting("mtg")
+  app.downloadOnce()
+  await settle()
+  expect(app.download()).toMatchObject({ step: "failed" })
+
+  mockDownload = complete
+  app.opened("fab")
+  await settle()
+  expect(requested).toEqual([])
+  app.downloadOnce()
+  await settle()
+  expect(app.installed()).toEqual(first)
+})
+
+it("downloads files published since today's check when the player asks", async () => {
+  manifest = { ...first, games: {} }
+  const app = openOnWifi("mtg")
+  await settle()
+  app.allow(false)
+  manifest = first
+  await app.measureWaiting("mtg")
+  app.downloadOnce()
+  await settle()
+  expect(app.installed()).toBeDefined()
+})
