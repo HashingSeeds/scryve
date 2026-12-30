@@ -277,9 +277,16 @@ it("says how much waits for Wi-Fi without downloading it", async () => {
   expect(app.download()).toEqual({ step: "paused", games: ["mtg"], done: 0, total: 110 })
   expect(requested).toEqual([])
 
-  app.allow(true)
+  app.downloadOnce()
   expect(app.download()).toMatchObject({ step: "downloading", done: 0 })
   await settle()
   expect(app.download()).toEqual({ step: "idle" })
   expect(app.installed()).toBeDefined()
+
+  requested = []
+  await app.measureWaiting("fab")
+  app.sync()
+  await settle()
+  expect(app.download()).toMatchObject({ step: "paused", total: 5 })
+  expect(requested).toEqual([])
 })

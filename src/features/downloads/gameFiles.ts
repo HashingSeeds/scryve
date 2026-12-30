@@ -62,6 +62,7 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
 
   let saved = read()
   let allowed = false
+  let allowedOnce = false
   let running: AbortController | undefined
   let checked = { at: 0, games: 0 }
   let attempts = 0
@@ -172,6 +173,7 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
         if (running !== mine) return
         running = undefined
         checked = { at: Date.now(), games: games.length }
+        if (allowedOnce) allowed = allowedOnce = false
         report(IDLE)
         sync()
       },
@@ -213,8 +215,14 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
     sync,
     allow(next: boolean) {
       allowed = next
+      allowedOnce = false
       if (allowed) sync()
       else stop()
+    },
+    downloadOnce() {
+      allowedOnce ||= !allowed
+      allowed = true
+      sync()
     },
     opened(game: string) {
       if (!folder) return

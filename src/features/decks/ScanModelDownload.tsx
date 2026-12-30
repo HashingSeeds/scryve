@@ -23,12 +23,13 @@ export function ScanModelDownload({ game }: { game: string }) {
   const download =
     !installed && latest.step !== "idle" && latest.games.includes(game) ? latest : undefined
   const step = download?.step
+  const unmeasured = !installed && !download && latest.step !== "downloading"
   const sawDownload = useRef(false)
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    if (connected && !installed && latest.step === "idle") void scanModelFiles.measureWaiting(game)
-  }, [connected, game, installed, latest.step])
+    if (connected && unmeasured) void scanModelFiles.measureWaiting(game)
+  }, [connected, game, unmeasured])
   useEffect(() => {
     if (step === "downloading") sawDownload.current = true
     if (!installed || !sawDownload.current) return
@@ -78,7 +79,7 @@ export function ScanModelDownload({ game }: { game: string }) {
       accessibilityRole="button"
       hitSlop={HIT_SLOP}
       style={$strip}
-      onPress={() => (paused ? scanModelFiles.allow(true) : scanModelFiles.sync())}
+      onPress={() => (paused ? scanModelFiles.downloadOnce() : scanModelFiles.sync())}
     >
       <Text
         size="xs"

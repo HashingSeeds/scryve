@@ -8,14 +8,14 @@ import { ScanModelDownload } from "./ScanModelDownload"
 
 let mockInstalled: { games: Record<string, object> } | undefined
 let mockDownload: GameFilesDownload
-const mockAllow = jest.fn()
+const mockDownloadOnce = jest.fn()
 const mockSync = jest.fn()
 const mockMeasure = jest.fn()
 jest.mock("./scanModel", () => ({
   scanModelFiles: {
     useInstalled: () => mockInstalled,
     useDownload: () => mockDownload,
-    allow: (next: boolean) => mockAllow(next),
+    downloadOnce: () => mockDownloadOnce(),
     sync: () => mockSync(),
     measureWaiting: (game: string) => mockMeasure(game),
   },
@@ -65,7 +65,13 @@ it("offers mobile data with the size when it waits for Wi-Fi", () => {
   view.rerender(strip())
   expect(view.getByText("Use mobile data (39 MB)")).toBeTruthy()
   fireEvent.press(view.getByTestId("scan-model-use-mobile-data"))
-  expect(mockAllow).toHaveBeenCalledWith(true)
+  expect(mockDownloadOnce).toHaveBeenCalledTimes(1)
+})
+
+it("looks up the size for a game opened while another one waits", () => {
+  mockDownload = at("paused")
+  render(strip("pokemon"))
+  expect(mockMeasure).toHaveBeenCalledWith("pokemon")
 })
 
 it("retries a download that stopped", () => {
