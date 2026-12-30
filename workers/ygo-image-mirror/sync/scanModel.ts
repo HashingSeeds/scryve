@@ -22,6 +22,7 @@ import {
 import { mirrorOrigin } from "./index"
 
 const SCRIPTS = path.resolve(__dirname, "../../../scripts/scan-model")
+// why: iPhones run TensorFlowLiteC 2.17, which reads weights stored after the flatbuffer as empty and then never matches a card, so a new model must hold them all inside it.
 const MODEL = path.join(SCRIPTS, "scan-model.tflite")
 const GAMES = ["mtg", "pokemon", "ygo", "onepiece", "gundam"] as const
 // why: a picture host that is down would otherwise publish a file that forgets most new cards.
