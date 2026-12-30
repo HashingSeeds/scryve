@@ -1,7 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs"
 
-import { catalogDb } from "@/storage/catalogDb"
-
 import { catalogGame } from "./game"
 import { catalogIndex, hydrateCatalog, tokenNameIndex, toPhoto, type ReplayRecord } from "./match"
 import { createScanCatalogLookup } from "../../src/features/collection/catalogSync"
@@ -95,7 +93,7 @@ export function replaySession(
     // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
     const upsideDown = frame.rescue === "flip" ? false : carriedUpsideDown
     const lookup = createScanCatalogLookup()
-    const numbers = upsideDown ? undefined : addPictureRead(pictureReads, frame.picture)
+    const numbers = upsideDown ? undefined : addPictureRead(pictureReads, frame.picture, frame.nearest?.[0]?.score ?? 0, frame.at)
     const picture =
       numbers && options.pictures && frame.nearest
         ? { score: options.pictures(numbers), nearest: frame.nearest }
@@ -112,7 +110,7 @@ export function replaySession(
         frame: { x: 0, y: 0, width: frame.width, height: frame.height },
       },
       upsideDown,
-      pictureName: picture && nameFromPicture(picture, (id) => catalogDb.getPrinting(game, id)?.name),
+      pictureName: picture && (() => nameFromPicture(game, picture)),
       lookup,
     })
     const step = stepScanSession(

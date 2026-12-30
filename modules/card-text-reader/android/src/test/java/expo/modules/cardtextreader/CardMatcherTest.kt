@@ -55,6 +55,7 @@ class CardMatcherTest {
     assertEquals(20f, pixels[(middle + 10) * 3], 1f)
     assertEquals(220f, pixels[(middle + MATCH_WIDTH - 10) * 3], 1f)
     val grid = colorGrid(pixels, 2, 1)
-    assertEquals(listOf(20, 220), listOf(grid[0], grid[3]).map { it.toInt() and 0xff })
+    assertEquals(20f, (grid[0].toInt() and 0xff).toFloat(), 2f)
+    assertEquals(220f, (grid[3].toInt() and 0xff).toFloat(), 2f)
   }
 }

@@ -152,6 +152,7 @@ export type ScanUpgrade = {
   next: LastAccepted
   refined?: { printing: "confirmed" } | { printing: "ambiguous"; viablePrintings: string[] }
   language?: string
+  fromShine?: true
   change?: {
     printing?: CatalogPrinting
     finish: CardFinish
@@ -612,6 +613,27 @@ export function planUpgrade(
         : refined.price,
     },
   }
+}
+
+/** Turns the held card foil after it shone like one, in the printing already picked. */
+export function planShineUpgrade(
+  state: ScanSessionState,
+  ctx: ScanSessionContext,
+  now: number,
+): ScanUpgrade | undefined {
+  const last = state.lastAccepted
+  if (!last || last.id !== state.heldScanId || last.finish !== "nonfoil" || ctx.finishLocked) return
+  const planned = planUpgrade(state, ctx, {
+    name: last.name,
+    bottomHint: {},
+    frameHasFoilStar: true,
+    lockedSet: "",
+    contradicted: false,
+    starIsOwn: true,
+    now,
+  })
+  // why: shine is a strong hint but not a printed star, so the finish still asks for a check.
+  return planned?.change && { ...planned, fromShine: true, next: { ...planned.next, foilStar: undefined } }
 }
 
 // why: records the set of a card added or corrected on a set or number read, so later Magic frames can weigh a bare number against it and guess an unread printing from it.

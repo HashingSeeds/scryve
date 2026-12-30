@@ -49,7 +49,7 @@ import {
   safeVoteAdd,
   type PrintingEvidence,
 } from "./scanReconcile"
-import { tokenPrintingName } from "../../../convex/lib/cardPricing"
+import { tokenPrintedName, tokenPrintingName } from "../../../convex/lib/cardPricing"
 import type { CardPhotoText } from "../../../modules/card-text-reader"
 
 export type ScanFrameRead = ReturnType<typeof readScanFrame>
@@ -149,7 +149,7 @@ export function readScanFrame(input: {
   framing: ScanFraming
   upsideDown: boolean
   /** The card the picture alone names, used when no text names one exactly. */
-  pictureName?: string
+  pictureName?: () => string | undefined
   lookup?: ScanCatalogLookup
 }) {
   const { game, profile, nameIndex, tokenIndex, photo, framing } = input
@@ -234,12 +234,16 @@ export function readScanFrame(input: {
     read ??
     (input.scanTokens ? magicToken : undefined) ??
     (profile === "yugioh" && nameIndex ? nameFromYugiohEffect(nameIndex, bottomLines) : undefined)
-  // why: below the fast gate, so a card only its picture named still needs a second frame that agrees.
-  // why: a sure picture also outranks a name matched only roughly, where one misread letter can name another card.
-  const pictureRead =
-    (textRead && textRead.similarity === 1) || outsideCatalog || frameHint.isToken || !input.pictureName
+  // why: a sure picture also outranks a name matched only roughly, where one misread letter can name another card. Tokens share pictures with the cards that make them, so only text names one.
+  const pictureName =
+    textRead?.similarity === 1 || outsideCatalog || frameHint.isToken
       ? undefined
-      : { name: input.pictureName, similarity: 0.9 }
+      : input.pictureName?.()
+  // why: below the fast gate, so a card only its picture named still needs a second frame that agrees.
+  const pictureRead =
+    pictureName && tokenPrintedName(pictureName) === undefined
+      ? { name: pictureName, similarity: 0.9 }
+      : undefined
   // why: the printed symbol names only the type, so it stands in for text only when no text read a card, and an upside-down card samples the wrong end.
   const energyType =
     profile === "pokemon_tcg" &&

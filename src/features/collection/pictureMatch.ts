@@ -1,3 +1,4 @@
+import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 export type NearestPicture = { id: string; score: number }
@@ -69,13 +70,16 @@ const SURE_NAME_LEAD = 0.08
 const SURE_NAME_SCORE = 0.55
 
 /** The card whose pictures look most like the one in view, when no card with another name comes close. */
-export function nameFromPicture(
-  { nearest }: CardPicture,
-  nameOf: (printingId: string) => string | undefined,
-): string | undefined {
+export function nameFromPicture(game: string, { nearest }: CardPicture): string | undefined {
   const [best, ...rest] = nearest
-  const name = best && nameOf(best.id)
-  if (!name || best.score < SURE_NAME_SCORE) return undefined
+  if (!best || best.score < SURE_NAME_SCORE) return undefined
+  const printings = catalogDb.getPrintingsBatch(
+    game,
+    nearest.map(({ id }) => id),
+  )
+  const nameOf = (id: string) => printings.get(id)?.name
+  const name = nameOf(best.id)
+  if (!name) return undefined
   const rival = rest.find(({ id }) => nameOf(id) !== name)
   // why: a list full of one card's printings hides the next card, and the last score is the most it could have.
   const rivalScore = rival?.score ?? rest.at(-1)?.score
