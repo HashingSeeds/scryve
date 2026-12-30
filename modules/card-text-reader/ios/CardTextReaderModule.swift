@@ -1,5 +1,12 @@
 import ExpoModulesCore
 
+struct ScanModelRecord: Record {
+  @Field var model: URL = URL(fileURLWithPath: "/")
+  @Field var cards: URL = URL(fileURLWithPath: "/")
+  @Field var colorColumns = 0
+  @Field var colorRows = 0
+}
+
 public class CardTextReaderModule: Module {
   // why: a generator kept alive and prepared plays at once; one made per tap can lag or drop
   // while the camera and text reading keep the phone busy.
@@ -9,6 +16,16 @@ public class CardTextReaderModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("CardTextReader")
+
+    Constant("scanModelFolder") { () -> String in
+      let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      var folder = support.appendingPathComponent("scan-model", isDirectory: true)
+      try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try? folder.setResourceValues(values)
+      return folder.absoluteString
+    }
 
     AsyncFunction("prepareHaptics") {
       self.addedHaptic.prepare()
@@ -34,6 +51,13 @@ public class CardTextReaderModule: Module {
         self.addedHaptic.prepare()
       }
     }.runOnQueue(.main)
+
+    Function("scorePrintings") { (cards: URL, picture: String, ids: [String]) -> [Double?] in
+      guard let bytes = pictureBytes(picture), let file = CardPicturesFile.at(cards) else {
+        return ids.map { _ in nil }
+      }
+      return file.scores(bytes, ids: ids)
+    }
 
     View(CardTextCameraView.self) {
       Events("onText", "onCapabilities")
@@ -98,6 +122,13 @@ public class CardTextReaderModule: Module {
 
       Prop("energySymbols") { (view: CardTextCameraView, enabled: Bool?) in
         view.setEnergySymbols(enabled ?? false)
+      }
+
+      Prop("scanModel") { (view: CardTextCameraView, model: ScanModelRecord?) in
+        view.setScanModel(model.map {
+          CardMatcher.Files(
+            model: $0.model, cards: $0.cards, colorColumns: $0.colorColumns, colorRows: $0.colorRows)
+        })
       }
     }
   }

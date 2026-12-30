@@ -68,6 +68,9 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
   private val japaneseOcr = JapaneseOcrController.shared(context)
   private val analysisExecutor = Executors.newSingleThreadExecutor()
+  private val matchingExecutor = Executors.newSingleThreadExecutor()
+  private var matcherFiles: ScanModelFiles? = null
+  private var matcher: CardMatcher? = null
   private val motionGate = CardMotionGate()
   private val acquisitionTimer = CardAcquisitionTimer()
   private var lastAcceptedToken = 0
@@ -190,6 +193,16 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
 
   fun setArtBand(raw: Map<String, Double>?) {
     artBand = if (raw == null) null else parseScanBands(listOf(raw))?.singleOrNull()
+  }
+
+  internal fun setScanModel(files: ScanModelFiles?) {
+    if (released) return
+    matchingExecutor.execute {
+      if (files == matcherFiles) return@execute
+      matcherFiles = files
+      matcher?.close()
+      matcher = files?.let { runCatching { CardMatcher(it) }.getOrNull() }
+    }
   }
 
   private fun applyZoom() {
@@ -458,7 +471,11 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       } else {
         null
       }
-      Tasks.whenAllComplete(jobs.map { it.third })
+      // why: the model runs beside text recognition, so a read takes as long as the slower one instead of both.
+      val matching = Tasks.call(matchingExecutor) {
+        matcher?.read(image, plane, planeRowStride, frame.width, frame.height, rotation, card.corners)
+      }
+      Tasks.whenAllComplete(jobs.map { it.third } + matching)
         .addOnCompleteListener {
           try {
             if (!active) return@addOnCompleteListener
@@ -505,6 +522,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
             if (artHash != null) photo["artHash"] = artHash
             if (faceSignatureFields != null) photo.putAll(faceSignatureFields)
             if (energy != null) photo["energy"] = energy
+            if (matching.isSuccessful) matching.result?.let(photo::putAll)
             if (pendingSceneChanged) {
               photo["sceneChanged"] = true
               pendingSceneChanged = false
@@ -678,6 +696,11 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     useCases?.let { group -> cameraProvider?.unbind(*group.useCases.toTypedArray()) }
     recognizer.close()
     analysisExecutor.shutdown()
+    matchingExecutor.execute {
+      matcher?.close()
+      matcher = null
+    }
+    matchingExecutor.shutdown()
   }
 }
 

@@ -11,6 +11,7 @@ import {
   type ResolvedScanPrinting,
   type ScanCatalogLookup,
 } from "@/features/collection/catalogSync"
+import type { CardPicture } from "@/features/collection/pictureMatch"
 import { systemCommerceCapabilities } from "@/features/collection/systemCapabilities"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
@@ -48,13 +49,20 @@ export const IN_FRAME_UPGRADE_WINDOW_MS = 2_500
 // why: a hand sweeping over a stack to slide a card off blanks 2-3 frames; 4 frames (~480ms) keeps quick hand passes from wiping the cooldown.
 const BLANK_FRAMES_TO_RESET = 4
 
-export type VisualPick = "art" | "signature"
+export type VisualPick = "art" | "signature" | "picture"
 
 export const visualPickOf = (resolved: {
   artHashSelected: boolean
   signatureSelected: boolean
+  pictureSelected?: boolean
 }): VisualPick | undefined =>
-  resolved.signatureSelected ? "signature" : resolved.artHashSelected ? "art" : undefined
+  resolved.pictureSelected
+    ? "picture"
+    : resolved.signatureSelected
+      ? "signature"
+      : resolved.artHashSelected
+        ? "art"
+        : undefined
 
 export const isSymbolOnlyPrinting = (
   judgment: Pick<ScanFrameJudgment, "typeOnly" | "printing" | "evidence">,
@@ -135,6 +143,7 @@ export type ScanSessionFrame = {
   upsideDown: boolean
   now: number
   lookup?: ScanCatalogLookup
+  picture?: CardPicture
 }
 
 // why: the live caller commits `next` only once the deck takes `change`, so a refused refinement leaves the old printing to retry.
@@ -390,6 +399,7 @@ export function planUpgrade(
     starIsOwn?: boolean
     artHash?: string
     faceSignature?: string
+    picture?: CardPicture
     now: number
     lookup?: ScanCatalogLookup
   },
@@ -448,7 +458,7 @@ export function planUpgrade(
   const wantsPrintingRefine = !late && (refinesEvidence(evidence) || wantsEraRefine)
   // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
   const wantsArtRefine = Boolean(
-    (input.artHash || input.faceSignature) && last.printingId && !last.symbolOnly,
+    (input.artHash || input.faceSignature || input.picture) && last.printingId && !last.symbolOnly,
   )
   const language =
     ctx.canUpdateLanguage !== false && bottomHint.language && bottomHint.language !== last.language
@@ -483,9 +493,11 @@ export function planUpgrade(
       setLock: lockedSet || undefined,
       finish: targetFinish,
       finishKnown: ctx.finishLocked || targetFinish !== ctx.finish,
+      finishLocked: ctx.finishLocked,
       condition: last.condition,
       artHash: visualMatch ? input.artHash : undefined,
       faceSignature: visualMatch ? input.faceSignature : undefined,
+      picture: visualMatch ? input.picture : undefined,
     },
     input.lookup,
   )
@@ -538,7 +550,7 @@ export function planUpgrade(
       pick &&
       printingChanged &&
       !variantMatchedNext &&
-      (pick === "art" || last.visualPick === "signature"))
+      (pick === "art" || (pick === "signature" && last.visualPick !== "art")))
   ) {
     return language ? { last, next: { ...last, language }, language } : undefined
   }
@@ -546,7 +558,7 @@ export function planUpgrade(
   const nextFinish = preferredFinish(committed, targetFinish)
   const nextFoilStar = nextFinish === "foil" && Boolean(last.foilStar || wantsFoilUpgrade)
   const nextEvidence = readImproved ? readEvidence : last.evidence
-  const visualPick = pick === "signature" ? pick : (last.visualPick ?? pick)
+  const visualPick = pick && pick !== "art" ? pick : (last.visualPick ?? pick)
   const certainty =
     readImproved && !input.contradicted
       ? printingCertainty({ game, hint, lockedSet, evidence: nextEvidence, resolved: refined })
@@ -652,16 +664,20 @@ export function stepScanSession(
 ): ScanStep {
   state.starredAccept = undefined
   const { game, profile, lockedSet } = ctx
-  const { read: frameRead, photo, upsideDown, now, lookup } = frame
+  const { read: frameRead, photo, upsideDown, now, lookup, picture } = frame
   const { rowsFromCardTop, bottomLines: frameBottomLines, frameHint } = frameRead
   const upgrade = (
-    input: Omit<Parameters<typeof planUpgrade>[2], "artHash" | "faceSignature" | "now" | "lookup">,
+    input: Omit<
+      Parameters<typeof planUpgrade>[2],
+      "artHash" | "faceSignature" | "picture" | "now" | "lookup"
+    >,
   ) => {
     noteHeldEra(state, profile, input.name, input.bottomHint)
     const planned = planUpgrade(state, ctx, {
       ...input,
       artHash: frameRead.artHash,
       faceSignature: frameRead.faceSignature,
+      picture,
       now,
       lookup,
     })
@@ -812,9 +828,11 @@ export function stepScanSession(
         setLock: lockedSet || undefined,
         finish,
         finishKnown: ctx.finishLocked || finish !== ctx.finish,
+        finishLocked: ctx.finishLocked,
         condition: ctx.condition,
         artHash: frameRead.artHash,
         faceSignature: frameRead.faceSignature,
+        picture,
       },
       lookup,
     )

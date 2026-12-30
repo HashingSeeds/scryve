@@ -1,8 +1,21 @@
 package expo.modules.cardtextreader
 
+import android.net.Uri
 import expo.modules.kotlin.Promise
+import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
+import java.io.File
+import java.net.URI
+
+class ScanModelRecord : Record {
+  @Field val model: String = ""
+  @Field val cards: String = ""
+  @Field val colorColumns: Int = 0
+  @Field val colorRows: Int = 0
+}
 
 class CardTextReaderModule : Module() {
   override fun definition() = ModuleDefinition {
@@ -38,6 +51,16 @@ class CardTextReaderModule : Module() {
             error,
           )
         }
+    }
+
+    Constant("scanModelFolder") {
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      Uri.fromFile(File(context.filesDir, "scan-model").apply { mkdirs() }).toString()
+    }
+
+    Function("scorePrintings") { cards: String, picture: String, ids: List<String> ->
+      val file = CardPictures.at(File(URI(cards)))
+      pictureBytes(picture)?.let { file?.scores(it, ids) } ?: ids.map { null }
     }
 
     View(CardTextCameraView::class) {
@@ -105,6 +128,14 @@ class CardTextReaderModule : Module() {
 
       Prop("energySymbols") { view: CardTextCameraView, enabled: Boolean? ->
         view.energySymbols = enabled ?: false
+      }
+
+      Prop("scanModel") { view: CardTextCameraView, model: ScanModelRecord? ->
+        view.setScanModel(
+          model?.let {
+            ScanModelFiles(File(URI(it.model)), File(URI(it.cards)), it.colorColumns, it.colorRows)
+          },
+        )
       }
 
       OnViewDestroys { view -> view.release() }

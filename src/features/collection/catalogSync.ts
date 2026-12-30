@@ -16,6 +16,7 @@ import {
   PRICES_MAX_AGE_MS,
   type PrintingPriceSummary,
 } from "./cardPricing"
+import { matchPicture, printsSameCode, type CardPicture } from "./pictureMatch"
 import { supportsCardPricing, systemCommerceCapabilities } from "./systemCapabilities"
 import {
   decodeMtgPricesPack,
@@ -81,6 +82,9 @@ export interface ResolvedScanPrinting {
   price: PrintingPriceSummary
   artHashSelected: boolean
   signatureSelected: boolean
+  pictureSelected?: boolean
+  /** Printings that look most like the card in view, best first. */
+  closestPrintings?: string[]
   setYears?: Map<string, number>
 }
 
@@ -1016,8 +1020,10 @@ export function resolveScannedPrinting(
     // why: a guess must come in a locked or read finish, where the default finish only breaks ties.
     finishKnown?: boolean
     condition?: string
+    finishLocked?: boolean
     artHash?: string
     faceSignature?: string
+    picture?: CardPicture
   } = {},
   lookup?: ScanCatalogLookup,
 ): ResolvedScanPrinting {
@@ -1193,7 +1199,7 @@ export function resolveScannedPrinting(
     return found
   }
 
-  const printing = pickFrom(
+  const readPick = pickFrom(
     [...candidates].sort(
       (a, b) =>
         readOrder(a) - readOrder(b) ||
@@ -1203,12 +1209,36 @@ export function resolveScannedPrinting(
     ),
   )
 
+  const codeRead = Boolean(
+    readPick && preferredSet && readPick.setCode === preferredSet && sameNumber(readPick),
+  )
+  // why: a foil star means some kind of foil, so etched printings stay in; a finish the player locked must match.
+  const fitsKnownFinish = (candidate: CatalogPrinting) =>
+    supportsFinish(candidate, requestedFinish) ||
+    (requestedFinish === "foil" && !options.finishLocked && supportsFinish(candidate, "etched"))
+  const picturePool = codeRead
+    ? candidates.filter((candidate) => printsSameCode(candidate, readPick!))
+    : candidates
+  const pictureMatch =
+    readPick && options.picture
+      ? matchPicture(
+          options.finishKnown && fitsKnownFinish(readPick)
+            ? picturePool.filter(fitsKnownFinish)
+            : picturePool,
+          options.picture,
+          codeRead,
+        )
+      : undefined
+  const printing = pictureMatch?.sure ? pictureMatch.printing : readPick
+
   const finish = preferredFinish(printing, requestedFinish)
   const price = printing
     ? lookupPrintingPrice(game, printing.printingId, finish, options.condition ?? "NM")
     : {}
   return {
     printing,
+    pictureSelected: Boolean(pictureMatch?.sure),
+    closestPrintings: pictureMatch?.closest,
     alternates: allCandidates,
     finish,
     price,

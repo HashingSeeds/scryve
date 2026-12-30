@@ -1,0 +1,60 @@
+package expo.modules.cardtextreader
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class CardMatcherTest {
+  private fun picture(vararg values: Int) = ByteArray(PICTURE_SIZE) { values.getOrElse(it) { 0 }.toByte() }
+
+  private fun cards(vararg rows: Pair<String, ByteArray>): ByteBuffer {
+    val ids = rows.map { it.first.toByteArray() }
+    val file = ByteBuffer.allocate(8 + rows.size * 4 + ids.sumOf { it.size } + rows.size * PICTURE_SIZE)
+      .order(ByteOrder.LITTLE_ENDIAN)
+    file.putInt(rows.size)
+    ids.runningFold(0) { at, id -> at + id.size }.forEach(file::putInt)
+    ids.forEach(file::put)
+    rows.forEach { file.put(it.second) }
+    return file.rewind() as ByteBuffer
+  }
+
+  @Test fun `finds the closest cards whatever their length`() {
+    val file = CardPictures.of(cards("a" to picture(1, 1), "b-10" to picture(-100, 0), "b-2" to picture(50, 0)))!!
+    assertEquals(listOf("b-2", "a"), file.nearest(picture(120, 0), 2).map { it.id })
+    val scores = file.scores(picture(120, 0), listOf("b-10", "missing", "b-2"))
+    assertEquals(-1.0, scores[0]!!, 1e-6)
+    assertNull(scores[1])
+    assertEquals(1.0, scores[2]!!, 1e-6)
+  }
+
+  @Test fun `refuses a file that was cut short`() {
+    val file = cards("a" to picture(1))
+    file.limit(file.limit() - 1)
+    assertNull(CardPictures.of(file))
+  }
+
+  @Test fun `a picture survives its trip through hex`() {
+    val bytes = ByteArray(PICTURE_SIZE) { (it - 128).toByte() }
+    assertEquals(bytes.toList(), pictureBytes(hex(bytes))!!.toList())
+    assertNull(pictureBytes("00"))
+  }
+
+  @Test fun `straightens a card on a sideways sensor`() {
+    // The sensor sees the card turned: its left half is dark on the upright card.
+    val pixels = FloatArray(MATCH_WIDTH * MATCH_HEIGHT * 3)
+    val corners = listOf(Point(100f, 100f), Point(500f, 100f), Point(500f, 660f), Point(100f, 660f))
+    straightenCard(corners, 960, 720, 90, pixels) { _, sensorY, yuv ->
+      val uprightX = 720 - sensorY
+      yuv[0] = if (uprightX < 300) 20 else 220
+      yuv[1] = 128
+      yuv[2] = 128
+    }
+    val middle = MATCH_HEIGHT / 2 * MATCH_WIDTH
+    assertEquals(20f, pixels[(middle + 10) * 3], 1f)
+    assertEquals(220f, pixels[(middle + MATCH_WIDTH - 10) * 3], 1f)
+    val grid = colorGrid(pixels, 2, 1)
+    assertEquals(listOf(20, 220), listOf(grid[0], grid[3]).map { it.toInt() and 0xff })
+  }
+}

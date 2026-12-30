@@ -1,0 +1,264 @@
+import Accelerate
+import CoreImage
+import ExpoModulesCore
+import TensorFlowLiteC
+
+/// Every printing's picture as 256 signed bytes, read straight from the downloaded file:
+/// count, count + 1 id offsets (Int32, little endian), the ids sorted by byte, then the rows.
+final class CardPictures {
+  static let size = 256
+  let url: URL
+  private let bytes: Data
+  private let count: Int
+  private let idsAt: Int
+  private let rowsAt: Int
+
+  init?(_ url: URL) {
+    guard let bytes = try? Data(contentsOf: url, options: .alwaysMapped), bytes.count >= 8 else {
+      return nil
+    }
+    self.url = url
+    self.bytes = bytes
+    count = Self.int(bytes, 0)
+    idsAt = 4 + (count + 1) * 4
+    guard count > 0, bytes.count > idsAt else { return nil }
+    rowsAt = idsAt + Self.int(bytes, count + 1)
+    guard bytes.count == rowsAt + count * Self.size else { return nil }
+  }
+
+  private static func int(_ bytes: Data, _ index: Int) -> Int {
+    bytes.withUnsafeBytes { Int(Int32(littleEndian: $0.loadUnaligned(fromByteOffset: index * 4, as: Int32.self))) }
+  }
+
+  private func idRange(_ row: Int) -> Range<Int> {
+    (idsAt + Self.int(bytes, row + 1))..<(idsAt + Self.int(bytes, row + 2))
+  }
+
+  private func row(of id: String) -> Int? {
+    let wanted = Array(id.utf8)
+    var low = 0
+    var high = count - 1
+    while low <= high {
+      let middle = (low + high) / 2
+      let found = bytes[idRange(middle)]
+      if found.elementsEqual(wanted) { return middle }
+      if found.lexicographicallyPrecedes(wanted) { low = middle + 1 } else { high = middle - 1 }
+    }
+    return nil
+  }
+
+  private func score(_ rows: some Sequence<Int>, _ picture: [Int8], _ found: (Int, Float) -> Void) {
+    var query = [Float](repeating: 0, count: Self.size)
+    vDSP_vflt8(picture, 1, &query, 1, vDSP_Length(Self.size))
+    let length = max(sqrt(vDSP.sumOfSquares(query)), .leastNormalMagnitude)
+    var values = [Float](repeating: 0, count: Self.size)
+    bytes.withUnsafeBytes { raw in
+      let start = raw.baseAddress!.advanced(by: rowsAt).assumingMemoryBound(to: Int8.self)
+      for row in rows {
+        var dot: Float = 0
+        var squares: Float = 0
+        vDSP_vflt8(start + row * Self.size, 1, &values, 1, vDSP_Length(Self.size))
+        vDSP_dotpr(values, 1, query, 1, &dot, vDSP_Length(Self.size))
+        vDSP_svesq(values, 1, &squares, vDSP_Length(Self.size))
+        found(row, squares > 0 ? dot / (sqrt(squares) * length) : 0)
+      }
+    }
+  }
+
+  func scores(_ picture: [Int8], ids: [String]) -> [Double?] {
+    ids.map { id in
+      guard let row = row(of: id) else { return nil }
+      var result: Double?
+      score(CollectionOfOne(row), picture) { result = Double($1) }
+      return result
+    }
+  }
+
+  func nearest(_ picture: [Int8], limit: Int) -> [[String: Any]] {
+    var best: [(row: Int, score: Float)] = []
+    score(0..<count, picture) { row, score in
+      if best.count == limit, score <= best[limit - 1].score { return }
+      best.insert((row, score), at: best.firstIndex { score > $0.score } ?? best.count)
+      if best.count > limit { best.removeLast() }
+    }
+    return best.map {
+      ["id": String(decoding: bytes[idRange($0.row)], as: UTF8.self), "score": Double($0.score)]
+    }
+  }
+}
+
+/// why: the camera queue and the JS thread both score printings, so they share one mapped file.
+enum CardPicturesFile {
+  private static let lock = NSLock()
+  private static var open: CardPictures?
+
+  static func at(_ url: URL) -> CardPictures? {
+    lock.lock()
+    defer { lock.unlock() }
+    if open?.url != url { open = CardPictures(url) }
+    return open
+  }
+}
+
+/// Turns the outlined card into numbers that sit near its catalog picture's numbers.
+final class CardMatcher {
+  struct Files: Equatable {
+    let model: URL
+    let cards: URL
+    let colorColumns: Int
+    let colorRows: Int
+  }
+
+  static let width = 320
+  static let height = 448
+  private static let nearestCount = 8
+
+  let files: Files
+  private let interpreter: OpaquePointer
+  private let context = CIContext(options: [.cacheIntermediates: false])
+
+  init?(_ files: Files) {
+    guard let model = TfLiteModelCreateFromFile(files.model.path) else { return nil }
+    let options = TfLiteInterpreterOptionsCreate()
+    TfLiteInterpreterOptionsSetNumThreads(options, 2)
+    let created = TfLiteInterpreterCreate(model, options)
+    TfLiteInterpreterOptionsDelete(options)
+    TfLiteModelDelete(model)
+    guard let created else { return nil }
+    guard
+      TfLiteInterpreterAllocateTensors(created) == kTfLiteOk,
+      TfLiteTensorByteSize(TfLiteInterpreterGetInputTensor(created, 0))
+        == Self.width * Self.height * 3 * MemoryLayout<Float>.stride,
+      TfLiteTensorByteSize(TfLiteInterpreterGetOutputTensor(created, 0))
+        == CardPictures.size * MemoryLayout<Float>.stride
+    else {
+      TfLiteInterpreterDelete(created)
+      return nil
+    }
+    self.files = files
+    interpreter = created
+  }
+
+  deinit { TfLiteInterpreterDelete(interpreter) }
+
+  /// Corners are Vision's normalized top left, top right, bottom right, bottom left.
+  func read(_ buffer: CVPixelBuffer, corners: [CGPoint]) -> [String: Any]? {
+    let startedAt = ProcessInfo.processInfo.systemUptime
+    guard let pixels = straighten(buffer, corners: corners), let picture = numbers(pixels) else {
+      return nil
+    }
+    var fields: [String: Any] = ["picture": hex(picture.map { UInt8(bitPattern: $0) })]
+    if let cards = CardPicturesFile.at(files.cards) {
+      fields["nearest"] = cards.nearest(picture, limit: Self.nearestCount)
+    }
+    if files.colorColumns > 0, files.colorRows > 0 {
+      fields["colors"] = hex(colors(pixels))
+    }
+    fields["pictureMs"] = (ProcessInfo.processInfo.systemUptime - startedAt) * 1000
+    return fields
+  }
+
+  private func numbers(_ pixels: [Float]) -> [Int8]? {
+    let input = TfLiteInterpreterGetInputTensor(interpreter, 0)
+    var values = [Float](repeating: 0, count: CardPictures.size)
+    guard
+      TfLiteTensorCopyFromBuffer(input, pixels, pixels.count * MemoryLayout<Float>.stride) == kTfLiteOk,
+      TfLiteInterpreterInvoke(interpreter) == kTfLiteOk,
+      TfLiteTensorCopyToBuffer(
+        TfLiteInterpreterGetOutputTensor(interpreter, 0), &values,
+        values.count * MemoryLayout<Float>.stride) == kTfLiteOk
+    else { return nil }
+    let largest = vDSP.maximumMagnitude(values)
+    guard largest > 0, largest.isFinite else { return nil }
+    return values.map { Int8(($0 / largest * 127).rounded()) }
+  }
+
+  /// The card in a coarse grid of red, green and blue, for watching how its shine moves.
+  private func colors(_ pixels: [Float]) -> [UInt8] {
+    var grid: [UInt8] = []
+    grid.reserveCapacity(files.colorColumns * files.colorRows * 3)
+    for row in 0..<files.colorRows {
+      let ys = (row * Self.height / files.colorRows)..<((row + 1) * Self.height / files.colorRows)
+      for column in 0..<files.colorColumns {
+        let xs = (column * Self.width / files.colorColumns)..<((column + 1) * Self.width / files.colorColumns)
+        for channel in 0..<3 {
+          var total: Float = 0
+          pixels.withUnsafeBufferPointer { all in
+            for y in ys {
+              var sum: Float = 0
+              vDSP_sve(
+                all.baseAddress! + (y * Self.width + xs.lowerBound) * 3 + channel, 3, &sum,
+                vDSP_Length(xs.count))
+              total += sum
+            }
+          }
+          grid.append(UInt8(max(0, min(255, total / Float(ys.count * xs.count)))))
+        }
+      }
+    }
+    return grid
+  }
+
+  private func straighten(_ buffer: CVPixelBuffer, corners: [CGPoint]) -> [Float]? {
+    let image = CIImage(cvPixelBuffer: buffer).oriented(.right)
+    let points = corners.map {
+      CIVector(x: $0.x * image.extent.width, y: $0.y * image.extent.height)
+    }
+    let flat = image.applyingFilter(
+      "CIPerspectiveCorrection",
+      parameters: [
+        "inputTopLeft": points[0], "inputTopRight": points[1],
+        "inputBottomRight": points[2], "inputBottomLeft": points[3],
+      ])
+    guard flat.extent.width > 1, flat.extent.height > 1 else { return nil }
+    let sized = flat
+      .transformed(by: CGAffineTransform(translationX: -flat.extent.minX, y: -flat.extent.minY))
+      .transformed(
+        by: CGAffineTransform(
+          scaleX: CGFloat(Self.width) / flat.extent.width,
+          y: CGFloat(Self.height) / flat.extent.height),
+        highQualityDownsample: true)
+    var bytes = [UInt8](repeating: 0, count: Self.width * Self.height * 4)
+    context.render(
+      sized, toBitmap: &bytes, rowBytes: Self.width * 4,
+      bounds: CGRect(x: 0, y: 0, width: Self.width, height: Self.height), format: .RGBA8,
+      colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+    var pixels = [Float](repeating: 0, count: Self.width * Self.height * 3)
+    for channel in 0..<3 {
+      bytes.withUnsafeBufferPointer { from in
+        pixels.withUnsafeMutableBufferPointer { to in
+          vDSP_vfltu8(
+            from.baseAddress! + channel, 4, to.baseAddress! + channel, 3,
+            vDSP_Length(Self.width * Self.height))
+        }
+      }
+    }
+    return pixels
+  }
+}
+
+func hex(_ bytes: [UInt8]) -> String {
+  let digits = Array("0123456789abcdef".utf8)
+  var out: [UInt8] = []
+  out.reserveCapacity(bytes.count * 2)
+  for byte in bytes {
+    out.append(digits[Int(byte >> 4)])
+    out.append(digits[Int(byte & 15)])
+  }
+  return String(decoding: out, as: UTF8.self)
+}
+
+/// Reads the bytes `hex` wrote; nil when they are not one picture.
+func pictureBytes(_ hex: String) -> [Int8]? {
+  let digits = Array(hex.utf8)
+  guard digits.count == CardPictures.size * 2 else { return nil }
+  var out: [Int8] = []
+  out.reserveCapacity(CardPictures.size)
+  for index in stride(from: 0, to: digits.count, by: 2) {
+    guard
+      let byte = UInt8(String(decoding: digits[index...index + 1], as: UTF8.self), radix: 16)
+    else { return nil }
+    out.append(Int8(bitPattern: byte))
+  }
+  return out
+}

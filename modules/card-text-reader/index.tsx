@@ -60,6 +60,14 @@ export type CardPhotoText = {
   cardCorners?: Point[]
   // why: native sends this once when motion settles into a new scene, so orientation can reset per card.
   sceneChanged?: boolean
+  // why: these four come only while a scan model is set, and binaries from before it omit them.
+  /** The outlined card as the scan model sees it: 256 signed bytes, as hex. */
+  picture?: string
+  /** The catalog pictures closest to this frame, best first. */
+  nearest?: { id: string; score: number }[]
+  /** The straightened card as a colorColumns by colorRows grid of red, green and blue bytes, as hex. */
+  colors?: string
+  pictureMs?: number
   detection?: { rectangles: CardRectangle[]; thermal?: "nominal" | "fair" | "serious" | "critical" }
 }
 
@@ -70,6 +78,13 @@ export type CardCameraCapabilities = {
   hasTorch: boolean
   torchLevels: number
   nativeScan?: number
+}
+
+export type ScanModel = {
+  model: string
+  cards: string
+  colorColumns?: number
+  colorRows?: number
 }
 
 type CardTextCameraProps = ViewProps & {
@@ -86,6 +101,7 @@ type CardTextCameraProps = ViewProps & {
   artBand?: CardScanBand
   faceSignatures?: boolean
   energySymbols?: boolean
+  scanModel?: ScanModel
   onText: (event: { nativeEvent: CardPhotoText }) => void
   onCapabilities?: (event: { nativeEvent: CardCameraCapabilities }) => void
 }
@@ -98,6 +114,8 @@ type CardTextReaderModule = {
   supportsJapaneseCardText?: boolean
   getJapaneseOcrStatus?: () => Promise<JapaneseOcrStatus>
   downloadJapaneseOcr?: () => Promise<void>
+  scanModelFolder?: string
+  scorePrintings?: (cards: string, picture: string, ids: readonly string[]) => (number | null)[]
 }
 export type ScanHaptic = "added" | "rejected" | "match"
 
@@ -105,6 +123,13 @@ const nativeModule = requireOptionalNativeModule<CardTextReaderModule>("CardText
 
 /** why: null on web, Jest, and binaries built before the module existed. */
 export const canReadCardText = nativeModule !== null
+
+/** Where scan model files live; undefined on web, Jest, and binaries from before the scan model. */
+export const scanModelFolder = nativeModule?.scanModelFolder
+
+/** Scores printings against a photo's `picture`, 1 for the same picture; undefined for a printing the card file lacks. */
+export const scorePrintings = (cards: string, picture: string, ids: readonly string[]) =>
+  nativeModule?.scorePrintings?.(cards, picture, ids).map((score) => score ?? undefined) ?? []
 
 /** why: iOS Vision (16.4+) has scoped Japanese OCR; Android requires a binary with ML Kit Japanese + Play Services; web has no native reader. */
 export function supportsJapaneseCardText(

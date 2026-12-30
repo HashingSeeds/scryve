@@ -97,6 +97,9 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   private var artBand: OcrBand?
   private var faceSignatures = true
   private var energySymbols = false
+  private var matcherFiles: CardMatcher.Files?
+  private var matcher: CardMatcher?
+  private let matching = DispatchQueue(label: "expo.modules.cardtextreader.matching", qos: .userInitiated)
   private var accurateFallback = false
   private var foilMatcher = FoilMatcher.make(languages: defaultFoilLanguages)
   private var bulkMode = false
@@ -546,6 +549,15 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     }
   }
 
+  func setScanModel(_ files: CardMatcher.Files?) {
+    matching.async { [weak self] in
+      guard let self, self.matcherFiles != files else { return }
+      self.matcherFiles = files
+      self.matcher = files.flatMap(CardMatcher.init)
+      if let files { _ = CardPicturesFile.at(files.cards) }
+    }
+  }
+
   private func sampleLumaSignature(_ buffer: CVPixelBuffer) -> [UInt8]? {
     guard CVPixelBufferGetPlaneCount(buffer) > 0 else { return nil }
     CVPixelBufferLockBaseAddress(buffer, .readOnly)
@@ -887,8 +899,15 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     var bottomLines: [[String: Any]] = []
     var bandLines: [[[String: Any]]] = []
     var bandCompletedAtMs: [Double?] = []
+    // why: the model runs beside text recognition, so a read takes as long as the slower one instead of both.
+    var picture: [String: Any]?
+    let matched = DispatchGroup()
 
     if let card {
+      let quad = corners(card)
+      matching.async(group: matched) { [weak self] in
+        picture = self?.matcher?.read(buffer, corners: quad)
+      }
       for (index, band) in bands.enumerated() {
         let region = bandRegion(card, band: band)
         let fastByDefault = index == 0
@@ -934,6 +953,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       ).0
     }
 
+    matched.wait()
     guard active else { return }
     var photo: [String: Any] = [
       "width": width,
@@ -945,6 +965,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     ]
     if !bandLines.isEmpty { photo["bandLines"] = bandLines }
     if sceneChanged { photo["sceneChanged"] = true }
+    if let picture { photo.merge(picture) { $1 } }
     if let card {
       photo["cardCorners"] = corners(card).map { ["x": $0.x * width, "y": (1 - $0.y) * height] }
       if let artBand, let hash = hashArt(buffer, card: card, band: artBand) {
