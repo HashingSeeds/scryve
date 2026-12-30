@@ -246,6 +246,8 @@ const decks = {
     sync: "Sync to account",
     share: "Share deck",
     stopSharing: "Stop sharing",
+    // Takes every card out of the open decklist. The deck itself stays, and the player can undo it before saving.
+    clear: "Clear deck",
     delete: "Delete deck",
     // Shown under a blocked action while unsaved deck edits are open.
     saveFirst: "Save or discard your changes first.",
@@ -315,10 +317,11 @@ const decks = {
     withCount: "Filters ({{count}})",
   },
   image: {
-    loading: "Loading…",
     missing: "No image found",
+    offline: "Image unavailable offline",
     loadingLabel: "{{card}}: Loading image",
     missingLabel: "{{card}}: No image found",
+    offlineLabel: "{{card}}: Image unavailable offline",
   },
   colors: {
     white: "White",
@@ -338,6 +341,8 @@ const decks = {
     moveTo: "Move one to {{section}}",
     // Opens a list of this card's printings so the player can pick the one they have or want.
     changePrinting: "Change printing",
+    // Button under a printing the player swiped to. Tapping it makes their copy that printing.
+    usePrinting: "Use this printing",
     // Header of the list of every printing of this card.
     printings: "Printings",
     // Shows the previous printing of this card.
@@ -620,8 +625,8 @@ const decks = {
     notInLockedSet: "Not in {{set}}",
     // Title of the scanner sheet where the player picks card types, sets and rarities. The phone then buzzes when a scanned card fits.
     lookingFor: "Looking for",
-    // At the bottom of the "Looking for" sheet: what the phone does for a card that fits the picks, and for one that doesn't. The two vibrations differ in length, not strength.
-    lookingForHow: "Long buzz: pull the card. Short tap: keep going.",
+    // At the bottom of the "Looking for" page: a long vibration means the card fits the picks, so the player pulls it from the stack. Must fit on one line of a phone, about 36 characters.
+    lookingForHow: "Long buzz: pull the card.",
     // Button in the scanner settings that opens the "Looking for" sheet, before anything is picked.
     lookFor: "Look for…",
     // The same button once things are picked. The count is how many card types, sets and rarities are picked.
@@ -795,7 +800,7 @@ const decks = {
     // Sort option: least valuable cards first.
     sortValueLow: "Lowest value",
     sortName: "Name",
-    // Accessibility label for the ⋯ button on the Cards screen: import, export, trade, rename, delete.
+    // Accessibility label for the ⋯ button on the Cards screen: import, export, trade, move, rename, clear, delete.
     actions: "Collection actions",
     // Heading over search results the player doesn't own yet in the open binder or box.
     catalog: "Catalog",
@@ -804,21 +809,21 @@ const decks = {
     syncingCollection: "Syncing collection…",
     // The collection couldn't sync with the player's account; it retries on its own.
     collectionSyncFailed: "Collection sync failed, retrying",
-    // Dim lines under the player's All cards row when their collection does not sync: without an account, or without Scryve Pro. Plain words for players, no technical terms.
-    savedOnDevice: "Your collection is saved on this device.",
-    // Android only. Google's own phone backup skips an app whose data is too large, so a bigger collection is not backed up at all. Different cards, not copies: four of one card count once.
-    savedOnAndroid:
-      "Your collection is saved on this device. Google's phone backup fits about {{limit}} different cards.",
-    // Android only, once the collection has more cards than that.
-    savedOnAndroidFull:
-      "Your collection is saved on this device, but it may be too big for Google's phone backup, which fits about {{limit}} different cards.",
-    // Second line. {{limit}} is how many different cards a Pro subscription syncs.
-    proSyncs: "Pro syncs up to {{limit}} to your account. You can also export a copy of each game.",
-    // Second line instead, when the collection is too big for Pro. {{limit}} is how many different cards a Vendor subscription syncs.
-    vendorSyncs:
-      "Vendor syncs up to {{limit}} to your account. You can also export a copy of each game.",
-    // The same line in the web app, where collections never sync.
-    savedInBrowser: "Your collection is saved in this browser only.",
+    // Short status beside the All cards row's buylist total when the collection does not sync: without an account, or without Scryve Pro. A few words, no full stop.
+    savedOnDevice: "Only on this device",
+    // The same status in the web app, where collections never sync.
+    savedInBrowser: "Only in this browser",
+    // Android warning, above the Export and Dismiss buttons. Google's own phone backup skips an app whose data is too large, so a bigger collection is not backed up at all. Different cards, not copies: four of one card count once.
+    androidBackupFull:
+      "Your collection may be too big for Google's phone backup, which fits about {{limit}} different cards.",
+    // Button that opens the import and export dialog.
+    androidBackupExport: "Export",
+    // Button that hides the warning for good.
+    androidBackupDismiss: "Dismiss",
+    // Dim line in the import and export dialog. {{limit}} is how many different cards a Pro subscription syncs.
+    proSyncs: "Pro syncs up to {{limit}} different cards to your account.",
+    // The same line when the collection is too big for Pro. {{limit}} is how many different cards a Vendor subscription syncs.
+    vendorSyncs: "Vendor syncs up to {{limit}} different cards to your account.",
     // The account holds too many cards to sync more.
     collectionSyncFull: "Collection too large to sync",
     // Asked per account while undecided signed-out cards exist, including new ones added later; free accounts adopt them locally.
@@ -866,10 +871,17 @@ const decks = {
     emptyToBuy: "Nothing here yet. Open a card in Search and tap To buy.",
     // Dim line under the Catalog search bar while nothing is typed, over cards the player already owns.
     catalogHint: "Search the catalog to add cards",
-    // Trailing action that copies the To buy list as text, ready to paste into a store.
+    // Menu action that copies a deck or the To buy list as text, ready to paste into a store.
+    // ko: Use 목록 복사.
     copyList: "Copy list",
-    // Trailing action beside Copy list on the To buy tab: creates a shareable checklist link for a game store employee to pull these cards.
-    sharePullList: "Pull list",
+    // Action beside the To buy heading: creates and shares a checklist link so a game store employee can pull these cards. The button is only a share icon; screen readers read this label.
+    // ar: For pull list, use قائمة التجهيز.
+    // es: For pull list, use lista para tienda.
+    // fr: For pull list, use liste pour boutique.
+    // hi: For pull list, use पुल लिस्ट.
+    // ja: For pull list, use ピッキングリスト.
+    // ko: For pull list, use 준비 목록.
+    sharePullList: "Share pull list",
     // Shown when a signed-out player tries to create a shareable store pull list from To buy.
     signInToSharePullList: "Sign in to share a pull list.",
     // Marks a To buy card as bought.
@@ -904,9 +916,31 @@ const decks = {
     // Deletes a binder or box. Its cards stay owned and move to Unsorted.
     deletePlace: "Delete",
     deletePlaceDetail: "Cards move to Unsorted",
-    // Starts picking cards to move together.
+    // Moves every card in the open binder or box; opens a list of places to pick from.
+    moveAll: "Move cards to…",
+    // Empties the open binder or box by removing its cards from the collection. The binder itself stays.
+    clearPlace: "Clear",
+    clearPlaceDetail: "Removes these cards from your collection",
+    // Button that removes the picked cards from the player's collection.
+    removeCards: "Remove",
+    // Question before removing cards from the collection. {{count}} is how many copies.
+    removeCardsTitle_one: "Remove {{count}} card?",
+    removeCardsTitle_other: "Remove {{count}} cards?",
+    // Under that question, for one card or many.
+    removeCardsBody: "This takes them out of your collection. You can’t undo it.",
+    // Starts picking cards to move or remove together, or decks and binders to delete together.
     select: "Select",
-    // Button under the picked cards. {{count}} is how many rows are picked.
+    // Button under the picked decks and binders. {{count}} is how many are picked.
+    deleteSelected_one: "Delete {{count}}",
+    deleteSelected_other: "Delete {{count}}",
+    // Question before deleting one deck, binder or box. {{name}} is its name.
+    deleteItemTitle: "Delete {{name}}?",
+    // Question before deleting several decks and binders at once.
+    deleteItemsTitle_one: "Delete {{count}} item?",
+    deleteItemsTitle_other: "Delete {{count}} items?",
+    // Under either question. A deck, binder or box is deleted, but the cards the player owns in it are not.
+    deleteItemsBody: "Your cards move to Unsorted. Past games keep their record.",
+    // Button under the picked cards. {{count}} is how many copies are picked.
     moveSelected_one: "Move {{count}} to…",
     moveSelected_other: "Move {{count}} to…",
     // Button beside the copies of a card in one binder or box; picks another place for them.
@@ -1295,6 +1329,8 @@ const decks = {
     cardsUnavailable: "Card list unavailable offline.",
     noCards: "No cards yet. Add your first card below.",
     removed: "Removed {{card}}",
+    // Next to an Undo button, after the player switched a deck card to another printing of the same card.
+    printingChanged: "Changed printing of {{card}}",
     savedOnDevice: "Saved on device",
   },
   // Deck building warnings shown above the card list. They never stop a save. Each says what is wrong, then how to fix it. Riftbound terms (Legend, Champion unit, Signature) and domain names (Fury, Calm, Mind, Body, Chaos, Order) follow the publisher's official wording.
@@ -1430,8 +1466,6 @@ const decks = {
     find: "Find or add a card",
     // Icon next to the deck's search field that opens the full card search (filters, set picking, scanning).
     browse: "All cards",
-    // Exits the deck's search mode and returns to the full Build view.
-    done: "Done",
     // Header over catalog suggestions shown when nothing in the deck matches the typed search.
     catalogResults: "From the catalog",
     // Under the deck's search field when no deck card and no catalog card matches.
@@ -1982,8 +2016,12 @@ const decks = {
     updateFailed: "Could not update this card. Try again.",
     // Owner menu action to share or copy the pull list link again.
     shareLink: "Share link",
-    // Text sent with the pull list link in the system share sheet.
-    shareMessage: "{{title}} pull list on Scryve: {{url}}",
+    // Text sent with the pull list link in the system share sheet, which cuts off the end. Start with the words for "pull list" where the grammar allows. {{title}} is a deck's name or "To buy".
+    // es: Use lista para tienda.
+    // fr: Use liste pour boutique.
+    // ja: Use ピッキングリスト.
+    // ko: Use 준비 목록.
+    shareMessage: "Pull list ({{title}}) on Scryve: {{url}}",
     shareFailed: "Could not share this pull list.",
     // Owner action to delete/deactivate the pull list link.
     revoke: "Revoke link",

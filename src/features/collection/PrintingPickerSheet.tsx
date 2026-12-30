@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Pressable, ScrollView, TouchableOpacity, View } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 
@@ -21,7 +21,7 @@ import type { ThemedStyle } from "@/theme/types"
 
 import { CardFinishOverlay } from "./CardFinishOverlay"
 import {
-  listCardPrintings,
+  listSwitchablePrintings,
   summarizePrintingPrices,
   summaryPrice,
   type CardPrice,
@@ -100,7 +100,6 @@ export function PrintingPickerSheet({
   onPick,
   onClose,
   onDismissed,
-  children,
 }: {
   visible: boolean
   game: string
@@ -119,7 +118,6 @@ export function PrintingPickerSheet({
   onPick: (result: PrintingPickResult) => void
   onClose: () => void
   onDismissed?: () => void
-  children?: ReactElement
 }) {
   const { themed, theme } = useAppTheme()
   const { version, syncing } = useCatalogSync(game, visible)
@@ -140,13 +138,8 @@ export function PrintingPickerSheet({
   const printings = useMemo(() => {
     if (!visible || isSearching) return []
     void version
-    // why: on printing-level games (Pokémon) cardId identifies a single printing, so listing by name lets the user switch across every set printing of that Pokémon.
-    return listCardPrintings(
-      game,
-      systemCaps.printingLevelIdentity ? { name: cardName } : { name: cardName, cardId },
-      { cardIdMayBePrinting: true },
-    )
-  }, [visible, isSearching, game, cardId, cardName, systemCaps.printingLevelIdentity, version])
+    return listSwitchablePrintings(game, { name: cardName, cardId })
+  }, [visible, isSearching, game, cardId, cardName, version])
 
   useEffect(() => {
     if (!visible) {
@@ -570,7 +563,6 @@ export function PrintingPickerSheet({
           printings={listSections ? undefined : shownPrintings}
           sections={listSections}
           selectedPrintingId={previewPrinting?.printingId}
-          header={children}
           empty={
             filter.trim() && printings.length > 0 ? (
               <Text

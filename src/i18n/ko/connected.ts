@@ -498,7 +498,6 @@ export default {
     seatTaken: "방금 다른 플레이어가 그 자리를 선택했습니다. 다른 자리를 선택하세요.",
     failed: "로비에 참가할 수 없습니다",
     scan: "QR 코드 스캔",
-    differentInvitation: "다른 초대 사용",
     joiningAs: "@{{username}}(으)로 참가 중",
     pickSeat: "자리 선택",
     pickSeatBody: "비어 있는 각 자리에는 이미 진행 중인 게임의 카운터가 그대로 있습니다.",

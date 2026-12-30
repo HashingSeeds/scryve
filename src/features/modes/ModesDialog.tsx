@@ -1,9 +1,9 @@
 import { useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { ScrollView, View } from "react-native"
-import { Image } from "expo-image"
 
 import { Button } from "@/components/Button"
+import { CardImage } from "@/components/CardImage"
 import { $dialogActions, $dialogButton, DialogCard } from "@/components/DialogCard"
 import { PlanarDieButton } from "@/components/modes/ModeSeam"
 import { Text } from "@/components/Text"
@@ -12,6 +12,7 @@ import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
 import { modeCardImage } from "./modeCards"
+import { ModeRulesText } from "./ModeRulesText"
 import type { BoardModes, ModeLogRow } from "./useBoardModes"
 import type { ModeCard } from "../../../convex/lib/modeDecks"
 
@@ -33,9 +34,10 @@ function PlaneImage({ card }: { card: ModeCard }) {
       style={$landscape}
     >
       {width > 0 ? (
-        <Image
-          source={modeCardImage(card, "large")}
-          contentFit="cover"
+        <CardImage
+          source={modeCardImage(card, "display")}
+          accessibilityLabel={card.name}
+          quarterTurned
           style={[
             $quarterTurn,
             {
@@ -53,10 +55,9 @@ function PlaneImage({ card }: { card: ModeCard }) {
 
 function SchemeImage({ card }: { card: ModeCard }) {
   return (
-    <Image
+    <CardImage
       accessibilityLabel={card.name}
-      source={modeCardImage(card, "large")}
-      contentFit="contain"
+      source={modeCardImage(card, "display")}
       style={$scheme}
     />
   )
@@ -101,7 +102,12 @@ export function ModesDialog({ modes }: { modes: BoardModes }) {
               preset="subheading"
               text={planar.card ? planar.card.name : translate("board:planar.ownCards")}
             />
-            {planar.card ? <PlaneImage card={planar.card} /> : null}
+            {planar.card ? (
+              <>
+                <PlaneImage card={planar.card} />
+                <ModeRulesText card={planar.card} size="sm" />
+              </>
+            ) : null}
             <View style={themed($row)}>
               <PlanarDieButton planar={planar} seat={dialogSeat} testID="planar-dialog-die" />
               <View style={$grow}>
@@ -153,12 +159,14 @@ export function ModesDialog({ modes }: { modes: BoardModes }) {
                   <View style={themed($schemeCell)}>
                     <Text size="xs" weight="medium" tx="board:scheme.last" />
                     <SchemeImage card={scheme.shown} />
+                    <ModeRulesText card={scheme.shown} size="xs" />
                   </View>
                 ) : null}
                 {scheme.ongoing.map(({ index, card }) => (
                   <View key={index} style={themed($schemeCell)}>
                     <Text size="xs" weight="medium" tx="board:scheme.ongoing" />
                     <SchemeImage card={card} />
+                    <ModeRulesText card={card} size="xs" />
                     {scheme.mine ? (
                       <Button
                         testID={`scheme-abandon-${index}`}

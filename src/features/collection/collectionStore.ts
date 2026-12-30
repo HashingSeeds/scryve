@@ -444,6 +444,19 @@ export function removeCollectionEntry(id: string, now = Date.now()): void {
   notifyCollection()
 }
 
+export function removeCollectionEntries(ids: readonly string[], now = Date.now()): void {
+  const scope = activeScope
+  const queued = new Map<string, SyncRecord>()
+  localCardDb.transaction(() => {
+    for (const id of ids) {
+      const entry = localCardDb.getCollectionEntry(id, { ownerScope: scope })
+      if (entry) dropEntry(entry, now, queued)
+    }
+    enqueueSyncRecords(scope, [...queued.values()])
+  })
+  notifyCollection()
+}
+
 type CopyKey = Pick<
   StoredCollectionEntry,
   | "printingId"

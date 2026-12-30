@@ -7,7 +7,14 @@ export const FEEDBACK_KINDS = ["feature", "bug"] as const
 export const feedbackKind = v.union(...FEEDBACK_KINDS.map((kind) => v.literal(kind)))
 export type FeedbackKind = Infer<typeof feedbackKind>
 
-export const FEEDBACK_LIMITS = { body: 2000, message: 2000, version: 20, runtime: 64 } as const
+export const FEEDBACK_LIMITS = {
+  body: 2000,
+  message: 2000,
+  version: 20,
+  runtime: 64,
+  updateId: 36,
+  commit: 40,
+} as const
 
 export const feedbackFix = v.object({
   commit: v.string(),
@@ -129,6 +136,8 @@ function newIssueUrl(request: Doc<"feedbackRequests">, app: string | undefined) 
     "<!-- Describe the problem in your own words. The player's text stays in their feedback. -->",
     "",
     ...(app ? [`Scryve ${app}`] : []),
+    ...(request.updateId ? [`Update: ${request.updateId}`] : []),
+    ...(request.commit ? [`Commit: ${request.commit}`] : []),
     ...(request.sentryEventId ? [`Sentry: ${sentryUrl(request.sentryEventId)}`] : []),
     `Feedback: ${request._id}`,
   ].join("\n")
@@ -151,6 +160,13 @@ function appLabel(request: Doc<"feedbackRequests">) {
   return [request.appVersion, request.platform].filter(Boolean).join(" · ") || undefined
 }
 
+// why: text, not a button, because Apollo refuses the whole card when a link is outside its token's allowed prefixes.
+function updateLabel({ updateId, commit, platform }: Doc<"feedbackRequests">) {
+  if (!updateId && !commit) return undefined
+  const update = updateId?.slice(0, 8) ?? (isStorePlatform(platform) ? "bundled" : undefined)
+  return [update, commit?.slice(0, 7)].filter(Boolean).join(" · ")
+}
+
 // why: the message window is bounded, so a count would stop changing on long threads; the newest player message's id always does.
 export function playerTurn(messages: Doc<"feedbackMessages">[]) {
   return messages.findLast((message) => message.from === "player")?._id ?? "request"
@@ -159,6 +175,7 @@ export function playerTurn(messages: Doc<"feedbackMessages">[]) {
 export function rakazoItem({ request, messages, account }: FeedbackCardInput) {
   const title = feedbackTitle(request)
   const app = appLabel(request)
+  const update = updateLabel(request)
   return {
     requestId: request._id,
     turn: playerTurn(messages),
@@ -166,6 +183,7 @@ export function rakazoItem({ request, messages, account }: FeedbackCardInput) {
     title,
     from: account ?? "Anonymous",
     ...(app ? { app } : {}),
+    ...(update ? { update } : {}),
     ...(request.issue
       ? { issue: `${ISSUES_URL}${request.issue}` }
       : { fileIssue: newIssueUrl(request, app) }),
@@ -184,6 +202,7 @@ export function feedbackCard({ request, messages, account }: FeedbackCardInput) 
   const awaitingTeam = (messages.at(-1)?.from ?? "player") === "player"
   const title = feedbackTitle(request)
   const app = appLabel(request)
+  const update = updateLabel(request)
   const thread = messages
     .slice(-6)
     .map((message) => `${message.from === "player" ? "Player" : "You"}: ${message.body}`)
@@ -211,6 +230,7 @@ export function feedbackCard({ request, messages, account }: FeedbackCardInput) 
     meta: {
       from: account ?? "Anonymous",
       ...(app ? { app } : {}),
+      ...(update ? { update } : {}),
       ...(request.issue ? { issue: `#${request.issue}` } : {}),
       ...(fix ? { fixed: fixedMeta(request, fix) } : {}),
     },

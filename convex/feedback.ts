@@ -190,6 +190,8 @@ export const submit = mutation({
     platform: v.optional(v.string()),
     sentryEventId: v.optional(v.string()),
     runtimeVersion: v.optional(v.string()),
+    updateId: v.optional(v.string()),
+    commit: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const who = await sender(ctx, args.key)
@@ -207,6 +209,8 @@ export const submit = mutation({
       appVersion: args.appVersion?.slice(0, FEEDBACK_LIMITS.version),
       platform: args.platform?.slice(0, FEEDBACK_LIMITS.version),
       runtimeVersion: args.runtimeVersion?.slice(0, FEEDBACK_LIMITS.runtime),
+      updateId: args.updateId?.slice(0, FEEDBACK_LIMITS.updateId),
+      commit: args.commit?.slice(0, FEEDBACK_LIMITS.commit),
       sentryEventId:
         args.sentryEventId && SENTRY_EVENT_ID.test(args.sentryEventId)
           ? args.sentryEventId

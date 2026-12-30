@@ -107,6 +107,22 @@ beforeEach(() => {
 
 afterEach(() => jest.useRealTimers())
 
+it("opens before reading token names, then waits for them to read a card", async () => {
+  const listTokenNames = jest.spyOn(catalogDb, "listTokenNames")
+  const { view, addCards } = await scanFrames(false, [])
+  expect(view.getByTestId("card-scan-system")).toBeTruthy()
+  expect(listTokenNames).not.toHaveBeenCalled()
+  for (let frame = 0; frame < 3; frame += 1)
+    act(() => {
+      mockCamera.onText({ nativeEvent: solRing })
+      jest.advanceTimersByTime(200)
+    })
+  expect(addCards).not.toHaveBeenCalled()
+  for (let frame = 0; frame < 4; frame += 1) await sendFrame(solRing)
+  expect(listTokenNames).toHaveBeenCalledTimes(1)
+  expect(addCards).toHaveBeenCalledTimes(1)
+})
+
 it("checks the printing of an owned card", async () => {
   const { view, addCards } = await scanSolRing(false)
   expect(addCards).toHaveBeenCalledTimes(1)
@@ -499,6 +515,29 @@ it("restores a removed card at the price that arrived while it was gone", async 
   fetcher.mockRestore()
 })
 
+it("a long press in the log offers the card's actions, and Remove takes it out", async () => {
+  const { view } = await scanFrames(false, [solRing, solRing, solRing, solRing])
+  const settle = (action: () => void) =>
+    act(async () => {
+      action()
+      await jest.advanceTimersByTimeAsync(200)
+    })
+  await settle(() => fireEvent.press(view.getByLabelText(/^Review/)))
+  await settle(() =>
+    fireEvent(
+      within(view.getByTestId(/^card-scan-review-row-/)).getByText("Sol Ring"),
+      "longPress",
+    ),
+  )
+  const menu = within(view.getByTestId("card-scan-review-menu"))
+  expect(menu.getByTestId("card-scan-review-menu-printing")).toBeTruthy()
+  expect(menu.getByTestId("card-scan-review-menu-wrong-card")).toBeTruthy()
+
+  await settle(() => fireEvent.press(menu.getByTestId("card-scan-review-menu-remove")))
+  expect(view.queryByTestId("card-scan-review-menu")).toBeNull()
+  expect(view.queryByTestId(/^card-scan-review-row-/)).toBeNull()
+})
+
 it("Android back closes the open menu, then the scanner", async () => {
   const onClose = jest.fn()
   const pick = jest.fn()
@@ -518,6 +557,14 @@ it("Android back closes the open menu, then the scanner", async () => {
   expect(pick).toHaveBeenCalledTimes(1)
   expect(view.queryByTestId("card-scan-into-sheet")).toBeNull()
   await back()
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it("Done in the scan log closes the scanner", async () => {
+  const onClose = jest.fn()
+  const { view } = await scanFrames(false, [], { onClose })
+  fireEvent.press(view.getByTestId("card-scan-review"))
+  await act(async () => fireEvent.press(view.getByTestId("card-scan-review-done")))
   expect(onClose).toHaveBeenCalledTimes(1)
 })
 
@@ -709,6 +756,17 @@ describe("looking for cards from a set", () => {
     fireEvent.press(view.getByTestId("card-scan-settings"))
     expect(view.getByTestId("card-scan-set-lock")).toBeTruthy()
     expect(view.queryByTestId("card-scan-show-prices")).toBeNull()
+  })
+
+  it("keeps the picks when Android's back button closes the page", async () => {
+    const { view } = await lookForFoundations()
+    fireEvent.press(view.getByTestId("card-scan-settings"))
+    fireEvent.press(view.getByTestId("card-scan-looking-for"))
+    fireEvent.press(view.getByTestId("card-filter-rarity-rare"))
+    act(() => view.UNSAFE_getAllByType(Modal)[0].props.onRequestClose())
+    expect(view.queryByTestId("card-scan-looking-for-page")).toBeNull()
+    fireEvent.press(view.getByTestId("card-scan-settings"))
+    expect(view.getByText("Looking for: 2")).toBeTruthy()
   })
 
   it("shows no price control once anything is picked, even after clearing", async () => {

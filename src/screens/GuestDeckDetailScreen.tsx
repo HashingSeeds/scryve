@@ -24,11 +24,7 @@ import {
 } from "@/features/collection/AddDeckToCollectionSheet"
 import { DeckPullSheet, TakeApartSheet, useDeckPlace } from "@/features/collection/BuiltDeck"
 import { useCatalogSync } from "@/features/collection/catalogSync"
-import {
-  deckPlace,
-  deleteBinderKeepingCards,
-  useCollectionRevision,
-} from "@/features/collection/collectionStore"
+import { deckPlace, useCollectionRevision } from "@/features/collection/collectionStore"
 import {
   buildDeckOwnershipIndex,
   moveDeckCardsFromPlace,
@@ -86,10 +82,10 @@ import {
 import { DeckVersionCompareSheet } from "@/features/decks/DeckVersionCompareSheet"
 import { type DeckVersionRename, DeckVersionsDialogs } from "@/features/decks/DeckVersionsDialogs"
 import { DeckView } from "@/features/decks/DeckView"
+import { deleteLocalDeck } from "@/features/decks/deleteDeck"
 import { deviceDeckSyncReadiness } from "@/features/decks/deviceDeckSyncReadiness"
 import {
   addGuestDeckVersion,
-  deleteGuestDeck,
   deleteGuestDeckVersion,
   guestDeckBringing,
   guestDeckRouteId,
@@ -106,6 +102,7 @@ import {
 } from "@/features/decks/guestDeck"
 import { isLocalDeckSyncing, useLocalDeckSyncing } from "@/features/decks/localDeckSync"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
+import { OpenDeckAction, type OpenDeckActionId } from "@/features/decks/OpenDeckAction"
 import { PlayingNextSheet } from "@/features/decks/PlayingNextSheet"
 import {
   forgetLocalDraft,
@@ -142,6 +139,7 @@ import { FREE_DECK_VERSIONS, MAX_DECK_VERSIONS } from "../../convex/lib/policy"
 import { picksCommander, tracksResults } from "../../convex/lib/systems"
 
 type GuestDeckDetailScreenProps = {
+  openAction?: OpenDeckActionId
   localId: string
   access?: CloudAccess
   onBack: () => void
@@ -186,6 +184,7 @@ function sameDraft(a: GuestDraft | undefined, b: GuestDraft | undefined) {
 export function GuestDeckDetailScreen({
   localId,
   access,
+  openAction,
   onBack,
   onSynced,
   onAddMatch,
@@ -542,7 +541,9 @@ export function GuestDeckDetailScreen({
   const replaceCard = (previous: GuestCard, next: GuestCard) =>
     edit({ type: "replace", previous, next }, rules)
   const reprintCard = (previous: GuestCard, next: GuestCard) =>
-    edit({ type: "reprint", previous, next }, rules)
+    syncInFlight
+      ? translate("decks:localSync.syncing")
+      : edit({ type: "reprint", previous, next }, rules)
   const chooseCommander = (color?: GuestCard["commanderColor"]) => {
     if (!focusedCard) return
     setFocusedKey(undefined)
@@ -1242,12 +1243,9 @@ export function GuestDeckDetailScreen({
       setMovingBusy(false)
     }
   }
-  const removeSelected = () => {
-    if (!canEditCards || !multiSelect.selectedKeys) return
-    const editError = edit(
-      { type: "removeMany", keys: multiSelect.selectedKeys, undo: true },
-      rules,
-    )
+  const removeCards = (keys: ReadonlySet<string>) => {
+    if (!canEditCards) return
+    const editError = edit({ type: "removeMany", keys, undo: true }, rules)
     setError(editError)
     if (!editError) multiSelect.exit()
   }
@@ -1373,6 +1371,19 @@ export function GuestDeckDetailScreen({
           },
         ]
       : []),
+    ...(canEditCards && current.cards.length > 0
+      ? [
+          {
+            id: "clear",
+            label: translate("decks:actions.clear"),
+            destructive: true,
+            onPress: () => {
+              setSheet(undefined)
+              removeCards(new Set(current.cards.map(printingKey)))
+            },
+          },
+        ]
+      : []),
     {
       id: "delete",
       label: translate("decks:actions.delete"),
@@ -1459,13 +1470,22 @@ export function GuestDeckDetailScreen({
                 onMarkOwned: hasSelectedMissing ? openAddSelectedToCollection : undefined,
                 onPutInToBuy: isPlaySystemId(game) ? putSelectedInToBuy : undefined,
                 onMoveTo: canMoveSelected ? () => setSheet("moveSelected") : undefined,
-                onRemove: canEditCards ? removeSelected : undefined,
+                onRemove: canEditCards
+                  ? () => removeCards(new Set(multiSelect.selectedKeys))
+                  : undefined,
+                onRemoveCard: canEditCards
+                  ? (card) => removeCards(new Set([printingKey(card)]))
+                  : undefined,
               }
             : undefined
         }
         undo={
           current.undo
-            ? { name: current.undo.name, restore: () => edit({ type: "undo" }, rules) }
+            ? {
+                name: current.undo.name,
+                reprinted: current.undo.reprinted,
+                restore: () => edit({ type: "undo" }, rules),
+              }
             : undefined
         }
         error={
@@ -1809,6 +1829,7 @@ export function GuestDeckDetailScreen({
               focusedCard.cardId ??
               focusedCard.printingId ??
               focusedCard.providerCardId,
+            printingId: focusedCard.scryfallId ?? focusedCard.printingId,
             oracleId: focusedCard.oracleId,
             name: focusedCard.name,
             imageUrl: focusedCard.imageUrl,
@@ -1831,15 +1852,13 @@ export function GuestDeckDetailScreen({
           onClose={() => setFocusedKey(undefined)}
           onDismissed={() => {
             focus.onDismissed()
-            changePrinting.focusDismissed()
+            changePrinting.focusDismissed(reprintCard)
           }}
           // why: an edit made mid-sync is lost when the sync lands, so the card's edit controls wait for it.
           {...(syncInFlight
             ? {}
             : {
-                onChangePrinting: changePrinting.available
-                  ? () => changePrinting.start(focusedCard, () => setFocusedKey(undefined))
-                  : undefined,
+                ...changePrinting.focusProps(focusedCard, () => setFocusedKey(undefined)),
                 onSetCommander: singleCommander ? chooseCommander : undefined,
                 onIncrement: isCommanderPick(rules, focusedCard)
                   ? undefined
@@ -1868,9 +1887,7 @@ export function GuestDeckDetailScreen({
           }
         />
       ) : null}
-      {changePrinting.sheet((previous, next) =>
-        syncInFlight ? translate("decks:localSync.syncing") : reprintCard(previous, next),
-      )}
+      {changePrinting.sheet(reprintCard)}
       <ConfirmDialog
         visible={deleting && !sheets.shown}
         title={translate("decks:guestDetail.deleteTitle")}
@@ -1895,9 +1912,7 @@ export function GuestDeckDetailScreen({
               setDeleting(false)
               return
             }
-            deleteGuestDeck(localId)
-            deleteBinderKeepingCards(latest.deckKey ?? latest.localId)
-            forgetLocalDraft(localId)
+            deleteLocalDeck(latest)
             setLeaving(true)
           } catch (cause) {
             setError(
@@ -1907,6 +1922,7 @@ export function GuestDeckDetailScreen({
           }
         }}
       />
+      <OpenDeckAction requested={openAction} actions={deckActions} />
       {finishCurrent.sheet}
     </Screen>
   )

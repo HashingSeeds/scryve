@@ -10,10 +10,6 @@ export function knownReducedMotion(): ReducedMotionPreference {
   return lastKnownPreference
 }
 
-export function resetReducedMotionCacheForTests() {
-  lastKnownPreference = null
-}
-
 export function useReducedMotion(): ReducedMotionPreference {
   const [enabled, setEnabled] = useState<ReducedMotionPreference>(lastKnownPreference)
   useEffect(() => {

@@ -4,7 +4,9 @@ import { storeCatalogSetYears } from "@/features/collection/catalogSync"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 
-import { LookingForPicker } from "./LookingForPicker"
+import { LookingForPage } from "./LookingForPage"
+
+jest.mock("./useMagicCards", () => ({ useMagicCards: () => undefined }))
 
 it("lists the newest sets first, a year's biggest set before its small ones, and next year's last", () => {
   const printing = (setCode: string, setName: string, collectorNumber: string) => ({
@@ -41,12 +43,11 @@ it("lists the newest sets first, a year's biggest set before its small ones, and
   })
   const { getAllByTestId } = render(
     <ThemeProvider>
-      <LookingForPicker
+      <LookingForPage
         game="mtg"
-        magicCards={undefined}
-        picked={{}}
-        onChange={jest.fn()}
-        onDone={jest.fn()}
+        initialPicked={{}}
+        closeRef={{ current: undefined }}
+        onClose={jest.fn()}
       />
     </ThemeProvider>,
   )

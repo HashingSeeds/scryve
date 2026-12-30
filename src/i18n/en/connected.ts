@@ -620,7 +620,6 @@ const connected = {
     // es: Use "No pudiste unirte a la sala".
     failed: "Could not join lobby",
     scan: "Scan QR code",
-    differentInvitation: "Use a different invitation",
     // fr: Joining a game, not signing in: "Vous rejoignez en tant que @{{username}}".
     joiningAs: "Joining as @{{username}}",
     pickSeat: "Pick your seat",

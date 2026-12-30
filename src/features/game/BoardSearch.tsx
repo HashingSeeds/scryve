@@ -91,6 +91,8 @@ const SCREENS = [
 const MIN_QUERY = 2
 const TAB_HEIGHT = 40
 const FIELD_HEIGHT = 46
+// why: the panel sits over the menu's petals, so its header holds their text cap and keeps its height at any text size.
+const HEADER_MAX_FONT_SCALE = 1.2
 // why: the tabs draw at 40pt, so the slop keeps a 44pt target.
 const TAB_SLOP = { top: 2, bottom: 2, left: 8, right: 8 }
 const ROW_GLYPH = 20
@@ -273,6 +275,7 @@ export function BoardSearch({
                 accessibilityLabel={translate(`board:search.placeholder.${tab}`)}
                 placeholder={translate(`board:search.placeholder.${tab}`)}
                 placeholderTextColor={colors.board.muted}
+                maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
                 value={query}
                 onChangeText={(text) => update({ query: text })}
                 onFocus={() => update({ focused: true })}
@@ -310,6 +313,7 @@ export function BoardSearch({
                     tx="common:cancel"
                     size="sm"
                     weight="semiBold"
+                    maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
                     style={{ color: colors.board.accent }}
                   />
                 </Pressable>
@@ -325,6 +329,7 @@ export function BoardSearch({
                     text={screenLabels.account}
                     size="sm"
                     weight="semiBold"
+                    maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
                     style={{
                       color: accountEntry === "signIn" ? colors.board.accent : colors.board.text,
                     }}
@@ -626,6 +631,7 @@ function Tab({
         size="xs"
         weight="semiBold"
         numberOfLines={1}
+        maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
         style={{ color: selected ? colors.board.text : colors.board.muted }}
       />
     </Pressable>

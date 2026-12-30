@@ -106,8 +106,6 @@ const board = {
     // ja: Drops the match and keeps this board as one game: マッチをやめ、このボードを単発のゲームとして続けます.
     // hi: “यह बोर्ड मैच के बजाय अलग गेम की तरह खेला जाएगा”.
     leaveHint: "Stops the match. This board keeps playing as one game.",
-    continue: "Continue to the next game",
-    gameSaved: "Game {{number}} saved",
     limitReached: "A match holds at most ten games, so this one ends here.",
     playerScore: "{{name}} {{wins}}",
     nextGame: "Next game",
@@ -233,8 +231,6 @@ const board = {
   },
   clock: {
     time: "Time",
-    timeWith: "Time, {{time}}",
-    paused: "Paused",
     opensRoundClock: "Opens the round clock",
     // fr: {{time}} is a clock value like 4:32, so nothing may agree with it: "Temps restant : {{time}}".
     left: "{{time}} left",
@@ -500,8 +496,6 @@ const board = {
     openTable: "Opens the commander damage table",
     // In the commander damage table, the label on the cell that stands for the player's own seat.
     toYou: "Damage to you",
-    // Screen reader hint on one opponent's cell in the commander damage table.
-    tableHint: "Tap to add {{step}}. Hold to take {{step}} off.",
     tableAdd: "Add {{step}}",
     tableSubtract: "Take {{step}} off",
   },
@@ -514,8 +508,6 @@ const board = {
     valueOutOf: "{{value}} of {{max}}",
     chipHint: "Tap to add {{step}}. Long press to edit or remove.",
     edit: "Edit {{label}}",
-    // ko: Designations are statuses a player holds: '{{identity}}, 카운터와 상태'. 지정 alone means assignment.
-    addLabel: "{{identity}}, counters and designations",
     changed: "{{label}} {{value}}",
     nowHolds: "now {{label}}",
     announcement: "{{identity}}, {{changes}}",
@@ -743,7 +735,6 @@ const board = {
   menu: {
     layout: "Layout",
     game: "Game",
-    history: "History",
     // This game's list of life changes, opened from the game menu. Not the app's History of past games.
     log: "Log",
     // Turns this local game into a connected game. Not sign in.
@@ -857,8 +848,6 @@ const board = {
     // Pause or resume the chess clock without changing whose turn it is.
     pauseClock: "Pause clock",
     resumeClock: "Resume clock",
-    // Short label on a non-active player's chess clock chip: tap to run their own clock while responding on someone else's turn.
-    respond: "Respond",
     // Screen reader label for a non-active player's respond clock chip when idle.
     respondHint: "Tap to run your clock while responding",
     // Screen reader label for a non-active player's respond clock chip while their clock is running.
@@ -870,15 +859,11 @@ const board = {
   // Planechase, a Magic variant with a shared deck of plane cards and a six-sided planar die. Use the official terms in your language for plane, phenomenon, planeswalk and chaos.
   planar: {
     title: "Planechase",
-    // A plane card the players are on. As in "Plane: Eloren Wilds".
-    plane: "Plane",
     phenomenon: "Phenomenon",
     // Screen reader label for the plane plate on the board, as in "Plane: Eloren Wilds".
     planeNamed: "Plane: {{name}}",
     phenomenonNamed: "Phenomenon: {{name}}",
     ownCards: "Your planar deck",
-    // Button that rolls the planar die.
-    roll: "Roll",
     // Mana the next planar die roll costs this turn, as in "Next roll: 2".
     // ja: The mana the next planar die roll costs: 次に振るコスト：{{cost}}.
     nextCost: "Next roll: {{cost}}",
@@ -911,8 +896,6 @@ const board = {
   // Archenemy, a Magic variant where one player with a scheme deck faces a team. Use the official terms in your language for scheme, ongoing, set in motion and abandon.
   scheme: {
     title: "Archenemy",
-    // fr: The player, not the mode: "Archennemi".
-    archenemy: "Archenemy",
     // Screen reader label for the scheme plate on the board, as in "Archenemy: Scheme due".
     // fr: The player, not the mode: "Archennemi : {{label}}".
     archenemyPlate: "Archenemy: {{label}}",
@@ -927,7 +910,6 @@ const board = {
     ongoing: "Ongoing",
     abandon: "Abandon",
     last: "Last scheme",
-    ownCards: "Your scheme deck",
     archenemyOnly: "Only the archenemy sets schemes in motion",
     opensSchemes: "Opens the schemes",
     // Log rows, as in "Ada set Behold the Power of Destruction in motion".

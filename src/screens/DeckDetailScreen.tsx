@@ -117,6 +117,7 @@ import { DeckView } from "@/features/decks/DeckView"
 import { loadGuestDecks } from "@/features/decks/guestDeck"
 import { isLocalDeckSyncing, useLocalDeckSync } from "@/features/decks/localDeckSync"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
+import { OpenDeckAction, type OpenDeckActionId } from "@/features/decks/OpenDeckAction"
 import { PlayingNextSheet } from "@/features/decks/PlayingNextSheet"
 import {
   buildDeckPullListItems,
@@ -235,6 +236,7 @@ export type DeckDetailSummary = {
 
 type DeckDetailScreenProps = {
   reviewChanges?: boolean
+  openAction?: OpenDeckActionId
   access?: CloudAccess
   deckId: string
   summary?: DeckDetailSummary
@@ -379,6 +381,7 @@ function DeckDetailContent({
   onMovedToDevice,
   access,
   reviewChanges,
+  openAction,
   onOpenSuggestions,
 }: DeckDetailScreenProps) {
   const { themed, theme } = useAppTheme()
@@ -2021,13 +2024,10 @@ function DeckDetailContent({
       setBusy(false)
     }
   }
-  const removeSelected = () => {
-    if (!deck || !canEditCards || !multiSelect.selectedKeys) return
+  const removeCards = (keys: ReadonlySet<string>) => {
+    if (!deck || !canEditCards) return
     ensureDraft()
-    const editError = edit(
-      { type: "removeMany", keys: multiSelect.selectedKeys, undo: true },
-      { game, format: deck.format },
-    )
+    const editError = edit({ type: "removeMany", keys, undo: true }, { game, format: deck.format })
     setError(editError)
     if (!editError) multiSelect.exit()
   }
@@ -2237,6 +2237,19 @@ function DeckDetailContent({
           },
         ]
       : []),
+    ...(canEditCards && cards.length > 0
+      ? [
+          {
+            id: "clear",
+            label: translate("decks:actions.clear"),
+            destructive: true,
+            onPress: () => {
+              setDialog("none")
+              removeCards(new Set(cards.map(printingKey)))
+            },
+          },
+        ]
+      : []),
     {
       id: "delete",
       label: translate("decks:actions.delete"),
@@ -2385,7 +2398,12 @@ function DeckDetailContent({
                 onPutInToBuy:
                   canOpenCollection && isPlaySystemId(game) ? putSelectedInToBuy : undefined,
                 onMoveTo: canMoveSelected ? () => setDialog("moveSelected") : undefined,
-                onRemove: canEditCards ? removeSelected : undefined,
+                onRemove: canEditCards
+                  ? () => removeCards(new Set(multiSelect.selectedKeys))
+                  : undefined,
+                onRemoveCard: canEditCards
+                  ? (card) => removeCards(new Set([printingKey(card)]))
+                  : undefined,
               }
             : undefined
         }
@@ -2393,6 +2411,7 @@ function DeckDetailContent({
           draft.undo
             ? {
                 name: draft.undo.name,
+                reprinted: draft.undo.reprinted,
                 restore: () => edit({ type: "undo" }, { game, format: deck.format }),
               }
             : undefined
@@ -2740,6 +2759,7 @@ function DeckDetailContent({
               focusedCard.cardId ??
               focusedCard.printingId ??
               focusedCard.providerCardId,
+            printingId: focusedCard.scryfallId ?? focusedCard.printingId,
             oracleId: focusedCard.oracleId,
             name: focusedCard.name,
             imageUrl: focusedCard.imageUrl,
@@ -2776,6 +2796,7 @@ function DeckDetailContent({
                   : () => addCard(focusedCard),
                 onDecrement: () => decrementFocusedCard(focusedCard),
                 move: focusedMove,
+                ...changePrinting.focusProps(focusedCard, () => setFocusedKey(undefined)),
               })}
           onMarkOwned={
             markFocusedOwned &&
@@ -2784,20 +2805,11 @@ function DeckDetailContent({
               setFocusedKey(undefined)
             })
           }
-          onChangePrinting={
-            changePrinting.available &&
-            !busy &&
-            !cardsUnavailable &&
-            !editableCached &&
-            !knownDeleted
-              ? () => changePrinting.start(focusedCard, () => setFocusedKey(undefined))
-              : undefined
-          }
           visible={focus.visible}
           onClose={() => setFocusedKey(undefined)}
           onDismissed={() => {
             focus.onDismissed()
-            changePrinting.focusDismissed()
+            changePrinting.focusDismissed(reprintCard)
           }}
         />
       ) : null}
@@ -3108,6 +3120,7 @@ function DeckDetailContent({
           </View>
         </DialogCard>
       ) : null}
+      <OpenDeckAction requested={openAction} actions={deckActions} />
       {finishCurrent.sheet}
     </Screen>
   )

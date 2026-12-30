@@ -40,7 +40,6 @@ export default {
     },
     game: "ゲーム",
     chooseGame: "新しいゲームの初期設定",
-    closeGameChoices: "ゲームの選択を閉じる",
     haptics: {
       label: "触覚フィードバック",
     },

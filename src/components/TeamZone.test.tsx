@@ -1,6 +1,7 @@
 import { Dimensions, PixelRatio, StyleSheet, type TextStyle, type ViewStyle } from "react-native"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
+import { CLAIM_CHIP } from "@/features/game/dice"
 import { createLocalGame } from "@/features/game/domain"
 import { playTableRules } from "@/features/game/playSystems"
 import { createTableActions } from "@/features/game/tableRuntime"
@@ -16,6 +17,7 @@ import { EMPTY_TABLE } from "../../convex/lib/table"
 
 const PHONE = { width: 375, height: 667 }
 const SMALLEST_READABLE_INK = 30
+const FIRST_CHIP_WIDTH = 28
 
 /** why: Jest lays nothing out, so each zone reports the size an iPhone SE gives it, read from the app. */
 function renderZone(input: {
@@ -48,6 +50,13 @@ function renderZone(input: {
         )}
         layoutVariant={layout}
         commanderDamage={{ incomingFor: () => ({}), lethal: 21, commit: jest.fn() }}
+        dice={{
+          seatFor: () => undefined,
+          chipsFor: () => [CLAIM_CHIP],
+          onPressSeat: jest.fn(),
+          onChoose: jest.fn(),
+          onPressChip: jest.fn(),
+        }}
         getStaleSince={stale ? () => 1 : undefined}
         onChange={jest.fn()}
       />
@@ -69,6 +78,7 @@ function renderZone(input: {
   const span = (cells: number) => cells * cell + (cells - 1) * spacing.xxxs + 2 * spacing.xxs
   const grid = { width: span(Math.max(...rows)), height: span(rows.length) }
   layOut(`commander-strip-seat-${lead}`, grid)
+  layOut(`dice-chips-seat-${lead}`, { width: FIRST_CHIP_WIDTH, height: 0 })
 
   const [foot, high, depth, down] = (
     {
@@ -89,10 +99,23 @@ function renderZone(input: {
     String(life).length,
   )
   const top = high / 2 + (x + y) * down + ink.y - ink.height / 2
+  const run = foot === "left" || foot === "right" ? card.height : card.width
   const name = styleOf(`team-identity-seat-${lead}`)
+  const mate = styleOf(`team-identity-seat-${lead + 1}`)
+  const slot = styleOf(`first-player-slot-seat-${lead}`)
+  const chip = styleOf(`dice-chip-${lead}-claim`)
+  const chipLeft = (run - Number(slot.right) - FIRST_CHIP_WIDTH) / 2
   return {
     nameEnd: Number(name.left) + Number(name.maxWidth),
-    lifeStart: (card.width - ink.width) / 2,
+    mateStart: run - Number(mate.right) - Number(mate.maxWidth),
+    nameTop: Number(name.top),
+    chip: {
+      left: chipLeft,
+      right: chipLeft + FIRST_CHIP_WIDTH,
+      top: Number(slot.top),
+      bottom: Number(slot.top) + Number(chip.height),
+    },
+    lifeStart: (run - ink.width) / 2,
     ink: { top, bottom: top + ink.height, height: ink.height },
     gridTop: high - Number(strip[foot]) - depth + spacing.xxs,
   }
@@ -166,6 +189,28 @@ describe("a team zone's total and its commander damage grid", () => {
       expect(nameEnd).toBeLessThan(lifeStart)
     },
   )
+})
+
+describe("a team zone's first-player chip", () => {
+  it.each(
+    [
+      ...ZONES,
+      {
+        zone: "sideways, five teams",
+        teams: 5,
+        lead: 1,
+        layout: "auto",
+        card: { width: HALF, height: 235 },
+      } as const,
+    ].flatMap((zone) =>
+      [60, 125].flatMap((life) => [1, 3].map((fontScale) => ({ ...zone, life, fontScale }))),
+    ),
+  )("$zone: stays clear of the names and a total of $life at $fontScale× text", (input) => {
+    const { chip, ink, lifeStart, nameTop, nameEnd, mateStart } = renderZone(input)
+    expect(chip.bottom <= ink.top || chip.right <= lifeStart).toBe(true)
+    const inNameRow = chip.top < nameTop + (chip.bottom - chip.top)
+    expect(!inNameRow || (nameEnd <= chip.left && chip.right <= mateStart)).toBe(true)
+  })
 })
 
 const SIDEWAYS_CARD = { width: 185.5, height: 253 }

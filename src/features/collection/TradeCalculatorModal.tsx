@@ -39,9 +39,9 @@ import {
   findCollectionEntries,
   updateCollectionEntry,
 } from "./collectionStore"
+import { CopySheets, type OpenCopy } from "./CopySheets"
 import { PricedDetail, PriceText } from "./MissingPrice"
 import { useOtherStores } from "./otherStores"
-import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import { systemCommerceCapabilities } from "./systemCapabilities"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
@@ -127,7 +127,8 @@ export function TradeCalculatorModal({
   const [receiveItems, setReceiveItems] = useState<TradeItem[]>([])
   const [search, setSearch] = useState("")
   const [scanningSide, setScanningSide] = useState<TradeSide>()
-  const [editingItem, setEditingItem] = useState<{ side: TradeSide; item: TradeItem }>()
+  const [openItem, setOpenItem] =
+    useState<OpenCopy<TradeItem & { side: TradeSide; game: string }>>()
   const [committedMessage, setCommittedMessage] = useState<string>()
   const [tradeError, setTradeError] = useState<string>()
   const capabilities = systemCommerceCapabilities(game)
@@ -143,7 +144,7 @@ export function TradeCalculatorModal({
     setReceiveItems([])
     setSearch("")
     setScanningSide(undefined)
-    setEditingItem(undefined)
+    setOpenItem(undefined)
     setCommittedMessage(undefined)
     setTradeError(undefined)
     scanItemKeys.current.clear()
@@ -528,7 +529,7 @@ export function TradeCalculatorModal({
                     <TouchableOpacity
                       accessibilityRole="button"
                       style={$flex1}
-                      onPress={() => setEditingItem({ side, item })}
+                      onPress={() => setOpenItem({ copy: { ...item, side, game }, sheet: "card" })}
                     >
                       <Text weight="medium" numberOfLines={1} text={item.name} />
                       <Text size="xs" style={{ color: theme.colors.textDim }}>
@@ -587,54 +588,45 @@ export function TradeCalculatorModal({
         />
       ) : null}
 
-      {editingItem ? (
-        <PrintingPickerSheet
-          visible
-          game={game}
-          cardName={editingItem.item.name}
-          cardId={editingItem.item.cardId}
-          selectedPrintingId={editingItem.item.printingId}
-          initialFinish={editingItem.item.finish}
-          initialCondition={editingItem.item.condition}
-          onPick={({ printing, finish, condition }) => {
-            setTradeError(undefined)
-            const nextKey = `${printing.printingId}:${finish}:${condition}`
-            setSideItems(editingItem.side, (prev) => {
-              const source = prev.find((entry) => entry.key === editingItem.item.key)
-              if (!source) return prev
-              const updated: TradeItem = {
-                ...source,
-                key: nextKey,
-                cardId: printing.cardId,
-                printingId: printing.printingId,
-                setCode: printing.setCode,
-                collectorNumber: printing.collectorNumber,
-                finish,
-                condition,
-                language: undefined,
-                imageUrl: printing.imageUrl,
-                smallImageUrl: printing.smallImageUrl,
-              }
-              if (nextKey === editingItem.item.key) {
-                return prev.map((entry) => (entry.key === editingItem.item.key ? updated : entry))
-              }
-              const existingTarget = prev.find((entry) => entry.key === nextKey)
-              if (existingTarget) {
-                return prev
-                  .filter((entry) => entry.key !== editingItem.item.key)
-                  .map((entry) =>
-                    entry.key === nextKey
-                      ? { ...updated, quantity: existingTarget.quantity + source.quantity }
-                      : entry,
-                  )
-              }
-              return prev.map((entry) => (entry.key === editingItem.item.key ? updated : entry))
-            })
-            setEditingItem(undefined)
-          }}
-          onClose={() => setEditingItem(undefined)}
-        />
-      ) : null}
+      <CopySheets
+        open={openItem}
+        onOpen={setOpenItem}
+        onSave={(item, { printing, finish, condition }) => {
+          setTradeError(undefined)
+          const nextKey = `${printing.printingId}:${finish}:${condition}`
+          setSideItems(item.side, (prev) => {
+            const source = prev.find((entry) => entry.key === item.key)
+            if (!source) return prev
+            const updated: TradeItem = {
+              ...source,
+              key: nextKey,
+              cardId: printing.cardId,
+              printingId: printing.printingId,
+              setCode: printing.setCode,
+              collectorNumber: printing.collectorNumber,
+              finish,
+              condition,
+              language: undefined,
+              imageUrl: printing.imageUrl,
+              smallImageUrl: printing.smallImageUrl,
+            }
+            if (nextKey === item.key) {
+              return prev.map((entry) => (entry.key === item.key ? updated : entry))
+            }
+            const existingTarget = prev.find((entry) => entry.key === nextKey)
+            if (existingTarget) {
+              return prev
+                .filter((entry) => entry.key !== item.key)
+                .map((entry) =>
+                  entry.key === nextKey
+                    ? { ...updated, quantity: existingTarget.quantity + source.quantity }
+                    : entry,
+                )
+            }
+            return prev.map((entry) => (entry.key === item.key ? updated : entry))
+          })
+        }}
+      />
     </Modal>
   )
 }

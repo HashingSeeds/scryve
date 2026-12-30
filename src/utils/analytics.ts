@@ -117,7 +117,7 @@ const SCAN_COUNT_KEYS = [
   "same_card_readd_3_to_6s_count",
   "same_card_readd_over_6s_count",
 ] as const
-const SCAN_BOOLEAN_KEYS = ["used_zoom", "used_torch"] as const
+const SCAN_BOOLEAN_KEYS = ["used_torch"] as const
 const FOIL_FEATURE_NUMBER_KEYS = [
   "sample_frames",
   "card_tilt_x10",
@@ -341,6 +341,7 @@ type Events = {
   card_search: {
     system: string
     result_count: number
+    top_cards: string
     query: string
     mid_game?: boolean
     search_surface?: SearchSurface
@@ -482,7 +483,7 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
     "search_surface",
   ],
   keyword_viewed: ["system", "rule"],
-  card_search: ["system", "result_count", "query", "mid_game", "search_surface"],
+  card_search: ["system", "result_count", "top_cards", "query", "mid_game", "search_surface"],
   card_picked: ["system", "rank", "pick_count", "card", "query", "mid_game", "search_surface"],
   store_checkout_opened: ["store", "card_count", "problem_count", "estimate_cents", "picked_count"],
   turns_game_ended: ["turns_enabled", "pass_count", "player_count", "mode"],
@@ -502,6 +503,7 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
 }
 
 const RULE_ID = /^(?:\d{1,3}(?:\.\d{1,3}){0,2}[a-z]{0,2}|\d{1,2}-\d{1,2}(?:-\d{1,2})*)$/
+const RESULT_KINDS: ReadonlySet<string> = new Set(["glossary", "card", "ruling"])
 const PRINTING_ID = /^[A-Za-z0-9][A-Za-z0-9 :_./-]{0,79}$/
 const SCAN_SESSION_ID = /^scan_[A-Za-z0-9_-]{8,48}$/
 const LANGUAGE = /^[a-z]{2,3}$/
@@ -565,16 +567,13 @@ export function analyticsProperties(event: string, properties: Record<string, un
       if (typeof value === "string" && RULE_ID.test(value)) result[key] = value
     } else if (key === "top_results") {
       const ids = typeof value === "string" ? value.split(",").filter(Boolean) : []
-      if (
-        ids.length <= 3 &&
-        ids.every((id) => id === "glossary" || id === "card" || RULE_ID.test(id))
-      )
+      if (ids.length <= 3 && ids.every((id) => RESULT_KINDS.has(id) || RULE_ID.test(id)))
         result[key] = ids.join(",")
     } else if (key === "rule_path") {
       const ids = typeof value === "string" ? value.split(",").filter(Boolean) : []
       if (ids.length > 0 && ids.length <= RULE_PATH_LIMIT && ids.every((id) => RULE_ID.test(id)))
         result[key] = ids.join(",")
-    } else if (key === "card") {
+    } else if (key === "card" || key === "top_cards") {
       if (typeof value === "string" && value) result[key] = value
     } else if (key === "scanned_printing_id" || key === "corrected_printing_id") {
       if (typeof value === "string" && PRINTING_ID.test(value)) result[key] = value
@@ -686,7 +685,8 @@ async function getClient() {
         customStorage: {
           getItem: (key) => (enabled ? loadString(SDK_PREFIX + key) : null),
           setItem: (key, value) => {
-            if (enabled && transportEnabled) saveString(SDK_PREFIX + key, value)
+            if (enabled && transportEnabled && analyticsId() === id)
+              saveString(SDK_PREFIX + key, value)
           },
         },
         defaultOptIn: false,
@@ -765,6 +765,15 @@ export function setAnalyticsEnabled(next: boolean) {
         .catch(() => undefined)
   } else captureAnalytics("app_opened", {})
   return saved
+}
+
+export function resetAnalyticsId() {
+  const wasEnabled = enabled
+  if (wasEnabled) setAnalyticsEnabled(false)
+  storage.remove(ID_KEY)
+  loading = undefined
+  clearQueue = undefined
+  if (wasEnabled && saveString(ID_KEY, createClientId("analytics"))) setAnalyticsEnabled(true)
 }
 
 export function captureAnalytics<E extends keyof Events>(event: E, properties: Events[E]) {
