@@ -229,6 +229,26 @@ it("does not wait for language reads to agree on a card for a list", async () =>
   expect(addCards).toHaveBeenCalledTimes(1)
 })
 
+it("asks to move closer for a small card, not for a small shape beside an outlined one", async () => {
+  const smallShape: CardPhotoText = {
+    ...blank,
+    detection: { rectangles: [{ aspect: 0.72, share: 0.2, rejected: "size" }] },
+  }
+  const outlined: CardPhotoText = {
+    ...smallShape,
+    cardCorners: [
+      { x: 20, y: 120 },
+      { x: 380, y: 120 },
+      { x: 380, y: 624 },
+      { x: 20, y: 624 },
+    ],
+  }
+  const { view } = await scanFrames(false, Array<CardPhotoText>(6).fill(outlined))
+  expect(view.queryByText("Move closer")).toBeNull()
+  for (let frame = 0; frame < 6; frame += 1) await sendFrame(smallShape)
+  expect(view.getByText("Move closer")).toBeTruthy()
+})
+
 it("reports a finish sample when a card added from one outlined frame is corrected", async () => {
   const capture = jest.spyOn(analytics, "captureAnalytics").mockImplementation(() => {})
   const outlined: CardPhotoText = {
