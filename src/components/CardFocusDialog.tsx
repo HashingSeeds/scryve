@@ -631,7 +631,13 @@ export function CardFocusDialog({
       testID="card-focus-dialog"
     >
       <View style={themed($header)}>
-        <Text preset="subheading" style={themed($name)} text={visibleName} />
+        {/* why: Android focuses the sheet's first selectable text as it opens, and the scroll view jumps to it when that is the rules text. */}
+        <Text
+          preset="subheading"
+          selectable={Platform.OS === "android"}
+          style={themed($name)}
+          text={visibleName}
+        />
         <PressableIcon
           testID="card-focus-close"
           icon="x"
