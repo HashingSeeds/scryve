@@ -2253,7 +2253,7 @@ function ScanSession({
         fromUser: false,
         candidates,
       })
-      updateCard(existing.id, { confidence })
+      updateCard(existing.id, { confidence, closestPrintings: resolved.closestPrintings })
       noteAccepted(
         scan,
         {

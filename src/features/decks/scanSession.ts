@@ -486,22 +486,32 @@ export function planUpgrade(
       }
   // why: a foil star or language upgrade resolves against the symbol's guessed set and number, where a face match would only pick among that guess's siblings.
   const visualMatch = !late && (!last.symbolOnly || wantsPrintingRefine)
-  const refined = resolveScannedPrinting(
-    game,
-    input.name,
-    hint,
-    {
-      setLock: lockedSet || undefined,
-      finish: targetFinish,
-      finishKnown: ctx.finishLocked || targetFinish !== ctx.finish,
-      finishLocked: ctx.finishLocked,
-      condition: last.condition,
-      artHash: visualMatch ? input.artHash : undefined,
-      faceSignature: visualMatch ? input.faceSignature : undefined,
-      picture: visualMatch ? input.picture : undefined,
-    },
-    input.lookup,
-  )
+  const resolveWith = (read: CollectorHint) =>
+    resolveScannedPrinting(
+      game,
+      input.name,
+      read,
+      {
+        setLock: lockedSet || undefined,
+        finish: targetFinish,
+        finishKnown: ctx.finishLocked || targetFinish !== ctx.finish,
+        finishLocked: ctx.finishLocked,
+        condition: last.condition,
+        artHash: visualMatch ? input.artHash : undefined,
+        faceSignature: visualMatch ? input.faceSignature : undefined,
+        picture: visualMatch ? input.picture : undefined,
+      },
+      input.lookup,
+    )
+  // why: a printing guessed before the picture was clear would otherwise limit the picture to copies of that guess.
+  const guessed =
+    PRINTING_EVIDENCE_RANK[last.evidence] < PRINTING_EVIDENCE_RANK.setOrNumber &&
+    !wantsPrintingRefine
+  const pictured =
+    guessed && visualMatch && input.picture
+      ? resolveWith({ ...bottomHint, variantHint: effectiveVariantHint })
+      : undefined
+  const refined = pictured?.pictureSelected ? pictured : resolveWith(hint)
   const pick = visualPickOf(refined)
   const nextPrinting = refined.printing
   // why: the read is scored against the printing it resolved to, so a token or number that printing doesn't carry can't replace the accepted one.

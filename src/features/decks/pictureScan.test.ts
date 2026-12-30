@@ -144,6 +144,12 @@ it("picks the printing that looks like the card when only the name was read", ()
   expect(adds).toMatchObject([{ printingId: "bbb-2", certainty: "confirmed" }])
 })
 
+it("corrects a printing guessed before the card was clear", () => {
+  const picture = looksLike({ "bbb-2": 0.8, "aaa-1": 0.6, "cmd-261": 0.5 })
+  const { adds } = scan([{ top: ["Sol Ring"] }, { top: ["Sol Ring"], picture }])
+  expect(adds).toMatchObject([{ printingId: "bbb-2" }])
+})
+
 it("leaves printings that look alike to what was read", () => {
   const picture = looksLike({ "bbb-2": 0.8, "aaa-1": 0.78 })
   const { adds } = scan([{ top: ["Sol Ring"], picture }])

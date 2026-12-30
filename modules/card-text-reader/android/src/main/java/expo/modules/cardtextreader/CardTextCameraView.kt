@@ -472,9 +472,12 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
         null
       }
       // why: the model runs beside text recognition, so a read takes as long as the slower one instead of both.
-      val matching = Tasks.call(matchingExecutor) {
-        matcher?.read(image, plane, planeRowStride, frame.width, frame.height, rotation, card.corners)
-      }
+      // why: leaving the scanner can shut the executor down first, and a throw here would leave the frame open.
+      val matching = runCatching {
+        Tasks.call(matchingExecutor) {
+          matcher?.read(image, plane, planeRowStride, frame.width, frame.height, rotation, card.corners)
+        }
+      }.getOrElse { Tasks.forResult(null) }
       Tasks.whenAllComplete(jobs.map { it.third } + matching)
         .addOnCompleteListener {
           try {

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync } from "node:fs"
+import { mkdirSync } from "node:fs"
 import { readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -65,7 +65,7 @@ async function buildCards(origin: string, folder: string) {
         printings: printings.flatMap(({ printingId, imageUrl }) =>
           imageUrl ? [[printingId, imageUrl]] : [],
         ),
-        previous: existsSync(previous) ? previous : null,
+        previous: body ? previous : null,
         out,
       }),
       encoding: "utf8",
