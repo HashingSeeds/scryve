@@ -547,6 +547,15 @@ function CollectionView({
           },
         ]
       : []),
+    ...(tab === "buy" && !view && toBuyRemaining.length > 0
+      ? [
+          {
+            id: "copy-list",
+            label: translate("decks:collection.copyList"),
+            onPress: copyToBuyList,
+          },
+        ]
+      : []),
     {
       id: "import-export",
       label: translate("decks:collection.importExport"),
@@ -1032,21 +1041,27 @@ function CollectionView({
           />
         </View>
         {toBuyRemaining.length > 0 ? (
-          <View style={themed($toBuyActions)}>
-            <TextAction
-              testID="collection-share-pull-list"
-              tx="decks:collection.sharePullList"
-              disabled={creatingPullList}
-              onPress={createToBuyPullList}
-            />
-            <TextAction
-              testID="collection-copy-list"
-              tx={toBuyCopied ? "account:settings.copied" : "decks:collection.copyList"}
-              onPress={copyToBuyList}
-            />
-          </View>
+          <PressableIcon
+            testID="collection-share-pull-list"
+            icon="share"
+            size={22}
+            color={theme.colors.tint}
+            accessibilityRole="button"
+            accessibilityLabel={translate("decks:collection.sharePullList")}
+            accessibilityState={{ disabled: creatingPullList }}
+            containerStyle={[$tabAction, creatingPullList && $dimmed]}
+            disabled={creatingPullList}
+            onPress={createToBuyPullList}
+          />
         ) : null}
       </View>
+      {toBuyCopied ? (
+        <AlertNote
+          tone="info"
+          testID="collection-list-copied"
+          text={translate("account:settings.copied")}
+        />
+      ) : null}
       {activeToBuyPullList?.error ? (
         <AlertNote testID="collection-pull-list-error" text={activeToBuyPullList.error} />
       ) : null}
@@ -2168,11 +2183,6 @@ const $dialogScroll: ViewStyle = { flexGrow: 0, flexShrink: 1 }
 const $dialogScrollContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.lg })
 const $multiline: ViewStyle = { minHeight: 100 }
 const $dialogButtons: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
-const $toBuyActions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flexDirection: "row",
-  alignItems: "center",
-  gap: spacing.sm,
-})
 const $toBuyPullListBanner: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
   alignItems: "flex-start",
