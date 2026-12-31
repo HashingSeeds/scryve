@@ -107,6 +107,8 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   @Volatile var minCardShare = DEFAULT_MIN_CARD_SHARE
   @Volatile var foilMatcher = FoilStarMatcher.DEFAULT
   @Volatile var bulkMode = false
+  @Volatile var readsPicture = true
+  @Volatile var readEveryMs = 0L
   @Volatile var cardAspect = CARD_ASPECT
   @Volatile var configuredOcrBands: List<ScanBand> = DEFAULT_SCAN_BANDS
   @Volatile var artBand: ScanBand? = null
@@ -421,7 +423,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     val now = SystemClock.elapsedRealtime()
     val heat = heat()
     if (!active && showingCard) lose(notifyTimer = false)
-    if (!active || image == null || now - lastFrameAt < msBetweenReads(heat)) {
+    if (!active || image == null || now - lastFrameAt < maxOf(readEveryMs, msBetweenReads(heat))) {
       frame.close()
       return
     }
@@ -444,6 +446,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       recorder?.note(image, frame.width, frame.height, rotation, now)
     }.getOrNull()
     val bands = configuredOcrBands
+    val colorsOnly = !readsPicture
     val sceneChangedForTimer = pendingSceneChangedForTimer
     pendingSceneChangedForTimer = false
     val cycleId = acquisitionTimer.beginFrame(
@@ -523,7 +526,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       // why: leaving the scanner can shut the executor down first, and a throw here would leave the frame open.
       val matching = runCatching {
         Tasks.call(matchingExecutor) {
-          matcher?.read(image, frame.width, frame.height, rotation, card.corners)
+          matcher?.read(image, frame.width, frame.height, rotation, card.corners, colorsOnly)
         }
       }.getOrElse { Tasks.forResult(null) }
       Tasks.whenAllComplete(jobs.map { it.third } + matching)

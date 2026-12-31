@@ -390,6 +390,11 @@ function noteHeldEra(
   last.printed = { ...printedEra(hint), ...last.printed }
 }
 
+export const pastUpgrades = (
+  { lastAccepted }: Pick<ScanSessionState, "lastAccepted">,
+  now: number,
+) => now - (lastAccepted?.acceptedAt ?? 0) > IN_FRAME_UPGRADE_WINDOW_MS
+
 export function planUpgrade(
   state: ScanSessionState,
   ctx: ScanSessionContext,
@@ -413,7 +418,7 @@ export function planUpgrade(
   if (!last || last.name !== input.name) return
   const { printed } = last
   const bottomHint = { ...input.bottomHint, ...printed }
-  const late = input.now - last.acceptedAt > IN_FRAME_UPGRADE_WINDOW_MS
+  const late = pastUpgrades(state, input.now)
   if (late && !input.starIsOwn) return
   const gameFinishes = systemCommerceCapabilities(game).finishes
   const lastPrinting = last.printingId ? catalogDb.getPrinting(game, last.printingId) : undefined

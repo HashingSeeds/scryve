@@ -41,7 +41,10 @@ internal class CardMatcher(private val files: ScanModelFiles) {
     sensorHeight: Int,
     rotation: Int,
     corners: List<Point>,
+    colorsOnly: Boolean,
   ): Map<String, Any>? {
+    val samplesColors = files.colorColumns > 0 && files.colorRows > 0
+    if (colorsOnly && !samplesColors) return null
     val startedAt = SystemClock.elapsedRealtime()
     val y = image.planes[0]
     val u = image.planes[1]
@@ -64,19 +67,19 @@ internal class CardMatcher(private val files: ScanModelFiles) {
       blueAt = { x, y -> uBuffer.get((y shr 1) * uRow + (x shr 1) * uStep).toInt() and 0xff },
       redAt = { x, y -> vBuffer.get((y shr 1) * vRow + (x shr 1) * vStep).toInt() and 0xff },
     )
+    val fields = mutableMapOf<String, Any>()
+    if (samplesColors) fields["colors"] = hex(colorGrid(pixels, files.colorColumns, files.colorRows))
+    if (colorsOnly) return fields
     input.rewind()
     input.asFloatBuffer().put(pixels)
     interpreter.run(input, output)
     val largest = output[0].maxOf { abs(it) }
     if (!largest.isFinite() || largest <= 0f) return null
     val picture = ByteArray(PICTURE_SIZE) { (output[0][it] / largest * 127).roundToInt().toByte() }
-    val fields = mutableMapOf<String, Any>("picture" to hex(picture))
+    fields["picture"] = hex(picture)
     CardPictures.at(files.cards)?.let { cards ->
       fields["nearest"] =
         cards.nearest(picture, NEAREST_COUNT).map { mapOf("id" to it.id, "score" to it.score) }
-    }
-    if (files.colorColumns > 0 && files.colorRows > 0) {
-      fields["colors"] = hex(colorGrid(pixels, files.colorColumns, files.colorRows))
     }
     fields["pictureMs"] = (SystemClock.elapsedRealtime() - startedAt).toDouble()
     return fields

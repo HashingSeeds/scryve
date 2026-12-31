@@ -7,6 +7,7 @@ import { createScanCatalogLookup } from "../../src/features/collection/catalogSy
 import { nameFromPicture, type NearestPicture } from "../../src/features/collection/pictureMatch"
 import type { CollectorScanProfile } from "../../src/features/decks/cardScan"
 import { addPictureRead, newPictureReads } from "../../src/features/decks/pictureReads"
+import { FULL_FOCUS, scanFocus } from "../../src/features/decks/scanFocus"
 import { readScanFrame } from "../../src/features/decks/scanFrame"
 import {
   holdCameraAdd,
@@ -85,9 +86,14 @@ export function replaySession(
       collectorNumber: next.collectorNumber,
     })
   }
+  let focus = FULL_FOCUS
+  let readAt = Number.NEGATIVE_INFINITY
   let carriedUpsideDown = false
   // why: a record's bands belong to the profile that produced them, as in match.ts.
   for (const frame of frames.filter((item) => !item.profile || item.profile === profile)) {
+    if (frame.at - readAt < focus.readEveryMs) continue
+    readAt = frame.at
+    const { picture: seen, nearest } = focus.readsPicture ? frame : {}
     const photo = { ...toPhoto(frame), sceneChanged: frame.sceneChanged }
     carriedUpsideDown = nextUpsideDown(photo, carriedUpsideDown)
     // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
@@ -95,10 +101,10 @@ export function replaySession(
     const lookup = createScanCatalogLookup()
     const numbers = upsideDown
       ? undefined
-      : addPictureRead(pictureReads, frame.picture, frame.nearest?.[0]?.score ?? 0, frame.at)
+      : addPictureRead(pictureReads, seen, nearest?.[0]?.score ?? 0, frame.at)
     const picture =
-      numbers && options.pictures && frame.nearest
-        ? { score: options.pictures(numbers), nearest: frame.nearest }
+      numbers && options.pictures && nearest
+        ? { score: options.pictures(numbers), nearest }
         : undefined
     const read = readScanFrame({
       game,
@@ -128,6 +134,7 @@ export function replaySession(
       },
       applyUpgrade,
     )
+    focus = scanFocus(step, state, frame.at)
     log.push({ at: frame.at, kind: step.kind, name: step.match?.name })
     if (step.kind !== "accept") continue
     const { resolved, bottomHint, judgment } = step
