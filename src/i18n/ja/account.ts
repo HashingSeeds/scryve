@@ -145,7 +145,8 @@ export default {
     mobileData: {
       label: "モバイルデータ通信でゲームファイルをダウンロード",
       helper:
-        "オフの場合、ルール検索を改善するファイルはWi-Fi接続まで待機します。ストレージ使用量：{{megabytes}}MB。",
+        "オフの場合、ルール検索やカードスキャンを改善するファイルはWi-Fi接続時まで待機します。使用ストレージ：{{megabytes}} MB。",
+      downloading: "ダウンロード中：{{share, percent}}",
     },
     syncStats: {
       label: "マニア向け統計",

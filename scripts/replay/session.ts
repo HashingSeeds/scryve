@@ -2,8 +2,11 @@ import { readFileSync, writeFileSync } from "node:fs"
 
 import { catalogGame } from "./game"
 import { catalogIndex, hydrateCatalog, tokenNameIndex, toPhoto, type ReplayRecord } from "./match"
+import { openCardPictures } from "./pictures"
 import { createScanCatalogLookup } from "../../src/features/collection/catalogSync"
+import { nameFromPicture, type NearestPicture } from "../../src/features/collection/pictureMatch"
 import type { CollectorScanProfile } from "../../src/features/decks/cardScan"
+import { addPictureRead, newPictureReads } from "../../src/features/decks/pictureReads"
 import { readScanFrame } from "../../src/features/decks/scanFrame"
 import {
   holdCameraAdd,
@@ -17,7 +20,13 @@ import {
   type ScanUpgrade,
 } from "../../src/features/decks/scanSession"
 
-export type SessionFrame = ReplayRecord & { session: string; at: number; sceneChanged?: boolean }
+export type SessionFrame = ReplayRecord & {
+  session: string
+  at: number
+  sceneChanged?: boolean
+  picture?: string
+  nearest?: NearestPicture[]
+}
 
 type SessionAdd = {
   id: number
@@ -44,11 +53,12 @@ export type SessionOutcome = {
 export function replaySession(
   frames: readonly SessionFrame[],
   profile: CollectorScanProfile,
-  options: { lockedSet?: string } = {},
+  options: { lockedSet?: string; pictures?: ReturnType<typeof openCardPictures> } = {},
 ): SessionOutcome {
   const game = catalogGame(profile)
   const nameIndex = catalogIndex(game)
   const state = newScanSession()
+  const pictureReads = newPictureReads()
   const adds: SessionAdd[] = []
   const log: SessionOutcome["frames"] = []
   const ctx = {
@@ -83,6 +93,13 @@ export function replaySession(
     // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
     const upsideDown = frame.rescue === "flip" ? false : carriedUpsideDown
     const lookup = createScanCatalogLookup()
+    const numbers = upsideDown
+      ? undefined
+      : addPictureRead(pictureReads, frame.picture, frame.nearest?.[0]?.score ?? 0, frame.at)
+    const picture =
+      numbers && options.pictures && frame.nearest
+        ? { score: options.pictures(numbers), nearest: frame.nearest }
+        : undefined
     const read = readScanFrame({
       game,
       profile,
@@ -95,12 +112,20 @@ export function replaySession(
         frame: { x: 0, y: 0, width: frame.width, height: frame.height },
       },
       upsideDown,
+      pictureName: picture && (() => nameFromPicture(game, picture)),
       lookup,
     })
     const step = stepScanSession(
       state,
       ctx,
-      { read, photo, upsideDown, now: frame.at, lookup },
+      {
+        read,
+        photo,
+        upsideDown,
+        now: frame.at,
+        lookup,
+        picture,
+      },
       applyUpgrade,
     )
     log.push({ at: frame.at, kind: step.kind, name: step.match?.name })
@@ -153,7 +178,7 @@ async function main() {
   const profile = take("--profile") as CollectorScanProfile | undefined
   if (!framesPath || !outPath || !profile) {
     console.error(
-      "usage: session.ts --frames <jsonl> --out <jsonl> --profile <profile> [--catalog <dir>] [--set-lock <code>]",
+      "usage: session.ts --frames <jsonl> --out <jsonl> --profile <profile> [--catalog <dir>] [--set-lock <code>] [--pictures <cards file>]",
     )
     process.exit(2)
   }
@@ -166,9 +191,12 @@ async function main() {
       .map((line) => JSON.parse(line) as SessionFrame),
     (frame) => frame.session,
   )
-  const outcomes = [...sessions.values()].map((frames) =>
-    replaySession(frames, profile, { lockedSet: take("--set-lock") }),
-  )
+  const picturesPath = take("--pictures")
+  const options = {
+    lockedSet: take("--set-lock"),
+    pictures: picturesPath ? openCardPictures(picturesPath) : undefined,
+  }
+  const outcomes = [...sessions.values()].map((frames) => replaySession(frames, profile, options))
   writeFileSync(outPath, outcomes.map((outcome) => JSON.stringify(outcome)).join("\n") + "\n")
   console.log(
     `replayed ${outcomes.length} sessions; ${outcomes.reduce((sum, outcome) => sum + outcome.adds.length, 0)} adds`,

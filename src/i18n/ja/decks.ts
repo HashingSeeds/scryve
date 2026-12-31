@@ -432,6 +432,13 @@ export default {
     loading: "カード名を読み込み中…",
     catalogOffline: "オンラインにしてカード名を取得してください",
     catalogRetry: "ダウンロード失敗。再試行",
+    matching: {
+      downloading: "高精度照合：{{share, percent}}",
+      needsWifi: "高精度照合にはWi-Fiが必要です",
+      useMobileData: "モバイル通信を使う（{{megabytes}} MB）",
+      ready: "高精度照合の準備完了",
+      failed: "ダウンロードが停止しました",
+    },
     unsure: "カードを平らにしてください",
     same: "タップでもう1枚",
     added: "追加済み",

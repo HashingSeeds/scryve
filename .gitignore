@@ -121,6 +121,7 @@ build-*.tar.gz
 store.config.json
 /store/
 scripts/replay/.*-spec.json
+scripts/scan-model/.build/
 
 # goldie renders store assets here, and scan-photo.jpg is a local card photo input
 goldie/out/

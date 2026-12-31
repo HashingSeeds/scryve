@@ -13,13 +13,15 @@ jest.mock("../../../modules/rule-encoder", () => ({
 let mockInstalled: boolean
 const mockOpened = jest.fn()
 const mockManifest = {}
-jest.mock("./rulesSearchDownload", () => ({
-  openedRules: (game: string) => mockOpened(game),
-  useInstalledRulesSearch: () => (mockInstalled ? mockManifest : undefined),
-  rulesSearchUris: (_installed: unknown, game: string) => ({
-    model: "file:///model",
-    vectors: `file:///${game}`,
-  }),
+jest.mock("./rulesSearchFiles", () => ({
+  rulesSearchFiles: {
+    opened: (game: string) => mockOpened(game),
+    useInstalled: () => (mockInstalled ? mockManifest : undefined),
+    uris: (_installed: unknown, game: string) => ({
+      model: "file:///model",
+      file: `file:///${game}`,
+    }),
+  },
 }))
 
 const rule = (id: string, text: string) => ({ id, text, examples: [] })

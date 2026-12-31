@@ -50,7 +50,7 @@ import {
   safeVoteAdd,
   type PrintingEvidence,
 } from "./scanReconcile"
-import { tokenPrintingName } from "../../../convex/lib/cardPricing"
+import { tokenPrintedName, tokenPrintingName } from "../../../convex/lib/cardPricing"
 import type { CardPhotoText } from "../../../modules/card-text-reader"
 
 export type ScanFrameRead = ReturnType<typeof readScanFrame>
@@ -140,6 +140,17 @@ function gundamTokenHint(
   return { setCode: token.setCode, collectorNumber: token.collectorNumber }
 }
 
+function printsCode(printing: CatalogPrinting, hint: CollectorHint) {
+  if (hint.passcode && printing.cardId === hint.passcode) return true
+  if (!hint.collectorNumber) return false
+  if (collectorKey(printing.collectorNumber) !== collectorKey(hint.collectorNumber)) return false
+  const denominator = hint.collectorDenominator?.toLowerCase().replace(/^0+/, "")
+  return (
+    printing.setCode === hint.setCode?.toLowerCase() ||
+    Boolean(denominator && collectorDenominatorKey(printing.collectorNumber) === denominator)
+  )
+}
+
 export function readScanFrame(input: {
   game: string
   profile: CollectorScanProfile
@@ -149,6 +160,7 @@ export function readScanFrame(input: {
   photo: CardPhotoText
   framing: ScanFraming
   upsideDown: boolean
+  pictureName?: () => string | undefined
   lookup?: ScanCatalogLookup
 }) {
   const { game, profile, nameIndex, tokenIndex, photo, framing } = input
@@ -233,6 +245,24 @@ export function readScanFrame(input: {
     read ??
     (input.scanTokens ? magicToken : undefined) ??
     (profile === "yugioh" && nameIndex ? nameFromYugiohEffect(nameIndex, bottomLines) : undefined)
+  const printedCode = { ...frameHint, ...recoveredHint }
+  // why: with no name read, the code supplied it, and a power and toughness of 12/12 can pass for number 12.
+  const codeConfirmsName =
+    textRead !== undefined &&
+    topRead !== undefined &&
+    lookup
+      .findPrintingsByName(game, normalizePrintingName(textRead.name))
+      .some((printing) => printsCode(printing, printedCode))
+  // why: a sure picture also outranks a name matched only roughly, where one misread letter can name another card. Tokens share pictures with the cards that make them, so only text names one.
+  const pictureName =
+    textRead?.similarity === 1 || codeConfirmsName || outsideCatalog || frameHint.isToken
+      ? undefined
+      : input.pictureName?.()
+  // why: below the fast gate, so a card only its picture named still needs a second frame that agrees.
+  const pictureRead =
+    pictureName && tokenPrintedName(pictureName) === undefined
+      ? { name: pictureName, similarity: 0.9 }
+      : undefined
   // why: the printed symbol names only the type, so it stands in for text only when no text read a card, and an upside-down card samples the wrong end.
   const energyType =
     profile === "pokemon_tcg" &&
@@ -240,6 +270,7 @@ export function readScanFrame(input: {
     nameIndex &&
     !outsideCatalog &&
     !textRead &&
+    !pictureRead &&
     !frameHint.isToken &&
     !input.upsideDown &&
     photo.energy
@@ -257,7 +288,10 @@ export function readScanFrame(input: {
     sublineSuspect,
     usedCollectorFallback,
     energyType,
-    read: textRead ?? (energyType ? { name: `${energyType} Energy`, similarity: 0.99 } : undefined),
+    read:
+      pictureRead ??
+      textRead ??
+      (energyType ? { name: `${energyType} Energy`, similarity: 0.99 } : undefined),
     // why: the art hash samples from the card's printed top, so an upside-down card hashes the wrong end.
     artHash: input.upsideDown ? undefined : photo.artHash,
     border: readCardBorder(photo.regionColors),
@@ -305,7 +339,12 @@ export function judgeScanFrame(input: {
   lockedSet: string
   resolved: Pick<
     ResolvedScanPrinting,
-    "printing" | "alternates" | "artHashSelected" | "signatureSelected" | "setYears"
+    | "printing"
+    | "alternates"
+    | "artHashSelected"
+    | "signatureSelected"
+    | "pictureSelected"
+    | "setYears"
   >
   detected: boolean
 }) {
@@ -317,17 +356,16 @@ export function judgeScanFrame(input: {
     Boolean(resolved.printing) &&
     bottomHint.collectorNumber?.trim().toUpperCase() ===
       resolved.printing?.collectorNumber?.trim().toUpperCase()
-  const layoutSuspect = codeInTitleBand(
-    frame.frameHint,
-    frame.rowsFromCardTop,
-    profile,
-    frame.hasBottomLines,
-  )
+  // why: both checks catch text from the wrong card or place, and a sure picture already names the card in view.
+  const layoutSuspect =
+    !resolved.pictureSelected &&
+    codeInTitleBand(frame.frameHint, frame.rowsFromCardTop, profile, frame.hasBottomLines)
   const tokenNameAndCode =
     confirmedCode &&
     !frame.usedCollectorFallback &&
     isGundamTokenCode(resolved.printing?.collectorNumber)
   const artRefuted =
+    !resolved.pictureSelected &&
     !tokenNameAndCode &&
     artRefutesCode({
       artHash: frame.artHash,
@@ -379,7 +417,7 @@ export function judgeScanFrame(input: {
       artRefuted,
       ambiguousIdentity,
       confirmedCode,
-      artHashSelected: resolved.artHashSelected,
+      artHashSelected: resolved.artHashSelected || Boolean(resolved.pictureSelected),
     })
   // why: Pokémon packs give each stamped or promo variant its own cardId, so variants sharing a name, set and number are one card in several printings.
   const viableCards = new Set(
@@ -416,13 +454,18 @@ export function printingCertainty(input: {
   evidence: PrintingEvidence
   resolved: Pick<
     ResolvedScanPrinting,
-    "printing" | "alternates" | "artHashSelected" | "signatureSelected" | "setYears"
+    | "printing"
+    | "alternates"
+    | "artHashSelected"
+    | "signatureSelected"
+    | "pictureSelected"
+    | "setYears"
   >
 }) {
   const { game, resolved } = input
   const printing = resolved.printing
   if (!printing) return { printing: "none" as const, viablePrintings: [] as string[] }
-  if (resolved.signatureSelected || resolved.artHashSelected)
+  if (resolved.pictureSelected || resolved.signatureSelected || resolved.artHashSelected)
     return { printing: "confirmed" as const, viablePrintings: [printing.printingId] }
   const floor = PRINTING_EVIDENCE_RANK[input.evidence]
   // why: printingEvidence queries set years on each call, so rows reuse the years resolution already read.

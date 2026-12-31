@@ -458,6 +458,13 @@ export default {
     loading: "جارٍ تحميل أسماء البطاقات…",
     catalogOffline: "اتصل بالإنترنت لجلب أسماء البطاقات",
     catalogRetry: "فشل التنزيل. أعد المحاولة",
+    matching: {
+      downloading: "مطابقة أفضل: {{share, percent}}",
+      needsWifi: "تتطلب المطابقة الأفضل شبكة Wi-Fi",
+      useMobileData: "استخدم بيانات الجوال ({{megabytes}} ميجابايت)",
+      ready: "المطابقة الأفضل جاهزة",
+      failed: "توقف التنزيل",
+    },
     unsure: "أبقِ البطاقة مسطحة",
     same: "اضغط لنسخة أخرى",
     added: "تمت الإضافة",

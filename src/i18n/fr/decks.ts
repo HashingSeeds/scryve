@@ -457,6 +457,13 @@ export default {
     loading: "Chargement des noms de cartes…",
     catalogOffline: "Connectez-vous pour obtenir les noms de cartes",
     catalogRetry: "Échec du téléchargement. Réessayer",
+    matching: {
+      downloading: "Reconnaissance améliorée : {{share, percent}}",
+      needsWifi: "Reconnaissance améliorée : Wi-Fi requis",
+      useMobileData: "Utiliser les données mobiles ({{megabytes}} Mo)",
+      ready: "Reconnaissance améliorée prête",
+      failed: "Téléchargement interrompu",
+    },
     unsure: "Tenez la carte à plat",
     same: "Touchez pour une autre",
     added: "Ajoutée",

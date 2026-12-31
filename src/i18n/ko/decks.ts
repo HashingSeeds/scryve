@@ -425,6 +425,13 @@ export default {
     loading: "카드 이름 불러오는 중…",
     catalogOffline: "온라인에 연결해 카드 이름을 받으세요",
     catalogRetry: "다운로드 실패. 다시 시도",
+    matching: {
+      downloading: "정밀 인식: {{share, percent}}",
+      needsWifi: "정밀 인식에 Wi-Fi 필요",
+      useMobileData: "모바일 데이터 사용 ({{megabytes}} MB)",
+      ready: "정밀 인식 준비됨",
+      failed: "다운로드 중단됨",
+    },
     unsure: "카드를 평평하게 대세요",
     same: "탭하여 한 장 더 추가하세요",
     added: "추가됨",

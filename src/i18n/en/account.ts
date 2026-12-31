@@ -168,7 +168,9 @@ const account = {
     mobileData: {
       label: "Download game files on mobile data",
       helper:
-        "When off, files that improve rules search wait for Wi-Fi. Storage used: {{megabytes}} MB.",
+        "When off, files that improve rules search and card scanning wait for Wi-Fi. Storage used: {{megabytes}} MB.",
+      // Under the switch while those files download. {{share}} is how much has downloaded, such as 42%.
+      downloading: "Downloading: {{share, percent}}",
     },
     syncStats: {
       // Playful name for a hidden switch that shows technical timing numbers on the game board.

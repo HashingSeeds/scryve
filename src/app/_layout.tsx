@@ -25,13 +25,13 @@ import { installPerfObservers, recordWebColdStart } from "@/devtools/perfMetrics
 import { logRuntimeIdentity } from "@/devtools/runtimeIdentity"
 import { AccountDeletionSessionGuard } from "@/features/auth/AccountDeletionSessionGuard"
 import { CloudProviders } from "@/features/auth/AuthContext"
+import { GameFilesSync } from "@/features/downloads/GameFilesSync"
 import { LocalGameClaimPrompt } from "@/features/game/LocalGameClaimPrompt"
 import { LaunchFallback } from "@/features/launch/LaunchFallback"
 import { useLaunchReadiness } from "@/features/launch/useLaunchReadiness"
 import { AccountLegalAcceptance } from "@/features/legal/AccountLegalAcceptance"
 import { PushDeviceSync } from "@/features/notifications/PushDeviceSync"
 import { QuickActionsSync } from "@/features/quickActions/QuickActionsSync"
-import { RulesSearchSync } from "@/features/rules/RulesSearchSync"
 import { RulesSourcesSync } from "@/features/rules/RulesSourcesSync"
 import { reloadApp } from "@/features/updates/appUpdate"
 import { RestartCurtain } from "@/features/updates/RestartCurtain"
@@ -111,7 +111,7 @@ function Root() {
               {postInteractive ? <PushDeviceSync /> : null}
               {postInteractive ? <QuickActionsSync /> : null}
               {postInteractive ? <RulesSourcesSync /> : null}
-              {postInteractive ? <RulesSearchSync /> : null}
+              {postInteractive ? <GameFilesSync /> : null}
               <LocalGameClaimPrompt />
               <AppStack />
               {postInteractive ? <UpdateReadyToastWithForegroundChecks /> : null}

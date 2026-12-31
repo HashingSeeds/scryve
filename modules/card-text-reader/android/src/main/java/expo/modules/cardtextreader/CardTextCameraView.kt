@@ -69,6 +69,9 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
   private val japaneseOcr = JapaneseOcrController.shared(context)
   private val analysisExecutor = Executors.newSingleThreadExecutor()
+  private val matchingExecutor = Executors.newSingleThreadExecutor()
+  private var matcherFiles: ScanModelFiles? = null
+  private var matcher: CardMatcher? = null
   private val motionGate = CardMotionGate()
   private val acquisitionTimer = CardAcquisitionTimer()
   private var lastAcceptedToken = 0
@@ -195,6 +198,16 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
 
   fun setArtBand(raw: Map<String, Double>?) {
     artBand = if (raw == null) null else parseScanBands(listOf(raw))?.singleOrNull()
+  }
+
+  internal fun setScanModel(files: ScanModelFiles?) {
+    if (released) return
+    matchingExecutor.execute {
+      if (files == matcherFiles) return@execute
+      matcherFiles = files
+      matcher?.close()
+      matcher = files?.let { runCatching { CardMatcher(it) }.getOrNull() }
+    }
   }
 
   fun setCapture(raw: Map<String, Any>?) {
@@ -507,7 +520,13 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
           }
         }.getOrNull()
       }
-      Tasks.whenAllComplete(jobs.map { it.third })
+      // why: leaving the scanner can shut the executor down first, and a throw here would leave the frame open.
+      val matching = runCatching {
+        Tasks.call(matchingExecutor) {
+          matcher?.read(image, frame.width, frame.height, rotation, card.corners)
+        }
+      }.getOrElse { Tasks.forResult(null) }
+      Tasks.whenAllComplete(jobs.map { it.third } + matching)
         .addOnCompleteListener {
           try {
             if (!active) return@addOnCompleteListener
@@ -554,6 +573,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
             if (artHash != null) photo["artHash"] = artHash
             if (faceSignatureFields != null) photo.putAll(faceSignatureFields)
             if (energy != null) photo["energy"] = energy
+            if (matching.isSuccessful) matching.result?.let(photo::putAll)
             if (capture != null) photo["capture"] = capture
             if (regionColors != null) photo["regionColors"] = regionColors
             if (pendingSceneChanged) {
@@ -730,6 +750,11 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     useCases?.let { group -> cameraProvider?.unbind(*group.useCases.toTypedArray()) }
     recognizer.close()
     analysisExecutor.shutdown()
+    matchingExecutor.execute {
+      matcher?.close()
+      matcher = null
+    }
+    matchingExecutor.shutdown()
   }
 }
 

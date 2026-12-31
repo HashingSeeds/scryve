@@ -4,9 +4,10 @@ import path from "node:path"
 
 import { publishRulesSearch } from "./rulesSearch"
 import {
-  RULES_SEARCH_MANIFEST_PATH,
-  rulesSearchFilePath,
-} from "../../../convex/lib/rulesSearchFiles"
+  GAME_FILE_FOLDERS,
+  gameFilePath,
+  gameFilesManifestPath,
+} from "../../../convex/lib/gameFiles"
 
 const folder = mkdtempSync(path.join(tmpdir(), "rules-search-"))
 for (const name of ["search-encoder.tflite", "mtg.vectors", "fab.vectors"])
@@ -21,7 +22,7 @@ const base = {
 
 it("uploads only new files, and the manifest last", async () => {
   const manifest = await publishRulesSearch({ ...base, dryRun: true })
-  const model = rulesSearchFilePath(manifest.model.id)
+  const model = gameFilePath(GAME_FILE_FOLDERS.rulesSearch, manifest.model.id)
   const sent: string[] = []
   await publishRulesSearch({
     ...base,
@@ -34,8 +35,8 @@ it("uploads only new files, and the manifest last", async () => {
     },
   })
   expect(sent).toEqual([
-    rulesSearchFilePath(manifest.games.mtg.id),
-    rulesSearchFilePath(manifest.games.fab.id),
-    RULES_SEARCH_MANIFEST_PATH,
+    gameFilePath(GAME_FILE_FOLDERS.rulesSearch, manifest.games.mtg.id),
+    gameFilePath(GAME_FILE_FOLDERS.rulesSearch, manifest.games.fab.id),
+    gameFilesManifestPath(GAME_FILE_FOLDERS.rulesSearch),
   ])
 })

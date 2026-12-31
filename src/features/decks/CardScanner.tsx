@@ -74,6 +74,7 @@ import {
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
 import { PricedDetail, PriceText } from "@/features/collection/MissingPrice"
 import { useOtherStores } from "@/features/collection/otherStores"
+import { nameFromPicture } from "@/features/collection/pictureMatch"
 import { copyVariant, finishChoicesForPrinting } from "@/features/collection/printingFinishes"
 import {
   PrintingPickerSheet,
@@ -126,6 +127,7 @@ import {
   type AutoFinishLabel,
   type FoilFeatureAccumulator,
 } from "./foilFeatures"
+import { newShineWatch, SHINE_COLUMNS, SHINE_ROWS, watchShine } from "./foilShine"
 import {
   applyPokemonScanBandLanguages,
   dismissLanguageMismatchHint,
@@ -138,6 +140,7 @@ import {
 } from "./languageMismatchHint"
 import { isLookedFor, LOOKING_FOR_FILTERS, needsCardFile } from "./lookingFor"
 import { LookingForPage } from "./LookingForPage"
+import { addPictureRead, newPictureReads } from "./pictureReads"
 import { createScanAnalyticsController, type ScanAnalyticsSnapshot } from "./scanAnalytics"
 import {
   assessScanConfidence,
@@ -179,6 +182,8 @@ import {
   type FrameCue,
   type RawFrameStatus,
 } from "./scanFrameCue"
+import { useScanModel } from "./scanModel"
+import { ScanModelDownload } from "./ScanModelDownload"
 import type { PrintingEvidence } from "./scanReconcile"
 import {
   holdCameraAdd,
@@ -189,11 +194,13 @@ import {
   newScanSession,
   nextUpsideDown,
   noteAccepted,
+  planShineUpgrade,
   releaseHeld,
   rememberPickedSet,
   sameCardName,
   stepScanSession,
   visualPickOf,
+  type ScanSessionContext,
   type ScanUpgrade,
   type VisualPick,
 } from "./scanSession"
@@ -208,6 +215,7 @@ import {
   getJapaneseOcrStatus,
   prepareScanHaptics,
   scanHaptic,
+  scorePrintings,
   type ScanHaptic,
   supportsJapaneseCardText,
   type CardCameraCapabilities,
@@ -304,6 +312,7 @@ type ScannedCard = CardNameMatch & {
   symbolOnly?: boolean
   looked?: "matched" | "skipped"
   confidence?: ScanConfidence
+  closestPrintings?: string[]
   state: "adding" | "retrying" | "added" | "failed"
 }
 type CameraAddTally = {
@@ -973,6 +982,18 @@ function ScanSession({
   const [capabilities, setCapabilities] = useState<CardCameraCapabilities>()
   const [finish, setFinish] = useState<CardFinish>("nonfoil")
   const [finishLocked, setFinishLocked] = useState(false)
+  const scanModel = useScanModel(catalogGame)
+  const pictureReads = useRef(newPictureReads())
+  const shineWatch = useRef(newShineWatch())
+  const watchesShine = usesMtgFoilStar && torchLevel > 0.001 && !finishLocked
+  const scanModelProp = useMemo(
+    () =>
+      scanModel && {
+        ...scanModel,
+        ...(watchesShine ? { colorColumns: SHINE_COLUMNS, colorRows: SHINE_ROWS } : {}),
+      },
+    [scanModel, watchesShine],
+  )
   const [condition, setCondition] = useState<CardCondition>("NM")
   const [setLock, setSetLock] = useState(initialSetLock?.toUpperCase() ?? "")
   const lockedSet = looking ? "" : setLock.trim().toUpperCase()
@@ -1592,7 +1613,7 @@ function ScanSession({
   }
 
   function applyUpgrade(
-    { last, next, refined, change, language }: ScanUpgrade,
+    { last, next, refined, change, language, fromShine }: ScanUpgrade,
     bottomHint: CollectorHint,
   ) {
     const scan = scanState.current
@@ -1651,7 +1672,7 @@ function ScanSession({
       const nextConfidence = refineScanConfidence(tally.confidence, {
         printingConfirmed: refined?.printing === "confirmed" || next.evidence === "setAndNumber",
         printingAmbiguous: refined?.printing === "ambiguous",
-        finishConfirmed: finishUpgraded,
+        finishConfirmed: finishUpgraded && !fromShine,
         finishLocked,
       })
       if (nextConfidence !== tally.confidence) {
@@ -1888,6 +1909,21 @@ function ScanSession({
     const upsideDown = nextUpsideDown(photo, cardUpsideDown)
     if (upsideDown !== cardUpsideDown) setCardUpsideDown(upsideDown)
     const framing = { view: view.current, frame }
+    const pictureRead = upsideDown
+      ? undefined
+      : addPictureRead(
+          pictureReads.current,
+          photo.picture,
+          photo.nearest?.[0]?.score ?? 0,
+          Date.now(),
+        )
+    const picture =
+      scanModel && pictureRead && photo.nearest
+        ? {
+            score: (ids: readonly string[]) => scorePrintings(scanModel.cards, pictureRead, ids),
+            nearest: photo.nearest,
+          }
+        : undefined
     const frameRead = readScanFrame({
       game: catalogGame,
       profile: scanProfile,
@@ -1897,6 +1933,7 @@ function ScanSession({
       photo,
       framing,
       upsideDown,
+      pictureName: picture && (() => nameFromPicture(catalogGame, picture)),
       lookup,
     })
     frameSignature.current = frameRead.faceSignature
@@ -1910,19 +1947,20 @@ function ScanSession({
     const scan = scanState.current
     const heldBefore = scan.held
     const heldScanBefore = scan.heldScanId
+    const scanContext: ScanSessionContext = {
+      game: catalogGame,
+      profile: scanProfile,
+      hasNameIndex: Boolean(effectiveNameIndex),
+      lockedSet,
+      finish,
+      finishLocked,
+      condition,
+      canUpdateLanguage: namesOnly || Boolean(onUpdatePrinting),
+    }
     const step = stepScanSession(
       scan,
-      {
-        game: catalogGame,
-        profile: scanProfile,
-        hasNameIndex: Boolean(effectiveNameIndex),
-        lockedSet,
-        finish,
-        finishLocked,
-        condition,
-        canUpdateLanguage: namesOnly || Boolean(onUpdatePrinting),
-      },
-      { read: frameRead, photo, upsideDown, now, lookup },
+      scanContext,
+      { read: frameRead, photo, upsideDown, now, lookup, picture },
       (upgrade) =>
         applyUpgrade(
           upgrade,
@@ -1931,6 +1969,17 @@ function ScanSession({
             : frameRead.frameHint,
         ),
     )
+    // why: only a frame that read as the held card counts, so a card sliding over it can't pass for shine.
+    if (
+      watchesShine &&
+      !upsideDown &&
+      step.kind === "held" &&
+      scan.heldScanId !== undefined &&
+      watchShine(shineWatch.current, scan.heldScanId, photo.colors, now)
+    ) {
+      const shone = planShineUpgrade(scan, scanContext, now)
+      if (shone) applyUpgrade(shone, frameRead.frameHint)
+    }
     const cameBack =
       step.kind === "held"
         ? unreadSince.current !== undefined && now - unreadSince.current >= REPEAT_GAP_MS
@@ -2213,7 +2262,7 @@ function ScanSession({
         fromUser: false,
         candidates,
       })
-      updateCard(existing.id, { confidence })
+      updateCard(existing.id, { confidence, closestPrintings: resolved.closestPrintings })
       noteAccepted(
         scan,
         {
@@ -2259,6 +2308,7 @@ function ScanSession({
         retailCents: resolved.price.retailCents,
         buylistCents: resolved.price.buylistCents,
         confidence,
+        closestPrintings: resolved.closestPrintings,
       },
       {
         evidence: judgment.evidence,
@@ -3555,6 +3605,7 @@ function ScanSession({
                   Boolean(systemCaps.faceSignatures) || systemCaps.finishes.includes("foil")
                 }
                 energySymbols={scanProfile === "pokemon_tcg"}
+                scanModel={scanModelProp}
                 capture={capture}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}
                 onText={(event) => {
@@ -3582,6 +3633,7 @@ function ScanSession({
                 accessibilityElementsHidden={reviewing}
                 importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
               >
+                <ScanModelDownload key={catalogGame} game={catalogGame} />
                 {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
                 <View
                   style={$readout}
@@ -4478,7 +4530,7 @@ function ScanSession({
           cardName={pickingPrinting?.card.name ?? ""}
           cardId={pickingPrinting?.card.cardId}
           selectedPrintingId={pickingPrinting?.card.printingId}
-          likelyPrintingIds={pickingPrinting?.likely}
+          likelyPrintingIds={pickingPrinting?.likely ?? pickingPrinting?.card.closestPrintings}
           initialFinish={pickingPrinting?.finish ?? pickingPrinting?.card.finish}
           initialCondition={pickingPrinting?.card.condition}
           commitOnSelect

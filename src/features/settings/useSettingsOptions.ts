@@ -4,12 +4,10 @@ import { supportsAlternateIcons } from "expo-alternate-app-icons"
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { useOtherStores } from "@/features/collection/otherStores"
+import { useDownloadsOnMobileData } from "@/features/downloads/mobileData"
 import { pushSupported } from "@/features/notifications/device"
 import { usePushPref } from "@/features/notifications/prefs"
-import {
-  rulesSearchSupported,
-  useDownloadsOnMobileData,
-} from "@/features/rules/rulesSearchDownload"
+import { rulesSearchFiles } from "@/features/rules/rulesSearchFiles"
 
 import type { SettingsOptions } from "./settingsItems"
 
@@ -28,7 +26,7 @@ export function useSettingsOptions(): SettingsOptions {
     () => ({
       appIcon: supportsAlternateIcons,
       blockedPlayers: hasCloudSession,
-      mobileData: rulesSearchSupported ? mobileData : undefined,
+      mobileData: rulesSearchFiles.supported ? mobileData : undefined,
       otherStores,
       notifications: notifies
         ? { feedbackReplies, renewalReminders: renews ? renewalReminders : undefined }

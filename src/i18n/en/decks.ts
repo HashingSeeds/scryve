@@ -543,6 +543,18 @@ const decks = {
     catalogOffline: "Go online to get card names",
     // Button in the card scanner when downloading card names failed and the user can tap to try again.
     catalogRetry: "Download failed. Retry",
+    // One line above the camera view while the phone downloads files that help the scanner tell which printing a card is. Scanning already works without them, so nothing here says to wait.
+    matching: {
+      // {{share}} is how much has downloaded, such as 42%.
+      downloading: "Better matching: {{share, percent}}",
+      // Shown on mobile data, next to the button "Use mobile data".
+      needsWifi: "Better matching needs Wi-Fi",
+      // Button that downloads the files now, without waiting for Wi-Fi. {{megabytes}} is their size.
+      useMobileData: "Use mobile data ({{megabytes}} MB)",
+      ready: "Better matching ready",
+      // Shown next to a "Retry" button.
+      failed: "Download stopped",
+    },
     // Short in-frame hint shown only after holding a card that could not be read for over a second.
     unsure: "Hold card flat",
     // Short in-frame prompt while the card that was just added is still in view.

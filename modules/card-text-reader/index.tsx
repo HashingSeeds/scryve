@@ -51,6 +51,9 @@ export type CardAcquisitionTiming = {
   firstBandOcrMs?: (number | null)[]
 }
 
+type SignedBytesHex = string
+type RgbGridHex = string
+
 export type CardPhotoText = {
   width: number
   height: number
@@ -74,6 +77,11 @@ export type CardPhotoText = {
   cardCorners?: Point[]
   // why: native sends this once when motion settles into a new scene, so orientation can reset per card.
   sceneChanged?: boolean
+  // why: these come only while a scan model is set, and binaries from before it omit them.
+  picture?: SignedBytesHex
+  nearest?: { id: string; score: number }[]
+  colors?: RgbGridHex
+  pictureMs?: number
   capture?: CardCaptureNote
   detection?: { rectangles: CardRectangle[]; thermal?: "nominal" | "fair" | "serious" | "critical" }
 }
@@ -96,6 +104,13 @@ export type CardCameraCapabilities = {
   nativeScan?: number
 }
 
+export type ScanModel = {
+  model: string
+  cards: string
+  colorColumns?: number
+  colorRows?: number
+}
+
 type CardTextCameraProps = ViewProps & {
   active: boolean
   guide?: Point & { width: number; height: number }
@@ -110,6 +125,7 @@ type CardTextCameraProps = ViewProps & {
   artBand?: CardScanBand
   faceSignatures?: boolean
   energySymbols?: boolean
+  scanModel?: ScanModel
   capture?: CardCaptureOptions
   colorRegions?: readonly CardColorRegion[]
   onText: (event: { nativeEvent: CardPhotoText }) => void
@@ -126,6 +142,8 @@ type CardTextReaderModule = {
   zipDirectory?: (from: string, to: string) => Promise<void>
   getJapaneseOcrStatus?: () => Promise<JapaneseOcrStatus>
   downloadJapaneseOcr?: () => Promise<void>
+  scanModelFolder?: string
+  scorePrintings?: (cards: string, picture: string, ids: readonly string[]) => (number | null)[]
 }
 export type ScanHaptic = "added" | "rejected" | "match"
 
@@ -133,6 +151,11 @@ const nativeModule = requireOptionalNativeModule<CardTextReaderModule>("CardText
 
 /** why: null on web, Jest, and binaries built before the module existed. */
 export const canReadCardText = nativeModule !== null
+
+export const scanModelFolder = nativeModule?.scanModelFolder
+
+export const scorePrintings = (cards: string, picture: string, ids: readonly string[]) =>
+  nativeModule?.scorePrintings?.(cards, picture, ids).map((score) => score ?? undefined) ?? []
 
 /** why: updates reach binaries from before scans could be recorded. */
 export const canCaptureScans = Boolean(nativeModule?.canCaptureScans)

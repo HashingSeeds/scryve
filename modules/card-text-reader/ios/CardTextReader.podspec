@@ -12,6 +12,8 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
+  # why: same pin as RuleEncoder, so CocoaPods links one copy.
+  s.dependency 'TensorFlowLiteC', '2.17.0'
 
   # Swift/Objective-C compatibility
   s.pod_target_xcconfig = {
