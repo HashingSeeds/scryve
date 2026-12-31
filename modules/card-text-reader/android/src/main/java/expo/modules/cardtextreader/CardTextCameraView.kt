@@ -27,6 +27,7 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.view.PreviewView
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
@@ -528,12 +529,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
             frame.close()
             return
           }
-          if (fields != null) {
-            val full = fields.toMutableMap()
-            val picture = (full["picture"] as? String)?.let { pictureBytes(it) }
-            if (picture != null) matcher?.nearest(picture)?.let { full["nearest"] = it }
-            precomputedMatch = full
-          }
+          precomputedMatch = fields
         }
       }
       val crops = cropCardBands(card.corners, frame.width, frame.height, rotation, READ_MARGIN, bands)
@@ -588,7 +584,16 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
         cardPixels?.let { (_, pixels) -> colorRegionCells(regions, card.corners, pixels) }
       }
       // why: leaving the scanner can shut the executor down first, and a throw here would leave the frame open.
-      val matching = precomputedMatch?.let { Tasks.forResult(it) } ?: runCatching {
+      val matching: Task<Map<String, Any>?> = precomputedMatch?.let { fields ->
+        runCatching {
+          Tasks.call(matchingExecutor) {
+            val full = fields.toMutableMap()
+            val picture = (full["picture"] as? String)?.let { pictureBytes(it) }
+            if (picture != null) matcher?.nearest(picture)?.let { full["nearest"] = it }
+            full as Map<String, Any>?
+          }
+        }.getOrElse { Tasks.forResult(fields) }
+      } ?: runCatching {
         Tasks.call(matchingExecutor) {
           matcher?.read(
             image,

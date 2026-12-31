@@ -3,11 +3,12 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { catalogGame } from "./game"
 import { catalogIndex, hydrateCatalog, tokenNameIndex, toPhoto, type ReplayRecord } from "./match"
 import { openCardPictures } from "./pictures"
+import { isSameCardFrame, type SameCardReference } from "./sameCard"
 import { createScanCatalogLookup } from "../../src/features/collection/catalogSync"
 import { nameFromPicture, type NearestPicture } from "../../src/features/collection/pictureMatch"
 import type { CollectorScanProfile } from "../../src/features/decks/cardScan"
 import { addPictureRead, newPictureReads } from "../../src/features/decks/pictureReads"
-import { FULL_FOCUS, scanFocus, type SameCardReference } from "../../src/features/decks/scanFocus"
+import { FULL_FOCUS, scanFocus } from "../../src/features/decks/scanFocus"
 import { readScanFrame } from "../../src/features/decks/scanFrame"
 import {
   holdCameraAdd,
@@ -27,6 +28,7 @@ export type SessionFrame = ReplayRecord & {
   at: number
   sceneChanged?: boolean
   picture?: string
+  art?: string
   nearest?: NearestPicture[]
 }
 
@@ -49,26 +51,6 @@ export type SessionOutcome = {
   profile: CollectorScanProfile
   adds: SessionAdd[]
   frames: { at: number; kind: ScanStep["kind"]; name?: string }[]
-}
-
-// why: the recordings store each frame's picture fingerprint but not the art thumbnail; compare pictures as native does when the art is unclear.
-const SAME_CARD_PICTURE = 0.5
-
-function pictureSimilarity(a: string | undefined, b: string | undefined) {
-  if (!a || !b || a.length !== 512 || b.length !== 512) return 0
-  let dot = 0
-  let aa = 0
-  let bb = 0
-  for (let i = 0; i < 256; i += 1) {
-    const x = Number.parseInt(a.slice(i * 2, i * 2 + 2), 16)
-    const y = Number.parseInt(b.slice(i * 2, i * 2 + 2), 16)
-    const sx = x > 127 ? x - 256 : x
-    const sy = y > 127 ? y - 256 : y
-    dot += sx * sy
-    aa += sx * sx
-    bb += sy * sy
-  }
-  return aa > 0 && bb > 0 ? dot / Math.sqrt(aa * bb) : 0
 }
 
 // why: adds take the live queued-add path, where every late upgrade lands; a deck that refuses an upgrade is a live-only effect.
@@ -115,11 +97,7 @@ export function replaySession(
   for (const frame of frames.filter((item) => !item.profile || item.profile === profile)) {
     const watching = Boolean(focus.sameCard)
     if (focus.sameCard) {
-      if (
-        frame.cardCorners &&
-        frame.picture &&
-        pictureSimilarity(sameCard?.picture, frame.picture) >= SAME_CARD_PICTURE
-      ) {
+      if (frame.cardCorners && frame.picture && sameCard && isSameCardFrame(sameCard, frame)) {
         const step = sameCardStep(state, frame.at)
         if (step) {
           focus = scanFocus(step, state, frame.at, false, sameCard)
@@ -173,7 +151,8 @@ export function replaySession(
       },
       applyUpgrade,
     )
-    if (step.kind === "held" && frame.picture) sameCard = { picture: frame.picture }
+    if (step.kind === "held" && frame.picture)
+      sameCard = { picture: frame.picture, ...(frame.art ? { art: frame.art } : {}) }
     else if (!state.held) sameCard = undefined
     focus = scanFocus(step, state, frame.at, false, sameCard)
     log.push({ at: frame.at, kind: step.kind, name: step.match?.name })

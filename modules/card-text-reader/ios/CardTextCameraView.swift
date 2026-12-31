@@ -1059,15 +1059,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
               colors: fields["colors"] as? String)
             return
           }
-          if var full = fields {
-            if let pictureHex = full["picture"] as? String,
-              let picture = pictureBytes(pictureHex),
-              let nearest = matcher?.nearest(picture)
-            {
-              full["nearest"] = nearest
-            }
-            precomputedPicture = full
-          }
+          precomputedPicture = fields
         }
       }
     }
@@ -1076,7 +1068,19 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
 
     if let card {
       let quad = card.corners
-      if precomputedPicture == nil {
+      if let fields = precomputedPicture {
+        if let pictureHex = fields["picture"] as? String,
+          let bytes = pictureBytes(pictureHex)
+        {
+          matching.async(group: matched) { [weak self] in
+            var full = fields
+            if let nearest = self?.matcher?.nearest(bytes) {
+              full["nearest"] = nearest
+            }
+            picture = full
+          }
+        }
+      } else {
         matching.async(group: matched) { [weak self] in
           picture = self?.matcher?.read(
             buffer, corners: quad, colorsOnly: !readsPicture, includeNearest: true)
