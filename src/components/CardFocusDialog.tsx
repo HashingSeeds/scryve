@@ -727,7 +727,7 @@ export function CardFocusDialog({
             />
           )}
           {showCycler && focusedPrinting ? (
-            <View style={themed($printingBar)}>
+            <View style={[themed($printingBar), { width: focusedImageWidth }]}>
               {hasOtherPrintings ? (
                 <PressableIcon
                   testID="card-focus-printing-prev"
@@ -1073,6 +1073,7 @@ const $quantityButton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingHorizontal: spacing.sm,
 })
 const $printingBar: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  alignSelf: "center",
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.xs,

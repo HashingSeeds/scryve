@@ -123,6 +123,18 @@ it("opens before reading token names, then waits for them to read a card", async
   expect(addCards).toHaveBeenCalledTimes(1)
 })
 
+it("toggles the torch between off and its dim level", async () => {
+  const { view } = await scanFrames(false, [])
+  expect(mockCamera.torch).toBe(false)
+  expect(mockCamera.torchLevel).toBe(0)
+  fireEvent.press(view.getByTestId("card-scan-torch"))
+  expect(mockCamera.torch).toBe(true)
+  expect(mockCamera.torchLevel).toBe(0.2)
+  fireEvent.press(view.getByTestId("card-scan-torch"))
+  expect(mockCamera.torch).toBe(false)
+  expect(mockCamera.torchLevel).toBe(0)
+})
+
 it("checks the printing of an owned card", async () => {
   const { view, addCards } = await scanSolRing(false)
   expect(addCards).toHaveBeenCalledTimes(1)
