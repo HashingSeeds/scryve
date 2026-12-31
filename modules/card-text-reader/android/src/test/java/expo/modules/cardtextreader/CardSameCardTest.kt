@@ -26,7 +26,7 @@ class CardSameCardTest {
   }
 
   @Test fun `art similarity removes each channel's mean and ignores lighting offset`() {
-    val a = ByteArray([20, 30, 40, 60, 50, 40, 20, 30, 40].map { it.toByte() }.toByteArray())
+    val a = byteArrayOf(20, 30, 40, 60, 50, 40, 20, 30, 40)
     val b = ByteArray(a.size) { (a[it].toInt() + 25).toByte() }
     assertEquals(1.0, artSimilarity(a, b)!!, 1e-6)
     val flat = ByteArray(a.size) { 80 }
@@ -35,8 +35,8 @@ class CardSameCardTest {
   }
 
   @Test fun `picture similarity compares signed fingerprint bytes`() {
-    val a = ByteArray(PICTURE_SIZE) { (it - 128).toByte() }
-    val b = ByteArray(PICTURE_SIZE) { (-(it - 128)).toByte() }
+    val a = ByteArray(PICTURE_SIZE) { (it % 100 - 50).toByte() }
+    val b = ByteArray(PICTURE_SIZE) { (-(it % 100 - 50)).toByte() }
     assertEquals(1.0, sameCardPictureSimilarity(a, a)!!, 1e-6)
     assertEquals(-1.0, sameCardPictureSimilarity(a, b)!!, 1e-6)
     assertNull(sameCardPictureSimilarity(a, ByteArray(4)))

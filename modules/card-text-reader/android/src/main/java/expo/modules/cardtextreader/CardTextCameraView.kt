@@ -110,11 +110,11 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   @Volatile var bulkMode = false
   @Volatile var readsPicture = true
   @Volatile var readEveryMs = 0L
-  @Volatile var sameCard: SameCardReference? = null
+  @Volatile private var sameCard: SameCardReference? = null
   @Volatile private var matcherReady = false
   @Volatile private var colorColumns = 0
   @Volatile private var colorRows = 0
-  private var outlineMisses = 0
+  @Volatile private var outlineMisses = 0
   @Volatile var cardAspect = CARD_ASPECT
   @Volatile var configuredOcrBands: List<ScanBand> = DEFAULT_SCAN_BANDS
   @Volatile var artBand: ScanBand? = null
@@ -523,7 +523,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
           val picture = pictureHex?.let { pictureBytes(it) }
           val score = if (picture != null) sameCardPictureSimilarity(watch.picture, picture) else null
           if (score != null && score >= SAME_CARD_PICTURE_SAME) {
-            val colors = (fields["colors"] as? String) ?: if (colorColumns > 0 && colorRows > 0) {
+            val colors = (fields?.get("colors") as? String) ?: if (colorColumns > 0 && colorRows > 0) {
               cardPixels?.let { (_, pixels) -> hex(sameCardColors(card.corners, colorColumns, colorRows, pixels)) }
             } else {
               null
