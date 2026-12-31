@@ -5,7 +5,7 @@ import Animated, { type AnimatedStyle } from "react-native-reanimated"
 import { ChoiceButton } from "@/components/ChoiceButton"
 import { Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
-import { formatPercent, joinParts } from "@/i18n/format"
+import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
@@ -22,16 +22,7 @@ export const ON_CAMERA_FILL = "rgba(255,255,255,0.14)"
 export const CAMERA_HAIRLINE = "rgba(255,255,255,0.16)"
 const SCAN_FINISHES: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
 const SCAN_CONDITIONS: readonly CardCondition[] = ["NM", "LP", "MP", "HP", "DMG"]
-export const TORCH_LEVEL_STEPS = [0, 0.2, 0.5, 1] as const
-export function torchStepsFor(torchLevels: number): readonly number[] {
-  return torchLevels > 1 ? TORCH_LEVEL_STEPS : [0, 1]
-}
-
-export function nextTorchLevel(current: number, torchLevels: number): number {
-  const steps = torchStepsFor(torchLevels)
-  const next = steps.find((step) => step > current + 0.01)
-  return next ?? 0
-}
+export const TORCH_DIM_LEVEL = 0.2
 
 export type ScanDeck = {
   sections: readonly { id: string; label: string }[]
@@ -130,8 +121,7 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
 export function ScanRail({
   bottom,
   log,
-  torchLevel,
-  torchLevels,
+  torchOn,
   hasTorch = true,
   onTorch,
   language,
@@ -148,8 +138,7 @@ export function ScanRail({
     pulseStyle?: AnimatedStyle<ViewStyle>
     onPress: () => void
   }
-  torchLevel: number
-  torchLevels: number
+  torchOn: boolean
   hasTorch?: boolean
   onTorch: () => void
   language?: { code: string; active: boolean; accessibilityLabel: string }
@@ -158,14 +147,6 @@ export function ScanRail({
   onSettings?: () => void
 }) {
   const { theme } = useAppTheme()
-  const steps = torchStepsFor(torchLevels)
-  const lit = torchLevel > 0.001
-  const litStepIndex = lit
-    ? Math.max(
-        1,
-        steps.findIndex((step) => step >= torchLevel - 0.01),
-      )
-    : 0
   return (
     <View pointerEvents="box-none" style={[$railWrap, { bottom }]}>
       <View style={$rail}>
@@ -199,25 +180,15 @@ export function ScanRail({
             testID="card-scan-torch"
             accessibilityRole="button"
             accessibilityLabel={translate("decks:cardScan.torch")}
-            accessibilityValue={lit ? { text: formatPercent(torchLevel) } : undefined}
-            accessibilityState={{ selected: lit }}
+            accessibilityState={{ selected: torchOn }}
             style={$railButton}
             onPress={onTorch}
           >
-            <Icon icon="flash" size={22} color={lit ? theme.colors.tint : ON_CAMERA} />
-            {steps.length > 2 && lit ? (
-              <View style={$torchDots} pointerEvents="none">
-                {steps.slice(1).map((step, index) => (
-                  <View
-                    key={step}
-                    style={[
-                      $torchDot,
-                      index < litStepIndex ? { backgroundColor: theme.colors.tint } : $torchDotDim,
-                    ]}
-                  />
-                ))}
-              </View>
-            ) : null}
+            <Icon
+              icon={torchOn ? "flashFilled" : "flash"}
+              size={22}
+              color={torchOn ? theme.colors.tint : ON_CAMERA}
+            />
           </TouchableOpacity>
         ) : null}
         {language && onLanguage ? (
@@ -477,11 +448,7 @@ const $railButton: ViewStyle = {
   paddingHorizontal: 8,
   alignItems: "center",
   justifyContent: "center",
-  gap: 3,
 }
-const $torchDots: ViewStyle = { flexDirection: "row", gap: 3 }
-const $torchDot: ViewStyle = { width: 4, height: 4, borderRadius: 2 }
-const $torchDotDim: ViewStyle = { backgroundColor: CAMERA_HAIRLINE }
 export const $scanSheet: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.sm })
 const $choices: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
