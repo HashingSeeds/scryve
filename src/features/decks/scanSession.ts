@@ -118,6 +118,7 @@ export type ScanSessionState = {
   languageRead?: { key: string; last?: string; agreed?: string }
   agreeingReads?: { key: string; count: number }
   fanCandidate?: { key: string; since: number; interrupted?: boolean }
+  lastOutlined?: { name: string; at: number }
   tokenTitle?: { name: string; at: number }
   rivalToken?: string
   readSets: string[]
@@ -413,10 +414,12 @@ function identityMatches(identity: CardIdentity, rows: readonly CardIdentity[]) 
   )
 }
 
-function cardNumbers(profile: CollectorScanProfile, lines: readonly CardTextLine[]) {
+function cardStrips(profile: CollectorScanProfile, lines: readonly CardTextLine[]) {
+  const sets = new Set<string>()
   const numbers = new Set<string>()
   for (const line of lines) {
     const hint = collectorHintFromCardBottom([line.text], profile)
+    if (hint.setCode && hint.language) sets.add(hint.setCode.toLowerCase())
     if (
       hint.collectorNumber &&
       (printsMagicRarity([line.text]) ||
@@ -425,7 +428,7 @@ function cardNumbers(profile: CollectorScanProfile, lines: readonly CardTextLine
     )
       numbers.add(collectorKey(hint.collectorNumber))
   }
-  return numbers
+  return { sets, numbers }
 }
 
 function numberAndSetWithoutLanguage(profile: CollectorScanProfile, line: CardTextLine) {
@@ -898,6 +901,7 @@ export function stepScanSession(
   if (match)
     noteLanguageRead(state, scanFrameKey(profile, match.name, frameHint), frameHint.language)
   else state.languageRead = undefined
+  if (photo.cardCorners && match) state.lastOutlined = { name: match.name, at: now }
   const readLastFrame = state.lastFrameKey
   state.lastFrameKey = match && scanFrameKey(profile, match.name, frameHint)
   let identityCache: { name: string; rows: CardIdentity[] } | undefined
@@ -1121,11 +1125,26 @@ export function stepScanSession(
       ? heldPrinting
       : (tokenKey ?? scanFrameKey(profile, match.name, judgment.confirmedCode ? bottomHint : {}))
   if (state.fanCandidate && state.fanCandidate.key !== frameKey) state.fanCandidate = undefined
-  const fanNumbers =
+  const strips =
     profile === "magic" && !photo.cardCorners
-      ? cardNumbers(profile, frameRead.bottomLineObjects)
+      ? cardStrips(profile, frameRead.bottomLineObjects)
       : undefined
-  const fanFrame = Boolean(fanNumbers && match.similarity !== 1 && fanNumbers.size > 1)
+  const hasSetStrip = strips ? strips.sets.size > 0 : false
+  const hasNumberStrip = strips ? strips.numbers.size > 0 : false
+  // why: a fuzzy no-outline title with only half a collector strip is likely a card peeking in a fan, unless the same card was just outlined.
+  const weakNoOutline =
+    Boolean(strips) &&
+    !state.seenAt.has(frameKey) &&
+    match.similarity < 1 &&
+    hasSetStrip !== hasNumberStrip &&
+    !(
+      state.lastOutlined?.name === match.name &&
+      now - state.lastOutlined.at <= FAN_FRAME_PATIENCE_MS
+    ) &&
+    PRINTING_EVIDENCE_RANK[judgment.evidence] < PRINTING_EVIDENCE_RANK.setAndNumber
+  const fanFrame = Boolean(
+    strips && (strips.sets.size > 1 || strips.numbers.size > 1 || weakNoOutline),
+  )
   if (fanFrame) {
     if (state.fanCandidate?.key !== frameKey || state.fanCandidate.interrupted)
       state.fanCandidate = { key: frameKey, since: now }

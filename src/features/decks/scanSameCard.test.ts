@@ -196,7 +196,7 @@ it("defers a fan card until it stays in view", () => {
   expect(scan(fan, 1_800, state).kind).toBe("accept")
 })
 
-it("adds a clearly titled card from a fan frame", () => {
+it("defers a clearly titled card from a fan frame until it stays in view", () => {
   const state = newScanSession()
   const fan: CardPhotoText = {
     ...normal,
@@ -210,11 +210,11 @@ it("adds a clearly titled card from a fan frame", () => {
     ],
     bottomLines: [],
   }
-  expect(scan(fan, 1_000, state).kind).not.toBe("accept")
-  expect(scan(fan, 1_125, state).kind).toBe("accept")
+  expect(scan(fan, 1_000, state).kind).toBe("unread")
+  expect(scan(fan, 1_800, state).kind).toBe("accept")
 })
 
-it("does not treat one card's misread set line as a fan", () => {
+it("defers one card with a misread set line until it settles", () => {
   const state = newScanSession()
   const photo: CardPhotoText = {
     ...normal,
@@ -227,7 +227,8 @@ it("does not treat one card's misread set line as a fan", () => {
     ],
     bottomLines: [],
   }
-  expect(scan(photo, 1_000, state).kind).not.toBe("unread")
+  expect(scan(photo, 1_000, state).kind).toBe("unread")
+  expect(scan(photo, 1_800, state).kind).toBe("accept")
 })
 
 it("starts fan patience over after a frame has no match", () => {
@@ -254,4 +255,27 @@ it("starts fan patience over after a frame has no match", () => {
   expect(scan(other, 1_050, state).kind).toBe("unread")
   expect(scan(fan, 1_850, state).kind).toBe("unread")
   expect(scan(fan, 2_600, state).kind).toBe("accept")
+})
+
+it("defers a fuzzy no-outline read missing its collector number", () => {
+  const state = newScanSession()
+  const photo: CardPhotoText = {
+    ...normal,
+    cardCorners: undefined,
+    lines: [line("Sol Rlng", 20), line("FDN • EN", 822)],
+    bottomLines: [],
+  }
+  expect(scan(photo, 1_000, state).kind).toBe("unread")
+  expect(scan(photo, 1_800, state).kind).toBe("accept")
+})
+
+it("keeps a weak no-outline read after the same card was outlined", () => {
+  const state = newScanSession()
+  const photo: CardPhotoText = {
+    ...normal,
+    lines: [line("Sol Rlng", 20), line("FDN • EN", 822)],
+    bottomLines: [],
+  }
+  expect(scan(photo, 1_000, state).kind).toBe("steady")
+  expect(scan({ ...photo, cardCorners: undefined }, 1_125, state).kind).toBe("accept")
 })
