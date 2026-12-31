@@ -162,7 +162,7 @@ import {
   ON_CAMERA_DIM,
   $scanSheet,
   LastCardBar,
-  nextTorchLevel,
+  TORCH_DIM_LEVEL,
   type ScanBarItem,
   NewScanDefaults,
   ScanRail,
@@ -951,7 +951,8 @@ function ScanSession({
   const foilAccumulatorRef = useRef<{ key?: string; acc: FoilFeatureAccumulator }>({
     acc: newFoilFeatureAccumulator(),
   })
-  const [torchLevel, setTorchLevel] = useState(0)
+  const [torchOn, setTorchOn] = useState(false)
+  const torchLevel = torchOn ? TORCH_DIM_LEVEL : 0
   const [cardUpsideDown, setCardUpsideDown] = useState(false)
   const frameCueState = useRef(newFrameCueState())
   const lastFrameCueRef = useRef<FrameCue>({ kind: "none" })
@@ -2000,7 +2001,6 @@ function ScanSession({
     }
     const { match } = step
     if (match) setReadsLandText(isBasicLandName(match.name) && !frameRead.frameHint.setCode)
-    const torchOn = torchLevel > 0.001
     if (step.kind === "empty" && !scan.held) {
       setReadsLandText(false)
       foilAccumulatorRef.current = { acc: newFoilFeatureAccumulator() }
@@ -3602,7 +3602,7 @@ function ScanSession({
                 style={StyleSheet.absoluteFill}
                 active={scanning}
                 guide={frame}
-                torch={torchLevel > 0.001}
+                torch={torchOn}
                 torchLevel={torchLevel}
                 foilLanguages={usesMtgFoilStar ? COLLECTOR_LANGUAGES : undefined}
                 ocrBands={scanBands}
@@ -4042,14 +4042,12 @@ function ScanSession({
                     pulseStyle: pulsingSession,
                     onPress: () => setReviewing(true),
                   }}
-                  torchLevel={torchLevel}
-                  torchLevels={capabilities?.torchLevels ?? 1}
+                  torchOn={torchOn}
                   hasTorch={capabilities?.hasTorch ?? true}
                   onTorch={() =>
-                    setTorchLevel((level) => {
-                      const next = nextTorchLevel(level, capabilities?.torchLevels ?? 1)
-                      if (next > 0.001) session.current.usedTorch = true
-                      return next
+                    setTorchOn((on) => {
+                      if (!on) session.current.usedTorch = true
+                      return !on
                     })
                   }
                   language={

@@ -140,6 +140,7 @@ export const iconRegistry = {
 }
 
 const GLYPH_SIZE = 24
+const FLASH_PATH = "M13 2 4 14h7l-1 8 9-12h-7l1-8Z"
 
 /** why: stroked SVG stays crisp at any size without @2x/@3x assets. Every glyph shares the Svg's one stroke weight. */
 const glyphRegistry = {
@@ -195,7 +196,8 @@ const glyphRegistry = {
     </>
   ),
   history: () => <Path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4M12 7.5V12l3 2" />,
-  flash: () => <Path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />,
+  flash: () => <Path d={FLASH_PATH} />,
+  flashFilled: (color) => <Path d={FLASH_PATH} fill={color} />,
   events: () => (
     <>
       <Rect x={3.5} y={5} width={17} height={15.5} rx={2} />

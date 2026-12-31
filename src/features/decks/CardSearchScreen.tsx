@@ -2601,6 +2601,7 @@ export function CardSearch({
                 (collection?.renderEntry(item.owned) ?? null)
               ) : (
                 <SectionHeader
+                  inlineCount
                   style={themed($catalogLabel)}
                   label={translate("decks:collection.catalog")}
                   count={item.count}

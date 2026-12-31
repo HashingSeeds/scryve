@@ -449,6 +449,58 @@ describe("CardFocusDialog async details layout stability", () => {
     }
   })
 
+  it("bounds the printing bar to the sheet width on a narrow phone", () => {
+    const original = Dimensions.get("window")
+    const list = jest.spyOn(cardPricing, "listCardPrintings").mockReturnValue([
+      {
+        printingId: "a",
+        cardId: "a",
+        name: card.name,
+        setCode: "trk",
+        setName: "Star Trek",
+        collectorNumber: "38",
+        finishes: ["nonfoil"],
+      },
+      {
+        printingId: "b",
+        cardId: "b",
+        name: card.name,
+        setCode: "trk",
+        setName: "Star Trek",
+        collectorNumber: "39",
+        finishes: ["nonfoil"],
+      },
+    ] as ReturnType<typeof cardPricing.listCardPrintings>)
+    try {
+      act(() => Dimensions.set({ window: { ...original, width: 375, height: 812 } }))
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <CardFocusDialog
+            card={{ ...card, cardId: "a", printingId: "a" }}
+            pricing="prominent"
+            visible
+            onClose={jest.fn()}
+            onDismissed={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+      const bar = view.getByTestId("card-focus-printing-bar")
+      let row = bar.parent
+      while (row) {
+        const style = StyleSheet.flatten(row.props.style)
+        if (style?.flexDirection === "row" && style.gap === 8) break
+        row = row.parent
+      }
+      expect(StyleSheet.flatten(row?.props.style)).toMatchObject({
+        width: 375 - 48,
+        alignSelf: "center",
+      })
+    } finally {
+      act(() => Dimensions.set({ window: original }))
+      list.mockRestore()
+    }
+  })
+
   it("omits loading details copy when no details loader is supplied", () => {
     const view = render(
       <ThemeProvider initialContext="dark">
