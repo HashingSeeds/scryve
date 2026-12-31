@@ -1,5 +1,5 @@
 import { type ConvexTestHarness, makeConvexTest, signedIn } from "../test/convexTest"
-import { api } from "./_generated/api"
+import { api, internal } from "./_generated/api"
 import type { SyncRecord } from "./lib/sync"
 
 const RESOURCE = "https://scryve.test/mcp"
@@ -143,7 +143,14 @@ describe("deck MCP endpoint", () => {
     })
     const list = await rpc(actor, { jsonrpc: "2.0", id: 2, method: "tools/list" })
     const tools = (await list.json()).result.tools.map((tool: { name: string }) => tool.name)
-    expect(tools).toEqual(["list_decks", "get_deck", "search_cards", "owned_cards"])
+    expect(tools).toEqual([
+      "list_decks",
+      "get_deck",
+      "search_cards",
+      "owned_cards",
+      "create_deck",
+      "edit_deck_cards",
+    ])
     const badVersion = await rpc(
       actor,
       { jsonrpc: "2.0", id: 3, method: "ping" },
@@ -236,5 +243,139 @@ describe("deck MCP endpoint", () => {
     const response = await callTool(pro, "get_deck", { deckId: victimDeck })
     expect(response.isError).toBe(true)
     expect(response.content[0].text).toBe("Deck not found")
+  })
+})
+
+describe("deck MCP writes", () => {
+  const solRing = {
+    scryfallId: "11111111-1111-4111-8111-111111111111",
+    oracleId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    name: "Sol Ring",
+    setName: "Commander Masters",
+  }
+  const lightningBolt = {
+    scryfallId: "22222222-2222-4222-8222-222222222222",
+    oracleId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    name: "Lightning Bolt",
+    setName: "Masters 25",
+  }
+
+  afterEach(() => jest.restoreAllMocks())
+
+  it("creates a synced deck with cards and edits it through the sync path", async () => {
+    const fetchSpy = jest.spyOn(global, "fetch").mockRejectedValue(new Error("unexpected fetch"))
+    const t = makeConvexTest()
+    const actor = await signedIn(t, "user_builder")
+    await t.mutation(internal.cards.cache, solRing)
+    await t.mutation(internal.cards.cache, lightningBolt)
+
+    const created = await callTool(actor, "create_deck", {
+      name: "Jhoira",
+      format: "commander",
+      cards: [
+        { name: "Sol Ring", quantity: 2 },
+        { name: "Lightning Bolt", board: "commander" },
+      ],
+    })
+    expect(created.isError).toBeFalsy()
+    const info = JSON.parse(created.content[0].text)
+    expect(info).toMatchObject({ cardCount: 2, cardQuantity: 3, revision: 2 })
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    const pulled = await actor.query(api.decks.changesSince, {
+      expectedOwnerId: "user_builder",
+      since: 0,
+      paginationOpts: { numItems: 10, cursor: null },
+    })
+    expect(pulled.page).toMatchObject([
+      { deckId: info.deckId, name: "Jhoira", format: "commander" },
+    ])
+    expect(
+      await actor.query(api.decks.syncHead, { expectedOwnerId: "user_builder" }),
+    ).toBeGreaterThan(0)
+
+    const listed = JSON.parse((await callTool(actor, "list_decks")).content[0].text)
+    expect(listed.decks).toMatchObject([{ deckId: info.deckId, name: "Jhoira", cards: 3 }])
+
+    const edited = await callTool(actor, "edit_deck_cards", {
+      deckId: info.deckId,
+      remove: [{ name: "Sol Ring", quantity: 1 }],
+      add: [{ name: "Lightning Bolt", quantity: 2 }],
+    })
+    expect(edited.isError).toBeFalsy()
+    expect(JSON.parse(edited.content[0].text)).toMatchObject({
+      cardCount: 3,
+      cardQuantity: 4,
+      revision: info.revision + 1,
+    })
+
+    const deck = JSON.parse(
+      (await callTool(actor, "get_deck", { deckId: info.deckId })).content[0].text,
+    )
+    expect(deck.cards).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "Sol Ring", quantity: 1 }),
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 1, board: "commander" }),
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 2 }),
+      ]),
+    )
+
+    const removedCommander = await callTool(actor, "edit_deck_cards", {
+      deckId: info.deckId,
+      remove: [{ name: "Lightning Bolt", board: "commander" }],
+    })
+    expect(JSON.parse(removedCommander.content[0].text)).toMatchObject({
+      cardCount: 2,
+      cardQuantity: 3,
+    })
+  })
+
+  it("rejects edits that remove cards the deck does not have", async () => {
+    jest.spyOn(global, "fetch").mockRejectedValue(new Error("unexpected fetch"))
+    const t = makeConvexTest()
+    const actor = await signedIn(t, "user_editor")
+    await t.mutation(internal.cards.cache, solRing)
+    const created = JSON.parse(
+      (
+        await callTool(actor, "create_deck", {
+          name: "Edits",
+          format: "commander",
+          cards: [{ name: "Sol Ring" }],
+        })
+      ).content[0].text,
+    )
+
+    const missing = await callTool(actor, "edit_deck_cards", {
+      deckId: created.deckId,
+      remove: [{ name: "Black Lotus" }],
+    })
+    expect(missing.isError).toBe(true)
+    expect(missing.content[0].text).toBe("Card not in deck: Black Lotus (main)")
+
+    const tooMany = await callTool(actor, "edit_deck_cards", {
+      deckId: created.deckId,
+      remove: [{ name: "Sol Ring", quantity: 2 }],
+    })
+    expect(tooMany.isError).toBe(true)
+    expect(tooMany.content[0].text).toBe("Deck has only 1 copies of Sol Ring in main")
+  })
+
+  it("reports unknown added cards without creating a deck", async () => {
+    jest
+      .spyOn(global, "fetch")
+      .mockImplementation(async () =>
+        Promise.resolve(new Response(JSON.stringify({ data: [] }), { status: 200 })),
+      )
+    const t = makeConvexTest()
+    const actor = await signedIn(t, "user_nope")
+    const result = await callTool(actor, "create_deck", {
+      name: "Bad",
+      format: "commander",
+      cards: [{ name: "Nonexistent Card" }],
+    })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain("Unknown card in mtg: Nonexistent Card")
+    const listed = JSON.parse((await callTool(actor, "list_decks")).content[0].text)
+    expect(listed.decks).toEqual([])
   })
 })

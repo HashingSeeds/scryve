@@ -2,6 +2,34 @@ import { ConvexError } from "convex/values"
 
 import { handleMcp, McpInvalidParams, mcpJson, mcpText, type McpTool } from "./mcp"
 
+const MAX_DECK_NAME_LENGTH = 80
+const MAX_DECK_FORMAT_LENGTH = 32
+const MAX_DECK_NOTE_LENGTH = 1000
+const MAX_CARD_EDITS = 300
+
+const BOARD_VALUES = ["main", "sideboard", "commander"] as const
+export type DeckBoard = (typeof BOARD_VALUES)[number]
+
+const cardEditSchema = {
+  type: "object",
+  properties: {
+    name: { type: "string", minLength: 1, maxLength: 200, description: "Exact card name" },
+    quantity: {
+      type: "integer",
+      minimum: 1,
+      maximum: 999,
+      description: "For add, defaults to 1. For remove, omit to remove all copies.",
+    },
+    board: {
+      type: "string",
+      enum: BOARD_VALUES,
+      description: "Defaults to main.",
+    },
+  },
+  required: ["name"],
+  additionalProperties: false,
+} as const
+
 export const DECK_MCP_TOOLS = [
   {
     name: "list_decks",
@@ -64,15 +92,202 @@ export const DECK_MCP_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: "create_deck",
+    description:
+      "Create a new synced deck for the player, optionally with initial cards. The deck and its cards appear in the player's Scryve app.",
+    annotations: { title: "Create a deck", readOnlyHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", minLength: 1, maxLength: MAX_DECK_NAME_LENGTH },
+        format: {
+          type: "string",
+          minLength: 1,
+          maxLength: MAX_DECK_FORMAT_LENGTH,
+          description: 'Format ID for the game, for example "commander" or "modern"',
+        },
+        game: {
+          type: "string",
+          minLength: 1,
+          maxLength: 40,
+          description: "Game system ID, defaults to mtg",
+        },
+        note: { type: "string", maxLength: MAX_DECK_NOTE_LENGTH },
+        cards: { type: "array", maxItems: MAX_CARD_EDITS, items: cardEditSchema },
+      },
+      required: ["name", "format"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "edit_deck_cards",
+    description:
+      "Add and/or remove cards in one version of a synced deck. Cards match by name and board within the deck. Fails without writing if the deck changed since it was read, so read the deck again and retry. Changes appear in the player's Scryve app.",
+    annotations: { title: "Edit deck cards", readOnlyHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        deckId: { type: "string", minLength: 1, description: "Deck ID from list_decks" },
+        versionId: {
+          type: "string",
+          minLength: 1,
+          description: "Optional version ID, defaults to the latest version",
+        },
+        add: { type: "array", maxItems: MAX_CARD_EDITS, items: cardEditSchema },
+        remove: { type: "array", maxItems: MAX_CARD_EDITS, items: cardEditSchema },
+      },
+      required: ["deckId"],
+      additionalProperties: false,
+    },
+  },
 ] as const satisfies readonly McpTool[]
+
+export type DeckCardEdit = {
+  name: string
+  quantity?: number
+  board?: DeckBoard
+}
 
 export type DeckMcpCall =
   | { name: "list_decks" }
   | { name: "get_deck"; deckId: string; versionId?: string }
   | { name: "search_cards"; query: string; game?: string }
   | { name: "owned_cards"; names: string[] }
+  | {
+      name: "create_deck"
+      deckName: string
+      format: string
+      game?: string
+      note?: string
+      cards: DeckCardEdit[]
+    }
+  | {
+      name: "edit_deck_cards"
+      deckId: string
+      versionId?: string
+      add: DeckCardEdit[]
+      remove: DeckCardEdit[]
+    }
 
-const MAX_OWNED_LOOKUP_NAMES = 100
+/** why: kept in sync with `cardValidator` in convex/decks.ts so extra stored document fields never reach the sync mutation. */
+export type DeckCardPayload = {
+  game?: string
+  identityNamespace?: string
+  cardId?: string
+  providerCardId?: string
+  printingId?: string
+  section?: string
+  entryKind?: string
+  originalReference?: string
+  category?: string
+  oracleId?: string
+  scryfallId?: string
+  name: string
+  imageUrl?: string
+  smallImageUrl?: string
+  quantity: number
+  board?: DeckBoard
+  commanderColor?: "W" | "U" | "B" | "R" | "G"
+}
+
+export type ResolvedDeckCard = Pick<
+  DeckCardPayload,
+  | "name"
+  | "oracleId"
+  | "scryfallId"
+  | "cardId"
+  | "providerCardId"
+  | "printingId"
+  | "identityNamespace"
+  | "category"
+>
+
+export function deckCardPayload(card: DeckCardPayload): DeckCardPayload {
+  return {
+    name: card.name,
+    quantity: card.quantity,
+    ...(card.game === undefined ? {} : { game: card.game }),
+    ...(card.identityNamespace === undefined ? {} : { identityNamespace: card.identityNamespace }),
+    ...(card.cardId === undefined ? {} : { cardId: card.cardId }),
+    ...(card.providerCardId === undefined ? {} : { providerCardId: card.providerCardId }),
+    ...(card.printingId === undefined ? {} : { printingId: card.printingId }),
+    ...(card.section === undefined ? {} : { section: card.section }),
+    ...(card.entryKind === undefined ? {} : { entryKind: card.entryKind }),
+    ...(card.originalReference === undefined ? {} : { originalReference: card.originalReference }),
+    ...(card.category === undefined ? {} : { category: card.category }),
+    ...(card.oracleId === undefined ? {} : { oracleId: card.oracleId }),
+    ...(card.scryfallId === undefined ? {} : { scryfallId: card.scryfallId }),
+    ...(card.imageUrl === undefined ? {} : { imageUrl: card.imageUrl }),
+    ...(card.smallImageUrl === undefined ? {} : { smallImageUrl: card.smallImageUrl }),
+    ...(card.board === undefined ? {} : { board: card.board }),
+    ...(card.commanderColor === undefined ? {} : { commanderColor: card.commanderColor }),
+  }
+}
+
+export function cardBoard(card: Pick<DeckCardPayload, "board" | "section">): DeckBoard {
+  const board = card.board ?? card.section
+  return board === "sideboard" || board === "commander" ? board : "main"
+}
+
+export type ResolvedCardEdit = {
+  template: ResolvedDeckCard
+  quantity: number
+  board: DeckBoard
+}
+
+export type RemoveCardEdit = {
+  name: string
+  quantity?: number
+  board: DeckBoard
+}
+
+const nameKey = (name: string) => name.trim().toLowerCase()
+
+/** why: returns an error instead of a partial edit so the model sees the whole request fail. */
+export function applyDeckCardEdits(
+  current: readonly DeckCardPayload[],
+  edits: { add: readonly ResolvedCardEdit[]; remove: readonly RemoveCardEdit[] },
+): { cards: DeckCardPayload[] } | { error: string } {
+  const cards = current.map(deckCardPayload)
+  for (const edit of edits.remove) {
+    const key = nameKey(edit.name)
+    const index = cards.findIndex(
+      (card) => nameKey(card.name) === key && cardBoard(card) === edit.board,
+    )
+    if (index < 0) return { error: `Card not in deck: ${edit.name} (${edit.board})` }
+    const card = cards[index]!
+    const removeQuantity = edit.quantity ?? card.quantity
+    if (removeQuantity > card.quantity)
+      return {
+        error: `Deck has only ${card.quantity} copies of ${card.name} in ${edit.board}`,
+      }
+    if (removeQuantity >= card.quantity) cards.splice(index, 1)
+    else cards[index] = deckCardPayload({ ...card, quantity: card.quantity - removeQuantity })
+  }
+  for (const edit of edits.add) {
+    const key = nameKey(edit.template.name)
+    const index = cards.findIndex(
+      (card) => nameKey(card.name) === key && cardBoard(card) === edit.board,
+    )
+    if (index >= 0) {
+      const card = cards[index]!
+      const quantity = card.quantity + edit.quantity
+      if (quantity > 999)
+        return { error: `A deck cannot hold more than 999 copies of ${card.name}` }
+      cards[index] = deckCardPayload({ ...card, quantity })
+    } else {
+      cards.push(
+        deckCardPayload({
+          ...edit.template,
+          quantity: edit.quantity,
+          ...(edit.board === "main" ? {} : { board: edit.board }),
+        }),
+      )
+    }
+  }
+  return { cards }
+}
 
 function requireString(args: Record<string, unknown>, field: string, maxLength: number) {
   const value = args[field]
@@ -81,15 +296,51 @@ function requireString(args: Record<string, unknown>, field: string, maxLength: 
   return value.trim()
 }
 
-function parseCall(name: string, args: Record<string, unknown>): DeckMcpCall {
-  switch (name) {
+function optionalString(args: Record<string, unknown>, field: string, maxLength: number) {
+  const value = args[field]
+  if (value === undefined) return undefined
+  if (typeof value !== "string" || value.length > maxLength)
+    throw new McpInvalidParams(`${field} must be a string up to ${maxLength} characters`)
+  return value
+}
+
+function parseCardEdits(value: unknown, field: string): DeckCardEdit[] {
+  if (!Array.isArray(value) || value.length > MAX_CARD_EDITS)
+    throw new McpInvalidParams(`${field} must be an array of at most ${MAX_CARD_EDITS} cards`)
+  return value.map((item) => {
+    if (typeof item !== "object" || item === null || Array.isArray(item))
+      throw new McpInvalidParams(`${field} entries must be card objects`)
+    const record = item as Record<string, unknown>
+    const name = requireString(record, "name", 200)
+    const quantity = record.quantity
+    if (
+      quantity !== undefined &&
+      (typeof quantity !== "number" ||
+        !Number.isInteger(quantity) ||
+        quantity < 1 ||
+        quantity > 999)
+    )
+      throw new McpInvalidParams("quantity must be an integer from 1 to 999")
+    const board = record.board
+    if (board !== undefined && !BOARD_VALUES.includes(board as DeckBoard))
+      throw new McpInvalidParams("board must be main, sideboard, or commander")
+    return {
+      name,
+      ...(quantity === undefined ? {} : { quantity: quantity as number }),
+      ...(board === undefined ? {} : { board: board as DeckBoard }),
+    }
+  })
+}
+
+function parseCall(toolName: string, args: Record<string, unknown>): DeckMcpCall {
+  switch (toolName) {
     case "list_decks":
-      return { name }
+      return { name: "list_decks" }
     case "get_deck": {
       const versionId =
         args.versionId === undefined ? undefined : requireString(args, "versionId", 64)
       return {
-        name,
+        name: "get_deck",
         deckId: requireString(args, "deckId", 64),
         ...(versionId ? { versionId } : {}),
       }
@@ -97,7 +348,7 @@ function parseCall(name: string, args: Record<string, unknown>): DeckMcpCall {
     case "search_cards": {
       const game = args.game === undefined ? undefined : requireString(args, "game", 40)
       return {
-        name,
+        name: "search_cards",
         query: requireString(args, "query", 120),
         ...(game ? { game } : {}),
       }
@@ -107,16 +358,44 @@ function parseCall(name: string, args: Record<string, unknown>): DeckMcpCall {
       if (
         !Array.isArray(names) ||
         names.length < 1 ||
-        names.length > MAX_OWNED_LOOKUP_NAMES ||
+        names.length > 100 ||
         names.some((item) => typeof item !== "string" || !item.trim() || item.length > 200)
       )
-        throw new McpInvalidParams(
-          `names must be 1-${MAX_OWNED_LOOKUP_NAMES} non-empty card names up to 200 characters`,
-        )
-      return { name, names: [...new Set(names.map((item) => (item as string).trim()))] }
+        throw new McpInvalidParams("names must be 1-100 non-empty card names up to 200 characters")
+      return {
+        name: "owned_cards",
+        names: [...new Set(names.map((item) => (item as string).trim()))],
+      }
+    }
+    case "create_deck": {
+      const note = optionalString(args, "note", MAX_DECK_NOTE_LENGTH)
+      const game = args.game === undefined ? undefined : requireString(args, "game", 40)
+      return {
+        name: "create_deck",
+        deckName: requireString(args, "name", MAX_DECK_NAME_LENGTH),
+        format: requireString(args, "format", MAX_DECK_FORMAT_LENGTH).toLowerCase(),
+        ...(game ? { game } : {}),
+        ...(note === undefined ? {} : { note }),
+        cards: args.cards === undefined ? [] : parseCardEdits(args.cards, "cards"),
+      }
+    }
+    case "edit_deck_cards": {
+      const versionId =
+        args.versionId === undefined ? undefined : requireString(args, "versionId", 64)
+      const add = args.add === undefined ? [] : parseCardEdits(args.add, "add")
+      const remove = args.remove === undefined ? [] : parseCardEdits(args.remove, "remove")
+      if (add.length === 0 && remove.length === 0)
+        throw new McpInvalidParams("Provide at least one card in add or remove")
+      return {
+        name: "edit_deck_cards",
+        deckId: requireString(args, "deckId", 64),
+        ...(versionId ? { versionId } : {}),
+        add,
+        remove,
+      }
     }
     default:
-      throw new McpInvalidParams(`Unknown tool: ${name}`)
+      throw new McpInvalidParams(`Unknown tool: ${toolName}`)
   }
 }
 
@@ -133,7 +412,7 @@ export async function handleDeckMcp(
   callTool: (call: DeckMcpCall) => Promise<unknown>,
 ): Promise<Response> {
   return await handleMcp(request, {
-    serverInfo: { name: "scryve-decks", version: "0.1.0" },
+    serverInfo: { name: "scryve-decks", version: "0.2.0" },
     tools: DECK_MCP_TOOLS,
     callTool: async (name, args) => {
       const call = parseCall(name, args)

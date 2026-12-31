@@ -1,11 +1,20 @@
 import { httpRouter } from "convex/server"
+import { ConvexError } from "convex/values"
 import { Webhook } from "svix"
 
 import { api, internal } from "./_generated/api"
 import type { Id } from "./_generated/dataModel"
 import { env, httpAction } from "./_generated/server"
 import { validateClerkIssuerDomain, validateMcpResourceUrl } from "./lib/authConfig"
-import { handleDeckMcp } from "./lib/deckMcp"
+import { assertDeckGame, assertDeckGameFormat, DEFAULT_DECK_GAME } from "./lib/deckGames"
+import {
+  applyDeckCardEdits,
+  deckCardPayload,
+  handleDeckMcp,
+  type DeckCardEdit,
+  type ResolvedDeckCard,
+} from "./lib/deckMcp"
+import { assertDeckFormat } from "./lib/policy"
 import { handleFeedbackMcp } from "./lib/rakazoMcp"
 import {
   fetchRevenueCatCustomer,
@@ -301,6 +310,59 @@ const deckMcpHandler = httpAction(async (ctx, request) => {
   }
   if (!identity) return unauthorized()
 
+  const resolveCards = async (game: string, edits: readonly DeckCardEdit[]) => {
+    const names = [...new Set(edits.map((edit) => edit.name.trim()))]
+    const templates = new Map<string, ResolvedDeckCard>()
+    if (game === DEFAULT_DECK_GAME && names.length > 0) {
+      const { cards } = await ctx.runAction(api.cards.byNames, { names })
+      for (const card of cards)
+        templates.set(card.name.trim().toLowerCase(), {
+          name: card.name,
+          oracleId: card.oracleId,
+          scryfallId: card.scryfallId,
+        })
+    } else {
+      for (const name of names) {
+        const cards = await ctx.runAction(api.cards.search, { query: name, game })
+        const key = name.toLowerCase()
+        const match = cards.find(
+          (card) => "cardId" in card && card.name.trim().toLowerCase() === key,
+        )
+        if (match && "cardId" in match) {
+          templates.set(key, {
+            name: match.name,
+            cardId: match.cardId,
+            identityNamespace: match.identityNamespace,
+            ...(match.providerCardId ? { providerCardId: match.providerCardId } : {}),
+            ...(match.printingId ? { printingId: match.printingId } : {}),
+            ...(match.category ? { category: match.category } : {}),
+          })
+        }
+      }
+    }
+    const missing = names.filter((name) => !templates.has(name.toLowerCase()))
+    if (missing.length > 0)
+      throw new ConvexError({
+        code: "unknown_card",
+        message: `Unknown card${missing.length === 1 ? "" : "s"} in ${game}: ${missing.join(", ")}. Check names with search_cards.`,
+      })
+    return templates
+  }
+
+  const resolvedAdds = (edits: readonly DeckCardEdit[], templates: Map<string, ResolvedDeckCard>) =>
+    edits.map((edit) => ({
+      template: templates.get(edit.name.trim().toLowerCase())!,
+      quantity: edit.quantity ?? 1,
+      board: edit.board ?? "main",
+    }))
+
+  const resolvedRemoves = (edits: readonly DeckCardEdit[]) =>
+    edits.map((edit) => ({
+      name: edit.name,
+      ...(edit.quantity === undefined ? {} : { quantity: edit.quantity }),
+      board: edit.board ?? "main",
+    }))
+
   return await handleDeckMcp(request, async (call) => {
     switch (call.name) {
       case "list_decks": {
@@ -376,6 +438,103 @@ const deckMcpHandler = httpAction(async (ctx, request) => {
       }
       case "owned_cards":
         return await ctx.runQuery(internal.deckMcp.ownedCards, { names: call.names })
+      case "create_deck": {
+        const game = assertDeckGame(call.game ?? "mtg")
+        const format = assertDeckGameFormat(game, assertDeckFormat(call.format))
+        const templates = await resolveCards(game, call.cards)
+        const initial = applyDeckCardEdits([], {
+          add: resolvedAdds(call.cards, templates),
+          remove: [],
+        })
+        if ("error" in initial)
+          throw new ConvexError({ code: "invalid_card_edit", message: initial.error })
+        const created = await ctx.runMutation(api.decks.syncWrite, {
+          id: crypto.randomUUID(),
+          operationId: crypto.randomUUID(),
+          expectedRevision: 0,
+          name: call.deckName,
+          format,
+          game,
+          note: call.note ?? "",
+          deleted: false,
+        })
+        if ("status" in created)
+          throw new ConvexError({ code: "deck_conflict", message: "Deck could not be created." })
+        const detail = await ctx.runQuery(api.decks.detail, { deckId: created.deckId })
+        const versionId = detail.version?._id
+        if (!versionId)
+          throw new ConvexError({
+            code: "deck_version_not_found",
+            message: "New deck has no version.",
+          })
+        const current = await ctx.runQuery(api.decks.readVersion, {
+          deckId: created.deckId,
+          versionId,
+        })
+        if (initial.cards.length === 0)
+          return {
+            deckId: created.deckId,
+            versionId,
+            revision: current.version.revision,
+            cardCount: 0,
+            cardQuantity: 0,
+          }
+        const saved = await ctx.runMutation(api.decks.syncVersionWrite, {
+          deckId: created.deckId,
+          versionId,
+          operationId: crypto.randomUUID(),
+          expectedRevision: current.version.revision,
+          cards: initial.cards,
+          returnConflict: true,
+        })
+        if ("status" in saved)
+          throw new ConvexError({
+            code: "deck_conflict",
+            message: "Deck was created but its cards could not be saved; read the deck and retry.",
+          })
+        return {
+          deckId: created.deckId,
+          versionId: saved.versionId,
+          revision: saved.revision,
+          cardCount: saved.cardCount,
+          cardQuantity: saved.cardQuantity,
+        }
+      }
+      case "edit_deck_cards": {
+        const deckId = call.deckId as Id<"decks">
+        const detail = await ctx.runQuery(api.decks.detail, { deckId })
+        const versionId = (call.versionId as Id<"deckVersions"> | undefined) ?? detail.version?._id
+        if (!versionId)
+          throw new ConvexError({ code: "deck_version_not_found", message: "Deck has no version." })
+        const current = await ctx.runQuery(api.decks.readVersion, { deckId, versionId })
+        const templates = await resolveCards(detail.deck.game, call.add)
+        const edited = applyDeckCardEdits(current.cards.map(deckCardPayload), {
+          add: resolvedAdds(call.add, templates),
+          remove: resolvedRemoves(call.remove),
+        })
+        if ("error" in edited)
+          throw new ConvexError({ code: "invalid_card_edit", message: edited.error })
+        const saved = await ctx.runMutation(api.decks.syncVersionWrite, {
+          deckId,
+          versionId,
+          operationId: crypto.randomUUID(),
+          expectedRevision: current.version.revision,
+          cards: edited.cards,
+          returnConflict: true,
+        })
+        if ("status" in saved)
+          throw new ConvexError({
+            code: "deck_conflict",
+            message: "Deck changed on another device. Read the deck again and retry.",
+          })
+        return {
+          deckId,
+          versionId: saved.versionId,
+          revision: saved.revision,
+          cardCount: saved.cardCount,
+          cardQuantity: saved.cardQuantity,
+        }
+      }
     }
   })
 })
