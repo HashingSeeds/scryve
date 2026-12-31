@@ -170,12 +170,21 @@ it("ignores a fan frame that shows more than one card's collector strip", () => 
   expect(state.lastAccepted).toBeUndefined()
 })
 
-it("adds the same card again after it leaves view as a second copy", () => {
+it("keeps the same card held through a 2.8 s blank", () => {
   const state = newScanSession()
   expect(scan(normal, 1_000, state).kind).toBe("accept")
   const blank: CardPhotoText = { ...normal, lines: [], bottomLines: [], cardCorners: undefined }
-  for (let at = 1_125; at <= 1_500; at += 125) scan(blank, at, state)
-  expect(scan(normal, 2_000, state).kind).toBe("accept")
+  for (let at = 1_125; at <= 3_000; at += 125) scan(blank, at, state)
+  expect(scan(normal, 3_800, state).kind).not.toBe("accept")
+})
+
+it("adds the same card again after 4.5 s unseen", () => {
+  const state = newScanSession()
+  expect(scan(normal, 1_000, state).kind).toBe("accept")
+  const blank: CardPhotoText = { ...normal, lines: [], bottomLines: [], cardCorners: undefined }
+  for (let at = 1_125; at <= 5_000; at += 125) scan(blank, at, state)
+  scan(blank, 5_500, state)
+  expect(scan(normal, 5_500, state).kind).toBe("accept")
 })
 
 it("defers a fan card until it stays in view", () => {

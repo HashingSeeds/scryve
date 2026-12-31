@@ -2492,9 +2492,13 @@ function ScanSession({
     setFocus(FULL_FOCUS)
   }
 
-  // why: holding the card that was just added reads as the same card, so another copy needs a tap.
+  // why: holding the card that was just added reads as the same card, so another copy needs a tap; after a blank reset the card is no longer held but its cooldown remains.
   function addAnother() {
-    if (!scanState.current.held || Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS)
+    const scan = scanState.current
+    if (
+      (!scan.held && !scan.lastAccepted) ||
+      Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS
+    )
       return
     rescanTargetIdRef.current = undefined
     lookAgain()

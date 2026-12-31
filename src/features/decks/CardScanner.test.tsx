@@ -145,6 +145,18 @@ async function sendFrame(frame: CardPhotoText) {
   })
 }
 
+it("adds one copy when tapping add another during the cooldown wait", async () => {
+  const { view, addCards } = await scanSolRing(false)
+  expect(addCards).toHaveBeenCalledTimes(1)
+  for (let frame = 0; frame < 14; frame += 1) await sendFrame(blank)
+  expect(addCards).toHaveBeenCalledTimes(1)
+  fireEvent.press(view.getByTestId("card-scan-add-another"))
+  for (let frame = 0; frame < 8; frame += 1) await sendFrame(solRing)
+  expect(addCards).toHaveBeenCalledTimes(2)
+  for (let frame = 0; frame < 12; frame += 1) await sendFrame(solRing)
+  expect(addCards).toHaveBeenCalledTimes(2)
+})
+
 it("reads the rules text only while a basic land with no set code is in view", async () => {
   await scanFrames(false, [], { nameIndex: cardNameIndex(["Sol Ring", "Plains"]) })
   const land = named("Plains", "Illus. © Jesper Myrfors")
@@ -152,7 +164,7 @@ it("reads the rules text only while a basic land with no set code is in view", a
     [[named("Sol Ring")], false],
     [[land, land], true],
     [[blank], true],
-    [Array.from({ length: 12 }, () => blank), false],
+    [Array.from({ length: 24 }, () => blank), false],
     [[land], true],
     [[named("Plains", "C 0259", "FDN • EN")], false],
   ]

@@ -48,7 +48,7 @@ import type { CardPhotoText, CardTextLine } from "../../../modules/card-text-rea
 export const REACCEPT_COOLDOWN_MS = 4_500
 const FAN_FRAME_PATIENCE_MS = 750
 export const IN_FRAME_UPGRADE_WINDOW_MS = 2_500
-// why: a hand sweeping over a stack to slide a card off blanks 2-3 frames; 4 frames (~480ms) keeps quick hand passes from wiping the cooldown.
+// why: a hand sweeping over a stack to slide a card off blanks 2-3 frames; after 4 blank frames drop transient read state without clearing the card's cooldown.
 const BLANK_FRAMES_TO_RESET = 4
 
 export type VisualPick = "art" | "signature" | "picture"
@@ -251,6 +251,12 @@ function recordAgreeingRead(state: ScanSessionState, obs: ReadObservation) {
 
 export function releaseHeld(state: ScanSessionState) {
   if (state.held) state.seenAt.delete(state.held)
+  // why: a blank reset clears held but keeps the cooldown, so add another copy must release it too.
+  else if (state.lastAccepted) {
+    for (const key of state.seenAt.keys()) {
+      if (scanFrameName(key) === state.lastAccepted.name) state.seenAt.delete(key)
+    }
+  }
   state.held = undefined
   state.candidate = undefined
   state.votes = []
@@ -998,10 +1004,8 @@ export function stepScanSession(
     state.fanCandidate = undefined
     state.emptyFrames += 1
     const fullyEmpty = photo.lines.length === 0 && (photo.bottomLines?.length ?? 0) === 0
-    // why: glare can blank the text while the card is still in view, so only frames with no text and no outlined card unlock immediate repeat scans.
     state.blankFrames = fullyEmpty && !photo.cardCorners ? state.blankFrames + 1 : 0
     if (state.blankFrames >= BLANK_FRAMES_TO_RESET) {
-      if (state.held) state.seenAt.delete(state.held)
       if (state.corrected) state.seenAt.delete(state.corrected.originalKey)
       state.corrected = undefined
       state.candidate = undefined
