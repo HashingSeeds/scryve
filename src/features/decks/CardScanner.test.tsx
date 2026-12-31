@@ -814,3 +814,42 @@ describe("looking for cards from a set", () => {
     expect(view.queryByTestId("card-scan-show-prices")).toBeNull()
   })
 })
+
+const outlined = [
+  { x: 20, y: 80 },
+  { x: 380, y: 80 },
+  { x: 380, y: 720 },
+  { x: 20, y: 720 },
+]
+const picture = "00".repeat(256)
+const art = "00".repeat(16 * 12 * 3)
+const foilSolRing: CardPhotoText = {
+  ...solRing,
+  lines: [line("Sol Ring", 180), line("C 0259", 600), { ...line("FDN • EN", 625), foilStar: true }],
+  bottomLines: [line("C 0259", 600), { ...line("FDN • EN", 625), foilStar: true }],
+  cardCorners: outlined,
+  picture,
+  art,
+  detection: { rectangles: [] },
+}
+
+it("does not add a card again when native only confirms it is still the same card", async () => {
+  const { view, addCards } = await scanFrames(false, [], {
+    nameIndex: cardNameIndex(["Sol Ring", "Plains"]),
+  })
+  for (let frame = 0; frame < 5; frame += 1) await sendFrame(foilSolRing)
+  expect(addCards).toHaveBeenCalledTimes(1)
+  expect(mockCamera.sameCard).toEqual({ picture, art })
+  for (let frame = 0; frame < 8; frame += 1)
+    await sendFrame({
+      ...blank,
+      cardCorners: outlined,
+      sameCard: true,
+      detection: { rectangles: [] },
+    })
+  expect(addCards).toHaveBeenCalledTimes(1)
+  expect(mockCamera.sameCard).toEqual({ picture, art })
+  fireEvent.press(view.getByTestId("card-scan-add-another"))
+  expect(mockCamera.sameCard).toBeUndefined()
+  expect(mockCamera).toMatchObject({ readsPicture: true, readEveryMs: 0 })
+})

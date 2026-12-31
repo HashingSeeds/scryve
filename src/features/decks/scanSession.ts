@@ -141,7 +141,7 @@ export type ScanSessionContext = {
 
 export type ScanSessionFrame = {
   read: ScanFrameRead
-  photo: Pick<CardPhotoText, "lines" | "bottomLines" | "cardCorners">
+  photo: Pick<CardPhotoText, "lines" | "bottomLines" | "cardCorners" | "sameCard">
   upsideDown: boolean
   now: number
   lookup?: ScanCatalogLookup
@@ -700,6 +700,17 @@ export function sameCardName(a: string, b: string) {
   return a === b || bracketAlias(a, b) || bracketAlias(b, a)
 }
 
+// why: native checked an already-settled card's picture without reading its text, so it is still the same held card.
+export function sameCardStep(state: ScanSessionState, now: number): ScanStep | undefined {
+  if (!state.held) return
+  state.seenAt.set(state.held, now)
+  state.lastFrameKey = state.held
+  state.candidate = undefined
+  state.votes = []
+  const name = scanFrameName(state.held) ?? ""
+  return { kind: "held", match: { name, similarity: 1 }, name }
+}
+
 // why: applyUpgrade runs mid-frame, because a foil star upgrade and a held-card upgrade in one frame must see each other's commit.
 export function stepScanSession(
   state: ScanSessionState,
@@ -710,6 +721,10 @@ export function stepScanSession(
   state.starredAccept = undefined
   const { game, profile, lockedSet } = ctx
   const { read: frameRead, photo, upsideDown, now, lookup, picture } = frame
+  if (photo.sameCard) {
+    const step = sameCardStep(state, now)
+    if (step) return step
+  }
   const { rowsFromCardTop, bottomLines: frameBottomLines, frameHint } = frameRead
   const upgrade = (
     input: Omit<

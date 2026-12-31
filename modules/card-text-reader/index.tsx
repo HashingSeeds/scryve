@@ -80,6 +80,9 @@ export type CardPhotoText = {
   // why: these come only while a scan model is set, and binaries from before it omit them.
   picture?: SignedBytesHex
   nearest?: { id: string; score: number }[]
+  // why: a thumbnail of the card's art, and a flag on frames native checked without reading text; older binaries omit both.
+  art?: string
+  sameCard?: true
   colors?: RgbGridHex
   pictureMs?: number
   capture?: CardCaptureNote
@@ -130,6 +133,7 @@ type CardTextCameraProps = ViewProps & {
   // why: binaries from before these ignore them and keep reading everything at full speed.
   readsPicture?: boolean
   readEveryMs?: number
+  sameCard?: { picture?: string; art?: string }
   capture?: CardCaptureOptions
   colorRegions?: readonly CardColorRegion[]
   onText: (event: { nativeEvent: CardPhotoText }) => void

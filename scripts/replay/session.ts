@@ -7,12 +7,13 @@ import { createScanCatalogLookup } from "../../src/features/collection/catalogSy
 import { nameFromPicture, type NearestPicture } from "../../src/features/collection/pictureMatch"
 import type { CollectorScanProfile } from "../../src/features/decks/cardScan"
 import { addPictureRead, newPictureReads } from "../../src/features/decks/pictureReads"
-import { FULL_FOCUS, scanFocus } from "../../src/features/decks/scanFocus"
+import { FULL_FOCUS, scanFocus, type SameCardReference } from "../../src/features/decks/scanFocus"
 import { readScanFrame } from "../../src/features/decks/scanFrame"
 import {
   holdCameraAdd,
   isSymbolOnlyPrinting,
   newScanSession,
+  sameCardStep,
   nextUpsideDown,
   noteAccepted,
   stepScanSession,
@@ -48,6 +49,26 @@ export type SessionOutcome = {
   profile: CollectorScanProfile
   adds: SessionAdd[]
   frames: { at: number; kind: ScanStep["kind"]; name?: string }[]
+}
+
+// why: the recordings store each frame's picture fingerprint but not the art thumbnail; compare pictures as native does when the art is unclear.
+const SAME_CARD_PICTURE = 0.5
+
+function pictureSimilarity(a: string | undefined, b: string | undefined) {
+  if (!a || !b || a.length !== 512 || b.length !== 512) return 0
+  let dot = 0
+  let aa = 0
+  let bb = 0
+  for (let i = 0; i < 256; i += 1) {
+    const x = Number.parseInt(a.slice(i * 2, i * 2 + 2), 16)
+    const y = Number.parseInt(b.slice(i * 2, i * 2 + 2), 16)
+    const sx = x > 127 ? x - 256 : x
+    const sy = y > 127 ? y - 256 : y
+    dot += sx * sy
+    aa += sx * sx
+    bb += sy * sy
+  }
+  return aa > 0 && bb > 0 ? dot / Math.sqrt(aa * bb) : 0
 }
 
 // why: adds take the live queued-add path, where every late upgrade lands; a deck that refuses an upgrade is a live-only effect.
@@ -87,13 +108,34 @@ export function replaySession(
     })
   }
   let focus = FULL_FOCUS
+  let sameCard: SameCardReference | undefined
+  let outlineMisses = 0
   let readAt = Number.NEGATIVE_INFINITY
   let carriedUpsideDown = false
   // why: a record's bands belong to the profile that produced them, as in match.ts.
   for (const frame of frames.filter((item) => !item.profile || item.profile === profile)) {
-    if (frame.at - readAt < focus.readEveryMs) continue
+    const watching = Boolean(focus.sameCard)
+    if (focus.sameCard) {
+      if (!frame.cardCorners || !frame.picture) {
+        outlineMisses += 1
+        if (outlineMisses < 3) continue
+      } else {
+        outlineMisses = 0
+        if (pictureSimilarity(sameCard?.picture, frame.picture) >= SAME_CARD_PICTURE) {
+          const step = sameCardStep(state, frame.at)
+          if (step) {
+            focus = scanFocus(step, state, frame.at, false, sameCard)
+            log.push({ at: frame.at, kind: step.kind, name: step.match?.name })
+            continue
+          }
+        }
+      }
+    } else {
+      if (frame.at - readAt < focus.readEveryMs) continue
+    }
     readAt = frame.at
-    const { picture: seen, nearest } = focus.readsPicture ? frame : {}
+    if (watching) focus = FULL_FOCUS
+    const { picture: seen, nearest } = focus.readsPicture || watching ? frame : {}
     const photo = { ...toPhoto(frame), sceneChanged: frame.sceneChanged }
     carriedUpsideDown = nextUpsideDown(photo, carriedUpsideDown)
     // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
@@ -134,7 +176,9 @@ export function replaySession(
       },
       applyUpgrade,
     )
-    focus = scanFocus(step, state, frame.at)
+    if (step.kind === "held" && frame.picture) sameCard = { picture: frame.picture }
+    else if (step.kind !== "held") sameCard = undefined
+    focus = scanFocus(step, state, frame.at, false, sameCard)
     log.push({ at: frame.at, kind: step.kind, name: step.match?.name })
     if (step.kind !== "accept") continue
     const { resolved, bottomHint, judgment } = step

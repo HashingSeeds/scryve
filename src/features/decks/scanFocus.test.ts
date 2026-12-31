@@ -34,6 +34,44 @@ it("keeps the picture on a card whose name was only read roughly, since another 
   })
 })
 
+const reference = { picture: "aa", art: "bb" }
+const watching = { readsPicture: false, readEveryMs: 0, sameCard: reference }
+
+it("checks the picture instead of reading text once a foil card is settled", () => {
+  expect(scanFocus(held, card("foil"), 10_500, false, reference)).toEqual(watching)
+  const rough = { kind: "held", match: { name: "Sol Ring", similarity: 0.9 } } as const
+  expect(scanFocus(rough, card("foil"), 10_500, false, reference)).toEqual(watching)
+  expect(scanFocus(held, card("foil"), 20_000)).toEqual({
+    readsPicture: false,
+    readEveryMs: 600,
+  })
+})
+
+it("keeps reading text while a nonfoil card's finish can still change without the light", () => {
+  expect(scanFocus(held, card("nonfoil"), 10_500, false, reference)).toEqual(everything)
+  expect(scanFocus(held, card("nonfoil"), 20_000, false, reference)).toEqual({
+    readsPicture: false,
+    readEveryMs: 600,
+  })
+  expect(scanFocus(held, card("nonfoil"), 10_500, true, reference)).toEqual({
+    readsPicture: false,
+    readEveryMs: 300,
+    sameCard: reference,
+  })
+  expect(scanFocus(held, card("nonfoil"), 20_000, false, reference, true)).toEqual(watching)
+})
+
+it("does not settle a guessed or symbol-only printing early", () => {
+  const guessed = {
+    lastAccepted: { ...card("foil").lastAccepted, evidence: "none" as const },
+  }
+  expect(scanFocus(held, guessed, 10_500, false, reference)).toEqual(everything)
+  const symbol = {
+    lastAccepted: { ...card("foil").lastAccepted, symbolOnly: true as const },
+  }
+  expect(scanFocus(held, symbol, 10_500, false, reference)).toEqual(everything)
+})
+
 it("looks often enough to see shine while the light is on and the card could be foil", () => {
   const { readEveryMs } = scanFocus(held, card("nonfoil"), 20_000, true)
   const watch = newShineWatch()

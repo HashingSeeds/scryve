@@ -70,7 +70,7 @@ private enum Rejection: String {
 }
 
 /// A card's corners in Vision's normalized coordinates.
-private struct CardQuad {
+struct CardQuad {
   let topLeft: CGPoint
   let topRight: CGPoint
   let bottomRight: CGPoint
@@ -122,6 +122,11 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   private var matcher: CardMatcher?
   private var readsPicture = true
   private var readEvery: TimeInterval = 0
+  private var sameCard: SameCardReference?
+  private var matcherReady = false
+  private var colorColumns = 0
+  private var colorRows = 0
+  private var outlineMisses = 0
   private let matching = DispatchQueue(label: "expo.modules.cardtextreader.matching", qos: .userInitiated)
   private var colorRegions: [ColorRegion] = []
   private var accurateFallback = false
@@ -563,7 +568,10 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let hashedBand = artBand
     let includeFaceSignatures = faceSignatures
     let includeEnergy = energySymbols
-    let includePicture = readsPicture
+    let watch = matcherReady ? sameCard : nil
+    let includePicture = readsPicture || watch != nil
+    let watchColumns = colorColumns
+    let watchRows = colorRows
     let regions = colorRegions
     let frameStartMs = ProcessInfo.processInfo.systemUptime * 1000.0
     let cycleId = acquisitionTimer.beginFrame(
@@ -574,6 +582,16 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     // why: looking for the card only on the frames that are read keeps the phone from heating up.
     let (card, rectangles) = detect(buffer, aspect: aspect)
     show(card)
+    // why: an outline can blink for a frame or two, and that is not a new card, so skip those checks until it returns or stays gone.
+    if watch != nil, card == nil {
+      outlineMisses += 1
+      if outlineMisses <= 2 {
+        frames.async { [weak self] in self?.reading = false }
+        return
+      }
+    } else if card != nil {
+      outlineMisses = 0
+    }
     let outlineResult = card != nil
       ? acquisitionTimer.recordOutline(
         cycleId: cycleId,
@@ -603,6 +621,9 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         faceSignatures: includeFaceSignatures,
         energySymbols: includeEnergy,
         readsPicture: includePicture,
+        sameCard: watch,
+        colorColumns: watchColumns,
+        colorRows: watchRows,
         colorRegions: regions,
         startedAtMs: frameStartMs,
         cycleId: effectiveCycleId,
@@ -619,6 +640,14 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       self.matcherFiles = files
       self.matcher = files.flatMap(CardMatcher.init)
       if let files { _ = CardPicturesFile.at(files.cards) }
+      let ready = self.matcher != nil
+      let columns = files?.colorColumns ?? 0
+      let rows = files?.colorRows ?? 0
+      self.frames.async { [weak self] in
+        self?.matcherReady = ready
+        self?.colorColumns = columns
+        self?.colorRows = rows
+      }
     }
   }
 
@@ -628,6 +657,14 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
 
   func setReadEvery(_ milliseconds: Double) {
     frames.async { [weak self] in self?.readEvery = milliseconds / 1000 }
+  }
+
+  func setSameCard(_ raw: [String: Any]?) {
+    let reference = parseSameCardReference(raw)
+    frames.async { [weak self] in
+      self?.sameCard = reference
+      self?.outlineMisses = 0
+    }
   }
 
   private func sampleLumaSignature(_ buffer: CVPixelBuffer) -> [UInt8]? {
@@ -990,6 +1027,9 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     faceSignatures: Bool,
     energySymbols: Bool,
     readsPicture: Bool,
+    sameCard: SameCardReference?,
+    colorColumns: Int,
+    colorRows: Int,
     colorRegions: [ColorRegion],
     startedAtMs: Double,
     cycleId: Int,
@@ -1002,13 +1042,49 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     var bottomLines: [[String: Any]] = []
     var bandLines: [[[String: Any]]] = []
     var bandCompletedAtMs: [Double?] = []
-    var picture: [String: Any]?
+    var precomputedPicture: [String: Any]?
+    if let card, let watch = sameCard {
+      let art = withCardPixels(buffer) { _, pixelAt in
+        sameCardArtThumbnail(card, pixelAt: pixelAt)
+      }
+      if let art, let similarity = artSimilarity(watch.art, art) {
+        if similarity >= sameCardArtSameThreshold {
+          emitSameCard(
+            buffer, card: card, size: size, detection: detection,
+            colorColumns: colorColumns, colorRows: colorRows,
+            startedAtMs: startedAtMs, capture: capture, colors: nil)
+          return
+        }
+        if similarity > sameCardArtDifferentThreshold {
+          let matcher = matching.sync { self.matcher }
+          let fields = matcher?.read(buffer, corners: card.corners, colorsOnly: false)
+          if
+            let fields,
+            let pictureHex = fields["picture"] as? String,
+            let picture = pictureBytes(pictureHex),
+            let score = sameCardPictureSimilarity(watch.picture, picture),
+            score >= sameCardPictureSameThreshold
+          {
+            emitSameCard(
+              buffer, card: card, size: size, detection: detection,
+              colorColumns: colorColumns, colorRows: colorRows,
+              startedAtMs: startedAtMs, capture: capture,
+              colors: fields["colors"] as? String)
+            return
+          }
+          precomputedPicture = fields
+        }
+      }
+    }
+    var picture = precomputedPicture
     let matched = DispatchGroup()
 
     if let card {
       let quad = card.corners
-      matching.async(group: matched) { [weak self] in
-        picture = self?.matcher?.read(buffer, corners: quad, colorsOnly: !readsPicture)
+      if precomputedPicture == nil {
+        matching.async(group: matched) { [weak self] in
+          picture = self?.matcher?.read(buffer, corners: quad, colorsOnly: !readsPicture)
+        }
       }
       for (index, band) in bands.enumerated() {
         let region = bandRegion(card, band: band)
@@ -1071,6 +1147,11 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     if let capture { photo["capture"] = capture }
     if let card {
       photo["cardCorners"] = card.corners.map { ["x": $0.x * width, "y": (1 - $0.y) * height] }
+      if let art = withCardPixels(buffer, { _, pixelAt in
+        sameCardArtThumbnail(card, pixelAt: pixelAt)
+      }) {
+        photo["art"] = hex(art)
+      }
       if let artBand, let hash = hashArt(buffer, card: card, band: artBand) {
         photo["artHash"] = hash
       }
@@ -1095,6 +1176,44 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     ) {
       photo["acquisition"] = acquisition.payload()
     }
+    onText(photo)
+  }
+
+  private func emitSameCard(
+    _ buffer: CVPixelBuffer,
+    card: CardQuad,
+    size: CGSize,
+    detection: [String: Any],
+    colorColumns: Int,
+    colorRows: Int,
+    startedAtMs: Double,
+    capture: [String: Any]?,
+    colors: String?
+  ) {
+    guard active else { return }
+    let width = Double(size.width)
+    let height = Double(size.height)
+    var photo: [String: Any] = [
+      "width": width,
+      "height": height,
+      "lines": [],
+      "bottomLines": [],
+      "nativeScan": 2,
+      "sameCard": true,
+      "detection": detection,
+      "cardCorners": card.corners.map { ["x": $0.x * width, "y": (1 - $0.y) * height] },
+    ]
+    if let colors {
+      photo["colors"] = colors
+    } else if colorColumns > 0, colorRows > 0,
+      let grid = withCardPixels(buffer, { _, pixelAt in
+        sameCardColors(card, columns: colorColumns, rows: colorRows, pixelAt: pixelAt)
+      })
+    {
+      photo["colors"] = hex(grid)
+    }
+    if let capture { photo["capture"] = capture }
+    photo["processingMs"] = max(0, ProcessInfo.processInfo.systemUptime * 1000.0 - startedAtMs)
     onText(photo)
   }
 
