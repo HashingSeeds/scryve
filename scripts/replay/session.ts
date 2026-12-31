@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { catalogGame } from "./game"
 import { catalogIndex, hydrateCatalog, tokenNameIndex, toPhoto, type ReplayRecord } from "./match"
 import { openCardPictures } from "./pictures"
-import { isSameCardFrame, type SameCardReference } from "./sameCard"
+import { isSameCardFrame, nextSameCardReference, type HeldSameCard } from "./sameCard"
 import { createScanCatalogLookup } from "../../src/features/collection/catalogSync"
 import { nameFromPicture, type NearestPicture } from "../../src/features/collection/pictureMatch"
 import type { CollectorScanProfile } from "../../src/features/decks/cardScan"
@@ -90,7 +90,7 @@ export function replaySession(
     })
   }
   let focus = FULL_FOCUS
-  let sameCard: SameCardReference | undefined
+  let sameCardRef: HeldSameCard | undefined
   let readAt = Number.NEGATIVE_INFINITY
   let carriedUpsideDown = false
   // why: a record's bands belong to the profile that produced them, as in match.ts.
@@ -99,10 +99,10 @@ export function replaySession(
     readAt = frame.at
     const watching = Boolean(focus.sameCard)
     if (focus.sameCard) {
-      if (frame.cardCorners && sameCard && isSameCardFrame(sameCard, frame)) {
+      if (frame.cardCorners && isSameCardFrame(focus.sameCard, frame)) {
         const step = sameCardStep(state, frame.at)
         if (step) {
-          focus = scanFocus(step, state, frame.at, false, sameCard)
+          focus = scanFocus(step, state, frame.at, false, focus.sameCard)
           log.push({ at: frame.at, kind: step.kind, name: step.match?.name, same: true })
           continue
         }
@@ -150,10 +150,8 @@ export function replaySession(
       },
       applyUpgrade,
     )
-    if (step.kind === "held" && frame.picture)
-      sameCard = { picture: frame.picture, ...(frame.art ? { art: frame.art } : {}) }
-    else if (!state.held) sameCard = undefined
-    focus = scanFocus(step, state, frame.at, false, sameCard)
+    sameCardRef = nextSameCardReference(sameCardRef, step.kind, state.held, frame)
+    focus = scanFocus(step, state, frame.at, false, sameCardRef?.value)
     log.push({ at: frame.at, kind: step.kind, name: step.match?.name })
     if (step.kind !== "accept") continue
     const { resolved, bottomHint, judgment } = step

@@ -91,7 +91,8 @@ it("ignores reads from a different card or before a printing change", () => {
   const accepted = last("nonfoil")
   const stale = {
     lastAccepted: { ...accepted, language: "de" },
-    agreeingReads: { key: acceptedKey(accepted), count: 2 },
+    agreeingReads: { key: acceptedKey(accepted), count: 4 },
   }
   expect(scanFocus(held, stale, 10_500, false, reference)).toEqual(everything)
+  expect(scanFocus(held, card("nonfoil"), 10_500, false, reference)).toEqual(watching)
 })

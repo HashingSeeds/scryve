@@ -1,4 +1,4 @@
-import { isSameCardFrame } from "../../scripts/replay/sameCard"
+import { isSameCardFrame, nextSameCardReference } from "../../scripts/replay/sameCard"
 
 const grid = (value: (cell: number, channel: number) => number) => {
   let out = ""
@@ -41,4 +41,14 @@ it("uses the picture fingerprint when the art thumbnail is between thresholds", 
   expect(isSameCardFrame({ art: ramp, picture: otherPicture }, { art: middle, picture })).toBe(
     false,
   )
+})
+
+it("drops the same-card reference when the held card changes without a new fingerprint", () => {
+  const ref = { picture }
+  const first = nextSameCardReference(undefined, "held", "A", ref)
+  expect(first).toEqual({ key: "A", value: ref })
+  expect(nextSameCardReference(first, "held", "B", {})).toBeUndefined()
+  expect(nextSameCardReference(first, "accept", "B", ref)).toBeUndefined()
+  expect(nextSameCardReference(first, "held", "A", {})).toBe(first)
+  expect(nextSameCardReference(first, "held", "B", ref)).toEqual({ key: "B", value: ref })
 })

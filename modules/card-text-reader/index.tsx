@@ -80,7 +80,7 @@ export type CardPhotoText = {
   // why: these come only while a scan model is set, and binaries from before it omit them.
   picture?: SignedBytesHex
   nearest?: { id: string; score: number }[]
-  // why: a thumbnail of the card's art, and a flag on frames native checked without reading text; older binaries omit both.
+  // why: older native builds omit these.
   art?: string
   sameCard?: true
   colors?: RgbGridHex

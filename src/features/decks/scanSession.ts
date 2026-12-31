@@ -219,7 +219,6 @@ type ReadObservation = {
   clear: boolean
 }
 
-// why: a card is settled only after reads that agree on its set, number, language and finish, and only clear collector lines count toward a nonfoil finish.
 function recordAgreeingRead(state: ScanSessionState, obs: ReadObservation) {
   const last = state.lastAccepted
   if (!last?.setCode || !last.collectorNumber) {
@@ -754,7 +753,6 @@ export function sameCardName(a: string, b: string) {
   return a === b || bracketAlias(a, b) || bracketAlias(b, a)
 }
 
-// why: native checked an already-settled card's picture without reading its text, so it is still the same held card.
 export function sameCardStep(state: ScanSessionState, now: number): ScanStep | undefined {
   if (!state.held) return
   state.seenAt.set(state.held, now)

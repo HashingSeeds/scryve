@@ -66,3 +66,19 @@ export function isSameCardFrame(reference: SameCardReference, frame: SameCardRef
   }
   return pictureSimilarity(reference.picture, frame.picture) >= SAME_CARD_PICTURE
 }
+
+export type HeldSameCard = { key: string | undefined; value: SameCardReference }
+
+export function nextSameCardReference(
+  current: HeldSameCard | undefined,
+  stepKind: string,
+  heldKey: string | undefined,
+  frame: { picture?: string; art?: string },
+): HeldSameCard | undefined {
+  if (stepKind === "held" && heldKey && frame.picture)
+    return {
+      key: heldKey,
+      value: { picture: frame.picture, ...(frame.art ? { art: frame.art } : {}) },
+    }
+  return current?.key === heldKey ? current : undefined
+}
