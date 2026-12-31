@@ -50,7 +50,7 @@ export type SessionOutcome = {
   session: string
   profile: CollectorScanProfile
   adds: SessionAdd[]
-  frames: { at: number; kind: ScanStep["kind"]; name?: string }[]
+  frames: { at: number; kind: ScanStep["kind"]; name?: string; same?: true }[]
 }
 
 // why: adds take the live queued-add path, where every late upgrade lands; a deck that refuses an upgrade is a live-only effect.
@@ -95,20 +95,19 @@ export function replaySession(
   let carriedUpsideDown = false
   // why: a record's bands belong to the profile that produced them, as in match.ts.
   for (const frame of frames.filter((item) => !item.profile || item.profile === profile)) {
+    if (frame.at - readAt < focus.readEveryMs) continue
+    readAt = frame.at
     const watching = Boolean(focus.sameCard)
     if (focus.sameCard) {
       if (frame.cardCorners && frame.picture && sameCard && isSameCardFrame(sameCard, frame)) {
         const step = sameCardStep(state, frame.at)
         if (step) {
           focus = scanFocus(step, state, frame.at, false, sameCard)
-          log.push({ at: frame.at, kind: step.kind, name: step.match?.name })
+          log.push({ at: frame.at, kind: step.kind, name: step.match?.name, same: true })
           continue
         }
       }
-    } else {
-      if (frame.at - readAt < focus.readEveryMs) continue
     }
-    readAt = frame.at
     if (watching) focus = FULL_FOCUS
     const { picture: seen, nearest } = focus.readsPicture || watching ? frame : {}
     const photo = { ...toPhoto(frame), sceneChanged: frame.sceneChanged }
@@ -185,8 +184,6 @@ export function replaySession(
         evidence: judgment.evidence,
         visualPick: visualPickOf(resolved),
         symbolOnly: isSymbolOnlyPrinting(judgment),
-        onlyPrinting: resolved.alternates.length <= 1,
-        onlyFinish: Boolean(resolved.printing && resolved.printing.finishes.length <= 1),
         language: add.language,
       },
       frame.at,

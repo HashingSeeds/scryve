@@ -8,7 +8,6 @@ import {
   holdCameraAdd,
   newScanSession,
   noteAccepted,
-  planUpgrade,
   stepScanSession,
   type ScanSessionContext,
 } from "./scanSession"
@@ -136,56 +135,4 @@ it("a same-card frame no longer holds a card that was released", () => {
   state.held = undefined
   expect(scan(sameCardFrame, 1_125, state).kind).toBe("empty")
   expect(scanFocus({ kind: "empty" }, state, 1_125)).toEqual(FULL_FOCUS)
-})
-
-it("stops trusting a previous single-finish flag when a refine moves the printing to a foil printing", () => {
-  catalogDb.replacePrintings(
-    "mtg",
-    [
-      {
-        game: "mtg",
-        printingId: "aaa-1",
-        cardId: "oracle-sol",
-        name: "Sol Ring",
-        nameNormalized: normalizePrintingName("Sol Ring"),
-        setCode: "aaa",
-        collectorNumber: "1",
-        finishes: ["nonfoil"],
-      },
-      {
-        game: "mtg",
-        printingId: "bbb-2",
-        cardId: "oracle-sol",
-        name: "Sol Ring",
-        nameNormalized: normalizePrintingName("Sol Ring"),
-        setCode: "bbb",
-        collectorNumber: "2",
-        finishes: ["nonfoil", "foil"],
-      },
-    ],
-    "v2",
-  )
-  const state = newScanSession()
-  state.lastAccepted = {
-    id: 0,
-    name: "Sol Ring",
-    printingId: "aaa-1",
-    finish: "nonfoil",
-    condition: "NM",
-    evidence: "artist",
-    onlyPrinting: false,
-    onlyFinish: true,
-    language: "en",
-    acceptedAt: 1_000,
-  }
-  const upgrade = planUpgrade(state, context, {
-    name: "Sol Ring",
-    bottomHint: { setCode: "bbb", collectorNumber: "2" },
-    frameHasFoilStar: false,
-    lockedSet: "",
-    contradicted: false,
-    now: 1_200,
-  })
-  expect(upgrade?.next.printingId).toBe("bbb-2")
-  expect(upgrade?.next.onlyFinish).toBe(false)
 })

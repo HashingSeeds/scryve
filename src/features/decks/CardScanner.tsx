@@ -171,7 +171,7 @@ import {
 import { createScanDiagnostics, type ScanDiagnostics } from "./scanDiagnostics"
 import { useScanEval } from "./scanEvals"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
-import { FULL_FOCUS, scanFocus, type SameCardReference } from "./scanFocus"
+import { FULL_FOCUS, sameScanFocus, scanFocus, type SameCardReference } from "./scanFocus"
 import { readScanFrame, type CardCertainty, type PrintingCertainty } from "./scanFrame"
 import {
   frameCueEqual,
@@ -332,8 +332,6 @@ type CameraAddTally = {
 type ScanStatus = RawFrameStatus
 
 type AcceptOptions = {
-  onlyPrinting?: boolean
-  onlyFinish?: boolean
   replacesId?: number
   evidence?: PrintingEvidence
   bottomLines?: readonly string[]
@@ -1357,8 +1355,6 @@ function ScanSession({
       visualPick,
       explicitRepeat,
       symbolOnly,
-      onlyPrinting,
-      onlyFinish,
       replacesId,
       candidates,
     }: AcceptOptions = {},
@@ -1394,8 +1390,6 @@ function ScanSession({
           evidence,
           visualPick,
           ...(symbolOnly ? { symbolOnly: true as const } : {}),
-          onlyPrinting,
-          onlyFinish,
           language: card.language,
         },
         acceptedAt,
@@ -1461,8 +1455,6 @@ function ScanSession({
         evidence,
         visualPick,
         ...(symbolOnly ? { symbolOnly: true as const } : {}),
-        onlyPrinting,
-        onlyFinish,
         language: card.language,
       },
       acceptedAt,
@@ -1998,7 +1990,8 @@ function ScanSession({
       sameCard = { picture: photo.picture, art: photo.art }
       sameCardRef.current = { key: heldKey, value: sameCard }
     }
-    setFocus(scanFocus(step, scan, now, watchesShine, sameCard, finishLocked))
+    const nextFocus = scanFocus(step, scan, now, watchesShine, sameCard)
+    setFocus((current) => (sameScanFocus(current, nextFocus) ? current : nextFocus))
     const cameBack =
       !photo.sameCard && step.kind === "held"
         ? unreadSince.current !== undefined && now - unreadSince.current >= REPEAT_GAP_MS
@@ -2295,8 +2288,6 @@ function ScanSession({
           condition: existing.condition,
           language: acceptedLanguage,
           evidence: judgment.evidence,
-          onlyPrinting: resolved.alternates.length <= 1,
-          onlyFinish: Boolean(resolved.printing && resolved.printing.finishes.length <= 1),
         },
         now,
       )
@@ -2337,8 +2328,6 @@ function ScanSession({
         bottomLines: step.bottomLines,
         visualPick: visualPickOf(resolved),
         symbolOnly: isSymbolOnlyPrinting(judgment),
-        onlyPrinting: resolved.alternates.length <= 1,
-        onlyFinish: Boolean(resolved.printing && resolved.printing.finishes.length <= 1),
         candidates,
       },
     )?.id

@@ -83,8 +83,6 @@ export type LastAccepted = {
   evidence: PrintingEvidence
   visualPick?: VisualPick
   foilStar?: boolean
-  onlyPrinting?: boolean
-  onlyFinish?: boolean
   // why: a symbol names only the type, so its printing is a default that no face match may confirm and any later read may replace.
   symbolOnly?: true
   printed?: PrintedEra
@@ -117,6 +115,7 @@ export type ScanSessionState = {
   lastFrameKey?: string
   starSeen?: { setCode: string; collectorNumber: string; at: number; onOwnStrip: boolean }
   languageRead?: { key: string; last?: string; agreed?: string }
+  agreeingReads?: { key: string; count: number }
   tokenTitle?: { name: string; at: number }
   rivalToken?: string
   readSets: string[]
@@ -199,11 +198,61 @@ export function nextUpsideDown(photo: CardPhotoText, previous: boolean) {
   return photo.sceneChanged ? (upsideDown ?? false) : (upsideDown ?? previous)
 }
 
+export const AGREEING_READS_TO_SETTLE = 3
+
+export function acceptedKey(last: LastAccepted): string {
+  return [
+    last.id,
+    last.printingId ?? "",
+    last.setCode?.toLowerCase() ?? "",
+    last.collectorNumber ? collectorKey(last.collectorNumber) : "",
+    last.language,
+    last.finish,
+  ].join("|")
+}
+
+type ReadObservation = {
+  setCode?: string
+  collectorNumber?: string
+  language?: string
+  finishSignal: boolean
+  clear: boolean
+}
+
+// why: a card is settled only after reads that agree on its set, number, language and finish, and only clear collector lines count toward a nonfoil finish.
+function recordAgreeingRead(state: ScanSessionState, obs: ReadObservation) {
+  const last = state.lastAccepted
+  if (!last?.setCode || !last.collectorNumber) {
+    state.agreeingReads = undefined
+    return
+  }
+  const expectedFinishSignal = last.finish !== "nonfoil"
+  if (obs.finishSignal !== expectedFinishSignal) {
+    state.agreeingReads = undefined
+    return
+  }
+  const fieldsRead = Boolean(obs.setCode || obs.collectorNumber || obs.language)
+  const fieldsMatch =
+    obs.setCode?.toLowerCase() === last.setCode.toLowerCase() &&
+    obs.collectorNumber !== undefined &&
+    collectorKey(obs.collectorNumber) === collectorKey(last.collectorNumber) &&
+    obs.language === last.language
+  if (fieldsRead && !fieldsMatch) {
+    state.agreeingReads = undefined
+    return
+  }
+  if (!fieldsMatch || (last.finish === "nonfoil" && !obs.clear)) return
+  const key = acceptedKey(last)
+  if (state.agreeingReads?.key === key) state.agreeingReads.count += 1
+  else state.agreeingReads = { key, count: 1 }
+}
+
 export function releaseHeld(state: ScanSessionState) {
   if (state.held) state.seenAt.delete(state.held)
   state.held = undefined
   state.candidate = undefined
   state.votes = []
+  state.agreeingReads = undefined
 }
 
 function noteLanguageRead(state: ScanSessionState, key: string, reading?: string) {
@@ -219,6 +268,7 @@ export function holdCorrection(
   correction: NonNullable<ScanSessionState["corrected"]>,
   now: number,
 ) {
+  state.agreeingReads = undefined
   state.corrected = correction
   state.held = correction.name
   state.seenAt.set(correction.name, now)
@@ -229,6 +279,7 @@ export function noteAccepted(
   card: Omit<LastAccepted, "acceptedAt">,
   now: number,
 ) {
+  state.agreeingReads = undefined
   const starred = state.starredAccept
   const foilStar = Boolean(
     starred &&
@@ -262,6 +313,7 @@ export function holdRescan(
   target: { id: number; name: string },
   now: number,
 ) {
+  state.agreeingReads = undefined
   const key = scanFrameName(frameKey) === target.name ? frameKey : target.name
   state.held = key
   state.seenAt.set(key, now)
@@ -622,7 +674,6 @@ export function planUpgrade(
       visualPick,
       evidence: nextEvidence,
       symbolOnly,
-      ...(printingChanged && committed ? { onlyFinish: committed.finishes.length <= 1 } : {}),
       foilStar: nextFoilStar ? true : undefined,
     },
     refined: refinedTo,
@@ -833,6 +884,7 @@ export function stepScanSession(
       state.candidate = undefined
       state.held = undefined
       state.votes = []
+      state.agreeingReads = undefined
     } else if (state.emptyFrames >= 3) {
       state.candidate = undefined
       state.votes = []
@@ -948,6 +1000,22 @@ export function stepScanSession(
     heldPrinting && misreadToken
       ? heldPrinting
       : (tokenKey ?? scanFrameKey(profile, match.name, judgment.confirmedCode ? bottomHint : {}))
+  const readHint = { ...frameRead.frameHint, ...frameRead.recoveredHint }
+  const starSeparator = frameRead.bottomLineObjects.some((line) =>
+    /\b[A-Z0-9]{2,5}\s*[*★☆]\s*[A-Z]{2,4}\b/.test(line.text),
+  )
+  const observation: ReadObservation = {
+    setCode: readHint.setCode,
+    collectorNumber: readHint.collectorNumber,
+    language: readHint.language,
+    finishSignal:
+      frameHasFoilStar ||
+      starSeparator ||
+      Boolean(readHint.isFoilStar || readHint.variantHint || readHint.isFirstEdition),
+    clear: Boolean(
+      frameRead.hasBottomLines && readHint.setCode && readHint.collectorNumber && readHint.language,
+    ),
+  }
   const readsOtherToken =
     tokenKey !== undefined &&
     state.lastAccepted?.evidence === "setAndNumber" &&
@@ -1000,6 +1068,7 @@ export function stepScanSession(
     state.seenAt.set(refinedFrameKey, now)
     upgradeHeld(heldUnderOtherName && last ? last.name : match.name)
     rememberConfirmedHeldSet()
+    recordAgreeingRead(state, observation)
     state.candidate = undefined
     state.votes = []
     return { kind: "held", match, name: match.name }
@@ -1013,6 +1082,7 @@ export function stepScanSession(
     state.seenAt.set(frameKey, now)
     upgradeHeld()
     rememberConfirmedHeldSet()
+    recordAgreeingRead(state, observation)
     state.candidate = undefined
     state.votes = []
     // why: one frame of a card peeking behind the front one must not move the tap target to it.
