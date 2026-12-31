@@ -15,7 +15,7 @@ private func secondsBetweenReads(_ state: ProcessInfo.ThermalState) -> TimeInter
 }
 // why: hiding the outline the moment one read misses the card makes it flicker on a steady card,
 // but reads slow down when the phone is hot, so a count of misses would leave it up too long.
-private let loseCardAfter: TimeInterval = 0.35
+private let loseCardAfter: TimeInterval = 0.5
 // why: a little room around the outline keeps a name that touches the card's edge whole.
 private let readMargin: CGFloat = 0.03
 // why: rejects the art box, the text box, and cards only partly in view.
@@ -24,6 +24,9 @@ private let maxDisplayZoom: CGFloat = 5.0
 // why: an MTG card is 63x88. The area inside its border and a stack with a card peeking out
 // are also card-like rectangles, but their shapes are further from it than a sleeve's.
 private let cardAspectTolerance: CGFloat = 0.07
+private let maxCornerSkew: CGFloat = 20
+// why: Vision's document finder often stops at the frame printed inside a card's black border.
+private let documentGrowth: CGFloat = 1.05
 private let fastConfidenceFloor: Float = 0.65
 private let sigCols = 16
 private let sigRows = 22
@@ -64,6 +67,24 @@ private struct FoilMatcher {
 
 private enum Rejection: String {
   case shape, position, size
+}
+
+/// A card's corners in Vision's normalized coordinates.
+private struct CardQuad {
+  let topLeft: CGPoint
+  let topRight: CGPoint
+  let bottomRight: CGPoint
+  let bottomLeft: CGPoint
+
+  var corners: [CGPoint] { [topLeft, topRight, bottomRight, bottomLeft] }
+}
+
+extension CardQuad {
+  fileprivate init(_ observation: VNRectangleObservation) {
+    self.init(
+      topLeft: observation.topLeft, topRight: observation.topRight,
+      bottomRight: observation.bottomRight, bottomLeft: observation.bottomLeft)
+  }
 }
 
 class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate {
@@ -635,7 +656,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     return out
   }
 
-  private func detect(_ buffer: CVPixelBuffer, aspect: CGFloat) -> (VNRectangleObservation?, [[String: Any]]) {
+  private func detect(_ buffer: CVPixelBuffer, aspect: CGFloat) -> (CardQuad?, [[String: Any]]) {
     let request = VNDetectRectanglesRequest()
     // why: MTG cards are 63x88 (0.716); the range allows for the card being tilted.
     request.minimumAspectRatio = 0.55
@@ -644,18 +665,44 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     request.quadratureTolerance = 25
     request.minimumConfidence = 0.5
     request.maximumObservations = 6
-    try? VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .right).perform([request])
-    let results = request.results ?? []
-    let found = results.filter { rejection($0, aspect: aspect) == nil }.min {
+    let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .right)
+    try? handler.perform([request])
+    var results = (request.results ?? []).map(CardQuad.init)
+    var found = results.filter { rejection($0, aspect: aspect) == nil }.min {
       abs(widthOverHeight($0) - aspect) < abs(widthOverHeight($1) - aspect)
+    }
+    if found == nil, let document = detectDocument(handler) {
+      results.append(document)
+      if rejection(document, aspect: aspect) == nil { found = document }
     }
     return (found, results.map { describe($0, aspect: aspect) })
   }
 
-  private func rejection(_ quad: VNRectangleObservation, aspect: CGFloat) -> Rejection? {
+  /// Finds cards whose edges the rectangle finder can't see, like a black border on a dark table.
+  private func detectDocument(_ handler: VNImageRequestHandler) -> CardQuad? {
+    let request = VNDetectDocumentSegmentationRequest()
+    try? handler.perform([request])
+    guard
+      let quad = request.results?.first.map(CardQuad.init),
+      cornerSkew(onScreen(quad.corners)) <= maxCornerSkew
+    else { return nil }
+    let center = midpoint(quad.corners)
+    func grown(_ point: CGPoint) -> CGPoint {
+      CGPoint(
+        x: center.x + (point.x - center.x) * documentGrowth,
+        y: center.y + (point.y - center.y) * documentGrowth)
+    }
+    return CardQuad(
+      topLeft: grown(quad.topLeft),
+      topRight: grown(quad.topRight),
+      bottomRight: grown(quad.bottomRight),
+      bottomLeft: grown(quad.bottomLeft))
+  }
+
+  private func rejection(_ quad: CardQuad, aspect: CGFloat) -> Rejection? {
     guard abs(widthOverHeight(quad) - aspect) <= cardAspectTolerance else { return .shape }
     guard let guide, guide.width > 0 else { return nil }
-    let points = onScreen(corners(quad))
+    let points = onScreen(quad.corners)
     guard guide.insetBy(dx: -guide.width * 0.1, dy: -guide.height * 0.1).contains(midpoint(points))
     else { return .position }
     return shareOfGuide(points) < minCardShare ? .size : nil
@@ -666,17 +713,17 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     return polygonArea(points) / (guide.width * guide.height)
   }
 
-  private func describe(_ quad: VNRectangleObservation, aspect: CGFloat) -> [String: Any] {
+  private func describe(_ quad: CardQuad, aspect: CGFloat) -> [String: Any] {
     var description: [String: Any] = [
       "aspect": Double(widthOverHeight(quad)),
-      "share": Double(shareOfGuide(onScreen(corners(quad)))),
+      "share": Double(shareOfGuide(onScreen(quad.corners))),
     ]
     if let rejected = rejection(quad, aspect: aspect) { description["rejected"] = rejected.rawValue }
     return description
   }
 
-  private func widthOverHeight(_ quad: VNRectangleObservation) -> CGFloat {
-    let points = onScreen(corners(quad))
+  private func widthOverHeight(_ quad: CardQuad) -> CGFloat {
+    let points = onScreen(quad.corners)
     let ends = distance(points[0], points[1]) + distance(points[3], points[2])
     let sides = distance(points[0], points[3]) + distance(points[1], points[2])
     return sides > 0 ? ends / sides : 0
@@ -684,7 +731,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
 
   // why: the outline stays up briefly to avoid flicker, but text is only filtered by an outline
   // from this frame, so a card that moved on is never read through its old outline.
-  private func show(_ quad: VNRectangleObservation?) {
+  private func show(_ quad: CardQuad?) {
     guard quad != nil || outlined else { return }
     if quad != nil { lastCardAt = Date() }
     if quad == nil, Date().timeIntervalSince(lastCardAt) < loseCardAfter { return }
@@ -696,11 +743,11 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     draw(nil)
   }
 
-  private func draw(_ quad: VNRectangleObservation?) {
+  private func draw(_ quad: CardQuad?) {
     outlined = quad != nil
     let path = quad.map { quad in
       let path = CGMutablePath()
-      path.addLines(between: onScreen(corners(quad)))
+      path.addLines(between: onScreen(quad.corners))
       path.closeSubpath()
       return path
     }
@@ -933,7 +980,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   private func read(
     _ buffer: CVPixelBuffer,
     size: CGSize,
-    card: VNRectangleObservation?,
+    card: CardQuad?,
     detection: [String: Any],
     sceneChanged: Bool,
     foilMatcher: FoilMatcher,
@@ -959,7 +1006,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let matched = DispatchGroup()
 
     if let card {
-      let quad = corners(card)
+      let quad = card.corners
       matching.async(group: matched) { [weak self] in
         picture = self?.matcher?.read(buffer, corners: quad, colorsOnly: !readsPicture)
       }
@@ -1023,7 +1070,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     if let picture { photo.merge(picture) { $1 } }
     if let capture { photo["capture"] = capture }
     if let card {
-      photo["cardCorners"] = corners(card).map { ["x": $0.x * width, "y": (1 - $0.y) * height] }
+      photo["cardCorners"] = card.corners.map { ["x": $0.x * width, "y": (1 - $0.y) * height] }
       if let artBand, let hash = hashArt(buffer, card: card, band: artBand) {
         photo["artHash"] = hash
       }
@@ -1051,7 +1098,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     onText(photo)
   }
 
-  private func bandRegion(_ card: VNRectangleObservation, band: OcrBand) -> CGRect {
+  private func bandRegion(_ card: CardQuad, band: OcrBand) -> CGRect {
     ocrBandRegion(
       topLeft: card.topLeft,
       topRight: card.topRight,
@@ -1062,7 +1109,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     )
   }
 
-  private func hashArt(_ buffer: CVPixelBuffer, card: VNRectangleObservation, band: OcrBand) -> String? {
+  private func hashArt(_ buffer: CVPixelBuffer, card: CardQuad, band: OcrBand) -> String? {
     guard CVPixelBufferGetPlaneCount(buffer) > 0 else { return nil }
     CVPixelBufferLockBaseAddress(buffer, .readOnly)
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
@@ -1086,7 +1133,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     )
   }
 
-  private func sampleEnergy(_ buffer: CVPixelBuffer, card: VNRectangleObservation) -> [String: String]? {
+  private func sampleEnergy(_ buffer: CVPixelBuffer, card: CardQuad) -> [String: String]? {
     withCardPixels(buffer) { lumaAt, pixelAt in
       energySample(
         topLeft: card.topLeft,
@@ -1101,7 +1148,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
 
   private func sampleColorRegions(
     _ buffer: CVPixelBuffer,
-    card: VNRectangleObservation,
+    card: CardQuad,
     regions: [ColorRegion]
   ) -> [String: String]? {
     withCardPixels(buffer) { _, pixelAt in
@@ -1183,7 +1230,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     )
   }
 
-  private func hashFaceSignature(_ buffer: CVPixelBuffer, card: VNRectangleObservation) -> String? {
+  private func hashFaceSignature(_ buffer: CVPixelBuffer, card: CardQuad) -> String? {
     guard CVPixelBufferGetPlaneCount(buffer) > 0 else { return nil }
     CVPixelBufferLockBaseAddress(buffer, .readOnly)
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
@@ -1227,8 +1274,8 @@ private func heat(_ state: ProcessInfo.ThermalState) -> String {
   }
 }
 
-private func readRegion(_ quad: VNRectangleObservation) -> CGRect {
-  let points = corners(quad)
+private func readRegion(_ quad: CardQuad) -> CGRect {
+  let points = quad.corners
   let xs = points.map(\.x)
   let ys = points.map(\.y)
   return CGRect(
@@ -1238,8 +1285,15 @@ private func readRegion(_ quad: VNRectangleObservation) -> CGRect {
   .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
 }
 
-private func corners(_ quad: VNRectangleObservation) -> [CGPoint] {
-  [quad.topLeft, quad.topRight, quad.bottomRight, quad.bottomLeft]
+/// How far the corner furthest from square is off 90 degrees.
+private func cornerSkew(_ points: [CGPoint]) -> CGFloat {
+  points.indices.map { index in
+    let corner = points[index]
+    let before = points[(index + points.count - 1) % points.count]
+    let after = points[(index + 1) % points.count]
+    let turn = atan2(before.y - corner.y, before.x - corner.x) - atan2(after.y - corner.y, after.x - corner.x)
+    return abs(90 - acos(cos(turn)) * 180 / .pi)
+  }.max() ?? 0
 }
 
 private func polygonArea(_ points: [CGPoint]) -> CGFloat {

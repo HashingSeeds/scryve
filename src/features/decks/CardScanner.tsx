@@ -1941,10 +1941,9 @@ function ScanSession({
     })
     frameSignature.current = frameRead.faceSignature
     outlinedCard.current = outlinedCardInView(photo, view.current)
-    const nextTooFar = Boolean(
-      photo.detection?.rectangles.some((rect) => rect.rejected === "size") ||
-      (outlinedCard.current && outlinedCard.current.width < frame.width * 0.72),
-    )
+    const nextTooFar = outlinedCard.current
+      ? outlinedCard.current.width < frame.width * 0.72
+      : Boolean(photo.detection?.rectangles.some((rect) => rect.rejected === "size"))
     if (frameRead.frameHint.isToken && !scanTokens) session.current.tokenSkipped += 1
     const now = Date.now()
     const scan = scanState.current
