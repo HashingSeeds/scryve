@@ -104,6 +104,11 @@ const normal: CardPhotoText = {
   bottomLines: [line("C 0259", 800), line("FDN • EN", 822)],
   cardCorners: corners,
 }
+const noSeparator: CardPhotoText = {
+  ...normal,
+  lines: [line("Sol Ring", 20), line("C 0259", 800), line("FDN EN", 822)],
+  bottomLines: [line("C 0259", 800), line("FDN EN", 822)],
+}
 const sameCardFrame: CardPhotoText = {
   ...normal,
   lines: [],
@@ -127,6 +132,15 @@ it("keeps a settled card held without reading a name, so it never adds twice", (
     expect(state.lastAccepted).toBe(accepted)
   }
   expect(scan(normal, 4_625, state).kind).toBe("held")
+})
+
+it("only counts nonfoil reads whose collector strip shows a non-star separator", () => {
+  const state = newScanSession()
+  expect(scan(normal, 1_000, state).kind).toBe("accept")
+  for (let at = 1_125; at <= 2_000; at += 125) scan(noSeparator, at, state)
+  expect(state.agreeingReads).toBeUndefined()
+  for (let at = 2_125; at <= 2_500; at += 125) scan(normal, at, state)
+  expect(state.agreeingReads?.count).toBe(4)
 })
 
 it("a same-card frame no longer holds a card that was released", () => {

@@ -28,6 +28,10 @@ it("accepts the same card from its art even when the picture fingerprint disagre
   expect(isSameCardFrame({ art: ramp, picture: otherPicture }, { art: bright, picture })).toBe(true)
 })
 
+it("accepts the same card from art when the frame has no picture fingerprint", () => {
+  expect(isSameCardFrame({ art: ramp, picture }, { art: bright })).toBe(true)
+})
+
 it("rejects a different card on art even when the picture fingerprint agrees", () => {
   expect(isSameCardFrame({ art: ramp, picture }, { art: inverse, picture })).toBe(false)
 })

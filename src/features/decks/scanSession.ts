@@ -1000,20 +1000,33 @@ export function stepScanSession(
     heldPrinting && misreadToken
       ? heldPrinting
       : (tokenKey ?? scanFrameKey(profile, match.name, judgment.confirmedCode ? bottomHint : {}))
-  const readHint = { ...frameRead.frameHint, ...frameRead.recoveredHint }
+  const collector = frameRead.frameHint
   const starSeparator = frameRead.bottomLineObjects.some((line) =>
     /\b[A-Z0-9]{2,5}\s*[*★☆]\s*[A-Z]{2,4}\b/.test(line.text),
   )
+  const nonStarSeparator = frameRead.bottomLineObjects.some((line) => {
+    const hint = collectorHintFromCardBottom([line.text], profile)
+    return (
+      hint.setCode?.toLowerCase() === collector.setCode?.toLowerCase() &&
+      hint.language === collector.language &&
+      !hint.isFoilStar &&
+      /\b[A-Z0-9]{2,5}\s*[•·.-]\s*[A-Z]{2,4}\b/.test(line.text)
+    )
+  })
   const observation: ReadObservation = {
-    setCode: readHint.setCode,
-    collectorNumber: readHint.collectorNumber,
-    language: readHint.language,
+    setCode: collector.setCode,
+    collectorNumber: collector.collectorNumber,
+    language: collector.language,
     finishSignal:
       frameHasFoilStar ||
       starSeparator ||
-      Boolean(readHint.isFoilStar || readHint.variantHint || readHint.isFirstEdition),
+      Boolean(collector.isFoilStar || collector.variantHint || collector.isFirstEdition),
     clear: Boolean(
-      frameRead.hasBottomLines && readHint.setCode && readHint.collectorNumber && readHint.language,
+      frameRead.hasBottomLines &&
+      collector.setCode &&
+      collector.collectorNumber &&
+      collector.language &&
+      nonStarSeparator,
     ),
   }
   const readsOtherToken =

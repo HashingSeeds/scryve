@@ -99,7 +99,7 @@ export function replaySession(
     readAt = frame.at
     const watching = Boolean(focus.sameCard)
     if (focus.sameCard) {
-      if (frame.cardCorners && frame.picture && sameCard && isSameCardFrame(sameCard, frame)) {
+      if (frame.cardCorners && sameCard && isSameCardFrame(sameCard, frame)) {
         const step = sameCardStep(state, frame.at)
         if (step) {
           focus = scanFocus(step, state, frame.at, false, sameCard)
