@@ -12,7 +12,7 @@ const SETTLED_READ_MS = 600
 const SHINE_READ_MS = 300
 
 function settled(
-  session: Pick<ScanSessionState, "lastAccepted">,
+  session: Pick<ScanSessionState, "lastAccepted" | "languageRead">,
   now: number,
   watchesShine: boolean,
   finishLocked: boolean,
@@ -22,12 +22,18 @@ function settled(
   // why: without the light, a nonfoil card can still turn foil when a later frame reads its star, so keep reading its text.
   const finishSettled = finishLocked || watchesShine || last.finish !== "nonfoil"
   if (!finishSettled) return false
-  return pastUpgrades(session, now) || last.evidence === "setAndNumber"
+  if (pastUpgrades(session, now)) return true
+  const language = session.languageRead
+  return (
+    last.evidence === "setAndNumber" &&
+    language?.agreed === last.language &&
+    language.last === last.language
+  )
 }
 
 export function scanFocus(
   step: Pick<ScanStep, "kind" | "match">,
-  session: Pick<ScanSessionState, "lastAccepted">,
+  session: Pick<ScanSessionState, "lastAccepted" | "languageRead">,
   now: number,
   watchesShine = false,
   sameCard?: SameCardReference,

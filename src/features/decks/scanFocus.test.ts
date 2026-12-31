@@ -1,8 +1,10 @@
 import { newShineWatch, SHINE_COLUMNS, SHINE_ROWS, watchShine } from "./foilShine"
 import { scanFocus } from "./scanFocus"
-import type { LastAccepted } from "./scanSession"
+import type { LastAccepted, ScanSessionState } from "./scanSession"
 
-const card = (finish: LastAccepted["finish"]): { lastAccepted: LastAccepted } => ({
+const card = (
+  finish: LastAccepted["finish"],
+): { lastAccepted: LastAccepted; languageRead: NonNullable<ScanSessionState["languageRead"]> } => ({
   lastAccepted: {
     id: 1,
     name: "Sol Ring",
@@ -12,6 +14,7 @@ const card = (finish: LastAccepted["finish"]): { lastAccepted: LastAccepted } =>
     language: "en",
     acceptedAt: 10_000,
   },
+  languageRead: { key: "Sol Ring", last: "en", agreed: "en" },
 })
 const held = { kind: "held", match: { name: "Sol Ring", similarity: 1 } } as const
 const everything = { readsPicture: true, readEveryMs: 0 }
