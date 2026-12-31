@@ -72,12 +72,12 @@ it("keeps reading text while a nonfoil card's finish can still change without th
 
 it("settles a card with only one printing and one finish option once its number and language agree", () => {
   expect(scanFocus(held, card("nonfoil", true, true), 10_500, false, reference)).toEqual(watching)
-  expect(scanFocus(held, card("nonfoil", true, false), 10_500, false, reference)).toEqual(everything)
-  const unsure = card("nonfoil", true, true)
-  unsure.languageRead = { key: "Sol Ring", last: "de", agreed: "en" }
-  expect(scanFocus(held, unsure, 10_500, false, reference)).toEqual(
+  expect(scanFocus(held, card("nonfoil", true, false), 10_500, false, reference)).toEqual(
     everything,
   )
+  const unsure = card("nonfoil", true, true)
+  unsure.languageRead = { key: "Sol Ring", last: "de", agreed: "en" }
+  expect(scanFocus(held, unsure, 10_500, false, reference)).toEqual(everything)
 })
 
 it("does not settle a guessed or symbol-only printing early", () => {
