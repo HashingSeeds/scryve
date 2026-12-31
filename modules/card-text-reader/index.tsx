@@ -93,7 +93,6 @@ export type CardCameraCapabilities = {
   maxZoom: number
   zoomPresets: number[]
   hasTorch: boolean
-  torchLevels: number
   nativeScan?: number
 }
 
