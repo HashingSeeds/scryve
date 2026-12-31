@@ -234,6 +234,10 @@ export const catalogDb: CatalogDb = {
     )
   },
 
+  hasPrintingsInSet(game, setCode) {
+    return Boolean(printingsBySet.get(groupKey(game, setCode.trim().toLowerCase()))?.length)
+  },
+
   findPrintingsByCardIdsBatch(game, cardIds) {
     const result = new Map<string, CatalogPrinting[]>()
     for (const cardId of cardIds) {

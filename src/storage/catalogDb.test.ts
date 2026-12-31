@@ -47,6 +47,8 @@ describe("local catalog SQLite database", () => {
     expect(catalogDb.getMeta("printings:mtg:version")).toBe("2026-11-24")
     expect(catalogDb.findPrintingBySetNumber("mtg", "cmm", "0412")?.printingId).toBe("sol-cmm-412")
     expect(catalogDb.findPrintingBySetNumber("mtg", "FDN", "0259")?.printingId).toBe("sol-fdn-259")
+    expect(catalogDb.hasPrintingsInSet("mtg", "cmm")).toBe(true)
+    expect(catalogDb.hasPrintingsInSet("mtg", "missing")).toBe(false)
     expect(catalogDb.findPrintingsByCardId("mtg", "oracle-sol-ring")).toHaveLength(2)
     expect(catalogDb.findPrintingsByName("mtg", "sol ring").map((p) => p.setCode)).toEqual([
       "cmm",

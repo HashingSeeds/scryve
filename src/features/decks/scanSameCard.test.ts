@@ -229,3 +229,28 @@ it("does not treat one card's misread set line as a fan", () => {
   }
   expect(scan(photo, 1_000, state).kind).not.toBe("unread")
 })
+
+it("resets fan patience when a frame has no match", () => {
+  const state = newScanSession()
+  const fan: CardPhotoText = {
+    ...normal,
+    cardCorners: undefined,
+    lines: [
+      line("Sol Rlng", 20),
+      line("C 0259", 800),
+      line("FDN • EN", 822),
+      line("C 0311", 840),
+      line("EOE • EN", 860),
+    ],
+    bottomLines: [],
+  }
+  const other: CardPhotoText = {
+    ...normal,
+    cardCorners: undefined,
+    lines: [line("Unknown Card", 20)],
+    bottomLines: [],
+  }
+  expect(scan(fan, 1_000, state).kind).toBe("unread")
+  expect(scan(other, 1_500, state).kind).toBe("unread")
+  expect(scan(fan, 1_800, state).kind).toBe("unread")
+})

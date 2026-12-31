@@ -948,7 +948,7 @@ export function stepScanSession(
       const other = catalogDb.findPrintingBySetNumber(game, star.setCode, star.collectorNumber)
       return !other || other.name === name
     }
-    return rows.some(setMatches) || catalogDb.findPrintingsBySet(game, star.setCode).length === 0
+    return rows.some(setMatches) || !catalogDb.hasPrintingsInSet(game, star.setCode)
   }
   const frameHasFoilStar = Boolean(starLine && starOwnedBy(match?.name))
   if (starLine) {
@@ -1013,6 +1013,7 @@ export function stepScanSession(
   state.emptyFrames = 0
   state.blankFrames = 0
   if ((!ctx.hasNameIndex && !read) || !match) {
+    if (state.fanCandidate) state.fanCandidate = { ...state.fanCandidate, since: now }
     state.votes = [...state.votes.slice(-2), undefined]
     return { kind: "unread", match }
   }
