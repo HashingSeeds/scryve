@@ -34,6 +34,8 @@ type Env = {
   readonly APOLLO_FEEDBACK_TOKEN: string | undefined;
   readonly APOLLO_HOOK_SECRET: string | undefined;
   readonly CARD_CATALOG_SYNC: string | undefined;
+  readonly CLERK_FRONTEND_API_URL: string | undefined;
+  readonly CLERK_MCP_RESOURCE_URL: string | undefined;
   readonly CLERK_SECRET_KEY: string | undefined;
   readonly CLERK_WEBHOOK_SIGNING_SECRET: string | undefined;
   readonly MODERATION_ALERT_FROM: string | undefined;

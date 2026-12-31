@@ -1,8 +1,11 @@
 import { httpRouter } from "convex/server"
 import { Webhook } from "svix"
 
-import { internal } from "./_generated/api"
+import { api, internal } from "./_generated/api"
+import type { Id } from "./_generated/dataModel"
 import { env, httpAction } from "./_generated/server"
+import { validateClerkIssuerDomain, validateMcpResourceUrl } from "./lib/authConfig"
+import { handleDeckMcp } from "./lib/deckMcp"
 import { handleFeedbackMcp } from "./lib/rakazoMcp"
 import {
   fetchRevenueCatCustomer,
@@ -251,6 +254,140 @@ const rakazoMcpHandler = httpAction(async (ctx, request) => {
 
 for (const method of ["POST", "DELETE", "GET"] as const) {
   http.route({ path: "/rakazo/mcp", method, handler: rakazoMcpHandler })
+}
+
+function deckMcpConfig() {
+  const resource = env.CLERK_MCP_RESOURCE_URL
+  const issuerValue = env.CLERK_FRONTEND_API_URL
+  if (!resource || !issuerValue) return null
+  try {
+    const resourceUrl = validateMcpResourceUrl(resource)
+    const issuer = validateClerkIssuerDomain(issuerValue)
+    return {
+      resource: resourceUrl,
+      issuer,
+      metadataUrl: `${new URL(resourceUrl).origin}/.well-known/oauth-protected-resource/mcp`,
+    }
+  } catch {
+    return null
+  }
+}
+
+const protectedResourceMetadataHandler = httpAction(async (_ctx, request) => {
+  const config = deckMcpConfig()
+  if (!config) return new Response("Not Found", { status: 404 })
+  if (request.method !== "GET") return new Response("Method Not Allowed", { status: 405 })
+  return Response.json({
+    resource: config.resource,
+    authorization_servers: [config.issuer],
+    bearer_methods_supported: ["header"],
+    resource_name: "Scryve",
+  })
+})
+
+const deckMcpHandler = httpAction(async (ctx, request) => {
+  const config = deckMcpConfig()
+  if (!config) return new Response("MCP is not configured", { status: 503 })
+  const unauthorized = () =>
+    new Response("Unauthorized", {
+      status: 401,
+      headers: { "www-authenticate": `Bearer resource_metadata="${config.metadataUrl}"` },
+    })
+  let identity: Awaited<ReturnType<typeof ctx.auth.getUserIdentity>>
+  try {
+    identity = await ctx.auth.getUserIdentity()
+  } catch {
+    return unauthorized()
+  }
+  if (!identity) return unauthorized()
+
+  return await handleDeckMcp(request, async (call) => {
+    switch (call.name) {
+      case "list_decks": {
+        const { decks } = await ctx.runQuery(api.decks.listMine, { compact: true })
+        return {
+          decks: decks.map((deck) => ({
+            deckId: deck._id,
+            name: deck.name,
+            format: deck.format,
+            game: deck.game,
+            cards: deck.cardQuantity ?? 0,
+            ...(deck.latestVersionId ? { latestVersionId: deck.latestVersionId } : {}),
+            updatedAt: deck.updatedAt,
+          })),
+        }
+      }
+      case "get_deck": {
+        const detail = await ctx.runQuery(api.decks.detail, {
+          deckId: call.deckId as Id<"decks">,
+          ...(call.versionId ? { versionId: call.versionId as Id<"deckVersions"> } : {}),
+        })
+        return {
+          deckId: detail.deck._id,
+          name: detail.deck.name,
+          format: detail.deck.format,
+          game: detail.deck.game,
+          ...(detail.deck.note ? { note: detail.deck.note } : {}),
+          versions: detail.versions.map((version) => ({
+            versionId: version._id,
+            versionNumber: version.versionNumber,
+            name: version.name,
+            cardQuantity: version.cardQuantity,
+          })),
+          ...(detail.version ? { versionId: detail.version._id } : {}),
+          cards: detail.cards.map((card) => ({
+            name: card.name,
+            quantity: card.quantity,
+            ...(card.board ? { board: card.board } : {}),
+            ...(card.section ? { section: card.section } : {}),
+            ...(card.cardId ? { cardId: card.cardId } : {}),
+            ...(card.printingId ? { printingId: card.printingId } : {}),
+          })),
+        }
+      }
+      case "search_cards": {
+        const cards = await ctx.runAction(api.cards.search, {
+          query: call.query,
+          ...(call.game ? { game: call.game } : {}),
+        })
+        return {
+          cards: cards.slice(0, 10).map((card) =>
+            "cardId" in card
+              ? {
+                  name: card.name,
+                  cardId: card.cardId,
+                  setCode: card.setCode,
+                  collectorNumber: card.collectorNumber,
+                  type: card.typeLabel,
+                  text: card.text,
+                }
+              : {
+                  name: card.name,
+                  scryfallId: card.scryfallId,
+                  manaCost: card.manaCost,
+                  typeLine: card.typeLine,
+                  oracleText: card.oracleText,
+                  setCode: card.setCode,
+                  collectorNumber: card.collectorNumber,
+                  colorIdentity: card.colorIdentity,
+                },
+          ),
+        }
+      }
+      case "owned_cards":
+        return await ctx.runQuery(internal.deckMcp.ownedCards, { names: call.names })
+    }
+  })
+})
+
+for (const method of ["POST", "DELETE", "GET"] as const) {
+  http.route({ path: "/mcp", method, handler: deckMcpHandler })
+}
+for (const path of [
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-protected-resource/mcp",
+]) {
+  http.route({ path, method: "GET", handler: protectedResourceMetadataHandler })
 }
 
 export default http
