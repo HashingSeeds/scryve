@@ -365,3 +365,49 @@ describe("a foil underneath while the card is being added", () => {
     expect(cardAfterAddingNonfoilThen([{ at: 500, bottom }])?.finish).toBe("foil")
   })
 })
+
+describe("a foil star on another card in view", () => {
+  beforeEach(() => catalogDb.replacePrintings("mtg", [energize("energize", "trk", "56")], "v1"))
+  afterEach(() => catalogDb.replacePrintings("mtg", [], "v0"))
+
+  it("does not turn the front card foil from a peeking card's star", () => {
+    const peeking = [
+      ["C 0056", 800],
+      ["NCC ★ EN", 822],
+    ] satisfies Line[]
+    expect(
+      cardAfterAddingNonfoilThen([
+        { at: 4_000, bottom: peeking },
+        { at: 4_125, bottom: peeking },
+      ])?.finish,
+    ).toBe("nonfoil")
+  })
+
+  it("does not turn the front card foil from another card's numbered star", () => {
+    const peeking = [
+      ["C 0111", 800],
+      ["TRK ★ EN", 822],
+    ] satisfies Line[]
+    expect(
+      cardAfterAddingNonfoilThen([
+        { at: 4_000, bottom: peeking },
+        { at: 4_125, bottom: peeking },
+      ])?.finish,
+    ).toBe("nonfoil")
+  })
+})
+
+it("keeps this card's foil star when OCR misreads the set code", () => {
+  catalogDb.replacePrintings("mtg", [energize("energize", "trk", "56")], "v1")
+  const bottom = [
+    ["C 0056", 800],
+    ["FRR ★ EN", 822],
+  ] satisfies Line[]
+  expect(
+    cardAfterAddingNonfoilThen([
+      { at: 500, bottom },
+      { at: 1_000, bottom },
+    ])?.finish,
+  ).toBe("foil")
+  catalogDb.replacePrintings("mtg", [], "v0")
+})

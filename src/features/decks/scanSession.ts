@@ -46,6 +46,7 @@ import {
 import type { CardPhotoText, CardTextLine } from "../../../modules/card-text-reader"
 
 export const REACCEPT_COOLDOWN_MS = 4_500
+const FAN_FRAME_PATIENCE_MS = 750
 export const IN_FRAME_UPGRADE_WINDOW_MS = 2_500
 // why: a hand sweeping over a stack to slide a card off blanks 2-3 frames; 4 frames (~480ms) keeps quick hand passes from wiping the cooldown.
 const BLANK_FRAMES_TO_RESET = 4
@@ -116,6 +117,7 @@ export type ScanSessionState = {
   starSeen?: { setCode: string; collectorNumber: string; at: number; onOwnStrip: boolean }
   languageRead?: { key: string; last?: string; agreed?: string }
   agreeingReads?: { key: string; count: number }
+  fanCandidate?: { key: string; since: number }
   tokenTitle?: { name: string; at: number }
   rivalToken?: string
   readSets: string[]
@@ -252,6 +254,7 @@ export function releaseHeld(state: ScanSessionState) {
   state.candidate = undefined
   state.votes = []
   state.agreeingReads = undefined
+  state.fanCandidate = undefined
 }
 
 function noteLanguageRead(state: ScanSessionState, key: string, reading?: string) {
@@ -268,6 +271,7 @@ export function holdCorrection(
   now: number,
 ) {
   state.agreeingReads = undefined
+  state.fanCandidate = undefined
   state.corrected = correction
   state.held = correction.name
   state.seenAt.set(correction.name, now)
@@ -279,6 +283,7 @@ export function noteAccepted(
   now: number,
 ) {
   state.agreeingReads = undefined
+  state.fanCandidate = undefined
   const starred = state.starredAccept
   const foilStar = Boolean(
     starred &&
@@ -352,6 +357,75 @@ function primaryFoilStar(profile: CollectorScanProfile, lines: readonly CardText
       lineMiddle(line) < lineMiddle(lowest) && leftEdgeNumber(profile, line, lowest) !== undefined,
   )
   return anotherCardsNumberInView ? undefined : lowest
+}
+
+type CardIdentity = { setCode: string; collectorNumber?: string }
+
+function strictStarNumber(
+  profile: CollectorScanProfile,
+  lines: readonly CardTextLine[],
+  starLine: CardTextLine,
+) {
+  const strip = collectorHintFromCardBottom([starLine.text], profile)
+  if (
+    strip.collectorNumber &&
+    (printsMagicRarity([starLine.text]) ||
+      /^\W*[CURMSLTBP]\s+\d/i.test(starLine.text) ||
+      /\b0\d{2,3}\b/.test(starLine.text) ||
+      /\b\d{1,4}[a-z]?\s*\/\s*\d{1,4}\b/i.test(starLine.text))
+  )
+    return strip.collectorNumber
+  const center = lineMiddle(starLine)
+  const starX = starLine.x + starLine.width / 2
+  for (const line of lines) {
+    if (line === starLine) continue
+    if (Math.abs(lineMiddle(line) - center) > Math.max(line.height, starLine.height) * 1.5) continue
+    if (Math.abs(line.x + line.width / 2 - starX) > starLine.height * 3) continue
+    if (!printsMagicRarity([line.text]) && !/^\s*[0O]\d{2,3}\b/.test(line.text)) continue
+    const hint = collectorHintFromCardBottom([line.text], profile)
+    if (hint.collectorNumber) return hint.collectorNumber
+  }
+  return undefined
+}
+
+function starIdentity(
+  profile: CollectorScanProfile,
+  lines: readonly CardTextLine[],
+  starLine: CardTextLine,
+): CardIdentity | undefined {
+  const strip = collectorHintFromCardBottom([starLine.text], profile)
+  if (!strip.setCode) return undefined
+  const number = strictStarNumber(profile, lines, starLine)
+  return {
+    setCode: strip.setCode.toLowerCase(),
+    ...(number ? { collectorNumber: collectorKey(number) } : {}),
+  }
+}
+
+function identityMatches(identity: CardIdentity, rows: readonly CardIdentity[]) {
+  if (rows.length === 0) return true
+  return rows.some(
+    (row) =>
+      (row.setCode === identity.setCode || row.setCode === `t${identity.setCode}`) &&
+      (!identity.collectorNumber ||
+        !row.collectorNumber ||
+        row.collectorNumber === identity.collectorNumber),
+  )
+}
+
+function cardNumbers(profile: CollectorScanProfile, lines: readonly CardTextLine[]) {
+  const numbers = new Set<string>()
+  for (const line of lines) {
+    const hint = collectorHintFromCardBottom([line.text], profile)
+    if (
+      hint.collectorNumber &&
+      (printsMagicRarity([line.text]) ||
+        /^\s*[0O]\d{2,3}\b/.test(line.text) ||
+        /^\s*[CURMSLTBP]\s+\d/i.test(line.text))
+    )
+      numbers.add(collectorKey(hint.collectorNumber))
+  }
+  return numbers
 }
 
 function numberAndSetWithoutLanguage(profile: CollectorScanProfile, line: CardTextLine) {
@@ -826,11 +900,57 @@ export function stepScanSession(
   else state.languageRead = undefined
   const readLastFrame = state.lastFrameKey
   state.lastFrameKey = match && scanFrameKey(profile, match.name, frameHint)
+  let identityCache: { name: string; rows: CardIdentity[] } | undefined
+  const identityFor = (name: string | undefined): CardIdentity[] => {
+    if (!name) return []
+    if (identityCache?.name === name) return identityCache.rows
+    const last = state.lastAccepted
+    const rows =
+      last?.name === name && last.setCode && last.collectorNumber
+        ? [
+            {
+              setCode: last.setCode.toLowerCase(),
+              collectorNumber: collectorKey(last.collectorNumber),
+            },
+          ]
+        : (lookup ?? catalogDb)
+            .findPrintingsByName(game, normalizePrintingName(name))
+            .map((printing) => ({
+              setCode: printing.setCode.toLowerCase(),
+              ...(printing.collectorNumber
+                ? { collectorNumber: collectorKey(printing.collectorNumber) }
+                : {}),
+            }))
+    identityCache = { name, rows }
+    return rows
+  }
   const starLine =
     !upsideDown && systemCommerceCapabilities(game).foilStarDetection
       ? primaryFoilStar(profile, frameRead.bottomLineObjects)
       : undefined
-  const frameHasFoilStar = Boolean(starLine)
+  const star = starLine ? starIdentity(profile, frameRead.bottomLineObjects, starLine) : undefined
+  const starOwnedBy = (name: string | undefined) => {
+    if (!name) return false
+    if (!star) return true
+    const rows = identityFor(name)
+    if (rows.length === 0) return true
+    const setMatches = (row: CardIdentity) =>
+      row.setCode === star.setCode || row.setCode === `t${star.setCode}`
+    if (star.collectorNumber) {
+      if (
+        rows.some(
+          (row) =>
+            setMatches(row) &&
+            (!row.collectorNumber || row.collectorNumber === star.collectorNumber),
+        )
+      )
+        return true
+      const other = catalogDb.findPrintingBySetNumber(game, star.setCode, star.collectorNumber)
+      return !other || other.name === name
+    }
+    return rows.some(setMatches) || catalogDb.findPrintingsBySet(game, star.setCode).length === 0
+  }
+  const frameHasFoilStar = Boolean(starLine && starOwnedBy(match?.name))
   if (starLine) {
     // why: the star often shows only when the card tilts and its name leaves the frame, so the set and collector number on the starred strip identify the card instead.
     const hint = collectorHintFromCardBottom(frameBottomLines, profile)
@@ -871,6 +991,7 @@ export function stepScanSession(
     }
   }
   if (!rowsFromCardTop.length && !read) {
+    state.fanCandidate = undefined
     state.emptyFrames += 1
     const fullyEmpty = photo.lines.length === 0 && (photo.bottomLines?.length ?? 0) === 0
     // why: glare can blank the text while the card is still in view, so only frames with no text and no outlined card unlock immediate repeat scans.
@@ -998,10 +1119,36 @@ export function stepScanSession(
     heldPrinting && misreadToken
       ? heldPrinting
       : (tokenKey ?? scanFrameKey(profile, match.name, judgment.confirmedCode ? bottomHint : {}))
+  if (state.fanCandidate && state.fanCandidate.key !== frameKey) state.fanCandidate = undefined
+  const fanNumbers =
+    profile === "magic" && !photo.cardCorners
+      ? cardNumbers(profile, frameRead.bottomLineObjects)
+      : undefined
+  const fanFrame = Boolean(fanNumbers && match.similarity !== 1 && fanNumbers.size > 1)
+  if (fanFrame) {
+    if (state.fanCandidate?.key !== frameKey) state.fanCandidate = { key: frameKey, since: now }
+    if (now - state.fanCandidate.since < FAN_FRAME_PATIENCE_MS) {
+      state.votes = []
+      state.candidate = undefined
+      return { kind: "unread", match }
+    }
+    state.votes = [...state.votes.slice(-1), frameKey]
+    state.fanCandidate = undefined
+  } else if (
+    state.fanCandidate?.key === frameKey &&
+    now - state.fanCandidate.since < FAN_FRAME_PATIENCE_MS
+  ) {
+    state.votes = [...state.votes.slice(-1), frameKey]
+    state.fanCandidate = undefined
+  }
   const collector = frameRead.frameHint
-  const starSeparator = frameRead.bottomLineObjects.some((line) =>
-    /\b[A-Z0-9]{2,5}\s*[*★☆]\s*[A-Z]{2,4}\b/.test(line.text),
-  )
+  let ownIdentity: CardIdentity[] | undefined
+  const starSeparator = frameRead.bottomLineObjects.some((line) => {
+    if (!/\b[A-Z0-9]{2,5}\s*[*★☆]\s*[A-Z]{2,4}\b/.test(line.text)) return false
+    const identity = starIdentity(profile, frameRead.bottomLineObjects, line)
+    ownIdentity ??= identityFor(match?.name)
+    return Boolean(identity && identityMatches(identity, ownIdentity))
+  })
   const nonStarSeparator = frameRead.bottomLineObjects.some((line) => {
     const hint = collectorHintFromCardBottom([line.text], profile)
     return (

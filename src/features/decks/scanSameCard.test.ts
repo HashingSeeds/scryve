@@ -150,3 +150,82 @@ it("a same-card frame no longer holds a card that was released", () => {
   expect(scan(sameCardFrame, 1_125, state).kind).toBe("empty")
   expect(scanFocus({ kind: "empty" }, state, 1_125)).toEqual(FULL_FOCUS)
 })
+
+it("ignores a fan frame that shows more than one card's collector strip", () => {
+  const state = newScanSession()
+  const fan: CardPhotoText = {
+    ...normal,
+    cardCorners: undefined,
+    lines: [
+      line("Sol Rlng", 20),
+      line("C 0259", 800),
+      line("FDN • EN", 822),
+      line("C 0311", 840),
+      line("EOE • EN", 860),
+    ],
+    bottomLines: [],
+  }
+  expect(scan(fan, 1_000, state).kind).toBe("unread")
+  expect(scan(fan, 1_125, state).kind).toBe("unread")
+  expect(state.lastAccepted).toBeUndefined()
+})
+
+it("adds the same card again after it leaves view as a second copy", () => {
+  const state = newScanSession()
+  expect(scan(normal, 1_000, state).kind).toBe("accept")
+  const blank: CardPhotoText = { ...normal, lines: [], bottomLines: [], cardCorners: undefined }
+  for (let at = 1_125; at <= 1_500; at += 125) scan(blank, at, state)
+  expect(scan(normal, 2_000, state).kind).toBe("accept")
+})
+
+it("defers a fan card until it stays in view", () => {
+  const state = newScanSession()
+  const fan: CardPhotoText = {
+    ...normal,
+    cardCorners: undefined,
+    lines: [
+      line("Sol Rlng", 20),
+      line("C 0259", 800),
+      line("FDN • EN", 822),
+      line("C 0311", 840),
+      line("EOE • EN", 860),
+    ],
+    bottomLines: [],
+  }
+  expect(scan(fan, 1_000, state).kind).toBe("unread")
+  expect(scan(fan, 1_800, state).kind).toBe("accept")
+})
+
+it("adds a clearly titled card from a fan frame", () => {
+  const state = newScanSession()
+  const fan: CardPhotoText = {
+    ...normal,
+    cardCorners: undefined,
+    lines: [
+      line("Sol Ring", 20),
+      line("C 0259", 800),
+      line("FDN • EN", 822),
+      line("C 0311", 840),
+      line("EOE • EN", 860),
+    ],
+    bottomLines: [],
+  }
+  expect(scan(fan, 1_000, state).kind).not.toBe("accept")
+  expect(scan(fan, 1_125, state).kind).toBe("accept")
+})
+
+it("does not treat one card's misread set line as a fan", () => {
+  const state = newScanSession()
+  const photo: CardPhotoText = {
+    ...normal,
+    cardCorners: undefined,
+    lines: [
+      line("Sol Rlng", 20),
+      line("C 0259", 800),
+      line("FDN • EN", 822),
+      line("FDR * EN", 850),
+    ],
+    bottomLines: [],
+  }
+  expect(scan(photo, 1_000, state).kind).not.toBe("unread")
+})
