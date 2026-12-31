@@ -2496,7 +2496,7 @@ function ScanSession({
   function addAnother() {
     const scan = scanState.current
     if (
-      (!scan.held && !scan.lastAccepted) ||
+      (!scan.held && !scan.lastHeldKey) ||
       Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS
     )
       return

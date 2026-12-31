@@ -119,6 +119,7 @@ export type ScanSessionState = {
   agreeingReads?: { key: string; count: number }
   fanCandidate?: { key: string; since: number; interrupted?: boolean }
   lastOutlined?: { name: string; at: number }
+  lastHeldKey?: string
   tokenTitle?: { name: string; at: number }
   rivalToken?: string
   readSets: string[]
@@ -250,14 +251,10 @@ function recordAgreeingRead(state: ScanSessionState, obs: ReadObservation) {
 }
 
 export function releaseHeld(state: ScanSessionState) {
-  if (state.held) state.seenAt.delete(state.held)
-  // why: a blank reset clears held but keeps the cooldown, so add another copy must release it too.
-  else if (state.lastAccepted) {
-    for (const key of state.seenAt.keys()) {
-      if (scanFrameName(key) === state.lastAccepted.name) state.seenAt.delete(key)
-    }
-  }
+  const key = state.held ?? state.lastHeldKey
+  if (key) state.seenAt.delete(key)
   state.held = undefined
+  state.lastHeldKey = undefined
   state.candidate = undefined
   state.votes = []
   state.agreeingReads = undefined
@@ -1009,6 +1006,7 @@ export function stepScanSession(
       if (state.corrected) state.seenAt.delete(state.corrected.originalKey)
       state.corrected = undefined
       state.candidate = undefined
+      if (state.held) state.lastHeldKey = state.held
       state.held = undefined
       state.votes = []
       state.agreeingReads = undefined

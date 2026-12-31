@@ -157,6 +157,42 @@ it("adds one copy when tapping add another during the cooldown wait", async () =
   expect(addCards).toHaveBeenCalledTimes(2)
 })
 
+it("releases the held tap target's cooldown after blank frames", async () => {
+  const sols = catalogDb.findPrintingsByName("mtg", "sol ring")
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      ...sols,
+      {
+        game: "mtg",
+        printingId: "m10-bolt",
+        cardId: "oracle-bolt",
+        name: "Lightning Bolt",
+        nameNormalized: "lightning bolt",
+        setCode: "m10",
+        collectorNumber: "141",
+        finishes: ["nonfoil"],
+      },
+    ],
+    "v2",
+  )
+  const { view, addCards } = await scanFrames(false, [], {
+    nameIndex: cardNameIndex(["Sol Ring", "Lightning Bolt"]),
+  })
+  for (let frame = 0; frame < 4; frame += 1) await sendFrame(solRing)
+  expect(addCards).toHaveBeenCalledTimes(1)
+  const bolt = named("Lightning Bolt", "C 0141", "M10 • EN")
+  for (let frame = 0; frame < 4; frame += 1) await sendFrame(bolt)
+  expect(addCards).toHaveBeenCalledTimes(2)
+  for (let frame = 0; frame < 2; frame += 1) await sendFrame(solRing)
+  for (let frame = 0; frame < 4; frame += 1) await sendFrame(blank)
+  fireEvent.press(view.getByTestId("card-scan-add-another"))
+  for (let frame = 0; frame < 4; frame += 1) await sendFrame(solRing)
+  expect(addCards).toHaveBeenCalledTimes(3)
+  for (let frame = 0; frame < 8; frame += 1) await sendFrame(solRing)
+  expect(addCards).toHaveBeenCalledTimes(3)
+})
+
 it("reads the rules text only while a basic land with no set code is in view", async () => {
   await scanFrames(false, [], { nameIndex: cardNameIndex(["Sol Ring", "Plains"]) })
   const land = named("Plains", "Illus. © Jesper Myrfors")
