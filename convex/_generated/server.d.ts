@@ -38,6 +38,7 @@ type Env = {
   readonly CLERK_MCP_RESOURCE_URL: string | undefined;
   readonly CLERK_SECRET_KEY: string | undefined;
   readonly CLERK_WEBHOOK_SIGNING_SECRET: string | undefined;
+  readonly EXPO_PUBLIC_TCGPLAYER_AFFILIATE_URL: string | undefined;
   readonly MODERATION_ALERT_FROM: string | undefined;
   readonly MODERATION_ALERT_TO: string | undefined;
   readonly RAKAZO_BRIDGE_SECRET: string | undefined;

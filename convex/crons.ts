@@ -78,5 +78,11 @@ for (const [game, { catalog }] of Object.entries(GAME_PROVIDERS)) {
       game,
     })
 }
+crons.interval(
+  "sync magic card index",
+  { hours: 24 },
+  internal.magicCardIndexSync.syncScheduled,
+  {},
+)
 
 export default crons

@@ -2,6 +2,7 @@ import { type ConvexTestHarness, makeConvexTest, signedIn } from "../test/convex
 import { api, internal } from "./_generated/api"
 import type { SyncRecord } from "./lib/sync"
 
+const AFFILIATE_ENV = ["EXPO_PUBLIC", "TCGPLAYER", "AFFILIATE", "URL"].join("_")
 const RESOURCE = "https://scryve.test/mcp"
 const ISSUER = "https://clerk.scryve.test"
 
@@ -148,6 +149,8 @@ describe("deck MCP endpoint", () => {
       "get_deck",
       "search_cards",
       "owned_cards",
+      "find_owned_upgrades",
+      "price_cards",
       "create_deck",
       "edit_deck_cards",
     ])
@@ -377,5 +380,298 @@ describe("deck MCP writes", () => {
     expect(result.content[0].text).toContain("Unknown card in mtg: Nonexistent Card")
     const listed = JSON.parse((await callTool(actor, "list_decks")).content[0].text)
     expect(listed.decks).toEqual([])
+  })
+})
+
+describe("owned upgrade search", () => {
+  const solRing = {
+    scryfallId: "11111111-1111-4111-8111-111111111111",
+    oracleId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    name: "Sol Ring",
+    setName: "Commander Masters",
+    colorIdentity: "",
+    typeLine: "Artifact",
+    manaCost: "{1}",
+  }
+  const lightningBolt = {
+    scryfallId: "22222222-2222-4222-8222-222222222222",
+    oracleId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    name: "Lightning Bolt",
+    setName: "Masters 25",
+    colorIdentity: "R",
+    typeLine: "Instant",
+    manaCost: "{R}",
+  }
+  const indexCards = [
+    {
+      name: "Sol Ring",
+      manaValue: 1,
+      typeLine: "Artifact",
+      colorIdentity: "",
+      legalFormats: ["modern", "commander"],
+    },
+    {
+      name: "Lightning Bolt",
+      manaValue: 1,
+      typeLine: "Instant",
+      colorIdentity: "R",
+      legalFormats: ["modern", "commander"],
+    },
+    {
+      name: "Goblin Guide",
+      manaValue: 1,
+      typeLine: "Creature — Goblin Scout",
+      colorIdentity: "R",
+      legalFormats: ["modern", "commander"],
+    },
+    {
+      name: "Monastery Swiftspear",
+      manaValue: 1,
+      typeLine: "Creature — Human Monk",
+      colorIdentity: "R",
+      legalFormats: ["modern", "commander"],
+    },
+    {
+      name: "Goblin Grenade",
+      manaValue: 1,
+      typeLine: "Sorcery",
+      colorIdentity: "R",
+      legalFormats: ["legacy"],
+    },
+    {
+      name: "Counterspell",
+      manaValue: 2,
+      typeLine: "Instant",
+      colorIdentity: "U",
+      legalFormats: ["modern", "commander"],
+    },
+    {
+      name: "Llanowar Elves",
+      manaValue: 1,
+      typeLine: "Creature — Elf Druid",
+      colorIdentity: "G",
+      legalFormats: ["modern", "commander"],
+    },
+  ]
+
+  async function setup(t: ConvexTestHarness) {
+    jest.spyOn(global, "fetch").mockRejectedValue(new Error("unexpected fetch"))
+    await t.mutation(internal.magicCardIndex.writeDatasetBatch, {
+      version: "v1",
+      offset: 0,
+      cards: indexCards,
+    })
+    await t.mutation(internal.magicCardIndex.sweepDatasetBatch, {
+      version: "v1",
+      total: indexCards.length,
+      cursor: null,
+    })
+    await t.mutation(internal.cards.cache, solRing)
+    await t.mutation(internal.cards.cache, lightningBolt)
+    const actor = await proUser(t, "user_upgrades")
+    const deckId = await actor.mutation(api.decks.create, { name: "Burn", format: "modern" })
+    await actor.mutation(api.decks.saveVersion, {
+      deckId,
+      cards: [
+        {
+          name: "Sol Ring",
+          quantity: 1,
+          oracleId: solRing.oracleId,
+          scryfallId: solRing.scryfallId,
+        },
+        {
+          name: "Lightning Bolt",
+          quantity: 4,
+          oracleId: lightningBolt.oracleId,
+          scryfallId: lightningBolt.scryfallId,
+        },
+      ],
+    })
+    const entries = [
+      collectionEntry("a", "Sol Ring", 1),
+      collectionEntry("b", "Lightning Bolt", 1),
+      collectionEntry("c", "Goblin Guide", 2),
+      collectionEntry("d", "Monastery Swiftspear", 1),
+      collectionEntry("e", "Goblin Grenade", 4),
+      collectionEntry("f", "Counterspell", 1),
+      collectionEntry("g", "Llanowar Elves", 1),
+    ]
+    await actor.mutation(api.sync.push, { expectedOwnerId: "user_upgrades", records: entries })
+    return { actor, deckId }
+  }
+
+  afterEach(() => jest.restoreAllMocks())
+
+  it("returns only legal, in-color owned cards that are not already in the deck", async () => {
+    const t = makeConvexTest()
+    const { actor, deckId } = await setup(t)
+    const result = await callTool(actor, "find_owned_upgrades", { deckId })
+    expect(result.isError).toBeFalsy()
+    expect(JSON.parse(result.content[0].text)).toEqual({
+      deckId,
+      versionId: expect.any(String),
+      format: "modern",
+      identityColors: ["R"],
+      cards: [
+        {
+          name: "Goblin Guide",
+          owned: 2,
+          manaValue: 1,
+          typeLine: "Creature — Goblin Scout",
+          colorIdentity: "R",
+        },
+        {
+          name: "Monastery Swiftspear",
+          owned: 1,
+          manaValue: 1,
+          typeLine: "Creature — Human Monk",
+          colorIdentity: "R",
+        },
+      ],
+      truncated: false,
+    })
+  })
+
+  it("applies mana, type, limit, and color filters", async () => {
+    const t = makeConvexTest()
+    const { actor, deckId } = await setup(t)
+    const creatures = JSON.parse(
+      (
+        await callTool(actor, "find_owned_upgrades", {
+          deckId,
+          types: ["Creature"],
+          maxManaValue: 1,
+        })
+      ).content[0].text,
+    )
+    expect(creatures.cards.map((card: { name: string }) => card.name)).toEqual([
+      "Goblin Guide",
+      "Monastery Swiftspear",
+    ])
+    const limited = JSON.parse(
+      (await callTool(actor, "find_owned_upgrades", { deckId, limit: 1 })).content[0].text,
+    )
+    expect(limited.cards.map((card: { name: string }) => card.name)).toEqual(["Goblin Guide"])
+    const anyColor = JSON.parse(
+      (await callTool(actor, "find_owned_upgrades", { deckId, onlyDeckColors: false })).content[0]
+        .text,
+    )
+    expect(anyColor.cards.map((card: { name: string }) => card.name)).toEqual([
+      "Goblin Guide",
+      "Llanowar Elves",
+      "Monastery Swiftspear",
+      "Counterspell",
+    ])
+    const instants = JSON.parse(
+      (await callTool(actor, "find_owned_upgrades", { deckId, types: ["Instant"] })).content[0]
+        .text,
+    )
+    expect(instants.cards).toEqual([])
+  })
+
+  it("requires Pro for collection-aware upgrade search", async () => {
+    const t = makeConvexTest()
+    const free = await signedIn(t, "user_free_upgrades")
+    const deckId = await free.mutation(api.decks.create, { name: "Free", format: "modern" })
+    const result = await callTool(free, "find_owned_upgrades", { deckId })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toBe("Pro is required to sync")
+  })
+})
+
+describe("card pricing", () => {
+  const solRing = {
+    scryfallId: "11111111-1111-4111-8111-111111111111",
+    oracleId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    name: "Sol Ring",
+    setName: "Commander Masters",
+  }
+  const lightningBolt = {
+    scryfallId: "22222222-2222-4222-8222-222222222222",
+    oracleId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    name: "Lightning Bolt",
+    setName: "Masters 25",
+  }
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+    delete process.env[AFFILIATE_ENV]
+  })
+
+  it("prices cards from Scryfall, caches them, and builds affiliate links", async () => {
+    process.env[AFFILIATE_ENV] = "https://partner.example/click"
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString()
+      if (!url.endsWith("/cards/collection")) throw new Error(`unexpected fetch ${url}`)
+      return new Response(
+        JSON.stringify({
+          data: [
+            { id: solRing.scryfallId, prices: { usd: "3.25", usd_foil: "12.00" } },
+            { id: lightningBolt.scryfallId, prices: { usd: null, usd_foil: null } },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )
+    })
+    const t = makeConvexTest()
+    const actor = await signedIn(t, "user_prices")
+    await t.mutation(internal.cards.cache, solRing)
+    await t.mutation(internal.cards.cache, lightningBolt)
+
+    const first = await callTool(actor, "price_cards", { names: ["Sol Ring", "Lightning Bolt"] })
+    expect(first.isError).toBeFalsy()
+    const payload = JSON.parse(first.content[0].text)
+    expect(payload.currency).toBe("USD")
+    expect(payload.priceSource).toBe("scryfall")
+    const base = `https://www.tcgplayer.com/search/magic/product?productLineName=magic&q=${encodeURIComponent("Sol Ring")}`
+    expect(payload.cards).toEqual([
+      {
+        name: "Sol Ring",
+        scryfallId: solRing.scryfallId,
+        usd: 3.25,
+        usdFoil: 12,
+        priceAsOf: expect.any(String),
+        tcgplayerUrl: `https://partner.example/click?u=${encodeURIComponent(base)}`,
+        tcgplayerAffiliate: true,
+      },
+      {
+        name: "Lightning Bolt",
+        scryfallId: lightningBolt.scryfallId,
+        usd: null,
+        usdFoil: null,
+        priceAsOf: expect.any(String),
+        tcgplayerUrl: `https://partner.example/click?u=${encodeURIComponent(`https://www.tcgplayer.com/search/magic/product?productLineName=magic&q=${encodeURIComponent("Lightning Bolt")}`)}`,
+        tcgplayerAffiliate: true,
+      },
+    ])
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    fetchSpy.mockRejectedValue(new Error("unexpected second fetch"))
+    delete process.env[AFFILIATE_ENV]
+    const second = await callTool(actor, "price_cards", { names: ["Sol Ring"] })
+    const cached = JSON.parse(second.content[0].text)
+    expect(cached.cards).toEqual([
+      {
+        name: "Sol Ring",
+        scryfallId: solRing.scryfallId,
+        usd: 3.25,
+        usdFoil: 12,
+        priceAsOf: expect.any(String),
+        tcgplayerUrl: base,
+        tcgplayerAffiliate: false,
+      },
+    ])
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it("reports unknown card names without fetching prices", async () => {
+    jest
+      .spyOn(global, "fetch")
+      .mockImplementation(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }))
+    const t = makeConvexTest()
+    const actor = await signedIn(t, "user_prices_unknown")
+    const result = await callTool(actor, "price_cards", { names: ["Nonexistent Card"] })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain("Unknown card in mtg: Nonexistent Card")
   })
 })

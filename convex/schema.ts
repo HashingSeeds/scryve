@@ -844,6 +844,47 @@ export default defineSchema({
     .index("by_scryfall_id", ["scryfallId"])
     .index("by_name", ["name"]),
 
+  magicCardIndex: defineTable({
+    version: v.string(),
+    name: v.string(),
+    nameKey: v.string(),
+    manaValue: v.optional(v.number()),
+    typeLine: v.optional(v.string()),
+    colorIdentity: v.optional(v.string()),
+    legalFormats: v.array(v.string()),
+  }).index("by_name_key", ["nameKey"]),
+
+  collectionCards: defineTable({
+    ownerUserId: v.id("users"),
+    game: v.string(),
+    nameKey: v.string(),
+    name: v.string(),
+    quantity: v.number(),
+    manaValue: v.optional(v.number()),
+    typeLine: v.optional(v.string()),
+    colorIdentity: v.optional(v.string()),
+    updatedAt: v.number(),
+  })
+    .index("by_owner", ["ownerUserId"])
+    .index("by_owner_and_name_key", ["ownerUserId", "nameKey"])
+    .index("by_owner_and_game_and_name_key", ["ownerUserId", "game", "nameKey"]),
+
+  collectionBackfills: defineTable({
+    ownerUserId: v.id("users"),
+    stage: v.union(v.literal("clear"), v.literal("build")),
+    recordCursor: v.union(v.string(), v.null()),
+    usersDone: v.boolean(),
+    nextUsersCursor: v.union(v.string(), v.null()),
+    updatedAt: v.number(),
+  }),
+
+  cardPrices: defineTable({
+    scryfallId: v.string(),
+    usdCents: v.optional(v.number()),
+    usdFoilCents: v.optional(v.number()),
+    fetchedAt: v.number(),
+  }).index("by_scryfall_id", ["scryfallId"]),
+
   scryfallImageFallbacks: defineTable({
     oracleId: v.string(),
     urls: v.array(v.string()),

@@ -10,6 +10,7 @@ const app = defineApp({
     CARD_CATALOG_SYNC: v.optional(v.string()),
     CLERK_FRONTEND_API_URL: v.optional(v.string()),
     CLERK_MCP_RESOURCE_URL: v.optional(v.string()),
+    EXPO_PUBLIC_TCGPLAYER_AFFILIATE_URL: v.optional(v.string()),
     CLERK_SECRET_KEY: v.optional(v.string()),
     CLERK_WEBHOOK_SIGNING_SECRET: v.optional(v.string()),
     REVENUECAT_SECRET_API_KEY: v.optional(v.string()),

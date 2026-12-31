@@ -93,6 +93,59 @@ export const DECK_MCP_TOOLS = [
     },
   },
   {
+    name: "find_owned_upgrades",
+    description:
+      "Find cards the player owns that fit a Magic deck: not already in the deck, legal in the deck's format, within the deck's color identity, and matching optional mana value and type filters. Uses the synced collection and requires Pro. Ordered by mana value then name. Use price_cards to price potential buys.",
+    annotations: { title: "Find owned upgrades", readOnlyHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        deckId: { type: "string", minLength: 1, description: "Deck ID from list_decks" },
+        versionId: {
+          type: "string",
+          minLength: 1,
+          description: "Optional version ID, defaults to the latest version",
+        },
+        minManaValue: { type: "number", minimum: 0, maximum: 30 },
+        maxManaValue: { type: "number", minimum: 0, maximum: 30 },
+        types: {
+          type: "array",
+          items: { type: "string", minLength: 1, maxLength: 40 },
+          maxItems: 5,
+          description:
+            "Card types that must each appear in the type line, for example Creature or Instant",
+        },
+        onlyDeckColors: {
+          type: "boolean",
+          description: "Defaults to true: keep only cards inside the deck's color identity",
+        },
+        limit: { type: "integer", minimum: 1, maximum: 50, description: "Defaults to 20" },
+      },
+      required: ["deckId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "price_cards",
+    description:
+      "Look up current USD market prices (nonfoil and foil) for up to 25 Magic cards from Scryfall, with TCGPlayer search links. Prices are Scryfall estimates and can differ from the price shown in the Scryve app.",
+    annotations: { title: "Price cards", readOnlyHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        names: {
+          type: "array",
+          items: { type: "string", minLength: 1, maxLength: 200 },
+          minItems: 1,
+          maxItems: 25,
+          description: "Exact card names",
+        },
+      },
+      required: ["names"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "create_deck",
     description:
       "Create a new synced deck for the player, optionally with initial cards. The deck and its cards appear in the player's Scryve app.",
@@ -154,6 +207,17 @@ export type DeckMcpCall =
   | { name: "get_deck"; deckId: string; versionId?: string }
   | { name: "search_cards"; query: string; game?: string }
   | { name: "owned_cards"; names: string[] }
+  | {
+      name: "find_owned_upgrades"
+      deckId: string
+      versionId?: string
+      minManaValue?: number
+      maxManaValue?: number
+      types?: string[]
+      onlyDeckColors?: boolean
+      limit: number
+    }
+  | { name: "price_cards"; names: string[] }
   | {
       name: "create_deck"
       deckName: string
@@ -304,6 +368,32 @@ function optionalString(args: Record<string, unknown>, field: string, maxLength:
   return value
 }
 
+function optionalNumber(
+  args: Record<string, unknown>,
+  field: string,
+  minimum: number,
+  maximum: number,
+) {
+  const value = args[field]
+  if (value === undefined) return undefined
+  if (typeof value !== "number" || !Number.isFinite(value) || value < minimum || value > maximum)
+    throw new McpInvalidParams(`${field} must be a number from ${minimum} to ${maximum}`)
+  return value
+}
+
+function uniqueNames(value: unknown, field: string, maxCount: number) {
+  if (
+    !Array.isArray(value) ||
+    value.length < 1 ||
+    value.length > maxCount ||
+    value.some((item) => typeof item !== "string" || !item.trim() || item.length > 200)
+  )
+    throw new McpInvalidParams(
+      `${field} must be 1-${maxCount} non-empty card names up to 200 characters`,
+    )
+  return [...new Set(value.map((item) => (item as string).trim()))]
+}
+
 function parseCardEdits(value: unknown, field: string): DeckCardEdit[] {
   if (!Array.isArray(value) || value.length > MAX_CARD_EDITS)
     throw new McpInvalidParams(`${field} must be an array of at most ${MAX_CARD_EDITS} cards`)
@@ -353,20 +443,53 @@ function parseCall(toolName: string, args: Record<string, unknown>): DeckMcpCall
         ...(game ? { game } : {}),
       }
     }
-    case "owned_cards": {
-      const names = args.names
-      if (
-        !Array.isArray(names) ||
-        names.length < 1 ||
-        names.length > 100 ||
-        names.some((item) => typeof item !== "string" || !item.trim() || item.length > 200)
-      )
-        throw new McpInvalidParams("names must be 1-100 non-empty card names up to 200 characters")
+    case "owned_cards":
+      return { name: "owned_cards", names: uniqueNames(args.names, "names", 100) }
+    case "find_owned_upgrades": {
+      const versionId =
+        args.versionId === undefined ? undefined : requireString(args, "versionId", 64)
+      const minManaValue = optionalNumber(args, "minManaValue", 0, 30)
+      const maxManaValue = optionalNumber(args, "maxManaValue", 0, 30)
+      if (minManaValue !== undefined && maxManaValue !== undefined && minManaValue > maxManaValue)
+        throw new McpInvalidParams("minManaValue must not exceed maxManaValue")
+      let types: string[] | undefined
+      if (args.types !== undefined) {
+        if (
+          !Array.isArray(args.types) ||
+          args.types.length === 0 ||
+          args.types.length > 5 ||
+          args.types.some((type) => typeof type !== "string" || !type.trim() || type.length > 40)
+        )
+          throw new McpInvalidParams("types must be 1-5 type words up to 40 characters")
+        const seen = new Set<string>()
+        types = []
+        for (const type of args.types as string[]) {
+          const trimmed = type.trim()
+          const key = trimmed.toLowerCase()
+          if (seen.has(key)) continue
+          seen.add(key)
+          types.push(trimmed)
+        }
+      }
+      const onlyDeckColors = args.onlyDeckColors
+      if (onlyDeckColors !== undefined && typeof onlyDeckColors !== "boolean")
+        throw new McpInvalidParams("onlyDeckColors must be a boolean")
+      const limit = args.limit ?? 20
+      if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 50)
+        throw new McpInvalidParams("limit must be an integer from 1 to 50")
       return {
-        name: "owned_cards",
-        names: [...new Set(names.map((item) => (item as string).trim()))],
+        name: "find_owned_upgrades",
+        deckId: requireString(args, "deckId", 64),
+        ...(versionId ? { versionId } : {}),
+        ...(minManaValue === undefined ? {} : { minManaValue }),
+        ...(maxManaValue === undefined ? {} : { maxManaValue }),
+        ...(types === undefined ? {} : { types }),
+        ...(onlyDeckColors === undefined ? {} : { onlyDeckColors }),
+        limit,
       }
     }
+    case "price_cards":
+      return { name: "price_cards", names: uniqueNames(args.names, "names", 25) }
     case "create_deck": {
       const note = optionalString(args, "note", MAX_DECK_NOTE_LENGTH)
       const game = args.game === undefined ? undefined : requireString(args, "game", 40)

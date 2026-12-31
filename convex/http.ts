@@ -6,6 +6,7 @@ import { api, internal } from "./_generated/api"
 import type { Id } from "./_generated/dataModel"
 import { env, httpAction } from "./_generated/server"
 import { validateClerkIssuerDomain, validateMcpResourceUrl } from "./lib/authConfig"
+import { cardFitsDeck, compareDeckFitCards, deckFitContext, type DeckFitCard } from "./lib/deckFit"
 import { assertDeckGame, assertDeckGameFormat, DEFAULT_DECK_GAME } from "./lib/deckGames"
 import {
   applyDeckCardEdits,
@@ -294,6 +295,16 @@ const protectedResourceMetadataHandler = httpAction(async (_ctx, request) => {
   })
 })
 
+function tcgplayerLink(name: string) {
+  const base = `https://www.tcgplayer.com/search/magic/product?productLineName=magic&q=${encodeURIComponent(name)}`
+  const template = env.EXPO_PUBLIC_TCGPLAYER_AFFILIATE_URL?.trim()
+  if (!template) return { url: base, affiliate: false }
+  const url = template.includes("{url}")
+    ? template.replace("{url}", encodeURIComponent(base))
+    : `${template}${template.includes("?") ? "&" : "?"}u=${encodeURIComponent(base)}`
+  return { url, affiliate: true }
+}
+
 const deckMcpHandler = httpAction(async (ctx, request) => {
   const config = deckMcpConfig()
   if (!config) return new Response("MCP is not configured", { status: 503 })
@@ -438,6 +449,170 @@ const deckMcpHandler = httpAction(async (ctx, request) => {
       }
       case "owned_cards":
         return await ctx.runQuery(internal.deckMcp.ownedCards, { names: call.names })
+      case "find_owned_upgrades": {
+        const deckId = call.deckId as Id<"decks">
+        const detail = await ctx.runQuery(api.decks.detail, { deckId })
+        if (detail.deck.game !== DEFAULT_DECK_GAME)
+          throw new ConvexError({
+            code: "unsupported_game",
+            message: "Owned upgrade search currently supports Magic: The Gathering decks only.",
+          })
+        const versionId = (call.versionId as Id<"deckVersions"> | undefined) ?? detail.version?._id
+        if (!versionId)
+          throw new ConvexError({ code: "deck_version_not_found", message: "Deck has no version." })
+        const current = await ctx.runQuery(api.decks.readVersion, { deckId, versionId })
+        const context = deckFitContext({
+          format: detail.deck.format,
+          ...(detail.deck.identityColors === undefined
+            ? {}
+            : { identityColors: detail.deck.identityColors }),
+          cards: current.cards,
+        })
+        const filters = {
+          ...(call.minManaValue === undefined ? {} : { minManaValue: call.minManaValue }),
+          ...(call.maxManaValue === undefined ? {} : { maxManaValue: call.maxManaValue }),
+          ...(call.types === undefined ? {} : { types: call.types }),
+          ...(call.onlyDeckColors === undefined ? {} : { onlyDeckColors: call.onlyDeckColors }),
+        }
+        type OwnedCardRow = {
+          nameKey: string
+          name: string
+          quantity: number
+          manaValue?: number
+          typeLine?: string
+          colorIdentity?: string
+        }
+        type CardIndexMeta = {
+          nameKey: string
+          manaValue?: number
+          typeLine?: string
+          colorIdentity?: string
+          legalFormats: string[]
+        }
+        const owned: OwnedCardRow[] = []
+        let cursor: string | null = null
+        let truncated = false
+        while (true) {
+          const page: {
+            page: OwnedCardRow[]
+            isDone: boolean
+            continueCursor: string
+          } = await ctx.runQuery(internal.deckMcp.ownedCardsPage, {
+            game: DEFAULT_DECK_GAME,
+            paginationOpts: { numItems: 500, cursor },
+          })
+          owned.push(...page.page)
+          if (page.isDone) break
+          cursor = page.continueCursor
+          if (owned.length >= 20000) {
+            truncated = true
+            break
+          }
+        }
+        const missingKeys = owned
+          .filter((row) => row.typeLine === undefined)
+          .slice(0, 500)
+          .map((row) => row.nameKey)
+        const fallbackMetadata: CardIndexMeta[] =
+          missingKeys.length > 0
+            ? await ctx.runQuery(internal.deckMcp.cardIndexMetadata, { nameKeys: missingKeys })
+            : []
+        const fallbackByKey = new Map(fallbackMetadata.map((meta) => [meta.nameKey, meta]))
+        const candidates: { row: (typeof owned)[number]; card: DeckFitCard }[] = []
+        for (const row of owned) {
+          const meta = fallbackByKey.get(row.nameKey)
+          const manaValue = row.manaValue ?? meta?.manaValue
+          const typeLine = row.typeLine ?? meta?.typeLine
+          const colorIdentity = row.colorIdentity ?? meta?.colorIdentity
+          const card: DeckFitCard = {
+            name: row.name,
+            ...(manaValue === undefined ? {} : { manaValue }),
+            ...(typeLine === undefined ? {} : { typeLine }),
+            ...(colorIdentity === undefined ? {} : { colorIdentity }),
+            ...(meta?.legalFormats === undefined ? {} : { legalFormats: meta.legalFormats }),
+          }
+          if (cardFitsDeck(card, context, filters)) candidates.push({ row, card })
+        }
+        candidates.sort((left, right) => compareDeckFitCards(left.card, right.card))
+        const capped = candidates.slice(0, 400)
+        const freshMetadata: CardIndexMeta[] =
+          capped.length > 0
+            ? await ctx.runQuery(internal.deckMcp.cardIndexMetadata, {
+                nameKeys: capped.map(({ row }) => row.nameKey),
+              })
+            : []
+        const freshByKey = new Map(freshMetadata.map((meta) => [meta.nameKey, meta]))
+        const cards: {
+          name: string
+          owned: number
+          manaValue: number | null
+          typeLine: string | null
+          colorIdentity: string
+        }[] = []
+        for (const { row, card } of capped) {
+          const meta = freshByKey.get(row.nameKey)
+          if (!meta) continue
+          const merged: DeckFitCard = {
+            name: card.name,
+            ...(meta.manaValue === undefined ? {} : { manaValue: meta.manaValue }),
+            ...(meta.typeLine === undefined ? {} : { typeLine: meta.typeLine }),
+            ...(meta.colorIdentity === undefined ? {} : { colorIdentity: meta.colorIdentity }),
+            legalFormats: meta.legalFormats,
+          }
+          if (!cardFitsDeck(merged, context, filters)) continue
+          cards.push({
+            name: merged.name,
+            owned: row.quantity,
+            manaValue: merged.manaValue ?? null,
+            typeLine: merged.typeLine ?? null,
+            colorIdentity: merged.colorIdentity ?? "",
+          })
+          if (cards.length >= call.limit) break
+        }
+        return {
+          deckId,
+          versionId,
+          format: detail.deck.format,
+          identityColors: detail.deck.identityColors ?? null,
+          cards,
+          truncated,
+        }
+      }
+      case "price_cards": {
+        const { cards } = await ctx.runAction(api.cards.byNames, { names: call.names })
+        const byName = new Map(cards.map((card) => [card.name.trim().toLowerCase(), card]))
+        const missing = call.names.filter((name) => !byName.has(name.toLowerCase()))
+        if (missing.length > 0)
+          throw new ConvexError({
+            code: "unknown_card",
+            message: `Unknown card${missing.length === 1 ? "" : "s"} in mtg: ${missing.join(", ")}. Check names with search_cards.`,
+          })
+        const refs = call.names.map((name) => byName.get(name.toLowerCase())!)
+        const prices = await ctx.runAction(api.cardPrices.priceCards, {
+          scryfallIds: [...new Set(refs.map((card) => card.scryfallId))],
+        })
+        const priceById = new Map(prices.map((price) => [price.scryfallId, price]))
+        return {
+          currency: "USD",
+          priceSource: "scryfall",
+          cards: refs.map((card) => {
+            const price = priceById.get(card.scryfallId)
+            const link = tcgplayerLink(card.name)
+            return {
+              name: card.name,
+              scryfallId: card.scryfallId,
+              usd: price?.usdCents === undefined ? null : price.usdCents / 100,
+              usdFoil: price?.usdFoilCents === undefined ? null : price.usdFoilCents / 100,
+              priceAsOf:
+                price?.fetchedAt === undefined || price.fetchedAt === null
+                  ? null
+                  : new Date(price.fetchedAt).toISOString(),
+              tcgplayerUrl: link.url,
+              tcgplayerAffiliate: link.affiliate,
+            }
+          }),
+        }
+      }
       case "create_deck": {
         const game = assertDeckGame(call.game ?? "mtg")
         const format = assertDeckGameFormat(game, assertDeckFormat(call.format))

@@ -688,6 +688,15 @@ export const processUserLinkedData = internalMutation({
         await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
         return null
       }
+      const collectionCards = await ctx.db
+        .query("collectionCards")
+        .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))
+        .take(USER_DATA_BATCH_SIZE)
+      if (collectionCards.length) {
+        for (const card of collectionCards) await ctx.db.delete(card._id)
+        await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
+        return null
+      }
       const syncHead = await ctx.db
         .query("syncHeads")
         .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))

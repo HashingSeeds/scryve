@@ -3,6 +3,7 @@ import { ConvexError, v, type Infer } from "convex/values"
 
 import type { Doc } from "./_generated/dataModel"
 import { mutation, query } from "./_generated/server"
+import { applyCollectionCardChanges } from "./lib/collectionCards"
 import {
   assertSyncBatch,
   limitSyncWrite,
@@ -133,6 +134,11 @@ export const push = mutation({
     }
     if (head) await ctx.db.patch(head._id, { revision, liveRecords })
     else await ctx.db.insert("syncHeads", { ownerUserId: user._id, revision, liveRecords })
+    await applyCollectionCardChanges(
+      ctx,
+      user._id,
+      applied.map(({ record, existing }) => ({ previous: existing ?? null, next: record })),
+    )
     return { status: "applied" as const, revision, rejected }
   },
 })

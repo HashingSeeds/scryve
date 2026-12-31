@@ -7,6 +7,7 @@ const SRC_SHARED_RULES_ENTRIES = [
   "cardRulings.ts",
   "catalogManifest.ts",
   "deckFingerprint.ts",
+  "deckFit.ts",
   "deckGames.ts",
   "deckRules.ts",
   "deckStatsLimits.ts",
