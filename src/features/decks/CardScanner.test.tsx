@@ -837,7 +837,7 @@ it("does not add a card again when native only confirms it is still the same car
   const { view, addCards } = await scanFrames(false, [], {
     nameIndex: cardNameIndex(["Sol Ring", "Plains"]),
   })
-  for (let frame = 0; frame < 5; frame += 1) await sendFrame(foilSolRing)
+  for (let frame = 0; frame < 22; frame += 1) await sendFrame(foilSolRing)
   expect(addCards).toHaveBeenCalledTimes(1)
   expect(mockCamera.sameCard).toEqual({ picture, art })
   for (let frame = 0; frame < 8; frame += 1)

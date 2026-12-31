@@ -333,6 +333,7 @@ type ScanStatus = RawFrameStatus
 
 type AcceptOptions = {
   onlyPrinting?: boolean
+  onlyFinish?: boolean
   replacesId?: number
   evidence?: PrintingEvidence
   bottomLines?: readonly string[]
@@ -1357,6 +1358,7 @@ function ScanSession({
       explicitRepeat,
       symbolOnly,
       onlyPrinting,
+      onlyFinish,
       replacesId,
       candidates,
     }: AcceptOptions = {},
@@ -1393,6 +1395,7 @@ function ScanSession({
           visualPick,
           ...(symbolOnly ? { symbolOnly: true as const } : {}),
           onlyPrinting,
+          onlyFinish,
           language: card.language,
         },
         acceptedAt,
@@ -1459,6 +1462,7 @@ function ScanSession({
         visualPick,
         ...(symbolOnly ? { symbolOnly: true as const } : {}),
         onlyPrinting,
+        onlyFinish,
         language: card.language,
       },
       acceptedAt,
@@ -2292,6 +2296,7 @@ function ScanSession({
           language: acceptedLanguage,
           evidence: judgment.evidence,
           onlyPrinting: resolved.alternates.length <= 1,
+          onlyFinish: Boolean(resolved.printing && resolved.printing.finishes.length <= 1),
         },
         now,
       )
@@ -2333,6 +2338,7 @@ function ScanSession({
         visualPick: visualPickOf(resolved),
         symbolOnly: isSymbolOnlyPrinting(judgment),
         onlyPrinting: resolved.alternates.length <= 1,
+        onlyFinish: Boolean(resolved.printing && resolved.printing.finishes.length <= 1),
         candidates,
       },
     )?.id

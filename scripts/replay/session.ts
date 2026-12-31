@@ -207,6 +207,7 @@ export function replaySession(
         visualPick: visualPickOf(resolved),
         symbolOnly: isSymbolOnlyPrinting(judgment),
         onlyPrinting: resolved.alternates.length <= 1,
+        onlyFinish: Boolean(resolved.printing && resolved.printing.finishes.length <= 1),
         language: add.language,
       },
       frame.at,

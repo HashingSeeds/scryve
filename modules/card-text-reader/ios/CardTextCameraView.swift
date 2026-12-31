@@ -1043,7 +1043,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         }
         if similarity > sameCardArtDifferentThreshold {
           let matcher = matching.sync { self.matcher }
-          let fields = matcher?.read(buffer, corners: card.corners, colorsOnly: false)
+          let fields = matcher?.read(
+            buffer, corners: card.corners, colorsOnly: false, includeNearest: false)
           if
             let fields,
             let pictureHex = fields["picture"] as? String,
@@ -1058,7 +1059,15 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
               colors: fields["colors"] as? String)
             return
           }
-          precomputedPicture = fields
+          if var full = fields {
+            if let pictureHex = full["picture"] as? String,
+              let picture = pictureBytes(pictureHex),
+              let nearest = matcher?.nearest(picture)
+            {
+              full["nearest"] = nearest
+            }
+            precomputedPicture = full
+          }
         }
       }
     }
@@ -1069,7 +1078,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       let quad = card.corners
       if precomputedPicture == nil {
         matching.async(group: matched) { [weak self] in
-          picture = self?.matcher?.read(buffer, corners: quad, colorsOnly: !readsPicture)
+          picture = self?.matcher?.read(
+            buffer, corners: quad, colorsOnly: !readsPicture, includeNearest: true)
         }
       }
       for (index, band) in bands.enumerated() {

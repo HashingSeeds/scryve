@@ -504,7 +504,15 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
         if (similarity != null && similarity > SAME_CARD_ART_DIFFERENT) {
           val fields = runCatching {
             matchingExecutor.submit(Callable {
-              matcher?.read(image, frame.width, frame.height, rotation, card.corners, colorsOnly = false)
+              matcher?.read(
+                image,
+                frame.width,
+                frame.height,
+                rotation,
+                card.corners,
+                colorsOnly = false,
+                includeNearest = false,
+              )
             }).get()
           }.getOrNull()
           val pictureHex = fields?.get("picture") as? String
@@ -520,7 +528,12 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
             frame.close()
             return
           }
-          precomputedMatch = fields
+          if (fields != null) {
+            val full = fields.toMutableMap()
+            val picture = (full["picture"] as? String)?.let { pictureBytes(it) }
+            if (picture != null) matcher?.nearest(picture)?.let { full["nearest"] = it }
+            precomputedMatch = full
+          }
         }
       }
       val crops = cropCardBands(card.corners, frame.width, frame.height, rotation, READ_MARGIN, bands)
@@ -577,7 +590,15 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       // why: leaving the scanner can shut the executor down first, and a throw here would leave the frame open.
       val matching = precomputedMatch?.let { Tasks.forResult(it) } ?: runCatching {
         Tasks.call(matchingExecutor) {
-          matcher?.read(image, frame.width, frame.height, rotation, card.corners, colorsOnly)
+          matcher?.read(
+            image,
+            frame.width,
+            frame.height,
+            rotation,
+            card.corners,
+            colorsOnly,
+            includeNearest = true,
+          )
         }
       }.getOrElse { Tasks.forResult(null) }
       Tasks.whenAllComplete(jobs.map { it.third } + matching)
