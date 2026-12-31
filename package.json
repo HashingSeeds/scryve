@@ -1,6 +1,6 @@
 {
   "name": "scryve",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "main": "expo-router/entry",
   "packageManager": "pnpm@10.34.5",
