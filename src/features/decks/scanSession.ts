@@ -117,7 +117,7 @@ export type ScanSessionState = {
   starSeen?: { setCode: string; collectorNumber: string; at: number; onOwnStrip: boolean }
   languageRead?: { key: string; last?: string; agreed?: string }
   agreeingReads?: { key: string; count: number }
-  fanCandidate?: { key: string; since: number }
+  fanCandidate?: { key: string; since: number; interrupted?: boolean }
   tokenTitle?: { name: string; at: number }
   rivalToken?: string
   readSets: string[]
@@ -1013,7 +1013,7 @@ export function stepScanSession(
   state.emptyFrames = 0
   state.blankFrames = 0
   if ((!ctx.hasNameIndex && !read) || !match) {
-    if (state.fanCandidate) state.fanCandidate = { ...state.fanCandidate, since: now }
+    if (state.fanCandidate) state.fanCandidate = { ...state.fanCandidate, interrupted: true }
     state.votes = [...state.votes.slice(-2), undefined]
     return { kind: "unread", match }
   }
@@ -1127,7 +1127,8 @@ export function stepScanSession(
       : undefined
   const fanFrame = Boolean(fanNumbers && match.similarity !== 1 && fanNumbers.size > 1)
   if (fanFrame) {
-    if (state.fanCandidate?.key !== frameKey) state.fanCandidate = { key: frameKey, since: now }
+    if (state.fanCandidate?.key !== frameKey || state.fanCandidate.interrupted)
+      state.fanCandidate = { key: frameKey, since: now }
     if (now - state.fanCandidate.since < FAN_FRAME_PATIENCE_MS) {
       state.votes = []
       state.candidate = undefined
