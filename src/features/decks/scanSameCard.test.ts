@@ -279,3 +279,29 @@ it("keeps a weak no-outline read after the same card was outlined", () => {
   expect(scan(photo, 1_000, state).kind).toBe("steady")
   expect(scan({ ...photo, cardCorners: undefined }, 1_125, state).kind).toBe("accept")
 })
+
+it("does not carry a deferred vote across no-match frames without the strip", () => {
+  const state = newScanSession()
+  const partial: CardPhotoText = {
+    ...normal,
+    cardCorners: undefined,
+    lines: [line("Sol Rlng", 20), line("FDN • EN", 822)],
+    bottomLines: [],
+  }
+  const noMatch: CardPhotoText = {
+    ...normal,
+    cardCorners: undefined,
+    lines: [line("Unknown Card", 20)],
+    bottomLines: [],
+  }
+  const titleOnly: CardPhotoText = {
+    ...normal,
+    cardCorners: undefined,
+    lines: [line("Sol Rlng", 20)],
+    bottomLines: [],
+  }
+  expect(scan(partial, 1_000, state).kind).toBe("unread")
+  expect(scan(noMatch, 1_100, state).kind).toBe("unread")
+  expect(scan(noMatch, 1_200, state).kind).toBe("unread")
+  expect(scan(titleOnly, 1_300, state).kind).not.toBe("accept")
+})

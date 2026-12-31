@@ -1157,6 +1157,7 @@ export function stepScanSession(
     state.fanCandidate = undefined
   } else if (
     state.fanCandidate?.key === frameKey &&
+    (state.fanCandidate.interrupted !== true || judgment.confirmedCode) &&
     now - state.fanCandidate.since < FAN_FRAME_PATIENCE_MS
   ) {
     state.votes = [...state.votes.slice(-1), frameKey]
