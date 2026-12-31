@@ -171,7 +171,7 @@ import {
 import { createScanDiagnostics, type ScanDiagnostics } from "./scanDiagnostics"
 import { useScanEval } from "./scanEvals"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
-import { FULL_FOCUS, scanFocus } from "./scanFocus"
+import { FULL_FOCUS, sameScanFocus, scanFocus, type SameCardReference } from "./scanFocus"
 import { readScanFrame, type CardCertainty, type PrintingCertainty } from "./scanFrame"
 import {
   frameCueEqual,
@@ -836,6 +836,7 @@ function ScanSession({
     nextPokemonLanguageIntent()
     setSavedPokemonLanguage(next)
     scanState.current = newScanSession()
+    sameCardRef.current = undefined
     setFocus(FULL_FOCUS)
     resetFrameCueTiming(frameCueState.current)
     setUpgradeWindowEndsAt(undefined)
@@ -987,6 +988,7 @@ function ScanSession({
   const scanModel = useScanModel(catalogGame)
   const pictureReads = useRef(newPictureReads())
   const shineWatch = useRef(newShineWatch())
+  const sameCardRef = useRef<{ key: string; value: SameCardReference }>(undefined)
   const [focus, setFocus] = useState(FULL_FOCUS)
   const watchesShine = usesMtgFoilStar && torchLevel > 0.001 && !finishLocked
   const scanModelProp = useMemo(
@@ -1982,9 +1984,17 @@ function ScanSession({
       const shone = planShineUpgrade(scan, scanContext, now)
       if (shone) applyUpgrade(shone, frameRead.frameHint)
     }
-    setFocus(scanFocus(step, scan, now, watchesShine))
+    const heldKey = scan.held
+    const heldReference = sameCardRef.current
+    let sameCard = heldReference && heldReference.key === heldKey ? heldReference.value : undefined
+    if (step.kind === "held" && heldKey && photo.picture && photo.art) {
+      sameCard = { picture: photo.picture, art: photo.art }
+      sameCardRef.current = { key: heldKey, value: sameCard }
+    }
+    const nextFocus = scanFocus(step, scan, now, watchesShine, sameCard)
+    setFocus((current) => (sameScanFocus(current, nextFocus) ? current : nextFocus))
     const cameBack =
-      step.kind === "held"
+      !photo.sameCard && step.kind === "held"
         ? unreadSince.current !== undefined && now - unreadSince.current >= REPEAT_GAP_MS
         : step.kind === "cooldown" && step.show === "moved"
     unreadSince.current =
@@ -2478,12 +2488,17 @@ function ScanSession({
 
   function lookAgain() {
     releaseHeld(scanState.current)
+    sameCardRef.current = undefined
     setFocus(FULL_FOCUS)
   }
 
-  // why: holding the card that was just added reads as the same card, so another copy needs a tap.
+  // why: holding the card that was just added reads as the same card, so another copy needs a tap; after a blank reset the card is no longer held but its cooldown remains.
   function addAnother() {
-    if (!scanState.current.held || Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS)
+    const scan = scanState.current
+    if (
+      (!scan.held && !scan.lastHeldKey) ||
+      Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS
+    )
       return
     rescanTargetIdRef.current = undefined
     lookAgain()
@@ -3616,6 +3631,7 @@ function ScanSession({
                 scanModel={scanModelProp}
                 readsPicture={focus.readsPicture}
                 readEveryMs={focus.readEveryMs}
+                sameCard={focus.sameCard}
                 capture={capture}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}
                 onText={(event) => {

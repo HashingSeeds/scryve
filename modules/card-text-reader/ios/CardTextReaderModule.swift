@@ -154,6 +154,10 @@ public class CardTextReaderModule: Module {
         view.setReadEvery(milliseconds ?? 0)
       }
 
+      Prop("sameCard") { (view: CardTextCameraView, reference: [String: Any]?) in
+        view.setSameCard(reference)
+      }
+
       Prop("scanModel") { (view: CardTextCameraView, model: ScanModelRecord?) in
         view.setScanModel(model.map {
           CardMatcher.Files(

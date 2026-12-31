@@ -156,6 +156,10 @@ class CardTextReaderModule : Module() {
         view.readEveryMs = milliseconds?.toLong() ?: 0L
       }
 
+      Prop("sameCard") { view: CardTextCameraView, reference: Map<String, Any>? ->
+        view.setSameCard(reference)
+      }
+
       Prop("scanModel") { view: CardTextCameraView, model: ScanModelRecord? ->
         view.setScanModel(
           model?.let {

@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { catalogGame } from "./game"
 import { catalogIndex, hydrateCatalog, tokenNameIndex, toPhoto, type ReplayRecord } from "./match"
 import { openCardPictures } from "./pictures"
+import { isSameCardFrame, nextSameCardReference, type HeldSameCard } from "./sameCard"
 import { createScanCatalogLookup } from "../../src/features/collection/catalogSync"
 import { nameFromPicture, type NearestPicture } from "../../src/features/collection/pictureMatch"
 import type { CollectorScanProfile } from "../../src/features/decks/cardScan"
@@ -13,6 +14,7 @@ import {
   holdCameraAdd,
   isSymbolOnlyPrinting,
   newScanSession,
+  sameCardStep,
   nextUpsideDown,
   noteAccepted,
   stepScanSession,
@@ -26,6 +28,7 @@ export type SessionFrame = ReplayRecord & {
   at: number
   sceneChanged?: boolean
   picture?: string
+  art?: string
   nearest?: NearestPicture[]
 }
 
@@ -47,7 +50,7 @@ export type SessionOutcome = {
   session: string
   profile: CollectorScanProfile
   adds: SessionAdd[]
-  frames: { at: number; kind: ScanStep["kind"]; name?: string }[]
+  frames: { at: number; kind: ScanStep["kind"]; name?: string; same?: true }[]
 }
 
 // why: adds take the live queued-add path, where every late upgrade lands; a deck that refuses an upgrade is a live-only effect.
@@ -87,13 +90,26 @@ export function replaySession(
     })
   }
   let focus = FULL_FOCUS
+  let sameCardRef: HeldSameCard | undefined
   let readAt = Number.NEGATIVE_INFINITY
   let carriedUpsideDown = false
   // why: a record's bands belong to the profile that produced them, as in match.ts.
   for (const frame of frames.filter((item) => !item.profile || item.profile === profile)) {
     if (frame.at - readAt < focus.readEveryMs) continue
     readAt = frame.at
-    const { picture: seen, nearest } = focus.readsPicture ? frame : {}
+    const watching = Boolean(focus.sameCard)
+    if (focus.sameCard) {
+      if (frame.cardCorners && isSameCardFrame(focus.sameCard, frame)) {
+        const step = sameCardStep(state, frame.at)
+        if (step) {
+          focus = scanFocus(step, state, frame.at, false, focus.sameCard)
+          log.push({ at: frame.at, kind: step.kind, name: step.match?.name, same: true })
+          continue
+        }
+      }
+    }
+    if (watching) focus = FULL_FOCUS
+    const { picture: seen, nearest } = focus.readsPicture || watching ? frame : {}
     const photo = { ...toPhoto(frame), sceneChanged: frame.sceneChanged }
     carriedUpsideDown = nextUpsideDown(photo, carriedUpsideDown)
     // why: a flip rescue hashes the rotated, upright image but turns its OCR angles back upside down.
@@ -134,7 +150,8 @@ export function replaySession(
       },
       applyUpgrade,
     )
-    focus = scanFocus(step, state, frame.at)
+    sameCardRef = nextSameCardReference(sameCardRef, step.kind, state.held, frame)
+    focus = scanFocus(step, state, frame.at, false, sameCardRef?.value)
     log.push({ at: frame.at, kind: step.kind, name: step.match?.name })
     if (step.kind !== "accept") continue
     const { resolved, bottomHint, judgment } = step

@@ -42,6 +42,7 @@ internal class CardMatcher(private val files: ScanModelFiles) {
     rotation: Int,
     corners: List<Point>,
     colorsOnly: Boolean,
+    includeNearest: Boolean,
   ): Map<String, Any>? {
     val samplesColors = files.colorColumns > 0 && files.colorRows > 0
     if (colorsOnly && !samplesColors) return null
@@ -77,13 +78,17 @@ internal class CardMatcher(private val files: ScanModelFiles) {
     if (!largest.isFinite() || largest <= 0f) return null
     val picture = ByteArray(PICTURE_SIZE) { (output[0][it] / largest * 127).roundToInt().toByte() }
     fields["picture"] = hex(picture)
-    CardPictures.at(files.cards)?.let { cards ->
-      fields["nearest"] =
-        cards.nearest(picture, NEAREST_COUNT).map { mapOf("id" to it.id, "score" to it.score) }
+    if (includeNearest) {
+      nearest(picture)?.let { fields["nearest"] = it }
     }
     fields["pictureMs"] = (SystemClock.elapsedRealtime() - startedAt).toDouble()
     return fields
   }
+
+  fun nearest(picture: ByteArray): List<Map<String, Any>>? =
+    CardPictures.at(files.cards)
+      ?.nearest(picture, NEAREST_COUNT)
+      ?.map { mapOf("id" to it.id, "score" to it.score) }
 
   fun close() = interpreter.close()
 }

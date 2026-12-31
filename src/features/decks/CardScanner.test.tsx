@@ -157,6 +157,54 @@ async function sendFrame(frame: CardPhotoText) {
   })
 }
 
+it("adds one copy when tapping add another during the cooldown wait", async () => {
+  const { view, addCards } = await scanSolRing(false)
+  expect(addCards).toHaveBeenCalledTimes(1)
+  for (let frame = 0; frame < 14; frame += 1) await sendFrame(blank)
+  expect(addCards).toHaveBeenCalledTimes(1)
+  fireEvent.press(view.getByTestId("card-scan-add-another"))
+  for (let frame = 0; frame < 8; frame += 1) await sendFrame(solRing)
+  expect(addCards).toHaveBeenCalledTimes(2)
+  for (let frame = 0; frame < 12; frame += 1) await sendFrame(solRing)
+  expect(addCards).toHaveBeenCalledTimes(2)
+})
+
+it("releases the held tap target's cooldown after blank frames", async () => {
+  const sols = catalogDb.findPrintingsByName("mtg", "sol ring")
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      ...sols,
+      {
+        game: "mtg",
+        printingId: "m10-bolt",
+        cardId: "oracle-bolt",
+        name: "Lightning Bolt",
+        nameNormalized: "lightning bolt",
+        setCode: "m10",
+        collectorNumber: "141",
+        finishes: ["nonfoil"],
+      },
+    ],
+    "v2",
+  )
+  const { view, addCards } = await scanFrames(false, [], {
+    nameIndex: cardNameIndex(["Sol Ring", "Lightning Bolt"]),
+  })
+  for (let frame = 0; frame < 4; frame += 1) await sendFrame(solRing)
+  expect(addCards).toHaveBeenCalledTimes(1)
+  const bolt = named("Lightning Bolt", "C 0141", "M10 • EN")
+  for (let frame = 0; frame < 4; frame += 1) await sendFrame(bolt)
+  expect(addCards).toHaveBeenCalledTimes(2)
+  for (let frame = 0; frame < 2; frame += 1) await sendFrame(solRing)
+  for (let frame = 0; frame < 4; frame += 1) await sendFrame(blank)
+  fireEvent.press(view.getByTestId("card-scan-add-another"))
+  for (let frame = 0; frame < 4; frame += 1) await sendFrame(solRing)
+  expect(addCards).toHaveBeenCalledTimes(3)
+  for (let frame = 0; frame < 8; frame += 1) await sendFrame(solRing)
+  expect(addCards).toHaveBeenCalledTimes(3)
+})
+
 it("reads the rules text only while a basic land with no set code is in view", async () => {
   await scanFrames(false, [], { nameIndex: cardNameIndex(["Sol Ring", "Plains"]) })
   const land = named("Plains", "Illus. © Jesper Myrfors")
@@ -164,7 +212,7 @@ it("reads the rules text only while a basic land with no set code is in view", a
     [[named("Sol Ring")], false],
     [[land, land], true],
     [[blank], true],
-    [Array.from({ length: 12 }, () => blank), false],
+    [Array.from({ length: 24 }, () => blank), false],
     [[land], true],
     [[named("Plains", "C 0259", "FDN • EN")], false],
   ]
@@ -825,4 +873,43 @@ describe("looking for cards from a set", () => {
     fireEvent.press(view.getByTestId("card-scan-settings"))
     expect(view.queryByTestId("card-scan-show-prices")).toBeNull()
   })
+})
+
+const outlined = [
+  { x: 20, y: 80 },
+  { x: 380, y: 80 },
+  { x: 380, y: 720 },
+  { x: 20, y: 720 },
+]
+const picture = "00".repeat(256)
+const art = "00".repeat(16 * 12 * 3)
+const foilSolRing: CardPhotoText = {
+  ...solRing,
+  lines: [line("Sol Ring", 180), line("C 0259", 600), { ...line("FDN • EN", 625), foilStar: true }],
+  bottomLines: [line("C 0259", 600), { ...line("FDN • EN", 625), foilStar: true }],
+  cardCorners: outlined,
+  picture,
+  art,
+  detection: { rectangles: [] },
+}
+
+it("does not add a card again when native only confirms it is still the same card", async () => {
+  const { view, addCards } = await scanFrames(false, [], {
+    nameIndex: cardNameIndex(["Sol Ring", "Plains"]),
+  })
+  for (let frame = 0; frame < 22; frame += 1) await sendFrame(foilSolRing)
+  expect(addCards).toHaveBeenCalledTimes(1)
+  expect(mockCamera.sameCard).toEqual({ picture, art })
+  for (let frame = 0; frame < 8; frame += 1)
+    await sendFrame({
+      ...blank,
+      cardCorners: outlined,
+      sameCard: true,
+      detection: { rectangles: [] },
+    })
+  expect(addCards).toHaveBeenCalledTimes(1)
+  expect(mockCamera.sameCard).toEqual({ picture, art })
+  fireEvent.press(view.getByTestId("card-scan-add-another"))
+  expect(mockCamera.sameCard).toBeUndefined()
+  expect(mockCamera).toMatchObject({ readsPicture: true, readEveryMs: 0 })
 })

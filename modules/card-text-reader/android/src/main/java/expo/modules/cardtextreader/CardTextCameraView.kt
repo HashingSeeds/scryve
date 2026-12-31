@@ -27,6 +27,7 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.view.PreviewView
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
@@ -36,6 +37,7 @@ import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import java.nio.ByteBuffer
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
@@ -109,6 +111,10 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   @Volatile var bulkMode = false
   @Volatile var readsPicture = true
   @Volatile var readEveryMs = 0L
+  @Volatile private var sameCard: SameCardReference? = null
+  @Volatile private var matcherReady = false
+  @Volatile private var colorColumns = 0
+  @Volatile private var colorRows = 0
   @Volatile var cardAspect = CARD_ASPECT
   @Volatile var configuredOcrBands: List<ScanBand> = DEFAULT_SCAN_BANDS
   @Volatile var artBand: ScanBand? = null
@@ -209,7 +215,14 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       matcherFiles = files
       matcher?.close()
       matcher = files?.let { runCatching { CardMatcher(it) }.getOrNull() }
+      matcherReady = matcher != null
+      colorColumns = files?.colorColumns ?: 0
+      colorRows = files?.colorRows ?: 0
     }
+  }
+
+  fun setSameCard(raw: Map<String, Any>?) {
+    sameCard = parseSameCardReference(raw)
   }
 
   fun setCapture(raw: Map<String, Any>?) {
@@ -446,7 +459,9 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       recorder?.note(image, frame.width, frame.height, rotation, now)
     }.getOrNull()
     val bands = configuredOcrBands
-    val colorsOnly = !readsPicture
+    val watch = if (matcherReady) sameCard else null
+    val includePicture = readsPicture || watch != null
+    val colorsOnly = !includePicture
     val sceneChangedForTimer = pendingSceneChangedForTimer
     pendingSceneChangedForTimer = false
     val cycleId = acquisitionTimer.beginFrame(
@@ -464,6 +479,59 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     val effectiveCycleId = outlineRecord.cycleId
     val newlyLatchedOutlineMs = outlineRecord.firstOutlineMs
     if (card != null) {
+      val detectionFields = mapOf(
+        "rectangles" to detection.rectangles.map(::describe),
+        "thermal" to heat,
+      )
+      val cardPixels = runCatching {
+        readCardPixels(image, frame.width, frame.height, rotation)
+      }.getOrNull()
+      val artBytes = cardPixels?.let { (_, pixels) ->
+        sameCardArtThumbnail(card.corners, pixels)
+      }
+      var precomputedMatch: Map<String, Any>? = null
+      if (watch != null && artBytes != null) {
+        val similarity = artSimilarity(watch.art, artBytes)
+        if (similarity != null && similarity >= SAME_CARD_ART_SAME) {
+          val colors = if (colorColumns > 0 && colorRows > 0) {
+            cardPixels?.let { (_, pixels) -> hex(sameCardColors(card.corners, colorColumns, colorRows, pixels)) }
+          } else {
+            null
+          }
+          emitSameCard(width, height, card, detectionFields, colors, now, capture)
+          frame.close()
+          return
+        }
+        if (similarity != null && similarity > SAME_CARD_ART_DIFFERENT) {
+          val fields = runCatching {
+            matchingExecutor.submit(Callable {
+              matcher?.read(
+                image,
+                frame.width,
+                frame.height,
+                rotation,
+                card.corners,
+                colorsOnly = false,
+                includeNearest = false,
+              )
+            }).get()
+          }.getOrNull()
+          val pictureHex = fields?.get("picture") as? String
+          val picture = pictureHex?.let { pictureBytes(it) }
+          val score = if (picture != null) sameCardPictureSimilarity(watch.picture, picture) else null
+          if (score != null && score >= SAME_CARD_PICTURE_SAME) {
+            val colors = (fields?.get("colors") as? String) ?: if (colorColumns > 0 && colorRows > 0) {
+              cardPixels?.let { (_, pixels) -> hex(sameCardColors(card.corners, colorColumns, colorRows, pixels)) }
+            } else {
+              null
+            }
+            emitSameCard(width, height, card, detectionFields, colors, now, capture)
+            frame.close()
+            return
+          }
+          precomputedMatch = fields
+        }
+      }
       val crops = cropCardBands(card.corners, frame.width, frame.height, rotation, READ_MARGIN, bands)
       val bandCompletedAt = java.util.concurrent.atomic.AtomicLongArray(crops.size)
       val jobs = crops.mapIndexed { index, crop ->
@@ -505,11 +573,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
         )
       }
       val energy = if (energySymbols) {
-        runCatching {
-          readCardPixels(image, frame.width, frame.height, rotation)?.let { (luma, pixels) ->
-            energySample(card.corners, luma, pixels)
-          }
-        }.getOrNull()
+        cardPixels?.let { (luma, pixels) -> energySample(card.corners, luma, pixels) }
       } else {
         null
       }
@@ -517,16 +581,29 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       val regionColors = if (regions.isEmpty()) {
         null
       } else {
-        runCatching {
-          readCardPixels(image, frame.width, frame.height, rotation)?.let { (_, pixels) ->
-            colorRegionCells(regions, card.corners, pixels)
-          }
-        }.getOrNull()
+        cardPixels?.let { (_, pixels) -> colorRegionCells(regions, card.corners, pixels) }
       }
       // why: leaving the scanner can shut the executor down first, and a throw here would leave the frame open.
-      val matching = runCatching {
+      val matching: Task<Map<String, Any>?> = precomputedMatch?.let { fields ->
+        runCatching {
+          Tasks.call(matchingExecutor) {
+            val full = fields.toMutableMap()
+            val picture = (full["picture"] as? String)?.let { pictureBytes(it) }
+            if (picture != null) matcher?.nearest(picture)?.let { full["nearest"] = it }
+            full as Map<String, Any>?
+          }
+        }.getOrElse { Tasks.forResult(fields) }
+      } ?: runCatching {
         Tasks.call(matchingExecutor) {
-          matcher?.read(image, frame.width, frame.height, rotation, card.corners, colorsOnly)
+          matcher?.read(
+            image,
+            frame.width,
+            frame.height,
+            rotation,
+            card.corners,
+            colorsOnly,
+            includeNearest = true,
+          )
         }
       }.getOrElse { Tasks.forResult(null) }
       Tasks.whenAllComplete(jobs.map { it.third } + matching)
@@ -574,6 +651,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
             )
             if (acquisition != null) photo["acquisition"] = acquisition.toPayload()
             if (artHash != null) photo["artHash"] = artHash
+            if (artBytes != null) photo["art"] = hex(artBytes)
             if (faceSignatureFields != null) photo.putAll(faceSignatureFields)
             if (energy != null) photo["energy"] = energy
             if (matching.isSuccessful) matching.result?.let(photo::putAll)
@@ -625,6 +703,31 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
         }
         .addOnCompleteListener { frame.close() }
     }
+  }
+
+  private fun emitSameCard(
+    width: Int,
+    height: Int,
+    card: Rectangle,
+    detectionFields: Map<String, Any>,
+    colorsHex: String?,
+    now: Long,
+    capture: Map<String, Any>?,
+  ) {
+    val photo = mutableMapOf<String, Any>(
+      "width" to width,
+      "height" to height,
+      "lines" to emptyList<Map<String, Any>>(),
+      "bottomLines" to emptyList<Map<String, Any>>(),
+      "nativeScan" to 2,
+      "sameCard" to true,
+      "processingMs" to (SystemClock.elapsedRealtime() - now).toDouble(),
+      "detection" to detectionFields,
+      "cardCorners" to card.corners.map { mapOf("x" to it.x, "y" to it.y) },
+    )
+    if (colorsHex != null) photo["colors"] = colorsHex
+    if (capture != null) photo["capture"] = capture
+    appContext.mainQueue.launch { onText(photo) }
   }
 
   // why: these read the luma copy and the frame's own chroma planes, so they must run before the frame closes.

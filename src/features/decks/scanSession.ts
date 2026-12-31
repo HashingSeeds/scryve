@@ -46,8 +46,9 @@ import {
 import type { CardPhotoText, CardTextLine } from "../../../modules/card-text-reader"
 
 export const REACCEPT_COOLDOWN_MS = 4_500
+const FAN_FRAME_PATIENCE_MS = 750
 export const IN_FRAME_UPGRADE_WINDOW_MS = 2_500
-// why: a hand sweeping over a stack to slide a card off blanks 2-3 frames; 4 frames (~480ms) keeps quick hand passes from wiping the cooldown.
+// why: a hand sweeping over a stack to slide a card off blanks 2-3 frames; after 4 blank frames drop transient read state without clearing the card's cooldown.
 const BLANK_FRAMES_TO_RESET = 4
 
 export type VisualPick = "art" | "signature" | "picture"
@@ -115,6 +116,10 @@ export type ScanSessionState = {
   lastFrameKey?: string
   starSeen?: { setCode: string; collectorNumber: string; at: number; onOwnStrip: boolean }
   languageRead?: { key: string; last?: string; agreed?: string }
+  agreeingReads?: { key: string; count: number }
+  fanCandidate?: { key: string; since: number; interrupted?: boolean }
+  lastOutlined?: { name: string; at: number }
+  lastHeldKey?: string
   tokenTitle?: { name: string; at: number }
   rivalToken?: string
   readSets: string[]
@@ -141,7 +146,7 @@ export type ScanSessionContext = {
 
 export type ScanSessionFrame = {
   read: ScanFrameRead
-  photo: Pick<CardPhotoText, "lines" | "bottomLines" | "cardCorners">
+  photo: Pick<CardPhotoText, "lines" | "bottomLines" | "cardCorners" | "sameCard">
   upsideDown: boolean
   now: number
   lookup?: ScanCatalogLookup
@@ -197,11 +202,63 @@ export function nextUpsideDown(photo: CardPhotoText, previous: boolean) {
   return photo.sceneChanged ? (upsideDown ?? false) : (upsideDown ?? previous)
 }
 
+export const AGREEING_READS_TO_SETTLE = 4
+
+export function acceptedKey(last: LastAccepted): string {
+  return [
+    last.id,
+    last.printingId ?? "",
+    last.setCode?.toLowerCase() ?? "",
+    last.collectorNumber ? collectorKey(last.collectorNumber) : "",
+    last.language,
+    last.finish,
+  ].join("|")
+}
+
+type ReadObservation = {
+  setCode?: string
+  collectorNumber?: string
+  language?: string
+  finishSignal: boolean
+  clear: boolean
+}
+
+function recordAgreeingRead(state: ScanSessionState, obs: ReadObservation) {
+  const last = state.lastAccepted
+  if (!last?.setCode || !last.collectorNumber) {
+    state.agreeingReads = undefined
+    return
+  }
+  const expectedFinishSignal = last.finish !== "nonfoil"
+  if (obs.finishSignal !== expectedFinishSignal) {
+    state.agreeingReads = undefined
+    return
+  }
+  const fieldsRead = Boolean(obs.setCode || obs.collectorNumber || obs.language)
+  const fieldsMatch =
+    obs.setCode?.toLowerCase() === last.setCode.toLowerCase() &&
+    obs.collectorNumber !== undefined &&
+    collectorKey(obs.collectorNumber) === collectorKey(last.collectorNumber) &&
+    obs.language === last.language
+  if (fieldsRead && !fieldsMatch) {
+    state.agreeingReads = undefined
+    return
+  }
+  if (!fieldsMatch || (last.finish === "nonfoil" && !obs.clear)) return
+  const key = acceptedKey(last)
+  if (state.agreeingReads?.key === key) state.agreeingReads.count += 1
+  else state.agreeingReads = { key, count: 1 }
+}
+
 export function releaseHeld(state: ScanSessionState) {
-  if (state.held) state.seenAt.delete(state.held)
+  const key = state.held ?? state.lastHeldKey
+  if (key) state.seenAt.delete(key)
   state.held = undefined
+  state.lastHeldKey = undefined
   state.candidate = undefined
   state.votes = []
+  state.agreeingReads = undefined
+  state.fanCandidate = undefined
 }
 
 function noteLanguageRead(state: ScanSessionState, key: string, reading?: string) {
@@ -217,6 +274,8 @@ export function holdCorrection(
   correction: NonNullable<ScanSessionState["corrected"]>,
   now: number,
 ) {
+  state.agreeingReads = undefined
+  state.fanCandidate = undefined
   state.corrected = correction
   state.held = correction.name
   state.seenAt.set(correction.name, now)
@@ -227,6 +286,8 @@ export function noteAccepted(
   card: Omit<LastAccepted, "acceptedAt">,
   now: number,
 ) {
+  state.agreeingReads = undefined
+  state.fanCandidate = undefined
   const starred = state.starredAccept
   const foilStar = Boolean(
     starred &&
@@ -260,6 +321,7 @@ export function holdRescan(
   target: { id: number; name: string },
   now: number,
 ) {
+  state.agreeingReads = undefined
   const key = scanFrameName(frameKey) === target.name ? frameKey : target.name
   state.held = key
   state.seenAt.set(key, now)
@@ -299,6 +361,77 @@ function primaryFoilStar(profile: CollectorScanProfile, lines: readonly CardText
       lineMiddle(line) < lineMiddle(lowest) && leftEdgeNumber(profile, line, lowest) !== undefined,
   )
   return anotherCardsNumberInView ? undefined : lowest
+}
+
+type CardIdentity = { setCode: string; collectorNumber?: string }
+
+function strictStarNumber(
+  profile: CollectorScanProfile,
+  lines: readonly CardTextLine[],
+  starLine: CardTextLine,
+) {
+  const strip = collectorHintFromCardBottom([starLine.text], profile)
+  if (
+    strip.collectorNumber &&
+    (printsMagicRarity([starLine.text]) ||
+      /^\W*[CURMSLTBP]\s+\d/i.test(starLine.text) ||
+      /\b0\d{2,3}\b/.test(starLine.text) ||
+      /\b\d{1,4}[a-z]?\s*\/\s*\d{1,4}\b/i.test(starLine.text))
+  )
+    return strip.collectorNumber
+  const center = lineMiddle(starLine)
+  const starX = starLine.x + starLine.width / 2
+  for (const line of lines) {
+    if (line === starLine) continue
+    if (Math.abs(lineMiddle(line) - center) > Math.max(line.height, starLine.height) * 1.5) continue
+    if (Math.abs(line.x + line.width / 2 - starX) > starLine.height * 3) continue
+    if (!printsMagicRarity([line.text]) && !/^\s*[0O]\d{2,3}\b/.test(line.text)) continue
+    const hint = collectorHintFromCardBottom([line.text], profile)
+    if (hint.collectorNumber) return hint.collectorNumber
+  }
+  return undefined
+}
+
+function starIdentity(
+  profile: CollectorScanProfile,
+  lines: readonly CardTextLine[],
+  starLine: CardTextLine,
+): CardIdentity | undefined {
+  const strip = collectorHintFromCardBottom([starLine.text], profile)
+  if (!strip.setCode) return undefined
+  const number = strictStarNumber(profile, lines, starLine)
+  return {
+    setCode: strip.setCode.toLowerCase(),
+    ...(number ? { collectorNumber: collectorKey(number) } : {}),
+  }
+}
+
+function identityMatches(identity: CardIdentity, rows: readonly CardIdentity[]) {
+  if (rows.length === 0) return true
+  return rows.some(
+    (row) =>
+      (row.setCode === identity.setCode || row.setCode === `t${identity.setCode}`) &&
+      (!identity.collectorNumber ||
+        !row.collectorNumber ||
+        row.collectorNumber === identity.collectorNumber),
+  )
+}
+
+function cardStrips(profile: CollectorScanProfile, lines: readonly CardTextLine[]) {
+  const sets = new Set<string>()
+  const numbers = new Set<string>()
+  for (const line of lines) {
+    const hint = collectorHintFromCardBottom([line.text], profile)
+    if (hint.setCode && hint.language) sets.add(hint.setCode.toLowerCase())
+    if (
+      hint.collectorNumber &&
+      (printsMagicRarity([line.text]) ||
+        /^\s*[0O]\d{2,3}\b/.test(line.text) ||
+        /^\s*[CURMSLTBP]\s+\d/i.test(line.text))
+    )
+      numbers.add(collectorKey(hint.collectorNumber))
+  }
+  return { sets, numbers }
 }
 
 function numberAndSetWithoutLanguage(profile: CollectorScanProfile, line: CardTextLine) {
@@ -700,6 +833,16 @@ export function sameCardName(a: string, b: string) {
   return a === b || bracketAlias(a, b) || bracketAlias(b, a)
 }
 
+export function sameCardStep(state: ScanSessionState, now: number): ScanStep | undefined {
+  if (!state.held) return
+  state.seenAt.set(state.held, now)
+  state.lastFrameKey = state.held
+  state.candidate = undefined
+  state.votes = []
+  const name = scanFrameName(state.held) ?? ""
+  return { kind: "held", match: { name, similarity: 1 }, name }
+}
+
 // why: applyUpgrade runs mid-frame, because a foil star upgrade and a held-card upgrade in one frame must see each other's commit.
 export function stepScanSession(
   state: ScanSessionState,
@@ -710,6 +853,10 @@ export function stepScanSession(
   state.starredAccept = undefined
   const { game, profile, lockedSet } = ctx
   const { read: frameRead, photo, upsideDown, now, lookup, picture } = frame
+  if (photo.sameCard) {
+    const step = sameCardStep(state, now)
+    if (step) return step
+  }
   const { rowsFromCardTop, bottomLines: frameBottomLines, frameHint } = frameRead
   const upgrade = (
     input: Omit<
@@ -757,13 +904,60 @@ export function stepScanSession(
   if (match)
     noteLanguageRead(state, scanFrameKey(profile, match.name, frameHint), frameHint.language)
   else state.languageRead = undefined
+  if (photo.cardCorners && match) state.lastOutlined = { name: match.name, at: now }
   const readLastFrame = state.lastFrameKey
   state.lastFrameKey = match && scanFrameKey(profile, match.name, frameHint)
+  let identityCache: { name: string; rows: CardIdentity[] } | undefined
+  const identityFor = (name: string | undefined): CardIdentity[] => {
+    if (!name) return []
+    if (identityCache?.name === name) return identityCache.rows
+    const last = state.lastAccepted
+    const rows =
+      last?.name === name && last.setCode && last.collectorNumber
+        ? [
+            {
+              setCode: last.setCode.toLowerCase(),
+              collectorNumber: collectorKey(last.collectorNumber),
+            },
+          ]
+        : (lookup ?? catalogDb)
+            .findPrintingsByName(game, normalizePrintingName(name))
+            .map((printing) => ({
+              setCode: printing.setCode.toLowerCase(),
+              ...(printing.collectorNumber
+                ? { collectorNumber: collectorKey(printing.collectorNumber) }
+                : {}),
+            }))
+    identityCache = { name, rows }
+    return rows
+  }
   const starLine =
     !upsideDown && systemCommerceCapabilities(game).foilStarDetection
       ? primaryFoilStar(profile, frameRead.bottomLineObjects)
       : undefined
-  const frameHasFoilStar = Boolean(starLine)
+  const star = starLine ? starIdentity(profile, frameRead.bottomLineObjects, starLine) : undefined
+  const starOwnedBy = (name: string | undefined) => {
+    if (!name) return false
+    if (!star) return true
+    const rows = identityFor(name)
+    if (rows.length === 0) return true
+    const setMatches = (row: CardIdentity) =>
+      row.setCode === star.setCode || row.setCode === `t${star.setCode}`
+    if (star.collectorNumber) {
+      if (
+        rows.some(
+          (row) =>
+            setMatches(row) &&
+            (!row.collectorNumber || row.collectorNumber === star.collectorNumber),
+        )
+      )
+        return true
+      const other = catalogDb.findPrintingBySetNumber(game, star.setCode, star.collectorNumber)
+      return !other || other.name === name
+    }
+    return rows.some(setMatches) || !catalogDb.hasPrintingsInSet(game, star.setCode)
+  }
+  const frameHasFoilStar = Boolean(starLine && starOwnedBy(match?.name))
   if (starLine) {
     // why: the star often shows only when the card tilts and its name leaves the frame, so the set and collector number on the starred strip identify the card instead.
     const hint = collectorHintFromCardBottom(frameBottomLines, profile)
@@ -804,17 +998,18 @@ export function stepScanSession(
     }
   }
   if (!rowsFromCardTop.length && !read) {
+    state.fanCandidate = undefined
     state.emptyFrames += 1
     const fullyEmpty = photo.lines.length === 0 && (photo.bottomLines?.length ?? 0) === 0
-    // why: glare can blank the text while the card is still in view, so only frames with no text and no outlined card unlock immediate repeat scans.
     state.blankFrames = fullyEmpty && !photo.cardCorners ? state.blankFrames + 1 : 0
     if (state.blankFrames >= BLANK_FRAMES_TO_RESET) {
-      if (state.held) state.seenAt.delete(state.held)
       if (state.corrected) state.seenAt.delete(state.corrected.originalKey)
       state.corrected = undefined
       state.candidate = undefined
+      if (state.held) state.lastHeldKey = state.held
       state.held = undefined
       state.votes = []
+      state.agreeingReads = undefined
     } else if (state.emptyFrames >= 3) {
       state.candidate = undefined
       state.votes = []
@@ -824,6 +1019,7 @@ export function stepScanSession(
   state.emptyFrames = 0
   state.blankFrames = 0
   if ((!ctx.hasNameIndex && !read) || !match) {
+    if (state.fanCandidate) state.fanCandidate = { ...state.fanCandidate, interrupted: true }
     state.votes = [...state.votes.slice(-2), undefined]
     return { kind: "unread", match }
   }
@@ -930,6 +1126,78 @@ export function stepScanSession(
     heldPrinting && misreadToken
       ? heldPrinting
       : (tokenKey ?? scanFrameKey(profile, match.name, judgment.confirmedCode ? bottomHint : {}))
+  if (state.fanCandidate && state.fanCandidate.key !== frameKey) state.fanCandidate = undefined
+  const strips =
+    profile === "magic" && !photo.cardCorners
+      ? cardStrips(profile, frameRead.bottomLineObjects)
+      : undefined
+  const hasSetStrip = strips ? strips.sets.size > 0 : false
+  const hasNumberStrip = strips ? strips.numbers.size > 0 : false
+  // why: a fuzzy no-outline title with only half a collector strip is likely a card peeking in a fan, unless the same card was just outlined.
+  const weakNoOutline =
+    Boolean(strips) &&
+    !state.seenAt.has(frameKey) &&
+    match.similarity < 1 &&
+    hasSetStrip !== hasNumberStrip &&
+    !(
+      state.lastOutlined?.name === match.name &&
+      now - state.lastOutlined.at <= FAN_FRAME_PATIENCE_MS
+    ) &&
+    PRINTING_EVIDENCE_RANK[judgment.evidence] < PRINTING_EVIDENCE_RANK.setAndNumber
+  const fanFrame = Boolean(
+    strips && (strips.sets.size > 1 || strips.numbers.size > 1 || weakNoOutline),
+  )
+  if (fanFrame) {
+    if (state.fanCandidate?.key !== frameKey || state.fanCandidate.interrupted)
+      state.fanCandidate = { key: frameKey, since: now }
+    if (now - state.fanCandidate.since < FAN_FRAME_PATIENCE_MS) {
+      state.votes = []
+      state.candidate = undefined
+      return { kind: "unread", match }
+    }
+    state.votes = [...state.votes.slice(-1), frameKey]
+    state.fanCandidate = undefined
+  } else if (
+    state.fanCandidate?.key === frameKey &&
+    (state.fanCandidate.interrupted !== true || judgment.confirmedCode) &&
+    now - state.fanCandidate.since < FAN_FRAME_PATIENCE_MS
+  ) {
+    state.votes = [...state.votes.slice(-1), frameKey]
+    state.fanCandidate = undefined
+  }
+  const collector = frameRead.frameHint
+  let ownIdentity: CardIdentity[] | undefined
+  const starSeparator = frameRead.bottomLineObjects.some((line) => {
+    if (!/\b[A-Z0-9]{2,5}\s*[*★☆]\s*[A-Z]{2,4}\b/.test(line.text)) return false
+    const identity = starIdentity(profile, frameRead.bottomLineObjects, line)
+    ownIdentity ??= identityFor(match?.name)
+    return Boolean(identity && identityMatches(identity, ownIdentity))
+  })
+  const nonStarSeparator = frameRead.bottomLineObjects.some((line) => {
+    const hint = collectorHintFromCardBottom([line.text], profile)
+    return (
+      hint.setCode?.toLowerCase() === collector.setCode?.toLowerCase() &&
+      hint.language === collector.language &&
+      !hint.isFoilStar &&
+      /\b[A-Z0-9]{2,5}\s*[•·.-]\s*[A-Z]{2,4}\b/.test(line.text)
+    )
+  })
+  const observation: ReadObservation = {
+    setCode: collector.setCode,
+    collectorNumber: collector.collectorNumber,
+    language: collector.language,
+    finishSignal:
+      frameHasFoilStar ||
+      starSeparator ||
+      Boolean(collector.isFoilStar || collector.variantHint || collector.isFirstEdition),
+    clear: Boolean(
+      frameRead.hasBottomLines &&
+      collector.setCode &&
+      collector.collectorNumber &&
+      collector.language &&
+      nonStarSeparator,
+    ),
+  }
   const readsOtherToken =
     tokenKey !== undefined &&
     state.lastAccepted?.evidence === "setAndNumber" &&
@@ -982,6 +1250,7 @@ export function stepScanSession(
     state.seenAt.set(refinedFrameKey, now)
     upgradeHeld(heldUnderOtherName && last ? last.name : match.name)
     rememberConfirmedHeldSet()
+    recordAgreeingRead(state, observation)
     state.candidate = undefined
     state.votes = []
     return { kind: "held", match, name: match.name }
@@ -995,6 +1264,7 @@ export function stepScanSession(
     state.seenAt.set(frameKey, now)
     upgradeHeld()
     rememberConfirmedHeldSet()
+    recordAgreeingRead(state, observation)
     state.candidate = undefined
     state.votes = []
     // why: one frame of a card peeking behind the front one must not move the tap target to it.

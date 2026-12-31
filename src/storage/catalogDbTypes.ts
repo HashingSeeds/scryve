@@ -98,6 +98,7 @@ export interface CatalogDb {
   findPrintingsByCardId(game: string, cardId: string): CatalogPrinting[]
   findPrintingsByCollectorNumber(game: string, collectorNumber: string): CatalogPrinting[]
   findPrintingsBySet(game: string, setCode: string): CatalogPrinting[]
+  hasPrintingsInSet(game: string, setCode: string): boolean
   findPrintingsByCardIdsBatch(
     game: string,
     cardIds: readonly string[],
