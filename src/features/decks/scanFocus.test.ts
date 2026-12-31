@@ -17,7 +17,7 @@ const last = (finish: LastAccepted["finish"]): LastAccepted => ({
 
 const card = (
   finish: LastAccepted["finish"],
-  reads = 3,
+  reads = 4,
 ): {
   lastAccepted: LastAccepted
   agreeingReads?: NonNullable<ScanSessionState["agreeingReads"]>
@@ -69,7 +69,7 @@ it("looks often enough to see shine while the light is on and the card could be 
 it("settles once enough reads agree on the card, even before the upgrade window ends", () => {
   expect(scanFocus(held, card("foil"), 10_500, false, reference)).toEqual(watching)
   expect(scanFocus(held, card("nonfoil"), 10_500, false, reference)).toEqual(watching)
-  expect(scanFocus(held, card("nonfoil", 2), 10_500, false, reference)).toEqual(everything)
+  expect(scanFocus(held, card("nonfoil", 3), 10_500, false, reference)).toEqual(everything)
 })
 
 it("keeps same-card checks frequent enough to notice swaps quickly", () => {

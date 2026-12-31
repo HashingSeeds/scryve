@@ -198,7 +198,7 @@ export function nextUpsideDown(photo: CardPhotoText, previous: boolean) {
   return photo.sceneChanged ? (upsideDown ?? false) : (upsideDown ?? previous)
 }
 
-export const AGREEING_READS_TO_SETTLE = 3
+export const AGREEING_READS_TO_SETTLE = 4
 
 export function acceptedKey(last: LastAccepted): string {
   return [
