@@ -4,6 +4,7 @@ import type { LastAccepted, ScanSessionState } from "./scanSession"
 
 const card = (
   finish: LastAccepted["finish"],
+  onlyPrinting = false,
 ): { lastAccepted: LastAccepted; languageRead: NonNullable<ScanSessionState["languageRead"]> } => ({
   lastAccepted: {
     id: 1,
@@ -13,6 +14,7 @@ const card = (
     evidence: "setAndNumber",
     language: "en",
     acceptedAt: 10_000,
+    ...(onlyPrinting ? { onlyPrinting: true } : {}),
   },
   languageRead: { key: "Sol Ring", last: "en", agreed: "en" },
 })
@@ -62,6 +64,13 @@ it("keeps reading text while a nonfoil card's finish can still change without th
     sameCard: reference,
   })
   expect(scanFocus(held, card("nonfoil"), 20_000, false, reference, true)).toEqual(watching)
+})
+
+it("settles a card with only one printing once its number and language have settled", () => {
+  expect(scanFocus(held, card("nonfoil", true), 10_500, false, reference)).toEqual(watching)
+  const unsure = card("nonfoil", true)
+  unsure.languageRead = { key: "Sol Ring", last: "de", agreed: "en" }
+  expect(scanFocus(held, unsure, 10_500, false, reference)).toEqual(everything)
 })
 
 it("does not settle a guessed or symbol-only printing early", () => {

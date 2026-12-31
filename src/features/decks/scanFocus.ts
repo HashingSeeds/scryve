@@ -20,7 +20,8 @@ function settled(
   const last = session.lastAccepted
   if (!last || last.symbolOnly) return false
   // why: without the light, a nonfoil card can still turn foil when a later frame reads its star, so keep reading its text.
-  const finishSettled = finishLocked || watchesShine || last.finish !== "nonfoil"
+  const finishSettled =
+    finishLocked || watchesShine || last.finish !== "nonfoil" || Boolean(last.onlyPrinting)
   if (!finishSettled) return false
   if (pastUpgrades(session, now)) return true
   const language = session.languageRead

@@ -114,7 +114,6 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   @Volatile private var matcherReady = false
   @Volatile private var colorColumns = 0
   @Volatile private var colorRows = 0
-  @Volatile private var outlineMisses = 0
   @Volatile var cardAspect = CARD_ASPECT
   @Volatile var configuredOcrBands: List<ScanBand> = DEFAULT_SCAN_BANDS
   @Volatile var artBand: ScanBand? = null
@@ -223,7 +222,6 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
 
   fun setSameCard(raw: Map<String, Any>?) {
     sameCard = parseSameCardReference(raw)
-    outlineMisses = 0
   }
 
   fun setCapture(raw: Map<String, Any>?) {
@@ -472,16 +470,6 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     )
     val detection = findCard(luma, width, height)
     val card = detection.card
-    // why: an outline can blink for a frame or two, and that is not a new card, so skip those checks until it returns or stays gone.
-    if (watch != null && card == null) {
-      outlineMisses += 1
-      if (outlineMisses <= 2) {
-        frame.close()
-        return
-      }
-    } else if (card != null) {
-      outlineMisses = 0
-    }
     val outlineRecord = if (card != null) {
       acquisitionTimer.recordOutline(cycleId, SystemClock.elapsedRealtime(), bands.size)
     } else {

@@ -109,25 +109,22 @@ export function replaySession(
   }
   let focus = FULL_FOCUS
   let sameCard: SameCardReference | undefined
-  let outlineMisses = 0
   let readAt = Number.NEGATIVE_INFINITY
   let carriedUpsideDown = false
   // why: a record's bands belong to the profile that produced them, as in match.ts.
   for (const frame of frames.filter((item) => !item.profile || item.profile === profile)) {
     const watching = Boolean(focus.sameCard)
     if (focus.sameCard) {
-      if (!frame.cardCorners || !frame.picture) {
-        outlineMisses += 1
-        if (outlineMisses < 3) continue
-      } else {
-        outlineMisses = 0
-        if (pictureSimilarity(sameCard?.picture, frame.picture) >= SAME_CARD_PICTURE) {
-          const step = sameCardStep(state, frame.at)
-          if (step) {
-            focus = scanFocus(step, state, frame.at, false, sameCard)
-            log.push({ at: frame.at, kind: step.kind, name: step.match?.name })
-            continue
-          }
+      if (
+        frame.cardCorners &&
+        frame.picture &&
+        pictureSimilarity(sameCard?.picture, frame.picture) >= SAME_CARD_PICTURE
+      ) {
+        const step = sameCardStep(state, frame.at)
+        if (step) {
+          focus = scanFocus(step, state, frame.at, false, sameCard)
+          log.push({ at: frame.at, kind: step.kind, name: step.match?.name })
+          continue
         }
       }
     } else {
@@ -177,7 +174,7 @@ export function replaySession(
       applyUpgrade,
     )
     if (step.kind === "held" && frame.picture) sameCard = { picture: frame.picture }
-    else if (step.kind !== "held") sameCard = undefined
+    else if (!state.held) sameCard = undefined
     focus = scanFocus(step, state, frame.at, false, sameCard)
     log.push({ at: frame.at, kind: step.kind, name: step.match?.name })
     if (step.kind !== "accept") continue
@@ -209,6 +206,7 @@ export function replaySession(
         evidence: judgment.evidence,
         visualPick: visualPickOf(resolved),
         symbolOnly: isSymbolOnlyPrinting(judgment),
+        onlyPrinting: resolved.alternates.length <= 1,
         language: add.language,
       },
       frame.at,

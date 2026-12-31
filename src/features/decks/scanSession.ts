@@ -83,6 +83,7 @@ export type LastAccepted = {
   evidence: PrintingEvidence
   visualPick?: VisualPick
   foilStar?: boolean
+  onlyPrinting?: boolean
   // why: a symbol names only the type, so its printing is a default that no face match may confirm and any later read may replace.
   symbolOnly?: true
   printed?: PrintedEra

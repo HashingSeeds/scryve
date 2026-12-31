@@ -332,6 +332,7 @@ type CameraAddTally = {
 type ScanStatus = RawFrameStatus
 
 type AcceptOptions = {
+  onlyPrinting?: boolean
   replacesId?: number
   evidence?: PrintingEvidence
   bottomLines?: readonly string[]
@@ -1355,6 +1356,7 @@ function ScanSession({
       visualPick,
       explicitRepeat,
       symbolOnly,
+      onlyPrinting,
       replacesId,
       candidates,
     }: AcceptOptions = {},
@@ -1390,6 +1392,7 @@ function ScanSession({
           evidence,
           visualPick,
           ...(symbolOnly ? { symbolOnly: true as const } : {}),
+          onlyPrinting,
           language: card.language,
         },
         acceptedAt,
@@ -1455,6 +1458,7 @@ function ScanSession({
         evidence,
         visualPick,
         ...(symbolOnly ? { symbolOnly: true as const } : {}),
+        onlyPrinting,
         language: card.language,
       },
       acceptedAt,
@@ -2287,6 +2291,7 @@ function ScanSession({
           condition: existing.condition,
           language: acceptedLanguage,
           evidence: judgment.evidence,
+          onlyPrinting: resolved.alternates.length <= 1,
         },
         now,
       )
@@ -2327,6 +2332,7 @@ function ScanSession({
         bottomLines: step.bottomLines,
         visualPick: visualPickOf(resolved),
         symbolOnly: isSymbolOnlyPrinting(judgment),
+        onlyPrinting: resolved.alternates.length <= 1,
         candidates,
       },
     )?.id

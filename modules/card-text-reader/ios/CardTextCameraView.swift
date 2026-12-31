@@ -126,7 +126,6 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   private var matcherReady = false
   private var colorColumns = 0
   private var colorRows = 0
-  private var outlineMisses = 0
   private let matching = DispatchQueue(label: "expo.modules.cardtextreader.matching", qos: .userInitiated)
   private var colorRegions: [ColorRegion] = []
   private var accurateFallback = false
@@ -582,16 +581,6 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     // why: looking for the card only on the frames that are read keeps the phone from heating up.
     let (card, rectangles) = detect(buffer, aspect: aspect)
     show(card)
-    // why: an outline can blink for a frame or two, and that is not a new card, so skip those checks until it returns or stays gone.
-    if watch != nil, card == nil {
-      outlineMisses += 1
-      if outlineMisses <= 2 {
-        frames.async { [weak self] in self?.reading = false }
-        return
-      }
-    } else if card != nil {
-      outlineMisses = 0
-    }
     let outlineResult = card != nil
       ? acquisitionTimer.recordOutline(
         cycleId: cycleId,
@@ -661,10 +650,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
 
   func setSameCard(_ raw: [String: Any]?) {
     let reference = parseSameCardReference(raw)
-    frames.async { [weak self] in
-      self?.sameCard = reference
-      self?.outlineMisses = 0
-    }
+    frames.async { [weak self] in self?.sameCard = reference }
   }
 
   private func sampleLumaSignature(_ buffer: CVPixelBuffer) -> [UInt8]? {
