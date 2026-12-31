@@ -184,7 +184,11 @@ export function ScanRail({
             style={$railButton}
             onPress={onTorch}
           >
-            <Icon icon="flash" size={22} color={torchOn ? theme.colors.tint : ON_CAMERA} />
+            <Icon
+              icon={torchOn ? "flashFilled" : "flash"}
+              size={22}
+              color={torchOn ? theme.colors.tint : ON_CAMERA}
+            />
           </TouchableOpacity>
         ) : null}
         {language && onLanguage ? (
