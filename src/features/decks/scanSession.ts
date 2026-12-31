@@ -622,6 +622,7 @@ export function planUpgrade(
       visualPick,
       evidence: nextEvidence,
       symbolOnly,
+      ...(printingChanged && committed ? { onlyFinish: committed.finishes.length <= 1 } : {}),
       foilStar: nextFoilStar ? true : undefined,
     },
     refined: refinedTo,
