@@ -119,6 +119,7 @@ import {
 import { CardScanStats } from "./CardScanStats"
 import { outlinedCardInView, type ScanFraming } from "./cardTextLayout"
 import type { DeckScanSlot } from "./deckScanSlot"
+import { useEdgeModel } from "./edgeModel"
 import {
   newFoilFeatureAccumulator,
   observeFoilFrame,
@@ -986,6 +987,7 @@ function ScanSession({
   const [finish, setFinish] = useState<CardFinish>("nonfoil")
   const [finishLocked, setFinishLocked] = useState(false)
   const scanModel = useScanModel(catalogGame)
+  const edgeModel = useEdgeModel()
   const pictureReads = useRef(newPictureReads())
   const shineWatch = useRef(newShineWatch())
   const sameCardRef = useRef<{ key: string; value: SameCardReference }>(undefined)
@@ -3629,6 +3631,7 @@ function ScanSession({
                 }
                 energySymbols={scanProfile === "pokemon_tcg"}
                 scanModel={scanModelProp}
+                edgeModel={edgeModel}
                 readsPicture={focus.readsPicture}
                 readEveryMs={focus.readEveryMs}
                 sameCard={focus.sameCard}

@@ -20,6 +20,12 @@ class ScanModelRecord : Record {
   @Field val colorRows: Int = 0
 }
 
+class EdgeModelRecord : Record {
+  @Field val model: String = ""
+  @Field val reach: Float = 0f
+  @Field val minScore: Float = 1f
+}
+
 class CardTextReaderModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("CardTextReader")
@@ -166,6 +172,10 @@ class CardTextReaderModule : Module() {
             ScanModelFiles(File(URI(it.model)), File(URI(it.cards)), it.colorColumns, it.colorRows)
           },
         )
+      }
+
+      Prop("edgeModel") { view: CardTextCameraView, model: EdgeModelRecord? ->
+        view.setEdgeModel(model?.let { EdgeModelFile(File(URI(it.model)), it.reach, it.minScore) })
       }
 
       Prop("capture") { view: CardTextCameraView, capture: Map<String, Any>? ->

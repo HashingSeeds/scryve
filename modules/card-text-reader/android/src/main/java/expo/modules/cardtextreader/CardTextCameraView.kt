@@ -74,6 +74,8 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private val matchingExecutor = Executors.newSingleThreadExecutor()
   private var matcherFiles: ScanModelFiles? = null
   private var matcher: CardMatcher? = null
+  private var edgeModelFile: EdgeModelFile? = null
+  private var edgeModel: CardEdgeModel? = null
   private val motionGate = CardMotionGate()
   private val acquisitionTimer = CardAcquisitionTimer()
   private var lastAcceptedToken = 0
@@ -218,6 +220,17 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       matcherReady = matcher != null
       colorColumns = files?.colorColumns ?: 0
       colorRows = files?.colorRows ?: 0
+    }
+  }
+
+  /** why: the model belongs to the analysis thread, which is the only one that runs it. */
+  internal fun setEdgeModel(file: EdgeModelFile?) {
+    if (released) return
+    analysisExecutor.execute {
+      if (file == edgeModelFile) return@execute
+      edgeModelFile = file
+      edgeModel?.close()
+      edgeModel = file?.let { runCatching { CardEdgeModel(it) }.getOrNull() }
     }
   }
 
@@ -814,7 +827,13 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private fun findCard(luma: Luma, width: Int, height: Int): CardDetection {
     val cover = cover(width, height)
     val guide = guide?.let { guide -> cover?.toFrame(guide, resources.displayMetrics.density) }
-    val detection = CardDetector.detect(luma, guide, detectorScratch, minCardShare, cardAspect)
+    val model = edgeModel
+    val detection = if (model != null && guide != null && guide.width > 0) {
+      model.find(luma, guide)?.let { CardDetector.judge(it, guide, minCardShare, cardAspect) }
+        ?: CardDetection(null, emptyList())
+    } else {
+      CardDetector.detect(luma, guide, detectorScratch, minCardShare, cardAspect)
+    }
     val card = detection.card
     if (card != null && cover != null) {
       lastCardAt = SystemClock.elapsedRealtime()
@@ -855,6 +874,10 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     camera = null
     useCases?.let { group -> cameraProvider?.unbind(*group.useCases.toTypedArray()) }
     recognizer.close()
+    analysisExecutor.execute {
+      edgeModel?.close()
+      edgeModel = null
+    }
     analysisExecutor.shutdown()
     matchingExecutor.execute {
       matcher?.close()

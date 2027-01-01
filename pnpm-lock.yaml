@@ -57,7 +57,7 @@ importers:
         version: 3.0.0-beta.48(expo-sqlite@58.0.19(expo@58.1.4)(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0))(react@19.3.0)
       '@sentry/react-native':
         specifier: ~8.37.0
-        version: 8.37.0(c8b1e3ea9d6eb82b518b05f654bfff09)
+        version: 8.37.0(9feecf2a275b5910c1e57aa5960068a4)
       buffer:
         specifier: 5.7.1
         version: 5.7.1
@@ -73,6 +73,9 @@ importers:
       expo-application:
         specifier: ~58.1.2
         version: 58.1.2(expo@58.1.4)
+      expo-asset:
+        specifier: ~58.0.21
+        version: 58.0.21(@typescript/typescript6@6.0.2)(expo@58.1.4)(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
       expo-auth-session:
         specifier: 58.0.20
         version: 58.0.20(@typescript/typescript6@6.0.2)(expo@58.1.4)(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
@@ -11525,7 +11528,7 @@ snapshots:
     dependencies:
       '@sentry/core': 10.78.0
 
-  '@sentry/react-native@8.37.0(c8b1e3ea9d6eb82b518b05f654bfff09)':
+  '@sentry/react-native@8.37.0(9feecf2a275b5910c1e57aa5960068a4)':
     dependencies:
       '@sentry/browser': 10.78.0
       '@sentry/bundler-plugins': 10.78.0
@@ -14943,7 +14946,7 @@ snapshots:
 
   jest-message-util@29.7.0:
     dependencies:
-      '@babel/code-frame': 7.29.20
+      '@babel/code-frame': 7.29.7
       '@jest/types': 29.6.3
       '@types/stack-utils': 2.0.3
       chalk: 4.1.2
@@ -15667,7 +15670,7 @@ snapshots:
 
   metro@0.87.1(bufferutil@4.1.0):
     dependencies:
-      '@babel/code-frame': 7.29.20
+      '@babel/code-frame': 7.29.7
       '@babel/core': 7.29.7
       '@babel/generator': 7.29.21
       '@babel/parser': 7.29.21
