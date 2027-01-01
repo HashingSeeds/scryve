@@ -505,6 +505,7 @@ export function CardSearch({
   )
   const magicCards = useMagicCards(game)
   const { width: windowWidth, height: windowHeight } = useWindowDimensions()
+  const [scrolled, setScrolled] = useState(false)
   const gridContentWidth = Math.min(windowWidth, 720) - theme.spacing.md * 2
   const gridTileWidth = Math.max(80, Math.floor((gridContentWidth - theme.spacing.sm) / 2))
   const inCollection = Boolean(collection)
@@ -2378,8 +2379,9 @@ export function CardSearch({
           ]}
           columnWrapperStyle={collection ? undefined : themed($resultGap)}
           data={listData}
-          // why: the list places its rows in effects, which a hidden tab doesn't run, so the first tap on Cards draws them; each row past the screen made that tap slower.
-          drawDistance={showsCatalog ? windowHeight : collection ? 0 : undefined}
+          // why: the list places its rows in effects, which a hidden tab doesn't run, so the first tap on Cards draws them; each row past the screen made that tap slower. After that, drawing none ahead left gaps in fast scrolls.
+          drawDistance={showsCatalog ? windowHeight : collection && !scrolled ? 0 : undefined}
+          onScrollBeginDrag={() => setScrolled(true)}
           onEndReached={ownedCards.hasMore ? ownedCards.loadMore : loadMore}
           onEndReachedThreshold={showsCatalog ? LOAD_MORE_SCREENS : 2}
           keyExtractor={(item, index) =>
