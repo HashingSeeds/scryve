@@ -1,4 +1,4 @@
 import type { EdgeModel } from "../../../modules/card-text-reader"
 
-/** why: only Android needs our model; iPhones find the card with Apple's own finder. */
+/** why: the web reads photos without a live outline, so it has no use for the model. */
 export const useEdgeModel = (): EdgeModel | undefined => undefined
