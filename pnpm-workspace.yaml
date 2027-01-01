@@ -21,6 +21,8 @@ patchedDependencies:
   convex-test@0.0.54: js-patches/convex-test@0.0.54.patch
   # @legendapp/list 3.6.0 picks which rows to draw before its header shrinks and not again after, so
   # the room the header gives up stays blank until a scroll. Still so in 3.10.0.
+  # It also takes the 0x0 that rows and headers measure under `display: none` as their size, so a hidden
+  # list keeps drawing rows until React throws "Maximum update depth exceeded".
   '@legendapp/list@3.6.0': js-patches/@legendapp__list@3.6.0.patch
   # convex 1.51.0 adds performance.now() to Date.now() for its clock, but React Native counts
   # performance.now() from device boot, so the server's clock skew is off by the device's uptime.

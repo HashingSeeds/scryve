@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   '@legendapp/list@3.6.0':
-    hash: 38ab44d33c09d51374855e328f748412cc63ae2ba2e2c9405ec4c4ed3dcaf336
+    hash: 7a30f12e2c7dbfb75d3f977e046fbfcff94880897a4a9b79976fb5a6776dbff6
     path: js-patches/@legendapp__list@3.6.0.patch
   convex-test@0.0.54:
     hash: 603159f4f117038e3e1e842a4d83225680152d2729d59f809777d4f77693e0c2
@@ -51,13 +51,13 @@ importers:
         version: 58.0.30(@babel/core@7.29.7)(expo@58.1.4)(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.14.0(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
       '@legendapp/list':
         specifier: 3.6.0
-        version: 3.6.0(patch_hash=38ab44d33c09d51374855e328f748412cc63ae2ba2e2c9405ec4c4ed3dcaf336)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
+        version: 3.6.0(patch_hash=7a30f12e2c7dbfb75d3f977e046fbfcff94880897a4a9b79976fb5a6776dbff6)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
       '@legendapp/state':
         specifier: 3.0.0-beta.48
         version: 3.0.0-beta.48(expo-sqlite@58.0.19(expo@58.1.4)(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0))(react@19.3.0)
       '@sentry/react-native':
         specifier: ~8.37.0
-        version: 8.37.0(c8b1e3ea9d6eb82b518b05f654bfff09)
+        version: 8.37.0(9feecf2a275b5910c1e57aa5960068a4)
       buffer:
         specifier: 5.7.1
         version: 5.7.1
@@ -10825,7 +10825,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@legendapp/list@3.6.0(patch_hash=38ab44d33c09d51374855e328f748412cc63ae2ba2e2c9405ec4c4ed3dcaf336)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)':
+  '@legendapp/list@3.6.0(patch_hash=7a30f12e2c7dbfb75d3f977e046fbfcff94880897a4a9b79976fb5a6776dbff6)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)':
     dependencies:
       react: 19.3.0
       use-sync-external-store: 1.6.0(react@19.3.0)
@@ -11525,7 +11525,7 @@ snapshots:
     dependencies:
       '@sentry/core': 10.78.0
 
-  '@sentry/react-native@8.37.0(c8b1e3ea9d6eb82b518b05f654bfff09)':
+  '@sentry/react-native@8.37.0(9feecf2a275b5910c1e57aa5960068a4)':
     dependencies:
       '@sentry/browser': 10.78.0
       '@sentry/bundler-plugins': 10.78.0
