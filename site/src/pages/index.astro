@@ -98,13 +98,13 @@ const qr = await qrcode.toString(new URL("/", Astro.site).href, {
       {sponsors.partners.length > 0 && (
         <ul class="partner-list">
           {sponsors.partners.map(({ name, url, logoUrl }) => (
-            <li><a href={url} rel="noopener">{logoUrl ? <img src={logoUrl} alt={name} /> : name}</a></li>
+            <li><a href={url}>{logoUrl ? <img src={logoUrl} alt={name} /> : name}</a></li>
           ))}
         </ul>
       )}
       {sponsors.supporters.length > 0 && (
         <ul class="supporter-list">
-          {sponsors.supporters.map(({ name, url }) => <li><a href={url} rel="noopener">{name}</a></li>)}
+          {sponsors.supporters.map(({ name, url }) => <li><a href={url}>{name}</a></li>)}
         </ul>
       )}
       <p class="sponsor-note">Scryve is open source, and sponsors keep it growing. <a href="/sponsors">Become a sponsor</a></p>
