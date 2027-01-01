@@ -14,7 +14,6 @@ export function LegendList({
   getFixedItemSize: _getFixedItemSize,
   getItemType: _getItemType,
   initialScrollIndex: _initialScrollIndex,
-  initialScrollOffset: _initialScrollOffset,
   recycleItems: _recycle,
   ...props
 }: FlatListProps<unknown> & {
@@ -24,7 +23,6 @@ export function LegendList({
   getFixedItemSize?: unknown
   getItemType?: unknown
   initialScrollIndex?: number | { index: number }
-  initialScrollOffset?: number
   recycleItems?: boolean
 }) {
   return createElement(FlatList, { initialNumToRender: 100, ...props })
