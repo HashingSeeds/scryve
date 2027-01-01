@@ -9,7 +9,6 @@ import mockFile from "./mockFile"
 jest.doMock("react-native", () => {
   return Object.setPrototypeOf(
     {
-      // why: Legend List copies a CommonJS module's own exports, and here most sit on the prototype.
       __esModule: true,
       AccessibilityInfo: {
         ...ReactNative.AccessibilityInfo,
