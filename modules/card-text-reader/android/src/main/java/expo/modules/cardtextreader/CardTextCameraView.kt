@@ -40,6 +40,7 @@ import java.nio.ByteBuffer
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -74,13 +75,17 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private val matchingExecutor = Executors.newSingleThreadExecutor()
   private var matcherFiles: ScanModelFiles? = null
   private var matcher: CardMatcher? = null
+  private var edgeModelFile: EdgeModelFile? = null
+  private var edgeModel: CardEdgeModel? = null
   private val motionGate = CardMotionGate()
   private val acquisitionTimer = CardAcquisitionTimer()
   private var lastAcceptedToken = 0
   private var cameraProvider: ProcessCameraProvider? = null
   private var camera: Camera? = null
   private var useCases: UseCaseGroup? = null
-  private var lastFrameAt = 0L
+  private var lastLookAt = 0L
+  private var lastReadAt = 0L
+  @Volatile private var reading = false
   private var released = false
   private var plane = ByteArray(0)
   private var planeRowStride = 0
@@ -218,6 +223,17 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       matcherReady = matcher != null
       colorColumns = files?.colorColumns ?: 0
       colorRows = files?.colorRows ?: 0
+    }
+  }
+
+  /** why: the model belongs to the analysis thread, which is the only one that runs it. */
+  internal fun setEdgeModel(file: EdgeModelFile?) {
+    if (released) return
+    analysisExecutor.execute {
+      if (file == edgeModelFile) return@execute
+      edgeModelFile = file
+      edgeModel?.close()
+      edgeModel = file?.let { runCatching { CardEdgeModel(it) }.getOrNull() }
     }
   }
 
@@ -436,16 +452,29 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     val now = SystemClock.elapsedRealtime()
     val heat = heat()
     if (!active && showingCard) lose(notifyTimer = false)
-    if (!active || image == null || now - lastFrameAt < maxOf(readEveryMs, msBetweenReads(heat))) {
+    if (!active || image == null || now - lastLookAt < msBetweenReads(heat)) {
       frame.close()
       return
     }
-    lastFrameAt = now
+    val readDue = !reading && now - lastReadAt >= readEveryMs
+    if (!readDue && (edgeModel == null || !showingCard)) {
+      frame.close()
+      return
+    }
+    lastLookAt = now
     val rotation = frame.imageInfo.rotationDegrees
     val sideways = rotation == 90 || rotation == 270
     val width = if (sideways) frame.height else frame.width
     val height = if (sideways) frame.width else frame.height
     val luma = extractLuma(frame, rotation)
+    // why: a read takes most of a second on an older phone, and an outline that waits for it trails
+    // a card or phone that moves, so only the outline keeps up in between.
+    if (!readDue) {
+      findCard(luma, width, height)
+      frame.close()
+      return
+    }
+    lastReadAt = now
     val gate = motionGate.evaluate(luma, bulkMode)
     if (gate.sceneChanged) {
       pendingSceneChanged = true
@@ -583,6 +612,10 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       } else {
         cardPixels?.let { (_, pixels) -> colorRegionCells(regions, card.corners, pixels) }
       }
+      // why: reading goes on from copies, so letting the frame go early lets the outline follow the card.
+      val open = AtomicBoolean(true)
+      val closeFrame = { if (open.getAndSet(false)) frame.close() }
+      reading = true
       // why: leaving the scanner can shut the executor down first, and a throw here would leave the frame open.
       val matching: Task<Map<String, Any>?> = precomputedMatch?.let { fields ->
         runCatching {
@@ -603,6 +636,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
             card.corners,
             colorsOnly,
             includeNearest = true,
+            onCopied = closeFrame,
           )
         }
       }.getOrElse { Tasks.forResult(null) }
@@ -663,7 +697,8 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
             }
             onText(photo)
           } finally {
-            frame.close()
+            closeFrame()
+            reading = false
           }
         }
     } else {
@@ -814,7 +849,13 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private fun findCard(luma: Luma, width: Int, height: Int): CardDetection {
     val cover = cover(width, height)
     val guide = guide?.let { guide -> cover?.toFrame(guide, resources.displayMetrics.density) }
-    val detection = CardDetector.detect(luma, guide, detectorScratch, minCardShare, cardAspect)
+    val model = edgeModel
+    val detection = if (model != null && guide != null && guide.width > 0) {
+      model.find(luma, guide)?.let { CardDetector.judge(it, guide, minCardShare, cardAspect) }
+        ?: CardDetection(null, emptyList())
+    } else {
+      CardDetector.detect(luma, guide, detectorScratch, minCardShare, cardAspect)
+    }
     val card = detection.card
     if (card != null && cover != null) {
       lastCardAt = SystemClock.elapsedRealtime()
@@ -855,6 +896,10 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     camera = null
     useCases?.let { group -> cameraProvider?.unbind(*group.useCases.toTypedArray()) }
     recognizer.close()
+    analysisExecutor.execute {
+      edgeModel?.close()
+      edgeModel = null
+    }
     analysisExecutor.shutdown()
     matchingExecutor.execute {
       matcher?.close()

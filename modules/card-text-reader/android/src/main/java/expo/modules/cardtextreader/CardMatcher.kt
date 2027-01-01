@@ -34,7 +34,10 @@ internal class CardMatcher(private val files: ScanModelFiles) {
     CardPictures.at(files.cards)
   }
 
-  /** why: reads the frame's own planes, so it must finish before the frame closes, and a new camera binding can't swap them. */
+  /**
+   * why: reads the frame's own planes, so the frame must stay open until `onCopied`, and a new camera
+   * binding can't swap them. The model takes far longer than the copy, and only needs the copy.
+   */
   fun read(
     image: Image,
     sensorWidth: Int,
@@ -43,6 +46,7 @@ internal class CardMatcher(private val files: ScanModelFiles) {
     corners: List<Point>,
     colorsOnly: Boolean,
     includeNearest: Boolean,
+    onCopied: () -> Unit = {},
   ): Map<String, Any>? {
     val samplesColors = files.colorColumns > 0 && files.colorRows > 0
     if (colorsOnly && !samplesColors) return null
@@ -68,6 +72,7 @@ internal class CardMatcher(private val files: ScanModelFiles) {
       blueAt = { x, y -> uBuffer.get((y shr 1) * uRow + (x shr 1) * uStep).toInt() and 0xff },
       redAt = { x, y -> vBuffer.get((y shr 1) * vRow + (x shr 1) * vStep).toInt() and 0xff },
     )
+    onCopied()
     val fields = mutableMapOf<String, Any>()
     if (samplesColors) fields["colors"] = hex(colorGrid(pixels, files.colorColumns, files.colorRows))
     if (colorsOnly) return fields
