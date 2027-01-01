@@ -2,92 +2,52 @@
 import SiteHeader from "../components/SiteHeader.astro"
 import Base from "../layouts/Base.astro"
 import { SPONSOR_LINKS } from "../links"
-import sponsors from "../data/sponsors.json"
 
-const { partners, supporters } = sponsors
 const tiers = [
   {
     name: "Supporter",
     price: "$5",
-    perk: "Name and link in Supporters here and in the GitHub README.",
+    perk: "Your name and link on the home page and in the GitHub README.",
     href: SPONSOR_LINKS.supporter,
   },
   {
     name: "Sponsor",
     price: "$25",
-    perk: "Name and link in Supporters here and in the GitHub README.",
+    perk: "Your name and link on the home page and in the GitHub README.",
     href: SPONSOR_LINKS.sponsor,
   },
   {
     name: "Partner",
     price: "$100",
-    perk: "Logo featured in Partners here and in the GitHub README.",
+    perk: "Your logo and link on the home page and in the GitHub README.",
     href: SPONSOR_LINKS.partner,
   },
   {
     name: "Partner 200",
     price: "$200",
-    perk: "Logo featured in Partners here and in the GitHub README.",
+    perk: "Your logo and link on the home page and in the GitHub README.",
     href: SPONSOR_LINKS.partner200,
   },
   {
     name: "Partner 500",
     price: "$500",
-    perk: "Logo featured in Partners here and in the GitHub README.",
+    perk: "Your logo and link on the home page and in the GitHub README.",
     href: SPONSOR_LINKS.partner500,
   },
 ]
 ---
 
 <Base
-  title="Sponsors · Scryve"
-  description="Support Scryve with a one-time donation or monthly sponsorship. Sponsors are recognized on this site and in the GitHub README."
+  title="Sponsor Scryve"
+  description="Support Scryve with a one-time donation or monthly sponsorship. Sponsors are listed on the home page and in the GitHub README."
 >
   <SiteHeader />
 
   <main class="sponsors-page">
     <section class="sponsors-intro">
-      <h1>Sponsors</h1>
-      <p>Scryve is open source and free to use locally. Sponsors keep it growing and are listed here and in the GitHub README.</p>
+      <h1>Sponsor Scryve</h1>
+      <p>Scryve is open source and free to use locally. Sponsors keep it growing and are listed on the <a href="/#sponsors">home page</a> and in the GitHub README.</p>
     </section>
-
-    {partners.length > 0 && (
-      <section aria-labelledby="partners-heading">
-        <h2 id="partners-heading">Partners</h2>
-        <ul class="partner-list">
-          {partners.map((partner) => (
-            <li>
-              {partner.url ? (
-                <a href={partner.url} rel="noopener">
-                  {partner.logoUrl ? <img src={partner.logoUrl} alt={partner.name} /> : partner.name}
-                </a>
-              ) : partner.logoUrl ? (
-                <img src={partner.logoUrl} alt={partner.name} />
-              ) : (
-                partner.name
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
-    )}
-
-    {supporters.length > 0 && (
-      <section aria-labelledby="supporters-heading">
-        <h2 id="supporters-heading">Supporters</h2>
-        <ul class="supporter-list">
-          {supporters.map((supporter) => (
-            <li>
-              {supporter.url ? (
-                <a href={supporter.url} rel="noopener">{supporter.name}</a>
-              ) : (
-                supporter.name
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
-    )}
 
     <section aria-labelledby="tiers-heading">
       <h2 id="tiers-heading">Monthly sponsorship</h2>
@@ -103,7 +63,7 @@ const tiers = [
       </div>
     </section>
 
-    <p class="sponsor-once">
+    <p class="sponsor-note">
       Prefer one-time support? <a href={SPONSOR_LINKS.oneTime}>Support Scryve once</a>, no benefits or account needed.
     </p>
   </main>

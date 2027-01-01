@@ -315,6 +315,44 @@
   border-radius: 8px;
 }
 
+/* ---------- sponsors ---------- */
+
+.partner-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px 36px;
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+}
+
+.partner-list a {
+  display: block;
+}
+
+.partner-list img {
+  display: block;
+  width: auto;
+  max-width: 220px;
+  height: 64px;
+  object-fit: contain;
+}
+
+.supporter-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0 0 20px;
+  padding: 0;
+  font-size: 17px;
+  list-style: none;
+}
+
+.supporter-list a[href]:hover {
+  color: var(--tint);
+}
+
 @media (max-width: 860px) {
   .page {
     gap: 56px;

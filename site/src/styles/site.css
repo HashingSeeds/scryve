@@ -205,40 +205,7 @@ figure {
   line-height: 1.55;
 }
 
-.partner-list {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 24px 36px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.partner-list a {
-  display: block;
-}
-
-.partner-list img {
-  display: block;
-  width: auto;
-  max-width: 220px;
-  height: 64px;
-  object-fit: contain;
-}
-
-.supporter-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-  margin: 0;
-  padding: 0;
-  font-size: 17px;
-  list-style: none;
-}
-
-.supporter-list a:hover,
-.sponsor-once a:hover {
+.sponsor-note a:hover {
   color: var(--tint);
 }
 
@@ -281,12 +248,13 @@ figure {
   margin-top: 4px;
 }
 
-.sponsor-once {
+.sponsor-note {
   color: var(--dim);
   font-size: 15px;
 }
 
-.sponsor-once a {
+.sponsor-note a,
+.sponsors-intro a {
   color: var(--text);
   text-decoration: underline;
   text-underline-offset: 3px;

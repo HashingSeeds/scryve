@@ -6,6 +6,7 @@ import GameIcon from "../components/GameIcon.astro"
 import GetTheApp from "../components/GetTheApp.astro"
 import SiteHeader from "../components/SiteHeader.astro"
 import { facts, hero, highlights, meta, plans } from "../content"
+import sponsors from "../data/sponsors.json"
 import Base from "../layouts/Base.astro"
 import { DEMO_ICONS } from "../stage/screens"
 import { gameLabel, gamePath, GAMES } from "../stage/systems"
@@ -90,6 +91,23 @@ const qr = await qrcode.toString(new URL("/", Astro.site).href, {
           <figcaption>Scan to open on your phone</figcaption>
         </figure>
       </div>
+    </section>
+
+    <section id="sponsors" aria-labelledby="sponsors-heading">
+      <h2 id="sponsors-heading">Sponsors</h2>
+      {sponsors.partners.length > 0 && (
+        <ul class="partner-list">
+          {sponsors.partners.map(({ name, url, logoUrl }) => (
+            <li><a href={url}>{logoUrl ? <img src={logoUrl} alt={name} /> : name}</a></li>
+          ))}
+        </ul>
+      )}
+      {sponsors.supporters.length > 0 && (
+        <ul class="supporter-list">
+          {sponsors.supporters.map(({ name, url }) => <li><a href={url}>{name}</a></li>)}
+        </ul>
+      )}
+      <p class="sponsor-note">Scryve is open source, and sponsors keep it growing. <a href="/sponsors">Become a sponsor</a></p>
     </section>
   </main>
 </Base>
