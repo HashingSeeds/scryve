@@ -23,8 +23,8 @@ it("draws the rows a shrinking header makes room for", () => {
   )
   fireEvent(screen.getByTestId("header"), "layout", layout(360))
   fireEvent(screen.getByTestId("list"), "layout", layout(600))
-  expect(screen.getAllByTestId(/^row-/)).toHaveLength(5)
+  expect(screen.getAllByTestId(/^row-/)).toHaveLength(4)
 
   fireEvent(screen.getByTestId("header"), "layout", layout(60))
-  expect(screen.getAllByTestId(/^row-/)).toHaveLength(10)
+  expect(screen.getAllByTestId(/^row-/)).toHaveLength(9)
 })

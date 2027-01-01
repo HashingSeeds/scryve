@@ -18,6 +18,7 @@ it("leaves a long list as it was when a row re-renders in a hidden tab", () => {
       ref={ref}
       testID="list"
       data={rows.with(20, { id: "20", label })}
+      extraData={label}
       keyExtractor={(item) => item.id}
       estimatedItemSize={60}
       drawDistance={0}
