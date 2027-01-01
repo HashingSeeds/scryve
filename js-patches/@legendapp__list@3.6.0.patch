@@ -1,8 +1,16 @@
 diff --git a/react-native.js b/react-native.js
-index 0b730ecae1086eae294f5fad7938502557f9569e..9bec5b6906c706d8b7cd9236dac90bb1f0fb43ee 100644
+index 0b730ecae1086eae294f5fad7938502557f9569e..85b4b61c3dde8d23edf355e7c58b87e07c387317 100644
 --- a/react-native.js
 +++ b/react-native.js
-@@ -6227,6 +6227,9 @@ function setHeaderSize(ctx, size) {
+@@ -5093,6 +5093,7 @@ function updateItemSizesBatch(ctx, measurements) {
+   const result = {};
+   const previousTotalSize = state.totalSize;
+   for (const measurement of measurements) {
++    if (measurement.size.width === 0 && measurement.size.height === 0) continue;
+     const ownsMeasuredItem = measurement.containerId === void 0 || peek$(ctx, `containerItemKey${measurement.containerId}`) === measurement.itemKey;
+     if (ownsMeasuredItem) {
+       const index = state.indexByKey.get(measurement.itemKey);
+@@ -6227,6 +6228,9 @@ function setHeaderSize(ctx, size) {
      if (hasMeasuredOrEstimatedHeaderBaseline && shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, size)) {
        requestAdjust(ctx, size - previousHeaderSize);
      }
@@ -13,10 +21,18 @@ index 0b730ecae1086eae294f5fad7938502557f9569e..9bec5b6906c706d8b7cd9236dac90bb1
    state.didMeasureHeader = true;
  }
 diff --git a/react-native.mjs b/react-native.mjs
-index a3d8d9a3939b11d410dbc04d5bc54df820a90534..9450be980f1de5f8893b3306f47d71d6338c9c30 100644
+index a3d8d9a3939b11d410dbc04d5bc54df820a90534..0afe9f0008c2d5cfd10937f83d3b5550d7e3f8c4 100644
 --- a/react-native.mjs
 +++ b/react-native.mjs
-@@ -6206,6 +6206,9 @@ function setHeaderSize(ctx, size) {
+@@ -5072,6 +5072,7 @@ function updateItemSizesBatch(ctx, measurements) {
+   const result = {};
+   const previousTotalSize = state.totalSize;
+   for (const measurement of measurements) {
++    if (measurement.size.width === 0 && measurement.size.height === 0) continue;
+     const ownsMeasuredItem = measurement.containerId === void 0 || peek$(ctx, `containerItemKey${measurement.containerId}`) === measurement.itemKey;
+     if (ownsMeasuredItem) {
+       const index = state.indexByKey.get(measurement.itemKey);
+@@ -6206,6 +6207,9 @@ function setHeaderSize(ctx, size) {
      if (hasMeasuredOrEstimatedHeaderBaseline && shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, size)) {
        requestAdjust(ctx, size - previousHeaderSize);
      }
@@ -27,10 +43,18 @@ index a3d8d9a3939b11d410dbc04d5bc54df820a90534..9450be980f1de5f8893b3306f47d71d6
    state.didMeasureHeader = true;
  }
 diff --git a/react-native.web.js b/react-native.web.js
-index a0f962c42b7b28a49e7480ed3e16056b9e154a4c..70e9d57359c81b1f0adc12c3cb9306335567b519 100644
+index a0f962c42b7b28a49e7480ed3e16056b9e154a4c..91bdece1637d64d91105198b5479d02568c495b6 100644
 --- a/react-native.web.js
 +++ b/react-native.web.js
-@@ -6927,6 +6927,9 @@ function setHeaderSize(ctx, size) {
+@@ -5117,6 +5117,7 @@ function updateItemSizesBatch(ctx, measurements) {
+   const result = {};
+   const previousTotalSize = state.totalSize;
+   for (const measurement of measurements) {
++    if (measurement.size.width === 0 && measurement.size.height === 0) continue;
+     const ownsMeasuredItem = measurement.containerId === void 0 || peek$(ctx, `containerItemKey${measurement.containerId}`) === measurement.itemKey;
+     if (ownsMeasuredItem) {
+       const index = state.indexByKey.get(measurement.itemKey);
+@@ -6927,6 +6928,9 @@ function setHeaderSize(ctx, size) {
      if (hasMeasuredOrEstimatedHeaderBaseline && shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, size)) {
        requestAdjust(ctx, size - previousHeaderSize);
      }
@@ -41,10 +65,18 @@ index a0f962c42b7b28a49e7480ed3e16056b9e154a4c..70e9d57359c81b1f0adc12c3cb930633
    state.didMeasureHeader = true;
  }
 diff --git a/react-native.web.mjs b/react-native.web.mjs
-index 9338287159778f842fa05b5a0467336bf5f50fe8..cd09f8850eb5ea74e55abc949c26ff397169155d 100644
+index 9338287159778f842fa05b5a0467336bf5f50fe8..77eb7f46915732fb80fff61603a31887c147a0ed 100644
 --- a/react-native.web.mjs
 +++ b/react-native.web.mjs
-@@ -6906,6 +6906,9 @@ function setHeaderSize(ctx, size) {
+@@ -5096,6 +5096,7 @@ function updateItemSizesBatch(ctx, measurements) {
+   const result = {};
+   const previousTotalSize = state.totalSize;
+   for (const measurement of measurements) {
++    if (measurement.size.width === 0 && measurement.size.height === 0) continue;
+     const ownsMeasuredItem = measurement.containerId === void 0 || peek$(ctx, `containerItemKey${measurement.containerId}`) === measurement.itemKey;
+     if (ownsMeasuredItem) {
+       const index = state.indexByKey.get(measurement.itemKey);
+@@ -6906,6 +6907,9 @@ function setHeaderSize(ctx, size) {
      if (hasMeasuredOrEstimatedHeaderBaseline && shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, size)) {
        requestAdjust(ctx, size - previousHeaderSize);
      }
