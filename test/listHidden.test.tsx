@@ -4,15 +4,11 @@ import { fireEvent, render, screen } from "@testing-library/react-native"
 
 import { List, type ListRef } from "@/components/List"
 
-// why: LegendList measures rows in a layout effect, as it does on phones, only when this exists before it loads.
-jest.mock("@legendapp/list/react-native", () => {
-  Object.assign(globalThis, { nativeFabricUIManager: {} })
-  return jest.requireActual("@legendapp/list/react-native")
-})
+jest.unmock("@legendapp/list/react-native")
 
 it("leaves a long list as it was when a row re-renders in a hidden tab", () => {
   let size = { width: 400, height: 60 }
-  jest
+  const measure = jest
     .spyOn(View.prototype, "measure")
     .mockImplementation((done) => done(0, 0, size.width, size.height, 0, 0))
   const ref = createRef<ListRef>()
@@ -50,8 +46,10 @@ it("leaves a long list as it was when a row re-renders in a hidden tab", () => {
   expect(shown.rows).toContain("row-20")
 
   size = { width: 0, height: 0 }
+  measure.mockClear()
   screen.rerender(list("loaded"))
   expect(screen.getByTestId("row-20").props.accessibilityLabel).toBe("loaded")
+  expect(measure).toHaveBeenCalled()
   expect(drawn()).toEqual(shown)
 
   size = { width: 400, height: 60 }
