@@ -114,6 +114,13 @@ export type ScanModel = {
   colorRows?: number
 }
 
+// why: Android only; iPhones find the card with Apple's own finder.
+export type EdgeModel = {
+  model: string
+  reach: number
+  minScore: number
+}
+
 type CardTextCameraProps = ViewProps & {
   active: boolean
   guide?: Point & { width: number; height: number }
@@ -129,6 +136,7 @@ type CardTextCameraProps = ViewProps & {
   faceSignatures?: boolean
   energySymbols?: boolean
   scanModel?: ScanModel
+  edgeModel?: EdgeModel
   // why: binaries from before these ignore them and keep reading everything at full speed.
   readsPicture?: boolean
   readEveryMs?: number

@@ -211,6 +211,12 @@ object CardDetector {
     return if (fallback.card != null) fallback else clean
   }
 
+  /** Checks corners found some other way, such as by `CardEdgeModel`, against the same shape, place and size rules. */
+  fun judge(corners: List<Point>, guide: Box?, minCardShare: Float, cardAspect: Float): CardDetection {
+    val rectangle = describe(corners, guide, minCardShare, cardAspect)
+    return CardDetection(rectangle.takeIf { it.rejected == null }, listOf(rectangle))
+  }
+
   private fun selectDetection(
     quads: List<List<Point>>,
     luma: Luma,
