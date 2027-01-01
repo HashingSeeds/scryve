@@ -1,5 +1,5 @@
 diff --git a/react-native.js b/react-native.js
-index 0b730ecae1086eae294f5fad7938502557f9569e..e1ac028364ff8f69960e22c85fd6005c94246ec0 100644
+index 0b730ecae1086eae294f5fad7938502557f9569e..85b4b61c3dde8d23edf355e7c58b87e07c387317 100644
 --- a/react-native.js
 +++ b/react-native.js
 @@ -5093,6 +5093,7 @@ function updateItemSizesBatch(ctx, measurements) {
@@ -20,16 +20,8 @@ index 0b730ecae1086eae294f5fad7938502557f9569e..e1ac028364ff8f69960e22c85fd6005c
    }
    state.didMeasureHeader = true;
  }
-@@ -6371,6 +6375,7 @@ var ListComponent = typedMemo(function ListComponent2({
-   }, [ListHeaderComponent, ListFooterComponent, ctx, updateFooterSize]);
-   const onLayoutHeader = React2.useCallback(
-     (rect) => {
-+      if (rect.width === 0 && rect.height === 0) return;
-       const size = rect[horizontal ? "width" : "height"];
-       setHeaderSize(ctx, size);
-     },
 diff --git a/react-native.mjs b/react-native.mjs
-index a3d8d9a3939b11d410dbc04d5bc54df820a90534..0684363e4416aa782f4886fdd2ce6d8e848c33b1 100644
+index a3d8d9a3939b11d410dbc04d5bc54df820a90534..0afe9f0008c2d5cfd10937f83d3b5550d7e3f8c4 100644
 --- a/react-native.mjs
 +++ b/react-native.mjs
 @@ -5072,6 +5072,7 @@ function updateItemSizesBatch(ctx, measurements) {
@@ -50,16 +42,8 @@ index a3d8d9a3939b11d410dbc04d5bc54df820a90534..0684363e4416aa782f4886fdd2ce6d8e
    }
    state.didMeasureHeader = true;
  }
-@@ -6350,6 +6354,7 @@ var ListComponent = typedMemo(function ListComponent2({
-   }, [ListHeaderComponent, ListFooterComponent, ctx, updateFooterSize]);
-   const onLayoutHeader = useCallback(
-     (rect) => {
-+      if (rect.width === 0 && rect.height === 0) return;
-       const size = rect[horizontal ? "width" : "height"];
-       setHeaderSize(ctx, size);
-     },
 diff --git a/react-native.web.js b/react-native.web.js
-index a0f962c42b7b28a49e7480ed3e16056b9e154a4c..b3d56c37f852c8faf4d37a2d6efe1a015f0e56a7 100644
+index a0f962c42b7b28a49e7480ed3e16056b9e154a4c..91bdece1637d64d91105198b5479d02568c495b6 100644
 --- a/react-native.web.js
 +++ b/react-native.web.js
 @@ -5117,6 +5117,7 @@ function updateItemSizesBatch(ctx, measurements) {
@@ -80,16 +64,8 @@ index a0f962c42b7b28a49e7480ed3e16056b9e154a4c..b3d56c37f852c8faf4d37a2d6efe1a01
    }
    state.didMeasureHeader = true;
  }
-@@ -7063,6 +7067,7 @@ var ListComponent = typedMemo(function ListComponent2({
-   }, [ListHeaderComponent, ListFooterComponent, ctx, updateFooterSize]);
-   const onLayoutHeader = React3.useCallback(
-     (rect) => {
-+      if (rect.width === 0 && rect.height === 0) return;
-       const size = rect[horizontal ? "width" : "height"];
-       setHeaderSize(ctx, size);
-     },
 diff --git a/react-native.web.mjs b/react-native.web.mjs
-index 9338287159778f842fa05b5a0467336bf5f50fe8..ded4b22b3a1eb14ae0a84f1f4485d6590db5531a 100644
+index 9338287159778f842fa05b5a0467336bf5f50fe8..77eb7f46915732fb80fff61603a31887c147a0ed 100644
 --- a/react-native.web.mjs
 +++ b/react-native.web.mjs
 @@ -5096,6 +5096,7 @@ function updateItemSizesBatch(ctx, measurements) {
@@ -110,11 +86,3 @@ index 9338287159778f842fa05b5a0467336bf5f50fe8..ded4b22b3a1eb14ae0a84f1f4485d659
    }
    state.didMeasureHeader = true;
  }
-@@ -7042,6 +7046,7 @@ var ListComponent = typedMemo(function ListComponent2({
-   }, [ListHeaderComponent, ListFooterComponent, ctx, updateFooterSize]);
-   const onLayoutHeader = useCallback(
-     (rect) => {
-+      if (rect.width === 0 && rect.height === 0) return;
-       const size = rect[horizontal ? "width" : "height"];
-       setHeaderSize(ctx, size);
-     },
