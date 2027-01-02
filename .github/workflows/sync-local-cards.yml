@@ -10,6 +10,10 @@ on:
         required: true
         default: false
         type: boolean
+      game:
+        description: Sync one system by its id. Empty refreshes every file already on the server
+        required: false
+        type: string
 
 concurrency:
   group: sync-local-cards-production
@@ -23,10 +27,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ygo-image-mirror-production
-    strategy:
-      fail-fast: false
-      matrix:
-        game: [fab, lorcana, onepiece]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -49,12 +49,15 @@ jobs:
         shell: bash
         env:
           DRY_RUN: ${{ inputs.dry_run }}
-          GAME: ${{ matrix.game }}
+          GAME: ${{ inputs.game }}
           YGO_MIRROR_BASE_URL: https://ygo-images.scryve.sow.care
           YGO_MIRROR_TOKEN: ${{ secrets.YGO_MIRROR_TOKEN }}
         run: |
           set -euo pipefail
-          args=("$GAME")
+          args=()
+          if [[ -n "$GAME" ]]; then
+            args+=("$GAME")
+          fi
           if [[ "$DRY_RUN" == "true" ]]; then
             args+=(--dry-run)
           fi

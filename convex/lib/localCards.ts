@@ -73,6 +73,38 @@ export function parseLocalFacets(
   }
 }
 
+const LEGALITY = "legality:"
+
+export type LocalFacetCard = {
+  cardId: string
+  nameKey: string
+  category?: string
+  facets: ReadonlyMap<string, string>
+  legalFormats: readonly string[]
+}
+
+export function localFacetCard({
+  cardId,
+  nameKey,
+  category,
+  facets: serialized,
+}: Pick<LocalCard, "cardId" | "category" | "facets"> & { nameKey: string }): LocalFacetCard {
+  const facets = new Map(
+    parseLocalFacets(serialized).map(({ key, value }) => [key, value] as const),
+  )
+  return {
+    cardId,
+    nameKey,
+    category,
+    facets,
+    legalFormats: [...facets].flatMap(([key, status]) =>
+      key.startsWith(LEGALITY) && (status === "legal" || status === "restricted")
+        ? [key.slice(LEGALITY.length)]
+        : [],
+    ),
+  }
+}
+
 export function localCardToCatalogCard(game: LocalCardGame, card: LocalCard): CatalogCard {
   return {
     game,
@@ -109,6 +141,9 @@ export const LOCAL_CARD_GAMES = [
   "onepiece",
 ] as const satisfies readonly SystemId[]
 export type LocalCardGame = (typeof LOCAL_CARD_GAMES)[number]
+/** why: a system here fails to compile until it has a card source and filters, so this list is the one place to add it. */
+export type FacetCardGame = Exclude<LocalCardGame, "mtg">
+export type SyncedCardGame = Exclude<LocalCardGame, "mtg">
 
 export function isLocalCardGame(game: string): game is LocalCardGame {
   return LOCAL_CARD_GAMES.some((candidate) => candidate === game)

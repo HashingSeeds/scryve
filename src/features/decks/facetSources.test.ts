@@ -1,8 +1,7 @@
-import type { LocalFacetCard } from "@/features/rules/localCards"
-
 import { cardOptions, matchesCardFilters } from "./cardFilters"
 import { parseCardQuery } from "./cardQuery"
-import { facetSource } from "./facetSources"
+import { facetSource } from "./facetFilters"
+import type { LocalFacetCard } from "../../../convex/lib/localCards"
 import { systemDefinition } from "../../../convex/lib/systems"
 
 const card = (
@@ -48,4 +47,11 @@ it("reads One Piece power in thousands, either color of a two-color leader, and 
   expect(finds("onepiece", "c:green", leader)).toBe(true)
   expect(finds("onepiece", "c:blue", leader)).toBe(false)
   expect(finds("onepiece", "counter:2000", leader)).toBe(false)
+})
+
+it("reads a dual-ink Lorcana card as both inks, and a Song as its own type", () => {
+  const song = card({ color: "Amber-Steel", subtypes: "Song" }, { category: "Action" })
+  expect(finds("lorcana", "ink:amber t:song", song)).toBe(true)
+  expect(finds("lorcana", "ink:steel t:action", song)).toBe(true)
+  expect(finds("lorcana", "ink:ruby", song)).toBe(false)
 })

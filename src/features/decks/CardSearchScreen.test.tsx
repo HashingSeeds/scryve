@@ -406,6 +406,30 @@ it("filters a Lorcana collection and its catalog by the card file's own stats, w
   expect(mockSearch).not.toHaveBeenCalled()
 })
 
+it("looks a Japanese name up online and keeps only what the filters allow", async () => {
+  await seedCardFile("fab", [
+    { cardId: "1", name: "Snatch", facets: facet({ color: "Red", types: "Action" }) },
+    { cardId: "2", name: "Sink Below", facets: facet({ color: "Blue" }) },
+    { cardId: "3", name: "Scar for a Scar", facets: facet({ color: "Red", types: "Action" }) },
+  ])
+  mockSearch.mockClear()
+  mockSearch.mockResolvedValue([
+    { game: "fab", cardId: "1", name: "Snatch", facets: [], faces: [] },
+    { game: "fab", cardId: "2", name: "Sink Below", facets: [], faces: [] },
+  ])
+  const view = await search("t:action スナッチ Scar", "fab")
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1_000)
+  })
+  expect(mockSearch).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ game: "fab", query: "スナッチ Scar" }),
+  )
+  expect(view.getByText("Snatch")).toBeTruthy()
+  expect(view.queryByText("Sink Below")).toBeNull()
+  expect(view.queryByText("Scar for a Scar")).toBeNull()
+})
+
 it("tells owned One Piece cards that share a name apart by their number", async () => {
   await seedCardFile("onepiece", [
     { cardId: "OP01-001", name: "Ain", facets: facet({ color: "Red" }) },

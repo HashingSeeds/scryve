@@ -54,7 +54,7 @@ import {
 } from "@/features/collection/toBuyStore"
 import { CardSearch, type CardSearchCollection } from "@/features/decks/CardSearchScreen"
 import { cardDetailsKey } from "@/features/decks/deckCards"
-import { hasCardFilters } from "@/features/decks/facetSources"
+import { hasCardFilters } from "@/features/decks/facetFilters"
 import { MyDecksSection } from "@/features/decks/MyDecksSection"
 import {
   buildToBuyPullListItems,

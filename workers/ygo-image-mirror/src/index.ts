@@ -22,20 +22,18 @@ const DATASET_KEYS: Record<string, string> = {
   "/datasets/mtg/cards.json": "datasets/mtg/cards.json",
   "/datasets/mtg/printings.json": "datasets/mtg/printings.json",
   "/datasets/mtg/prices.json": "datasets/mtg/prices.json",
-  "/datasets/mtg/local-cards.jsonl": "datasets/mtg/local-cards.jsonl",
   "/datasets/mtg/rulings.jsonl": "datasets/mtg/rulings.jsonl",
   "/datasets/pokemon/printings.json": "datasets/pokemon/printings.json",
   "/datasets/pokemon/prices.json": "datasets/pokemon/prices.json",
   "/datasets/ygo/printings.json": "datasets/ygo/printings.json",
   "/datasets/ygo/prices.json": "datasets/ygo/prices.json",
-  "/datasets/fab/local-cards.jsonl": "datasets/fab/local-cards.jsonl",
-  "/datasets/lorcana/local-cards.jsonl": "datasets/lorcana/local-cards.jsonl",
-  "/datasets/onepiece/local-cards.jsonl": "datasets/onepiece/local-cards.jsonl",
   "/datasets/onepiece/printings.json": "datasets/onepiece/printings.json",
   "/datasets/onepiece/prices.json": "datasets/onepiece/prices.json",
   "/datasets/gundam/printings.json": "datasets/gundam/printings.json",
   "/datasets/gundam/prices.json": "datasets/gundam/prices.json",
 }
+/** why: a system's first card file uploads without a deploy of this Worker. */
+const LOCAL_CARDS_KEY_PATTERN = /^datasets\/[a-z]+\/local-cards\.jsonl$/
 const DATASET_CACHE = "public, max-age=86400"
 // why: prices.json refreshes every 2h; a 24h edge cache hid fresh stock and prices for up to a day.
 const PRICES_DATASET_CACHE = "public, max-age=1800"
@@ -102,7 +100,7 @@ function datasetKey(pathname: string): string | undefined {
   const legacy = DATASET_KEYS[pathname]
   if (legacy) return legacy
   const key = pathname.slice(1)
-  if (gameFileAt(pathname)) return key
+  if (gameFileAt(pathname) || LOCAL_CARDS_KEY_PATTERN.test(key)) return key
   const game = (MANIFEST_KEY_PATTERN.exec(key) ?? PACK_KEY_PATTERN.exec(key))?.[1]
   return game && CATALOG_MANIFEST_GAMES.has(game) ? key : undefined
 }

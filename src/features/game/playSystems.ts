@@ -190,11 +190,13 @@ export function cardFilterOptionLabel(game: string, filterId: string, option: st
     return hasOwnKey(systems.cardRarity, option)
       ? translate(`systems:cardRarity.${option}`)
       : option
+  const labels = systems.cardFilterOption
   if (
-    hasOwnKey(systems.cardFilterOption, filterId) &&
-    hasOwnKey(systems.cardFilterOption[filterId], option)
+    hasOwnKey(labels, game) &&
+    hasOwnKey(labels[game], filterId) &&
+    hasOwnKey(labels[game][filterId], option)
   )
-    return translate(`systems:cardFilterOption.${filterId}.${option}`)
+    return translate(`systems:cardFilterOption.${game}.${filterId}.${option}`)
   if (filterId === "counter") return formatNumber(Number(option))
   return hasOwnKey(systems.cardType, option) ? translate(`systems:cardType.${option}`) : option
 }

@@ -279,8 +279,6 @@ export const LORCANA_CARD_FILTERS = [
   { id: "classification", label: "Classification", match: "all", options: "cards" },
 ] as const satisfies readonly CardFilterDefinition[]
 
-export type LorcanaCardFilterId = (typeof LORCANA_CARD_FILTERS)[number]["id"]
-
 export const FAB_CLASSES = [
   "Adjudicator",
   "Assassin",
@@ -317,8 +315,6 @@ export const FAB_CARD_FILTERS = [
   { id: "keyword", label: "Keywords", match: "all", options: "cards" },
 ] as const satisfies readonly CardFilterDefinition[]
 
-export type FabCardFilterId = (typeof FAB_CARD_FILTERS)[number]["id"]
-
 export const ONEPIECE_CARD_FILTERS = [
   {
     id: "color",
@@ -349,8 +345,6 @@ export const ONEPIECE_CARD_FILTERS = [
   { id: "type", label: "Type", match: "all", options: "cards" },
   { id: "keyword", label: "Keywords", match: "all", options: "cards" },
 ] as const satisfies readonly CardFilterDefinition[]
-
-export type OnePieceCardFilterId = (typeof ONEPIECE_CARD_FILTERS)[number]["id"]
 
 export type DeckAnalysisModel = "mtg" | "pokemon" | "ygo" | "lorcana" | "fab" | "onepiece"
 

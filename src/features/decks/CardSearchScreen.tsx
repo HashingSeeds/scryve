@@ -175,7 +175,7 @@ import {
   type DeckScanEntry,
 } from "./deckScanSlot"
 import type { KnownCardEntry } from "./deckVersionsCache"
-import { facetSource } from "./facetSources"
+import { facetSource } from "./facetFilters"
 import type { GuestDeckPayload } from "./guestDeck"
 import {
   filterOptions,
@@ -197,6 +197,7 @@ import { cardHasUncommonPrinting } from "./useDeckEditor"
 import { useMagicCards } from "./useMagicCards"
 import { api } from "../../../convex/_generated/api"
 import type { CatalogCard } from "../../../convex/lib/games/cards"
+import { hasJapaneseScript } from "../../../convex/lib/games/cards"
 import { cardTypeSection, type SectionCard } from "../../../convex/lib/games/deckSections"
 import { isLocalCardGame, localCardToCatalogCard } from "../../../convex/lib/localCards"
 import { textSearchKey } from "../../../convex/lib/magicDataset"
@@ -938,14 +939,16 @@ export function CardSearch({
 
   const imagesReleased = capabilityReleased(game, "images")
   const localCatalog = useLocalCatalogSearch(game, searchRequested ? text : "", 25)
-  const searchesFacets = facets !== undefined && pickedFilters > 0
+  const filtersFacets = facets !== undefined && pickedFilters > 0
+  // why: the card file holds English names, so a Japanese name goes to the online search and the filters narrow what it finds.
+  const searchesFacets = filtersFacets && (offline || !hasJapaneseScript(text))
 
   useEffect(() => {
     const answeredByLocalCatalog = Boolean(
       searchRequested &&
       catalogReleased &&
       localCatalog.ready &&
-      (offline || localCatalog.cards.length > 0 || text.length < 2),
+      (offline || text.length < 2 || (localCatalog.cards.length > 0 && !hasJapaneseScript(text))),
     )
     // why: looking up rules never adds a card, so offline it can search the card file, which lacks the full details an add needs.
     const searchDevice = (limit?: number) =>
@@ -1000,7 +1003,9 @@ export function CardSearch({
       if (!facetCards) return
       const key = textSearchKey(text)
       const ids = facetCards.cards.flatMap((card) =>
-        card.nameKey.includes(key) && matchesCardFilters(facets, card, cardFilters, picked)
+        (key || !text) &&
+        card.nameKey.includes(key) &&
+        matchesCardFilters(facets, card, cardFilters, picked)
           ? [card.cardId]
           : [],
       )
@@ -1148,13 +1153,18 @@ export function CardSearch({
       }, SETTLE_MS)
       return () => clearTimeout(timer)
     }
+    if (filtersFacets && !facetCards) return
     setTextExcerpts(undefined)
     const timer = setTimeout(async () => {
       try {
         if (!convex) throw new Error("Card search unavailable")
         // why: a price search shows only Scryfall's results, so a name lookup would be thrown away.
         const names =
-          nameIndex && !scansByName && !SCRYFALL_SYNTAX.test(text) && !picked.price?.length
+          nameIndex &&
+          !filtersFacets &&
+          !scansByName &&
+          !SCRYFALL_SYNTAX.test(text) &&
+          !picked.price?.length
             ? searchCardNames(
                 nameIndex,
                 choosingCommander ? text.slice(0, 80).replace(/[()"]/g, " ") : text,
@@ -1165,8 +1175,21 @@ export function CardSearch({
           searchesScryfall
             ? convex.action(api.cards.searchPage, { deviceId, query: remoteQuery, page: 1 })
             : convex
-                .action(api.cards.search, { game, deviceId, query: remoteQuery })
-                .then((cards) => ({ cards, total: undefined, hasMore: false })),
+                .action(api.cards.search, {
+                  game,
+                  deviceId,
+                  query: filtersFacets ? text : remoteQuery,
+                })
+                .then((cards) => ({
+                  cards: filtersFacets
+                    ? cards.filter((card) => {
+                        const known = "cardId" in card && facetCards?.byId.get(card.cardId)
+                        return known && matchesCardFilters(facets, known, cardFilters, picked)
+                      })
+                    : cards,
+                  total: undefined,
+                  hasMore: false,
+                })),
           names.length
             ? convex.action(api.cards.byNames, { names, deviceId }).then(
                 ({ cards }) => cards,
@@ -1236,6 +1259,7 @@ export function CardSearch({
     facets,
     facetCards,
     searchesFacets,
+    filtersFacets,
     text,
     localText,
     setIndex,
