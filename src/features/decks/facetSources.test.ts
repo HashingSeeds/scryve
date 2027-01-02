@@ -23,6 +23,23 @@ function finds(game: string, query: string, candidate: LocalFacetCard) {
   return matchesCardFilters(source, candidate, filters, parsed.filters)
 }
 
+it("reads a Yu-Gi-Oh! Synchro Tuner, a Quick-Play Spell, and a banned card", () => {
+  const synchro = card({
+    cardType: "Monster",
+    kinds: "Synchro, Tuner, Effect",
+    race: "Sea Serpent",
+    attribute: "WATER",
+    level: "2",
+    atk: "200",
+  })
+  expect(finds("ygo", 'kind:synchro kind:tuner t:"sea serpent" attr:water', synchro)).toBe(true)
+  expect(finds("ygo", "kind:fusion", synchro)).toBe(false)
+  expect(finds("ygo", "rank<=4 atk>=500", synchro)).toBe(false)
+  const spell = card({ cardType: "Spell", icon: "Quick-Play", banlist: "Forbidden" })
+  expect(finds("ygo", "cat:spell icon:quick-play ban:forbidden", spell)).toBe(true)
+  expect(finds("ygo", "icon:continuous", spell)).toBe(false)
+})
+
 it("reads Flesh and Blood pitch by color or value, any picked class, and a keyword at any value", () => {
   const red = card({
     color: "Red",

@@ -256,6 +256,76 @@ export const MAGIC_CARD_FILTERS = [
 
 export type MagicCardFilterId = (typeof MAGIC_CARD_FILTERS)[number]["id"]
 
+export const YGO_CARD_FILTERS = [
+  {
+    id: "category",
+    label: "Category",
+    match: "any",
+    options: ["Monster", "Spell", "Trap"],
+  },
+  {
+    id: "kind",
+    label: "Monster card",
+    match: "all",
+    options: [
+      "Normal",
+      "Effect",
+      "Ritual",
+      "Fusion",
+      "Synchro",
+      "Xyz",
+      "Pendulum",
+      "Link",
+      "Tuner",
+      "Flip",
+      "Gemini",
+      "Spirit",
+      "Toon",
+      "Union",
+    ],
+  },
+  {
+    id: "attribute",
+    label: "Attribute",
+    match: "any",
+    options: ["DARK", "LIGHT", "EARTH", "WATER", "FIRE", "WIND", "DIVINE"],
+  },
+  { id: "type", label: "Type", match: "any", options: "cards" },
+  {
+    id: "level",
+    label: "Level/Rank",
+    options: "range",
+    steps: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  },
+  { id: "link", label: "Link Rating", options: "range", steps: [1, 2, 3, 4, 5, 6] },
+  { id: "scale", label: "Pendulum Scale", options: "range" },
+  {
+    id: "atk",
+    label: "ATK",
+    options: "range",
+    steps: [0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000],
+  },
+  {
+    id: "def",
+    label: "DEF",
+    options: "range",
+    steps: [0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000],
+  },
+  {
+    id: "icon",
+    label: "Spell/Trap icon",
+    match: "any",
+    options: ["Normal", "Quick-Play", "Continuous", "Equip", "Field", "Ritual", "Counter"],
+  },
+  { id: "archetype", label: "Archetype", match: "any", options: "cards" },
+  {
+    id: "banlist",
+    label: "TCG banlist",
+    match: "any",
+    options: ["Forbidden", "Limited", "Semi-Limited"],
+  },
+] as const satisfies readonly CardFilterDefinition[]
+
 export const LORCANA_CARD_FILTERS = [
   {
     id: "ink",
@@ -704,6 +774,7 @@ export const SYSTEMS = {
       sampleHand: { mulligan: "none" },
     },
     resultTracking: true,
+    cardFilters: YGO_CARD_FILTERS,
     integration: {
       identityNamespace: "ygoprodeck-card",
       capabilities: {

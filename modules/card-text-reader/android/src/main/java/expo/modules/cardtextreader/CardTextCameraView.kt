@@ -51,6 +51,8 @@ private fun msBetweenReads(heat: String) = when (heat) {
   "serious" -> 280L
   else -> 450L
 }
+// why: without a gap, fast phones spend the saved time on more reads and run hotter, which only a device run shows.
+private const val MS_BETWEEN_CARD_READS = 270L
 private val ANALYSIS_SIZE = Size(1280, 960)
 private const val DETECTION_SHORT_SIDE = 200
 private const val READ_MARGIN = 0.04f
@@ -85,6 +87,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private var useCases: UseCaseGroup? = null
   private var lastLookAt = 0L
   private var lastReadAt = 0L
+  private var lastCardReadAt = 0L
   @Volatile private var reading = false
   private var released = false
   private var plane = ByteArray(0)
@@ -219,7 +222,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       if (files == matcherFiles) return@execute
       matcherFiles = files
       matcher?.close()
-      matcher = files?.let { runCatching { CardMatcher(it) }.getOrNull() }
+      matcher = files?.let { runCatching { CardMatcher(it, context.codeCacheDir) }.getOrNull() }
       matcherReady = matcher != null
       colorColumns = files?.colorColumns ?: 0
       colorRows = files?.colorRows ?: 0
@@ -456,7 +459,9 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       frame.close()
       return
     }
-    val readDue = !reading && now - lastReadAt >= readEveryMs
+    val readDue = !reading &&
+      now - lastReadAt >= readEveryMs &&
+      now - lastCardReadAt >= MS_BETWEEN_CARD_READS
     if (!readDue && (edgeModel == null || !showingCard)) {
       frame.close()
       return
@@ -532,6 +537,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
           return
         }
         if (similarity != null && similarity > SAME_CARD_ART_DIFFERENT) {
+          lastCardReadAt = now
           val fields = runCatching {
             matchingExecutor.submit(Callable {
               matcher?.read(
@@ -616,6 +622,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       val open = AtomicBoolean(true)
       val closeFrame = { if (open.getAndSet(false)) frame.close() }
       reading = true
+      lastCardReadAt = now
       // why: leaving the scanner can shut the executor down first, and a throw here would leave the frame open.
       val matching: Task<Map<String, Any>?> = precomputedMatch?.let { fields ->
         runCatching {

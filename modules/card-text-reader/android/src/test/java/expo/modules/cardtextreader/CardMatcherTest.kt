@@ -43,6 +43,12 @@ class CardMatcherTest {
     assertEquals(listOf("b", "a"), cards.nearest(picture(0, 50), 8).map { it.id })
   }
 
+  @Test fun `searches every row of a long file`() {
+    val rows = (100 until 200).map { it.toString() to picture(it - 100, 50) }.toTypedArray()
+    val nearest = CardPictures.of(cards(*rows))!!.nearest(picture(100, 0), 100)
+    assertEquals(rows.map { it.first }.reversed(), nearest.map { it.id })
+  }
+
   @Test fun `refuses a file that was cut short`() {
     val file = cards("a" to picture(1))
     file.limit(file.limit() - 1)

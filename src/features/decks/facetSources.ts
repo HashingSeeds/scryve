@@ -15,6 +15,21 @@ const number = (facet: string) => ({
   read: ({ facets }: LocalFacetCard) => stat(facets.get(facet)),
 })
 
+const YGO_FIELDS = {
+  category: { keys: ["cat", "category"], ...list("cardType") },
+  kind: { keys: ["kind"], ...list("kinds") },
+  attribute: { keys: ["attr", "attribute"], ...list("attribute") },
+  type: { keys: ["t", "type"], ...list("race") },
+  level: { keys: ["level", "rank"], ...number("level") },
+  link: { keys: ["link"], ...number("linkRating") },
+  scale: { keys: ["scale"], ...number("scale") },
+  atk: { keys: ["atk"], ...number("atk") },
+  def: { keys: ["def"], ...number("def") },
+  icon: { keys: ["icon"], ...list("icon") },
+  archetype: { keys: ["arch", "archetype"], ...list("archetype", "\n") },
+  banlist: { keys: ["ban", "banlist"], ...list("banlist") },
+} satisfies FilterFields<"ygo">
+
 const LORCANA_FIELDS = {
   // why: a dual-ink card reads "Amber-Steel" and belongs to both inks.
   ink: { keys: ["ink", "color"], ...list("color", "-") },
@@ -100,6 +115,7 @@ const ONEPIECE_FIELDS = {
 
 /** why: free of React Native, so the card file build can check each filter against real cards. */
 export const FACET_SOURCES = {
+  ygo: new Map(Object.entries(YGO_FIELDS)),
   lorcana: new Map(Object.entries(LORCANA_FIELDS)),
   pokemon: new Map(Object.entries(POKEMON_FIELDS)),
   fab: new Map(Object.entries(FAB_FIELDS)),
