@@ -4,7 +4,7 @@ import { v } from "convex/values"
 import { suggestionCard } from "./lib/deckShares"
 import { syncedDeckValidator, syncedVersionValidator } from "./lib/deckSync"
 import { eventClock, eventPoints, eventStructure, eventTableResult } from "./lib/events/validators"
-import { feedbackFix, feedbackKind } from "./lib/feedback"
+import { feedbackAuto, feedbackFix, feedbackKind } from "./lib/feedback"
 import { gameRecapValidator } from "./lib/gameRecap"
 import { lifeEditingValidator } from "./lib/gameRules"
 import { playerGridLayoutValidator } from "./lib/layouts"
@@ -1050,7 +1050,7 @@ export default defineSchema({
     .index("by_deleted_identity_hash", ["deletedIdentityHash"]),
 
   feedbackRequests: defineTable({
-    kind: feedbackKind,
+    kind: v.optional(feedbackKind),
     body: v.string(),
     senderHash: v.string(),
     userId: v.optional(v.id("users")),
@@ -1064,6 +1064,7 @@ export default defineSchema({
     fixedIn: v.optional(feedbackFix),
     awaitingStore: v.optional(v.union(v.literal("ios"), v.literal("android"))),
     unread: v.boolean(),
+    repliedLast: v.optional(v.boolean()),
     updatedAt: v.number(),
     rakazoPending: v.optional(v.literal(true)),
   })
@@ -1077,6 +1078,7 @@ export default defineSchema({
     requestId: v.id("feedbackRequests"),
     from: v.union(v.literal("player"), v.literal("team")),
     body: v.string(),
+    auto: v.optional(feedbackAuto),
   }).index("by_request", ["requestId"]),
 
   feedbackApolloCursor: defineTable({ after: v.number() }),
