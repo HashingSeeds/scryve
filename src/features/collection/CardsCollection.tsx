@@ -20,6 +20,7 @@ import {
   SectionHeader,
   TrailingNumber,
 } from "@/components/NumberLane"
+import { PortalHost, usePortalHost, type PortalHandle } from "@/components/Portal"
 import { PressMenu } from "@/components/PressMenu"
 import { SelectBox } from "@/components/SelectBox"
 import { SelectField } from "@/components/SelectField"
@@ -53,6 +54,7 @@ import {
 } from "@/features/collection/toBuyStore"
 import { CardSearch, type CardSearchCollection } from "@/features/decks/CardSearchScreen"
 import { cardDetailsKey } from "@/features/decks/deckCards"
+import { hasCardFilters } from "@/features/decks/facetSources"
 import { MyDecksSection } from "@/features/decks/MyDecksSection"
 import {
   buildToBuyPullListItems,
@@ -202,7 +204,25 @@ type CollectionProps = {
 
 export function CardsCollection(props: CollectionProps) {
   const { surface = "myCards", game } = props
-  return <CollectionView key={`${surface}:${game}`} {...props} surface={surface} />
+  // why: picking a system in the Filters dialog remounts the view, so what the dialog shows is kept here.
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [sort, setSort] = useState<SortMode>("value")
+  const filtersHost = usePortalHost()
+  return (
+    <>
+      <CollectionView
+        key={`${surface}:${game}`}
+        {...props}
+        surface={surface}
+        filtersOpen={filtersOpen}
+        onFiltersOpen={setFiltersOpen}
+        filtersHost={filtersHost}
+        sort={sort}
+        setSort={setSort}
+      />
+      <PortalHost host={filtersHost} />
+    </>
+  )
 }
 
 function CloseOnBack({ onClose }: { onClose: () => void }) {
@@ -229,7 +249,18 @@ function CollectionView({
   onOpenPullList,
   scanning,
   onScan,
-}: CollectionProps) {
+  filtersOpen,
+  onFiltersOpen,
+  filtersHost,
+  sort,
+  setSort,
+}: CollectionProps & {
+  filtersOpen: boolean
+  onFiltersOpen: (open: boolean) => void
+  filtersHost: PortalHandle
+  sort: SortMode
+  setSort: (sort: SortMode) => void
+}) {
   const { themed, theme } = useAppTheme()
   const convex = useConvex()
   const isSearch = surface === "search"
@@ -278,7 +309,6 @@ function CollectionView({
   const [deleting, setDeleting] = useState<{ items: PlaceItem[]; busy?: boolean; error?: string }>()
   const [cardMenu, setCardMenu] = useState<{ entry: StoredCollectionEntry; x: number; y: number }>()
   const [removing, setRemoving] = useState<{ ids: readonly string[]; copies: number }>()
-  const [sort, setSort] = useState<SortMode>("value")
   const [menu, setMenu] = useState<Menu>()
   const afterSheet = useRef<() => void>(undefined)
   const [dialog, setDialog] = useState<Dialog>()
@@ -1269,21 +1299,26 @@ function CollectionView({
   const filterExtras = (
     <>
       {onGameChange ? (
-        <SelectField
-          testID="collection-filter-system"
-          label={translate("decks:shelf.system")}
-          field="system"
-          options={systemOptions}
-          value={isSearch ? concreteGame : game}
-          onSelect={(value) => {
-            if (!isSearch && value === "all") {
-              onGameChange("all")
-              return
-            }
-            const next = COLLECTION_GAMES.find((id) => id === value)
-            if (next) onGameChange(next)
-          }}
-        />
+        <View style={$filterSection}>
+          <SelectField
+            testID="collection-filter-system"
+            label={translate("decks:shelf.system")}
+            field="system"
+            options={systemOptions}
+            value={isSearch ? concreteGame : game}
+            onSelect={(value) => {
+              if (!isSearch && value === "all") {
+                onGameChange("all")
+                return
+              }
+              const next = COLLECTION_GAMES.find((id) => id === value)
+              if (next) onGameChange(next)
+            }}
+          />
+          {isAll && owned.places.some(({ game: id }) => hasCardFilters(id)) ? (
+            <Text size="xs" tone="dim" tx="decks:collection.moreFilters" />
+          ) : null}
+        </View>
       ) : null}
       <View style={$filterSection}>
         <Text preset="sectionLabel" tx="decks:collection.sortByLabel" />
@@ -1379,6 +1414,9 @@ function CollectionView({
     ownedOnlySearch: isAll,
     hideGameFilters: isAll,
     filterExtras,
+    filtersOpen,
+    onFiltersOpen,
+    filtersHost,
     extraFilterCount: Number(sort !== "value"),
     onClearFilters: () => setSort("value"),
     tabs,

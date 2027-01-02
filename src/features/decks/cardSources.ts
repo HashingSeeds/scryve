@@ -1,6 +1,6 @@
 import { FACE_BREAK, type CardSource, type FilterField } from "./cardFilters"
 import type { MagicDatasetCard } from "../../../convex/lib/magicDataset"
-import type { CatalogProvider, MagicCardFilterId } from "../../../convex/lib/systems"
+import type { MagicCardFilterId } from "../../../convex/lib/systems"
 
 /** why: the card file has no prices, so `usd` is set only for an owned card, from its printing's retail price. */
 export type MagicFilterCard = Partial<
@@ -21,7 +21,7 @@ function typeLineWords(typeLine: string | undefined) {
   return typeLine?.split(/ \/\/ | — | /).filter(Boolean)
 }
 
-function stat(value: string | undefined) {
+export function stat(value: string | undefined) {
   const number = value === undefined || value === "" ? NaN : Number(value)
   return Number.isFinite(number) ? number : undefined
 }
@@ -55,12 +55,3 @@ const SCRYFALL_FIELDS = {
 } satisfies Record<MagicCardFilterId, FilterField<MagicFilterCard>>
 
 export const SCRYFALL_SOURCE: CardSource<MagicFilterCard> = new Map(Object.entries(SCRYFALL_FIELDS))
-
-const CARD_SOURCES = { scryfall: SCRYFALL_SOURCE } satisfies Partial<
-  Record<CatalogProvider, CardSource>
->
-
-/** why: a game's search bar reads and writes filter syntax only when its catalog has a source here. */
-export function cardSource(provider: string | undefined): CardSource | undefined {
-  return Object.entries(CARD_SOURCES).find(([id]) => id === provider)?.[1]
-}

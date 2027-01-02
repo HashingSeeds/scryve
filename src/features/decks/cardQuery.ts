@@ -6,6 +6,7 @@ import {
   type CardFilterState,
   type CardSource,
 } from "./cardFilters"
+import { SCRYFALL_SOURCE } from "./cardSources"
 import { COMMANDER_COLORS, type ColorMatch } from "./colorMatch"
 import type { CardFilterDefinition } from "../../../convex/lib/systems"
 
@@ -144,7 +145,8 @@ export function parseCardQuery(
   let identity: ReturnType<typeof readIdentity>
   for (const part of parts) {
     const typed = term(part)
-    const colors = typed && !identity ? readIdentity(typed) : undefined
+    const colors =
+      source === SCRYFALL_SOURCE && typed && !identity ? readIdentity(typed) : undefined
     if (colors) {
       identity = colors
       continue
@@ -227,7 +229,7 @@ function termSection(
 ) {
   const typed = term(token.replace(/^-/, ""))
   if (!typed) return "syntax"
-  if (readIdentity(typed)) return "colors"
+  if (source === SCRYFALL_SOURCE && readIdentity(typed)) return "colors"
   const key = typed.key.toLocaleLowerCase()
   const filter =
     readFilterTerm(source, filters, typed, cardOptionsFor)?.filter ??

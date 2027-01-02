@@ -189,6 +189,11 @@ export function cardFilterOptionLabel(game: string, filterId: string, option: st
     return hasOwnKey(systems.cardRarity, option)
       ? translate(`systems:cardRarity.${option}`)
       : option
+  if (
+    hasOwnKey(systems.cardFilterOption, filterId) &&
+    hasOwnKey(systems.cardFilterOption[filterId], option)
+  )
+    return translate(`systems:cardFilterOption.${filterId}.${option}`)
   return hasOwnKey(systems.cardType, option) ? translate(`systems:cardType.${option}`) : option
 }
 

@@ -65,6 +65,25 @@ export default {
     Planeswalker: "플레인즈워커",
     Land: "대지",
     Battle: "전투",
+    Character: "캐릭터",
+    Action: "액션",
+    Song: "노래",
+    Item: "아이템",
+    Location: "장소",
+  },
+  cardFilterOption: {
+    ink: {
+      Amber: "앰버",
+      Amethyst: "아메시스트",
+      Emerald: "에메랄드",
+      Ruby: "루비",
+      Sapphire: "사파이어",
+      Steel: "스틸",
+    },
+    inkwell: {
+      inkable: "잉크 가능",
+      uninkable: "잉크 불가",
+    },
   },
   cardRarity: {
     common: "커먼",
@@ -200,6 +219,12 @@ export default {
     price: "가격",
     power: "공격력",
     toughness: "방어력",
+    ink: "잉크",
+    inkwell: "잉크웰",
+    strength: "힘",
+    willpower: "의지력",
+    lore: "로어",
+    classification: "분류",
   },
   formatBlurb: {
     mtg: {

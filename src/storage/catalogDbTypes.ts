@@ -52,6 +52,14 @@ export interface CatalogStoreCondition {
 }
 
 /** why: the card stays the file's own JSON line, so a weekly import never re-encodes 30k cards. */
+/** why: the parts of an offline card its filters read, without the card text that makes up most of the file. */
+export interface LocalCardFacetRow {
+  cardId: string
+  nameKey: string
+  category: string | null
+  facets: string | null
+}
+
 export interface LocalCardRow {
   cardId: string
   nameKey: string
@@ -123,6 +131,7 @@ export interface CatalogDb {
   getLocalCard(game: string, cardId: string): LocalCard | undefined
   findLocalCardByName(game: string, nameKey: string): LocalCard | undefined
   listLocalCardNames(game: string): string[]
+  listLocalCardFacets(game: string): Promise<LocalCardFacetRow[]>
   findLocalCardsByNames(game: string, nameKeys: readonly string[]): LocalCard[]
   findLocalCardsByNamePrefix(game: string, prefix: string, limit: number): LocalCard[]
   searchLocalCards(game: string, nameKey: string, limit: number): LocalCard[]

@@ -677,6 +677,7 @@ export default {
     confirmPrinting: "Confirmer l’édition",
     showAllCards: "Afficher toutes les cartes",
     allGames: "Tous",
+    moreFilters: "Choisissez un jeu pour plus de filtres",
     sortByLabel: "Trier par",
     toBuy: "À acheter",
     emptyToBuy: "Rien ici pour l’instant. Ouvrez une carte dans Recherche et touchez À acheter.",

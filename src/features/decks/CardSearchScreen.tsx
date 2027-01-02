@@ -1,5 +1,6 @@
 import {
   Children,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -32,6 +33,7 @@ import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
 import { Icon, PressableIcon } from "@/components/Icon"
 import { List } from "@/components/List"
 import { SectionHeader } from "@/components/NumberLane"
+import { Portal, type PortalHandle } from "@/components/Portal"
 import { RetryableError } from "@/components/RetryableError"
 import { Screen } from "@/components/Screen"
 import { SegmentedControl } from "@/components/SegmentedControl"
@@ -87,7 +89,12 @@ import {
 } from "@/features/game/playSystems"
 import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
-import { findLocalCardByName, useLocalCatalogSearch } from "@/features/rules/localCards"
+import {
+  findLocalCardByName,
+  useLocalCatalogReady,
+  useLocalCatalogSearch,
+  useLocalFacetCards,
+} from "@/features/rules/localCards"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
@@ -115,6 +122,7 @@ import {
   filterTerms,
   pickedCount,
   type CardFilterState,
+  cardOptions,
 } from "./cardFilters"
 import { CardMetaStrip, withCardMetaLabel } from "./CardMetaStrip"
 import { searchCardNames } from "./cardNameMatch"
@@ -136,7 +144,7 @@ import {
   type ScannedPrintingUpdate,
   type ScanReplaceTarget,
 } from "./CardScanner"
-import { cardSource, SCRYFALL_SOURCE } from "./cardSources"
+import { SCRYFALL_SOURCE } from "./cardSources"
 import {
   COLOR_MATCHES,
   COMMANDER_COLORS,
@@ -167,6 +175,7 @@ import {
   type DeckScanEntry,
 } from "./deckScanSlot"
 import type { KnownCardEntry } from "./deckVersionsCache"
+import { facetSource } from "./facetSources"
 import type { GuestDeckPayload } from "./guestDeck"
 import {
   filterOptions,
@@ -190,6 +199,7 @@ import { api } from "../../../convex/_generated/api"
 import type { CatalogCard } from "../../../convex/lib/games/cards"
 import { cardTypeSection, type SectionCard } from "../../../convex/lib/games/deckSections"
 import { isLocalCardGame, localCardToCatalogCard } from "../../../convex/lib/localCards"
+import { textSearchKey } from "../../../convex/lib/magicDataset"
 import {
   identitySection,
   isSystemId,
@@ -214,6 +224,10 @@ export type CardSearchCollection = {
   hideGameFilters?: boolean
   /** why: System and Sort live in the filter dialog with the filter rules, per the page design. */
   filterExtras?: ReactNode
+  /** why: the collection remounts this screen when a system is picked in the filter dialog, so it keeps the dialog's open state. */
+  filtersOpen?: boolean
+  onFiltersOpen?: (open: boolean) => void
+  filtersHost?: PortalHandle
   /** why: non-default collection filter choices (such as Sort) count on the Filters chip and clear with Clear all. */
   extraFilterCount?: number
   onClearFilters?: () => void
@@ -262,6 +276,8 @@ const SUGGESTIONS_BELOW_FIELD = 56
 const SETTLE_MS = 350
 /** why: Scryfall's own page size, so a search on the device scrolls the same way. */
 const PAGE = 175
+/** why: each offline card is read and parsed on its own, so filter results arrive a screenful or two at a time. */
+const FACET_PAGE = 50
 /** why: about half a page of rows, so the next page arrives before the player scrolls to it. */
 const LOAD_MORE_SCREENS = 8
 const NO_RESULTS = [] as const
@@ -461,12 +477,17 @@ export function CardSearch({
         item.id !== side?.id &&
         !(item.id === "commander" && picksCommander(game, format)),
     )
-  const source = collection?.hideGameFilters
-    ? undefined
-    : cardSource(systemDefinition(game)?.integration.capabilities.cardCatalog.provider)
-  const filtersCards = source !== undefined
   const searchesScryfall =
     systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
+  const capabilityReleased = useCapabilityReleases()
+  const catalogReleased = capabilityReleased(game, "cardCatalog")
+  const localCatalogReady = useLocalCatalogReady(game)
+  const facets =
+    catalogReleased && localCatalogReady && !collection?.hideGameFilters
+      ? facetSource(game)
+      : undefined
+  const source = searchesScryfall && !collection?.hideGameFilters ? SCRYFALL_SOURCE : facets
+  const filtersCards = source !== undefined
   const showsColors = source === SCRYFALL_SOURCE
   const imageCredit = systemDefinition(game)?.integration.rights.imageCredit
   const [candidate, setCandidate] = useState<PreviewCard>()
@@ -560,6 +581,7 @@ export function CardSearch({
   // why: a deck's search starts on cards its format allows; looking up rules searches every card, and Scryfall's `f:paupercommander` matches commons for the 99 rather than uncommon commanders.
   const [startingPicked] = useState<CardFilterState>(() => ({
     format:
+      searchesScryfall &&
       !lookup &&
       !(choosingCommander && format === "paupercommander") &&
       cardFilters.some(
@@ -593,14 +615,26 @@ export function CardSearch({
       : startingQuery || initialQuery,
   )
   const query = collection?.hideSearch ? startingQuery : savedQuery
+  const [ownFiltersOpen, setOwnFiltersOpen] = useState(false)
+  const filtersOpen = collection?.filtersOpen ?? ownFiltersOpen
+  const setFiltersOpen = collection?.onFiltersOpen ?? setOwnFiltersOpen
+  const facetCards = useLocalFacetCards(
+    game,
+    facets !== undefined && (filtersOpen || /[:<>=]/.test(query)),
+  )
+  const optionsFor = useCallback(
+    (id: string, formats?: readonly string[]) =>
+      facets && facetCards
+        ? cardOptions(facets, facetCards.cards, id, formats ?? NO_OPTIONS)
+        : filterOptions(magicCards, cardFilters, id, formats),
+    [cardFilters, facetCards, facets, magicCards],
+  )
   const parsed = useMemo<CardQuery>(
     () =>
       source
-        ? parseCardQuery(source, query, cardFilters, (id) =>
-            filterOptions(magicCards, cardFilters, id),
-          )
+        ? parseCardQuery(source, query, cardFilters, optionsFor)
         : { rest: query, filters: NO_PICKS, colors: NO_COLORS },
-    [query, source, cardFilters, magicCards],
+    [query, source, cardFilters, optionsFor],
   )
   const picked = parsed.filters
   // why: a price filter already sends the search to Scryfall, so it can order by price for free; other searches stay on the device, by name.
@@ -624,9 +658,7 @@ export function CardSearch({
   }, [game, setCode, magicCards, catalogSync.version])
   // why: suggestions follow the bar's unfinished last word, not its focus, since clicking one on web blurs the bar first.
   const suggestions = source
-    ? querySuggestions(source, query, cardFilters, (id) =>
-        filterOptions(magicCards, cardFilters, id, picked.format),
-      )
+    ? querySuggestions(source, query, cardFilters, (id) => optionsFor(id, picked.format))
     : []
   const nameIndex = useCardNameIndex(game, deviceId, scanning || (text.length > 0 && !scansByName))
   /** why: the sheet edits the search bar's text, which holds every filter. */
@@ -642,7 +674,6 @@ export function CardSearch({
     return options.length !== starting.length || options.some((o) => !starting.includes(o))
   })
   const needsKeywords = (picked.keyword?.length ?? 0) > 0
-  const [filtersOpen, setFiltersOpen] = useState(false)
   const [filterActionsHeight, setFilterActionsHeight] = useState(0)
   // why: the sheet's groups skip renders their picks didn't change, so their handlers keep one identity.
   const stable = useStableCallbacks()
@@ -662,13 +693,7 @@ export function CardSearch({
     !suggestions.some((suggestion) => query.toLowerCase().endsWith(suggestion.term))
   const filterSections = querySections(cardFilters)
   const spans = source
-    ? querySpans(
-        source,
-        query,
-        cardFilters,
-        (id) => filterOptions(magicCards, cardFilters, id),
-        finishing,
-      )
+    ? querySpans(source, query, cardFilters, optionsFor, finishing)
     : [{ text: query }]
   /** why: `syntax` is a term the sheet has no section for, which still reads apart from the name. */
   function sectionColor(section: string | undefined) {
@@ -906,10 +931,9 @@ export function CardSearch({
     priceOrder,
   })
 
-  const capabilityReleased = useCapabilityReleases()
-  const catalogReleased = capabilityReleased(game, "cardCatalog")
   const imagesReleased = capabilityReleased(game, "images")
   const localCatalog = useLocalCatalogSearch(game, searchRequested ? text : "", 25)
+  const searchesFacets = facets !== undefined && pickedFilters > 0
 
   useEffect(() => {
     const answeredByLocalCatalog = Boolean(
@@ -959,7 +983,7 @@ export function CardSearch({
     setMessage(undefined)
     setAnsweredBySets(false)
     setAnsweredOffline(false)
-    setBusy(searchRequested && !offline && !answeredByLocalCatalog)
+    setBusy(searchRequested && (searchesFacets ? !facetCards : !offline && !answeredByLocalCatalog))
     if (!searchRequested || offline) {
       setFound(undefined)
       setResultsRemoteQuery(undefined)
@@ -967,6 +991,39 @@ export function CardSearch({
       setOfflineResults(undefined)
     }
     if (!searchRequested) return
+    if (searchesFacets) {
+      if (!facetCards) return
+      const key = textSearchKey(text)
+      const ids = facetCards.cards.flatMap((card) =>
+        card.nameKey.includes(key) && matchesCardFilters(facets, card, cardFilters, picked)
+          ? [card.cardId]
+          : [],
+      )
+      const pageOf = (page: number) =>
+        ids.slice((page - 1) * FACET_PAGE, page * FACET_PAGE).flatMap((id) => {
+          const card = catalogDb.getLocalCard(game, id)
+          if (!card || !isLocalCardGame(game)) return []
+          const found = localCardToCatalogCard(game, card)
+          return [imagesReleased ? found : withoutCardImages(found)]
+        })
+      if (ids.length > FACET_PAGE)
+        moreCards.current = {
+          page: 2,
+          load: async (page) => ({ cards: pageOf(page), hasMore: ids.length > page * FACET_PAGE }),
+        }
+      setTextExcerpts(undefined)
+      setNameResults([])
+      setOfflineResults(undefined)
+      setResultsQuery(text)
+      setResultsRemoteQuery(remoteQuery)
+      setFound({
+        first: pageOf(1),
+        later: [],
+        remaining: Math.max(0, ids.length - FACET_PAGE),
+      })
+      setAnsweredOffline(offline)
+      return
+    }
     if (game === "gundam") {
       const names = nameIndex ? searchCardNames(nameIndex, text, 25) : []
       const cards = new Map<string, PrintingCard>()
@@ -1170,6 +1227,10 @@ export function CardSearch({
     format,
     pauperCommander,
     backgroundPairing,
+    cardFilters,
+    facets,
+    facetCards,
+    searchesFacets,
     text,
     localText,
     setIndex,
@@ -1537,7 +1598,7 @@ export function CardSearch({
     const missingIndexes: number[] = []
     const missingNames: string[] = []
 
-    if (!filtersCards) {
+    if (!searchesScryfall) {
       const system = playSystemId(game)
       return names.map((name, index) => {
         const override = overrides?.[index]
@@ -1882,6 +1943,15 @@ export function CardSearch({
   // why: catalog results arriving for a plain search must not send the owned list back to its first page.
   const syntaxResults = syntaxSearch ? freshCatalogResults : undefined
   const ownedFilter = useMemo<OwnedFilter | undefined>(() => {
+    if (facets && filtersOwned) {
+      const matchesCard: OwnedFilter["matchesCard"] = ({ entry }) => {
+        // why: an imported card may carry no id the card file knows, so its name finds it instead.
+        const known = facetCards?.byId.get(entry.cardId)
+        const cards = known ? [known] : facetCards?.byName.get(textSearchKey(entry.name))
+        return Boolean(cards?.some((card) => matchesCardFilters(facets, card, cardFilters, picked)))
+      }
+      return { needle, matchesCard }
+    }
     const using = {
       ...picked,
       price: [],
@@ -1937,6 +2007,8 @@ export function CardSearch({
     syntaxSearch,
     printingScoped,
     syntaxResults,
+    facets,
+    facetCards,
   ])
   const ownedCards = useOwnedCards(collection?.owned, ownedFilter)
   const ownedItems = useMemo(
@@ -2125,7 +2197,7 @@ export function CardSearch({
   // why: a search the device can't answer, such as rules text or a format an older card file lacks, needs Scryfall.
   const offlineSyntax =
     offline &&
-    filtersCards &&
+    searchesScryfall &&
     !answeredOffline &&
     (SCRYFALL_SYNTAX.test(text) ||
       (lookup &&
@@ -2230,6 +2302,83 @@ export function CardSearch({
       : switchesGame
         ? collectionGameLabel(game)
         : translate(lookup ? "decks:cardSearch.lookupTitle" : "decks:cardSearch.title")
+
+  const filterDialog = filtersOpen ? (
+    <DialogCard
+      visible
+      onClose={closeFilters}
+      dialogTestID="card-filters-dialog"
+      backdropAccessibilityLabel={translate(
+        choosingCommander ? "decks:cardSearch.dismissFilters" : "decks:shelf.dismissFilters",
+      )}
+    >
+      <Text preset="subheading" tx="decks:filters.label" />
+      <KeyboardAwareScrollView
+        style={themed($sheetScroll)}
+        contentContainerStyle={themed([$sheetScrollContent, $filterBody])}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        // why: the dialog keeps its buttons above the keyboard, so a field scrolls clear of those and of the dialog's gap, padding and margin.
+        bottomOffset={SUGGESTIONS_BELOW_FIELD + filterActionsHeight + 3 * theme.spacing.lg}
+      >
+        {collection?.filterExtras}
+        {filterSectionGroups.some(({ heading }) => heading.id === COLORS_BEFORE)
+          ? null
+          : colorSection}
+        {filterSectionGroups.map(({ heading, filters }) => [
+          heading.id === COLORS_BEFORE ? colorSection : null,
+          <View key={heading.id} style={$filterSection}>
+            {filters.map((filter, index) => (
+              <CardFilterGroup
+                key={filter.id}
+                game={game}
+                filter={filter}
+                heading={index === 0 ? cardFilterLabel(heading) : undefined}
+                color={sectionColor(heading.id)}
+                options={
+                  filter.options === "cards"
+                    ? optionsFor(filter.id, picked.format)
+                    : filter.options === "range"
+                      ? NO_OPTIONS
+                      : filter.options
+                }
+                optionLabel={stable(`label:${filter.id}`, (option: string) => {
+                  const color =
+                    filter.id === "manaCost"
+                      ? SEARCH_COLORS.find((symbol) => symbol === option)
+                      : undefined
+                  return color ? colorLabel(color) : cardFilterOptionLabel(game, filter.id, option)
+                })}
+                picked={picked[filter.id] ?? NO_OPTIONS}
+                onChange={stable(`pick:${filter.id}`, (options: readonly string[]) =>
+                  changeQuery({ filters: { ...picked, [filter.id]: options } }),
+                )}
+              />
+            ))}
+          </View>,
+        ])}
+      </KeyboardAwareScrollView>
+      <View
+        style={themed($dialogActions)}
+        onLayout={(event) => setFilterActionsHeight(event.nativeEvent.layout.height)}
+      >
+        <Button
+          style={themed($dialogButton)}
+          tx="decks:cardSearch.clearAll"
+          onPress={() => {
+            changeQuery({ filters: startingPicked, colors: [] }, startingFilters.colorMatch)
+            collection?.onClearFilters?.()
+          }}
+        />
+        <Button
+          style={themed($dialogButton)}
+          preset="primary"
+          tx="common:done"
+          onPress={closeFilters}
+        />
+      </View>
+    </DialogCard>
+  ) : null
 
   const content = (
     <>
@@ -2771,84 +2920,11 @@ export function CardSearch({
           }
         />
       </Screen>
-      {filtersOpen ? (
-        <DialogCard
-          visible
-          onClose={closeFilters}
-          dialogTestID="card-filters-dialog"
-          backdropAccessibilityLabel={translate(
-            choosingCommander ? "decks:cardSearch.dismissFilters" : "decks:shelf.dismissFilters",
-          )}
-        >
-          <Text preset="subheading" tx="decks:filters.label" />
-          <KeyboardAwareScrollView
-            style={themed($sheetScroll)}
-            contentContainerStyle={themed([$sheetScrollContent, $filterBody])}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            // why: the dialog keeps its buttons above the keyboard, so a field scrolls clear of those and of the dialog's gap, padding and margin.
-            bottomOffset={SUGGESTIONS_BELOW_FIELD + filterActionsHeight + 3 * theme.spacing.lg}
-          >
-            {collection?.filterExtras}
-            {filterSectionGroups.some(({ heading }) => heading.id === COLORS_BEFORE)
-              ? null
-              : colorSection}
-            {filterSectionGroups.map(({ heading, filters }) => [
-              heading.id === COLORS_BEFORE ? colorSection : null,
-              <View key={heading.id} style={$filterSection}>
-                {filters.map((filter, index) => (
-                  <CardFilterGroup
-                    key={filter.id}
-                    game={game}
-                    filter={filter}
-                    heading={index === 0 ? cardFilterLabel(heading) : undefined}
-                    color={sectionColor(heading.id)}
-                    options={
-                      filter.options === "cards"
-                        ? filterOptions(magicCards, cardFilters, filter.id, picked.format)
-                        : filter.options === "range"
-                          ? NO_OPTIONS
-                          : filter.options
-                    }
-                    optionLabel={stable(`label:${filter.id}`, (option: string) => {
-                      const color =
-                        filter.id === "manaCost"
-                          ? SEARCH_COLORS.find((symbol) => symbol === option)
-                          : undefined
-                      return color
-                        ? colorLabel(color)
-                        : cardFilterOptionLabel(game, filter.id, option)
-                    })}
-                    picked={picked[filter.id] ?? NO_OPTIONS}
-                    onChange={stable(`pick:${filter.id}`, (options: readonly string[]) =>
-                      changeQuery({ filters: { ...picked, [filter.id]: options } }),
-                    )}
-                  />
-                ))}
-              </View>,
-            ])}
-          </KeyboardAwareScrollView>
-          <View
-            style={themed($dialogActions)}
-            onLayout={(event) => setFilterActionsHeight(event.nativeEvent.layout.height)}
-          >
-            <Button
-              style={themed($dialogButton)}
-              tx="decks:cardSearch.clearAll"
-              onPress={() => {
-                changeQuery({ filters: startingPicked, colors: [] }, startingFilters.colorMatch)
-                collection?.onClearFilters?.()
-              }}
-            />
-            <Button
-              style={themed($dialogButton)}
-              preset="primary"
-              tx="common:done"
-              onPress={closeFilters}
-            />
-          </View>
-        </DialogCard>
-      ) : null}
+      {collection?.filtersHost ? (
+        <Portal host={collection.filtersHost}>{filterDialog}</Portal>
+      ) : (
+        filterDialog
+      )}
       <DeckActionsSheet
         testID="deck-scan-intent-sheet"
         visible={askingIntent}
@@ -2891,7 +2967,7 @@ export function CardSearch({
                 )
           }
           addCards={addScannedCards}
-          instantLocalLookup={Boolean(magicCards) || !filtersCards}
+          instantLocalLookup={Boolean(magicCards) || !searchesScryfall}
           removeCard={onRemove ? removeScannedCard : undefined}
           restoreCard={onRemove && onAdd ? restoreScannedCard : undefined}
           onUpdatePrinting={onRemove && !namesOnly ? updateScannedPrinting : undefined}
