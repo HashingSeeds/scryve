@@ -625,14 +625,16 @@ describe("feedback", () => {
       issues: [12],
     })
     expect(await status()).toBe("fixed")
-    // why: threads from before messages were marked only have the automated text to go by.
-    await t.run((ctx) =>
-      ctx.db.insert("feedbackMessages", {
+    // why: threads from before these fields only have their messages to go by.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(requestId, { repliedLast: undefined })
+      await ctx.db.insert("feedbackMessages", {
         requestId,
         from: "team",
         body: "We fixed this bug 🐞 😁 Restart Scryve to update.",
-      }),
-    )
+      })
+    })
+    expect(await status()).toBe("fixed")
     const thread = await t.query(api.feedback.thread, { key: ME, requestId })
     expect(thread?.messages.map(({ auto }) => auto)).toEqual([
       "tracked",
@@ -641,6 +643,10 @@ describe("feedback", () => {
       "fixed",
       "fixed",
     ])
+    await t.run((ctx) =>
+      ctx.db.insert("feedbackMessages", { requestId, from: "team", body: "Is it gone now?" }),
+    )
+    expect(await status()).toBe("replied")
   })
 
   it("marks only unfixed requests linked to a shipped issue as fixed", async () => {

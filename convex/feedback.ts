@@ -28,6 +28,7 @@ import {
   fixReach,
   fixedReply,
   isStorePlatform,
+  isWrittenReply,
   messageAuto,
   playerTurn,
   rakazoItem,
@@ -106,13 +107,23 @@ async function postCard(ctx: MutationCtx, requestId: Id<"feedbackRequests">, reo
   })
 }
 
-function ownItem(request: Doc<"feedbackRequests">) {
+async function newestIsWrittenReply(ctx: QueryCtx, requestId: Id<"feedbackRequests">) {
+  const newest = await ctx.db
+    .query("feedbackMessages")
+    .withIndex("by_request", (q) => q.eq("requestId", requestId))
+    .order("desc")
+    .first()
+  return !!newest && isWrittenReply(newest)
+}
+
+async function ownItem(ctx: QueryCtx, request: Doc<"feedbackRequests">) {
+  const repliedLast = request.repliedLast ?? (await newestIsWrittenReply(ctx, request._id))
   return {
     _id: request._id,
     // why: installed apps label every request with its kind, so they see an unlabeled one as a feature.
     kind: request.kind ?? "feature",
     body: request.body,
-    status: feedbackStatus(request),
+    status: feedbackStatus(request, repliedLast),
     unread: request.unread,
     linked: request.userId !== undefined,
     createdAt: request._creationTime,
@@ -141,10 +152,8 @@ export const mine = query({
           .take(MINE_SIZE)
       : []
     const byId = new Map([...fromInstall, ...fromAccount].map((request) => [request._id, request]))
-    return [...byId.values()]
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, MINE_SIZE)
-      .map(ownItem)
+    const newest = [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MINE_SIZE)
+    return await Promise.all(newest.map((request) => ownItem(ctx, request)))
   },
 })
 
@@ -162,7 +171,7 @@ async function threadFor(ctx: QueryCtx, who: Viewer, request: Doc<"feedbackReque
   const messages = await latestMessages(ctx, request._id)
   return {
     request: {
-      ...ownItem(request),
+      ...(await ownItem(ctx, request)),
       canLink: !!who.user,
       linkedElsewhere:
         !!who.user && request.userId !== undefined && request.userId !== who.user._id,
@@ -221,6 +230,7 @@ export const submit = mutation({
           ? args.sentryEventId
           : undefined,
       unread: false,
+      repliedLast: false,
       updatedAt: now,
       rakazoPending: true,
     })
@@ -247,7 +257,7 @@ export const reply = mutation({
     await ctx.db.patch(requestId, {
       updatedAt: Date.now(),
       rakazoPending: true,
-      repliedLast: undefined,
+      repliedLast: false,
     })
     await postCard(ctx, requestId, true)
     return null
@@ -493,7 +503,7 @@ async function tellPlayer(
   await ctx.db.insert("feedbackMessages", { requestId: request._id, from: "team", body, auto })
   await ctx.db.patch(request._id, {
     ...patch,
-    repliedLast: auto ? undefined : true,
+    repliedLast: !auto,
     unread: true,
     updatedAt: Date.now(),
   })

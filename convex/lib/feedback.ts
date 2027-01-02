@@ -137,8 +137,11 @@ export function messageAuto(message: Doc<"feedbackMessages">): FeedbackAuto | un
   return undefined
 }
 
-export function feedbackStatus(request: Doc<"feedbackRequests">) {
-  if (request.repliedLast) return "replied"
+export const isWrittenReply = (message: Doc<"feedbackMessages">) =>
+  message.from === "team" && !messageAuto(message)
+
+export function feedbackStatus(request: Doc<"feedbackRequests">, repliedLast: boolean) {
+  if (repliedLast) return "replied"
   if (request.fixedIn && !request.awaitingStore) return "fixed"
   return request.issue ? "tracked" : "sent"
 }
@@ -217,7 +220,8 @@ export function rakazoItem({ request, messages, account }: FeedbackCardInput) {
   return {
     requestId: request._id,
     turn: playerTurn(messages),
-    ...(request.kind ? { kind: request.kind } : {}),
+    // why: Rakazo has always been sent a kind; the title says when the player gave none.
+    kind: request.kind ?? "feature",
     title,
     from: account ?? "Anonymous",
     ...(app ? { app } : {}),

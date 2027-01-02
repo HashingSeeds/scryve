@@ -1064,8 +1064,8 @@ export default defineSchema({
     fixedIn: v.optional(feedbackFix),
     awaitingStore: v.optional(v.union(v.literal("ios"), v.literal("android"))),
     unread: v.boolean(),
-    // why: set while a written reply, not an automated one, is the newest message.
-    repliedLast: v.optional(v.literal(true)),
+    // why: true while a written reply, not an automated one, is the newest message. Requests from before this field lack it until their next message.
+    repliedLast: v.optional(v.boolean()),
     updatedAt: v.number(),
     rakazoPending: v.optional(v.literal(true)),
   })
