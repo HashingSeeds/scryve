@@ -526,6 +526,11 @@ export default {
     rulingsCount_one: "{{count}} aclaración",
     rulingsCount_many: "{{count}} aclaraciones",
     rulingsCount_other: "{{count}} aclaraciones",
+    smarter: {
+      downloading: "Búsqueda mejorada: {{share, percent}}",
+      needsWifi: "La búsqueda mejorada necesita red Wi-Fi",
+      ready: "Búsqueda mejorada lista",
+    },
     noResults: "Ninguna regla coincide.",
     notFound: "Esta regla no está en esta versión de las reglas.",
   },

@@ -533,6 +533,11 @@ export default {
     rulingsCount_one: "{{count}} clarification",
     rulingsCount_many: "{{count}} de clarifications",
     rulingsCount_other: "{{count}} clarifications",
+    smarter: {
+      downloading: "Recherche améliorée : {{share, percent}}",
+      needsWifi: "Recherche améliorée : Wi-Fi requis",
+      ready: "Recherche améliorée prête",
+    },
     noResults: "Aucune règle correspondante.",
     notFound: "Cette règle ne figure pas dans cette version des règles.",
   },
