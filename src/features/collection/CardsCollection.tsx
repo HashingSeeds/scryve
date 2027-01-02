@@ -131,6 +131,7 @@ import { TradeCalculatorModal } from "./TradeCalculatorModal"
 import type { OwnedCards } from "./useOwnedCards"
 import { api } from "../../../convex/_generated/api"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
+import { systemDefinition } from "../../../convex/lib/systems"
 import { canReadCardText } from "../../../modules/card-text-reader"
 
 export type CollectionSurface = "myCards" | "search"
@@ -1284,7 +1285,9 @@ function CollectionView({
               if (next) onGameChange(next)
             }}
           />
-          {isAll ? <Text size="xs" tone="dim" tx="decks:collection.moreFilters" /> : null}
+          {isAll && owned.places.some(({ game: id }) => systemDefinition(id)?.cardFilters) ? (
+            <Text size="xs" tone="dim" tx="decks:collection.moreFilters" />
+          ) : null}
         </View>
       ) : null}
       <View style={$filterSection}>
