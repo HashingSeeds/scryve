@@ -60,7 +60,7 @@ function show(routes: { key: string; name: string; params?: Record<string, strin
 
 beforeEach(() => jest.clearAllMocks())
 
-it("opens a rule as its own page, so the phone's own swipe goes back to the results", async () => {
+it("opens each rule as its own page and reports one visit", async () => {
   const results = await show([board, search])
   act(() => mockScreen.onOpenRule("704.5h", "deathtouch trample"))
   expect(router.push).toHaveBeenCalledWith({ pathname: "/rules", params: first.params })
