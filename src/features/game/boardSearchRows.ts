@@ -1,4 +1,6 @@
 import type { IconTypes } from "@/components/Icon"
+import type { FeedbackSummary } from "@/features/feedback/FeedbackSummarySource"
+import { matchesWords, supportFaqs, type SupportTarget } from "@/features/feedback/supportItems"
 import {
   type ComprehensiveRules,
   type ExcerptSegment,
@@ -9,12 +11,16 @@ import {
   ruleReferences,
   type RuleSearchResult,
 } from "@/features/rules/comprehensiveRules"
-import type { SettingsItem, SettingsItemId } from "@/features/settings/settingsItems"
+import type {
+  SettingsItem,
+  SettingsItemId,
+  SettingsSwitchId,
+} from "@/features/settings/settingsItems"
 import { translate } from "@/i18n/translate"
 
 import type { LocalCard } from "../../../convex/lib/localCards"
 
-export type BoardSearchTab = "all" | "cards" | "rules" | "settings"
+export type BoardSearchTab = "all" | "cards" | "rules" | "support" | "settings"
 export type BoardScreen =
   "history" | "account" | "settings" | "events" | "support" | "decks" | "join" | "host"
 
@@ -25,6 +31,8 @@ export type BoardSearchTarget =
   | { kind: "deck" }
   | { kind: "screen"; screen: BoardScreen }
   | { kind: "setting"; item: SettingsItemId }
+  | { kind: "switch"; item: SettingsSwitchId; on: boolean }
+  | { kind: "support"; open: SupportTarget }
   | { kind: "scan" }
   | { kind: "collection" }
 
@@ -41,6 +49,8 @@ export interface BoardSearchRow {
   detailSegments?: readonly ExcerptSegment[]
   /** why: a setting's current value or a rule's number, shown trailing and muted. */
   value?: string
+  /** why: a switch flips in the list, so its row shows its state instead of leading anywhere. */
+  on?: boolean
   /** why: a "nothing found" row only explains, so it can have nowhere to go. */
   target?: BoardSearchTarget
 }
@@ -55,6 +65,9 @@ export type BoardSearchHit = Omit<BoardSearchRow, "tag"> & {
 const MAX_ROWS = 5
 // why: in All one source could fill every row, so each gets two first; leftover slots fill from sources that still have hits.
 const PER_SOURCE_IN_ALL = 2
+
+// why: React Native reads 0 lines as no limit.
+const WHOLE_TEXT = 0
 
 const SCREEN_ICONS = {
   history: "history",
@@ -166,6 +179,69 @@ export function boardRuleRows(
   return exact > 0 ? [ruleRows[exact], ...ruleRows.filter((_, index) => index !== exact)] : ruleRows
 }
 
+function supportRows(query: string, feedback: FeedbackSummary | undefined): BoardSearchRow[] {
+  const action = (
+    key: string,
+    title: string,
+    open: SupportTarget,
+    more?: Pick<BoardSearchRow, "detail" | "value">,
+  ): BoardSearchRow => ({
+    key: `support:${key}`,
+    title,
+    ...more,
+    target: { kind: "support", open },
+  })
+  const matches = (rows: BoardSearchRow[]) =>
+    rows.filter(({ title, detail }) => matchesWords(`${title} ${detail ?? ""}`, query))
+  const rows = [
+    ...matches([
+      action("feature", translate("feedback:support.suggestFeature"), {
+        to: "suggest",
+        kind: "feature",
+      }),
+      action("bug", translate("feedback:support.reportBug"), { to: "suggest", kind: "bug" }),
+      ...(feedback?.hasFeedback
+        ? [
+            action(
+              "yourFeedback",
+              translate("feedback:support.yourFeedback"),
+              { to: "yourFeedback" },
+              {
+                value: feedback.unread
+                  ? translate("feedback:support.newCount", { count: feedback.unread })
+                  : undefined,
+              },
+            ),
+          ]
+        : []),
+    ]),
+    ...supportFaqs(query).map(({ id, question, answer }): BoardSearchRow => ({
+      key: `support:${id}`,
+      title: question,
+      detail: answer,
+      detailLines: WHOLE_TEXT,
+    })),
+    ...matches([
+      action(
+        "email",
+        translate("feedback:support.email"),
+        { to: "email" },
+        { detail: translate("feedback:support.emailDetail") },
+      ),
+    ]),
+  ]
+  return rows.length
+    ? rows
+    : [
+        { key: "nothing", title: translate("feedback:support.noMatch", { query }) },
+        action("ask", translate("feedback:support.ask", { query }), {
+          to: "suggest",
+          kind: "feature",
+          message: query,
+        }),
+      ]
+}
+
 /** why: the search's sources run as hooks, so they arrive already searched; this decides which show, in what order, and how many. */
 export function boardSearchRows({
   query,
@@ -175,6 +251,7 @@ export function boardSearchRows({
   decks,
   screens,
   settings,
+  feedback,
   scan,
 }: {
   query: string
@@ -184,6 +261,7 @@ export function boardSearchRows({
   decks: readonly string[]
   screens: readonly { screen: BoardScreen; label: string }[]
   settings: readonly SettingsItem[]
+  feedback?: FeedbackSummary
   scan: boolean
 }): BoardSearchRow[] {
   const text = query.trim()
@@ -203,8 +281,14 @@ export function boardSearchRows({
     key: `setting:${item.id}`,
     tag,
     title: item.title,
-    value: item.value,
-    target: { kind: "setting", item: item.id },
+    ...(item.on === undefined
+      ? { value: item.value, target: { kind: "setting", item: item.id } }
+      : {
+          on: item.on,
+          detail: item.helper,
+          detailLines: WHOLE_TEXT,
+          target: { kind: "switch", item: item.id, on: !item.on },
+        }),
   })
 
   if (!text) {
@@ -242,10 +326,14 @@ export function boardSearchRows({
             target: { kind: "rule" },
           },
         ]
+      case "support":
+        return supportRows(text, feedback)
       case "settings":
         return [...screen("account"), ...settings.map((item) => setting(item))]
     }
   }
+
+  if (tab === "support") return supportRows(text, feedback)
 
   if (tab !== "all") {
     const rows: BoardSearchRow[] = []
