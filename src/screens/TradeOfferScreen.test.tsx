@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
 
-import { loadTradeDraft } from "@/features/trades/tradeOffer"
+import { loadTradeDraft, saveTradeDraft } from "@/features/trades/tradeOffer"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 
@@ -21,31 +21,37 @@ jest.mock("expo-router/react-navigation", () => ({
   NavigationRouteContext: jest.requireActual("react").createContext(undefined),
 }))
 
+const printing = (name: string, setCode: string, finishes: string[]) => ({
+  game: "mtg",
+  printingId: `${name}-${setCode}`,
+  cardId: name,
+  name,
+  nameNormalized: name.toLowerCase(),
+  setCode,
+  setName: `Set ${setCode}`,
+  collectorNumber: "1",
+  finishes,
+})
+
+const openScreen = () =>
+  render(
+    <ThemeProvider>
+      <TradeOfferScreen
+        game="mtg"
+        access={{ ready: true, loading: false, request: jest.fn() }}
+        onBack={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+
 describe("TradeOfferScreen", () => {
   it("keeps both cards when two search results are tapped in quick succession", async () => {
     catalogDb.replacePrintings(
       "mtg",
-      ["Sol Ring", "Sol Talisman"].map((name) => ({
-        game: "mtg",
-        printingId: name,
-        cardId: name,
-        name,
-        nameNormalized: name.toLowerCase(),
-        setCode: "c21",
-        collectorNumber: "1",
-        finishes: ["nonfoil"],
-      })),
+      ["Sol Ring", "Sol Talisman"].map((name) => printing(name, "c21", ["nonfoil"])),
       "1",
     )
-    render(
-      <ThemeProvider>
-        <TradeOfferScreen
-          game="mtg"
-          access={{ ready: true, loading: false, request: jest.fn() }}
-          onBack={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
+    openScreen()
     fireEvent.press(screen.getByTestId("trade-search-cards"))
     fireEvent.changeText(screen.getByTestId("trade-card-search"), "sol")
     const first = await screen.findByTestId("trade-search-result-Sol Ring")
@@ -57,5 +63,25 @@ describe("TradeOfferScreen", () => {
     })
 
     expect(loadTradeDraft("mtg").text).toBe("Sol Ring\nSol Talisman")
+  })
+
+  it("never offers a finish the chosen set was not printed in", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [printing("Sol Ring", "aaa", ["nonfoil"]), printing("Sol Ring", "bbb", ["nonfoil", "foil"])],
+      "1",
+    )
+    saveTradeDraft("mtg", { text: "Sol Ring" })
+    openScreen()
+    fireEvent.press(screen.getByTestId("trade-want-row"))
+    expect(screen.getByText("Set aaa")).toBeTruthy()
+
+    fireEvent.press(screen.getByTestId("trade-want-finish-foil"))
+    expect(screen.queryByText("Set aaa")).toBeNull()
+    expect(screen.getByText("Set bbb")).toBeTruthy()
+
+    fireEvent.press(screen.getByTestId("trade-want-finish-any"))
+    fireEvent.press(screen.getByText("Set aaa"))
+    expect(screen.queryByTestId("trade-want-finish-foil")).toBeNull()
   })
 })

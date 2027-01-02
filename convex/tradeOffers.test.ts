@@ -34,7 +34,6 @@ describe("trade offers", () => {
     if (clerkSecret === undefined) delete process.env.CLERK_SECRET_KEY
     else process.env.CLERK_SECRET_KEY = clerkSecret
   })
-  // why: each share schedules its expiry a week out, and a real timer that long keeps Jest from exiting.
   beforeEach(() => jest.useFakeTimers({ advanceTimers: true }))
   afterEach(() => jest.useRealTimers())
 

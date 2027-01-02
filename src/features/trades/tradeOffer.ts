@@ -38,7 +38,6 @@ export interface TradeDraft {
   places?: readonly string[]
 }
 
-// why: one draft per device, not per account, so text typed before signing in to share is still there afterward.
 const draftKey = (game: string) => `scryve.trade.draft.v1.${game}`
 
 export function loadTradeDraft(game: string): TradeDraft {
@@ -57,17 +56,29 @@ export interface TradePlace {
   cents: number
 }
 
+const binderIds = () => new Set(listBinders().map(({ id }) => id))
+
+const placeIn = (known: ReadonlySet<string>, binderId: string | undefined) =>
+  binderId !== undefined && known.has(binderId) ? binderId : UNSORTED
+
 export function tradePlaces(game: string): TradePlace[] {
-  const totals = new Map(
-    collectionTotals([game]).map((total) => [total.binderId ?? UNSORTED, total]),
-  )
+  const known = binderIds()
+  const totals = collectionTotals([game])
   return [
     ...listBinders("binder"),
     { id: UNSORTED, name: translate("decks:collection.unsorted") },
   ].flatMap(({ id, name }) => {
-    const total = totals.get(id)
-    return total
-      ? [{ id, name, cards: total.cards, entries: total.entries, cents: total.retailCents }]
+    const here = totals.filter(({ binderId }) => placeIn(known, binderId) === id)
+    return here.length
+      ? [
+          {
+            id,
+            name,
+            cards: here.reduce((sum, { cards }) => sum + cards, 0),
+            entries: here.reduce((sum, { entries }) => sum + entries, 0),
+            cents: here.reduce((sum, { retailCents }) => sum + retailCents, 0),
+          },
+        ]
       : []
   })
 }
@@ -76,9 +87,13 @@ export const chosenPlaces = (places: readonly TradePlace[], draft: TradeDraft) =
   places.filter(({ id, name }) => (draft.places ? draft.places.includes(id) : /trade/i.test(name)))
 
 export function offeredCards(game: string, places: readonly string[]) {
+  const known = binderIds()
   const merged = new Map<string, TradeOfferCard>()
-  for (const entry of places.flatMap((binderId) =>
-    listCollectionEntries({ game, binderId: binderId || null }),
+  const stored = collectionTotals([game]).filter(({ binderId }) =>
+    places.includes(placeIn(known, binderId)),
+  )
+  for (const entry of stored.flatMap(({ binderId }) =>
+    listCollectionEntries({ game, binderId: binderId ?? null }),
   )) {
     const key = copyKey(entry).join(":")
     const same = merged.get(key)

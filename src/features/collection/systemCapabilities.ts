@@ -78,6 +78,7 @@ export interface SystemCommerceCapabilities {
   readonly finishVariantPattern?: RegExp
   readonly stores: readonly Store[]
   readonly tcgplayer?: TcgplayerProductLine
+  readonly wantsExample?: string
 }
 
 const DEFAULT_CAPABILITIES: SystemCommerceCapabilities = {
@@ -104,6 +105,7 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<
       searchSlug: "magic",
       massEntry: true,
     },
+    wantsExample: "sol ring nonfoil\nbattle angels of tyr clb",
   },
   pokemon: {
     printingsAndPrices: true,

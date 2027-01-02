@@ -55,8 +55,6 @@ import { MAX_TRADE_OFFER_CARDS, MAX_TRADE_OFFER_WANTS } from "../../convex/lib/t
 
 const SEARCH_RESULTS = 40
 const ANY = "any"
-// why: a translated example would teach words the reader can't match, since it reads names, set codes and finishes in English.
-const WANTS_EXAMPLE = "sol ring nonfoil\nbattle angels of tyr clb"
 
 type CardLine = Extract<WantLine, { kind: "card" }>
 
@@ -70,11 +68,10 @@ export function TradeOfferScreen({
   onBack: () => void
 }) {
   const { themed, theme } = useAppTheme()
-  const supported = systemCommerceCapabilities(game).printingsAndPrices
+  const { printingsAndPrices: supported, wantsExample } = systemCommerceCapabilities(game)
   const publish = useMutation(api.tradeOffers.publish)
   const collection = useCollectionRevision()
   const catalog = useCatalogSync(game, supported)
-  // why: started when search opens, this leaves players on "Loading cards…" for seconds on a phone.
   const nameIndex = useCatalogNameIndex("listPrintingNames", game, catalog.version, supported)
   const [draft, setDraft] = useState(() => loadTradeDraft(game))
   const latestDraft = useRef(draft)
@@ -216,7 +213,7 @@ export function TradeOfferScreen({
               multiline
               value={draft.text}
               onChangeText={(next) => change({ text: next })}
-              placeholder={WANTS_EXAMPLE}
+              placeholder={wantsExample ?? translate("decks:collection.searchCatalogPlaceholder")}
               accessibilityLabel={translate("decks:tradeOffer.lookingFor")}
               autoCorrect={false}
             />
@@ -523,16 +520,23 @@ function WantModal({
 }) {
   const { themed } = useAppTheme()
   const { want, printings } = line
+  const inSet = printings.filter(
+    ({ setCode }) => !want.setCode || setCode.toLowerCase() === want.setCode,
+  )
   const finishes = systemCommerceCapabilities(game).finishes.filter((finish) =>
-    printings.some((printing) => printing.finishes.includes(finish)),
+    inSet.some((printing) => printing.finishes.includes(finish)),
+  )
+  const inFinish = useMemo(
+    () => printings.filter(({ finishes }) => !want.finish || finishes.includes(want.finish)),
+    [printings, want.finish],
   )
   const sets = useMemo(() => {
     const prices = bestPriceByPrinting(
       game,
-      printings.map(({ printingId }) => printingId),
+      inFinish.map(({ printingId }) => printingId),
     )
     const bySet = new Map<string, { code: string; name: string; cents?: number }>()
-    for (const { printingId, setCode, setName } of printings) {
+    for (const { printingId, setCode, setName } of inFinish) {
       const code = setCode.toLowerCase()
       const cents = prices.get(printingId)?.cents
       const seen = bySet.get(code)
@@ -540,7 +544,7 @@ function WantModal({
       else if (cents !== undefined) seen.cents = Math.min(seen.cents ?? cents, cents)
     }
     return [...bySet.values()]
-  }, [game, printings])
+  }, [game, inFinish])
   return (
     <FullModal
       title={want.name}

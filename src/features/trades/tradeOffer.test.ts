@@ -1,4 +1,9 @@
-import { addCollectionCard, createBinder } from "@/features/collection/collectionStore"
+import {
+  addCollectionCard,
+  createBinder,
+  currentCollectionScope,
+  setCollectionScope,
+} from "@/features/collection/collectionStore"
 import { addToToBuy } from "@/features/collection/toBuyStore"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
@@ -6,9 +11,11 @@ import { localCardDb } from "@/storage/localDb"
 
 import {
   chosenPlaces,
+  loadTradeDraft,
   offeredCards,
-  tradePlaces,
+  saveTradeDraft,
   theirPicks,
+  tradePlaces,
   UNSORTED,
   yourPicks,
 } from "./tradeOffer"
@@ -42,6 +49,28 @@ describe("trade offers on this device", () => {
     expect(chosen([])).toEqual([])
   })
 
+  it("keeps a draft typed before signing in", () => {
+    const draft = { text: "Sol Ring", places: [UNSORTED] }
+    saveTradeDraft("mtg", draft)
+    const scope = currentCollectionScope()
+    setCollectionScope("account")
+    expect(loadTradeDraft("mtg")).toEqual(draft)
+    setCollectionScope(scope)
+  })
+
+  it("offers cards left in a binder another device deleted as Unsorted, and never a deck's", () => {
+    const deck = createBinder({ kind: "deck", name: "Angels" })
+    own("Skullclamp", { binderId: "deleted-elsewhere" })
+    own("Counterspell")
+    own("Sol Ring", { binderId: deck.id })
+    expect(tradePlaces("mtg")).toMatchObject([{ id: UNSORTED, cards: 2 }])
+    expect(
+      offeredCards("mtg", [UNSORTED])
+        .map(({ name }) => name)
+        .sort(),
+    ).toEqual(["Counterspell", "Skullclamp"])
+  })
+
   it("offers only the cards in the chosen places", () => {
     const trade = createBinder({ kind: "binder", name: "Trade" })
     own("Skullclamp", { binderId: trade.id })
@@ -58,10 +87,12 @@ describe("trade offers on this device", () => {
     own("Skullclamp", { finish: "foil" })
     expect(
       offeredCards("mtg", [trade.id, UNSORTED]).map(({ finish, quantity }) => [finish, quantity]),
-    ).toEqual([
-      ["nonfoil", 4],
-      ["foil", 1],
-    ])
+    ).toEqual(
+      expect.arrayContaining([
+        ["nonfoil", 4],
+        ["foil", 1],
+      ]),
+    )
   })
 
   it("finds the copy that fits a want, and suggests loose copies but not ones in a built deck", () => {
