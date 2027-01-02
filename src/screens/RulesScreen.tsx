@@ -26,7 +26,7 @@ import { CardImage } from "@/components/CardImage"
 import { CardSymbolText } from "@/components/CardSymbolText"
 import { Header, HeaderBack } from "@/components/Header"
 import { Icon } from "@/components/Icon"
-import { List, type ListRef } from "@/components/List"
+import { List } from "@/components/List"
 import { RetryableError } from "@/components/RetryableError"
 import { Screen } from "@/components/Screen"
 import { SegmentedControl } from "@/components/SegmentedControl"
@@ -110,7 +110,6 @@ type FocusedCardSelection = {
 export interface RulesScreenProps {
   source: TextRules
   system: string
-  entryKey?: string
   ruleId?: string
   glossary?: boolean
   initialQuery?: string
@@ -234,7 +233,6 @@ function homeRows(
 export function RulesScreen({
   source,
   system,
-  entryKey,
   ruleId,
   glossary,
   initialQuery,
@@ -286,27 +284,17 @@ export function RulesScreen({
     [rules, ruleId, tab, query, results, open, recent, cards, rulings, reminders],
   )
   const targetIndex = rows.findIndex((row) => row.kind === "rule" && row.target)
-  const activeEntry = entryKey ?? ruleId ?? "home"
   const searchField = useRef<ComponentRef<typeof TextField>>(null)
   const pendingAutoFocus = useRef(!ruleId && !glossary && !initialQuery)
-  const list = useRef<ListRef>(null)
-  // why: a fresh list only guesses the height of rows above the screen, so a pixel offset lands on the wrong rule.
-  const scrollPositions = useRef(new Map<string, { index: number; viewOffset: number }>())
   const section = rules && ruleId ? findRules(rules, ruleId)?.section : undefined
   const anchoredEndSpace = useMemo(
     () => (targetIndex > 0 ? { anchorIndex: targetIndex } : undefined),
     [targetIndex],
   )
   const initialScrollIndex = useMemo(
-    () =>
-      scrollPositions.current.get(activeEntry) ??
-      (targetIndex > 0 ? { index: targetIndex, viewPosition: 0 } : undefined),
-    [activeEntry, targetIndex],
+    () => (targetIndex > 0 ? { index: targetIndex, viewPosition: 0 } : undefined),
+    [targetIndex],
   )
-  useEffect(() => {
-    setPeek(undefined)
-    if (!ruleId) setRecent(recentRules(source.cacheKey))
-  }, [activeEntry, ruleId, source.cacheKey])
   useEffect(() => {
     if (section && ruleId) rememberRule(source.cacheKey, ruleId)
   }, [section, ruleId, source.cacheKey])
@@ -833,8 +821,6 @@ export function RulesScreen({
 
   const listNode = rules ? (
     <List
-      ref={list}
-      key={activeEntry}
       testID="rules-list"
       style={$flex}
       data={rows}
@@ -844,16 +830,6 @@ export function RulesScreen({
       getItemType={(row) => row.kind}
       anchoredEndSpace={anchoredEndSpace}
       initialScrollIndex={initialScrollIndex}
-      scrollEventThrottle={100}
-      onScroll={() => {
-        const state = list.current?.getState()
-        if (!state || state.start < 0) return
-        const index = state.start
-        scrollPositions.current.set(activeEntry, {
-          index,
-          viewOffset: state.positionAtIndex(index) - state.scroll,
-        })
-      }}
       keyExtractor={(row) => row.key}
       renderItem={renderRow}
       automaticallyAdjustContentInsets={false}

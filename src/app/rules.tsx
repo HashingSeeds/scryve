@@ -10,89 +10,74 @@ import { translate } from "@/i18n/translate"
 import { RulesScreen } from "@/screens/RulesScreen"
 import { captureAnalytics, RULE_PATH_LIMIT } from "@/utils/analytics"
 import { fitBackLabel } from "@/utils/useBackLabel"
-import { useCloseOnBack } from "@/utils/useCloseOnBack"
 
 const leave = () => (router.canGoBack() ? router.back() : router.replace("/"))
 
-interface HistoryEntry {
-  key: string
-  ruleId?: string
-}
+/** why: following a rule pushes another /rules page, but one visit reports one `rules_closed` with every rule opened. */
+let opened: { rule: string; query?: string; at: number }[] = []
 
 export default function RulesRoute() {
-  const { system, rule, glossary, query, mid_game, board } = useLocalSearchParams<{
+  const { system, rule, glossary, query, mid_game, board, drilled } = useLocalSearchParams<{
     system?: string
     rule?: string
     glossary?: string
     query?: string
     mid_game?: string
     board?: string
+    drilled?: string
   }>()
   const rules = useGameRules(system)
   const dismissBack = useBackToBoard()
   const navigation = useContext(NavigationContext)
   const route = useContext(NavigationRouteContext)
-  const [belowRoute, setBelowRoute] = useState<{ key: string; name: string } | undefined>(undefined)
+  const [boardBelowKey, setBoardBelowKey] = useState<string>()
+  const [previousRule, setPreviousRule] = useState<string>()
   useEffect(() => {
-    if (!navigation) {
-      setBelowRoute(undefined)
-      return
-    }
+    if (!navigation) return
     const sync = () => {
       const routes = navigation.getState()?.routes ?? []
       const index = routes.findIndex(({ key }) => key === route?.key)
-      setBelowRoute(index > 0 ? routes[index - 1] : undefined)
+      const below = index > 0 ? routes.slice(0, index) : []
+      const previous = below.at(-1)
+      const beneath = below.findLast(({ name }) => name !== "rules")
+      setBoardBelowKey(isBoardRoute(beneath) ? beneath?.key : undefined)
+      setPreviousRule(
+        previous?.name === "rules"
+          ? (previous.params as { rule?: string } | undefined)?.rule
+          : undefined,
+      )
     }
     sync()
     return navigation.addListener("state", sync)
   }, [navigation, route?.key])
-  const boardBelowKey = isBoardRoute(belowRoute) ? belowRoute?.key : undefined
   const launchedFromSearch = useRef(false)
   if (board && boardBelowKey === board && isBoardMenuOpen(boardBelowKey)) {
     launchedFromSearch.current = true
   }
   const fromSearch = launchedFromSearch.current
   const returnToGame = useCallback(() => {
-    if (boardBelowKey) requestReturnToGame(boardBelowKey)
-    dismissBack.onPress()
-  }, [boardBelowKey, dismissBack])
-  const nextId = useRef(1)
-  const [history, setHistory] = useState<readonly HistoryEntry[]>(() => [
-    { key: "root", ruleId: rule },
-  ])
+    if (!boardBelowKey) return
+    const keys = navigation?.getState()?.routes.map(({ key }) => key) ?? []
+    requestReturnToGame(boardBelowKey)
+    router.dismiss(keys.indexOf(route?.key ?? "") - keys.indexOf(boardBelowKey))
+  }, [boardBelowKey, navigation, route?.key])
   const isNative = Platform.OS !== "web"
-  const opened = useRef<{ rule: string; query?: string; at: number }[]>(
-    rule ? [{ rule, query, at: Date.now() }] : [],
-  )
-  const historyRef = useRef(history)
+  const midGame = mid_game === "1"
 
-  const requestPop = useCallback(() => {
+  const openRule = (id: string, searchQuery?: string) => {
     Keyboard.dismiss()
-    const current = historyRef.current
-    if (current.length <= 1) return
-    const next = current.slice(0, -1)
-    historyRef.current = next
-    setHistory(next)
-  }, [])
-
-  useCloseOnBack(isNative && history.length > 1, requestPop)
-
-  useEffect(() => {
-    if (!isNative) return
-    // why: an iOS edge swipe pops the whole /rules route instead of one drilled rule, so pause the stack gesture while internal history is stacked.
-    navigation?.setOptions({ gestureEnabled: history.length === 1 })
-  }, [history.length, isNative, navigation])
-
-  const openRule = useCallback((id: string, searchQuery?: string) => {
-    Keyboard.dismiss()
-    const current = historyRef.current
-    if (current[current.length - 1]?.ruleId === id) return
-    opened.current.push({ rule: id, query: searchQuery, at: Date.now() })
-    const key = `${id}-${nextId.current++}`
-    const next = [...current, { key, ruleId: id }]
-    historyRef.current = next
-    setHistory(next)
-  }, [])
+    if (id === rule || navigation?.isFocused() === false) return
+    opened.push({ rule: id, query: searchQuery, at: Date.now() })
+    router.push({
+      pathname: "/rules",
+      params: {
+        system: activeSystem,
+        rule: id,
+        drilled: "1",
+        ...(midGame ? { mid_game: "1" } : {}),
+      },
+    })
+  }
 
   const linkHandled = useRef(false)
   useEffect(() => {
@@ -111,17 +96,19 @@ export default function RulesRoute() {
 
   const source = rules?.kind === "text" ? rules : GAME_RULES.mtg
   const activeSystem = rules && system ? system : "mtg"
-  const glossaryOpen = glossary !== undefined
-  const midGame = mid_game === "1"
   const closing = useRef({ system: activeSystem, midGame, report: false })
   closing.current = {
     system: activeSystem,
     midGame,
-    report: isNative && rules?.kind !== "link",
+    report: isNative && !drilled && rules?.kind !== "link",
   }
-  useEffect(
-    () => () => {
-      const path = opened.current
+  const visit = useRef({ rule, query, drilled })
+  useEffect(() => {
+    const first = visit.current
+    if (!first.drilled)
+      opened = first.rule ? [{ rule: first.rule, query: first.query, at: Date.now() }] : []
+    return () => {
+      const path = opened
       const first = path[0]
       const last = path[path.length - 1]
       if (!first || !last || !closing.current.report) return
@@ -140,37 +127,28 @@ export default function RulesRoute() {
         mid_game: closing.current.midGame,
         search_surface: "rules",
       })
-    },
-    [],
-  )
+    }
+  }, [])
 
   if (rules?.kind === "link") return null
 
-  const top = history[history.length - 1]
-  const previous = history.length > 1 ? history[history.length - 2] : undefined
-  const back = previous
-    ? {
-        label: previous.ruleId
-          ? fitBackLabel(previous.ruleId)
-          : translate("common:appNavigation.rules"),
-        onPress: requestPop,
-      }
+  const back = previousRule
+    ? { ...dismissBack, label: fitBackLabel(previousRule) }
     : fromSearch
-      ? { label: translate("common:appNavigation.search"), onPress: dismissBack.onPress }
+      ? { ...dismissBack, label: translate("common:appNavigation.search") }
       : dismissBack
-  const showReturnToGame = isNative && Boolean(boardBelowKey) && (fromSearch || history.length > 1)
+  const showReturnToGame = isNative && Boolean(boardBelowKey) && (fromSearch || Boolean(drilled))
 
   return (
     <RulesScreen
       key={source.cacheKey}
       source={source}
       system={activeSystem}
-      entryKey={top?.key}
-      ruleId={top?.ruleId}
-      glossary={history.length === 1 ? glossaryOpen : false}
-      initialQuery={history.length === 1 ? query : undefined}
+      ruleId={rule}
+      glossary={glossary !== undefined}
+      initialQuery={query}
       back={back}
-      showBackLabelOnAndroid={Boolean(previous || fromSearch)}
+      showBackLabelOnAndroid={Boolean(drilled || fromSearch)}
       onOpenRule={openRule}
       onReturnToGame={showReturnToGame ? returnToGame : undefined}
       onCards={
