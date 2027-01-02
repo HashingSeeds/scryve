@@ -13,18 +13,17 @@ import { fitBackLabel } from "@/utils/useBackLabel"
 
 const leave = () => (router.canGoBack() ? router.back() : router.replace("/"))
 
-/** why: following a rule pushes another /rules page, but one visit reports one `rules_closed` with every rule opened. */
-let opened: { rule: string; query?: string; at: number }[] = []
+const rulesOpenedByVisit = new Map<string, { rule: string; query?: string; at: number }[]>()
 
 export default function RulesRoute() {
-  const { system, rule, glossary, query, mid_game, board, drilled } = useLocalSearchParams<{
+  const { system, rule, glossary, query, mid_game, board, visit } = useLocalSearchParams<{
     system?: string
     rule?: string
     glossary?: string
     query?: string
     mid_game?: string
     board?: string
-    drilled?: string
+    visit?: string
   }>()
   const rules = useGameRules(system)
   const dismissBack = useBackToBoard()
@@ -62,18 +61,19 @@ export default function RulesRoute() {
     router.dismiss(keys.indexOf(route?.key ?? "") - keys.indexOf(boardBelowKey))
   }, [boardBelowKey, navigation, route?.key])
   const isNative = Platform.OS !== "web"
+  const visitKey = visit ?? route?.key ?? ""
   const midGame = mid_game === "1"
 
   const openRule = (id: string, searchQuery?: string) => {
     Keyboard.dismiss()
     if (id === rule || navigation?.isFocused() === false) return
-    opened.push({ rule: id, query: searchQuery, at: Date.now() })
+    rulesOpenedByVisit.get(visitKey)?.push({ rule: id, query: searchQuery, at: Date.now() })
     router.push({
       pathname: "/rules",
       params: {
         system: activeSystem,
         rule: id,
-        drilled: "1",
+        visit: visitKey,
         ...(midGame ? { mid_game: "1" } : {}),
       },
     })
@@ -100,15 +100,16 @@ export default function RulesRoute() {
   closing.current = {
     system: activeSystem,
     midGame,
-    report: isNative && !drilled && rules?.kind !== "link",
+    report: isNative && rules?.kind !== "link",
   }
-  const visit = useRef({ rule, query, drilled })
+  const start = useRef({ rule, query, visit, visitKey })
   useEffect(() => {
-    const first = visit.current
-    if (!first.drilled)
-      opened = first.rule ? [{ rule: first.rule, query: first.query, at: Date.now() }] : []
+    const { rule, query, visit, visitKey } = start.current
+    if (visit) return
+    const path = rule ? [{ rule, query, at: Date.now() }] : []
+    rulesOpenedByVisit.set(visitKey, path)
     return () => {
-      const path = opened
+      rulesOpenedByVisit.delete(visitKey)
       const first = path[0]
       const last = path[path.length - 1]
       if (!first || !last || !closing.current.report) return
@@ -137,7 +138,7 @@ export default function RulesRoute() {
     : fromSearch
       ? { ...dismissBack, label: translate("common:appNavigation.search") }
       : dismissBack
-  const showReturnToGame = isNative && Boolean(boardBelowKey) && (fromSearch || Boolean(drilled))
+  const showReturnToGame = isNative && Boolean(boardBelowKey) && (fromSearch || Boolean(visit))
 
   return (
     <RulesScreen
@@ -148,7 +149,7 @@ export default function RulesRoute() {
       glossary={glossary !== undefined}
       initialQuery={query}
       back={back}
-      showBackLabelOnAndroid={Boolean(drilled || fromSearch)}
+      showBackLabelOnAndroid={Boolean(visit || fromSearch)}
       onOpenRule={openRule}
       onReturnToGame={showReturnToGame ? returnToGame : undefined}
       onCards={

@@ -33,12 +33,12 @@ const search = { key: "search", name: "rules", params: { system: "mtg" } }
 const first = {
   key: "first",
   name: "rules",
-  params: { system: "mtg", rule: "704.5h", drilled: "1" },
+  params: { system: "mtg", rule: "704.5h", visit: "search" },
 }
 const second = {
   key: "second",
   name: "rules",
-  params: { system: "mtg", rule: "702.2", drilled: "1" },
+  params: { system: "mtg", rule: "702.2", visit: "search" },
 }
 
 function show(routes: { key: string; name: string; params?: Record<string, string> }[]) {
@@ -75,6 +75,22 @@ it("opens each rule as its own page and reports one visit", async () => {
     "rules_closed",
     expect.objectContaining({ open_count: 2, rule_path: "704.5h,702.2" }),
   )
+})
+
+it("keeps two visits open at once apart", async () => {
+  const results = await show([board, search])
+  act(() => mockScreen.onOpenRule("704.5h"))
+  const other = await show([
+    board,
+    search,
+    { key: "other", name: "rules", params: { rule: "100.1" } },
+  ])
+  await other.unmount()
+  await results.unmount()
+  expect(jest.mocked(captureAnalytics).mock.calls.map(([, event]) => event)).toEqual([
+    expect.objectContaining({ rule_path: "100.1" }),
+    expect.objectContaining({ rule_path: "704.5h" }),
+  ])
 })
 
 it("names the rule behind it and returns past every open rule to the game", async () => {
