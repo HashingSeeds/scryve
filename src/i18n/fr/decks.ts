@@ -460,7 +460,9 @@ export default {
     matching: {
       downloading: "Reconnaissance améliorée : {{share, percent}}",
       needsWifi: "Reconnaissance améliorée : Wi-Fi requis",
+      useMobileData: "Utiliser les données mobiles ({{megabytes}} Mo)",
       ready: "Reconnaissance améliorée prête",
+      failed: "Téléchargement interrompu",
     },
     unsure: "Tenez la carte à plat",
     same: "Touchez pour une autre",

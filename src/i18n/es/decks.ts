@@ -454,7 +454,9 @@ export default {
     matching: {
       downloading: "Mejor detección: {{share, percent}}",
       needsWifi: "Mejor detección necesita red Wi-Fi",
+      useMobileData: "Usar datos móviles ({{megabytes}} MB)",
       ready: "Mejor detección lista",
+      failed: "Descarga detenida",
     },
     unsure: "Mantén la carta plana",
     same: "Toca para añadir otra",

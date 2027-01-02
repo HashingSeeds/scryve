@@ -435,7 +435,9 @@ export default {
     matching: {
       downloading: "高精度照合：{{share, percent}}",
       needsWifi: "高精度照合にはWi-Fiが必要です",
+      useMobileData: "モバイル通信を使う（{{megabytes}} MB）",
       ready: "高精度照合の準備完了",
+      failed: "ダウンロードが停止しました",
     },
     unsure: "カードを平らにしてください",
     same: "タップでもう1枚",

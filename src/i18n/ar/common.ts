@@ -22,10 +22,6 @@ export default {
     heading: "لا يوجد شيء هنا بعد",
     content: "لم يتم العثور على بيانات. جرّب التحديث أو إعادة تشغيل التطبيق.",
   },
-  gameFiles: {
-    useMobileData: "استخدام بيانات الجوال ({{megabytes}} ميجابايت)",
-    failed: "توقف التنزيل",
-  },
   appMenu: {
     menu: "القائمة",
     menuUpdateReady: "القائمة، تحديث جاهز",

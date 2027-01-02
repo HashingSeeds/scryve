@@ -90,14 +90,14 @@ export function GameFilesProgress({ files, game, copy, colors, style }: GameFile
       <Text
         size="xs"
         style={[$text, { color: colors.dim }]}
-        tx={paused ? copy.needsWifi : "common:gameFiles.failed"}
+        tx={paused ? copy.needsWifi : "decks:cardScan.matching.failed"}
       />
       {paused ? (
         <Text
           size="xs"
           weight="semiBold"
           style={[$text, { color: colors.text }]}
-          tx="common:gameFiles.useMobileData"
+          tx="decks:cardScan.matching.useMobileData"
           txOptions={{ megabytes: Math.ceil(download.total / 1e6) }}
         />
       ) : (

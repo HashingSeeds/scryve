@@ -433,7 +433,9 @@ export default {
     matching: {
       downloading: "बेहतर मैचिंग: {{share, percent}}",
       needsWifi: "बेहतर मैचिंग के लिए Wi-Fi चाहिए",
+      useMobileData: "मोबाइल डेटा इस्तेमाल करें ({{megabytes}} एमबी)",
       ready: "बेहतर मैचिंग तैयार है",
+      failed: "डाउनलोड रुक गया",
     },
     unsure: "कार्ड सपाट रखें",
     same: "एक और के लिए टैप करें",

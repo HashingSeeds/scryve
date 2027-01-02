@@ -22,10 +22,6 @@ export default {
     heading: "まだ何もありません",
     content: "データが見つかりません。更新するか、アプリを再読み込みしてください。",
   },
-  gameFiles: {
-    useMobileData: "モバイルデータを使用（{{megabytes}}MB）",
-    failed: "ダウンロードが停止しました",
-  },
   appMenu: {
     menu: "メニュー",
     menuUpdateReady: "メニュー、アップデートの準備完了",

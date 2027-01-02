@@ -22,10 +22,6 @@ export default {
     heading: "Aún no hay nada",
     content: "No se encontraron datos. Prueba a actualizar o a reiniciar la app.",
   },
-  gameFiles: {
-    useMobileData: "Usar datos móviles ({{megabytes}} MB)",
-    failed: "Descarga detenida",
-  },
   appMenu: {
     menu: "Menú",
     menuUpdateReady: "Menú, actualización lista",
