@@ -38,7 +38,7 @@ export function Switch(props: SwitchToggleProps) {
   return <Toggle accessibilityRole="switch" {...rest} ToggleInput={switchInput} />
 }
 
-function SwitchInput(props: SwitchInputProps) {
+export function SwitchInput(props: SwitchInputProps) {
   const {
     on,
     status,

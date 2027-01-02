@@ -32,6 +32,7 @@ import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
 import { Icon, PressableIcon } from "@/components/Icon"
 import { List } from "@/components/List"
 import { SectionHeader } from "@/components/NumberLane"
+import { Portal, type PortalHandle } from "@/components/Portal"
 import { RetryableError } from "@/components/RetryableError"
 import { Screen } from "@/components/Screen"
 import { SegmentedControl } from "@/components/SegmentedControl"
@@ -214,6 +215,10 @@ export type CardSearchCollection = {
   hideGameFilters?: boolean
   /** why: System and Sort live in the filter dialog with the filter rules, per the page design. */
   filterExtras?: ReactNode
+  /** why: the collection remounts this screen when a system is picked in the filter dialog, so it keeps the dialog's open state. */
+  filtersOpen?: boolean
+  onFiltersOpen?: (open: boolean) => void
+  filtersHost?: PortalHandle
   /** why: non-default collection filter choices (such as Sort) count on the Filters chip and clear with Clear all. */
   extraFilterCount?: number
   onClearFilters?: () => void
@@ -642,7 +647,9 @@ export function CardSearch({
     return options.length !== starting.length || options.some((o) => !starting.includes(o))
   })
   const needsKeywords = (picked.keyword?.length ?? 0) > 0
-  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [ownFiltersOpen, setOwnFiltersOpen] = useState(false)
+  const filtersOpen = collection?.filtersOpen ?? ownFiltersOpen
+  const setFiltersOpen = collection?.onFiltersOpen ?? setOwnFiltersOpen
   const [filterActionsHeight, setFilterActionsHeight] = useState(0)
   // why: the sheet's groups skip renders their picks didn't change, so their handlers keep one identity.
   const stable = useStableCallbacks()
@@ -2231,6 +2238,83 @@ export function CardSearch({
         ? collectionGameLabel(game)
         : translate(lookup ? "decks:cardSearch.lookupTitle" : "decks:cardSearch.title")
 
+  const filterDialog = filtersOpen ? (
+    <DialogCard
+      visible
+      onClose={closeFilters}
+      dialogTestID="card-filters-dialog"
+      backdropAccessibilityLabel={translate(
+        choosingCommander ? "decks:cardSearch.dismissFilters" : "decks:shelf.dismissFilters",
+      )}
+    >
+      <Text preset="subheading" tx="decks:filters.label" />
+      <KeyboardAwareScrollView
+        style={themed($sheetScroll)}
+        contentContainerStyle={themed([$sheetScrollContent, $filterBody])}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        // why: the dialog keeps its buttons above the keyboard, so a field scrolls clear of those and of the dialog's gap, padding and margin.
+        bottomOffset={SUGGESTIONS_BELOW_FIELD + filterActionsHeight + 3 * theme.spacing.lg}
+      >
+        {collection?.filterExtras}
+        {filterSectionGroups.some(({ heading }) => heading.id === COLORS_BEFORE)
+          ? null
+          : colorSection}
+        {filterSectionGroups.map(({ heading, filters }) => [
+          heading.id === COLORS_BEFORE ? colorSection : null,
+          <View key={heading.id} style={$filterSection}>
+            {filters.map((filter, index) => (
+              <CardFilterGroup
+                key={filter.id}
+                game={game}
+                filter={filter}
+                heading={index === 0 ? cardFilterLabel(heading) : undefined}
+                color={sectionColor(heading.id)}
+                options={
+                  filter.options === "cards"
+                    ? filterOptions(magicCards, cardFilters, filter.id, picked.format)
+                    : filter.options === "range"
+                      ? NO_OPTIONS
+                      : filter.options
+                }
+                optionLabel={stable(`label:${filter.id}`, (option: string) => {
+                  const color =
+                    filter.id === "manaCost"
+                      ? SEARCH_COLORS.find((symbol) => symbol === option)
+                      : undefined
+                  return color ? colorLabel(color) : cardFilterOptionLabel(game, filter.id, option)
+                })}
+                picked={picked[filter.id] ?? NO_OPTIONS}
+                onChange={stable(`pick:${filter.id}`, (options: readonly string[]) =>
+                  changeQuery({ filters: { ...picked, [filter.id]: options } }),
+                )}
+              />
+            ))}
+          </View>,
+        ])}
+      </KeyboardAwareScrollView>
+      <View
+        style={themed($dialogActions)}
+        onLayout={(event) => setFilterActionsHeight(event.nativeEvent.layout.height)}
+      >
+        <Button
+          style={themed($dialogButton)}
+          tx="decks:cardSearch.clearAll"
+          onPress={() => {
+            changeQuery({ filters: startingPicked, colors: [] }, startingFilters.colorMatch)
+            collection?.onClearFilters?.()
+          }}
+        />
+        <Button
+          style={themed($dialogButton)}
+          preset="primary"
+          tx="common:done"
+          onPress={closeFilters}
+        />
+      </View>
+    </DialogCard>
+  ) : null
+
   const content = (
     <>
       <Screen
@@ -2771,84 +2855,11 @@ export function CardSearch({
           }
         />
       </Screen>
-      {filtersOpen ? (
-        <DialogCard
-          visible
-          onClose={closeFilters}
-          dialogTestID="card-filters-dialog"
-          backdropAccessibilityLabel={translate(
-            choosingCommander ? "decks:cardSearch.dismissFilters" : "decks:shelf.dismissFilters",
-          )}
-        >
-          <Text preset="subheading" tx="decks:filters.label" />
-          <KeyboardAwareScrollView
-            style={themed($sheetScroll)}
-            contentContainerStyle={themed([$sheetScrollContent, $filterBody])}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            // why: the dialog keeps its buttons above the keyboard, so a field scrolls clear of those and of the dialog's gap, padding and margin.
-            bottomOffset={SUGGESTIONS_BELOW_FIELD + filterActionsHeight + 3 * theme.spacing.lg}
-          >
-            {collection?.filterExtras}
-            {filterSectionGroups.some(({ heading }) => heading.id === COLORS_BEFORE)
-              ? null
-              : colorSection}
-            {filterSectionGroups.map(({ heading, filters }) => [
-              heading.id === COLORS_BEFORE ? colorSection : null,
-              <View key={heading.id} style={$filterSection}>
-                {filters.map((filter, index) => (
-                  <CardFilterGroup
-                    key={filter.id}
-                    game={game}
-                    filter={filter}
-                    heading={index === 0 ? cardFilterLabel(heading) : undefined}
-                    color={sectionColor(heading.id)}
-                    options={
-                      filter.options === "cards"
-                        ? filterOptions(magicCards, cardFilters, filter.id, picked.format)
-                        : filter.options === "range"
-                          ? NO_OPTIONS
-                          : filter.options
-                    }
-                    optionLabel={stable(`label:${filter.id}`, (option: string) => {
-                      const color =
-                        filter.id === "manaCost"
-                          ? SEARCH_COLORS.find((symbol) => symbol === option)
-                          : undefined
-                      return color
-                        ? colorLabel(color)
-                        : cardFilterOptionLabel(game, filter.id, option)
-                    })}
-                    picked={picked[filter.id] ?? NO_OPTIONS}
-                    onChange={stable(`pick:${filter.id}`, (options: readonly string[]) =>
-                      changeQuery({ filters: { ...picked, [filter.id]: options } }),
-                    )}
-                  />
-                ))}
-              </View>,
-            ])}
-          </KeyboardAwareScrollView>
-          <View
-            style={themed($dialogActions)}
-            onLayout={(event) => setFilterActionsHeight(event.nativeEvent.layout.height)}
-          >
-            <Button
-              style={themed($dialogButton)}
-              tx="decks:cardSearch.clearAll"
-              onPress={() => {
-                changeQuery({ filters: startingPicked, colors: [] }, startingFilters.colorMatch)
-                collection?.onClearFilters?.()
-              }}
-            />
-            <Button
-              style={themed($dialogButton)}
-              preset="primary"
-              tx="common:done"
-              onPress={closeFilters}
-            />
-          </View>
-        </DialogCard>
-      ) : null}
+      {collection?.filtersHost ? (
+        <Portal host={collection.filtersHost}>{filterDialog}</Portal>
+      ) : (
+        filterDialog
+      )}
       <DeckActionsSheet
         testID="deck-scan-intent-sheet"
         visible={askingIntent}

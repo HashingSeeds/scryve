@@ -16,6 +16,6 @@ export function useScanModel(game: string) {
   useEffect(() => scanModelFiles.opened(game), [game])
   return useMemo(() => {
     const uris = installed && scanModelFiles.uris(installed, game)
-    return uris && { model: uris.model, cards: uris.file }
+    return uris && { model: uris.model, coreMl: uris.coreMl, cards: uris.file }
   }, [installed, game])
 }
