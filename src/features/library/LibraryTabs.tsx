@@ -32,6 +32,7 @@ import {
   scanStart,
 } from "@/features/collection/CollectionScanner"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
+import { TabActiveContext } from "@/features/collection/tabActive"
 import { useEventsEntry } from "@/features/events/openEvents"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { playSystemFormat, playSystemId } from "@/features/game/playSystems"
@@ -149,37 +150,37 @@ export function LibraryTabs({
           // why: a tab not yet opened renders at idle priority while hidden, so its first tap only shows it; once opened it stays mounted, since hiding it again would drop its Convex subscriptions.
           <Activity key={id} mode={opened.has(id) ? "visible" : "hidden"}>
             <TabPane id={id} {...panes}>
-              {id === "cards" ? (
-                <MyCardsTab
-                  active={focused && tab === "cards"}
-                  back={back}
-                  system={myCardsSystem}
-                  scanning={Boolean(scanner)}
-                  onScan={scanInto}
-                  ownerId={account.ownerId}
-                  canSharePullList={Boolean(account.isSignedIn)}
-                  onRequestSignIn={account.requestSignIn}
-                  headerUtility={headerUtility}
-                  onSystemChange={setMyCardsSystem}
-                />
-              ) : (
-                <SearchTab
-                  active={focused && tab === "search"}
-                  back={back}
-                  system={searchGame}
-                  initialQuery={linkedQuery}
-                  scanning={Boolean(scanner)}
-                  onScan={scanInto}
-                  headerUtility={headerUtility}
-                  onSystemChange={changeSearchGame}
-                />
-              )}
+              <TabActiveContext value={focused && tab === id}>
+                {id === "cards" ? (
+                  <MyCardsTab
+                    back={back}
+                    system={myCardsSystem}
+                    scanning={Boolean(scanner)}
+                    onScan={scanInto}
+                    ownerId={account.ownerId}
+                    canSharePullList={Boolean(account.isSignedIn)}
+                    onRequestSignIn={account.requestSignIn}
+                    headerUtility={headerUtility}
+                    onSystemChange={setMyCardsSystem}
+                  />
+                ) : (
+                  <SearchTab
+                    back={back}
+                    system={searchGame}
+                    initialQuery={linkedQuery}
+                    scanning={Boolean(scanner)}
+                    onScan={scanInto}
+                    headerUtility={headerUtility}
+                    onSystemChange={changeSearchGame}
+                  />
+                )}
+              </TabActiveContext>
             </TabPane>
           </Activity>
         ))}
         {historyOpened ? (
           <TabPane id="history" {...panes}>
-            <HistoryTab
+            <MemoHistoryTab
               back={back}
               headerRight={headerUtility}
               initialSource={historySource}
@@ -259,7 +260,6 @@ function TabPane({
 }
 
 const MyCardsTab = memo(function MyCardsTab({
-  active,
   back,
   system,
   scanning,
@@ -270,7 +270,6 @@ const MyCardsTab = memo(function MyCardsTab({
   headerUtility,
   onSystemChange,
 }: {
-  active: boolean
   back: BackAction
   system: CollectionSystem
   scanning: boolean
@@ -336,7 +335,6 @@ const MyCardsTab = memo(function MyCardsTab({
   return (
     <CardsCollection
       surface="myCards"
-      active={active}
       back={back}
       game={system}
       scanning={scanning}
@@ -354,8 +352,9 @@ const MyCardsTab = memo(function MyCardsTab({
   )
 })
 
+const MemoHistoryTab = memo(HistoryTab)
+
 const SearchTab = memo(function SearchTab({
-  active,
   back,
   system,
   initialQuery,
@@ -364,7 +363,6 @@ const SearchTab = memo(function SearchTab({
   headerUtility,
   onSystemChange,
 }: {
-  active: boolean
   back: BackAction
   system: CollectionGame
   initialQuery?: string
@@ -386,7 +384,6 @@ const SearchTab = memo(function SearchTab({
       onGameChange={(next) => {
         if (next !== "all") onSystemChange(next)
       }}
-      active={active}
     />
   )
 })
@@ -396,7 +393,7 @@ const TAB_FADE_MS = 150
 const PRELOADED_TABS: readonly ("cards" | "search")[] = ["cards", "search"]
 
 /** why: lazy, because EventsTab reaches CloudScreen and Clerk, which jest-expo can't parse when testing other tabs. */
-function LazyEventsTab(props: {
+const LazyEventsTab = memo(function LazyEventsTab(props: {
   back: BackAction
   headerRight?: ReactElement
   inTabBar?: boolean
@@ -404,7 +401,7 @@ function LazyEventsTab(props: {
   const { EventsTab } =
     require("@/features/events/EventsTab") as typeof import("@/features/events/EventsTab")
   return <EventsTab {...props} />
-}
+})
 
 const $fill: ViewStyle = { flex: 1 }
 const $onTop: ViewStyle = { zIndex: 1 }
