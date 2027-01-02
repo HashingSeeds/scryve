@@ -51,6 +51,9 @@ private fun msBetweenReads(heat: String) = when (heat) {
   "serious" -> 280L
   else -> 450L
 }
+// why: a fast phone would spend the time it saves on more reads and stay as hot. This counts from start to
+// start, so a phone whose reads already take longer never waits.
+private const val MS_BETWEEN_CARD_READS = 270L
 private val ANALYSIS_SIZE = Size(1280, 960)
 private const val DETECTION_SHORT_SIDE = 200
 private const val READ_MARGIN = 0.04f
@@ -85,6 +88,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private var useCases: UseCaseGroup? = null
   private var lastLookAt = 0L
   private var lastReadAt = 0L
+  private var lastCardReadAt = 0L
   @Volatile private var reading = false
   private var released = false
   private var plane = ByteArray(0)
@@ -456,7 +460,9 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       frame.close()
       return
     }
-    val readDue = !reading && now - lastReadAt >= readEveryMs
+    val readDue = !reading &&
+      now - lastReadAt >= readEveryMs &&
+      now - lastCardReadAt >= MS_BETWEEN_CARD_READS
     if (!readDue && (edgeModel == null || !showingCard)) {
       frame.close()
       return
@@ -616,6 +622,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       val open = AtomicBoolean(true)
       val closeFrame = { if (open.getAndSet(false)) frame.close() }
       reading = true
+      lastCardReadAt = now
       // why: leaving the scanner can shut the executor down first, and a throw here would leave the frame open.
       val matching: Task<Map<String, Any>?> = precomputedMatch?.let { fields ->
         runCatching {
