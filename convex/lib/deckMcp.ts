@@ -1,6 +1,7 @@
 import { ConvexError } from "convex/values"
 
 import { handleMcp, McpInvalidParams, mcpJson, mcpText, type McpTool } from "./mcp"
+import type { CardPriceCondition, CardPriceFinish, PricePrintingSelector } from "./mtgCardPrices"
 
 const MAX_DECK_NAME_LENGTH = 80
 const MAX_DECK_FORMAT_LENGTH = 32
@@ -128,20 +129,37 @@ export const DECK_MCP_TOOLS = [
   {
     name: "price_cards",
     description:
-      "Look up TCGPlayer market prices (USD, lowest near-mint nonfoil and foil across printings) for up to 25 Magic cards, using the same price pack as the Scryve app, with TCGPlayer product links.",
+      "Look up TCGPlayer market prices in USD for up to 25 Magic cards using the same price pack as the Scryve app. Per card you can set finish (nonfoil default, foil, etched), condition (NM default, LP, MP, HP, DMG), and an exact printing by scryfallId or setCode plus collectorNumber. Without a printing it picks the cheapest printing for that finish. Use get_deck's card printingId as printing.scryfallId to price that exact printing.",
     annotations: { title: "Price cards", readOnlyHint: true },
     inputSchema: {
       type: "object",
       properties: {
-        names: {
+        cards: {
           type: "array",
-          items: { type: "string", minLength: 1, maxLength: 200 },
           minItems: 1,
           maxItems: 25,
-          description: "Exact card names",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string", minLength: 1, maxLength: 200 },
+              finish: { type: "string", enum: ["nonfoil", "foil", "etched"] },
+              condition: { type: "string", enum: ["NM", "LP", "MP", "HP", "DMG"] },
+              printing: {
+                type: "object",
+                properties: {
+                  scryfallId: { type: "string", minLength: 1 },
+                  setCode: { type: "string", minLength: 1, maxLength: 20 },
+                  collectorNumber: { type: "string", minLength: 1, maxLength: 40 },
+                },
+                additionalProperties: false,
+              },
+            },
+            required: ["name"],
+            additionalProperties: false,
+          },
         },
       },
-      required: ["names"],
+      required: ["cards"],
       additionalProperties: false,
     },
   },
@@ -202,6 +220,13 @@ export type DeckCardEdit = {
   board?: DeckBoard
 }
 
+export type PriceCardRequest = {
+  name: string
+  condition: CardPriceCondition
+  finish: CardPriceFinish
+  printing?: PricePrintingSelector
+}
+
 export type DeckMcpCall =
   | { name: "list_decks" }
   | { name: "get_deck"; deckId: string; versionId?: string }
@@ -217,7 +242,7 @@ export type DeckMcpCall =
       onlyDeckColors?: boolean
       limit: number
     }
-  | { name: "price_cards"; names: string[] }
+  | { name: "price_cards"; cards: PriceCardRequest[] }
   | {
       name: "create_deck"
       deckName: string
@@ -422,6 +447,57 @@ function parseCardEdits(value: unknown, field: string): DeckCardEdit[] {
   })
 }
 
+const PRICE_CONDITIONS: readonly CardPriceCondition[] = ["NM", "LP", "MP", "HP", "DMG"]
+const PRICE_FINISHES: readonly CardPriceFinish[] = ["nonfoil", "foil", "etched"]
+
+function parsePriceCards(value: unknown): PriceCardRequest[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 25)
+    throw new McpInvalidParams("cards must be an array of 1-25 cards")
+  return value.map((item) => {
+    if (typeof item !== "object" || item === null || Array.isArray(item))
+      throw new McpInvalidParams("cards entries must be card objects")
+    const record = item as Record<string, unknown>
+    const name = requireString(record, "name", 200)
+    const finish = record.finish ?? "nonfoil"
+    if (typeof finish !== "string" || !PRICE_FINISHES.includes(finish as CardPriceFinish))
+      throw new McpInvalidParams("finish must be nonfoil, foil, or etched")
+    const condition = record.condition ?? "NM"
+    if (
+      typeof condition !== "string" ||
+      !PRICE_CONDITIONS.includes(condition as CardPriceCondition)
+    )
+      throw new McpInvalidParams("condition must be NM, LP, MP, HP, or DMG")
+    let printing: PricePrintingSelector | undefined
+    const rawPrinting = record.printing
+    if (rawPrinting !== undefined) {
+      if (typeof rawPrinting !== "object" || rawPrinting === null || Array.isArray(rawPrinting))
+        throw new McpInvalidParams("printing must be an object")
+      const selector = rawPrinting as Record<string, unknown>
+      if (typeof selector.scryfallId === "string" && selector.scryfallId.trim()) {
+        printing = { scryfallId: selector.scryfallId.trim() }
+      } else if (
+        typeof selector.setCode === "string" &&
+        selector.setCode.trim() &&
+        typeof selector.collectorNumber === "string" &&
+        selector.collectorNumber.trim()
+      ) {
+        printing = {
+          setCode: selector.setCode.trim(),
+          collectorNumber: selector.collectorNumber.trim(),
+        }
+      } else {
+        throw new McpInvalidParams("printing needs scryfallId or both setCode and collectorNumber")
+      }
+    }
+    return {
+      name,
+      condition: condition as CardPriceCondition,
+      finish: finish as CardPriceFinish,
+      ...(printing === undefined ? {} : { printing }),
+    }
+  })
+}
+
 function parseCall(toolName: string, args: Record<string, unknown>): DeckMcpCall {
   switch (toolName) {
     case "list_decks":
@@ -489,7 +565,7 @@ function parseCall(toolName: string, args: Record<string, unknown>): DeckMcpCall
       }
     }
     case "price_cards":
-      return { name: "price_cards", names: uniqueNames(args.names, "names", 25) }
+      return { name: "price_cards", cards: parsePriceCards(args.cards) }
     case "create_deck": {
       const note = optionalString(args, "note", MAX_DECK_NOTE_LENGTH)
       const game = args.game === undefined ? undefined : requireString(args, "game", 40)

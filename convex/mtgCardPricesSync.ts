@@ -38,7 +38,7 @@ async function loadPriceIndex(): Promise<{
   const cards = buildMtgCardPriceRows(printings.printings, prices.prices)
   if (cards.length < MIN_PRICED_CARDS)
     throw new Error(`Refusing to index ${cards.length} priced cards`)
-  return { version: `${prices.version}|${prices.asOf}`, asOf: prices.asOf, cards }
+  return { version: `printings-v2|${prices.version}|${prices.asOf}`, asOf: prices.asOf, cards }
 }
 
 /** why: Node, because the two app price packs are about 40 MB of JSON, past the default runtime's memory cap. */

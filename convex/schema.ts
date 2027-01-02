@@ -8,7 +8,7 @@ import { feedbackFix, feedbackKind } from "./lib/feedback"
 import { gameRecapValidator } from "./lib/gameRecap"
 import { lifeEditingValidator } from "./lib/gameRules"
 import { playerGridLayoutValidator } from "./lib/layouts"
-import { cardPriceQuoteValidator } from "./lib/mtgCardPrices"
+import { cardPricePrintingValidator } from "./lib/mtgCardPrices"
 import {
   firstChoiceReasonValidator,
   firstPlayerModeValidator,
@@ -884,8 +884,7 @@ export default defineSchema({
     asOf: v.number(),
     name: v.string(),
     nameKey: v.string(),
-    nonfoil: v.optional(cardPriceQuoteValidator),
-    foil: v.optional(cardPriceQuoteValidator),
+    printings: v.array(cardPricePrintingValidator),
   }).index("by_name_key", ["nameKey"]),
 
   scryfallImageFallbacks: defineTable({

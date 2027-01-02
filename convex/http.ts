@@ -582,33 +582,58 @@ const deckMcpHandler = httpAction(async (ctx, request) => {
         }
       }
       case "price_cards": {
-        const result = await ctx.runAction(api.cardPrices.priceCards, { names: call.names })
-        const missing = result.cards.filter((card) => !card.found).map((card) => card.name)
+        const result = await ctx.runAction(api.cardPrices.priceCards, {
+          cards: call.cards,
+        })
+        const missing = result.cards.filter((card) => !card.found)
         if (missing.length > 0)
           throw new ConvexError({
             code: "unknown_card",
-            message: `Unknown card${missing.length === 1 ? "" : "s"} in mtg: ${missing.join(", ")}. Check names with search_cards.`,
+            message: `Unknown card${missing.length === 1 ? "" : "s"} in mtg: ${missing.map((card) => card.name).join(", ")}. Check names with search_cards.`,
           })
+        const unmatched = result.cards
+          .map((card, index) => ({ card, request: call.cards[index]! }))
+          .filter(({ card }) => card.error === "printing_not_found")
+        if (unmatched.length > 0) {
+          const detail = unmatched
+            .map(({ card, request }) => {
+              const printing = request.printing
+              if (!printing) return card.name
+              return "scryfallId" in printing
+                ? `${card.name} (scryfallId ${printing.scryfallId})`
+                : `${card.name} (${printing.setCode} ${printing.collectorNumber})`
+            })
+            .join(", ")
+          throw new ConvexError({
+            code: "printing_not_found",
+            message: `Printing not found for: ${detail}`,
+          })
+        }
         return {
           currency: "USD",
           priceSource: "tcgplayer",
-          priceBasis: "lowest near-mint price across printings, from Scryve's TCGPlayer price pack",
+          priceBasis:
+            "TCGPlayer market price from Scryve's app price pack; cheapest matching printing unless a printing is given, adjusted by the condition multiplier",
           cards: result.cards.map((card) => {
-            const productId = card.nonfoil ? card.nonfoil.tcgplayerId : card.foil?.tcgplayerId
-            const link = tcgplayerLink(card.name, productId)
-            const printing = (quote: NonNullable<typeof card.nonfoil>) => ({
-              scryfallId: quote.scryfallId,
-              setCode: quote.setCode ?? null,
-              collectorNumber: quote.collectorNumber ?? null,
-              tcgplayerId: quote.tcgplayerId ?? null,
-            })
+            const printing = card.printing
+            const link = tcgplayerLink(card.name, printing?.tcgplayerId)
             return {
               name: card.name,
-              usd: card.nonfoil ? card.nonfoil.cents / 100 : null,
-              usdFoil: card.foil ? card.foil.cents / 100 : null,
-              priceAsOf: card.asOf === undefined ? null : new Date(card.asOf).toISOString(),
-              nonfoilPrinting: card.nonfoil ? printing(card.nonfoil) : null,
-              foilPrinting: card.foil ? printing(card.foil) : null,
+              condition: card.condition,
+              finish: card.finish,
+              usd: card.priceCents === null ? null : card.priceCents / 100,
+              priceAsOf: card.asOf === null ? null : new Date(card.asOf).toISOString(),
+              printing: printing
+                ? {
+                    scryfallId: printing.scryfallId,
+                    setCode: printing.setCode ?? null,
+                    collectorNumber: printing.collectorNumber ?? null,
+                    tcgplayerId: printing.tcgplayerId ?? null,
+                  }
+                : null,
+              ...(card.error === "no_price_for_finish"
+                ? { note: `No ${card.finish} price available for this card` }
+                : {}),
               tcgplayerUrl: link.url,
               tcgplayerAffiliate: link.affiliate,
             }

@@ -581,6 +581,33 @@ describe("owned upgrade search", () => {
 
 describe("card pricing", () => {
   const asOf = Date.UTC(2027, 0, 2, 12, 0, 0)
+  const solRingPrintings = [
+    {
+      scryfallId: "11111111-1111-4111-8111-111111111111",
+      setCode: "cmm",
+      collectorNumber: "123",
+      tcgplayerId: 555,
+      usdCents: 325,
+      usdFoilCents: 1200,
+      usdEtchedCents: 1500,
+    },
+    {
+      scryfallId: "11111111-1111-4111-8111-111111111112",
+      setCode: "fic",
+      collectorNumber: "357",
+      tcgplayerId: 557,
+      usdCents: 145,
+      usdFoilCents: 900,
+    },
+  ]
+  const lightningBoltPrintings = [
+    {
+      scryfallId: "22222222-2222-4222-8222-222222222222",
+      setCode: "lea",
+      collectorNumber: "161",
+      usdCents: 250,
+    },
+  ]
 
   async function seedPrices(t: ConvexTestHarness) {
     await t.mutation(internal.mtgCardPrices.writeDatasetBatch, {
@@ -588,32 +615,8 @@ describe("card pricing", () => {
       asOf,
       offset: 0,
       cards: [
-        {
-          name: "Sol Ring",
-          nonfoil: {
-            cents: 325,
-            scryfallId: "11111111-1111-4111-8111-111111111111",
-            setCode: "cmm",
-            collectorNumber: "123",
-            tcgplayerId: 555,
-          },
-          foil: {
-            cents: 1200,
-            scryfallId: "11111111-1111-4111-8111-111111111112",
-            setCode: "cmm",
-            collectorNumber: "124",
-            tcgplayerId: 556,
-          },
-        },
-        {
-          name: "Lightning Bolt",
-          nonfoil: {
-            cents: 250,
-            scryfallId: "22222222-2222-4222-8222-222222222222",
-            setCode: "lea",
-            collectorNumber: "161",
-          },
-        },
+        { name: "Sol Ring", printings: solRingPrintings },
+        { name: "Lightning Bolt", printings: lightningBoltPrintings },
       ],
     })
   }
@@ -623,72 +626,135 @@ describe("card pricing", () => {
     delete process.env[AFFILIATE_ENV]
   })
 
-  it("returns TCGPlayer prices from the app pack with printing details and product links", async () => {
+  it("quotes the cheapest TCGPlayer printing and links its product with affiliate wrapping", async () => {
     process.env[AFFILIATE_ENV] = "https://partner.example/click"
     const t = makeConvexTest()
     const actor = await signedIn(t, "user_prices")
     await seedPrices(t)
 
     const result = await callTool(actor, "price_cards", {
-      names: ["sol ring", "Lightning Bolt"],
+      cards: [{ name: "sol ring" }, { name: "Lightning Bolt" }],
     })
     expect(result.isError).toBeFalsy()
     const payload = JSON.parse(result.content[0].text)
     expect(payload.currency).toBe("USD")
     expect(payload.priceSource).toBe("tcgplayer")
-    expect(payload.priceBasis).toContain("lowest near-mint")
+    expect(payload.priceBasis).toContain("cheapest matching printing")
     expect(payload.cards).toEqual([
       {
         name: "Sol Ring",
-        usd: 3.25,
-        usdFoil: 12,
+        condition: "NM",
+        finish: "nonfoil",
+        usd: 1.45,
         priceAsOf: new Date(asOf).toISOString(),
-        nonfoilPrinting: {
-          scryfallId: "11111111-1111-4111-8111-111111111111",
-          setCode: "cmm",
-          collectorNumber: "123",
-          tcgplayerId: 555,
-        },
-        foilPrinting: {
+        printing: {
           scryfallId: "11111111-1111-4111-8111-111111111112",
-          setCode: "cmm",
-          collectorNumber: "124",
-          tcgplayerId: 556,
+          setCode: "fic",
+          collectorNumber: "357",
+          tcgplayerId: 557,
         },
-        tcgplayerUrl: `https://partner.example/click?u=${encodeURIComponent("https://www.tcgplayer.com/product/555")}`,
+        tcgplayerUrl: `https://partner.example/click?u=${encodeURIComponent("https://www.tcgplayer.com/product/557")}`,
         tcgplayerAffiliate: true,
       },
       {
         name: "Lightning Bolt",
+        condition: "NM",
+        finish: "nonfoil",
         usd: 2.5,
-        usdFoil: null,
         priceAsOf: new Date(asOf).toISOString(),
-        nonfoilPrinting: {
+        printing: {
           scryfallId: "22222222-2222-4222-8222-222222222222",
           setCode: "lea",
           collectorNumber: "161",
           tcgplayerId: null,
         },
-        foilPrinting: null,
         tcgplayerUrl: `https://partner.example/click?u=${encodeURIComponent(`https://www.tcgplayer.com/search/magic/product?productLineName=magic&q=${encodeURIComponent("Lightning Bolt")}`)}`,
         tcgplayerAffiliate: true,
       },
     ])
+  })
 
-    delete process.env[AFFILIATE_ENV]
-    const plain = await callTool(actor, "price_cards", { names: ["Sol Ring"] })
-    expect(JSON.parse(plain.content[0].text).cards[0]).toMatchObject({
+  it("handles condition, finish, and exact printing selection", async () => {
+    const t = makeConvexTest()
+    const actor = await signedIn(t, "user_prices_detail")
+    await seedPrices(t)
+
+    const result = await callTool(actor, "price_cards", {
+      cards: [
+        {
+          name: "Sol Ring",
+          condition: "MP",
+          printing: { setCode: "CMM", collectorNumber: "123" },
+        },
+        { name: "Sol Ring", finish: "foil" },
+        { name: "Sol Ring", finish: "etched" },
+        { name: "Lightning Bolt", finish: "foil" },
+      ],
+    })
+    expect(result.isError).toBeFalsy()
+    const cards = JSON.parse(result.content[0].text).cards
+    expect(cards[0]).toMatchObject({
+      condition: "MP",
+      finish: "nonfoil",
+      usd: 2.21,
+      printing: { setCode: "cmm", collectorNumber: "123", tcgplayerId: 555 },
       tcgplayerUrl: "https://www.tcgplayer.com/product/555",
       tcgplayerAffiliate: false,
     })
+    expect(cards[1]).toMatchObject({
+      finish: "foil",
+      usd: 9,
+      printing: { setCode: "fic", collectorNumber: "357", tcgplayerId: 557 },
+      tcgplayerUrl: "https://www.tcgplayer.com/product/557",
+    })
+    expect(cards[2]).toMatchObject({
+      finish: "etched",
+      usd: 15,
+      printing: { setCode: "cmm", collectorNumber: "123", tcgplayerId: 555 },
+    })
+    expect(cards[3]).toMatchObject({
+      name: "Lightning Bolt",
+      finish: "foil",
+      usd: null,
+      printing: null,
+      note: "No foil price available for this card",
+    })
   })
 
-  it("reports unknown card names", async () => {
+  it("errors on unknown cards and unmatched printings", async () => {
     const t = makeConvexTest()
-    const actor = await signedIn(t, "user_prices_unknown")
+    const actor = await signedIn(t, "user_prices_errors")
     await seedPrices(t)
-    const result = await callTool(actor, "price_cards", { names: ["Nonexistent Card"] })
-    expect(result.isError).toBe(true)
-    expect(result.content[0].text).toContain("Unknown card in mtg: Nonexistent Card")
+
+    const unknown = await callTool(actor, "price_cards", {
+      cards: [{ name: "Nonexistent Card" }],
+    })
+    expect(unknown.isError).toBe(true)
+    expect(unknown.content[0].text).toContain("Unknown card in mtg: Nonexistent Card")
+
+    const printing = await callTool(actor, "price_cards", {
+      cards: [{ name: "Sol Ring", printing: { setCode: "lea", collectorNumber: "999" } }],
+    })
+    expect(printing.isError).toBe(true)
+    expect(printing.content[0].text).toBe("Printing not found for: Sol Ring (lea 999)")
+  })
+
+  it("rejects malformed price requests as invalid params", async () => {
+    const t = makeConvexTest()
+    const actor = await t.withIdentity({ subject: "user_prices_bad" })
+    for (const cards of [
+      [],
+      [{ name: "Sol Ring", printing: { setCode: "cmm" } }],
+      [{ name: "Sol Ring", condition: "near mint" }],
+      [{ name: "Sol Ring", finish: "glossy" }],
+    ]) {
+      const response = await rpc(actor, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "price_cards", arguments: { cards } },
+      })
+      expect((await response.json()).error.code).toBe(-32602)
+    }
   })
 })

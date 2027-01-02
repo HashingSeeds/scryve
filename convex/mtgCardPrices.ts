@@ -48,24 +48,30 @@ export const writeDatasetBatch = internalMutation({
       const name = card.name.trim()
       if (!name || name.length > 300)
         throw new ConvexError({ code: "invalid_card", message: "Card name is invalid" })
-      for (const quote of [card.nonfoil, card.foil]) {
-        if (quote && (!Number.isFinite(quote.cents) || quote.cents <= 0))
-          throw new ConvexError({ code: "invalid_price", message: "Card price is invalid" })
-      }
+      if (card.printings.length === 0 || card.printings.length > 2000)
+        throw new ConvexError({ code: "invalid_card", message: "Card printings are invalid" })
       const nameKey = normalizeCardName(name)
       if (!nameKey) throw new ConvexError({ code: "invalid_card", message: "Card name is invalid" })
+      const printings = card.printings.map((printing) => {
+        if (!printing.scryfallId.trim())
+          throw new ConvexError({ code: "invalid_card", message: "Printing id is invalid" })
+        for (const cents of [printing.usdCents, printing.usdFoilCents, printing.usdEtchedCents]) {
+          if (cents !== undefined && (!Number.isFinite(cents) || cents <= 0))
+            throw new ConvexError({ code: "invalid_price", message: "Printing price is invalid" })
+        }
+        if (
+          printing.usdCents === undefined &&
+          printing.usdFoilCents === undefined &&
+          printing.usdEtchedCents === undefined
+        )
+          throw new ConvexError({ code: "invalid_price", message: "Printing has no price" })
+        return printing
+      })
       const existing = await ctx.db
         .query("mtgCardPrices")
         .withIndex("by_name_key", (q) => q.eq("nameKey", nameKey))
         .first()
-      const value = {
-        version: args.version,
-        asOf: args.asOf,
-        name,
-        nameKey,
-        ...(card.nonfoil === undefined ? {} : { nonfoil: card.nonfoil }),
-        ...(card.foil === undefined ? {} : { foil: card.foil }),
-      }
+      const value = { version: args.version, asOf: args.asOf, name, nameKey, printings }
       if (existing) await ctx.db.replace(existing._id, value)
       else await ctx.db.insert("mtgCardPrices", value)
     }
@@ -122,20 +128,15 @@ export const lookup = internalQuery({
       nameKey: string
       name: string
       asOf: number
-      nonfoil?: {
-        cents: number
+      printings: {
         scryfallId: string
         setCode?: string
         collectorNumber?: string
         tcgplayerId?: number
-      }
-      foil?: {
-        cents: number
-        scryfallId: string
-        setCode?: string
-        collectorNumber?: string
-        tcgplayerId?: number
-      }
+        usdCents?: number
+        usdFoilCents?: number
+        usdEtchedCents?: number
+      }[]
     }[] = []
     for (const nameKey of new Set(args.nameKeys)) {
       const card = await ctx.db
@@ -147,8 +148,7 @@ export const lookup = internalQuery({
         nameKey,
         name: card.name,
         asOf: card.asOf,
-        ...(card.nonfoil === undefined ? {} : { nonfoil: card.nonfoil }),
-        ...(card.foil === undefined ? {} : { foil: card.foil }),
+        printings: card.printings,
       })
     }
     return found

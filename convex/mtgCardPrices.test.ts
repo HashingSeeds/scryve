@@ -1,7 +1,12 @@
 import { makeConvexTest } from "../test/convexTest"
 import { internal } from "./_generated/api"
 import type { DecodedPrinting } from "./lib/cardPricing"
-import { buildMtgCardPriceRows } from "./lib/mtgCardPrices"
+import {
+  buildMtgCardPriceRows,
+  findPrinting,
+  quotePrinting,
+  type CardPricePrinting,
+} from "./lib/mtgCardPrices"
 
 function printing(
   printingId: string,
@@ -22,7 +27,7 @@ function printing(
 }
 
 describe("TCGPlayer server prices", () => {
-  it("keeps the cheapest nonfoil and foil printing per card name", () => {
+  it("keeps every priced printing per card name and skips unpriced ones", () => {
     const rows = buildMtgCardPriceRows(
       [
         printing("a", "Sol Ring", { tcgplayerId: 10, collectorNumber: "1" }),
@@ -33,7 +38,7 @@ describe("TCGPlayer server prices", () => {
       ],
       [
         { printingId: "a", usdCents: 500, usdFoilCents: 2000 },
-        { printingId: "b", usdCents: 300, usdFoilCents: 2500 },
+        { printingId: "b", usdCents: 300, usdFoilCents: 2500, usdEtchedCents: 4000 },
         { printingId: "c", usdCents: 300 },
         { printingId: "d", usdCents: 0 },
         { printingId: "e" },
@@ -42,29 +47,78 @@ describe("TCGPlayer server prices", () => {
     expect(rows).toEqual([
       {
         name: "Sol Ring",
-        nonfoil: {
-          cents: 300,
-          scryfallId: "b",
-          setCode: "tst",
-          collectorNumber: "2",
-          tcgplayerId: 11,
-        },
-        foil: {
-          cents: 2000,
-          scryfallId: "a",
-          setCode: "tst",
-          collectorNumber: "1",
-          tcgplayerId: 10,
-        },
+        printings: [
+          {
+            scryfallId: "a",
+            setCode: "tst",
+            collectorNumber: "1",
+            tcgplayerId: 10,
+            usdCents: 500,
+            usdFoilCents: 2000,
+          },
+          {
+            scryfallId: "b",
+            setCode: "tst",
+            collectorNumber: "2",
+            tcgplayerId: 11,
+            usdCents: 300,
+            usdFoilCents: 2500,
+            usdEtchedCents: 4000,
+          },
+          { scryfallId: "c", setCode: "tst", collectorNumber: "3", tcgplayerId: 12, usdCents: 300 },
+        ],
       },
     ])
+  })
+
+  it("selects a printing and quotes finish and condition like the app", () => {
+    const printings: CardPricePrinting[] = [
+      {
+        scryfallId: "a",
+        setCode: "cmm",
+        collectorNumber: "123",
+        tcgplayerId: 10,
+        usdCents: 500,
+        usdFoilCents: 2000,
+        usdEtchedCents: 3000,
+      },
+      {
+        scryfallId: "b",
+        setCode: "fic",
+        collectorNumber: "357",
+        tcgplayerId: 11,
+        usdCents: 300,
+        usdFoilCents: 1000,
+      },
+    ]
+    expect(findPrinting(printings, { scryfallId: "B" })?.setCode).toBe("fic")
+    expect(findPrinting(printings, { setCode: "cmm", collectorNumber: "123" })?.scryfallId).toBe(
+      "a",
+    )
+    expect(findPrinting(printings, { setCode: "lea", collectorNumber: "1" })).toBeUndefined()
+    expect(quotePrinting(printings, "nonfoil", "NM")).toMatchObject({
+      cents: 300,
+      printing: { scryfallId: "b" },
+    })
+    expect(quotePrinting(printings, "nonfoil", "MP")).toMatchObject({ cents: 204 })
+    expect(quotePrinting(printings, "foil", "NM")).toMatchObject({
+      cents: 1000,
+      printing: { scryfallId: "b" },
+    })
+    expect(quotePrinting(printings, "etched", "NM")).toMatchObject({
+      cents: 3000,
+      printing: { scryfallId: "a" },
+    })
+    expect(quotePrinting([printings[1]!], "etched", "NM")).toBeUndefined()
   })
 
   it("writes a version, sweeps stale prices, and replaces them on the next version", async () => {
     const t = makeConvexTest()
     const card = (name: string, cents: number) => ({
       name,
-      nonfoil: { cents, scryfallId: "11111111-1111-4111-8111-111111111111", setCode: "lea" },
+      printings: [
+        { scryfallId: "11111111-1111-4111-8111-111111111111", setCode: "lea", usdCents: cents },
+      ],
     })
     expect(
       await t.mutation(internal.mtgCardPrices.writeDatasetBatch, {
@@ -98,7 +152,7 @@ describe("TCGPlayer server prices", () => {
       cursor: null,
     })
     const rows = await t.run((ctx) => ctx.db.query("mtgCardPrices").collect())
-    expect(rows.map((row) => [row.name, row.nonfoil?.cents, row.version])).toEqual([
+    expect(rows.map((row) => [row.name, row.printings[0]?.usdCents, row.version])).toEqual([
       ["Sol Ring", 450, "v2"],
     ])
   })
