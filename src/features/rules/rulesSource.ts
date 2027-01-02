@@ -99,10 +99,14 @@ function effectivePointer(source: RemoteTextRules, store: RulesStore) {
   return { url: live?.url ?? source.url, version: live?.version }
 }
 
+// why: a compressed download marks its ETag weak (W/"x") and the server's uncompressed check doesn't ("x"), though both name the same file.
+const sameVersion = (a: string | undefined, b: string | undefined) =>
+  a?.replace(/^W\//, "") === b?.replace(/^W\//, "")
+
 function isCurrent(source: RemoteTextRules, store: RulesStore) {
   const { url, version } = effectivePointer(source, store)
   if (storedUrl(source, store) !== url) return false
-  if (version !== undefined) return storedVersion(source, store) === version
+  if (version !== undefined) return sameVersion(storedVersion(source, store), version)
   return !source.revalidate || entries(checked, store).has(source.cacheKey)
 }
 
@@ -162,7 +166,7 @@ async function fetchRules(
 ) {
   const stored = source.revalidate ? await runInSlices(storedRules(source, store)) : undefined
   const versionMatches =
-    target.version === undefined || storedVersion(source, store) === target.version
+    target.version === undefined || sameVersion(storedVersion(source, store), target.version)
   const conditional =
     stored?.url === target.url && versionMatches ? validators(source, store) : undefined
   const response = await (conditional ? fetcher(target.url, conditional) : fetcher(target.url))
@@ -171,7 +175,7 @@ async function fetchRules(
       const responseValidator = response.headers
         ? extractHttpValidator(response.headers)
         : undefined
-      if (target.version !== undefined && responseValidator === target.version) {
+      if (target.version !== undefined && sameVersion(responseValidator, target.version)) {
         try {
           store.set(`${source.cacheKey}.version.v1`, target.version)
         } catch {}

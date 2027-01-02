@@ -18,7 +18,6 @@ import {
 import { rulesSearchFiles } from "./rulesSearchFiles"
 import { ruleTokens } from "./ruleTokens"
 import { runInSlices } from "./slices"
-import type { GameFilesManifest } from "../../../convex/lib/gameFiles"
 import { ruleEncoder } from "../../../modules/rule-encoder"
 
 const TYPING_PAUSE_MS = 200
@@ -43,9 +42,8 @@ function openedBy(source: TextRules, result: RuleSearchResult) {
 }
 
 type Ranked = {
-  rules: ComprehensiveRules
+  source: TextRules
   query: string
-  installed: GameFilesManifest
   results: RuleSearchResult[]
 }
 
@@ -80,7 +78,7 @@ export function useRuleSearch(
         const results = rankByMeaning(byHash, nearest, byWords, (result) =>
           openedBy(source, result),
         )
-        setRanked({ rules, query, installed, results })
+        setRanked({ source, query, results })
       } catch {}
     }, TYPING_PAUSE_MS)
     return () => {
@@ -88,7 +86,8 @@ export function useRuleSearch(
       clearTimeout(timer)
     }
   }, [byWords, game, installed, query, rules, source])
-  const current =
-    ranked?.rules === rules && ranked?.query === query && ranked?.installed === installed
-  return current ? ranked.results : byWords
+  // why: reopening the app can reload the same rules or files, and word matches would flash until they're ranked again.
+  return installed && rules && ranked && ranked.source === source && ranked.query === query
+    ? ranked.results
+    : byWords
 }

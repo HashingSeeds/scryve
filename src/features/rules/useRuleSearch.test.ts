@@ -94,6 +94,19 @@ it("takes over the current search when the download finishes", async () => {
   expect(ids(result.current)).toEqual(["702.2a"])
 })
 
+it("keeps the ranking while the same search reruns on reloaded rules", async () => {
+  mockNearest.mockResolvedValue([flying, 240, 0, 60])
+  const { result, rerender } = await renderHook(
+    (loaded: ComprehensiveRules) => useRuleSearch("mtg", source, loaded, "deathtouch creature"),
+    { initialProps: rules },
+  )
+  await pause(1000)
+  await rerender({ ...rules })
+  expect(ids(result.current)).toEqual(["702.9a", "702.2a"])
+  await pause(1000)
+  expect(mockNearest).toHaveBeenCalledTimes(2)
+})
+
 it("keeps the word matches when the model fails", async () => {
   mockNearest.mockRejectedValue(new Error("no model"))
   const { result } = await renderHook(() =>
