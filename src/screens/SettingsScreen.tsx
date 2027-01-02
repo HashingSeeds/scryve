@@ -1,7 +1,14 @@
-import { createContext, type ReactNode, useContext, useRef, useState } from "react"
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react"
 import type { StyleProp, TextStyle, ViewStyle } from "react-native"
 import { Platform, ScrollView, View } from "react-native"
 import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller"
+import Animated, {
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from "react-native-reanimated"
 
 import { ChoiceButton } from "@/components/ChoiceButton"
 import { ListItem } from "@/components/ListItem"
@@ -15,6 +22,7 @@ import { affiliateLinksEnabled, setAffiliateLinksEnabled } from "@/features/coll
 import { scanModelFiles } from "@/features/decks/scanModel"
 import { downloadedShare } from "@/features/downloads/gameFiles"
 import { downloadOnMobileData, useDownloadsOnMobileData } from "@/features/downloads/mobileData"
+import { useDownloadedMegabytes } from "@/features/downloads/useDownloadedMegabytes"
 import { MAX_PLAYERS, MIN_PLAYERS } from "@/features/game/domain"
 import { GameTypeList } from "@/features/game/GameTypeList"
 import { gameTypeDetail, gameTypeId, newGameTypes, type GameType } from "@/features/game/gameTypes"
@@ -41,18 +49,22 @@ import type { ThemedStyle } from "@/theme/types"
 import { analyticsEnabled, analyticsConfigured, setAnalyticsEnabled } from "@/utils/analytics"
 
 import { SettingsPage, SettingsRow } from "./SettingsPage"
-import { gameFilesIn } from "../../convex/lib/gameFiles"
 import { startingValueRange } from "../../convex/lib/systems"
 
 const THEMES: ThemePreference[] = ["system", "light", "dark"]
 
 type CopyStatus = "idle" | "copied" | "failed"
 
-const ScrollToItem = createContext<((item: SettingsItemId, view: View) => void) | undefined>(
-  undefined,
-)
+const OpenedItem = createContext<{
+  item?: SettingsItemId
+  scrollTo?: (view: View) => void
+}>({})
 
-/** why: marks where a setting starts, so a search result can open Settings scrolled to it. */
+// why: the page is still sliding in for the first moments, so the highlight holds until the player can see it.
+const HIGHLIGHT_HOLD_MS = 1100
+const HIGHLIGHT_FADE_MS = 700
+
+/** why: marks where a setting starts, so a search result can open Settings scrolled to it and lit for a moment. */
 function SettingsAnchor({
   id,
   style,
@@ -62,17 +74,39 @@ function SettingsAnchor({
   style?: StyleProp<ViewStyle>
   children: ReactNode
 }) {
-  const scrollTo = useContext(ScrollToItem)
+  const { item, scrollTo } = useContext(OpenedItem)
+  const opened = item === id
   const view = useRef<View>(null)
   return (
     <View
       ref={view}
       testID={`settings-item-${id}`}
       style={style}
-      onLayout={scrollTo ? () => view.current && scrollTo(id, view.current) : undefined}
+      onLayout={opened && scrollTo ? () => view.current && scrollTo(view.current) : undefined}
     >
+      {opened ? <SettingsHighlight /> : null}
       {children}
     </View>
+  )
+}
+
+function SettingsHighlight() {
+  const { themed } = useAppTheme()
+  const opacity = useSharedValue(1)
+  useEffect(() => {
+    opacity.value = withDelay(
+      HIGHLIGHT_HOLD_MS,
+      withTiming(0, { duration: HIGHLIGHT_FADE_MS, reduceMotion: ReduceMotion.Never }),
+      ReduceMotion.Never,
+    )
+  }, [opacity])
+  const fade = useAnimatedStyle(() => ({ opacity: opacity.value }))
+  return (
+    <Animated.View
+      testID="settings-highlight"
+      pointerEvents="none"
+      style={[themed($highlight), fade]}
+    />
   )
 }
 
@@ -107,9 +141,9 @@ export function SettingsScreen({
   } = useAppTheme()
   const scroll = useRef<KeyboardAwareScrollViewRef>(null)
   const [scrolledTo, setScrolledTo] = useState(!initialItem)
-  const scrollTo = (item: SettingsItemId, view: View) => {
+  const scrollTo = (view: View) => {
     const content = scroll.current?.getInnerViewRef()
-    if (item !== initialItem || !content) return
+    if (!content) return
     setScrolledTo(true)
     view.measureLayout(content, (_x, y) =>
       scroll.current?.scrollTo({ y: Math.max(0, y - spacing.md), animated: false }),
@@ -122,12 +156,7 @@ export function SettingsScreen({
   const [storeLinks, setStoreLinks] = useState(affiliateLinksEnabled)
   const otherStores = useOtherStores()
   const mobileData = useDownloadsOnMobileData()
-  const installedFiles = [rulesSearchFiles.useInstalled(), scanModelFiles.useInstalled()]
-  const downloadedMegabytes = Math.round(
-    installedFiles
-      .flatMap((installed) => (installed ? gameFilesIn(installed) : []))
-      .reduce((sum, { bytes }) => sum + bytes, 0) / 1e6,
-  )
+  const downloadedMegabytes = useDownloadedMegabytes()
   const downloads = [rulesSearchFiles.useDownload(), scanModelFiles.useDownload()].flatMap(
     (download) => (download.step === "downloading" ? [download] : []),
   )
@@ -187,7 +216,9 @@ export function SettingsScreen({
       scrollTestID="settings-scroll"
       scrollRef={scroll}
     >
-      <ScrollToItem.Provider value={scrolledTo ? undefined : scrollTo}>
+      <OpenedItem.Provider
+        value={{ item: initialItem, scrollTo: scrolledTo ? undefined : scrollTo }}
+      >
         <AppUpdateStatus />
         <Text tx="account:settings.localDefaults" preset="subheading" accessibilityRole="header" />
         <SettingsAnchor id="game">
@@ -226,22 +257,22 @@ export function SettingsScreen({
           </SettingsAnchor>
         </View>
         <Text tx="account:settings.general" preset="subheading" accessibilityRole="header" />
-        <SettingsAnchor id="openTo">
+        <SettingsAnchor id="openTo" style={themed($choices)}>
           <Text tx="account:settings.openScryveTo" style={themed($label)} />
+          <View style={themed($row)}>
+            {LAUNCH_DESTINATIONS.map((destination) => (
+              <ChoiceButton
+                key={destination}
+                compact
+                testID={`launch-destination-${destination}`}
+                tx={LAUNCH_DESTINATION_TX[destination]}
+                selected={settings.launchDestination === destination}
+                style={themed($choice)}
+                onPress={() => update({ launchDestination: destination })}
+              />
+            ))}
+          </View>
         </SettingsAnchor>
-        <View style={themed($row)}>
-          {LAUNCH_DESTINATIONS.map((destination) => (
-            <ChoiceButton
-              key={destination}
-              compact
-              testID={`launch-destination-${destination}`}
-              tx={LAUNCH_DESTINATION_TX[destination]}
-              selected={settings.launchDestination === destination}
-              style={themed($choice)}
-              onPress={() => update({ launchDestination: destination })}
-            />
-          ))}
-        </View>
         {Platform.OS === "web" ? null : (
           <SettingsAnchor id="haptics">
             <Switch
@@ -287,21 +318,21 @@ export function SettingsScreen({
           </SettingsAnchor>
         ) : null}
         <Text tx="account:settings.appearance" preset="subheading" accessibilityRole="header" />
-        <SettingsAnchor id="theme">
+        <SettingsAnchor id="theme" style={themed($choices)}>
           <Text tx="account:settings.theme.heading" style={themed($label)} />
+          <View style={themed($row)}>
+            {THEMES.map((theme) => (
+              <ChoiceButton
+                key={theme}
+                compact
+                tx={`account:settings.theme.${theme}`}
+                selected={settings.themePreference === theme}
+                style={themed($choice)}
+                onPress={() => update({ themePreference: theme })}
+              />
+            ))}
+          </View>
         </SettingsAnchor>
-        <View style={themed($row)}>
-          {THEMES.map((theme) => (
-            <ChoiceButton
-              key={theme}
-              compact
-              tx={`account:settings.theme.${theme}`}
-              selected={settings.themePreference === theme}
-              style={themed($choice)}
-              onPress={() => update({ themePreference: theme })}
-            />
-          ))}
-        </View>
         {onOpenAppIcon ? (
           <SettingsAnchor id="appIcon">
             <SettingsRow
@@ -313,23 +344,23 @@ export function SettingsScreen({
           </SettingsAnchor>
         ) : null}
         <Text tx="account:settings.prices" preset="subheading" accessibilityRole="header" />
-        <SettingsAnchor id="otherStores">
+        <SettingsAnchor id="otherStores" style={themed($choices)}>
           <Text tx="account:settings.otherStores.label" style={themed($label)} />
           <Text tx="account:settings.otherStores.helper" size="xs" />
+          <View style={themed($row)}>
+            {OTHER_STORES_CHOICES.map((choice) => (
+              <ChoiceButton
+                key={choice}
+                compact
+                testID={`other-stores-${choice}`}
+                tx={`decks:collection.otherStoresChoice.${choice}`}
+                selected={otherStores.choice === choice}
+                style={themed($choice)}
+                onPress={() => otherStores.choose(choice)}
+              />
+            ))}
+          </View>
         </SettingsAnchor>
-        <View style={themed($row)}>
-          {OTHER_STORES_CHOICES.map((choice) => (
-            <ChoiceButton
-              key={choice}
-              compact
-              testID={`other-stores-${choice}`}
-              tx={`decks:collection.otherStoresChoice.${choice}`}
-              selected={otherStores.choice === choice}
-              style={themed($choice)}
-              onPress={() => otherStores.choose(choice)}
-            />
-          ))}
-        </View>
         {notifications ? (
           <>
             <Text
@@ -455,11 +486,21 @@ export function SettingsScreen({
             />
           </ScrollView>
         </Sheet>
-      </ScrollToItem.Provider>
+      </OpenedItem.Provider>
     </SettingsPage>
   )
 }
 
+const $highlight: ThemedStyle<ViewStyle> = ({ colors, spacing, radius }) => ({
+  position: "absolute",
+  top: -spacing.xs,
+  bottom: -spacing.xs,
+  start: -spacing.xs,
+  end: -spacing.xs,
+  borderRadius: radius.md,
+  backgroundColor: colors.palette.neutral300,
+})
+const $choices: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.md })
 const $valueGrid: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   gap: spacing.xs,
