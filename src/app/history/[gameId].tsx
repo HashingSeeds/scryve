@@ -58,9 +58,7 @@ export default function GameSummaryRoute() {
               timeline={{ status: "unavailable" }}
               onBack={onBack}
               gameId={connectedId}
-              onOpenSupport={() =>
-                router.push({ pathname: "/feedback/new", params: { kind: "bug" } })
-              }
+              onOpenSupport={() => router.push("/support")}
             />
           )}
         >
@@ -71,9 +69,7 @@ export default function GameSummaryRoute() {
                 timeline={timeline}
                 onBack={onBack}
                 gameId={connectedId}
-                onOpenSupport={() =>
-                  router.push({ pathname: "/feedback/new", params: { kind: "bug" } })
-                }
+                onOpenSupport={() => router.push("/support")}
                 onFeedback={() => router.push("/support")}
                 moderation={
                   auth.isSignedIn ? { publicId: connectedId, viewerPlayerIds } : undefined
@@ -120,7 +116,7 @@ export default function GameSummaryRoute() {
           <GuestSummarySavePrompt publicId={routeGameId} guestToken={guestToken} />
         ) : undefined
       }
-      onOpenSupport={() => router.push({ pathname: "/feedback/new", params: { kind: "bug" } })}
+      onOpenSupport={() => router.push("/support")}
       onFeedback={() => router.push("/support")}
     />
   )

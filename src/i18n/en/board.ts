@@ -792,10 +792,11 @@ const board = {
     // A setting row: what each player starts a new game with, as in "Starting life" or "Starting Prize cards". {{counter}} is that game's name for it.
     // es: {{counter}} is often plural ("vidas"), so do not make an adjective agree with it. Use "{{counter}} al inicio".
     startingCounter: "Starting {{counter}}",
-    // Words a player might type to find Join game or Host connected game. Lowercase, separated by spaces. Not shown.
+    // Words a player might type to find Join game, Host connected game, or Support. Lowercase, separated by spaces. Not shown.
     words: {
       join: "join code online nearby",
       host: "host online nearby",
+      support: "help bug problem report feedback contact",
     },
   },
   // The local board's Game sheet, opened from the game menu.

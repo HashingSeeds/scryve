@@ -1,6 +1,6 @@
 import type { IconTypes } from "@/components/Icon"
-import type { FeedbackSummary } from "@/features/feedback/FeedbackSummarySource"
-import { matchesWords, supportFaqs, type SupportTarget } from "@/features/feedback/supportItems"
+import { type FeedbackOwnItem, feedbackStatusLabel } from "@/features/feedback/status"
+import { matchingFixes, type SupportTarget } from "@/features/feedback/supportItems"
 import {
   type ComprehensiveRules,
   type ExcerptSegment,
@@ -81,7 +81,7 @@ const SCREEN_ICONS = {
 
 const findsScreen = (screen: BoardScreen, label: string, needle: string) =>
   label.toLowerCase().startsWith(needle) ||
-  ((screen === "join" || screen === "host") &&
+  ((screen === "join" || screen === "host" || screen === "support") &&
     ` ${translate(`board:search.words.${screen}`).toLowerCase()}`.includes(` ${needle}`))
 
 const nothingRow = (tab: BoardSearchTab, query: string): BoardSearchRow =>
@@ -178,65 +178,36 @@ export function boardRuleRows(
   return exact > 0 ? [ruleRows[exact], ...ruleRows.filter((_, index) => index !== exact)] : ruleRows
 }
 
-function supportRows(query: string, feedback: FeedbackSummary | undefined): BoardSearchRow[] {
-  const action = (
+function supportRows(query: string, feedback: readonly FeedbackOwnItem[]): BoardSearchRow[] {
+  const row = (
     key: string,
     title: string,
     open: SupportTarget,
-    more?: Pick<BoardSearchRow, "detail" | "value">,
+    value?: string,
   ): BoardSearchRow => ({
     key: `support:${key}`,
     title,
-    ...more,
+    value,
     target: { kind: "support", open },
   })
-  const matches = (rows: BoardSearchRow[]) =>
-    rows.filter(({ title, detail }) => matchesWords(`${title} ${detail ?? ""}`, query))
-  const rows = [
-    ...matches([
-      action("feature", translate("feedback:support.suggestFeature"), {
-        to: "suggest",
-        kind: "feature",
-      }),
-      action("bug", translate("feedback:support.reportBug"), { to: "suggest", kind: "bug" }),
-      ...(feedback?.hasFeedback
-        ? [
-            action(
-              "yourFeedback",
-              translate("feedback:support.yourFeedback"),
-              { to: "yourFeedback" },
-              {
-                value: feedback.unread
-                  ? translate("feedback:support.newCount", { count: feedback.unread })
-                  : undefined,
-              },
-            ),
-          ]
-        : []),
-      action(
-        "email",
-        translate("feedback:support.email"),
-        { to: "email" },
-        { detail: translate("feedback:support.emailDetail") },
-      ),
-    ]),
-    ...supportFaqs(query).map(({ id, question, answer }): BoardSearchRow => ({
-      key: `support:${id}`,
-      title: question,
-      detail: answer,
-      detailLines: WHOLE_TEXT,
-    })),
+  if (!query)
+    return [
+      row("open", translate("feedback:support.open"), { to: "support" }),
+      ...feedback
+        .slice(0, MAX_ROWS)
+        .map((item) =>
+          row(item._id, item.body, { to: "thread", id: item._id }, feedbackStatusLabel(item)),
+        ),
+    ]
+  return [
+    ...matchingFixes(query).map((fix) =>
+      row(fix, translate(`feedback:fixes.${fix}.title`), { to: "fix", fix }),
+    ),
+    row("send", translate("feedback:support.sendQuery", { query }), {
+      to: "support",
+      message: query,
+    }),
   ]
-  return rows.length
-    ? rows
-    : [
-        { key: "nothing", title: translate("feedback:support.noMatch", { query }) },
-        action("ask", translate("feedback:support.ask", { query }), {
-          to: "suggest",
-          kind: "feature",
-          message: query,
-        }),
-      ]
 }
 
 /** why: the search's sources run as hooks, so they arrive already searched; this decides which show, in what order, and how many. */
@@ -248,7 +219,7 @@ export function boardSearchRows({
   decks,
   screens,
   settings,
-  feedback,
+  feedback = [],
   scan,
 }: {
   query: string
@@ -258,7 +229,7 @@ export function boardSearchRows({
   decks: readonly string[]
   screens: readonly { screen: BoardScreen; label: string }[]
   settings: readonly SettingsItem[]
-  feedback?: FeedbackSummary
+  feedback?: readonly FeedbackOwnItem[]
   scan: boolean
 }): BoardSearchRow[] {
   const text = query.trim()

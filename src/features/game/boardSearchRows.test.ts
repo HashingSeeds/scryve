@@ -37,7 +37,6 @@ const listed = (tab: "settings" | "support", query = "", settings: SettingsItem[
     decks: [],
     screens: [],
     settings,
-    feedback: { unread: 0, hasFeedback: false },
     scan: false,
   })
 
@@ -52,10 +51,26 @@ it("flips a switch in the list and opens Settings for anything else", () => {
   ])
 })
 
-it("finds a help answer by a word in it, and offers to send a question with no answer", () => {
-  expect(listed("support", "cancel").map(({ key }) => key)).toEqual(["support:manageSubscription"])
-  expect(listed("support", "zebra").at(-1)?.target).toEqual({
-    kind: "support",
-    open: { to: "suggest", kind: "feature", message: "zebra" },
+it("offers the fix a question names, and always offers to send it", () => {
+  expect(listed("support", "cancel").map(({ key }) => key)).toEqual([
+    "support:manage",
+    "support:send",
+  ])
+  expect(listed("support", "zebra").map(({ target }) => target)).toEqual([
+    { kind: "support", open: { to: "support", message: "zebra" } },
+  ])
+})
+
+it("finds Support in All by the words players type for it", () => {
+  const rows = boardSearchRows({
+    query: "bug",
+    tab: "all",
+    cards: [card("Grotag Bug-Catcher")],
+    rules: [],
+    decks: [],
+    screens: [{ screen: "support", label: "Support" }],
+    settings: [],
+    scan: false,
   })
+  expect(rows.map(({ title }) => title)).toEqual(["Grotag Bug-Catcher", "Support"])
 })

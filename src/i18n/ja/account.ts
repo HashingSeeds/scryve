@@ -159,29 +159,6 @@ export default {
     pageDescription:
       "よくある質問の回答を探したり、機能の提案、不具合の報告、サポートへの問い合わせができます。",
     title: "サポート",
-    faq: {
-      heading: "よくある質問",
-      restorePro: {
-        question: "Scryve Proを復元",
-        answer:
-          "Scryveを開き、アカウントからScryve Proを選んで、「購入を復元」をタップしてください。最初に購入したときと同じAppleまたはGoogleのアカウントを使ってください。",
-      },
-      manageSubscription: {
-        question: "サブスクリプションの管理と解約",
-        answer:
-          "サブスクリプションは、購入したストアで管理します。iPhoneまたはiPadでは、設定を開き、自分の名前、サブスクリプションの順にタップします。Androidでは、Google Playを開き、プロフィール、お支払いと定期購入の順にタップします。",
-      },
-      gameTrouble: {
-        question: "ゲームで問題が起きましたか？",
-        answer:
-          "Scryveを再起動して、もう一度お試しください。問題が続く場合は、起きたことを簡単に書いて、ここから報告してください。",
-      },
-      accountPrivacy: {
-        question: "アカウントとプライバシーについて",
-        answer:
-          "アカウントはScryveのアカウント画面から管理できます。アカウントにアクセスできない場合や削除したい場合は、サポートにメールしてください。",
-      },
-    },
   },
   profile: {
     title: "アカウント",

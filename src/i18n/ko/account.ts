@@ -159,29 +159,6 @@ export default {
     pageDescription:
       "자주 묻는 질문의 답을 찾거나, 기능을 제안하거나, 버그를 신고하거나, 지원팀에 문의하세요.",
     title: "지원",
-    faq: {
-      heading: "자주 묻는 질문",
-      restorePro: {
-        question: "Scryve Pro 복원",
-        answer:
-          "Scryve를 열고 계정으로 이동하여 Scryve Pro를 선택한 다음 구매 복원을 탭하세요. 최초 구매 때 사용한 Apple 또는 Google 계정을 사용하세요.",
-      },
-      manageSubscription: {
-        question: "구독 관리 또는 해지",
-        answer:
-          "구독은 구매하신 스토어에서 관리합니다. iPhone 또는 iPad에서는 설정을 열고 내 이름을 탭한 다음 구독을 선택하세요. Android에서는 Google Play를 열고 프로필을 탭한 다음 결제 및 정기 결제를 선택하세요.",
-      },
-      gameTrouble: {
-        question: "게임에 문제가 있나요?",
-        answer:
-          "Scryve를 다시 시작한 후 다시 시도하세요. 문제가 계속되면 발생한 상황을 간단히 적어 여기에서 신고하세요.",
-      },
-      accountPrivacy: {
-        question: "계정 또는 개인정보 문의",
-        answer:
-          "Scryve 계정 화면에서 계정을 관리할 수 있습니다. 계정 접근이나 삭제에 도움이 필요하면 지원팀에 이메일로 문의하세요.",
-      },
-    },
   },
   profile: {
     title: "계정",

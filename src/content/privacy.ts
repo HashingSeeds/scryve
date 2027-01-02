@@ -4,7 +4,7 @@ export const privacyContent = {
   id: "privacy",
   title: "PRIVACY POLICY",
   version: "2026-12-23",
-  effectiveDate: "December 23, 2026",
+  effectiveDate: "January 2, 2027",
   sections: [
     {
       blocks: [
@@ -232,11 +232,11 @@ export const privacyContent = {
       blocks: [
         {
           type: "paragraph",
-          text: "When you send feedback or a reply in Scryve, we keep what you write along with your app version and platform. We use it to answer you, decide what to build, and fix problems. Only you and the Scryve team see it. A bug report also sends details about your device, and any screenshot you add, to Sentry, which stores them for us. We may use AI tools to translate, sort, and investigate feedback and bug reports. These tools do not train on your content.",
+          text: "When you send feedback or a reply in Scryve, we keep what you write along with your app version and platform. We use it to answer you, decide what to build, and fix problems. Only you and the Scryve team see it. If you add a screenshot, it goes to Sentry with what you wrote and details about your device, and Sentry stores them for us. We may use AI tools to translate, sort, and investigate feedback and bug reports. These tools do not train on your content.",
         },
         {
           type: "paragraph",
-          text: "Feedback is tied to the copy of Scryve you send it from, not to your account. You can choose to include your account. If you do, we see your username and whether you have Scryve Pro, and the conversation shows up on any device where you're signed in.",
+          text: "Feedback is tied to the copy of Scryve you send it from. If you are signed in, we include your account too, unless you turn off Include my account before you send. When your account is included, we see your username and whether you have Scryve Pro, and the conversation shows up on any device where you're signed in.",
         },
         {
           type: "paragraph",

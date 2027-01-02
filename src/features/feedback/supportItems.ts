@@ -1,48 +1,52 @@
 import { translate } from "@/i18n/translate"
-import type { SuggestKind } from "@/screens/FeedbackConversationScreen"
 import { openUrl } from "@/utils/openUrl"
 
 const SUPPORT_EMAIL = "mailto:support@sowinghope.how?subject=Scryve%20Support"
-const FAQS = ["restorePro", "manageSubscription", "gameTrouble", "accountPrivacy"] as const
+
+export const SUPPORT_FIXES = ["restore", "manage", "deleteAccount", "signIn"] as const
+export type SupportFix = (typeof SUPPORT_FIXES)[number]
 
 const WORD_BREAK = /[^\p{L}\p{M}\p{N}]+/u
-const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+const MIN_PREFIX = 4
 
 export type SupportTarget =
-  { to: "suggest"; kind: SuggestKind; message?: string } | { to: "yourFeedback" } | { to: "email" }
+  | { to: "support"; message?: string }
+  | { to: "fix"; fix: SupportFix }
+  | { to: "thread"; id: string }
 
-export function matchesWords(text: string, search: string) {
-  const lower = text.toLocaleLowerCase()
-  const words = lower.split(WORD_BREAK)
-  return search
-    .toLocaleLowerCase()
-    .split(WORD_BREAK)
-    .filter(Boolean)
-    .every((part) =>
-      UNSPACED.test(part) ? lower.includes(part) : words.some((word) => word.startsWith(part)),
-    )
+export function matchingFixes(message: string) {
+  const typed = message.toLocaleLowerCase()
+  const words = typed.split(WORD_BREAK).filter(Boolean)
+  const names = (keyword: string) =>
+    UNSPACED.test(keyword)
+      ? typed.includes(keyword)
+      : words.some(
+          (word) => word === keyword || (word.length >= MIN_PREFIX && keyword.startsWith(word)),
+        )
+  return SUPPORT_FIXES.filter((fix) =>
+    translate(`feedback:fixes.${fix}.words`).toLocaleLowerCase().split(" ").some(names),
+  )
 }
-
-export const supportFaqs = (query: string) =>
-  FAQS.map((id) => ({
-    id,
-    question: translate(`account:support.faq.${id}.question`),
-    answer: translate(`account:support.faq.${id}.answer`),
-  })).filter(({ question, answer }) => matchesWords(`${question} ${answer}`, query))
 
 export function openSupport(target: SupportTarget) {
   const { router } = require("expo-router") as typeof import("expo-router")
   switch (target.to) {
-    case "email":
-      return void openUrl(SUPPORT_EMAIL)
-    case "yourFeedback":
-      return router.push("/feedback/mine")
-    case "suggest": {
-      const { kind, message } = target
+    case "support":
       return router.push({
-        pathname: "/feedback/new",
-        params: { kind, ...(message ? { message } : {}) },
+        pathname: "/support",
+        params: target.message ? { message: target.message } : {},
       })
-    }
+    case "thread":
+      return router.push(`/feedback/${target.id}`)
+    case "fix":
+      switch (target.fix) {
+        case "deleteAccount":
+          return router.push("/delete-account")
+        case "signIn":
+          return void openUrl(SUPPORT_EMAIL)
+        default:
+          return router.push({ pathname: "/support", params: { fix: target.fix } })
+      }
   }
 }

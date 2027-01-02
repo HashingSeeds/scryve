@@ -1,133 +1,182 @@
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Pressable, View } from "react-native"
+import { Platform, Pressable, View } from "react-native"
 
 import { Button } from "@/components/Button"
+import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { Text } from "@/components/Text"
-import { TextField } from "@/components/TextField"
 import { FeedbackLayout } from "@/features/feedback/FeedbackLayout"
-import { supportFaqs, type SupportTarget } from "@/features/feedback/supportItems"
-import { formatList } from "@/i18n/format"
+import { type FeedbackOwnItem, feedbackStatusLabel } from "@/features/feedback/status"
+import { matchingFixes, SUPPORT_FIXES, type SupportFix } from "@/features/feedback/supportItems"
+import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
 const CHEVRON = "›"
+const SHOWN_MESSAGES = 5
+// why: a web purchase has no store receipt, so there is nothing to restore there.
+const AVAILABLE_FIXES = SUPPORT_FIXES.filter((fix) => fix !== "restore" || Platform.OS !== "web")
 
 export interface SupportScreenProps {
-  unread: number
-  hasFeedback: boolean
+  message: string
+  composer?: (fixes: ReactNode) => ReactNode
+  feedback: readonly FeedbackOwnItem[]
+  fixResult?: { fix: SupportFix; text: string }
+  fixesFirst: boolean
+  deleteFailed: boolean
   onBack: () => void
-  onOpen: (target: SupportTarget) => void
+  onFix: (fix: SupportFix) => void
+  onOpen: (item: FeedbackOwnItem) => void
+  onDeleteAll: () => void
 }
 
-export function SupportScreen({ unread, hasFeedback, onBack, onOpen }: SupportScreenProps) {
+export function SupportScreen({
+  message,
+  composer,
+  feedback,
+  fixResult,
+  fixesFirst,
+  deleteFailed,
+  onBack,
+  onFix,
+  onOpen,
+  onDeleteAll,
+}: SupportScreenProps) {
   const { themed } = useAppTheme()
-  const [search, setSearch] = useState("")
-  const query = search.trim()
-  const faqs = supportFaqs(query)
-
+  const [showAll, setShowAll] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const typed = Boolean(message.trim())
+  const matches = matchingFixes(message)
+  const rows = (fixes: readonly SupportFix[]) => (
+    <View>
+      {fixes.map((fix) => (
+        <SupportRow
+          key={fix}
+          title={translate(`feedback:fixes.${fix}.title`)}
+          detail={fixResult?.fix === fix ? fixResult.text : undefined}
+          onPress={() => onFix(fix)}
+        />
+      ))}
+    </View>
+  )
+  const quickFixes = (
+    <View>
+      <Text tx="feedback:support.fixes" preset="subheading" accessibilityRole="header" />
+      {rows(AVAILABLE_FIXES)}
+    </View>
+  )
   return (
     <FeedbackLayout title={translate("account:support.title")} onBack={onBack}>
-      <View style={themed($sections)}>
-        <View>
-          <SupportRow
-            tx="feedback:support.suggestFeature"
-            onPress={() => onOpen({ to: "suggest", kind: "feature" })}
-          />
-          <SupportRow
-            tx="feedback:support.reportBug"
-            onPress={() => onOpen({ to: "suggest", kind: "bug" })}
-          />
-          {hasFeedback ? (
-            <SupportRow
-              tx="feedback:support.yourFeedback"
-              badge={unread ? translate("feedback:support.newCount", { count: unread }) : undefined}
-              onPress={() => onOpen({ to: "yourFeedback" })}
-            />
+      {composer?.(
+        matches.length ? rows(AVAILABLE_FIXES.filter((fix) => matches.includes(fix))) : null,
+      )}
+      {typed ? null : (
+        <View style={themed($sections)}>
+          {fixesFirst ? quickFixes : null}
+          {feedback.length ? (
+            <View>
+              <Text
+                tx="feedback:support.yourFeedback"
+                preset="subheading"
+                accessibilityRole="header"
+              />
+              {(showAll ? feedback : feedback.slice(0, SHOWN_MESSAGES)).map((item) => (
+                <SupportRow
+                  key={item._id}
+                  title={item.body}
+                  status={feedbackStatusLabel(item)}
+                  unread={item.unread}
+                  onPress={() => onOpen(item)}
+                />
+              ))}
+              {feedback.length > SHOWN_MESSAGES && !showAll ? (
+                <SupportRow
+                  title={translate("feedback:support.showAll", { count: feedback.length })}
+                  onPress={() => setShowAll(true)}
+                />
+              ) : null}
+            </View>
+          ) : null}
+          {fixesFirst ? null : quickFixes}
+          {feedback.length ? (
+            <View style={themed($delete)}>
+              <Button tx="feedback:mine.deleteAll" onPress={() => setConfirming(true)} />
+              <Text tx="feedback:mine.deleteHint" size="xs" tone="dim" />
+              {deleteFailed ? (
+                <Text tx="feedback:mine.deleteFailed" size="xs" accessibilityRole="alert" />
+              ) : null}
+            </View>
           ) : null}
         </View>
-
-        <View style={themed($section)}>
-          <Text tx="account:support.faq.heading" preset="subheading" accessibilityRole="header" />
-          <TextField
-            placeholderTx="feedback:support.search"
-            accessibilityLabel={translate("feedback:support.search")}
-            value={search}
-            autoCorrect={false}
-            returnKeyType="search"
-            clearable
-            onChangeText={setSearch}
-          />
-          {faqs.length ? (
-            <View>
-              {faqs.map(({ id, question, answer }) => (
-                <View key={id} style={themed($faq)}>
-                  <Text text={question} weight="bold" accessibilityRole="header" />
-                  <Text text={answer} size="xs" style={themed($answer)} />
-                </View>
-              ))}
-            </View>
-          ) : (
-            <>
-              <Text text={translate("feedback:support.noMatch", { query })} size="xs" tone="dim" />
-              <Button
-                text={translate("feedback:support.ask", { query })}
-                preset="primary"
-                onPress={() => onOpen({ to: "suggest", kind: "feature", message: query })}
-              />
-            </>
-          )}
-        </View>
-
-        <SupportRow
-          tx="feedback:support.email"
-          detailTx="feedback:support.emailDetail"
-          onPress={() => onOpen({ to: "email" })}
-        />
-      </View>
+      )}
+      <ConfirmDialog
+        visible={confirming}
+        title={translate("feedback:mine.deleteConfirmTitle")}
+        message={translate("feedback:mine.deleteConfirmBody")}
+        confirmText={translate("feedback:mine.delete")}
+        cancelText={translate("common:cancel")}
+        destructive
+        backdropAccessibilityLabel={translate("common:cancel")}
+        onConfirm={() => {
+          setConfirming(false)
+          onDeleteAll()
+        }}
+        onClose={() => setConfirming(false)}
+      />
     </FeedbackLayout>
   )
 }
 
 function SupportRow({
-  tx,
-  detailTx,
-  badge,
+  title,
+  detail,
+  status,
+  unread = false,
   onPress,
 }: {
-  tx:
-    | "feedback:support.suggestFeature"
-    | "feedback:support.reportBug"
-    | "feedback:support.yourFeedback"
-    | "feedback:support.email"
-  detailTx?: "feedback:support.emailDetail"
-  badge?: string
+  title: string
+  detail?: string
+  status?: string
+  unread?: boolean
   onPress: () => void
 }) {
   const { themed } = useAppTheme()
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={formatList([
-        translate(tx),
-        badge,
-        detailTx ? translate(detailTx) : undefined,
+      accessibilityLabel={joinParts([
+        title,
+        detail,
+        unread ? translate("feedback:mine.unread") : undefined,
+        status,
       ])}
       onPress={onPress}
       style={({ pressed }) => [themed($row), pressed && $pressed]}
     >
-      <View style={themed($rowText)}>
-        <Text tx={tx} weight="medium" />
-        {detailTx ? <Text tx={detailTx} size="xs" tone="dim" /> : null}
+      <View style={$rowText}>
+        <Text text={title} weight="medium" numberOfLines={status ? 1 : undefined} />
+        {detail ? (
+          <Text text={detail} size="xs" tone="dim" accessibilityLiveRegion="polite" />
+        ) : null}
       </View>
-      {badge ? <Text text={badge} size="xs" weight="bold" style={themed($badge)} /> : null}
+      {status ? (
+        <Text
+          text={status}
+          size="xs"
+          weight={unread ? "bold" : "normal"}
+          style={themed(unread ? $unread : $read)}
+        />
+      ) : null}
       <Text text={CHEVRON} tone="dim" />
     </Pressable>
   )
 }
 
-const $sections: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xl })
+const $sections: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  gap: spacing.xl,
+  marginTop: spacing.sm,
+})
 const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
@@ -137,18 +186,8 @@ const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderBottomWidth: 1,
   borderColor: colors.separator,
 })
-const $rowText: ThemedStyle<ViewStyle> = () => ({ flex: 1 })
+const $rowText: ViewStyle = { flex: 1 }
 const $pressed: ViewStyle = { opacity: 0.6 }
-const $badge: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.tint })
-
-const $section: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.md })
-const $faq: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  gap: spacing.xxs,
-  paddingVertical: spacing.md,
-  borderBottomWidth: 1,
-  borderColor: colors.separator,
-})
-const $answer: ThemedStyle<TextStyle> = ({ colors }) => ({
-  color: colors.textDim,
-  lineHeight: 22,
-})
+const $unread: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.tint })
+const $read: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.textDim })
+const $delete: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
