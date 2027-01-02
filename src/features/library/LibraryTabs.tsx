@@ -243,9 +243,9 @@ function TabPane({
       opacity.value = withTiming(1, { duration, reduceMotion: ReduceMotion.Never }, (finished) => {
         if (finished) scheduleOnRN(onShown, id)
       })
-    } else if (!visible) {
-      // why: a hidden tab rests transparent, so showing it again never flashes it at full opacity first.
-      opacity.value = 0
+    } else {
+      // why: a tab tapped away from mid-fade turns opaque, so the next one never fades in over bare background; a hidden tab rests transparent, so showing it again never flashes it at full opacity first.
+      opacity.value = visible ? 1 : 0
     }
   }, [duration, id, onShown, opacity, selected, visible])
   const $fade = useAnimatedStyle(() => ({ opacity: opacity.value }))
