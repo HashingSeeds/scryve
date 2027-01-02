@@ -5,13 +5,19 @@ import android.os.SystemClock
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.FutureTask
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
+import kotlin.time.measureTimedValue
 import org.tensorflow.lite.Interpreter
+import org.tensorflow.lite.nnapi.NnApiDelegate
 
 internal const val MATCH_WIDTH = 320
 internal const val MATCH_HEIGHT = 448
 private const val NEAREST_COUNT = 8
+// why: on real cards a Pixel 6a's chip stays above 0.9999 of the CPU, and two different cards reach 0.94.
+private const val MIN_CHIP_AGREEMENT = 0.999
 
 internal data class ScanModelFiles(
   val model: File,
@@ -20,17 +26,81 @@ internal data class ScanModelFiles(
   val colorRows: Int,
 )
 
-/** Turns the outlined card into numbers that sit near its catalog picture's numbers. */
-internal class CardMatcher(private val files: ScanModelFiles) {
-  private val interpreter = Interpreter(files.model, Interpreter.Options().setNumThreads(2))
-  private val pixels = FloatArray(MATCH_WIDTH * MATCH_HEIGHT * 3)
-  private val input =
-    ByteBuffer.allocateDirect(pixels.size * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
+/** The picture model on the phone's AI chip when it gets a delegate, which it then owns, or else on the CPU. */
+private class PictureModel(file: File, val chip: NnApiDelegate? = null) {
+  private val interpreter = try {
+    Interpreter(file, Interpreter.Options().setNumThreads(2).apply { chip?.let(::addDelegate) })
+  } catch (error: Exception) {
+    chip?.close()
+    throw error
+  }
+  private val input = ByteBuffer.allocateDirect(MATCH_WIDTH * MATCH_HEIGHT * 3 * Float.SIZE_BYTES)
+    .order(ByteOrder.nativeOrder())
   private val output = Array(1) { FloatArray(PICTURE_SIZE) }
 
   init {
     check(interpreter.getInputTensor(0).numBytes() == input.capacity())
     check(interpreter.getOutputTensor(0).numElements() == PICTURE_SIZE)
+  }
+
+  fun run(pixels: FloatArray): FloatArray {
+    input.rewind()
+    input.asFloatBuffer().put(pixels)
+    interpreter.run(input, output)
+    check(chip?.hasErrors() != true)
+    return output[0]
+  }
+
+  fun close() {
+    interpreter.close()
+    chip?.close()
+  }
+}
+
+/** why: a phone's chip driver can fail, answer wrong or be slower than the CPU, so a test picture goes through both first. */
+private fun openOnChip(file: File, cache: File): PictureModel? {
+  val options = NnApiDelegate.Options()
+    .setUseNnapiCpu(false)
+    .setAllowFp16(true)
+    .setExecutionPreference(NnApiDelegate.Options.EXECUTION_PREFERENCE_SUSTAINED_SPEED)
+    // why: preparing the model for the chip takes over a second, and reopening the prepared one doesn't.
+    .setCacheDir(cache.path)
+    .setModelToken(file.name)
+  val chip = runCatching { PictureModel(file, NnApiDelegate(options)) }.getOrNull() ?: return null
+  val isBetter = runCatching {
+    val blocks = FloatArray(MATCH_WIDTH * MATCH_HEIGHT * 3) {
+      val column = it / 3 % MATCH_WIDTH / 32
+      val row = it / 3 / MATCH_WIDTH / 32
+      ((column * 37 + row * 91 + it % 3 * 53) * 31 % 256).toFloat()
+    }
+    val cpu = PictureModel(file)
+    try {
+      val onChip = measureTimedValue { chip.run(blocks) }
+      val onCpu = measureTimedValue { cpu.run(blocks) }
+      onChip.duration < onCpu.duration && cosine(onChip.value, onCpu.value) >= MIN_CHIP_AGREEMENT
+    } finally {
+      cpu.close()
+    }
+  }.getOrDefault(false)
+  if (isBetter) return chip
+  chip.close()
+  return null
+}
+
+private fun cosine(a: FloatArray, b: FloatArray): Double {
+  fun dot(x: FloatArray, y: FloatArray) = x.indices.sumOf { x[it].toDouble() * y[it] }
+  return dot(a, b) / sqrt(dot(a, a) * dot(b, b))
+}
+
+/** Turns the outlined card into numbers that sit near its catalog picture's numbers. */
+internal class CardMatcher(private val files: ScanModelFiles, chipCache: File) {
+  private var model = PictureModel(files.model)
+  // why: the first time takes about two seconds, so the CPU reads cards until the chip is ready.
+  private var openingChip: FutureTask<PictureModel?>? =
+    FutureTask { openOnChip(files.model, chipCache) }.also { Thread(it, "scan-chip").start() }
+  private val pixels = FloatArray(MATCH_WIDTH * MATCH_HEIGHT * 3)
+
+  init {
     CardPictures.at(files.cards)
   }
 
@@ -76,12 +146,10 @@ internal class CardMatcher(private val files: ScanModelFiles) {
     val fields = mutableMapOf<String, Any>()
     if (samplesColors) fields["colors"] = hex(colorGrid(pixels, files.colorColumns, files.colorRows))
     if (colorsOnly) return fields
-    input.rewind()
-    input.asFloatBuffer().put(pixels)
-    interpreter.run(input, output)
-    val largest = output[0].maxOf { abs(it) }
+    val numbers = runModel()
+    val largest = numbers.maxOf { abs(it) }
     if (!largest.isFinite() || largest <= 0f) return null
-    val picture = ByteArray(PICTURE_SIZE) { (output[0][it] / largest * 127).roundToInt().toByte() }
+    val picture = ByteArray(PICTURE_SIZE) { (numbers[it] / largest * 127).roundToInt().toByte() }
     fields["picture"] = hex(picture)
     if (includeNearest) {
       nearest(picture)?.let { fields["nearest"] = it }
@@ -95,7 +163,29 @@ internal class CardMatcher(private val files: ScanModelFiles) {
       ?.nearest(picture, NEAREST_COUNT)
       ?.map { mapOf("id" to it.id, "score" to it.score) }
 
-  fun close() = interpreter.close()
+  private fun runModel(): FloatArray {
+    if (openingChip?.isDone == true) {
+      openingChip?.get()?.let {
+        model.close()
+        model = it
+      }
+      openingChip = null
+    }
+    return try {
+      model.run(pixels)
+    } catch (error: Exception) {
+      if (model.chip == null) throw error
+      model.close()
+      model = PictureModel(files.model)
+      model.run(pixels)
+    }
+  }
+
+  fun close() {
+    model.close()
+    // why: the chip may still be opening, and waiting here would hold up the next game's cards.
+    openingChip?.let { Thread { it.get()?.close() }.start() }
+  }
 }
 
 /** The card in a coarse grid of red, green and blue, for watching how its shine moves. */

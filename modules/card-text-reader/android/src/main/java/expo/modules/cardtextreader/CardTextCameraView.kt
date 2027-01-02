@@ -219,7 +219,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       if (files == matcherFiles) return@execute
       matcherFiles = files
       matcher?.close()
-      matcher = files?.let { runCatching { CardMatcher(it) }.getOrNull() }
+      matcher = files?.let { runCatching { CardMatcher(it, context.codeCacheDir) }.getOrNull() }
       matcherReady = matcher != null
       colorColumns = files?.colorColumns ?: 0
       colorRows = files?.colorRows ?: 0
