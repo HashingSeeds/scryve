@@ -1378,6 +1378,7 @@ export default {
     anyPrinting: "모든 판본",
     anyFinish: "포일 여부 무관",
     searchForCard: "이 카드 검색",
+    unknownCards: "찾을 수 없는 카드가 있습니다. 각 카드를 탭하여 검색하거나 삭제하세요.",
     tooManyWants: "교환에는 원하는 카드를 최대 {{count}}장까지 넣을 수 있습니다.",
     forTrade: "교환용",
     cards_other: "카드 {{count}}장",

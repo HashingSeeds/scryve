@@ -1,4 +1,8 @@
-import { summarizePrintingPrices, unitRetailCents } from "@/features/collection/cardPricing"
+import {
+  listCardPrintings,
+  summarizePrintingPrices,
+  unitRetailCents,
+} from "@/features/collection/cardPricing"
 import { resolveCollectionEntryThumbnail } from "@/features/collection/CollectionEntryRow"
 import {
   findCollectionEntries,
@@ -8,12 +12,17 @@ import {
 import { collectionTotals } from "@/features/collection/collectionView"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
 import { listToBuy } from "@/features/collection/toBuyStore"
+import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import { loadString, saveString } from "@/utils/storage"
 
 import type { WantLine } from "./tradeWants"
-import type { CardFinish } from "../../../convex/lib/cardPricing"
+import {
+  CONDITION_MULTIPLIERS,
+  type CardCondition,
+  type CardFinish,
+} from "../../../convex/lib/cardPricing"
 import { nameSearchKey } from "../../../convex/lib/games/cards"
 import {
   MAX_TRADE_OFFER_CARDS,
@@ -140,6 +149,7 @@ export interface TradePick {
   cardId: string
   printingId?: string
   setCode?: string
+  collectorNumber?: string
   finish?: string
   condition?: string
   language?: string
@@ -151,6 +161,25 @@ export interface TradePick {
   suggested: number
 }
 
+/** why: owners can reshare while a visitor is choosing, so a pick is remembered by the exact copy, never by its place in the list. */
+function withKeys<T>(rows: readonly T[], keyOf: (row: T) => readonly (string | undefined)[]) {
+  const seen = new Map<string, number>()
+  return rows.map((row) => {
+    const key = keyOf(row).join(":")
+    const repeat = seen.get(key) ?? 0
+    seen.set(key, repeat + 1)
+    return { ...row, key: repeat ? `${key}#${repeat}` : key }
+  })
+}
+
+const copyKey = (copy: Omit<TradePick, "key">) => [
+  copy.printingId ?? copy.cardId,
+  copy.setCode,
+  copy.finish,
+  copy.condition,
+  copy.language,
+]
+
 /** why: a visitor with no collection still trades, so every wanted card counts as one they might have. */
 export function yourPicks(
   game: string,
@@ -158,23 +187,21 @@ export function yourPicks(
   hasCollection: boolean,
 ): TradePick[] {
   if (!hasCollection)
-    return wants.map((want, index) => ({
-      ...want,
-      key: `want-${index}`,
-      owned: true,
-      suggested: 0,
-    }))
+    return withKeys(
+      wants.map((want) => ({ ...want, owned: true, suggested: 0 })),
+      copyKey,
+    )
   const builtDecks = new Set(listBinders("deck").map(({ id }) => id))
-  const owned = findCollectionEntries(
-    game,
-    "cardId",
-    wants.map(({ cardId }) => cardId),
-  )
-  return wants.map((want, index): TradePick => {
-    const copies = owned
+  const remaining = new Map<string, number>()
+  const picks = wants.flatMap((want): Omit<TradePick, "key">[] => {
+    // why: Pokémon, One Piece and Gundam give each printing its own card ID, so a want matches by every printing with its name.
+    const cardIds = new Set([
+      want.cardId,
+      ...listCardPrintings(game, { name: want.name }).map(({ cardId }) => cardId),
+    ])
+    const copies = findCollectionEntries(game, "cardId", [...cardIds])
       .filter(
         (entry) =>
-          entry.cardId === want.cardId &&
           (!want.setCode || entry.setCode.toLowerCase() === want.setCode) &&
           (!want.finish || entry.finish === want.finish),
       )
@@ -184,25 +211,33 @@ export function yourPicks(
         priceCents: unitRetailCents(game, entry),
       }))
       .sort((a, b) => Number(a.inDeck) - Number(b.inDeck) || a.priceCents - b.priceCents)
-    if (!copies.length) return { ...want, key: `want-${index}`, owned: false, suggested: 0 }
-    const { entry, inDeck, priceCents } = copies[0]
-    const quantity = Math.min(want.quantity, entry.quantity)
-    return {
-      key: `want-${index}`,
-      name: entry.name,
-      cardId: entry.cardId,
-      printingId: entry.printingId,
-      setCode: entry.setCode,
-      finish: entry.finish,
-      condition: entry.condition,
-      language: entry.language,
-      quantity,
-      priceCents: priceCents || want.priceCents,
-      imageUrl: resolveCollectionEntryThumbnail(entry) ?? want.imageUrl,
-      owned: true,
-      suggested: inDeck ? 0 : quantity,
+    let needed = want.quantity
+    const offered: Omit<TradePick, "key">[] = []
+    for (const { entry, inDeck, priceCents } of copies) {
+      const left = remaining.get(entry.id) ?? entry.quantity
+      const quantity = Math.min(needed, left)
+      if (quantity <= 0) continue
+      remaining.set(entry.id, left - quantity)
+      needed -= quantity
+      offered.push({
+        name: entry.name,
+        cardId: entry.cardId,
+        printingId: entry.printingId,
+        setCode: entry.setCode,
+        collectorNumber: entry.collectorNumber,
+        finish: entry.finish,
+        condition: entry.condition,
+        language: entry.language,
+        quantity,
+        priceCents: priceCents || want.priceCents,
+        imageUrl: resolveCollectionEntryThumbnail(entry) ?? want.imageUrl,
+        owned: true,
+        suggested: inDeck ? 0 : quantity,
+      })
     }
+    return offered.length ? offered : [{ ...want, owned: false, suggested: 0 }]
   })
+  return withKeys(picks, copyKey)
 }
 
 export function theirPicks(
@@ -215,16 +250,36 @@ export function theirPicks(
       const key = nameSearchKey(entry.name)
       needed.set(key, (needed.get(key) ?? 0) + entry.quantity)
     }
-  return cards
-    .map((card, index) => {
-      const key = nameSearchKey(card.name)
-      const need = needed.get(key)
-      const suggested = Math.min(need ?? 0, card.quantity)
-      if (need) needed.set(key, need - suggested)
-      return { ...card, key: `card-${index}`, owned: true, suggested, toBuy: need !== undefined }
-    })
-    .sort((a, b) => Number(b.toBuy) - Number(a.toBuy))
+  const picks = cards.map((card) => {
+    const key = nameSearchKey(card.name)
+    const need = needed.get(key)
+    const suggested = Math.min(need ?? 0, card.quantity)
+    if (need) needed.set(key, need - suggested)
+    return { ...card, owned: true, suggested, toBuy: need !== undefined }
+  })
+  return withKeys(picks, copyKey).sort((a, b) => Number(b.toBuy) - Number(a.toBuy))
 }
+
+/** why: a foil and a nonfoil from one set are different cards to a trader, so a copy is always named in full. */
+export const copyDetail = (copy: Omit<TradePick, "key">) =>
+  joinParts([
+    copy.setCode?.toUpperCase() ?? "",
+    // why: every owned copy has a finish, so only a wanted card spells out nonfoil.
+    copy.finish === "nonfoil" && copy.printingId ? "" : finishLabel(copy.finish),
+    copy.condition && copy.condition !== "NM" && copy.condition in CONDITION_MULTIPLIERS
+      ? translate(`decks:cardScan.condition.${copy.condition as CardCondition}`)
+      : "",
+    copy.language && copy.language !== "en" ? copy.language.toUpperCase() : "",
+  ])
+
+export const finishLabel = (finish: string | undefined) =>
+  finish === "nonfoil" ||
+  finish === "foil" ||
+  finish === "etched" ||
+  finish === "reverse_holo" ||
+  finish === "first_ed"
+    ? translate(`decks:cardScan.finish.${finish}`)
+    : ""
 
 export type Picked = Readonly<Record<string, number>>
 

@@ -27,12 +27,13 @@ import {
   systemCommerceCapabilities,
   type CollectionGame,
 } from "@/features/collection/systemCapabilities"
-import { searchCardNames } from "@/features/decks/cardNameMatch"
+import { searchCardNames, type CardNameIndex } from "@/features/decks/cardNameMatch"
 import { useCatalogNameIndex } from "@/features/decks/useCardNameIndex"
 import { gameName } from "@/features/game/playSystems"
 import { tradeUrl } from "@/features/trades/shareTrade"
 import {
   chosenPlaces,
+  finishLabel,
   loadTradeDraft,
   offeredCards,
   offeredWants,
@@ -40,7 +41,6 @@ import {
   tradePlaces,
   type TradeDraft,
 } from "@/features/trades/tradeOffer"
-import { finishLabel } from "@/features/trades/TradePockets"
 import { readWants, writeWants, type WantLine } from "@/features/trades/tradeWants"
 import { formatCopies, formatCurrency, formatDate, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -74,6 +74,8 @@ export function TradeOfferScreen({
   const publish = useMutation(api.tradeOffers.publish)
   const collection = useCollectionRevision()
   const catalog = useCatalogSync(game, supported)
+  // why: indexing every card name takes seconds on a phone, so it starts here instead of when search opens.
+  const nameIndex = useCatalogNameIndex("listPrintingNames", game, catalog.version, supported)
   const [draft, setDraft] = useState(() => loadTradeDraft(game))
   const [searching, setSearching] = useState<string>()
   const [editing, setEditing] = useState<number>()
@@ -124,6 +126,8 @@ export function TradeOfferScreen({
   }
 
   async function share() {
+    if (lines.some(({ kind }) => kind === "unknown"))
+      return setError(translate("decks:tradeOffer.unknownCards"))
     if (!access.ready) return access.request()
     setBusy(true)
     setError(undefined)
@@ -293,7 +297,7 @@ export function TradeOfferScreen({
 
       {searching !== undefined ? (
         <CardSearchModal
-          game={game}
+          nameIndex={nameIndex}
           startsWith={searching}
           added={new Set(lines.flatMap((line) => (line.kind === "card" ? [line.want.name] : [])))}
           onToggle={(name) => toggleSearched(name, searching)}
@@ -354,13 +358,17 @@ function WantRow({ game, line, onPress }: { game: string; line: WantLine; onPres
       style={themed($row)}
       onPress={onPress}
     >
-      <CardImage
-        game={game}
-        source={printing?.smallImageUrl ?? printing?.imageUrl}
-        compact
-        style={$thumb}
-        accessibilityLabel={card?.want.name ?? ""}
-      />
+      {card ? (
+        <CardImage
+          game={game}
+          source={printing?.smallImageUrl ?? printing?.imageUrl}
+          compact
+          style={$thumb}
+          accessibilityLabel={card.want.name}
+        />
+      ) : (
+        <View style={[$thumb, { backgroundColor: theme.colors.field }]} />
+      )}
       <View style={$fill}>
         <Text
           size="sm"
@@ -422,13 +430,13 @@ function FullModal({
 }
 
 function CardSearchModal({
-  game,
+  nameIndex,
   startsWith,
   added,
   onToggle,
   onClose,
 }: {
-  game: string
+  nameIndex: CardNameIndex | undefined
   startsWith: string
   added: ReadonlySet<string>
   onToggle: (name: string) => void
@@ -436,8 +444,6 @@ function CardSearchModal({
 }) {
   const { themed } = useAppTheme()
   const [query, setQuery] = useState(startsWith)
-  const { version } = useCatalogSync(game, false)
-  const nameIndex = useCatalogNameIndex("listPrintingNames", game, version, true)
   const typed = useDeferredValue(query)
   const names = useMemo(
     () =>
@@ -606,7 +612,7 @@ const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderBottomColor: colors.separator,
 })
 const $choice: ThemedStyle<ViewStyle> = ({ spacing }) => ({ marginBottom: spacing.xs })
-const $thumb: ImageStyle = { width: 32, height: 45 }
+const $thumb: ImageStyle & ViewStyle = { width: 32, height: 45 }
 const $centered = { textAlign: "center" } as const
 const $qr: ThemedStyle<ViewStyle> = ({ radius }) => ({
   alignSelf: "center",

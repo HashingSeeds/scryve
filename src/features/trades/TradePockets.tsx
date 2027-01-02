@@ -12,34 +12,13 @@ import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { accessibleForeground } from "@/utils/colorContrast"
 
-import type { Picked, TradePick } from "./tradeOffer"
-import { CONDITION_MULTIPLIERS, type CardCondition } from "../../../convex/lib/cardPricing"
+import { copyDetail, type Picked, type TradePick } from "./tradeOffer"
 
 const COLUMNS = 3
 const WIDE_POCKET = 150
 const CARD_RATIO = 63 / 88
 
 type Pocket = TradePick & { toBuy?: boolean }
-
-export const finishLabel = (finish: string | undefined) =>
-  finish === "nonfoil" ||
-  finish === "foil" ||
-  finish === "etched" ||
-  finish === "reverse_holo" ||
-  finish === "first_ed"
-    ? translate(`decks:cardScan.finish.${finish}`)
-    : ""
-
-const copyDetail = (pick: Pocket) =>
-  joinParts([
-    pick.setCode?.toUpperCase() ?? "",
-    // why: every copy has a finish, so only a wanted card spells out nonfoil.
-    pick.finish === "nonfoil" && pick.printingId ? "" : finishLabel(pick.finish),
-    pick.condition && pick.condition !== "NM" && pick.condition in CONDITION_MULTIPLIERS
-      ? translate(`decks:cardScan.condition.${pick.condition as CardCondition}`)
-      : "",
-    pick.language && pick.language !== "en" ? pick.language.toUpperCase() : "",
-  ])
 
 export function TradePockets({
   game,

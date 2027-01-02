@@ -1668,6 +1668,7 @@ export default {
     anyPrinting: "أي إصدار",
     anyFinish: "أي تشطيب",
     searchForCard: "ابحث عن هذه البطاقة",
+    unknownCards: "تعذّر العثور على بعض البطاقات. اضغط على كل بطاقة للبحث عنها، أو احذفها.",
     tooManyWants: "الحد الأقصى للبطاقات المطلوبة في المبادلة الواحدة: {{count}}",
     forTrade: "للمبادلة",
     cards_zero: "{{count}} بطاقة",

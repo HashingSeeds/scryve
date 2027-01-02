@@ -1394,6 +1394,7 @@ export default {
     anyPrinting: "収録弾は問わない",
     anyFinish: "仕上げは問わない",
     searchForCard: "このカードを検索",
+    unknownCards: "見つからないカードがあります。タップして検索するか、削除してください。",
     tooManyWants: "1件のトレードに載せられる求めるカードは最大{{count}}枚です。",
     forTrade: "トレード可能",
     cards_other: "{{count}}枚",

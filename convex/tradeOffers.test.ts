@@ -93,7 +93,7 @@ describe("trade offers", () => {
     expect(await open(t, token)).toBeNull()
   })
 
-  it("rejects empty, oversized and malformed offers, and drops unsafe images", async () => {
+  it("rejects empty, oversized and malformed offers, and drops images from unknown hosts", async () => {
     const t = makeConvexTest()
     const owner = await signedIn(t, "trade-limits")
     const publish = (change: Partial<typeof offer>) =>
@@ -107,8 +107,10 @@ describe("trade offers", () => {
     for (const bad of [{ quantity: 0 }, { priceCents: -1 }, { name: "x".repeat(201) }])
       await expect(publish({ cards: [{ ...card, ...bad }] })).rejects.toThrow("invalid")
 
-    const { token } = await publish({ cards: [{ ...card, imageUrl: "javascript:alert(1)" }] })
-    expect((await open(t, token))?.cards[0]).not.toHaveProperty("imageUrl")
+    for (const imageUrl of ["javascript:alert(1)", "https://tracker.example/pixel.jpg"]) {
+      const { token } = await publish({ cards: [{ ...card, imageUrl }] })
+      expect((await open(t, token))?.cards[0]).not.toHaveProperty("imageUrl")
+    }
   })
 
   it("goes away with the owner's account", async () => {

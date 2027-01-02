@@ -1519,6 +1519,7 @@ export default {
     anyPrinting: "Cualquier edición",
     anyFinish: "Cualquier acabado",
     searchForCard: "Buscar esta carta",
+    unknownCards: "No se encontraron algunas cartas. Toca cada una para buscarla o elimínala.",
     tooManyWants: "Máximo de cartas que puedes pedir en un intercambio: {{count}}.",
     forTrade: "Para intercambiar",
     cards_one: "{{count}} carta",

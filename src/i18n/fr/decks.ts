@@ -1531,6 +1531,8 @@ export default {
     anyPrinting: "Toute édition",
     anyFinish: "Toute finition",
     searchForCard: "Rechercher cette carte",
+    unknownCards:
+      "Certaines cartes sont introuvables. Touchez chacune pour la rechercher, ou supprimez-la.",
     tooManyWants: "Un échange peut contenir jusqu’à {{count}} cartes que vous recherchez.",
     forTrade: "À échanger",
     cards_one: "{{count}} carte",

@@ -1988,6 +1988,8 @@ const decks = {
     anyFinish: "Any finish",
     // Under a typed line the app couldn't match to a card. Tapping it opens card search.
     searchForCard: "Search for this card",
+    // Shown when the player tries to share while some typed lines don't match a card.
+    unknownCards: "Some cards weren't found. Tap each one to search for it, or delete it.",
     tooManyWants: "A trade can list up to {{count}} cards you want.",
     // Heading over the binders whose cards the player would trade away.
     forTrade: "For trade",

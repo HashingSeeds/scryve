@@ -7,12 +7,12 @@ import { internalMutation, mutation } from "./_generated/server"
 import { requireUser } from "./lib/auth"
 import { shareToken } from "./lib/deckShares"
 import { publicUsernameFor } from "./lib/moderation"
-import { safeHttpsCardUrl } from "./lib/pullLists"
 import { isSystemId } from "./lib/systems"
 import {
   MAX_TRADE_OFFER_CARDS,
   MAX_TRADE_OFFER_WANTS,
   TRADE_OFFER_LIFETIME_MS,
+  tradeImageUrl,
   tradeOfferCardValidator,
   tradeOfferWantValidator,
   type TradeOfferCard,
@@ -42,7 +42,7 @@ function cleanRow<T extends TradeOfferCard | TradeOfferWant>(row: T): T {
       code: "invalid_trade_card",
       message: "A card in this trade is invalid",
     })
-  const safeUrl = safeHttpsCardUrl(imageUrl)
+  const safeUrl = tradeImageUrl(imageUrl)
   return { ...clean, ...(safeUrl ? { imageUrl: safeUrl } : {}) } as T
 }
 

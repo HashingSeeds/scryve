@@ -18,6 +18,7 @@ import { collectionEntryCount } from "@/features/collection/collectionView"
 import { useToBuyRevision } from "@/features/collection/toBuyStore"
 import { tradeUrl } from "@/features/trades/shareTrade"
 import {
+  copyDetail,
   pickedCents,
   theirPicks,
   yourPicks,
@@ -25,7 +26,7 @@ import {
   type TradePick,
 } from "@/features/trades/tradeOffer"
 import { TradePockets } from "@/features/trades/TradePockets"
-import { formatConjunction, formatCopies, formatCurrency } from "@/i18n/format"
+import { formatConjunction, formatCopies, formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -46,7 +47,11 @@ function describePicks(picks: readonly TradePick[], picked: Picked) {
     picks.flatMap((pick) => {
       const count = picked[pick.key] ?? 0
       if (!count) return []
-      const name = pick.setCode ? `${pick.name} (${pick.setCode.toUpperCase()})` : pick.name
+      const detail = joinParts([
+        pick.collectorNumber ? `#${pick.collectorNumber}` : "",
+        copyDetail(pick),
+      ])
+      const name = detail ? `${pick.name} (${detail})` : pick.name
       return [count > 1 ? `${formatCopies(count)} ${name}` : name]
     }),
   )
@@ -114,15 +119,15 @@ function VisitorTrade({ trade, onBack }: { trade: TradeView; onBack: () => void 
   const [error, setError] = useState<string>()
 
   // why: suggestions follow the owner's latest offer and the visitor's collection, while anything they tapped stays as they left it.
-  const counts = (picks: readonly TradePick[]): Picked =>
+  const counts = (side: "yours" | "theirs", picks: readonly TradePick[]): Picked =>
     Object.fromEntries(
-      picks.map(({ key, name, quantity, owned, suggested }) => [
+      picks.map(({ key, quantity, owned, suggested }) => [
         key,
-        owned ? Math.min(changed[`${key}:${name}`] ?? suggested, quantity) : 0,
+        owned ? Math.min(changed[`${side}:${key}`] ?? suggested, quantity) : 0,
       ]),
     )
-  const yourCounts = counts(yours)
-  const theirCounts = counts(theirs)
+  const yourCounts = counts("yours", yours)
+  const theirCounts = counts("theirs", theirs)
   const shown = side === "yours" ? yours : theirs
   const giveCents = pickedCents(yours, yourCounts)
   const receiveCents = pickedCents(theirs, theirCounts)
@@ -197,8 +202,7 @@ function VisitorTrade({ trade, onBack }: { trade: TradeView; onBack: () => void 
         )}
         onPick={(key, count) => {
           setNotice(undefined)
-          const name = shown.find((pick) => pick.key === key)?.name
-          setChanged((current) => ({ ...current, [`${key}:${name}`]: count }))
+          setChanged((current) => ({ ...current, [`${side}:${key}`]: count }))
         }}
       />
       <BottomActionBar>

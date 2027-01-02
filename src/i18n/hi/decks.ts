@@ -1438,6 +1438,7 @@ export default {
     anyPrinting: "कोई भी प्रिंटिंग",
     anyFinish: "कोई भी फ़िनिश",
     searchForCard: "यह कार्ड खोजें",
+    unknownCards: "कुछ कार्ड नहीं मिले। हर एक पर टैप करके उसे खोजें, या हटाएँ।",
     tooManyWants: "एक ट्रेड में आप ज़्यादा से ज़्यादा {{count}} कार्ड माँग सकते हैं।",
     forTrade: "ट्रेड के लिए",
     cards_one: "{{count}} कार्ड",

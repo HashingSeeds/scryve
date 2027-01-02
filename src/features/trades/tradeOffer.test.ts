@@ -1,5 +1,7 @@
 import { addCollectionCard, createBinder } from "@/features/collection/collectionStore"
 import { addToToBuy } from "@/features/collection/toBuyStore"
+import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
 
 import {
@@ -23,7 +25,10 @@ const own = (name: string, change: Partial<Parameters<typeof addCollectionCard>[
   })
 
 describe("trade offers on this device", () => {
-  beforeEach(() => localCardDb.clearAll())
+  beforeEach(() => {
+    localCardDb.clearAll()
+    catalogDb.clearAll()
+  })
 
   it("starts with the binders a player named for trading", () => {
     const trade = createBinder({ kind: "binder", name: "My Trade Binder" })
@@ -68,6 +73,56 @@ describe("trade offers on this device", () => {
       [true, 0],
       [false, 0],
     ])
+  })
+
+  it("fills a want from several binders without offering the same copy twice", () => {
+    const binder = createBinder({ kind: "binder", name: "Trade" })
+    own("Sol Ring")
+    own("Sol Ring", { binderId: binder.id, condition: "LP" })
+    const want = (quantity: number) => ({ name: "Sol Ring", cardId: "Sol Ring", quantity })
+    const picks = yourPicks("mtg", [want(2), want(1)], true)
+    expect(picks.map(({ owned, suggested }) => [owned, suggested])).toEqual([
+      [true, 1],
+      [true, 1],
+      [false, 0],
+    ])
+  })
+
+  it("matches games that give each printing its own card ID by name", () => {
+    const printing = (printingId: string): CatalogPrinting => ({
+      game: "pokemon",
+      printingId,
+      cardId: printingId,
+      name: "Pikachu",
+      nameNormalized: "pikachu",
+      setCode: printingId,
+      collectorNumber: "1",
+      finishes: ["nonfoil"],
+    })
+    catalogDb.replacePrintings("pokemon", [printing("base"), printing("jungle")], "1")
+    own("Pikachu", { game: "pokemon", cardId: "jungle", printingId: "jungle", setCode: "jungle" })
+    expect(
+      yourPicks("pokemon", [{ name: "Pikachu", cardId: "base", quantity: 1 }], true),
+    ).toMatchObject([{ owned: true, printingId: "jungle" }])
+  })
+
+  it("keeps a pick's key when the owner's list changes around it, and changes it with the copy", () => {
+    const card = (change = {}) => ({
+      name: "Counterspell",
+      cardId: "counterspell",
+      printingId: "cmr-395",
+      setCode: "cmr",
+      collectorNumber: "395",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 1,
+      ...change,
+    })
+    const [before] = theirPicks("mtg", [card()])
+    const [other, same] = theirPicks("mtg", [card({ finish: "foil" }), card()])
+    expect(same.key).toBe(before.key)
+    expect(other.key).not.toBe(before.key)
   })
 
   it("lets a visitor without a collection offer any wanted card", () => {
