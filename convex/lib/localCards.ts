@@ -139,6 +139,7 @@ export const LOCAL_CARD_GAMES = [
   "fab",
   "lorcana",
   "onepiece",
+  "gundam",
 ] as const satisfies readonly SystemId[]
 export type LocalCardGame = (typeof LOCAL_CARD_GAMES)[number]
 /** why: a system here fails to compile until it has a card source and filters, so this list is the one place to add it. */

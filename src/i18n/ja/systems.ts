@@ -136,6 +136,35 @@ export default {
         Wisdom: "知",
       },
     },
+    gundam: {
+      color: {
+        Blue: "青",
+        Green: "緑",
+        Red: "赤",
+        White: "白",
+        Purple: "紫",
+      },
+      category: {
+        Unit: "ユニット",
+        Pilot: "パイロット",
+        Command: "コマンド",
+        Base: "ベース",
+        Resource: "リソース",
+      },
+      zone: {
+        Space: "宇宙",
+        Earth: "地球",
+      },
+      keyword: {
+        "Blocker": "ブロッカー",
+        "Breach": "突破",
+        "First Strike": "先制攻撃",
+        "High-Maneuver": "高機動",
+        "Repair": "リペア",
+        "Support": "援護",
+        "Suppression": "制圧",
+      },
+    },
   },
   cardRarity: {
     common: "コモン",
@@ -284,6 +313,11 @@ export default {
     category: "カテゴリ",
     counter: "カウンター",
     attribute: "属性",
+    lv: "レベル",
+    ap: "AP",
+    hitPoints: "HP",
+    zone: "地形",
+    trait: "特徴",
   },
   formatBlurb: {
     mtg: {

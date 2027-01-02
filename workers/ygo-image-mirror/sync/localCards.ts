@@ -2,6 +2,7 @@ import { pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 
 import { checkCardFilters } from "./cardFilterCheck"
+import { GUNDAM_CARD_DATASET } from "./gundamCards"
 import { upload } from "./mtgDataset"
 import type { BulkDataset } from "../../../convex/lib/games/cards"
 import { FAB_CUBE_DATASET } from "../../../convex/lib/games/fleshAndBlood"
@@ -43,6 +44,7 @@ const SOURCES = {
   fab: bulkSource(FAB_CUBE_DATASET, 4_000),
   lorcana: bulkSource(LORCANA_JSON_DATASET, 1_500),
   onepiece: bulkSource(PUNK_RECORDS_DATASET, 1_500),
+  gundam: bulkSource(GUNDAM_CARD_DATASET, 1_100),
 } satisfies Record<SyncedCardGame, Source>
 
 type SyncOptions = {

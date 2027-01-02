@@ -76,9 +76,26 @@ const ONEPIECE_FIELDS = {
   keyword: { keys: ["kw", "keyword"], ...list("keywords") },
 } satisfies FilterFields<"onepiece">
 
+const GUNDAM_FIELDS = {
+  color: { keys: ["c", "color"], ...list("color") },
+  category: {
+    keys: ["cat", "category"],
+    read: ({ category }) => (category ? [category] : undefined),
+  },
+  lv: { keys: ["lv", "level"], ...number("level") },
+  cost: { keys: ["cost"], ...number("cost") },
+  // why: a Pilot's AP and HP read "+2", what it adds to the Unit it pairs with.
+  ap: { keys: ["ap"], ...number("ap") },
+  hitPoints: { keys: ["hp"], ...number("hp") },
+  zone: { keys: ["zone"], ...list("zone") },
+  trait: { keys: ["t", "trait"], ...list("traits") },
+  keyword: { keys: ["kw", "keyword"], ...list("keywords") },
+} satisfies FilterFields<"gundam">
+
 /** why: free of React Native, so the card file build can check each filter against real cards. */
 export const FACET_SOURCES = {
   lorcana: new Map(Object.entries(LORCANA_FIELDS)),
   fab: new Map(Object.entries(FAB_FIELDS)),
   onepiece: new Map(Object.entries(ONEPIECE_FIELDS)),
+  gundam: new Map(Object.entries(GUNDAM_FIELDS)),
 } satisfies Record<FacetCardGame, CardSource<LocalFacetCard>>

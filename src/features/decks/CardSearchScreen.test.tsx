@@ -457,3 +457,29 @@ it("shows a system's filters while its card file downloads, and none when the do
   expect(view.queryByTestId("card-filter-pitch-Red")).toBeNull()
   download.mockRestore()
 })
+
+it("filters Gundam's catalog by its card file and shows the printing it knows", async () => {
+  await seedCardFile("gundam", [
+    { cardId: "GD01-001", name: "Gundam", facets: facet({ color: "Blue" }) },
+    { cardId: "GD01-044", name: "Zaku II", facets: facet({ color: "Green" }) },
+  ])
+  catalogDb.replacePrintings(
+    "gundam",
+    [
+      { cardId: "GD01-001", name: "Gundam" },
+      { cardId: "GD01-044", name: "Zaku II" },
+    ].map((card, i) => ({
+      ...card,
+      game: "gundam",
+      printingId: `tcg:${i}`,
+      nameNormalized: card.name.toLowerCase(),
+      setCode: "gd01",
+      collectorNumber: card.cardId,
+      finishes: ["nonfoil"],
+    })),
+    "v1",
+  )
+  const view = await search("c:green", "gundam")
+  expect(view.getByText("Zaku II")).toBeTruthy()
+  expect(view.queryByText("Gundam")).toBeNull()
+})

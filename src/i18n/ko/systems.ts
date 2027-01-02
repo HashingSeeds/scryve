@@ -136,6 +136,35 @@ export default {
         Wisdom: "지혜",
       },
     },
+    gundam: {
+      color: {
+        Blue: "블루",
+        Green: "그린",
+        Red: "레드",
+        White: "화이트",
+        Purple: "퍼플",
+      },
+      category: {
+        Unit: "유닛",
+        Pilot: "파일럿",
+        Command: "커맨드",
+        Base: "베이스",
+        Resource: "리소스",
+      },
+      zone: {
+        Space: "우주",
+        Earth: "지구",
+      },
+      keyword: {
+        "Blocker": "블로커",
+        "Breach": "돌파",
+        "First Strike": "선제공격",
+        "High-Maneuver": "고기동",
+        "Repair": "리페어",
+        "Support": "원호",
+        "Suppression": "제압",
+      },
+    },
   },
   cardRarity: {
     common: "커먼",
@@ -284,6 +313,11 @@ export default {
     category: "종류",
     counter: "카운터",
     attribute: "속성",
+    lv: "레벨",
+    ap: "AP",
+    hitPoints: "HP",
+    zone: "지형",
+    trait: "특징",
   },
   formatBlurb: {
     mtg: {

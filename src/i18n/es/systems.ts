@@ -136,6 +136,35 @@ export default {
         Wisdom: "Sabiduría",
       },
     },
+    gundam: {
+      color: {
+        Blue: "Azul",
+        Green: "Verde",
+        Red: "Rojo",
+        White: "Blanco",
+        Purple: "Morado",
+      },
+      category: {
+        Unit: "Unidad",
+        Pilot: "Piloto",
+        Command: "Comando",
+        Base: "Base",
+        Resource: "Recurso",
+      },
+      zone: {
+        Space: "Espacio",
+        Earth: "Tierra",
+      },
+      keyword: {
+        "Blocker": "Blocker",
+        "Breach": "Breach",
+        "First Strike": "First Strike",
+        "High-Maneuver": "High-Maneuver",
+        "Repair": "Repair",
+        "Support": "Support",
+        "Suppression": "Suppression",
+      },
+    },
   },
   cardRarity: {
     common: "Común",
@@ -284,6 +313,11 @@ export default {
     category: "Categoría",
     counter: "Contraataque",
     attribute: "Atributo",
+    lv: "Nv.",
+    ap: "AP",
+    hitPoints: "HP",
+    zone: "Zona",
+    trait: "Rasgo",
   },
   formatBlurb: {
     mtg: {

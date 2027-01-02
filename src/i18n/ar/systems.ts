@@ -136,6 +136,35 @@ export default {
         Wisdom: "حكمة",
       },
     },
+    gundam: {
+      color: {
+        Blue: "أزرق",
+        Green: "أخضر",
+        Red: "أحمر",
+        White: "أبيض",
+        Purple: "بنفسجي",
+      },
+      category: {
+        Unit: "وحدة",
+        Pilot: "طيار",
+        Command: "أمر",
+        Base: "قاعدة",
+        Resource: "مورد",
+      },
+      zone: {
+        Space: "الفضاء",
+        Earth: "الأرض",
+      },
+      keyword: {
+        "Blocker": "مانع",
+        "Breach": "اختراق",
+        "First Strike": "الضربة الأولى",
+        "High-Maneuver": "مناورة عالية",
+        "Repair": "إصلاح",
+        "Support": "دعم",
+        "Suppression": "قمع",
+      },
+    },
   },
   cardRarity: {
     common: "شائع",
@@ -284,6 +313,11 @@ export default {
     category: "الفئة",
     counter: "التصدي",
     attribute: "السمة",
+    lv: "المستوى",
+    ap: "قوة الهجوم",
+    hitPoints: "نقاط الصحة",
+    zone: "المنطقة",
+    trait: "السمة",
   },
   formatBlurb: {
     mtg: {
