@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
 
+import { addCollectionCard, createBinder } from "@/features/collection/collectionStore"
 import { loadTradeDraft, saveTradeDraft } from "@/features/trades/tradeOffer"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrice } from "@/storage/catalogDbTypes"
@@ -105,5 +106,35 @@ describe("TradeOfferScreen", () => {
     expect(screen.getByText(/\$1\.00/)).toBeTruthy()
     fireEvent.press(screen.getByTestId("trade-want-finish-foil"))
     expect(screen.getByText(/\$9\.00/)).toBeTruthy()
+  })
+
+  it("can always clear a chosen finish", () => {
+    catalogDb.replacePrintings("mtg", [printing("Sol Ring", "aaa", ["nonfoil"])], "1")
+    saveTradeDraft("mtg", { text: "Sol Ring (AAA) nonfoil" })
+    openScreen()
+    fireEvent.press(screen.getByTestId("trade-want-row"))
+    fireEvent.press(screen.getByTestId("trade-want-finish-any"))
+    expect(loadTradeDraft("mtg").text).toBe("Sol Ring (AAA)")
+  })
+
+  it("keeps both binders when two are ticked in quick succession", () => {
+    saveTradeDraft("mtg", { text: "" })
+    const ids = ["Box", "Keepers"].map((name) => {
+      const { id } = createBinder({ kind: "binder", name })
+      addCollectionCard({
+        game: "mtg",
+        binderId: id,
+        cardId: name,
+        printingId: name,
+        name,
+        setCode: "aaa",
+        collectorNumber: "1",
+      })
+      return id
+    })
+    openScreen()
+    const rows = ids.map((id) => screen.getByTestId(`trade-place-${id}`))
+    act(() => rows.forEach((row) => fireEvent.press(row)))
+    expect(loadTradeDraft("mtg").places).toEqual(ids)
   })
 })

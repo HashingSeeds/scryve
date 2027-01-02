@@ -109,6 +109,11 @@ export function TradeOfferScreen({
     setError(undefined)
   }
 
+  function togglePlace(id: string) {
+    const ids = chosenPlaces(places, latestDraft.current).map((place) => place.id)
+    change({ places: ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id] })
+  }
+
   const changeLines = (edit: (current: readonly WantLine[]) => readonly WantLine[]) =>
     change({ text: writeWants(edit(readLines(latestDraft.current.text))) })
   const changeWant = (index: number, want: Partial<CardLine["want"]>) =>
@@ -226,6 +231,7 @@ export function TradeOfferScreen({
                 key={`${index}:${line.kind === "card" ? line.want.name : line.text}`}
                 game={game}
                 line={line}
+                disabled={text !== draft.text}
                 onPress={() => (line.kind === "card" ? setEditing(index) : setSearching(line.text))}
               />
             ))}
@@ -252,13 +258,7 @@ export function TradeOfferScreen({
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: selected }}
                   style={themed($row)}
-                  onPress={() =>
-                    change({
-                      places: places
-                        .filter((other) => (other === place ? !selected : chosen.includes(other)))
-                        .map(({ id }) => id),
-                    })
-                  }
+                  onPress={() => togglePlace(place.id)}
                 >
                   <View style={$fill}>
                     <Text size="sm" weight="medium" numberOfLines={1} text={place.name} />
@@ -350,7 +350,17 @@ export function TradeOfferScreen({
   )
 }
 
-function WantRow({ game, line, onPress }: { game: string; line: WantLine; onPress: () => void }) {
+function WantRow({
+  game,
+  line,
+  disabled,
+  onPress,
+}: {
+  game: string
+  line: WantLine
+  disabled: boolean
+  onPress: () => void
+}) {
   const { themed, theme } = useAppTheme()
   const card = line.kind === "card" ? line : undefined
   const printing = card
@@ -360,6 +370,7 @@ function WantRow({ game, line, onPress }: { game: string; line: WantLine; onPres
   return (
     <TouchableOpacity
       testID="trade-want-row"
+      disabled={disabled}
       accessibilityRole="button"
       style={themed($row)}
       onPress={onPress}
@@ -524,8 +535,9 @@ function WantModal({
   const inSet = printings.filter(
     ({ setCode }) => !want.setCode || setCode.toLowerCase() === want.setCode,
   )
-  const finishes = systemCommerceCapabilities(game).finishes.filter((finish) =>
-    inSet.some((printing) => printing.finishes.includes(finish)),
+  const finishes = systemCommerceCapabilities(game).finishes.filter(
+    (finish) =>
+      finish === want.finish || inSet.some((printing) => printing.finishes.includes(finish)),
   )
   const inFinish = useMemo(
     () => printings.filter(({ finishes }) => !want.finish || finishes.includes(want.finish)),
@@ -554,7 +566,7 @@ function WantModal({
       action={{ label: translate("common:remove"), onPress: onRemove }}
       onClose={onClose}
     >
-      {finishes.length > 1 ? (
+      {finishes.length > 1 || want.finish ? (
         <View style={themed($column)}>
           <SegmentedControl
             testID="trade-want-finish"
