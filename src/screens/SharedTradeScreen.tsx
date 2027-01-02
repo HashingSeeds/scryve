@@ -93,7 +93,6 @@ function TradeFrame({
   )
 }
 
-/** why: each player's own cards are always on the left, so the sides swap between two phones and every total names whose it is. */
 function VisitorTrade({ trade, onBack }: { trade: TradeView; onBack: () => void }) {
   const { themed, theme } = useAppTheme()
   const { game, ownerName, wants, cards } = trade
@@ -118,7 +117,6 @@ function VisitorTrade({ trade, onBack }: { trade: TradeView; onBack: () => void 
   const [notice, setNotice] = useState<string>()
   const [error, setError] = useState<string>()
 
-  // why: suggestions follow the owner's latest offer and the visitor's collection, while anything they tapped stays as they left it.
   const counts = (side: "yours" | "theirs", picks: readonly TradePick[]): Picked =>
     Object.fromEntries(
       picks.map(({ key, quantity, owned, suggested }) => [
@@ -253,7 +251,6 @@ function VisitorTrade({ trade, onBack }: { trade: TradeView; onBack: () => void 
   )
 }
 
-/** why: owners see their offer as others do, with a way to take it down instead of anything to pick. */
 function OwnTrade({ trade, onBack }: { trade: TradeView; onBack: () => void }) {
   const { themed } = useAppTheme()
   const revoke = useMutation(api.tradeOffers.revoke)

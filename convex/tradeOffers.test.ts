@@ -69,16 +69,18 @@ describe("trade offers", () => {
     const owner = await signedIn(t, "trade-expiry")
     const { token } = await owner.mutation(api.tradeOffers.publish, offer)
     const offerId = await t.run(async (ctx) => (await ctx.db.query("tradeOffers").first())!._id)
+    const pass = (ms: number) => jest.setSystemTime(Date.now() + ms)
+    const expire = () => t.mutation(internal.tradeOffers.expire, { offerId })
 
-    await t.mutation(internal.tradeOffers.expire, { offerId })
+    pass(TRADE_OFFER_LIFETIME_MS - 60_000)
+    expect((await owner.mutation(api.tradeOffers.publish, offer)).token).toBe(token)
+    pass(60_000)
+    await expire()
     expect(await open(t, token)).not.toBeNull()
 
-    await t.run((ctx) => ctx.db.patch(offerId, { expiresAt: Date.now() - 1 }))
-    await t.mutation(internal.tradeOffers.expire, { offerId })
+    pass(TRADE_OFFER_LIFETIME_MS)
+    await expire()
     expect(await open(t, token)).toBeNull()
-
-    const shared = await owner.mutation(api.tradeOffers.publish, offer)
-    expect(shared.expiresAt - Date.now()).toBeGreaterThan(TRADE_OFFER_LIFETIME_MS - 60_000)
   })
 
   it("lets only the owner stop sharing", async () => {

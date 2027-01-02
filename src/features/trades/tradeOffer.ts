@@ -31,12 +31,10 @@ import {
   type TradeOfferWant,
 } from "../../../convex/lib/tradeOffers"
 
-/** why: the place for cards outside any binder, which the collection stores as no binder at all. */
 export const UNSORTED = ""
 
 export interface TradeDraft {
   text: string
-  /** why: unset until the player picks, because their binders can load after this screen does. */
   places?: readonly string[]
 }
 
@@ -74,13 +72,10 @@ export function tradePlaces(game: string): TradePlace[] {
   })
 }
 
-/** why: a player who already keeps a "Trade binder" shouldn't have to pick it. */
 export const chosenPlaces = (places: readonly TradePlace[], draft: TradeDraft) =>
   places.filter(({ id, name }) => (draft.places ? draft.places.includes(id) : /trade/i.test(name)))
 
-/** why: a link holds a bounded number of cards. Past that, the most valuable ones make the cut. */
 export function offeredCards(game: string, places: readonly string[]) {
-  // why: the same copy kept in two binders is one card to a visitor, whose pick must survive the owner moving copies between them.
   const merged = new Map<string, TradeOfferCard>()
   for (const entry of places.flatMap((binderId) =>
     listCollectionEntries({ game, binderId: binderId || null }),
@@ -112,7 +107,6 @@ export function offeredCards(game: string, places: readonly string[]) {
     .slice(0, MAX_TRADE_OFFER_CARDS)
 }
 
-/** why: any printing will do, so a want is worth its cheapest one. */
 export function offeredWants(game: string, lines: readonly WantLine[]): TradeOfferWant[] {
   return lines.flatMap((line) => {
     if (line.kind !== "card") return []
@@ -167,11 +161,9 @@ export interface TradePick {
   priceCents?: number
   imageUrl?: string
   owned: boolean
-  /** why: what the card starts at, so a visitor sees the trade Scryve found instead of an empty one. */
   suggested: number
 }
 
-/** why: owners can reshare while a visitor is choosing, so a pick is remembered by the exact copy, never by its place in the list. */
 function withKeys<T>(rows: readonly T[], keyOf: (row: T) => readonly (string | undefined)[]) {
   const seen = new Map<string, number>()
   return rows.map((row) => {
@@ -186,7 +178,6 @@ const copyKey = (
   copy: Pick<TradePick, "cardId" | "printingId" | "setCode" | "finish" | "condition" | "language">,
 ) => [copy.printingId ?? copy.cardId, copy.setCode, copy.finish, copy.condition, copy.language]
 
-/** why: a visitor with no collection still trades, so every wanted card counts as one they might have. */
 export function yourPicks(
   game: string,
   wants: readonly TradeOfferWant[],
@@ -200,7 +191,6 @@ export function yourPicks(
   const builtDecks = new Set(listBinders("deck").map(({ id }) => id))
   const remaining = new Map<string, number>()
   const picks = wants.flatMap((want): Omit<TradePick, "key">[] => {
-    // why: Pokémon, One Piece and Gundam give each printing its own card ID, so a want matches by every printing with its name.
     const cardIds = new Set([
       want.cardId,
       ...listCardPrintings(game, { name: want.name }).map(({ cardId }) => cardId),
@@ -266,11 +256,9 @@ export function theirPicks(
   return withKeys(picks, copyKey).sort((a, b) => Number(b.toBuy) - Number(a.toBuy))
 }
 
-/** why: a foil and a nonfoil from one set are different cards to a trader, so a copy is always named in full. */
 export const copyDetail = (copy: Omit<TradePick, "key">) =>
   joinParts([
     copy.setCode?.toUpperCase() ?? "",
-    // why: every owned copy has a finish, so only a wanted card spells out nonfoil.
     copy.finish === "nonfoil" && copy.printingId ? "" : finishLabel(copy.finish),
     copy.condition && copy.condition !== "NM" && copy.condition in CONDITION_MULTIPLIERS
       ? translate(`decks:cardScan.condition.${copy.condition as CardCondition}`)

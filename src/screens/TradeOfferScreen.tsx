@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from "react"
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { Modal, ScrollView, TouchableOpacity, View } from "react-native"
 import type { ImageStyle, ViewStyle } from "react-native"
@@ -55,7 +55,7 @@ import { MAX_TRADE_OFFER_CARDS, MAX_TRADE_OFFER_WANTS } from "../../convex/lib/t
 
 const SEARCH_RESULTS = 40
 const ANY = "any"
-// why: not translated, because card names, set codes and "nonfoil" are read in English.
+// why: a translated example would teach words the reader can't match, since it reads names, set codes and finishes in English.
 const WANTS_EXAMPLE = "sol ring nonfoil\nbattle angels of tyr clb"
 
 type CardLine = Extract<WantLine, { kind: "card" }>
@@ -74,9 +74,10 @@ export function TradeOfferScreen({
   const publish = useMutation(api.tradeOffers.publish)
   const collection = useCollectionRevision()
   const catalog = useCatalogSync(game, supported)
-  // why: indexing every card name takes seconds on a phone, so it starts here instead of when search opens.
+  // why: started when search opens, this leaves players on "Loading cards…" for seconds on a phone.
   const nameIndex = useCatalogNameIndex("listPrintingNames", game, catalog.version, supported)
   const [draft, setDraft] = useState(() => loadTradeDraft(game))
+  const latestDraft = useRef(draft)
   const [searching, setSearching] = useState<string>()
   const [editing, setEditing] = useState<number>()
   const [shared, setShared] = useState<{ url: string; expiresAt: number }>()
@@ -85,11 +86,15 @@ export function TradeOfferScreen({
   const [error, setError] = useState<string>()
   const [copied, setCopied] = useState(false)
 
+  const readLines = useCallback(
+    (wants: string) => readWants(wants, (name) => listCardPrintings(game, { name })),
+    [game],
+  )
   const text = useDeferredValue(draft.text)
   const lines = useMemo(() => {
     void catalog.version
-    return supported ? readWants(text, (name) => listCardPrintings(game, { name })) : []
-  }, [catalog.version, game, supported, text])
+    return supported ? readLines(text) : []
+  }, [catalog.version, readLines, supported, text])
   const places = useMemo(() => {
     void collection
     void catalog.version
@@ -99,31 +104,34 @@ export function TradeOfferScreen({
   const wantCount = lines.filter(({ kind }) => kind === "card").length
 
   function change(next: Partial<TradeDraft>) {
-    const changed = { ...draft, ...next }
+    const changed = { ...latestDraft.current, ...next }
+    latestDraft.current = changed
     setDraft(changed)
     saveTradeDraft(game, changed)
     setError(undefined)
   }
 
-  const changeLines = (next: readonly WantLine[]) => change({ text: writeWants(next) })
+  const changeLines = (edit: (current: readonly WantLine[]) => readonly WantLine[]) =>
+    change({ text: writeWants(edit(readLines(latestDraft.current.text))) })
   const changeWant = (index: number, want: Partial<CardLine["want"]>) =>
-    changeLines(
-      lines.map((line, at) =>
+    changeLines((current) =>
+      current.map((line, at) =>
         at === index && line.kind === "card" ? { ...line, want: { ...line.want, ...want } } : line,
       ),
     )
 
-  function toggleSearched(name: string, replacing: string | undefined) {
-    const at = lines.findIndex((line) => line.kind === "card" && line.want.name === name)
-    if (at >= 0) return changeLines(lines.filter((_, index) => index !== at))
-    const added: WantLine = { kind: "card", want: { name, quantity: 1 }, printings: [] }
-    const missing = lines.findIndex((line) => line.kind === "unknown" && line.text === replacing)
-    changeLines(
-      missing >= 0
-        ? lines.map((line, index) => (index === missing ? added : line))
-        : [...lines, added],
-    )
-  }
+  const toggleSearched = (name: string, replacing: string | undefined) =>
+    changeLines((current) => {
+      const at = current.findIndex((line) => line.kind === "card" && line.want.name === name)
+      if (at >= 0) return current.filter((_, index) => index !== at)
+      const added: WantLine = { kind: "card", want: { name, quantity: 1 }, printings: [] }
+      const missing = current.findIndex(
+        (line) => line.kind === "unknown" && line.text === replacing,
+      )
+      return missing >= 0
+        ? current.map((line, index) => (index === missing ? added : line))
+        : [...current, added]
+    })
 
   async function share() {
     if (lines.some(({ kind }) => kind === "unknown"))
@@ -311,7 +319,7 @@ export function TradeOfferScreen({
           onChange={(want) => changeWant(editing, want)}
           onRemove={() => {
             setEditing(undefined)
-            changeLines(lines.filter((_, index) => index !== editing))
+            changeLines((current) => current.filter((_, index) => index !== editing))
           }}
           onClose={() => setEditing(undefined)}
         />

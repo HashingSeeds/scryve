@@ -5,7 +5,6 @@ import type { CardFinish } from "../../../convex/lib/cardPricing"
 export interface TradeWant {
   name: string
   quantity: number
-  /** why: missing means any printing, or any finish, will do. */
   setCode?: string
   finish?: CardFinish
 }
@@ -22,7 +21,6 @@ const ANY_PRINTING =
   /[\s,]+(?:of\s+|in\s+|from\s+)?any\s+(?:printing|version|set|edition|finish)s?$/i
 const SET = /\s+(?:\(([a-z0-9.-]{2,8})\)|([a-z0-9.-]{2,8}))(?:\s+#?[a-z]*\d+[a-z★]?)?$/i
 const JOINT = /(\s*[,;&]\s*(?:and\s+)?|\s+and\s+)/i
-// why: a card name can hold "and" or a comma, but each extra part joined costs another search.
 const MAX_JOINED_PARTS = 4
 const MAX_QUANTITY = 99
 
@@ -69,7 +67,6 @@ function readCard(text: string, find: FindPrintings): WantLine | undefined {
   return { ...card, want: { ...card.want, quantity } }
 }
 
-/** why: "sol ring, and sword of fire and ice" splits on the same words a name can hold, so the longest run that names a card wins. */
 function readLine(line: string, find: FindPrintings): WantLine[] {
   const parts = line.split(JOINT)
   const wants: WantLine[] = []

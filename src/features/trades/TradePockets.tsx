@@ -30,7 +30,6 @@ export function TradePockets({
   game: string
   picks: readonly Pocket[]
   picked: Picked
-  /** why: without it the page is read-only, which is how owners see their own offer. */
   onPick?: (key: string, count: number) => void
   emptyText: string
 }) {

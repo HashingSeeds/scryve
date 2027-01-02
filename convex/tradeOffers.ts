@@ -46,7 +46,6 @@ function cleanRow<T extends TradeOfferCard | TradeOfferWant>(row: T): T {
   return { ...clean, ...(safeUrl ? { imageUrl: safeUrl } : {}) } as T
 }
 
-/** why: a player has one link per game, so sharing again updates the link people already have and restarts its week. */
 export const publish = mutation({
   args: {
     game: v.string(),
@@ -88,7 +87,7 @@ export const publish = mutation({
   },
 })
 
-/** why: queries cannot watch the clock, so the offer is deleted when its week ends. Sharing again moves `expiresAt`, and the earlier job then leaves it alone. */
+/** why: checking `expiresAt` in the query would serve a cached answer after the week ends, so the offer itself is deleted. */
 export const expire = internalMutation({
   args: { offerId: v.id("tradeOffers") },
   handler: async (ctx, { offerId }) => {

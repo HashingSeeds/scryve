@@ -7,7 +7,6 @@ export const MAX_TRADE_OFFER_WANTS = 60
 export const MAX_TRADE_OFFER_QUANTITY = 999
 export const TRADE_OFFER_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000
 
-/** why: strangers open these links, so a card image may only come from a host our catalogs use, never one that logs who opened it. */
 const IMAGE_HOSTS = new Set([
   "assets.tcgdex.net",
   "cards.scryfall.io",
@@ -38,7 +37,6 @@ export const tradeOfferCardValidator = card.extend({
   language: v.string(),
 })
 
-/** why: a missing set or finish means any of them will do. */
 export const tradeOfferWantValidator = card.extend({
   setCode: v.optional(v.string()),
   finish: v.optional(v.string()),
