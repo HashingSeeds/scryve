@@ -186,6 +186,7 @@ export function cardRarityLabel(rarity: string): string {
 
 export function cardFilterOptionLabel(game: string, filterId: string, option: string): string {
   if (filterId === "format") return formatName(game, option)
+  if (filterId === "domain") return domainName(option)
   if (filterId === "rarity")
     return hasOwnKey(systems.cardRarity, option)
       ? translate(`systems:cardRarity.${option}`)

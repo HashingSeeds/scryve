@@ -58,6 +58,8 @@ const systems = {
     Body: "Body",
     Chaos: "Chaos",
     Order: "Order",
+    // A Riftbound card with no domain.
+    Colorless: "Colorless",
   },
   // Magic supertypes and card types, as printed on cards in your language.
   cardType: {
@@ -228,6 +230,23 @@ const systems = {
         Thief: "Thief",
         Warrior: "Warrior",
         Wizard: "Wizard",
+      },
+    },
+    // Riftbound card terms. Use Riftbound's official terms where it is sold in your language.
+    riftbound: {
+      category: {
+        Unit: "Unit",
+        Spell: "Spell",
+        Gear: "Gear",
+        Legend: "Legend",
+        Battlefield: "Battlefield",
+        Rune: "Rune",
+      },
+      // Words before the card type: Champion Unit, Signature Spell, Basic Rune.
+      supertype: {
+        Champion: "Champion",
+        Signature: "Signature",
+        Basic: "Basic",
       },
     },
     onepiece: {
@@ -512,6 +531,18 @@ const systems = {
     class: "Class",
     // A Flesh and Blood card's defense value.
     defense: "Defense",
+    // Headings in Riftbound filters. The six domains are Riftbound's card colors.
+    domain: "Domain",
+    // Words before a Riftbound card type: Champion, Signature, Basic.
+    supertype: "Supertype",
+    // How much energy a Riftbound card costs.
+    energyCost: "Energy",
+    // How many runes of its domain a Riftbound card also costs.
+    runePower: "Power",
+    // A Riftbound unit's strength in combat.
+    might: "Might",
+    // Words such as a Riftbound champion's name, region or kind: Jinx, Ionia, Yordle.
+    tag: "Tags",
     // Headings in One Piece Card Game filters.
     color: "Color",
     // Leader, Character, Event or Stage.

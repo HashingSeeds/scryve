@@ -428,6 +428,32 @@ export const FAB_CARD_FILTERS = [
   { id: "keyword", label: "Keywords", match: "all", options: "cards" },
 ] as const satisfies readonly CardFilterDefinition[]
 
+export const RIFTBOUND_CARD_FILTERS = [
+  {
+    id: "domain",
+    label: "Domain",
+    match: "any",
+    options: ["Fury", "Calm", "Mind", "Body", "Chaos", "Order", "Colorless"],
+  },
+  {
+    id: "category",
+    label: "Category",
+    match: "any",
+    options: ["Unit", "Spell", "Gear", "Legend", "Battlefield", "Rune"],
+  },
+  {
+    id: "supertype",
+    label: "Supertype",
+    match: "any",
+    options: ["Champion", "Signature", "Basic"],
+  },
+  { id: "energyCost", label: "Energy", options: "range" },
+  { id: "runePower", label: "Power", options: "range", steps: [1, 2, 3, 4] },
+  { id: "might", label: "Might", options: "range" },
+  { id: "tag", label: "Tags", match: "all", options: "cards" },
+  { id: "keyword", label: "Keywords", match: "all", options: "cards" },
+] as const satisfies readonly CardFilterDefinition[]
+
 export const ONEPIECE_CARD_FILTERS = [
   {
     id: "color",
@@ -1143,6 +1169,7 @@ export const SYSTEMS = {
     // why: Riot's Riftbound policy prohibits publishing or retaining metagame-defining statistics.
     deckAnalysis: false,
     resultTracking: false,
+    cardFilters: RIFTBOUND_CARD_FILTERS,
     integration: {
       identityNamespace: "riftbound-card",
       capabilities: {

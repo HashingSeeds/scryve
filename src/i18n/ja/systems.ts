@@ -52,6 +52,7 @@ export default {
     Body: "肉体",
     Chaos: "混沌",
     Order: "秩序",
+    Colorless: "無色",
   },
   cardType: {
     Legendary: "伝説",
@@ -205,6 +206,21 @@ export default {
         Thief: "盗賊",
         Warrior: "戦士",
         Wizard: "魔術師",
+      },
+    },
+    riftbound: {
+      category: {
+        Unit: "ユニット",
+        Spell: "スペル",
+        Gear: "ギア",
+        Legend: "レジェンド",
+        Battlefield: "バトルフィールド",
+        Rune: "ルーン",
+      },
+      supertype: {
+        Champion: "チャンピオン",
+        Signature: "シグネチャー",
+        Basic: "基本",
       },
     },
     onepiece: {
@@ -420,6 +436,12 @@ export default {
     pitch: "ピッチ",
     class: "クラス",
     defense: "防御値",
+    domain: "ドメイン",
+    supertype: "特殊タイプ",
+    energyCost: "エナジー",
+    runePower: "パワー",
+    might: "マイト",
+    tag: "タグ",
     color: "色",
     category: "カテゴリ",
     counter: "カウンター",

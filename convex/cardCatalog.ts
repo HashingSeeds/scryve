@@ -15,10 +15,18 @@ import {
   type NormalizedCard,
 } from "./lib/games/cards"
 import { GAME_PROVIDERS, isProviderGame } from "./lib/games/providers"
-import { assertGameSystem, integration, requireReleasedCapability } from "./lib/integrations"
+import { riftboundKeywords, riftboundTagName } from "./lib/games/riftbound"
+import {
+  assertGameSystem,
+  capabilityReleased,
+  integration,
+  requireReleasedCapability,
+} from "./lib/integrations"
+import { catalogLocalCard } from "./lib/localCards"
 
 const MAX_CARD_PRINTINGS = 100
 const SWEEP_BATCH = 100
+const LOCAL_CARDS_PAGE = 200
 const MAX_SWEPT_PRINTINGS = 2 * MAX_CARD_PRINTINGS
 
 const faceValidator = v.object({
@@ -359,5 +367,55 @@ export const searchMirrored = query({
       .withSearchIndex("search_name", (search) => search.search("name", query).eq("game", game))
       .take(20)
     return await Promise.all(cards.map(async (card) => await projectedCard(ctx, card)))
+  },
+})
+
+/** why: the phone keeps every Riftbound card to filter them offline, a page at a time, and asks again with the version it has. */
+export const localCards = query({
+  args: {
+    game: v.literal("riftbound"),
+    storedVersion: v.optional(v.string()),
+    cursor: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, { game, storedVersion, cursor }) => {
+    await requireReleasedCapability(ctx, game, "cardCatalog")
+    const sync = await ctx.db
+      .query("cardDatasetSyncs")
+      .withIndex("by_game", (query) => query.eq("game", game))
+      .unique()
+    // why: a sync in progress leaves the catalog between two versions.
+    if (!sync?.version || sync.pending) return { status: "unavailable" as const }
+    const includesImages = await capabilityReleased(ctx, game, "images")
+    // why: switching images off must reach phones that already hold this catalog version.
+    const version = includesImages ? sync.version : `${sync.version} without images`
+    if (version === storedVersion) return { status: "unchanged" as const }
+    const page = await ctx.db
+      .query("gameCards")
+      .withIndex("by_game_and_identity_namespace_and_card_id", (query) => query.eq("game", game))
+      .paginate({ numItems: LOCAL_CARDS_PAGE, cursor })
+    const cards = await Promise.all(
+      page.page.map(async (stored) => {
+        const card = await projectedCard(ctx, stored)
+        const keywords = riftboundKeywords(card.text).join(", ")
+        return catalogLocalCard({
+          ...card,
+          ...(includesImages ? {} : { imageUrl: undefined, smallImageUrl: undefined }),
+          facets: [
+            ...card.facets.map((facet) =>
+              facet.key === "tags"
+                ? { ...facet, value: facet.value.split(", ").map(riftboundTagName).join(", ") }
+                : facet,
+            ),
+            ...(keywords ? [{ key: "keywords", value: keywords }] : []),
+          ],
+        })
+      }),
+    )
+    return {
+      status: "page" as const,
+      version,
+      cards,
+      cursor: page.isDone ? null : page.continueCursor,
+    }
   },
 })

@@ -99,6 +99,20 @@ const FAB_FIELDS = {
   },
 } satisfies FilterFields<"fab">
 
+const RIFTBOUND_FIELDS = {
+  domain: { keys: ["d", "domain"], ...list("domains") },
+  category: {
+    keys: ["cat", "category"],
+    read: ({ category }) => (category ? [category] : undefined),
+  },
+  supertype: { keys: ["super", "supertype"], ...list("supertype") },
+  energyCost: { keys: ["energy", "cost"], ...number("energy") },
+  runePower: { keys: ["power"], ...number("power") },
+  might: { keys: ["might"], ...number("might") },
+  tag: { keys: ["t", "tag"], ...list("tags") },
+  keyword: { keys: ["kw", "keyword"], ...list("keywords") },
+} satisfies FilterFields<"riftbound">
+
 const ONEPIECE_FIELDS = {
   color: { keys: ["c", "color"], ...list("color") },
   category: {
@@ -135,6 +149,7 @@ export const FACET_SOURCES = {
   lorcana: new Map(Object.entries(LORCANA_FIELDS)),
   pokemon: new Map(Object.entries(POKEMON_FIELDS)),
   fab: new Map(Object.entries(FAB_FIELDS)),
+  riftbound: new Map(Object.entries(RIFTBOUND_FIELDS)),
   onepiece: new Map(Object.entries(ONEPIECE_FIELDS)),
   gundam: new Map(Object.entries(GUNDAM_FIELDS)),
 } satisfies Record<FacetCardGame, CardSource<LocalFacetCard>>

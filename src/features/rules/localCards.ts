@@ -6,6 +6,7 @@ import { registerMemoryPressureCleaner } from "@/utils/memoryPressure"
 
 import { ensureCardRulings, notifyLocalCardsImported } from "./cardRulings"
 import { normalizeRuleNumber } from "./comprehensiveRules"
+import { fetchConvexLocalCards } from "./convexLocalCards"
 import { RULES_TEXT_IN_APP } from "./gameRules"
 import { isCardRulingsGame } from "../../../convex/lib/cardRulings"
 import type { CatalogCard } from "../../../convex/lib/games/cards"
@@ -17,6 +18,7 @@ import {
   type LocalCard,
   type LocalCardGame,
   type LocalFacetCard,
+  type MirroredCardGame,
   localCardsKeywordReminders,
   localCardsUrl,
   localCardsVersion,
@@ -42,6 +44,16 @@ const richKey = (game: string) => `localCards:${game}:rich`
 const oracleKey = (game: string) => `localCards:${game}:oracleIds`
 const keywordRemindersKey = (game: string) => `localCards:${game}:keywordReminders`
 
+/** why: Riftbound's cards come through Convex, and the other games' from a file on the image mirror. */
+const comesFromConvex = (game: LocalCardGame): game is "riftbound" => game === "riftbound"
+
+const localCardRow = (card: LocalCard, json: string): LocalCardRow => ({
+  cardId: card.cardId,
+  nameKey: textSearchKey(card.name),
+  rank: card.rank,
+  json,
+})
+
 const nextSlice = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 /** why: the file is about 20 MB of text, so lines are read by index a slice at a time instead of split and parsed in one block on the JS thread. */
@@ -60,7 +72,7 @@ async function localCardRows(game: LocalCardGame, text: string) {
       const card = json && decodeLocalCard(json)
       if (card) {
         if (!card.identityNamespace) allRich = false
-        rows.push({ cardId: card.cardId, nameKey: textSearchKey(card.name), rank: card.rank, json })
+        rows.push(localCardRow(card, json))
         if (!keywordReminders && isScryfallGame(game) && card.keywords && card.oracleText) {
           mtgCardsForReminders.push({
             name: card.name,
@@ -188,6 +200,39 @@ function subscribeToImports(listener: () => void) {
   }
 }
 
+async function storeConvexCards(game: "riftbound") {
+  const fetched = await fetchConvexLocalCards(game, catalogDb.getMeta(versionKey(game)))
+  if (!fetched) return false
+  await catalogDb.replaceLocalCardsAsync(
+    game,
+    fetched.cards.map((card) => localCardRow(card, JSON.stringify(card))),
+    fetched.version,
+  )
+  catalogDb.setMeta(richKey(game), fetched.cards.length > 0 ? "1" : "0")
+  return true
+}
+
+async function storeCardFile(game: MirroredCardGame, fetcher: typeof fetch, sendsEtag: boolean) {
+  const etag = sendsEtag ? catalogDb.getMeta(etagKey(game)) : undefined
+  const response = await fetcher(
+    localCardsUrl(game),
+    etag ? { headers: { "If-None-Match": etag } } : undefined,
+  )
+  if (response.status === 304) return false
+  if (!response.ok) throw new Error(`Offline card file unavailable (${response.status})`)
+  const { version, rows, rich, keywordReminders } = await localCardRows(game, await response.text())
+  await catalogDb.replaceLocalCardsAsync(game, rows, version)
+  catalogDb.setMeta(richKey(game), rich ? "1" : "0")
+  catalogDb.setMeta(
+    keywordRemindersKey(game),
+    keywordReminders ? JSON.stringify(keywordReminders) : "",
+  )
+  reminderCache.delete(game)
+  const nextEtag = response.headers.get("etag")
+  if (nextEtag) catalogDb.setMeta(etagKey(game), nextEtag)
+  return true
+}
+
 export async function syncLocalCards(
   game: LocalCardGame,
   { fetcher = fetch, now = Date.now() }: { fetcher?: typeof fetch; now?: number } = {},
@@ -201,29 +246,10 @@ export async function syncLocalCards(
   if (stored && !needsOracleCheck && !needsKeywordReminders && now - checkedAt < maxAgeMs(game)) {
     return false
   }
-  const etag = stored && !needsKeywordReminders ? catalogDb.getMeta(etagKey(game)) : undefined
-  const response = await fetcher(
-    localCardsUrl(game),
-    etag ? { headers: { "If-None-Match": etag } } : undefined,
-  )
-  if (response.status !== 304 && !response.ok) {
-    throw new Error(`Offline card file unavailable (${response.status})`)
-  }
-  const updated = response.status !== 304
+  const updated = comesFromConvex(game)
+    ? await storeConvexCards(game)
+    : await storeCardFile(game, fetcher, stored && !needsKeywordReminders)
   if (updated) {
-    const { version, rows, rich, keywordReminders } = await localCardRows(
-      game,
-      await response.text(),
-    )
-    await catalogDb.replaceLocalCardsAsync(game, rows, version)
-    catalogDb.setMeta(richKey(game), rich ? "1" : "0")
-    catalogDb.setMeta(
-      keywordRemindersKey(game),
-      keywordReminders ? JSON.stringify(keywordReminders) : "",
-    )
-    reminderCache.delete(game)
-    const nextEtag = response.headers.get("etag")
-    if (nextEtag) catalogDb.setMeta(etagKey(game), nextEtag)
     imports += 1
     importListeners.forEach((listener) => listener())
     notifyLocalCardsImported()

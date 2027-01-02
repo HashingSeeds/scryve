@@ -53,6 +53,26 @@ export function datasetLocalCard(card: DatasetCard): LocalCard {
   }
 }
 
+export function catalogLocalCard(card: CatalogCard): LocalCard {
+  const { imageUrl, smallImageUrl, rarity, setCode, collectorNumber } = card
+  return datasetLocalCard({
+    ...card,
+    nameNormalized: card.name,
+    printings: [
+      {
+        provider: card.identityNamespace,
+        providerCardId: card.providerCardId ?? card.cardId,
+        printingId: card.printingId ?? card.cardId,
+        setCode,
+        collectorNumber,
+        rarity,
+        typeLabel: card.typeLabel,
+        faces: [{ index: 0, text: card.text, imageUrl, smallImageUrl }],
+      },
+    ],
+  })
+}
+
 export function parseLocalFacets(
   serialized: string | undefined,
 ): Array<{ key: string; value: string }> {
@@ -138,6 +158,7 @@ export const LOCAL_CARD_GAMES = [
   "mtg",
   "ygo",
   "fab",
+  "riftbound",
   "lorcana",
   "pokemon",
   "onepiece",
@@ -146,17 +167,19 @@ export const LOCAL_CARD_GAMES = [
 export type LocalCardGame = (typeof LOCAL_CARD_GAMES)[number]
 /** why: a system here fails to compile until it has a card source and filters, so this list is the one place to add it. */
 export type FacetCardGame = Exclude<LocalCardGame, "mtg">
-export type SyncedCardGame = Exclude<LocalCardGame, "mtg">
+/** why: Riot limits how its card data is passed on, so Riftbound's cards come from Convex, which syncs them from Riot's API, and never sit in a public file. */
+export type MirroredCardGame = Exclude<LocalCardGame, "riftbound">
+export type SyncedCardGame = Exclude<MirroredCardGame, "mtg">
 
 export function isLocalCardGame(game: string): game is LocalCardGame {
   return LOCAL_CARD_GAMES.some((candidate) => candidate === game)
 }
 
-export function localCardsPath(game: LocalCardGame) {
+export function localCardsPath(game: MirroredCardGame) {
   return `/datasets/${game}/local-cards.jsonl`
 }
 
-export function localCardsUrl(game: LocalCardGame) {
+export function localCardsUrl(game: MirroredCardGame) {
   return `https://ygo-images.scryve.sow.care${localCardsPath(game)}`
 }
 
