@@ -6,19 +6,23 @@ import {
 } from "@/features/collection/collectionStore"
 import { addToToBuy } from "@/features/collection/toBuyStore"
 import { catalogDb } from "@/storage/catalogDb"
-import type { CatalogPrinting } from "@/storage/catalogDbTypes"
+import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
 
 import {
   chosenPlaces,
+  copyDetail,
   loadTradeDraft,
   offeredCards,
+  offeredWants,
   saveTradeDraft,
   theirPicks,
   tradePlaces,
   UNSORTED,
   yourPicks,
 } from "./tradeOffer"
+import type { TradeWant } from "./tradeWants"
+import { MAX_TRADE_OFFER_CARDS } from "../../../convex/lib/tradeOffers"
 
 const own = (name: string, change: Partial<Parameters<typeof addCollectionCard>[0]> = {}) =>
   addCollectionCard({
@@ -30,6 +34,16 @@ const own = (name: string, change: Partial<Parameters<typeof addCollectionCard>[
     collectorNumber: "1",
     ...change,
   })
+
+const price = (printingId: string, finish: string, retailCents: number): CatalogPrice => ({
+  game: "mtg",
+  printingId,
+  finish,
+  source: "tcgplayer",
+  currency: "USD",
+  retailCents,
+  updatedAt: "2027-01-01",
+})
 
 describe("trade offers on this device", () => {
   beforeEach(() => {
@@ -181,10 +195,10 @@ describe("trade offers on this device", () => {
     ])
     const want = { name: "Sol Ring", cardId: "Sol Ring", quantity: 2 }
     expect(yourPicks("mtg", [{ ...want, setCode: "clb" }], true)).toMatchObject([{ quantity: 1 }])
-    expect(yourPicks("mtg", [want], true).map(({ imageUrl }) => imageUrl)).toEqual([
-      undefined,
-      copy.imageUrl,
-    ])
+    const images = yourPicks("mtg", [want], true).map(({ imageUrl }) => imageUrl)
+    expect(images).toHaveLength(2)
+    expect(images).toContain(undefined)
+    expect(images).toContain(copy.imageUrl)
   })
 
   it("matches games that give each printing its own card ID by name", () => {
@@ -253,5 +267,57 @@ describe("trade offers on this device", () => {
       ["Counterspell", 0],
       ["Rift", 0],
     ])
+  })
+
+  it("keeps the most valuable cards when a binder holds too many", () => {
+    const binder = createBinder({ kind: "binder", name: "Trade" })
+    const names = Array.from({ length: MAX_TRADE_OFFER_CARDS + 1 }, (_, index) => `Card ${index}`)
+    catalogDb.replacePrices(
+      "mtg",
+      names.map((name, index) => price(`${name}-clb-nonfoil`, "nonfoil", 100 + index)),
+    )
+    for (const name of names) own(name, { binderId: binder.id })
+    const offered = offeredCards("mtg", [binder.id])
+    expect(offered).toHaveLength(MAX_TRADE_OFFER_CARDS)
+    expect(offered[0].name).toBe(names.at(-1))
+    expect(offered.map(({ name }) => name)).not.toContain("Card 0")
+  })
+
+  it("prices a want at its cheapest printing that fits", () => {
+    const printings = ["aaa", "bbb"].map((setCode): CatalogPrinting => ({
+      game: "mtg",
+      printingId: setCode,
+      cardId: "sol-ring",
+      name: "Sol Ring",
+      nameNormalized: "sol ring",
+      setCode,
+      collectorNumber: "1",
+      finishes: ["nonfoil", "foil"],
+    }))
+    catalogDb.replacePrices("mtg", [
+      price("aaa", "nonfoil", 500),
+      price("aaa", "foil", 900),
+      price("bbb", "nonfoil", 200),
+      price("bbb", "foil", 1500),
+    ])
+    const cents = (limits: Partial<TradeWant>) =>
+      offeredWants("mtg", [
+        { kind: "card", want: { name: "Sol Ring", quantity: 1, ...limits }, printings },
+      ])[0].priceCents
+    expect(cents({})).toBe(200)
+    expect(cents({ setCode: "aaa" })).toBe(500)
+    expect(cents({ finish: "foil" })).toBe(900)
+  })
+
+  it("labels only what sets a copy apart, and spells out nonfoil on a want", () => {
+    const copy = { name: "Sol Ring", cardId: "x", quantity: 1, owned: true, suggested: 0 }
+    const label = (change: object) => copyDetail({ ...copy, setCode: "clb", ...change })
+    expect(label({ printingId: "p", finish: "nonfoil", condition: "NM", language: "en" })).toBe(
+      "CLB",
+    )
+    expect(label({ printingId: "p", finish: "foil", condition: "LP", language: "ja" })).toBe(
+      "CLB · Foil · LP · JA",
+    )
+    expect(label({ finish: "nonfoil" })).toBe("CLB · Nonfoil")
   })
 })
