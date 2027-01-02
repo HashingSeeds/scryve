@@ -22,6 +22,13 @@ const common = {
     heading: "Nothing here yet",
     content: "No data found. Try refreshing or reloading the app.",
   },
+  // One line shown while the phone downloads files that improve the card scanner or rules search.
+  gameFiles: {
+    // Button that downloads the files now, without waiting for Wi-Fi. {{megabytes}} is their size.
+    useMobileData: "Use mobile data ({{megabytes}} MB)",
+    // Shown next to a "Retry" button.
+    failed: "Download stopped",
+  },
   appMenu: {
     // Top-right header button on the main tabs that opens Account, Settings, and Support.
     menu: "Menu",

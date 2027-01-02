@@ -22,6 +22,10 @@ export default {
     heading: "Rien pour le moment",
     content: "Aucune donnée trouvée. Essayez d’actualiser ou de relancer l’app.",
   },
+  gameFiles: {
+    useMobileData: "Utiliser les données mobiles ({{megabytes}} Mo)",
+    failed: "Téléchargement interrompu",
+  },
   appMenu: {
     menu: "Menu",
     menuUpdateReady: "Menu, mise à jour prête",

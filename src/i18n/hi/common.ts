@@ -22,6 +22,10 @@ export default {
     heading: "यहाँ अभी कुछ नहीं है",
     content: "कोई डेटा नहीं मिला। रिफ़्रेश करें या ऐप दोबारा खोलें।",
   },
+  gameFiles: {
+    useMobileData: "मोबाइल डेटा इस्तेमाल करें ({{megabytes}} एमबी)",
+    failed: "डाउनलोड रुक गया",
+  },
   appMenu: {
     menu: "मेन्यू",
     menuUpdateReady: "मेन्यू, अपडेट तैयार",

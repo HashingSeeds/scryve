@@ -22,6 +22,10 @@ export default {
     heading: "아직 아무것도 없습니다",
     content: "데이터가 없습니다. 새로고침하거나 앱을 다시 실행하세요.",
   },
+  gameFiles: {
+    useMobileData: "모바일 데이터 사용 ({{megabytes}} MB)",
+    failed: "다운로드 중단됨",
+  },
   appMenu: {
     menu: "메뉴",
     menuUpdateReady: "메뉴, 업데이트 준비됨",

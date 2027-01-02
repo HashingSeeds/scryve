@@ -549,11 +549,7 @@ const decks = {
       downloading: "Better matching: {{share, percent}}",
       // Shown on mobile data, next to the button "Use mobile data".
       needsWifi: "Better matching needs Wi-Fi",
-      // Button that downloads the files now, without waiting for Wi-Fi. {{megabytes}} is their size.
-      useMobileData: "Use mobile data ({{megabytes}} MB)",
       ready: "Better matching ready",
-      // Shown next to a "Retry" button.
-      failed: "Download stopped",
     },
     // Short in-frame hint shown only after holding a card that could not be read for over a second.
     unsure: "Hold card flat",

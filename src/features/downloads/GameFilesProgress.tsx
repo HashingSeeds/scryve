@@ -3,23 +3,29 @@ import { TouchableOpacity, View, type TextStyle, type ViewStyle } from "react-na
 import { useNetworkState } from "expo-network"
 
 import { Text } from "@/components/Text"
-import { downloadedShare } from "@/features/downloads/gameFiles"
+import type { TxKeyPath } from "@/i18n"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
-import { radius } from "@/theme/radius"
 import { spacing } from "@/theme/spacing"
 
-import { CAMERA_BACKING, CAMERA_HAIRLINE, ON_CAMERA, ON_CAMERA_DIM } from "./ScanControls"
-import { scanModelFiles } from "./scanModel"
+import { downloadedShare, type GameFiles } from "./gameFiles"
 
 const READY_MS = 2_000
 const HIT_SLOP = { top: 8, bottom: 8 }
 
-export function ScanModelDownload({ game }: { game: string }) {
+type GameFilesProgressProps = {
+  files: GameFiles
+  game: string
+  copy: Record<"downloading" | "needsWifi" | "ready", TxKeyPath>
+  colors: { text: string; dim: string; track: string }
+  style: ViewStyle
+}
+
+export function GameFilesProgress({ files, game, copy, colors, style }: GameFilesProgressProps) {
   const { theme } = useAppTheme()
   const connected = useNetworkState().isConnected !== false
-  const installed = Boolean(scanModelFiles.useInstalled()?.games[game])
-  const latest = scanModelFiles.useDownload()
+  const installed = Boolean(files.useInstalled()?.games[game])
+  const latest = files.useDownload()
   const download =
     !installed && latest.step !== "idle" && latest.games.includes(game) ? latest : undefined
   const step = download?.step
@@ -28,8 +34,8 @@ export function ScanModelDownload({ game }: { game: string }) {
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    if (connected && unmeasured) void scanModelFiles.measureWaiting(game)
-  }, [connected, game, unmeasured])
+    if (connected && unmeasured) void files.measureWaiting(game)
+  }, [connected, files, game, unmeasured])
   useEffect(() => {
     if (step === "downloading") sawDownload.current = true
     if (!installed || !sawDownload.current) return
@@ -44,8 +50,8 @@ export function ScanModelDownload({ game }: { game: string }) {
 
   if (ready) {
     return (
-      <View testID="scan-model-ready" style={$strip}>
-        <Text size="xs" style={$text} tx="decks:cardScan.matching.ready" />
+      <View testID="game-files-ready" style={[$strip, style]}>
+        <Text size="xs" style={[$text, { color: colors.text }]} tx={copy.ready} />
       </View>
     )
   }
@@ -54,19 +60,19 @@ export function ScanModelDownload({ game }: { game: string }) {
     const share = downloadedShare(download)
     return (
       <View
-        testID="scan-model-progress"
+        testID="game-files-progress"
         accessible
         accessibilityRole="progressbar"
-        accessibilityLabel={translate("decks:cardScan.matching.downloading", { share })}
-        style={$strip}
+        accessibilityLabel={translate(copy.downloading, { share })}
+        style={[$strip, style]}
       >
         <Text
           size="xs"
-          style={$text}
-          tx="decks:cardScan.matching.downloading"
+          style={[$text, { color: colors.text }]}
+          tx={copy.downloading}
           txOptions={{ share }}
         />
-        <View style={$track}>
+        <View style={[$track, { backgroundColor: colors.track }]}>
           <View style={[$done, { width: `${share * 100}%`, backgroundColor: theme.colors.tint }]} />
         </View>
       </View>
@@ -75,27 +81,32 @@ export function ScanModelDownload({ game }: { game: string }) {
   const paused = download.step === "paused"
   return (
     <TouchableOpacity
-      testID={paused ? "scan-model-use-mobile-data" : "scan-model-retry"}
+      testID={paused ? "game-files-use-mobile-data" : "game-files-retry"}
       accessibilityRole="button"
       hitSlop={HIT_SLOP}
-      style={$strip}
-      onPress={() => scanModelFiles.downloadOnce()}
+      style={[$strip, style]}
+      onPress={() => files.downloadOnce()}
     >
       <Text
         size="xs"
-        style={[$text, $dim]}
-        tx={paused ? "decks:cardScan.matching.needsWifi" : "decks:cardScan.matching.failed"}
+        style={[$text, { color: colors.dim }]}
+        tx={paused ? copy.needsWifi : "common:gameFiles.failed"}
       />
       {paused ? (
         <Text
           size="xs"
           weight="semiBold"
-          style={$text}
-          tx="decks:cardScan.matching.useMobileData"
+          style={[$text, { color: colors.text }]}
+          tx="common:gameFiles.useMobileData"
           txOptions={{ megabytes: Math.ceil(download.total / 1e6) }}
         />
       ) : (
-        <Text size="xs" weight="semiBold" style={$text} tx="common:retry" />
+        <Text
+          size="xs"
+          weight="semiBold"
+          style={[$text, { color: colors.text }]}
+          tx="common:retry"
+        />
       )}
     </TouchableOpacity>
   )
@@ -107,21 +118,15 @@ const $strip: ViewStyle = {
   alignItems: "center",
   justifyContent: "center",
   columnGap: spacing.xs,
-  marginHorizontal: spacing.sm,
   paddingHorizontal: spacing.sm,
   paddingVertical: 5,
-  borderRadius: radius.sm,
-  overflow: "hidden",
-  backgroundColor: CAMERA_BACKING,
 }
-const $text: TextStyle = { color: ON_CAMERA, textAlign: "center" }
-const $dim: TextStyle = { color: ON_CAMERA_DIM }
+const $text: TextStyle = { textAlign: "center" }
 const $track: ViewStyle = {
   position: "absolute",
   start: 0,
   end: 0,
   bottom: 0,
   height: 2,
-  backgroundColor: CAMERA_HAIRLINE,
 }
 const $done: ViewStyle = { height: "100%" }
