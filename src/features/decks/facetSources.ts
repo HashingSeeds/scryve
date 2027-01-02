@@ -7,7 +7,11 @@ import {
 import type { CardSource, FilterField } from "./cardFilters"
 import { stat } from "./cardSources"
 import type { LocalCardGame } from "../../../convex/lib/localCards"
-import type { FabCardFilterId, LorcanaCardFilterId } from "../../../convex/lib/systems"
+import type {
+  FabCardFilterId,
+  LorcanaCardFilterId,
+  OnePieceCardFilterId,
+} from "../../../convex/lib/systems"
 
 const list = (facet: string, separator = ", ") => ({
   read: ({ facets }: LocalFacetCard) => facets.get(facet)?.split(separator),
@@ -63,9 +67,24 @@ const FAB_FIELDS = {
   },
 } satisfies Record<FabCardFilterId, FilterField<LocalFacetCard>>
 
+const ONEPIECE_FIELDS = {
+  color: { keys: ["c", "color"], ...list("color") },
+  category: {
+    keys: ["cat", "category"],
+    read: ({ category }) => (category ? [category] : undefined),
+  },
+  cost: { keys: ["cost"], ...number("cost") },
+  power: { keys: ["pow", "power"], ...number("power") },
+  counter: { keys: ["counter"], ...list("counter") },
+  attribute: { keys: ["attr", "attribute"], ...list("attributes") },
+  type: { keys: ["t", "type"], ...list("types") },
+  keyword: { keys: ["kw", "keyword"], ...list("keywords") },
+} satisfies Record<OnePieceCardFilterId, FilterField<LocalFacetCard>>
+
 const FACET_SOURCES: Partial<Record<LocalCardGame, CardSource<LocalFacetCard>>> = {
   lorcana: new Map(Object.entries(LORCANA_FIELDS)),
   fab: new Map(Object.entries(FAB_FIELDS)),
+  onepiece: new Map(Object.entries(ONEPIECE_FIELDS)),
 }
 
 /** why: games other than Magic filter on the offline card file, which web doesn't keep. */

@@ -109,6 +109,27 @@ export default {
       Warrior: "戦士",
       Wizard: "魔術師",
     },
+    color: {
+      Red: "赤",
+      Green: "緑",
+      Blue: "青",
+      Purple: "紫",
+      Black: "黒",
+      Yellow: "黄",
+    },
+    category: {
+      Leader: "リーダー",
+      Character: "キャラクター",
+      Event: "イベント",
+      Stage: "ステージ",
+    },
+    attribute: {
+      Slash: "斬",
+      Strike: "打",
+      Ranged: "射",
+      Special: "特",
+      Wisdom: "知",
+    },
   },
   cardRarity: {
     common: "コモン",
@@ -253,6 +274,10 @@ export default {
     pitch: "ピッチ",
     class: "クラス",
     defense: "防御値",
+    color: "色",
+    category: "カテゴリ",
+    counter: "カウンター",
+    attribute: "属性",
   },
   formatBlurb: {
     mtg: {

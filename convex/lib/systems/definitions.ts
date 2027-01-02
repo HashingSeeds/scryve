@@ -178,6 +178,8 @@ export type CardFilterDefinition = {
       readonly options: "range"
       /** why: a price bound is in dollars, picked from steps, and never exact. */
       readonly price?: true
+      /** why: the values offered when a game's numbers don't count up from 0 by 1, such as One Piece power. */
+      readonly steps?: readonly number[]
     }
   | { readonly match: "count"; readonly options: readonly string[] }
 )
@@ -316,6 +318,39 @@ export const FAB_CARD_FILTERS = [
 ] as const satisfies readonly CardFilterDefinition[]
 
 export type FabCardFilterId = (typeof FAB_CARD_FILTERS)[number]["id"]
+
+export const ONEPIECE_CARD_FILTERS = [
+  {
+    id: "color",
+    label: "Color",
+    match: "any",
+    options: ["Red", "Green", "Blue", "Purple", "Black", "Yellow"],
+  },
+  {
+    id: "category",
+    label: "Category",
+    match: "any",
+    options: ["Leader", "Character", "Event", "Stage"],
+  },
+  { id: "cost", label: "Cost", options: "range" },
+  {
+    id: "power",
+    label: "Power",
+    options: "range",
+    steps: [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10_000, 11_000, 12_000, 13_000],
+  },
+  { id: "counter", label: "Counter", match: "any", options: ["1000", "2000"] },
+  {
+    id: "attribute",
+    label: "Attribute",
+    match: "any",
+    options: ["Slash", "Strike", "Ranged", "Special", "Wisdom"],
+  },
+  { id: "type", label: "Type", match: "all", options: "cards" },
+  { id: "keyword", label: "Keywords", match: "all", options: "cards" },
+] as const satisfies readonly CardFilterDefinition[]
+
+export type OnePieceCardFilterId = (typeof ONEPIECE_CARD_FILTERS)[number]["id"]
 
 export type DeckAnalysisModel = "mtg" | "pokemon" | "ygo" | "lorcana" | "fab" | "onepiece"
 
@@ -1045,6 +1080,7 @@ export const SYSTEMS = {
       sampleHand: { mulligan: "full", maxMulligans: 1, sidePile: "life" },
     },
     resultTracking: true,
+    cardFilters: ONEPIECE_CARD_FILTERS,
     integration: {
       identityNamespace: "onepiece-card",
       capabilities: {

@@ -321,6 +321,11 @@ function printingMatchesCatalogCard(
   )
 }
 
+/** why: these games print one name on many different cards, so only the id tells their catalog rows apart. */
+function catalogKey(game: string, card: { name: string; cardId?: string }) {
+  return game === "gundam" || game === "onepiece" ? card.cardId : card.name
+}
+
 const NO_PICKS: CardFilterState = {}
 const NO_COLORS: readonly string[] = []
 
@@ -1913,13 +1918,13 @@ export function CardSearch({
   ])
   const allResults = useMemo(() => {
     if (!catalogResults || !found?.later.length) return catalogResults
-    const listed = new Set(catalogResults.map((card) => card.name))
+    const listed = new Set(catalogResults.map((card) => catalogKey(game, card)))
     return [
       ...catalogResults,
-      ...found.later.filter((card) => !listed.has(card.name) && offered(card)),
+      ...found.later.filter((card) => !listed.has(catalogKey(game, card)) && offered(card)),
     ]
     // eslint-disable-next-line react-hooks/exhaustive-deps -- why: `catalogResults` changes with everything `offered` reads.
-  }, [catalogResults, found?.later])
+  }, [game, catalogResults, found?.later])
   // why: only a locally answered set query rides on the printing catalog, so its age warns when newer printings may be missing.
   const catalogStaleDays = useMemo(() => {
     void catalogSync.version
@@ -1947,7 +1952,11 @@ export function CardSearch({
       const matchesCard: OwnedFilter["matchesCard"] = ({ entry }) => {
         // why: an imported card may carry no id the card file knows, so its name finds it instead.
         const known = facetCards?.byId.get(entry.cardId)
-        const cards = known ? [known] : facetCards?.byName.get(textSearchKey(entry.name))
+        const named = facetCards?.byName.get(textSearchKey(entry.name))
+        // why: many One Piece cards share a name, so an import without a set can hold another card's id; there the printed number is the card's id.
+        const numbered = named?.find(({ cardId }) => cardId === entry.collectorNumber.toUpperCase())
+        const card = numbered ?? known
+        const cards = card ? [card] : named
         return Boolean(cards?.some((card) => matchesCardFilters(facets, card, cardFilters, picked)))
       }
       return { needle, matchesCard }
@@ -2036,10 +2045,8 @@ export function CardSearch({
         (card) => !ownedInCatalog.some(({ entry }) => printingMatchesCatalogCard(card, entry)),
       )
     // why: an owned row stands in for the card's catalog row only while it matches; an owned $20 printing doesn't hide a $3 one under `usd<=5`.
-    const catalogKey = (card: { name: string; cardId?: string }) =>
-      game === "gundam" ? card.cardId : card.name
-    const ownedKeys = new Set(ownedInCatalog.map(({ entry }) => catalogKey(entry)))
-    return allResults?.filter((card) => !ownedKeys.has(catalogKey(card)))
+    const ownedKeys = new Set(ownedInCatalog.map(({ entry }) => catalogKey(game, entry)))
+    return allResults?.filter((card) => !ownedKeys.has(catalogKey(game, card)))
   }, [allResults, game, hidesCatalog, ownedInCatalog, printingScoped])
   const matchCount =
     found?.remaining === undefined || !shownCards ? undefined : shownCards.length + found.remaining

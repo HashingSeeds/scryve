@@ -1,4 +1,5 @@
 import systems from "@/i18n/en/systems"
+import { formatNumber } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 
 import { deckFormats, deckSections } from "../../../convex/lib/deckGames"
@@ -194,6 +195,7 @@ export function cardFilterOptionLabel(game: string, filterId: string, option: st
     hasOwnKey(systems.cardFilterOption[filterId], option)
   )
     return translate(`systems:cardFilterOption.${filterId}.${option}`)
+  if (filterId === "counter") return formatNumber(Number(option))
   return hasOwnKey(systems.cardType, option) ? translate(`systems:cardType.${option}`) : option
 }
 

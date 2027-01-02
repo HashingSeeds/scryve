@@ -37,3 +37,15 @@ it("reads Flesh and Blood pitch by color or value, any picked class, and a keywo
   expect(finds("fab", "class:ninja", red)).toBe(false)
   expect(cardOptions(facetSource("fab")!, [red], "keyword", [])).toEqual(["Go again", "Ward"])
 })
+
+it("reads One Piece power in thousands, either color of a two-color leader, and a multi-word type", () => {
+  const leader = card(
+    { color: "Red, Green", power: "5000", types: "Supernovas, Straw Hat Crew" },
+    { category: "Leader" },
+  )
+  expect(finds("onepiece", 'power>=5000 t:"straw hat crew" cat:leader', leader)).toBe(true)
+  expect(finds("onepiece", "power>=6000", leader)).toBe(false)
+  expect(finds("onepiece", "c:green", leader)).toBe(true)
+  expect(finds("onepiece", "c:blue", leader)).toBe(false)
+  expect(finds("onepiece", "counter:2000", leader)).toBe(false)
+})

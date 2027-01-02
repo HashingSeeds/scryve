@@ -339,47 +339,59 @@ describe("scanning into a deck", () => {
 const facet = (values: Record<string, string>) =>
   JSON.stringify(Object.entries(values).map(([key, value]) => ({ key, value })))
 
-it("filters a Lorcana collection and its catalog by the card file's own stats, off the network", async () => {
-  const cards = [
-    { cardId: "1", name: "Elsa - Snow Queen", facets: facet({ color: "Amethyst", cost: "4" }) },
-    { cardId: "2", name: "Genie - On the Job", facets: facet({ color: "Amethyst", cost: "6" }) },
-    { cardId: "3", name: "Mixed - Inks", facets: facet({ color: "Amber-Amethyst", cost: "3" }) },
-    { cardId: "4", name: "Hades - Lord", facets: facet({ color: "Steel", cost: "4" }) },
-  ].map((card) => ({ ...card, category: "Character", identityNamespace: "lorcanajson-card" }))
+async function seedCardFile(
+  game: string,
+  cards: readonly { cardId: string; name: string; facets: string }[],
+) {
   jest.useRealTimers()
   await catalogDb.replaceLocalCardsAsync(
-    "lorcana",
+    game,
     cards.map((card) => ({
       cardId: card.cardId,
       nameKey: textSearchKey(card.name),
-      json: JSON.stringify(card),
+      json: JSON.stringify({ ...card, category: "Character", identityNamespace: `${game}-card` }),
     })),
     "v1",
   )
   jest.useFakeTimers()
-  catalogDb.setMeta("localCards:lorcana:rich", "1")
-  catalogDb.setMeta("localCards:lorcana:checkedAt", String(Date.now()))
+  catalogDb.setMeta(`localCards:${game}:rich`, "1")
+  catalogDb.setMeta(`localCards:${game}:checkedAt`, String(Date.now()))
+}
+
+function ownCards(
+  game: string,
+  cards: readonly { cardId: string; name: string; collectorNumber: string }[],
+) {
   localCardDb.upsertCollectionEntries(
-    [
-      { cardId: "1", name: "Elsa - Snow Queen" },
-      { cardId: "4", name: "Hades - Lord" },
-      // why: an import knows only the name.
-      { cardId: "name:mixed", name: "Mixed - Inks" },
-    ].map((card, i) => ({
+    cards.map((card, i) => ({
       ...card,
       id: `entry-${i}`,
-      game: "lorcana",
+      game,
       printingId: `p-${i}`,
       setCode: "1",
-      collectorNumber: String(i),
-      finish: "nonfoil" as const,
-      condition: "NM" as const,
+      finish: "nonfoil",
+      condition: "NM",
       language: "en",
       quantity: 1,
       createdAt: i,
       updatedAt: i,
     })),
   )
+}
+
+it("filters a Lorcana collection and its catalog by the card file's own stats, without a catalog request", async () => {
+  await seedCardFile("lorcana", [
+    { cardId: "1", name: "Elsa - Snow Queen", facets: facet({ color: "Amethyst", cost: "4" }) },
+    { cardId: "2", name: "Genie - On the Job", facets: facet({ color: "Amethyst", cost: "6" }) },
+    { cardId: "3", name: "Mixed - Inks", facets: facet({ color: "Amber-Amethyst", cost: "3" }) },
+    { cardId: "4", name: "Hades - Lord", facets: facet({ color: "Steel", cost: "4" }) },
+  ])
+  ownCards("lorcana", [
+    { cardId: "1", name: "Elsa - Snow Queen", collectorNumber: "41" },
+    { cardId: "4", name: "Hades - Lord", collectorNumber: "42" },
+    // why: an import knows only the name.
+    { cardId: "name:mixed", name: "Mixed - Inks", collectorNumber: "" },
+  ])
   mockSearch.mockClear()
   const view = await search("ink:amethyst cost<=4", "lorcana")
   expect(view.getByText("owned Elsa - Snow Queen")).toBeTruthy()
@@ -392,4 +404,17 @@ it("filters a Lorcana collection and its catalog by the card file's own stats, o
   })
   expect(view.getByText("Genie - On the Job")).toBeTruthy()
   expect(mockSearch).not.toHaveBeenCalled()
+})
+
+it("tells owned One Piece cards that share a name apart by their number", async () => {
+  await seedCardFile("onepiece", [
+    { cardId: "OP01-001", name: "Ain", facets: facet({ color: "Red" }) },
+    { cardId: "OP02-002", name: "Ain", facets: facet({ color: "Blue" }) },
+  ])
+  // why: an import without a set takes the id of the first card with that name.
+  ownCards("onepiece", [{ cardId: "OP01-001", name: "Ain", collectorNumber: "op02-002" }])
+  const red = await search("c:red", "onepiece")
+  expect(red.queryByText("owned Ain")).toBeNull()
+  red.unmount()
+  expect((await search("c:blue", "onepiece")).getByText("owned Ain")).toBeTruthy()
 })

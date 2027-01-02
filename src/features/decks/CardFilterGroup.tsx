@@ -91,7 +91,9 @@ function FilterGroupView({
     )
   if (filter.options === "range") {
     const current = rangeValue(picked)
-    const numbers = filter.price ? [...PRICE_STEPS] : [...Array(NUMBERS_SHOWN).keys()]
+    const numbers = [
+      ...(filter.price ? PRICE_STEPS : (filter.steps ?? Array(NUMBERS_SHOWN).keys())),
+    ]
     if (current && !numbers.includes(current.value)) numbers.push(current.value)
     const modes = filter.price ? RANGE_MODES.filter(({ id }) => id !== "=") : RANGE_MODES
     // why: a typed `usd=5` has no pill in the sheet, so a tapped price step falls back to Or less.

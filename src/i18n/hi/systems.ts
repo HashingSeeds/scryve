@@ -109,6 +109,27 @@ export default {
       Warrior: "वॉरियर",
       Wizard: "विज़ार्ड",
     },
+    color: {
+      Red: "लाल",
+      Green: "हरा",
+      Blue: "नीला",
+      Purple: "बैंगनी",
+      Black: "काला",
+      Yellow: "पीला",
+    },
+    category: {
+      Leader: "लीडर",
+      Character: "कैरेक्टर",
+      Event: "इवेंट",
+      Stage: "स्टेज",
+    },
+    attribute: {
+      Slash: "स्लैश",
+      Strike: "स्ट्राइक",
+      Ranged: "रेंज्ड",
+      Special: "स्पेशल",
+      Wisdom: "विज़डम",
+    },
   },
   cardRarity: {
     common: "कॉमन",
@@ -253,6 +274,10 @@ export default {
     pitch: "पिच",
     class: "क्लास",
     defense: "डिफ़ेंस",
+    color: "कलर",
+    category: "कैटेगरी",
+    counter: "काउंटर",
+    attribute: "एट्रिब्यूट",
   },
   formatBlurb: {
     mtg: {

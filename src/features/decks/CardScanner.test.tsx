@@ -913,3 +913,19 @@ it("does not add a card again when native only confirms it is still the same car
   expect(mockCamera.sameCard).toBeUndefined()
   expect(mockCamera).toMatchObject({ readsPicture: true, readEveryMs: 0 })
 })
+
+it("offers Magic's card filters only while scanning Magic", async () => {
+  const open = async (game: "mtg" | "onepiece") => {
+    const { view } = await scanFrames(false, [], {
+      game,
+      canLookFor: true,
+      onScanPrinting: jest.fn(),
+    })
+    fireEvent.press(view.getByTestId("card-scan-settings"))
+    const offered = view.queryByTestId("card-scan-looking-for") !== null
+    view.unmount()
+    return offered
+  }
+  expect(await open("mtg")).toBe(true)
+  expect(await open("onepiece")).toBe(false)
+})
