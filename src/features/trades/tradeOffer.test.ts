@@ -168,15 +168,16 @@ describe("trade offers on this device", () => {
   })
 
   it("never states a printing the player hasn't confirmed", () => {
-    own("Sol Ring", { printingId: "guess", printingUnconfirmed: true })
-    own("Sol Ring", { printingId: "guess" })
+    const copy = { printingId: "guess", imageUrl: "https://cards.scryfall.io/thumb/guess.webp" }
+    own("Sol Ring", { ...copy, printingUnconfirmed: true })
+    own("Sol Ring", copy)
     expect(
       offeredCards("mtg", [UNSORTED])
-        .map(({ setCode, quantity }) => [setCode, quantity])
+        .map(({ setCode, quantity, imageUrl }) => [setCode, quantity, imageUrl])
         .sort(),
     ).toEqual([
-      ["", 1],
-      ["clb", 1],
+      ["", 1, undefined],
+      ["clb", 1, copy.imageUrl],
     ])
     const want = { name: "Sol Ring", cardId: "Sol Ring", quantity: 2 }
     expect(yourPicks("mtg", [{ ...want, setCode: "clb" }], true)).toMatchObject([{ quantity: 1 }])

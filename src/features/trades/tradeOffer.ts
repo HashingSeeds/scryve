@@ -97,6 +97,9 @@ const statedPrinting = (entry: StoredCollectionEntry) =>
         collectorNumber: entry.collectorNumber,
       }
 
+const statedImage = (entry: StoredCollectionEntry) =>
+  entry.printingUnconfirmed ? undefined : resolveCollectionEntryThumbnail(entry)
+
 export function offeredCards(game: string, places: readonly string[]) {
   const known = binderIds()
   const merged = new Map<string, TradeOfferCard>()
@@ -114,7 +117,7 @@ export function offeredCards(game: string, places: readonly string[]) {
       continue
     }
     const priceCents = unitRetailCents(game, entry)
-    const imageUrl = resolveCollectionEntryThumbnail(entry)
+    const imageUrl = statedImage(entry)
     merged.set(key, {
       name: entry.name,
       cardId: entry.cardId,
@@ -256,7 +259,7 @@ export function yourPicks(
         language: entry.language,
         quantity,
         priceCents: priceCents || want.priceCents,
-        imageUrl: resolveCollectionEntryThumbnail(entry) ?? want.imageUrl,
+        imageUrl: statedImage(entry) ?? want.imageUrl,
         owned: true,
         suggested: inDeck ? 0 : quantity,
       })
