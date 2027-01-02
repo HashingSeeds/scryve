@@ -1268,21 +1268,24 @@ function CollectionView({
   const filterExtras = (
     <>
       {onGameChange ? (
-        <SelectField
-          testID="collection-filter-system"
-          label={translate("decks:shelf.system")}
-          field="system"
-          options={systemOptions}
-          value={isSearch ? concreteGame : game}
-          onSelect={(value) => {
-            if (!isSearch && value === "all") {
-              onGameChange("all")
-              return
-            }
-            const next = COLLECTION_GAMES.find((id) => id === value)
-            if (next) onGameChange(next)
-          }}
-        />
+        <View style={$filterSection}>
+          <SelectField
+            testID="collection-filter-system"
+            label={translate("decks:shelf.system")}
+            field="system"
+            options={systemOptions}
+            value={isSearch ? concreteGame : game}
+            onSelect={(value) => {
+              if (!isSearch && value === "all") {
+                onGameChange("all")
+                return
+              }
+              const next = COLLECTION_GAMES.find((id) => id === value)
+              if (next) onGameChange(next)
+            }}
+          />
+          {isAll ? <Text size="xs" tone="dim" tx="decks:collection.moreFilters" /> : null}
+        </View>
       ) : null}
       <View style={$filterSection}>
         <Text preset="sectionLabel" tx="decks:collection.sortByLabel" />

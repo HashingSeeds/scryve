@@ -885,6 +885,8 @@ const decks = {
     showAllCards: "Show all cards",
     // Short header label when My cards shows decks and places across every game system.
     allGames: "All",
+    // Small hint in the filter dialog, under the System menu while it is set to All. Picking Magic there adds filters such as color, type and mana value. Keep it very short, no full stop.
+    moreFilters: "Pick Magic for more filters",
     // Section heading in the filter dialog over the value-sort choices.
     sortByLabel: "Sort by",
     // Tab where cards the player wants to pick up collect, next to Places.
