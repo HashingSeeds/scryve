@@ -43,6 +43,9 @@ export const PRINTING_LOOKING_FOR_FILTERS = LOOKING_FOR_FILTERS.filter(({ id }) 
 export const needsCardFile = (picked: CardFilterState) =>
   Object.entries(picked).some(([id, options]) => options.length > 0 && !PRINTING_FILTERS.has(id))
 
+export const printingPicks = (picked: CardFilterState): CardFilterState =>
+  Object.fromEntries(Object.entries(picked).filter(([id]) => PRINTING_FILTERS.has(id)))
+
 export function isLookedFor(
   printings: readonly CatalogPrinting[],
   picked: CardFilterState,

@@ -6,7 +6,34 @@ import { ThemeProvider } from "@/theme/context"
 
 import { LookingForPage } from "./LookingForPage"
 
-jest.mock("./useMagicCards", () => ({ useMagicCards: () => undefined }))
+let mockFailed = false
+jest.mock("./useMagicCards", () => ({
+  useMagicCards: () => undefined,
+  useMagicCardsFailed: () => mockFailed,
+}))
+
+const page = () =>
+  render(
+    <ThemeProvider>
+      <LookingForPage
+        game="mtg"
+        initialPicked={{}}
+        closeRef={{ current: undefined }}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+
+it("shows every filter while the card file loads, and only printing filters once it can't", () => {
+  const loading = page()
+  expect(loading.getByTestId("card-filter-type-Creature")).toBeTruthy()
+  loading.unmount()
+  mockFailed = true
+  const without = page()
+  mockFailed = false
+  expect(without.getByTestId("card-filter-rarity-rare")).toBeTruthy()
+  expect(without.queryByTestId("card-filter-type-Creature")).toBeNull()
+})
 
 it("lists the newest sets first, a year's biggest set before its small ones, and next year's last", () => {
   const printing = (setCode: string, setName: string, collectorNumber: string) => ({
@@ -41,16 +68,7 @@ it("lists the newest sets first, a year's biggest set before its small ones, and
     foo: 2026,
     nxt: new Date().getFullYear() + 1,
   })
-  const { getAllByTestId } = render(
-    <ThemeProvider>
-      <LookingForPage
-        game="mtg"
-        initialPicked={{}}
-        closeRef={{ current: undefined }}
-        onClose={jest.fn()}
-      />
-    </ThemeProvider>,
-  )
+  const { getAllByTestId } = page()
   const pills = getAllByTestId(/^card-filter-set-/).map(({ props }) => props.testID)
   expect([...new Set(pills)]).toEqual([
     "card-filter-set-Reality Fracture (FOO)",

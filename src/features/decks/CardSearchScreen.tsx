@@ -91,8 +91,8 @@ import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import {
   findLocalCardByName,
-  useLocalCatalogReady,
   useLocalCatalogSearch,
+  useLocalCatalogStatus,
   useLocalFacetCards,
 } from "@/features/rules/localCards"
 import { joinParts } from "@/i18n/format"
@@ -486,9 +486,9 @@ export function CardSearch({
     systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
   const capabilityReleased = useCapabilityReleases()
   const catalogReleased = capabilityReleased(game, "cardCatalog")
-  const localCatalogReady = useLocalCatalogReady(game)
+  const localCatalogStatus = useLocalCatalogStatus(game)
   const facets =
-    catalogReleased && localCatalogReady && !collection?.hideGameFilters
+    catalogReleased && localCatalogStatus !== "unavailable" && !collection?.hideGameFilters
       ? facetSource(game)
       : undefined
   const source = searchesScryfall && !collection?.hideGameFilters ? SCRYFALL_SOURCE : facets
@@ -625,7 +625,7 @@ export function CardSearch({
   const setFiltersOpen = collection?.onFiltersOpen ?? setOwnFiltersOpen
   const facetCards = useLocalFacetCards(
     game,
-    facets !== undefined && (filtersOpen || /[:<>=]/.test(query)),
+    localCatalogStatus === "ready" && facets !== undefined && (filtersOpen || /[:<>=]/.test(query)),
   )
   const optionsFor = useCallback(
     (id: string, formats?: readonly string[]) =>

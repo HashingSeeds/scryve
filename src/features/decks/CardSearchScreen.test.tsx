@@ -418,3 +418,18 @@ it("tells owned One Piece cards that share a name apart by their number", async 
   red.unmount()
   expect((await search("c:blue", "onepiece")).getByText("owned Ain")).toBeTruthy()
 })
+
+it("shows a system's filters while its card file downloads, and none when the download fails", async () => {
+  let fail = (_cause: Error) => {}
+  const download = jest
+    .spyOn(globalThis, "fetch")
+    .mockReturnValue(new Promise((_resolve, reject) => (fail = reject)))
+  const view = await search("", "fab")
+  await act(async () => fireEvent.press(view.getByTestId("collection-filter-button")))
+  expect(view.getByTestId("card-filter-pitch-Red")).toBeTruthy()
+  expect(view.getByTestId("card-filter-search-keyword")).toBeTruthy()
+
+  await act(async () => fail(new Error("offline")))
+  expect(view.queryByTestId("card-filter-pitch-Red")).toBeNull()
+  download.mockRestore()
+})

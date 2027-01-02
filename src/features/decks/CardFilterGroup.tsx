@@ -140,7 +140,6 @@ function FilterGroupView({
     )
   }
   const searchable = filter.options === "cards"
-  if (!options.length && !picked.length) return null
   const needle = search.trim().toLocaleLowerCase()
   const top = options.slice(0, TOP_OPTIONS)
   // why: a pick stays where it was tapped, so the pills around it don't move under the next tap; a pick found by searching leads the row, or it would leave the sheet once the search clears.
@@ -196,7 +195,14 @@ function FilterGroupView({
           showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {suggested.map(pill)}
+          {suggested.length ? (
+            suggested.map(pill)
+          ) : (
+            // why: an unseen pill keeps the row's height while the card file loads or a search finds nothing.
+            <View style={$placeholder} pointerEvents="none" accessibilityElementsHidden aria-hidden>
+              <FilterPill label=" " onPress={() => {}} />
+            </View>
+          )}
         </ScrollView>
       ) : (
         options.map(pill)
@@ -272,6 +278,7 @@ function Stepper({
 }
 
 const $suggestionRow: ViewStyle = { width: "100%", flexGrow: 0 }
+const $placeholder: ViewStyle = { opacity: 0 }
 const $suggestionContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
 const $stepper: ThemedStyle<ViewStyle> = ({ colors, spacing, radius }) => ({
   flexBasis: "48%",
