@@ -108,6 +108,7 @@
         "react-native-keyboard-controller",
         "react-native-reanimated",
         "react-native-svg",
+        "react-native-view-shot",
         "react-native-worklets"
       ]
     },
