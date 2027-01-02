@@ -498,7 +498,6 @@ function BoardSearchResults({
   const deckNames = useDeckNames(mine)
   const events = useEventsEntry()
   const [settings, setSettings] = useState<SettingsItem[]>([])
-  // why: a flipped switch has no store to subscribe to for every setting, so a flip rereads them.
   const [settingsFlips, setSettingsFlips] = useState(0)
   const [feedback, setFeedback] = useState<FeedbackSummary>()
   const goTo = (screen: BoardScreen) => (screen === "events" ? events : go[screen])
@@ -817,7 +816,6 @@ function SettingsSource({
   return null
 }
 
-/** why: lazy, as AccountDecks is, since a player's feedback depends on the account. */
 function SupportSource(props: { onChange: (summary: FeedbackSummary) => void }) {
   const { FeedbackSummarySource } =
     require("@/features/feedback/FeedbackSummarySource") as typeof import("@/features/feedback/FeedbackSummarySource")

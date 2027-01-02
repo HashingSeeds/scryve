@@ -12,7 +12,6 @@ import type { SettingsSwitchId } from "./settingsItems"
 const saveLocal = (changes: Partial<LocalSettings>) =>
   localGameRepository.saveSettings({ ...localGameRepository.loadSettings(), ...changes })
 
-/** why: flips a setting from outside the Settings screen, which holds its own copy while it is open. */
 export function setSettingsSwitch(id: SettingsSwitchId, on: boolean) {
   switch (id) {
     case "haptics":

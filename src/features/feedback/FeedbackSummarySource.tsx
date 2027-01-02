@@ -21,7 +21,6 @@ export function useFeedbackSummary(): FeedbackSummary {
   }
 }
 
-/** why: a component, so the board search subscribes to feedback only while its Support tab is open. */
 export function FeedbackSummarySource(props: { onChange: (summary: FeedbackSummary) => void }) {
   const { configured } = useAuthAccess()
   return configured ? <LiveFeedbackSummary {...props} /> : null

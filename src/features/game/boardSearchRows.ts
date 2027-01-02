@@ -49,7 +49,6 @@ export interface BoardSearchRow {
   detailSegments?: readonly ExcerptSegment[]
   /** why: a setting's current value or a rule's number, shown trailing and muted. */
   value?: string
-  /** why: a switch flips in the list, so its row shows its state instead of leading anywhere. */
   on?: boolean
   /** why: a "nothing found" row only explains, so it can have nowhere to go. */
   target?: BoardSearchTarget

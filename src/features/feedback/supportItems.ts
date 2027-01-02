@@ -30,7 +30,6 @@ export const supportFaqs = (query: string) =>
     answer: translate(`account:support.faq.${id}.answer`),
   })).filter(({ question, answer }) => matchesWords(`${question} ${answer}`, query))
 
-/** why: a static expo-router import here would break every Jest suite that renders the board menu, as with openCards. */
 export function openSupport(target: SupportTarget) {
   const { router } = require("expo-router") as typeof import("expo-router")
   switch (target.to) {
