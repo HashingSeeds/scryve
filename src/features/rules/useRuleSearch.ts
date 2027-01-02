@@ -18,7 +18,6 @@ import {
 import { rulesSearchFiles } from "./rulesSearchFiles"
 import { ruleTokens } from "./ruleTokens"
 import { runInSlices } from "./slices"
-import type { GameFilesManifest } from "../../../convex/lib/gameFiles"
 import { ruleEncoder } from "../../../modules/rule-encoder"
 
 const TYPING_PAUSE_MS = 200
@@ -43,9 +42,8 @@ function openedBy(source: TextRules, result: RuleSearchResult) {
 }
 
 type Ranked = {
-  rules: ComprehensiveRules
+  source: TextRules
   query: string
-  installed: GameFilesManifest
   results: RuleSearchResult[]
 }
 
@@ -66,7 +64,10 @@ export function useRuleSearch(
   }, [game, source])
   useEffect(() => {
     const files = installed && game && rulesSearchFiles.uris(installed, game)
-    if (!ruleEncoder || !files || !source || !rules || !searchesByMeaning(query, byWords)) return
+    if (!ruleEncoder || !files || !source || !rules || !searchesByMeaning(query, byWords)) {
+      setRanked(undefined)
+      return
+    }
     const encoder = ruleEncoder
     const preparing = prepareRules(rules)
     let active = true
@@ -80,15 +81,15 @@ export function useRuleSearch(
         const results = rankByMeaning(byHash, nearest, byWords, (result) =>
           openedBy(source, result),
         )
-        setRanked({ rules, query, installed, results })
-      } catch {}
+        setRanked({ source, query, results })
+      } catch {
+        if (active) setRanked(undefined)
+      }
     }, TYPING_PAUSE_MS)
     return () => {
       active = false
       clearTimeout(timer)
     }
   }, [byWords, game, installed, query, rules, source])
-  const current =
-    ranked?.rules === rules && ranked?.query === query && ranked?.installed === installed
-  return current ? ranked.results : byWords
+  return ranked && ranked.source === source && ranked.query === query ? ranked.results : byWords
 }
