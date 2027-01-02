@@ -24,6 +24,7 @@ import {
 } from "@/features/feedback/bugReport"
 import { feedbackErrorMessage } from "@/features/feedback/errors"
 import { loadFeedbackKey } from "@/features/feedback/feedbackKey"
+import { isAboutAccount } from "@/features/feedback/supportItems"
 import { offerFeedbackReplies } from "@/features/notifications/prefs"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -45,7 +46,7 @@ export function FeedbackComposer({
   const online = useConvexOnline()
   const showOffline = useLastingOffline(online)
   const submit = useMutation(api.feedback.submit)
-  const [includeAccount, setIncludeAccount] = useState(true)
+  const [includeAccount, setIncludeAccount] = useState(false)
   const [screenshots, setScreenshots] = useState<BugScreenshot[]>([])
   const [busy, setBusy] = useState<"picking" | "sending">()
   const [error, setError] = useState<string>()
@@ -82,6 +83,7 @@ export function FeedbackComposer({
       })
       onMessage("")
       setScreenshots([])
+      setIncludeAccount(false)
       router.push(`/feedback/${requestId}`)
       offerFeedbackReplies()
     } catch (cause) {
@@ -118,6 +120,9 @@ export function FeedbackComposer({
       {body ? (
         <>
           {children}
+          {auth.isSignedIn && isAboutAccount(body) ? (
+            <Text tx="feedback:compose.accountAsk" size="xs" accessibilityLiveRegion="polite" />
+          ) : null}
           {auth.isSignedIn ? (
             <Switch
               testID="feedback-include-account"

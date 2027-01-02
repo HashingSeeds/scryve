@@ -15,7 +15,7 @@ export type SupportTarget =
   | { to: "fix"; fix: SupportFix }
   | { to: "thread"; id: string }
 
-export function matchingFixes(message: string) {
+function namesAny(message: string, keywords: string) {
   const typed = message.toLocaleLowerCase()
   const words = typed.split(WORD_BREAK).filter(Boolean)
   const names = (keyword: string) =>
@@ -24,10 +24,14 @@ export function matchingFixes(message: string) {
       : words.some(
           (word) => word === keyword || (word.length >= MIN_PREFIX && keyword.startsWith(word)),
         )
-  return SUPPORT_FIXES.filter((fix) =>
-    translate(`feedback:fixes.${fix}.words`).toLocaleLowerCase().split(" ").some(names),
-  )
+  return keywords.toLocaleLowerCase().split(" ").some(names)
 }
+
+export const matchingFixes = (message: string) =>
+  SUPPORT_FIXES.filter((fix) => namesAny(message, translate(`feedback:fixes.${fix}.words`)))
+
+export const isAboutAccount = (message: string) =>
+  matchingFixes(message).length > 0 || namesAny(message, translate("feedback:compose.accountWords"))
 
 export function openSupport(target: SupportTarget) {
   const { router } = require("expo-router") as typeof import("expo-router")

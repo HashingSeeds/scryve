@@ -72,6 +72,10 @@ const feedback = {
     notice:
       "Sends your app version and device type too. Any language works. AI may help us read it. <privacy>Privacy</privacy>",
     includeAccount: "Include my account",
+    // Above the Include my account switch, when the message is about a payment or an account.
+    accountAsk: "We may need your account to help with this.",
+    // What a player might type about a payment or their account, beyond the words under fixes. Same rules as those, except "pro", the paid plan's name. Not shown.
+    accountWords: "account accounts payment payments charged charges receipt invoice pro",
     // Under the message, explaining the Include my account switch.
     includeAccountHelper:
       "With your account included, replies sync to your devices and we see your username.",
