@@ -7,7 +7,7 @@ import {
 import type { CardSource, FilterField } from "./cardFilters"
 import { stat } from "./cardSources"
 import type { LocalCardGame } from "../../../convex/lib/localCards"
-import type { LorcanaCardFilterId } from "../../../convex/lib/systems"
+import type { FabCardFilterId, LorcanaCardFilterId } from "../../../convex/lib/systems"
 
 const list = (facet: string, separator = ", ") => ({
   read: ({ facets }: LocalFacetCard) => facets.get(facet)?.split(separator),
@@ -44,8 +44,28 @@ const LORCANA_FIELDS = {
   },
 } satisfies Record<LorcanaCardFilterId, FilterField<LocalFacetCard>>
 
+const FAB_FIELDS = {
+  pitch: { keys: ["pitch"], aliases: { 1: "red", 2: "yellow", 3: "blue" }, ...list("color") },
+  class: { keys: ["class"], ...list("types") },
+  format: { keys: ["f", "format", "legal"], read: (card) => card.legalFormats },
+  type: { keys: ["t", "type"], ...list("types") },
+  cost: { keys: ["cost"], ...number("cost") },
+  power: { keys: ["pow", "power"], ...number("power") },
+  defense: { keys: ["def", "defense"], ...number("defense") },
+  keyword: {
+    keys: ["kw", "keyword"],
+    // why: "Ward 1" and "Ward 4" are one keyword at different values.
+    read: ({ facets }) =>
+      facets
+        .get("keywords")
+        ?.split(", ")
+        .map((keyword) => keyword.replace(/ (?:\d+|X)$/, "")),
+  },
+} satisfies Record<FabCardFilterId, FilterField<LocalFacetCard>>
+
 const FACET_SOURCES: Partial<Record<LocalCardGame, CardSource<LocalFacetCard>>> = {
   lorcana: new Map(Object.entries(LORCANA_FIELDS)),
+  fab: new Map(Object.entries(FAB_FIELDS)),
 }
 
 /** why: games other than Magic filter on the offline card file, which web doesn't keep. */

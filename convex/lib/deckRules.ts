@@ -1,5 +1,11 @@
 import { normalizeCardName } from "./games/cards"
-import { formatDefinition, systemDefinition, type DeckCheckId, type DeckRule } from "./systems"
+import {
+  FAB_CLASSES,
+  formatDefinition,
+  systemDefinition,
+  type DeckCheckId,
+  type DeckRule,
+} from "./systems"
 
 export type CardFacets = readonly { key: string; value: string }[]
 
@@ -30,25 +36,7 @@ export type DeckIssue =
 
 const SIGNATURE_LIMIT = 3
 const LORCANA_MAX_INKS = 2
-const FAB_CLASSES = new Set([
-  "adjudicator",
-  "assassin",
-  "bard",
-  "brute",
-  "guardian",
-  "illusionist",
-  "mechanologist",
-  "merchant",
-  "necromancer",
-  "ninja",
-  "pirate",
-  "ranger",
-  "runeblade",
-  "shapeshifter",
-  "thief",
-  "warrior",
-  "wizard",
-])
+const FAB_CLASS_KEYS = new Set<string>(FAB_CLASSES.map((name) => name.toLowerCase()))
 const FAB_TALENTS = new Set([
   "chaos",
   "demon",
@@ -387,7 +375,7 @@ const ESSENCE_RE = new RegExp(
 
 function fabHeroIdentity(facets: CardFacets) {
   const types = facetList(facets, "types").map((type) => type.toLowerCase())
-  const classes = new Set(types.filter((type) => FAB_CLASSES.has(type)))
+  const classes = new Set(types.filter((type) => FAB_CLASS_KEYS.has(type)))
   const talents = new Set(types.filter((type) => FAB_TALENTS.has(type)))
   const rawKeywords = facetValue(facets, "keywords") ?? ""
   for (const match of rawKeywords.matchAll(ESSENCE_RE)) {
@@ -468,7 +456,7 @@ function fabDeckCheck<Card extends RuleCard>(
         heroIdentity &&
         (heroIdentity.classes.size > 0 || heroIdentity.talents.size > 0)
       ) {
-        const cardClasses = types.filter((type) => FAB_CLASSES.has(type))
+        const cardClasses = types.filter((type) => FAB_CLASS_KEYS.has(type))
         const cardTalents = types.filter((type) => FAB_TALENTS.has(type))
         const specializations =
           facets !== undefined
