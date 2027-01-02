@@ -6,47 +6,26 @@ import { Button } from "@/components/Button"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import { FeedbackLayout } from "@/features/feedback/FeedbackLayout"
+import { supportFaqs, type SupportTarget } from "@/features/feedback/supportItems"
 import { formatList } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
-import type { SuggestKind } from "./FeedbackConversationScreen"
-
-const FAQS = ["restorePro", "manageSubscription", "gameTrouble", "accountPrivacy"] as const
-
 const CHEVRON = "›"
-const WORD_BREAK = /[^\p{L}\p{N}]+/u
-const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u
 
 export interface SupportScreenProps {
   unread: number
   hasFeedback: boolean
   onBack: () => void
-  onYourFeedback: () => void
-  onEmailSupport: () => void
-  onSuggest: (draft: { kind: SuggestKind; message?: string }) => void
+  onOpen: (target: SupportTarget) => void
 }
 
-export function SupportScreen({
-  unread,
-  hasFeedback,
-  onBack,
-  onYourFeedback,
-  onEmailSupport,
-  onSuggest,
-}: SupportScreenProps) {
+export function SupportScreen({ unread, hasFeedback, onBack, onOpen }: SupportScreenProps) {
   const { themed } = useAppTheme()
   const [search, setSearch] = useState("")
   const query = search.trim()
-  const faqs = query
-    ? FAQS.filter((faq) =>
-        matchesWords(
-          `${translate(`account:support.faq.${faq}.question`)} ${translate(`account:support.faq.${faq}.answer`)}`,
-          query,
-        ),
-      )
-    : FAQS
+  const faqs = supportFaqs(query)
 
   return (
     <FeedbackLayout title={translate("account:support.title")} onBack={onBack}>
@@ -54,14 +33,17 @@ export function SupportScreen({
         <View>
           <SupportRow
             tx="feedback:support.suggestFeature"
-            onPress={() => onSuggest({ kind: "feature" })}
+            onPress={() => onOpen({ to: "suggest", kind: "feature" })}
           />
-          <SupportRow tx="feedback:support.reportBug" onPress={() => onSuggest({ kind: "bug" })} />
+          <SupportRow
+            tx="feedback:support.reportBug"
+            onPress={() => onOpen({ to: "suggest", kind: "bug" })}
+          />
           {hasFeedback ? (
             <SupportRow
               tx="feedback:support.yourFeedback"
               badge={unread ? translate("feedback:support.newCount", { count: unread }) : undefined}
-              onPress={onYourFeedback}
+              onPress={() => onOpen({ to: "yourFeedback" })}
             />
           ) : null}
         </View>
@@ -79,18 +61,10 @@ export function SupportScreen({
           />
           {faqs.length ? (
             <View>
-              {faqs.map((faq) => (
-                <View key={faq} style={themed($faq)}>
-                  <Text
-                    tx={`account:support.faq.${faq}.question`}
-                    weight="bold"
-                    accessibilityRole="header"
-                  />
-                  <Text
-                    tx={`account:support.faq.${faq}.answer`}
-                    size="xs"
-                    style={themed($answer)}
-                  />
+              {faqs.map(({ id, question, answer }) => (
+                <View key={id} style={themed($faq)}>
+                  <Text text={question} weight="bold" accessibilityRole="header" />
+                  <Text text={answer} size="xs" style={themed($answer)} />
                 </View>
               ))}
             </View>
@@ -100,7 +74,7 @@ export function SupportScreen({
               <Button
                 text={translate("feedback:support.ask", { query })}
                 preset="primary"
-                onPress={() => onSuggest({ kind: "feature", message: query })}
+                onPress={() => onOpen({ to: "suggest", kind: "feature", message: query })}
               />
             </>
           )}
@@ -109,23 +83,11 @@ export function SupportScreen({
         <SupportRow
           tx="feedback:support.email"
           detailTx="feedback:support.emailDetail"
-          onPress={onEmailSupport}
+          onPress={() => onOpen({ to: "email" })}
         />
       </View>
     </FeedbackLayout>
   )
-}
-
-export function matchesWords(text: string, search: string) {
-  const lower = text.toLocaleLowerCase()
-  const words = lower.split(WORD_BREAK)
-  return search
-    .toLocaleLowerCase()
-    .split(WORD_BREAK)
-    .filter(Boolean)
-    .every((part) =>
-      UNSPACED.test(part) ? lower.includes(part) : words.some((word) => word.startsWith(part)),
-    )
 }
 
 function SupportRow({

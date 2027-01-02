@@ -12,6 +12,7 @@ import { CardsCollection } from "./CardsCollection"
 import type { CollectionSystem } from "./collectionGames"
 import { binderGame, type OpenedCards } from "./collectionPlaces"
 import { CollectionScanner, scanStart } from "./CollectionScanner"
+import { TabActiveContext } from "./tabActive"
 
 const leave = () => goBack("/connected/decks")
 
@@ -39,16 +40,17 @@ export function PlaceScreen({
   const game = ownGame ?? chosen
   return (
     <View style={[$fill, { paddingBottom: bottom, backgroundColor: theme.colors.surface }]}>
-      <CardsCollection
-        active={active}
-        game={game}
-        view={view}
-        startsUnconfirmed={startsUnconfirmed}
-        back={{ label: translate("common:appNavigation.myCards"), onPress: leave }}
-        scanning={scanning}
-        onScan={(place) => setScanner(scanStart(game, place))}
-        onGameChange={ownGame ? undefined : setChosen}
-      />
+      <TabActiveContext value={active}>
+        <CardsCollection
+          game={game}
+          view={view}
+          startsUnconfirmed={startsUnconfirmed}
+          back={{ label: translate("common:appNavigation.myCards"), onPress: leave }}
+          scanning={scanning}
+          onScan={(place) => setScanner(scanStart(game, place))}
+          onGameChange={ownGame ? undefined : setChosen}
+        />
+      </TabActiveContext>
       {scanner ? (
         <CollectionScanner
           start={scanner}

@@ -633,7 +633,6 @@ export default {
     scanCard: "Scanner une carte",
     collection: "Collection",
     fullRules: "Règles complètes",
-    on: "Activé",
     off: "Désactivé",
     players: "Joueurs",
     startingCounter: "{{counter}} de départ",

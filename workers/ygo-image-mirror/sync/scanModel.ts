@@ -24,6 +24,8 @@ import { mirrorOrigin } from "./index"
 const SCRIPTS = path.resolve(__dirname, "../../../scripts/scan-model")
 // why: iPhones run TensorFlowLiteC 2.17, which reads weights stored after the flatbuffer as empty and then never matches a card, so a new model must hold them all inside it.
 const MODEL = path.join(SCRIPTS, "scan-model.tflite")
+// why: the same weights, converted with coremltools. An iPhone ignores it if its answers differ from the model above, so replace both together.
+const CORE_ML = path.join(SCRIPTS, "scan-model.mlmodel")
 const GAMES = ["mtg", "pokemon", "ygo", "onepiece", "gundam"] as const
 const MOST_FAILED_SHARE = 0.02
 
@@ -88,7 +90,11 @@ async function main(options: PublishOptions) {
     folder,
     process.argv.includes("--fresh"),
   )
-  await publishGameFiles(GAME_FILE_FOLDERS.scanModel, { model: MODEL, games }, options)
+  await publishGameFiles(
+    GAME_FILE_FOLDERS.scanModel,
+    { model: MODEL, coreMl: CORE_ML, games },
+    options,
+  )
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

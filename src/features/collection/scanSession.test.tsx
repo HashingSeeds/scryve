@@ -306,7 +306,6 @@ describe("scanSession incremental tracking", () => {
       <ThemeProvider>
         <CardsCollection
           game="mtg"
-          active
           scanning={false}
           onScan={jest.fn()}
           back={{ label: "Back", onPress: jest.fn() }}
