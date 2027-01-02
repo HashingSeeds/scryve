@@ -86,6 +86,7 @@ import {
   supportsCardScanning,
   systemCommerceCapabilities,
 } from "@/features/collection/systemCapabilities"
+import { GameFilesProgress } from "@/features/downloads/GameFilesProgress"
 import { LOCAL_KEYS, localGameRepository, syncStatsEnabled } from "@/features/game/localPersistence"
 import {
   formatConjunction,
@@ -184,8 +185,7 @@ import {
   type FrameCue,
   type RawFrameStatus,
 } from "./scanFrameCue"
-import { useScanModel } from "./scanModel"
-import { ScanModelDownload } from "./ScanModelDownload"
+import { scanModelFiles, useScanModel } from "./scanModel"
 import type { PrintingEvidence } from "./scanReconcile"
 import {
   holdCameraAdd,
@@ -233,6 +233,13 @@ function nextPokemonLanguageIntent() {
 function isLatestPokemonLanguageIntent(intent: number) {
   return pokemonLanguageIntent === intent
 }
+
+const MATCHING_COPY = {
+  downloading: "decks:cardScan.matching.downloading",
+  needsWifi: "decks:cardScan.matching.needsWifi",
+  ready: "decks:cardScan.matching.ready",
+} as const
+const MATCHING_COLORS = { text: ON_CAMERA, dim: ON_CAMERA_DIM, track: CAMERA_HAIRLINE }
 
 export type CardScan = { rowsFromCardTop: string[][]; photo: CardPhotoText; framing: ScanFraming }
 export type ScannedCardAdd =
@@ -3662,7 +3669,14 @@ function ScanSession({
                 accessibilityElementsHidden={reviewing}
                 importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
               >
-                <ScanModelDownload key={catalogGame} game={catalogGame} />
+                <GameFilesProgress
+                  key={catalogGame}
+                  files={scanModelFiles}
+                  game={catalogGame}
+                  copy={MATCHING_COPY}
+                  colors={MATCHING_COLORS}
+                  style={$matching}
+                />
                 {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
                 <View
                   style={$readout}
@@ -4990,6 +5004,12 @@ const $onCameraWarn: TextStyle = { color: CAMERA_WARN }
 const $tabular: TextStyle = { fontVariant: ["tabular-nums"] }
 const $overlay: ViewStyle = { ...StyleSheet.absoluteFill, paddingTop: spacing.xs, gap: spacing.xs }
 const $spacer: ViewStyle = { flex: 1 }
+const $matching: ViewStyle = {
+  marginHorizontal: spacing.sm,
+  borderRadius: radius.sm,
+  overflow: "hidden",
+  backgroundColor: CAMERA_BACKING,
+}
 const $readout: ViewStyle = {
   marginHorizontal: spacing.sm,
   borderRadius: radius.lg,
