@@ -72,6 +72,7 @@ import {
   type BoardSearchRow,
   type BoardSearchTab,
   type BoardSearchTarget,
+  WHOLE_TEXT,
 } from "./boardSearchRows"
 import { isLocalCardGame, type LocalCard } from "../../../convex/lib/localCards"
 import type { SystemId } from "../../../convex/lib/systems"
@@ -689,6 +690,7 @@ function ResultRow({
     themed,
     theme: { colors },
   } = useAppTheme()
+  const $row = [themed($resultRow), row.detailLines === WHOLE_TEXT && themed($wholeTextRow)]
   const accent = target?.kind === "scan"
   const leads = Boolean(row.icon) || target?.kind === "setting" || target?.kind === "support"
   const body = (
@@ -755,9 +757,10 @@ function ResultRow({
           on={row.on}
           status={undefined}
           disabled={false}
-          outerStyle={{}}
-          innerStyle={{}}
-          detailStyle={{}}
+          // why: the panel is dark in both themes, where the light theme's off switch would outshine an on one.
+          outerStyle={{ backgroundColor: colors.board.border }}
+          innerStyle={{ backgroundColor: row.on ? colors.board.accent : colors.board.text }}
+          detailStyle={{ backgroundColor: colors.board.field }}
         />
       )}
       {leads ? <Icon icon="caretRight" size={16} color={colors.board.muted} /> : null}
@@ -765,7 +768,7 @@ function ResultRow({
   )
   if (!target)
     return (
-      <View testID={`board-search-row-${row.key}`} style={themed($resultRow)}>
+      <View testID={`board-search-row-${row.key}`} style={$row}>
         {body}
       </View>
     )
@@ -780,7 +783,7 @@ function ResultRow({
         row.detail,
         row.value,
       ])}
-      style={({ pressed }) => [themed($resultRow), pressed && $pressed]}
+      style={({ pressed }) => [$row, pressed && $pressed]}
       onPress={() => onOpen(target)}
       {...KEEP_FOCUS}
     >
@@ -975,6 +978,7 @@ const $resultRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderTopWidth: 1,
   borderTopColor: colors.board.divider,
 })
+const $wholeTextRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({ paddingVertical: spacing.xs })
 const $tag: ThemedStyle<TextStyle> = ({ colors }) => ({ width: 50, color: colors.board.muted })
 const $rowText: ViewStyle = { flex: 1, minWidth: 0 }
 const $titleRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({

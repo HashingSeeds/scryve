@@ -67,7 +67,7 @@ const MAX_ROWS = 5
 const PER_SOURCE_IN_ALL = 2
 
 // why: React Native reads 0 lines as no limit.
-const WHOLE_TEXT = 0
+export const WHOLE_TEXT = 0
 
 const SCREEN_ICONS = {
   history: "history",
@@ -214,14 +214,6 @@ function supportRows(query: string, feedback: FeedbackSummary | undefined): Boar
             ),
           ]
         : []),
-    ]),
-    ...supportFaqs(query).map(({ id, question, answer }): BoardSearchRow => ({
-      key: `support:${id}`,
-      title: question,
-      detail: answer,
-      detailLines: WHOLE_TEXT,
-    })),
-    ...matches([
       action(
         "email",
         translate("feedback:support.email"),
@@ -229,6 +221,12 @@ function supportRows(query: string, feedback: FeedbackSummary | undefined): Boar
         { detail: translate("feedback:support.emailDetail") },
       ),
     ]),
+    ...supportFaqs(query).map(({ id, question, answer }): BoardSearchRow => ({
+      key: `support:${id}`,
+      title: question,
+      detail: answer,
+      detailLines: WHOLE_TEXT,
+    })),
   ]
   return rows.length
     ? rows
