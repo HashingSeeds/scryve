@@ -574,6 +574,11 @@ export default {
     rulingsCount_few: "{{count}} أحكام",
     rulingsCount_many: "{{count}} حكمًا",
     rulingsCount_other: "{{count}} حكم",
+    smarter: {
+      downloading: "البحث الأفضل: {{share, percent}}",
+      needsWifi: "يتطلب البحث الأفضل شبكة Wi-Fi",
+      ready: "البحث الأفضل جاهز",
+    },
     noResults: "لا توجد قواعد مطابقة.",
     notFound: "هذه القاعدة غير موجودة في هذا الإصدار من القواعد.",
   },

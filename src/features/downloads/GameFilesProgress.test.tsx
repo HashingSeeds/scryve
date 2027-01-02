@@ -1,23 +1,25 @@
 import { useNetworkState } from "expo-network"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
-import type { GameFilesDownload } from "@/features/downloads/gameFiles"
 import { ThemeProvider } from "@/theme/context"
 
-import { ScanModelDownload } from "./ScanModelDownload"
+import { createGameFiles, type GameFiles, type GameFilesDownload } from "./gameFiles"
+import { GameFilesProgress } from "./GameFilesProgress"
+import { GAME_FILE_FOLDERS, type GameFilesManifest } from "../../../convex/lib/gameFiles"
 
-let mockInstalled: { games: Record<string, object> } | undefined
+let mockInstalled: GameFilesManifest | undefined
 let mockDownload: GameFilesDownload
 const mockDownloadOnce = jest.fn()
 const mockMeasure = jest.fn()
-jest.mock("./scanModel", () => ({
-  scanModelFiles: {
-    useInstalled: () => mockInstalled,
-    useDownload: () => mockDownload,
-    downloadOnce: () => mockDownloadOnce(),
-    measureWaiting: (game: string) => mockMeasure(game),
-  },
-}))
+const file = { id: "0".repeat(32), bytes: 1 }
+const installed = { model: file, games: { mtg: file } }
+const files: GameFiles = {
+  ...createGameFiles({ key: "test", published: GAME_FILE_FOLDERS.scanModel, folder: undefined }),
+  useInstalled: () => mockInstalled,
+  useDownload: () => mockDownload,
+  downloadOnce: mockDownloadOnce,
+  measureWaiting: mockMeasure,
+}
 
 const at = (step: "paused" | "downloading" | "failed", done = 0): GameFilesDownload => ({
   step,
@@ -27,7 +29,17 @@ const at = (step: "paused" | "downloading" | "failed", done = 0): GameFilesDownl
 })
 const strip = (game = "mtg") => (
   <ThemeProvider initialContext="dark">
-    <ScanModelDownload game={game} />
+    <GameFilesProgress
+      files={files}
+      game={game}
+      copy={{
+        downloading: "play:rules.smarter.downloading",
+        needsWifi: "play:rules.smarter.needsWifi",
+        ready: "play:rules.smarter.ready",
+      }}
+      colors={{ text: "white", dim: "gray", track: "gray" }}
+      style={{}}
+    />
   </ThemeProvider>
 )
 
@@ -41,15 +53,15 @@ beforeEach(() => {
 it("shows the percent, then ready for a moment, then nothing", () => {
   mockDownload = at("downloading", 16_400_000)
   const view = render(strip())
-  expect(view.getByText("Better matching: 42%")).toBeTruthy()
+  expect(view.getByText("Better search: 42%")).toBeTruthy()
 
-  mockInstalled = { games: { mtg: {} } }
+  mockInstalled = installed
   view.rerender(strip())
   mockDownload = { step: "idle" }
   view.rerender(strip())
-  expect(view.getByText("Better matching ready")).toBeTruthy()
+  expect(view.getByText("Better search ready")).toBeTruthy()
   act(() => jest.advanceTimersByTime(2_000))
-  expect(view.queryByTestId("scan-model-ready")).toBeNull()
+  expect(view.queryByTestId("game-files-ready")).toBeNull()
 })
 
 it("offers mobile data with the size when it waits for Wi-Fi", () => {
@@ -62,7 +74,7 @@ it("offers mobile data with the size when it waits for Wi-Fi", () => {
   mockDownload = at("paused")
   view.rerender(strip())
   expect(view.getByText("Use mobile data (39 MB)")).toBeTruthy()
-  fireEvent.press(view.getByTestId("scan-model-use-mobile-data"))
+  fireEvent.press(view.getByTestId("game-files-use-mobile-data"))
   expect(mockDownloadOnce).toHaveBeenCalledTimes(1)
 })
 
@@ -74,15 +86,15 @@ it("looks up the size for a game opened while another one waits", () => {
 
 it("retries a download that stopped", () => {
   mockDownload = at("failed", 5)
-  fireEvent.press(render(strip()).getByTestId("scan-model-retry"))
+  fireEvent.press(render(strip()).getByTestId("game-files-retry"))
   expect(mockDownloadOnce).toHaveBeenCalledTimes(1)
 })
 
 it("stays away for a game that has its files or never gets any", () => {
   mockDownload = at("downloading")
-  expect(render(strip("lorcana")).queryByTestId("scan-model-progress")).toBeNull()
-  mockInstalled = { games: { mtg: {} } }
+  expect(render(strip("lorcana")).queryByTestId("game-files-progress")).toBeNull()
+  mockInstalled = installed
   const view = render(strip())
-  expect(view.queryByTestId("scan-model-progress")).toBeNull()
-  expect(view.queryByTestId("scan-model-ready")).toBeNull()
+  expect(view.queryByTestId("game-files-progress")).toBeNull()
+  expect(view.queryByTestId("game-files-ready")).toBeNull()
 })
