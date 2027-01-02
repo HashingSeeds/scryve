@@ -63,7 +63,6 @@ final class CardPictures {
     return nil
   }
 
-  /// why: turning a few hundred rows into floats at once lets Accelerate compare them all in one call.
   private func eachBlock(_ rows: Range<Int>, _ body: (Range<Int>, UnsafePointer<Float>) -> Void) {
     let most = min(rows.count, 512)
     var values = [Float](repeating: 0, count: most * Self.size)

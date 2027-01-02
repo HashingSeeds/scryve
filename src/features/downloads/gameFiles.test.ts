@@ -135,6 +135,17 @@ it.each([
   expect(app.uris(app.installed()!, "mtg")).toEqual(uris)
 })
 
+it("lets a new install match cards while the Core ML model is still downloading", async () => {
+  manifest = { ...first, coreMl: { id: id("d"), bytes: 200 } }
+  const complete = mockDownload
+  mockDownload = (url, options) =>
+    letterIn(url) === "d" ? new Promise(() => {}) : complete(url, options)
+  const app = openOnWifi("mtg")
+  await settle()
+  expect(app.download()).toMatchObject({ step: "downloading" })
+  expect(app.uris(app.installed()!, "mtg")).toEqual({ model: uri("a"), file: uri("b") })
+})
+
 it("works without the Core ML model until it arrives", async () => {
   openOnWifi("mtg")
   await settle()

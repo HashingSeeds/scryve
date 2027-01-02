@@ -133,7 +133,6 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
     }
     if (total > 0) progress(0)
     for (const file of missing) {
-      // why: everything works without the Core ML model, so a new install doesn't wait for it.
       if (file.id === manifest.coreMl?.id) {
         finish({ ...manifest, coreMl: undefined })
       }

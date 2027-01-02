@@ -645,7 +645,6 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     }
   }
 
-  /// why: preparing the Neural Engine takes seconds, so cards are matched on the CPU until it's ready.
   private func prepareNeuralModel() {
     guard let matcher, let coreMl = matcher.files.coreMl else { return }
     let model = matcher.files.model

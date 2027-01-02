@@ -97,7 +97,7 @@ final class NeuralPictureModel {
       return Float((x / 20 * 53 + y / 28 * 97 + index % 3 * 71 + x + y) % 256)
     }
     func timed(_ run: ([Float]) -> [Float]?) -> (answer: [Float], seconds: Double)? {
-      // why: the first run also sets things up.
+      // why: timing the first run would count its set-up and turn down a faster chip.
       _ = run(sample)
       let startedAt = ProcessInfo.processInfo.systemUptime
       guard let answer = run(sample) else { return nil }
