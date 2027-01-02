@@ -26,6 +26,7 @@ import {
 import { nameSearchKey } from "../../../convex/lib/games/cards"
 import {
   MAX_TRADE_OFFER_CARDS,
+  MAX_TRADE_OFFER_QUANTITY,
   type TradeOfferCard,
   type TradeOfferWant,
 } from "../../../convex/lib/tradeOffers"
@@ -79,27 +80,36 @@ export const chosenPlaces = (places: readonly TradePlace[], draft: TradeDraft) =
 
 /** why: a link holds a bounded number of cards. Past that, the most valuable ones make the cut. */
 export function offeredCards(game: string, places: readonly string[]) {
-  return places
-    .flatMap((binderId) => listCollectionEntries({ game, binderId: binderId || null }))
-    .map((entry) => ({ entry, priceCents: unitRetailCents(game, entry) }))
-    .sort((a, b) => b.priceCents - a.priceCents || a.entry.name.localeCompare(b.entry.name))
-    .slice(0, MAX_TRADE_OFFER_CARDS)
-    .map(({ entry, priceCents }): TradeOfferCard => {
-      const imageUrl = resolveCollectionEntryThumbnail(entry)
-      return {
-        name: entry.name,
-        cardId: entry.cardId,
-        printingId: entry.printingId,
-        setCode: entry.setCode,
-        collectorNumber: entry.collectorNumber,
-        finish: entry.finish,
-        condition: entry.condition,
-        language: entry.language,
-        quantity: entry.quantity,
-        ...(priceCents > 0 ? { priceCents } : {}),
-        ...(imageUrl ? { imageUrl } : {}),
-      }
+  // why: the same copy kept in two binders is one card to a visitor, whose pick must survive the owner moving copies between them.
+  const merged = new Map<string, TradeOfferCard>()
+  for (const entry of places.flatMap((binderId) =>
+    listCollectionEntries({ game, binderId: binderId || null }),
+  )) {
+    const key = copyKey(entry).join(":")
+    const same = merged.get(key)
+    if (same) {
+      same.quantity = Math.min(MAX_TRADE_OFFER_QUANTITY, same.quantity + entry.quantity)
+      continue
+    }
+    const priceCents = unitRetailCents(game, entry)
+    const imageUrl = resolveCollectionEntryThumbnail(entry)
+    merged.set(key, {
+      name: entry.name,
+      cardId: entry.cardId,
+      printingId: entry.printingId,
+      setCode: entry.setCode,
+      collectorNumber: entry.collectorNumber,
+      finish: entry.finish,
+      condition: entry.condition,
+      language: entry.language,
+      quantity: Math.min(MAX_TRADE_OFFER_QUANTITY, entry.quantity),
+      ...(priceCents > 0 ? { priceCents } : {}),
+      ...(imageUrl ? { imageUrl } : {}),
     })
+  }
+  return [...merged.values()]
+    .sort((a, b) => (b.priceCents ?? 0) - (a.priceCents ?? 0) || a.name.localeCompare(b.name))
+    .slice(0, MAX_TRADE_OFFER_CARDS)
 }
 
 /** why: any printing will do, so a want is worth its cheapest one. */
@@ -172,13 +182,9 @@ function withKeys<T>(rows: readonly T[], keyOf: (row: T) => readonly (string | u
   })
 }
 
-const copyKey = (copy: Omit<TradePick, "key">) => [
-  copy.printingId ?? copy.cardId,
-  copy.setCode,
-  copy.finish,
-  copy.condition,
-  copy.language,
-]
+const copyKey = (
+  copy: Pick<TradePick, "cardId" | "printingId" | "setCode" | "finish" | "condition" | "language">,
+) => [copy.printingId ?? copy.cardId, copy.setCode, copy.finish, copy.condition, copy.language]
 
 /** why: a visitor with no collection still trades, so every wanted card counts as one they might have. */
 export function yourPicks(

@@ -10,6 +10,7 @@ import { publicUsernameFor } from "./lib/moderation"
 import { isSystemId } from "./lib/systems"
 import {
   MAX_TRADE_OFFER_CARDS,
+  MAX_TRADE_OFFER_QUANTITY,
   MAX_TRADE_OFFER_WANTS,
   TRADE_OFFER_LIFETIME_MS,
   tradeImageUrl,
@@ -24,7 +25,6 @@ const rateLimiter = new RateLimiter(components.rateLimiter, {
 })
 
 const MAX_TEXT_LENGTH = 200
-const MAX_QUANTITY = 999
 const MAX_PRICE_CENTS = 100_000_000
 
 function cleanRow<T extends TradeOfferCard | TradeOfferWant>(row: T): T {
@@ -36,7 +36,7 @@ function cleanRow<T extends TradeOfferCard | TradeOfferWant>(row: T): T {
     row.priceCents === undefined ||
     (Number.isInteger(row.priceCents) && row.priceCents >= 0 && row.priceCents <= MAX_PRICE_CENTS)
   const counted =
-    Number.isInteger(row.quantity) && row.quantity >= 1 && row.quantity <= MAX_QUANTITY
+    Number.isInteger(row.quantity) && row.quantity >= 1 && row.quantity <= MAX_TRADE_OFFER_QUANTITY
   if (!row.name.trim() || !fits || !priced || !counted)
     throw new ConvexError({
       code: "invalid_trade_card",

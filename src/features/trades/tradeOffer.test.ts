@@ -51,6 +51,19 @@ describe("trade offers on this device", () => {
     expect(names([UNSORTED])).toEqual(["Counterspell"])
   })
 
+  it("offers identical copies from two binders as one card", () => {
+    const trade = createBinder({ kind: "binder", name: "Trade" })
+    own("Skullclamp", { binderId: trade.id })
+    own("Skullclamp", { quantity: 3 })
+    own("Skullclamp", { finish: "foil" })
+    expect(
+      offeredCards("mtg", [trade.id, UNSORTED]).map(({ finish, quantity }) => [finish, quantity]),
+    ).toEqual([
+      ["nonfoil", 4],
+      ["foil", 1],
+    ])
+  })
+
   it("finds the copy that fits a want, and suggests loose copies but not ones in a built deck", () => {
     const deck = createBinder({ kind: "deck", name: "Angels" })
     own("Sol Ring", { finish: "foil" })

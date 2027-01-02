@@ -4,6 +4,7 @@ import { safeHttpsCardUrl } from "./pullLists"
 
 export const MAX_TRADE_OFFER_CARDS = 300
 export const MAX_TRADE_OFFER_WANTS = 60
+export const MAX_TRADE_OFFER_QUANTITY = 999
 export const TRADE_OFFER_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000
 
 /** why: strangers open these links, so a card image may only come from a host our catalogs use, never one that logs who opened it. */
