@@ -187,6 +187,7 @@
     "react-native-svg": "15.16.1",
     "react-native-tcp-socket": "6.4.3",
     "react-native-url-polyfill": "2.0.0",
+    "react-native-view-shot": "6.4.1",
     "react-native-web": "~0.21.4",
     "react-native-worklets": "0.14.0",
     "react-native-zeroconf": "1.0.0-rc.2",
