@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Platform, Pressable, View } from "react-native"
+import { Pressable, View } from "react-native"
 
 import { Button } from "@/components/Button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
@@ -15,8 +15,6 @@ import type { ThemedStyle } from "@/theme/types"
 
 const CHEVRON = "›"
 const SHOWN_MESSAGES = 5
-// why: a web purchase has no store receipt, so there is nothing to restore there.
-const AVAILABLE_FIXES = SUPPORT_FIXES.filter((fix) => fix !== "restore" || Platform.OS !== "web")
 
 export interface SupportScreenProps {
   message: string
@@ -63,14 +61,12 @@ export function SupportScreen({
   const quickFixes = (
     <View>
       <Text tx="feedback:support.fixes" preset="subheading" accessibilityRole="header" />
-      {rows(AVAILABLE_FIXES)}
+      {rows(SUPPORT_FIXES)}
     </View>
   )
   return (
     <FeedbackLayout title={translate("account:support.title")} onBack={onBack}>
-      {composer?.(
-        matches.length ? rows(AVAILABLE_FIXES.filter((fix) => matches.includes(fix))) : null,
-      )}
+      {composer?.(matches.length ? rows(matches) : null)}
       {typed ? null : (
         <View style={themed($sections)}>
           {fixesFirst ? quickFixes : null}

@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 import { Image, Platform, View } from "react-native"
-import { router } from "expo-router"
+import { router, useNavigation } from "expo-router"
 import * as Updates from "expo-updates"
 import { useMutation } from "convex/react"
 import { Trans } from "react-i18next"
@@ -42,6 +42,7 @@ export function FeedbackComposer({
   children?: ReactNode
 }) {
   const { themed } = useAppTheme()
+  const navigation = useNavigation()
   const auth = useAuthAccess()
   const online = useConvexOnline()
   const showOffline = useLastingOffline(online)
@@ -84,6 +85,7 @@ export function FeedbackComposer({
       onMessage("")
       setScreenshots([])
       setIncludeAccount(false)
+      if (!navigation.isFocused()) return
       router.push(`/feedback/${requestId}`)
       offerFeedbackReplies()
     } catch (cause) {
@@ -163,6 +165,7 @@ export function FeedbackComposer({
                   />
                 </View>
               ))}
+              <Text tx="feedback:compose.screenshotNotice" size="xs" tone="dim" />
             </View>
           ) : null}
           <Button

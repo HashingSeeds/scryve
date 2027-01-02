@@ -68,6 +68,8 @@ const feedback = {
     removeScreenshot: "Remove screenshot",
     selectedScreenshot: "Selected screenshot",
     screenshotFailed: "Couldn't add that screenshot. Try another image.",
+    // Beside attached screenshots. Sentry is a company's name.
+    screenshotNotice: "Sentry stores your screenshots and message for us.",
     // Under the Send button. <privacy> links to the Privacy Policy.
     notice:
       "Sends your app version and device type too. Any language works. AI may help us read it. <privacy>Privacy</privacy>",

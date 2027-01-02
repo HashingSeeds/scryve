@@ -215,7 +215,7 @@ describe("push notifications", () => {
     const messages = ["phone", "tablet"].map((name) => ({
       to: token(name),
       body: "Hi",
-      data: { url: "/feedback/mine" },
+      data: { url: "/feedback/abc" },
     }))
 
     await t.action(internal.notifications.send, { messages })

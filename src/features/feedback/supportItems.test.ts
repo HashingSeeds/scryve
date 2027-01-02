@@ -2,6 +2,7 @@ import { isAboutAccount, matchingFixes } from "./supportItems"
 
 it("offers the fix a message asks for, whatever else it says", () => {
   expect(matchingFixes("How do I cancel my subscription?")).toEqual(["manage"])
+  expect(matchingFixes("I can't sign in")).toEqual(["signIn"])
   expect(matchingFixes("delete my account")).toEqual(["deleteAccount"])
   expect(matchingFixes("I paid on my iPhone and my Android still says free")).toEqual(["restore"])
 })
