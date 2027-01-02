@@ -132,6 +132,15 @@ describe("trade offers on this device", () => {
     ])
   })
 
+  it("saves the only foil for the want that needs it", () => {
+    own("Sol Ring", { finish: "foil" })
+    own("Sol Ring")
+    const want = (change = {}) => ({ name: "Sol Ring", cardId: "Sol Ring", quantity: 1, ...change })
+    expect(
+      yourPicks("mtg", [want(), want({ finish: "foil" })], true).map(({ finish }) => finish),
+    ).toEqual(["nonfoil", "foil"])
+  })
+
   it("matches games that give each printing its own card ID by name", () => {
     const printing = (printingId: string): CatalogPrinting => ({
       game: "pokemon",

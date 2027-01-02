@@ -15,6 +15,7 @@ import { listToBuy } from "@/features/collection/toBuyStore"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { loadString, saveString } from "@/utils/storage"
 
 import type { WantLine } from "./tradeWants"
@@ -122,6 +123,24 @@ export function offeredCards(game: string, places: readonly string[]) {
     .slice(0, MAX_TRADE_OFFER_CARDS)
 }
 
+export function pricesInFinish(
+  game: string,
+  printings: readonly CatalogPrinting[],
+  finish: CardFinish | undefined,
+) {
+  const rows = catalogDb.getPricesBatch(
+    game,
+    printings.map(({ printingId }) => printingId),
+  )
+  return printings.flatMap((printing) => {
+    const cents = (finish ? [finish] : printing.finishes).flatMap(
+      (option) =>
+        summarizePrintingPrices(rows.get(printing.printingId) ?? [], option).retailCents ?? [],
+    )
+    return cents.length ? [{ printing, cents: Math.min(...cents) }] : []
+  })
+}
+
 export function offeredWants(game: string, lines: readonly WantLine[]): TradeOfferWant[] {
   return lines.flatMap((line) => {
     if (line.kind !== "card") return []
@@ -129,23 +148,7 @@ export function offeredWants(game: string, lines: readonly WantLine[]): TradeOff
     const wanted = want.setCode
       ? line.printings.filter(({ setCode }) => setCode.toLowerCase() === want.setCode)
       : line.printings
-    const prices = catalogDb.getPricesBatch(
-      game,
-      wanted.map(({ printingId }) => printingId),
-    )
-    const finishes = (printing: (typeof wanted)[number]): readonly string[] =>
-      want.finish ? [want.finish] : printing.finishes
-    const cheapest = wanted
-      .flatMap((printing) =>
-        finishes(printing).flatMap((finish) => {
-          const cents = summarizePrintingPrices(
-            prices.get(printing.printingId) ?? [],
-            finish as CardFinish,
-          ).retailCents
-          return cents === undefined ? [] : [{ printing, cents }]
-        }),
-      )
-      .sort((a, b) => a.cents - b.cents)[0]
+    const cheapest = pricesInFinish(game, wanted, want.finish).sort((a, b) => a.cents - b.cents)[0]
     const shown = cheapest?.printing ?? wanted[0]
     const imageUrl = shown.smallImageUrl ?? shown.imageUrl
     return [
@@ -205,7 +208,7 @@ export function yourPicks(
     )
   const builtDecks = new Set(listBinders("deck").map(({ id }) => id))
   const remaining = new Map<string, number>()
-  const picks = wants.flatMap((want): Omit<TradePick, "key">[] => {
+  const allocate = (want: TradeOfferWant): Omit<TradePick, "key">[] => {
     const cardIds = new Set([
       want.cardId,
       ...listCardPrintings(game, { name: want.name }).map(({ cardId }) => cardId),
@@ -247,8 +250,14 @@ export function yourPicks(
       })
     }
     return offered.length ? offered : [{ ...want, owned: false, suggested: 0 }]
-  })
-  return withKeys(picks, copyKey)
+  }
+  const strictness = (want: TradeOfferWant) => Number(!!want.setCode) + Number(!!want.finish)
+  const strictestFirst = [...wants].sort((a, b) => strictness(b) - strictness(a))
+  const allocated = new Map(strictestFirst.map((want) => [want, allocate(want)]))
+  return withKeys(
+    wants.flatMap((want) => allocated.get(want) ?? []),
+    copyKey,
+  )
 }
 
 export function theirPicks(

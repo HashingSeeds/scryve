@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native"
 
 import { loadTradeDraft, saveTradeDraft } from "@/features/trades/tradeOffer"
 import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrice } from "@/storage/catalogDbTypes"
 import { ThemeProvider } from "@/theme/context"
 
 import { TradeOfferScreen } from "./TradeOfferScreen"
@@ -83,5 +84,26 @@ describe("TradeOfferScreen", () => {
     fireEvent.press(screen.getByTestId("trade-want-finish-any"))
     fireEvent.press(screen.getByText("Set aaa"))
     expect(screen.queryByTestId("trade-want-finish-foil")).toBeNull()
+  })
+
+  it("prices sets in the chosen finish", () => {
+    const solRing = printing("Sol Ring", "bbb", ["nonfoil", "foil"])
+    catalogDb.replacePrintings("mtg", [solRing], "1")
+    const price = (finish: string, retailCents: number): CatalogPrice => ({
+      game: "mtg",
+      printingId: solRing.printingId,
+      finish,
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents,
+      updatedAt: "2027-01-01",
+    })
+    catalogDb.replacePrices("mtg", [price("nonfoil", 100), price("foil", 900)])
+    saveTradeDraft("mtg", { text: "Sol Ring" })
+    openScreen()
+    fireEvent.press(screen.getByTestId("trade-want-row"))
+    expect(screen.getByText(/\$1\.00/)).toBeTruthy()
+    fireEvent.press(screen.getByTestId("trade-want-finish-foil"))
+    expect(screen.getByText(/\$9\.00/)).toBeTruthy()
   })
 })

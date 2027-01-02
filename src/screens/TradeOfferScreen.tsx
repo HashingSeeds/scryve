@@ -20,7 +20,7 @@ import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
-import { bestPriceByPrinting, listCardPrintings } from "@/features/collection/cardPricing"
+import { listCardPrintings } from "@/features/collection/cardPricing"
 import { useCatalogSync } from "@/features/collection/catalogSync"
 import { useCollectionRevision } from "@/features/collection/collectionStore"
 import {
@@ -37,6 +37,7 @@ import {
   loadTradeDraft,
   offeredCards,
   offeredWants,
+  pricesInFinish,
   saveTradeDraft,
   tradePlaces,
   type TradeDraft,
@@ -531,20 +532,22 @@ function WantModal({
     [printings, want.finish],
   )
   const sets = useMemo(() => {
-    const prices = bestPriceByPrinting(
-      game,
-      inFinish.map(({ printingId }) => printingId),
+    const prices = new Map(
+      pricesInFinish(game, inFinish, want.finish).map(({ printing, cents }) => [
+        printing.printingId,
+        cents,
+      ]),
     )
     const bySet = new Map<string, { code: string; name: string; cents?: number }>()
     for (const { printingId, setCode, setName } of inFinish) {
       const code = setCode.toLowerCase()
-      const cents = prices.get(printingId)?.cents
+      const cents = prices.get(printingId)
       const seen = bySet.get(code)
       if (!seen) bySet.set(code, { code, name: setName ?? setCode.toUpperCase(), cents })
       else if (cents !== undefined) seen.cents = Math.min(seen.cents ?? cents, cents)
     }
     return [...bySet.values()]
-  }, [game, inFinish])
+  }, [game, inFinish, want.finish])
   return (
     <FullModal
       title={want.name}
