@@ -537,6 +537,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
           return
         }
         if (similarity != null && similarity > SAME_CARD_ART_DIFFERENT) {
+          lastCardReadAt = now
           val fields = runCatching {
             matchingExecutor.submit(Callable {
               matcher?.read(
