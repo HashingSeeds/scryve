@@ -33,6 +33,7 @@ import {
   type PullListPulledCopy,
 } from "./lib/pullLists"
 import { isSystemId } from "./lib/systems"
+import { loadTradeOfferByToken } from "./tradeOffers"
 
 const pullListRateLimiter = new RateLimiter(components.rateLimiter, {
   createPullList: { kind: "token bucket", rate: 30, period: HOUR, capacity: 15 },
@@ -406,6 +407,9 @@ export const resolveSharedLink = query({
     if (pullList) return { kind: "pullList" as const, pullList }
     const deck = await loadSharedDeckByToken(ctx, args.token)
     if (deck) return { kind: "deck" as const, deck }
+    const trade = await loadTradeOfferByToken(ctx, args.token)
+    // why: clients that predate trades read any other kind as an unavailable link.
+    if (trade) return { kind: "trade" as const, trade }
     return { kind: "unavailable" as const }
   },
 })

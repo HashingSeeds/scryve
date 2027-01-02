@@ -18,6 +18,7 @@ import { pullListImportQuantityValidator, pullListItemValidator } from "./lib/pu
 import { storedSyncRecordValidator } from "./lib/sync"
 import { customCounterValidator, pokemonBoardValidator, seatRollValidator } from "./lib/table"
 import { modeSetupValidator, tableModesValidator } from "./lib/tableModes"
+import { tradeOfferCardValidator, tradeOfferWantValidator } from "./lib/tradeOffers"
 import { gameVariantValidator, treacheryRoleValidator } from "./lib/treachery"
 import { turnGroupsValidator, turnValidator } from "./lib/turns"
 
@@ -515,6 +516,18 @@ export default defineSchema({
   })
     .index("by_owner_token", ["ownerUserId", "token"])
     .index("by_owner", ["ownerUserId"]),
+
+  tradeOffers: defineTable({
+    ownerUserId: v.id("users"),
+    game: v.string(),
+    token: v.string(),
+    wants: v.array(tradeOfferWantValidator),
+    cards: v.array(tradeOfferCardValidator),
+    updatedAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_token", ["token"])
+    .index("by_ownerUserId_and_game", ["ownerUserId", "game"]),
 
   deckSuggestions: defineTable({
     deckId: v.id("decks"),

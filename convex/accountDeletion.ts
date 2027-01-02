@@ -573,6 +573,11 @@ export const processUserLinkedData = internalMutation({
         await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
         return null
       }
+      const tradeOffers = await ctx.db
+        .query("tradeOffers")
+        .withIndex("by_ownerUserId_and_game", (q) => q.eq("ownerUserId", request.userId!))
+        .take(ACCOUNT_DELETION_PULL_LIST_BATCH_SIZE)
+      for (const offer of tradeOffers) await ctx.db.delete(offer._id)
       const history = await ctx.db
         .query("gameHistoryEntries")
         .withIndex("by_user_and_finished_at", (q) => q.eq("userId", request.userId!))
