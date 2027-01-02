@@ -87,6 +87,7 @@ import {
   systemCommerceCapabilities,
 } from "@/features/collection/systemCapabilities"
 import { LOCAL_KEYS, localGameRepository, syncStatsEnabled } from "@/features/game/localPersistence"
+import { isScryfallGame } from "@/features/rules/localCards"
 import {
   formatConjunction,
   formatCurrency,
@@ -210,7 +211,6 @@ import { cardNamesDownloaded, useCatalogNameIndex } from "./useCardNameIndex"
 import { useMagicCards } from "./useMagicCards"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
-import { systemDefinition } from "../../../convex/lib/systems"
 import {
   CardTextCamera,
   downloadJapaneseOcr,
@@ -4824,7 +4824,7 @@ function ScanSession({
               condition={condition}
               setLock={setLock}
               lookingFor={
-                canLookFor && systemDefinition(game)?.cardFilters
+                canLookFor && isScryfallGame(game)
                   ? {
                       picked,
                       onOpen: () => {
