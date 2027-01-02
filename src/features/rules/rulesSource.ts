@@ -166,7 +166,7 @@ async function fetchRules(
 ) {
   const stored = source.revalidate ? await runInSlices(storedRules(source, store)) : undefined
   const versionMatches =
-    target.version === undefined || sameVersion(storedVersion(source, store), target.version)
+    target.version === undefined || storedVersion(source, store) === target.version
   const conditional =
     stored?.url === target.url && versionMatches ? validators(source, store) : undefined
   const response = await (conditional ? fetcher(target.url, conditional) : fetcher(target.url))
@@ -175,7 +175,7 @@ async function fetchRules(
       const responseValidator = response.headers
         ? extractHttpValidator(response.headers)
         : undefined
-      if (target.version !== undefined && sameVersion(responseValidator, target.version)) {
+      if (target.version !== undefined && responseValidator === target.version) {
         try {
           store.set(`${source.cacheKey}.version.v1`, target.version)
         } catch {}

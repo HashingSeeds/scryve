@@ -64,7 +64,10 @@ export function useRuleSearch(
   }, [game, source])
   useEffect(() => {
     const files = installed && game && rulesSearchFiles.uris(installed, game)
-    if (!ruleEncoder || !files || !source || !rules || !searchesByMeaning(query, byWords)) return
+    if (!ruleEncoder || !files || !source || !rules || !searchesByMeaning(query, byWords)) {
+      setRanked(undefined)
+      return
+    }
     const encoder = ruleEncoder
     const preparing = prepareRules(rules)
     let active = true
@@ -79,7 +82,9 @@ export function useRuleSearch(
           openedBy(source, result),
         )
         setRanked({ source, query, results })
-      } catch {}
+      } catch {
+        if (active) setRanked(undefined)
+      }
     }, TYPING_PAUSE_MS)
     return () => {
       active = false
@@ -87,7 +92,5 @@ export function useRuleSearch(
     }
   }, [byWords, game, installed, query, rules, source])
   // why: reopening the app can reload the same rules or files, and word matches would flash until they're ranked again.
-  return installed && rules && ranked && ranked.source === source && ranked.query === query
-    ? ranked.results
-    : byWords
+  return ranked && ranked.source === source && ranked.query === query ? ranked.results : byWords
 }

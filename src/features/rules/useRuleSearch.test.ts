@@ -103,8 +103,10 @@ it("keeps the ranking while the same search reruns on reloaded rules", async () 
   await pause(1000)
   await rerender({ ...rules })
   expect(ids(result.current)).toEqual(["702.9a", "702.2a"])
+  mockNearest.mockRejectedValue(new Error("no model"))
   await pause(1000)
   expect(mockNearest).toHaveBeenCalledTimes(2)
+  expect(ids(result.current)).toEqual(["702.2a"])
 })
 
 it("keeps the word matches when the model fails", async () => {
