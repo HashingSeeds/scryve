@@ -11,6 +11,13 @@ import {
 } from "./localCards"
 import { encodeLocalCards } from "../../../convex/lib/localCards"
 
+const mockQuery = jest.fn()
+jest.mock("convex/browser", () => ({
+  ConvexHttpClient: class {
+    query = (_reference: unknown, args: unknown) => mockQuery(args)
+  },
+}))
+
 const HOUR = 3_600_000
 const DAY = 86_400_000
 const file = encodeLocalCards("v1", [
@@ -205,4 +212,53 @@ it("returns full CatalogCard results from SQLite once a rich non-Magic pack land
       facets: [{ key: "power", value: "2000" }],
     },
   ])
+})
+
+describe("Riftbound's cards, which come through Convex", () => {
+  const deploymentUrl = process.env.EXPO_PUBLIC_CONVEX_URL
+  beforeEach(() => {
+    process.env.EXPO_PUBLIC_CONVEX_URL = "https://example.convex.cloud"
+    mockQuery.mockReset()
+  })
+  afterAll(() => {
+    if (deploymentUrl === undefined) delete process.env.EXPO_PUBLIC_CONVEX_URL
+    else process.env.EXPO_PUBLIC_CONVEX_URL = deploymentUrl
+  })
+
+  const page = (version: string, name: string, cursor: string | null) => ({
+    status: "page",
+    version,
+    cards: [{ cardId: name.toLowerCase(), name }],
+    cursor,
+  })
+
+  it("reads every page once, then only asks whether its version is current", async () => {
+    const fetcher = jest.fn()
+    mockQuery
+      .mockResolvedValueOnce(page("v1", "Jinx", "next"))
+      .mockResolvedValueOnce(page("v1", "Vi", null))
+      .mockResolvedValueOnce({ status: "unchanged" })
+
+    await expect(syncLocalCards("riftbound", { fetcher, now: 0 })).resolves.toBe(true)
+    expect(catalogDb.getLocalCard("riftbound", "jinx")).toMatchObject({ name: "Jinx" })
+    expect(catalogDb.getLocalCard("riftbound", "vi")).toMatchObject({ name: "Vi" })
+
+    await expect(syncLocalCards("riftbound", { fetcher, now: 8 * DAY })).resolves.toBe(false)
+    expect(mockQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ storedVersion: "v1", cursor: null }),
+    )
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it("keeps the cards it has when the catalog changes between pages", async () => {
+    mockQuery.mockResolvedValueOnce(page("v1", "Jinx", null))
+    await syncLocalCards("riftbound", { now: 0 })
+    mockQuery
+      .mockResolvedValueOnce(page("v2", "Vi", "next"))
+      .mockResolvedValueOnce(page("v3", "Ekko", null))
+
+    await expect(syncLocalCards("riftbound", { now: 8 * DAY })).rejects.toThrow("syncing")
+    expect(catalogDb.getLocalCard("riftbound", "jinx")).toMatchObject({ name: "Jinx" })
+    expect(catalogDb.getLocalCard("riftbound", "vi")).toBeUndefined()
+  })
 })

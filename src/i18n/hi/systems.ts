@@ -52,6 +52,7 @@ export default {
     Body: "बॉडी",
     Chaos: "कैओस",
     Order: "ऑर्डर",
+    Colorless: "कलरलेस",
   },
   cardType: {
     Legendary: "लेजेंडरी",
@@ -111,6 +112,21 @@ export default {
         Thief: "थीफ़",
         Warrior: "वॉरियर",
         Wizard: "विज़ार्ड",
+      },
+    },
+    riftbound: {
+      category: {
+        Unit: "यूनिट",
+        Spell: "स्पेल",
+        Gear: "गियर",
+        Legend: "लेजेंड",
+        Battlefield: "बैटलफ़ील्ड",
+        Rune: "रून",
+      },
+      supertype: {
+        Champion: "चैंपियन",
+        Signature: "सिग्नेचर",
+        Basic: "बेसिक",
       },
     },
     onepiece: {
@@ -280,6 +296,12 @@ export default {
     pitch: "पिच",
     class: "क्लास",
     defense: "डिफ़ेंस",
+    domain: "डोमेन",
+    supertype: "सुपरटाइप",
+    energyCost: "एनर्जी",
+    runePower: "पावर",
+    might: "माइट",
+    tag: "टैग",
     color: "कलर",
     category: "कैटेगरी",
     counter: "काउंटर",

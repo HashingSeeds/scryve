@@ -102,6 +102,23 @@ export function riftboundText(card: Record<string, unknown>) {
   return parts.length > 0 ? parts.join("\n") : undefined
 }
 
+const SPACED_TAGS: Readonly<Record<string, string>> = {
+  bandlecity: "Bandle City",
+  mounttargon: "Mount Targon",
+  shadowisles: "Shadow Isles",
+  thevoid: "The Void",
+}
+
+/** why: Riot sends a tag as one lowercase word, so a region of two words needs its name back before players can search it. */
+export const riftboundTagName = (tag: string) => SPACED_TAGS[tagSlug(tag)] ?? tag
+
+const KEYWORD = /\[([A-Z][A-Za-z -]*[a-z])(?: \d+)?\]/g
+
+/** why: Riot prints keywords in the rules text only, and a new set's keywords become searchable as soon as its cards sync. */
+export function riftboundKeywords(text: string | undefined) {
+  return [...new Set([...(text ?? "").matchAll(KEYWORD)].map(([, keyword]) => keyword))]
+}
+
 function championDisplayNames(cards: readonly Record<string, unknown>[]) {
   const names = new Map<string, string>()
   for (const card of cards) {

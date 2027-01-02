@@ -52,6 +52,7 @@ export default {
     Body: "Cuerpo",
     Chaos: "Caos",
     Order: "Orden",
+    Colorless: "Incoloro",
   },
   cardType: {
     Legendary: "Legendario",
@@ -111,6 +112,21 @@ export default {
         Thief: "Ladrón",
         Warrior: "Guerrero",
         Wizard: "Mago",
+      },
+    },
+    riftbound: {
+      category: {
+        Unit: "Unidad",
+        Spell: "Hechizo",
+        Gear: "Equipo",
+        Legend: "Leyenda",
+        Battlefield: "Campo de batalla",
+        Rune: "Runa",
+      },
+      supertype: {
+        Champion: "Campeón",
+        Signature: "Insignia",
+        Basic: "Básica",
       },
     },
     onepiece: {
@@ -280,6 +296,12 @@ export default {
     pitch: "Pitch",
     class: "Clase",
     defense: "Defensa",
+    domain: "Dominio",
+    supertype: "Supertipo",
+    energyCost: "Energía",
+    runePower: "Poder",
+    might: "Fuerza",
+    tag: "Etiquetas",
     color: "Color",
     category: "Categoría",
     counter: "Contraataque",

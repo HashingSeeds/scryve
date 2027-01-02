@@ -49,6 +49,24 @@ it("reads One Piece power in thousands, either color of a two-color leader, and 
   expect(finds("onepiece", "counter:2000", leader)).toBe(false)
 })
 
+it("reads a Riftbound champion by either domain, its tags, its keywords, and its stats", () => {
+  const jinx = card(
+    {
+      domains: "Chaos, Fury",
+      supertype: "Champion",
+      energy: "5",
+      power: "1",
+      might: "5",
+      tags: "Jinx, Zaun",
+      keywords: "Assault, Quick-Draw",
+    },
+    { category: "Unit" },
+  )
+  expect(finds("riftbound", "d:fury cat:unit super:champion t:zaun kw:quick-draw", jinx)).toBe(true)
+  expect(finds("riftbound", "energy<=5 power=1 might>=5", jinx)).toBe(true)
+  expect(finds("riftbound", "d:calm", jinx)).toBe(false)
+})
+
 it("reads a dual-ink Lorcana card as both inks, and a Song as its own type", () => {
   const song = card({ color: "Amber-Steel", subtypes: "Song" }, { category: "Action" })
   expect(finds("lorcana", "ink:amber t:song", song)).toBe(true)

@@ -52,6 +52,7 @@ export default {
     Body: "신체",
     Chaos: "혼돈",
     Order: "질서",
+    Colorless: "무색",
   },
   cardType: {
     Legendary: "전설적",
@@ -111,6 +112,21 @@ export default {
         Thief: "도적",
         Warrior: "워리어",
         Wizard: "위자드",
+      },
+    },
+    riftbound: {
+      category: {
+        Unit: "유닛",
+        Spell: "주문",
+        Gear: "장비",
+        Legend: "레전드",
+        Battlefield: "전장",
+        Rune: "룬",
+      },
+      supertype: {
+        Champion: "챔피언",
+        Signature: "시그니처",
+        Basic: "기본",
       },
     },
     onepiece: {
@@ -280,6 +296,12 @@ export default {
     pitch: "피치",
     class: "클래스",
     defense: "방어력",
+    domain: "영역",
+    supertype: "상위 유형",
+    energyCost: "에너지",
+    runePower: "파워",
+    might: "위력",
+    tag: "태그",
     color: "색상",
     category: "종류",
     counter: "카운터",

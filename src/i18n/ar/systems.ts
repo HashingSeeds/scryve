@@ -52,6 +52,7 @@ export default {
     Body: "الجسد",
     Chaos: "الفوضى",
     Order: "النظام",
+    Colorless: "عديم اللون",
   },
   cardType: {
     Legendary: "أسطوري",
@@ -111,6 +112,21 @@ export default {
         Thief: "لص",
         Warrior: "محارب",
         Wizard: "ساحر",
+      },
+    },
+    riftbound: {
+      category: {
+        Unit: "وحدة",
+        Spell: "تعويذة",
+        Gear: "عتاد",
+        Legend: "أسطورة",
+        Battlefield: "ساحة معركة",
+        Rune: "رون",
+      },
+      supertype: {
+        Champion: "بطل",
+        Signature: "مميز",
+        Basic: "أساسي",
       },
     },
     onepiece: {
@@ -280,6 +296,12 @@ export default {
     pitch: "الشحن",
     class: "الفئة",
     defense: "الدفاع",
+    domain: "النطاق",
+    supertype: "النوع الفائق",
+    energyCost: "الطاقة",
+    runePower: "قوة الرون",
+    might: "البأس",
+    tag: "الوسوم",
     color: "اللون",
     category: "الفئة",
     counter: "التصدي",
