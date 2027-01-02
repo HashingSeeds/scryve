@@ -608,7 +608,6 @@ export default {
     scanCard: "कार्ड स्कैन करें",
     collection: "कलेक्शन",
     fullRules: "पूरे रूल्स",
-    on: "चालू",
     off: "बंद",
     players: "खिलाड़ी",
     startingCounter: "शुरुआती {{counter}}",

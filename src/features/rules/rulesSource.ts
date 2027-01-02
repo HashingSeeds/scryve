@@ -99,10 +99,13 @@ function effectivePointer(source: RemoteTextRules, store: RulesStore) {
   return { url: live?.url ?? source.url, version: live?.version }
 }
 
+const sameVersion = (a: string | undefined, b: string | undefined) =>
+  a?.replace(/^W\//, "") === b?.replace(/^W\//, "")
+
 function isCurrent(source: RemoteTextRules, store: RulesStore) {
   const { url, version } = effectivePointer(source, store)
   if (storedUrl(source, store) !== url) return false
-  if (version !== undefined) return storedVersion(source, store) === version
+  if (version !== undefined) return sameVersion(storedVersion(source, store), version)
   return !source.revalidate || entries(checked, store).has(source.cacheKey)
 }
 

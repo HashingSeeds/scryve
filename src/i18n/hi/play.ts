@@ -505,6 +505,11 @@ export default {
     ruling: "रूलिंग",
     rulingsCount_one: "{{count}} रूलिंग",
     rulingsCount_other: "{{count}} रूलिंग",
+    smarter: {
+      downloading: "बेहतर सर्च: {{share, percent}}",
+      needsWifi: "बेहतर सर्च के लिए Wi-Fi चाहिए",
+      ready: "बेहतर सर्च तैयार है",
+    },
     noResults: "कोई नियम नहीं मिला।",
     notFound: "यह नियम इस वर्शन में नहीं है।",
   },
