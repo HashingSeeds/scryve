@@ -588,7 +588,6 @@ export default {
     scanCard: "카드 스캔",
     collection: "컬렉션",
     fullRules: "전체 규칙",
-    on: "켜짐",
     off: "꺼짐",
     players: "플레이어",
     startingCounter: "시작 {{counter}}",
