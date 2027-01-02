@@ -65,6 +65,25 @@ export default {
     Planeswalker: "Planeswalker",
     Land: "Terrain",
     Battle: "Bataille",
+    Character: "Personnage",
+    Action: "Action",
+    Song: "Chanson",
+    Item: "Objet",
+    Location: "Lieu",
+  },
+  cardFilterOption: {
+    ink: {
+      Amber: "Ambre",
+      Amethyst: "Améthyste",
+      Emerald: "Émeraude",
+      Ruby: "Rubis",
+      Sapphire: "Saphir",
+      Steel: "Acier",
+    },
+    inkwell: {
+      inkable: "Encrable",
+      uninkable: "Non encrable",
+    },
   },
   cardRarity: {
     common: "Commune",
@@ -202,6 +221,12 @@ export default {
     price: "Prix",
     power: "Force",
     toughness: "Endurance",
+    ink: "Encre",
+    inkwell: "Réserve d’encre",
+    strength: "Force",
+    willpower: "Volonté",
+    lore: "Lore",
+    classification: "Classification",
   },
   formatBlurb: {
     mtg: {

@@ -65,6 +65,25 @@ export default {
     Planeswalker: "プレインズウォーカー",
     Land: "土地",
     Battle: "バトル",
+    Character: "キャラクター",
+    Action: "アクション",
+    Song: "歌",
+    Item: "アイテム",
+    Location: "ロケーション",
+  },
+  cardFilterOption: {
+    ink: {
+      Amber: "アンバー",
+      Amethyst: "アメジスト",
+      Emerald: "エメラルド",
+      Ruby: "ルビー",
+      Sapphire: "サファイア",
+      Steel: "スティール",
+    },
+    inkwell: {
+      inkable: "インク可能",
+      uninkable: "インク不可",
+    },
   },
   cardRarity: {
     common: "コモン",
@@ -200,6 +219,12 @@ export default {
     price: "価格",
     power: "パワー",
     toughness: "タフネス",
+    ink: "インク",
+    inkwell: "インクウェル",
+    strength: "攻撃力",
+    willpower: "意志力",
+    lore: "ロア",
+    classification: "特徴",
   },
   formatBlurb: {
     mtg: {

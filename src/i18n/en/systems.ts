@@ -72,6 +72,30 @@ const systems = {
     Planeswalker: "Planeswalker",
     Land: "Land",
     Battle: "Battle",
+    // Disney Lorcana card types, as printed on cards in your language.
+    Character: "Character",
+    Action: "Action",
+    Song: "Song",
+    Item: "Item",
+    Location: "Location",
+  },
+  // Choices in the card filter dialog, under the filter they belong to.
+  cardFilterOption: {
+    // The six Disney Lorcana ink colors, as Ravensburger names them on cards in your language.
+    // fr: Ravensburger's official names: Ambre, Améthyste, Émeraude, Rubis, Saphir, Acier.
+    ink: {
+      Amber: "Amber",
+      Amethyst: "Amethyst",
+      Emerald: "Emerald",
+      Ruby: "Ruby",
+      Sapphire: "Sapphire",
+      Steel: "Steel",
+    },
+    // A Disney Lorcana card that can, or can't, be put into the inkwell to pay for other cards.
+    inkwell: {
+      inkable: "Inkable",
+      uninkable: "Uninkable",
+    },
   },
   // Magic card rarities, as printed on cards and used in search filters.
   cardRarity: {
@@ -228,7 +252,7 @@ const systems = {
     set: "Set",
     // Heading over the four Magic card rarities (Common, Uncommon, Rare, Mythic).
     rarity: "Rarity",
-    // Heading over a card's mana value and the mana symbols its cost includes.
+    // Heading over a Magic card's mana value and the mana symbols its cost includes, and over what a card costs to play in other games.
     cost: "Cost",
     // Under "Cost": the card's total mana value, e.g. 3 for a card costing {1}{R}{R}.
     manaValue: "Mana value",
@@ -239,6 +263,17 @@ const systems = {
     price: "Price",
     power: "Power",
     toughness: "Toughness",
+    // Heading over the six Disney Lorcana ink colors.
+    ink: "Ink",
+    // Heading over whether a Disney Lorcana card can go into the inkwell.
+    inkwell: "Inkwell",
+    // Disney Lorcana character stats.
+    strength: "Strength",
+    willpower: "Willpower",
+    // How much lore a Disney Lorcana character earns when it quests.
+    lore: "Lore",
+    // Heading over Disney Lorcana character classifications: Hero, Princess, Floodborn.
+    classification: "Classification",
   },
   formatBlurb: {
     mtg: {

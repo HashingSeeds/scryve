@@ -53,7 +53,9 @@ export function datasetLocalCard(card: DatasetCard): LocalCard {
   }
 }
 
-function parseLocalFacets(serialized: string | undefined): Array<{ key: string; value: string }> {
+export function parseLocalFacets(
+  serialized: string | undefined,
+): Array<{ key: string; value: string }> {
   if (!serialized) return []
   try {
     const parsed: unknown = JSON.parse(serialized)
