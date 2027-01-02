@@ -138,6 +138,7 @@ export const LOCAL_CARD_GAMES = [
   "mtg",
   "fab",
   "lorcana",
+  "pokemon",
   "onepiece",
 ] as const satisfies readonly SystemId[]
 export type LocalCardGame = (typeof LOCAL_CARD_GAMES)[number]

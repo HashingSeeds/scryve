@@ -3,6 +3,7 @@ import { gzipSync } from "node:zlib"
 
 import { checkCardFilters } from "./cardFilterCheck"
 import { upload } from "./mtgDataset"
+import { POKEMON_CARD_DATASET } from "./pokemonCards"
 import type { BulkDataset } from "../../../convex/lib/games/cards"
 import { FAB_CUBE_DATASET } from "../../../convex/lib/games/fleshAndBlood"
 import { LORCANA_JSON_DATASET } from "../../../convex/lib/games/lorcana"
@@ -42,6 +43,7 @@ function bulkSource(dataset: BulkDataset, minCards: number): Source {
 const SOURCES = {
   fab: bulkSource(FAB_CUBE_DATASET, 4_000),
   lorcana: bulkSource(LORCANA_JSON_DATASET, 1_500),
+  pokemon: bulkSource(POKEMON_CARD_DATASET, 20_000),
   onepiece: bulkSource(PUNK_RECORDS_DATASET, 1_500),
 } satisfies Record<SyncedCardGame, Source>
 

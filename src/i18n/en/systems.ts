@@ -98,6 +98,58 @@ const systems = {
         uninkable: "Uninkable",
       },
     },
+    // Pokémon TCG card terms, as printed on cards in your language.
+    pokemon: {
+      category: {
+        Pokemon: "Pokémon",
+        Trainer: "Trainer",
+        Energy: "Energy",
+      },
+      // Energy types, which are also Pokémon types.
+      type: {
+        Grass: "Grass",
+        Fire: "Fire",
+        Water: "Water",
+        Lightning: "Lightning",
+        Psychic: "Psychic",
+        Fighting: "Fighting",
+        Darkness: "Darkness",
+        Metal: "Metal",
+        Fairy: "Fairy",
+        Dragon: "Dragon",
+        Colorless: "Colorless",
+      },
+      stage: {
+        Basic: "Basic",
+        Stage1: "Stage {{number}}",
+        Stage2: "Stage {{number}}",
+      },
+      trainer: {
+        Item: "Item",
+        Supporter: "Supporter",
+        Stadium: "Stadium",
+        Tool: "Pokémon Tool",
+      },
+      // Basic Energy and Special Energy cards.
+      energy: {
+        Normal: "Basic",
+        Special: "Special",
+      },
+      // The energy type a Pokémon is weak to.
+      weakness: {
+        Grass: "Grass",
+        Fire: "Fire",
+        Water: "Water",
+        Lightning: "Lightning",
+        Psychic: "Psychic",
+        Fighting: "Fighting",
+        Darkness: "Darkness",
+        Metal: "Metal",
+        Fairy: "Fairy",
+        Dragon: "Dragon",
+        Colorless: "Colorless",
+      },
+    },
     fab: {
       // The color strip on a Flesh and Blood card: red pitches for 1 resource, yellow for 2, blue for 3.
       pitch: {
@@ -333,6 +385,21 @@ const systems = {
     lore: "Lore",
     // Heading over Disney Lorcana character classifications: Hero, Princess, Floodborn.
     classification: "Classification",
+    // Headings in Pokémon TCG filters. A Pokémon's stage: Basic, Stage 1 or Stage 2.
+    stage: "Stage",
+    // Heading over kinds of Pokémon with special rules: Pokémon ex, V, VMAX, GX.
+    mechanic: "Special Pokémon",
+    // Heading over kinds of Trainer card: Item, Supporter, Stadium.
+    trainer: "Trainer card",
+    // Heading over kinds of Energy card: Basic and Special.
+    energy: "Energy card",
+    hp: "HP",
+    // A Pokémon's weakness: the energy type that deals it more damage.
+    weakness: "Weakness",
+    // How much Energy a Pokémon discards to retreat.
+    retreat: "Retreat cost",
+    // The letter printed at the bottom of a card that decides which formats allow it.
+    regulation: "Regulation mark",
     // Heading over a Flesh and Blood card's pitch colors: Red, Yellow, Blue.
     pitch: "Pitch",
     // Heading over Flesh and Blood hero classes: Guardian, Ninja, Wizard.

@@ -43,6 +43,28 @@ const LORCANA_FIELDS = {
   },
 } satisfies FilterFields<"lorcana">
 
+const POKEMON_FIELDS = {
+  category: {
+    keys: ["cat", "category"],
+    aliases: { pokémon: "pokemon" },
+    read: ({ category }) => (category ? [category] : undefined),
+  },
+  format: { keys: ["f", "format", "legal"], read: (card) => card.legalFormats },
+  type: { keys: ["t", "type"], ...list("types") },
+  stage: {
+    keys: ["stage"],
+    aliases: { "stage 1": "stage1", "stage 2": "stage2", "1": "stage1", "2": "stage2" },
+    ...list("stage"),
+  },
+  mechanic: { keys: ["is"], ...list("mechanics") },
+  trainer: { keys: ["trainer"], ...list("trainerType") },
+  energy: { keys: ["energy"], aliases: { basic: "normal" }, ...list("energyType") },
+  hp: { keys: ["hp"], ...number("hp") },
+  weakness: { keys: ["weak", "weakness"], ...list("weaknesses") },
+  retreat: { keys: ["retreat"], ...number("retreat") },
+  regulation: { keys: ["reg", "regulation"], ...list("regulation") },
+} satisfies FilterFields<"pokemon">
+
 const FAB_FIELDS = {
   pitch: { keys: ["pitch"], aliases: { 1: "red", 2: "yellow", 3: "blue" }, ...list("color") },
   class: { keys: ["class"], ...list("types") },
@@ -79,6 +101,7 @@ const ONEPIECE_FIELDS = {
 /** why: free of React Native, so the card file build can check each filter against real cards. */
 export const FACET_SOURCES = {
   lorcana: new Map(Object.entries(LORCANA_FIELDS)),
+  pokemon: new Map(Object.entries(POKEMON_FIELDS)),
   fab: new Map(Object.entries(FAB_FIELDS)),
   onepiece: new Map(Object.entries(ONEPIECE_FIELDS)),
 } satisfies Record<FacetCardGame, CardSource<LocalFacetCard>>
