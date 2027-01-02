@@ -697,6 +697,7 @@ export default {
     confirmPrinting: "تأكيد الطبعة",
     showAllCards: "عرض كل البطاقات",
     allGames: "الكل",
+    moreFilters: "اختر لعبة لمزيد من الفلاتر",
     sortByLabel: "ترتيب حسب",
     toBuy: "للشراء",
     emptyToBuy: "لا شيء هنا بعد. افتح بطاقة في البحث واضغط على «للشراء».",

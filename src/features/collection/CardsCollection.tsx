@@ -132,6 +132,7 @@ import { TradeCalculatorModal } from "./TradeCalculatorModal"
 import type { OwnedCards } from "./useOwnedCards"
 import { api } from "../../../convex/_generated/api"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
+import { systemDefinition } from "../../../convex/lib/systems"
 import { canReadCardText } from "../../../modules/card-text-reader"
 
 export type CollectionSurface = "myCards" | "search"
@@ -1269,21 +1270,26 @@ function CollectionView({
   const filterExtras = (
     <>
       {onGameChange ? (
-        <SelectField
-          testID="collection-filter-system"
-          label={translate("decks:shelf.system")}
-          field="system"
-          options={systemOptions}
-          value={isSearch ? concreteGame : game}
-          onSelect={(value) => {
-            if (!isSearch && value === "all") {
-              onGameChange("all")
-              return
-            }
-            const next = COLLECTION_GAMES.find((id) => id === value)
-            if (next) onGameChange(next)
-          }}
-        />
+        <View style={$filterSection}>
+          <SelectField
+            testID="collection-filter-system"
+            label={translate("decks:shelf.system")}
+            field="system"
+            options={systemOptions}
+            value={isSearch ? concreteGame : game}
+            onSelect={(value) => {
+              if (!isSearch && value === "all") {
+                onGameChange("all")
+                return
+              }
+              const next = COLLECTION_GAMES.find((id) => id === value)
+              if (next) onGameChange(next)
+            }}
+          />
+          {isAll && owned.places.some(({ game: id }) => systemDefinition(id)?.cardFilters) ? (
+            <Text size="xs" tone="dim" tx="decks:collection.moreFilters" />
+          ) : null}
+        </View>
       ) : null}
       <View style={$filterSection}>
         <Text preset="sectionLabel" tx="decks:collection.sortByLabel" />
