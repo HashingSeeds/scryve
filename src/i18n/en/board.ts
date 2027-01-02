@@ -786,8 +786,6 @@ const board = {
     collection: "Collection",
     // Opens the game's complete rules.
     fullRules: "Full rules",
-    // A setting row's current value, for a switch that is on or off.
-    on: "On",
     off: "Off",
     // A setting row: how many players a new game starts with.
     players: "Players",

@@ -637,7 +637,6 @@ export default {
     scanCard: "Escanear una carta",
     collection: "Colección",
     fullRules: "Reglas completas",
-    on: "Sí",
     off: "No",
     players: "Jugadores",
     startingCounter: "{{counter}} al inicio",
