@@ -24,9 +24,12 @@ import {
   feedbackCard,
   feedbackFix,
   feedbackKind,
+  feedbackStatus,
   fixReach,
   fixedReply,
   isStorePlatform,
+  isWrittenReply,
+  messageAuto,
   playerTurn,
   rakazoItem,
   senderHash,
@@ -104,11 +107,22 @@ async function postCard(ctx: MutationCtx, requestId: Id<"feedbackRequests">, reo
   })
 }
 
-function ownItem(request: Doc<"feedbackRequests">) {
+async function newestIsWrittenReply(ctx: QueryCtx, requestId: Id<"feedbackRequests">) {
+  const newest = await ctx.db
+    .query("feedbackMessages")
+    .withIndex("by_request", (q) => q.eq("requestId", requestId))
+    .order("desc")
+    .first()
+  return !!newest && isWrittenReply(newest)
+}
+
+async function ownItem(ctx: QueryCtx, request: Doc<"feedbackRequests">) {
+  const repliedLast = request.repliedLast ?? (await newestIsWrittenReply(ctx, request._id))
   return {
     _id: request._id,
-    kind: request.kind,
+    kind: request.kind ?? "feature",
     body: request.body,
+    status: feedbackStatus(request, repliedLast),
     unread: request.unread,
     linked: request.userId !== undefined,
     createdAt: request._creationTime,
@@ -137,10 +151,8 @@ export const mine = query({
           .take(MINE_SIZE)
       : []
     const byId = new Map([...fromInstall, ...fromAccount].map((request) => [request._id, request]))
-    return [...byId.values()]
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, MINE_SIZE)
-      .map(ownItem)
+    const newest = [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MINE_SIZE)
+    return await Promise.all(newest.map((request) => ownItem(ctx, request)))
   },
 })
 
@@ -158,16 +170,17 @@ async function threadFor(ctx: QueryCtx, who: Viewer, request: Doc<"feedbackReque
   const messages = await latestMessages(ctx, request._id)
   return {
     request: {
-      ...ownItem(request),
+      ...(await ownItem(ctx, request)),
       canLink: !!who.user,
       linkedElsewhere:
         !!who.user && request.userId !== undefined && request.userId !== who.user._id,
     },
-    messages: messages.map(({ _id, _creationTime, from, body }) => ({
-      _id,
-      createdAt: _creationTime,
-      from,
-      body,
+    messages: messages.map((message) => ({
+      _id: message._id,
+      createdAt: message._creationTime,
+      from: message.from,
+      body: message.body,
+      auto: messageAuto(message),
     })),
   }
 }
@@ -183,7 +196,7 @@ export const thread = query({
 export const submit = mutation({
   args: {
     key: v.string(),
-    kind: feedbackKind,
+    kind: v.optional(feedbackKind),
     body: v.string(),
     includeAccount: v.boolean(),
     appVersion: v.optional(v.string()),
@@ -216,6 +229,7 @@ export const submit = mutation({
           ? args.sentryEventId
           : undefined,
       unread: false,
+      repliedLast: false,
       updatedAt: now,
       rakazoPending: true,
     })
@@ -239,7 +253,11 @@ export const reply = mutation({
       from: "player",
       body: cleanText(body, FEEDBACK_LIMITS.message, "Message"),
     })
-    await ctx.db.patch(requestId, { updatedAt: Date.now(), rakazoPending: true })
+    await ctx.db.patch(requestId, {
+      updatedAt: Date.now(),
+      rakazoPending: true,
+      repliedLast: false,
+    })
     await postCard(ctx, requestId, true)
     return null
   },
@@ -457,7 +475,8 @@ async function answer(
     if (issue === 0) return false
     if (issue === request.issue) return true
     const linked = { issue, fixedIn: undefined, awaitingStore: undefined }
-    if (request.issue === undefined) await tellPlayer(ctx, request, trackedReply(request), linked)
+    if (request.issue === undefined)
+      await tellPlayer(ctx, request, trackedReply(request), { auto: "tracked", patch: linked })
     else {
       await ctx.db.patch(request._id, linked)
       await postCard(ctx, request._id)
@@ -472,10 +491,21 @@ async function tellPlayer(
   ctx: MutationCtx,
   request: Doc<"feedbackRequests">,
   body: string,
-  patch: Partial<WithoutSystemFields<Doc<"feedbackRequests">>> = {},
+  {
+    auto,
+    patch,
+  }: {
+    auto?: Doc<"feedbackMessages">["auto"]
+    patch?: Partial<WithoutSystemFields<Doc<"feedbackRequests">>>
+  } = {},
 ) {
-  await ctx.db.insert("feedbackMessages", { requestId: request._id, from: "team", body })
-  await ctx.db.patch(request._id, { ...patch, unread: true, updatedAt: Date.now() })
+  await ctx.db.insert("feedbackMessages", { requestId: request._id, from: "team", body, auto })
+  await ctx.db.patch(request._id, {
+    ...patch,
+    repliedLast: !auto,
+    unread: true,
+    updatedAt: Date.now(),
+  })
   await postCard(ctx, request._id)
   await notifyFeedbackReply(ctx, request, body)
 }
@@ -573,8 +603,8 @@ async function tellFix(ctx: MutationCtx, request: Doc<"feedbackRequests">) {
     return
   }
   await tellPlayer(ctx, request, fixedReply(request, reach), {
-    fixedIn: fix,
-    awaitingStore: undefined,
+    auto: "fixed",
+    patch: { fixedIn: fix, awaitingStore: undefined },
   })
 }
 
