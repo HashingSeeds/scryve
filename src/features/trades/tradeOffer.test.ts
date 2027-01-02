@@ -181,7 +181,10 @@ describe("trade offers on this device", () => {
     ])
     const want = { name: "Sol Ring", cardId: "Sol Ring", quantity: 2 }
     expect(yourPicks("mtg", [{ ...want, setCode: "clb" }], true)).toMatchObject([{ quantity: 1 }])
-    expect(yourPicks("mtg", [want], true).map(({ quantity }) => quantity)).toEqual([1, 1])
+    expect(yourPicks("mtg", [want], true).map(({ imageUrl }) => imageUrl)).toEqual([
+      undefined,
+      copy.imageUrl,
+    ])
   })
 
   it("matches games that give each printing its own card ID by name", () => {

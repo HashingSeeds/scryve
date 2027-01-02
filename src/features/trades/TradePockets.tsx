@@ -37,7 +37,11 @@ export function TradePockets({
   const [width, setWidth] = useState(0)
   const columns = Math.max(COLUMNS, Math.floor(width / WIDE_POCKET))
   return (
-    <View style={$fill} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
+    <View
+      testID="trade-pockets-page"
+      style={$fill}
+      onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+    >
       {width > 0 ? (
         <List
           key={columns}
@@ -93,7 +97,13 @@ function PocketCard({
       testID={`trade-pocket-${pick.key}`}
       accessibilityRole={onPick ? "checkbox" : "image"}
       accessibilityState={onPick ? { checked: count > 0 } : undefined}
-      accessibilityLabel={joinParts([pick.name, detail, headline, copies])}
+      accessibilityLabel={joinParts([
+        pick.name,
+        pick.collectorNumber ? `#${pick.collectorNumber}` : "",
+        detail,
+        headline,
+        copies,
+      ])}
       disabled={!onPick}
       style={themed($pocket)}
       onPress={() => onPick?.(count >= pick.quantity ? 0 : count + 1)}
@@ -112,6 +122,9 @@ function PocketCard({
           </View>
         ) : null}
         <View style={[themed($label), hot && { backgroundColor: theme.colors.tint }]}>
+          {pick.imageUrl ? null : (
+            <Text size="xxs" weight="medium" numberOfLines={2} style={{ color }} text={pick.name} />
+          )}
           {headline ? (
             <Text size="xxs" weight="medium" numberOfLines={1} style={{ color }} text={headline} />
           ) : null}
