@@ -631,6 +631,13 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       self.matcherFiles = files
       self.matcher = files.flatMap(CardMatcher.init)
       if let files { _ = CardPicturesFile.at(files.cards) }
+      // why: preparing the Neural Engine takes a while, so cards are matched on the CPU until it's ready.
+      if let files, let matcher = self.matcher {
+        DispatchQueue.global(qos: .utility).async { [weak self, weak matcher] in
+          guard let neural = PictureModel.neural(files.model) else { return }
+          self?.matching.async { matcher?.use(neural) }
+        }
+      }
       let ready = self.matcher != nil
       let columns = files?.colorColumns ?? 0
       let rows = files?.colorRows ?? 0
@@ -1077,9 +1084,10 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
           return
         }
         if similarity > sameCardArtDifferentThreshold {
-          let matcher = matching.sync { self.matcher }
-          let fields = matcher?.read(
-            buffer, corners: card.corners, colorsOnly: false, includeNearest: false)
+          let fields = matching.sync {
+            self.matcher?.read(
+              buffer, corners: card.corners, colorsOnly: false, includeNearest: false)
+          }
           if
             let fields,
             let pictureHex = fields["picture"] as? String,
