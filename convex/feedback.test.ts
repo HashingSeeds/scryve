@@ -2,7 +2,7 @@ import { makeConvexTest, type ConvexTestHarness } from "../test/convexTest"
 import { api, internal } from "./_generated/api"
 import type { Id } from "./_generated/dataModel"
 import { deleteAccountFeedback } from "./feedback"
-import { feedbackCard } from "./lib/feedback"
+import { feedbackCard, rakazoItem } from "./lib/feedback"
 
 const ME = "a".repeat(64)
 const OTHER = "b".repeat(64)
@@ -601,6 +601,66 @@ describe("feedback", () => {
       { from: "team", body: "We're tracking this idea. We'll tell you here when it ships." },
     ])
     expect(thread?.request.unread).toBe(true)
+  })
+
+  it("gives installed apps and Rakazo a kind when the player chose none", async () => {
+    const t = makeConvexTest()
+    const requestId = await t.mutation(api.feedback.submit, {
+      key: ME,
+      body: "Timer drifts",
+      includeAccount: false,
+    })
+    expect(await t.query(api.feedback.mine, { key: ME })).toMatchObject([{ kind: "feature" }])
+    const request = (await t.run((ctx) => ctx.db.get(requestId)))!
+    expect(rakazoItem({ request, messages: [] })).toMatchObject({
+      kind: "feature",
+      title: "Message: Timer drifts",
+    })
+  })
+
+  it("tells automated updates apart from written replies", async () => {
+    const t = makeConvexTest()
+    const requestId = await t.mutation(api.feedback.submit, {
+      key: ME,
+      body: "Timer drifts",
+      includeAccount: false,
+      platform: "web",
+    })
+    const status = async () => (await t.query(api.feedback.mine, { key: ME }))[0]?.status
+    expect(await status()).toBe("sent")
+    await apollo(t, requestId, "link_issue", "12")
+    expect(await status()).toBe("tracked")
+    await apollo(t, requestId, "reply", "Which phone?")
+    expect(await status()).toBe("replied")
+    await t.mutation(api.feedback.reply, { key: ME, requestId, body: "Pixel" })
+    expect(await status()).toBe("tracked")
+    await t.mutation(internal.feedback.shipFixes, {
+      commit: "c".repeat(40),
+      runtimes: {},
+      issues: [12],
+    })
+    expect(await status()).toBe("fixed")
+    await t.run(async (ctx) => {
+      await ctx.db.patch(requestId, { repliedLast: undefined })
+      await ctx.db.insert("feedbackMessages", {
+        requestId,
+        from: "team",
+        body: "We fixed this bug 🐞 😁 Restart Scryve to update.",
+      })
+    })
+    expect(await status()).toBe("fixed")
+    const thread = await t.query(api.feedback.thread, { key: ME, requestId })
+    expect(thread?.messages.map(({ auto }) => auto)).toEqual([
+      "tracked",
+      undefined,
+      undefined,
+      "fixed",
+      "fixed",
+    ])
+    await t.run((ctx) =>
+      ctx.db.insert("feedbackMessages", { requestId, from: "team", body: "Is it gone now?" }),
+    )
+    expect(await status()).toBe("replied")
   })
 
   it("marks only unfixed requests linked to a shipped issue as fixed", async () => {
