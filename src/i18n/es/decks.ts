@@ -671,7 +671,7 @@ export default {
     confirmPrinting: "Confirmar edición",
     showAllCards: "Mostrar todas las cartas",
     allGames: "Todos",
-    moreFilters: "Elige Magic para más filtros",
+    moreFilters: "Elige un juego para más filtros",
     sortByLabel: "Ordenar por",
     toBuy: "Por comprar",
     emptyToBuy: "Aún no hay nada aquí. Abre una carta en «Búsqueda» y toca «Por comprar».",

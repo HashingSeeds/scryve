@@ -633,7 +633,7 @@ export default {
     confirmPrinting: "収録版を確認",
     showAllCards: "すべてのカードを表示",
     allGames: "すべて",
-    moreFilters: "マジックを選ぶとフィルターが増えます",
+    moreFilters: "ゲームを選ぶと追加のフィルターを表示",
     sortByLabel: "並び替え",
     toBuy: "購入予定",
     emptyToBuy: "まだ何もありません。「検索」でカードを開き、「購入予定」をタップしてください。",

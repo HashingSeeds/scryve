@@ -640,7 +640,7 @@ export default {
     confirmPrinting: "प्रिंटिंग की पुष्टि करें",
     showAllCards: "सभी कार्ड दिखाएँ",
     allGames: "सभी",
-    moreFilters: "ज़्यादा फ़िल्टर के लिए Magic चुनें",
+    moreFilters: "और फ़िल्टर के लिए सिस्टम चुनें",
     sortByLabel: "सॉर्ट करें",
     toBuy: "खरीदना है",
     emptyToBuy: "यहाँ अभी कुछ नहीं है। “सर्च” में कोई कार्ड खोलें और “खरीदना है” पर टैप करें।",

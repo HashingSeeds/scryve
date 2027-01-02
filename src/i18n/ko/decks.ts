@@ -626,7 +626,7 @@ export default {
     confirmPrinting: "판본 확인",
     showAllCards: "모든 카드 보기",
     allGames: "전체",
-    moreFilters: "더 많은 필터를 보려면 매직을 선택하세요",
+    moreFilters: "필터를 더 보려면 시스템을 선택하세요",
     sortByLabel: "정렬 기준",
     toBuy: "구매할 카드",
     emptyToBuy: "아직 아무것도 없습니다. 검색에서 카드를 열고 구매할 카드를 탭하세요.",
