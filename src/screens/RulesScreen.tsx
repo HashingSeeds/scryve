@@ -33,6 +33,7 @@ import { SegmentedControl } from "@/components/SegmentedControl"
 import { $sizeStyles, Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
+import { GameFilesProgress } from "@/features/downloads/GameFilesProgress"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import {
   offlineCardRulingCount,
@@ -64,6 +65,7 @@ import {
   type KeywordReminderHit,
 } from "@/features/rules/localCards"
 import { recentRules, rememberRule } from "@/features/rules/recentRules"
+import { rulesSearchFiles } from "@/features/rules/rulesSearchFiles"
 import { useComprehensiveRules } from "@/features/rules/rulesSource"
 import { useRuleSearch } from "@/features/rules/useRuleSearch"
 import { useRulesSearchAnalytics } from "@/features/rules/useRulesSearchAnalytics"
@@ -83,6 +85,12 @@ const TABS_FALLBACK_HEIGHT = 44
 const TABS_EASE = Easing.bezier(0.32, 0.72, 0, 1)
 const HOME_ROW_HEIGHT = 56
 const RULE_ROW_HEIGHT = 72
+
+const SMARTER_COPY = {
+  downloading: "play:rules.smarter.downloading",
+  needsWifi: "play:rules.smarter.needsWifi",
+  ready: "play:rules.smarter.ready",
+} as const
 
 const TABS = ["recent", "contents", "glossary"] as const
 type Tab = (typeof TABS)[number]
@@ -931,6 +939,20 @@ export function RulesScreen({
       {messageBody ?? (
         <>
           {home ? searchBar : null}
+          {home ? (
+            <GameFilesProgress
+              key={system}
+              files={rulesSearchFiles}
+              game={system}
+              copy={SMARTER_COPY}
+              colors={{
+                text: theme.colors.text,
+                dim: theme.colors.textDim,
+                track: theme.colors.separator,
+              }}
+              style={{ marginHorizontal: theme.spacing.md }}
+            />
+          ) : null}
           {listNode}
         </>
       )}
