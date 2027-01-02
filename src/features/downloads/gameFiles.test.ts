@@ -119,6 +119,56 @@ it("downloads the model and only the games played, and keeps them after a restar
   expect(app.installed()).toEqual(first)
 })
 
+it.each([
+  ["ios", ["d"], { model: uri("a"), coreMl: uri("d"), file: uri("b") }],
+  ["android", [], { model: uri("a"), file: uri("b") }],
+])("adds a newly published Core ML model only on Apple devices (%s)", async (os, wanted, uris) => {
+  openOnWifi("mtg")
+  await settle()
+  manifest = { ...first, coreMl: { id: id("d"), bytes: 200 } }
+  requested = []
+  const app = open()
+  ;(require("react-native") as { Platform: { OS: string } }).Platform.OS = os
+  app.allow(true)
+  await settle()
+  expect(requested).toEqual(wanted)
+  expect(app.uris(app.installed()!, "mtg")).toEqual(uris)
+})
+
+it("lets a new install match cards while the Core ML model is still downloading", async () => {
+  manifest = { ...first, coreMl: { id: id("d"), bytes: 200 } }
+  const complete = mockDownload
+  mockDownload = (url, options) =>
+    letterIn(url) === "d" ? new Promise(() => {}) : complete(url, options)
+  const app = openOnWifi("mtg")
+  await settle()
+  expect(app.download()).toMatchObject({ step: "downloading" })
+  expect(app.uris(app.installed()!, "mtg")).toEqual({ model: uri("a"), file: uri("b") })
+})
+
+it("works without the Core ML model until it arrives", async () => {
+  openOnWifi("mtg")
+  await settle()
+  manifest = {
+    ...first,
+    coreMl: { id: id("d"), bytes: 200 },
+    games: { mtg: { id: id("e"), bytes: 20 } },
+  }
+  const complete = mockDownload
+  mockDownload = async (url, options) => {
+    if (letterIn(url) === "d") throw new Error("offline")
+    return complete(url, options)
+  }
+  const app = openOnWifi("mtg")
+  await settle()
+  expect(app.uris(app.installed()!, "mtg")).toEqual({ model: uri("a"), file: uri("e") })
+  expect([...mockFiles.keys()].sort()).toEqual([uri("a"), uri("e")])
+  mockDownload = complete
+  app.sync()
+  await settle()
+  expect(app.installed()?.coreMl).toEqual(manifest.coreMl)
+})
+
 it("waits for a new player to say what they play, then downloads that game", async () => {
   const app = openOnWifi()
   await settle()

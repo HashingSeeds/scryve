@@ -485,6 +485,11 @@ export default {
     allOf: "{{section}} 전체",
     ruling: "룰링",
     rulingsCount_other: "룰링 {{count}}개",
+    smarter: {
+      downloading: "향상된 검색: {{share, percent}}",
+      needsWifi: "향상된 검색에는 Wi-Fi가 필요합니다",
+      ready: "향상된 검색 준비됨",
+    },
     noResults: "일치하는 룰이 없습니다.",
     notFound: "이 룰은 현재 버전의 룰에 없습니다.",
   },

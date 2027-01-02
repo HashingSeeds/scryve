@@ -2,6 +2,7 @@ import ExpoModulesCore
 
 struct ScanModelRecord: Record {
   @Field var model: URL = URL(fileURLWithPath: "/")
+  @Field var coreMl: URL?
   @Field var cards: URL = URL(fileURLWithPath: "/")
   @Field var colorColumns = 0
   @Field var colorRows = 0
@@ -167,7 +168,8 @@ public class CardTextReaderModule: Module {
       Prop("scanModel") { (view: CardTextCameraView, model: ScanModelRecord?) in
         view.setScanModel(model.map {
           CardMatcher.Files(
-            model: $0.model, cards: $0.cards, colorColumns: $0.colorColumns, colorRows: $0.colorRows)
+            model: $0.model, coreMl: $0.coreMl, cards: $0.cards, colorColumns: $0.colorColumns,
+            colorRows: $0.colorRows)
         })
       }
 
