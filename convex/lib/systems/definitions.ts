@@ -279,6 +279,44 @@ export const LORCANA_CARD_FILTERS = [
 
 export type LorcanaCardFilterId = (typeof LORCANA_CARD_FILTERS)[number]["id"]
 
+export const FAB_CLASSES = [
+  "Adjudicator",
+  "Assassin",
+  "Bard",
+  "Brute",
+  "Guardian",
+  "Illusionist",
+  "Mechanologist",
+  "Merchant",
+  "Necromancer",
+  "Ninja",
+  "Pirate",
+  "Ranger",
+  "Runeblade",
+  "Shapeshifter",
+  "Thief",
+  "Warrior",
+  "Wizard",
+] as const
+
+export const FAB_CARD_FILTERS = [
+  { id: "pitch", label: "Pitch", match: "any", options: ["Red", "Yellow", "Blue"] },
+  {
+    id: "class",
+    label: "Class",
+    match: "any",
+    options: ["Generic", ...FAB_CLASSES],
+  },
+  { id: "format", label: "Legal in", match: "all", options: ["cc", "blitz", "silverAge", "ll"] },
+  { id: "type", label: "Type", match: "all", options: "cards" },
+  { id: "cost", label: "Cost", options: "range" },
+  { id: "power", label: "Power", options: "range" },
+  { id: "defense", label: "Defense", options: "range" },
+  { id: "keyword", label: "Keywords", match: "all", options: "cards" },
+] as const satisfies readonly CardFilterDefinition[]
+
+export type FabCardFilterId = (typeof FAB_CARD_FILTERS)[number]["id"]
+
 export type DeckAnalysisModel = "mtg" | "pokemon" | "ygo" | "lorcana" | "fab" | "onepiece"
 
 export type OpeningHandRule = {
@@ -856,6 +894,7 @@ export const SYSTEMS = {
       sampleHand: { mulligan: "none" },
     },
     resultTracking: true,
+    cardFilters: FAB_CARD_FILTERS,
     integration: {
       identityNamespace: "fab-cube-card",
       capabilities: {

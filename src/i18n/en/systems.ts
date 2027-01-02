@@ -96,6 +96,33 @@ const systems = {
       inkable: "Inkable",
       uninkable: "Uninkable",
     },
+    // The color strip on a Flesh and Blood card: red pitches for 1 resource, yellow for 2, blue for 3.
+    pitch: {
+      Red: "Red",
+      Yellow: "Yellow",
+      Blue: "Blue",
+    },
+    // Flesh and Blood hero classes, as printed on cards in your language. Generic cards go in any deck.
+    class: {
+      Generic: "Generic",
+      Adjudicator: "Adjudicator",
+      Assassin: "Assassin",
+      Bard: "Bard",
+      Brute: "Brute",
+      Guardian: "Guardian",
+      Illusionist: "Illusionist",
+      Mechanologist: "Mechanologist",
+      Merchant: "Merchant",
+      Necromancer: "Necromancer",
+      Ninja: "Ninja",
+      Pirate: "Pirate",
+      Ranger: "Ranger",
+      Runeblade: "Runeblade",
+      Shapeshifter: "Shapeshifter",
+      Thief: "Thief",
+      Warrior: "Warrior",
+      Wizard: "Wizard",
+    },
   },
   // Magic card rarities, as printed on cards and used in search filters.
   cardRarity: {
@@ -274,6 +301,12 @@ const systems = {
     lore: "Lore",
     // Heading over Disney Lorcana character classifications: Hero, Princess, Floodborn.
     classification: "Classification",
+    // Heading over a Flesh and Blood card's pitch colors: Red, Yellow, Blue.
+    pitch: "Pitch",
+    // Heading over Flesh and Blood hero classes: Guardian, Ninja, Wizard.
+    class: "Class",
+    // A Flesh and Blood card's defense value.
+    defense: "Defense",
   },
   formatBlurb: {
     mtg: {
