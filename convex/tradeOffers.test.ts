@@ -72,12 +72,13 @@ describe("trade offers", () => {
     const expire = () => t.mutation(internal.tradeOffers.expire, { offerId })
 
     pass(TRADE_OFFER_LIFETIME_MS - 60_000)
-    expect((await owner.mutation(api.tradeOffers.publish, offer)).token).toBe(token)
+    const renewed = await owner.mutation(api.tradeOffers.publish, offer)
+    expect(renewed.token).toBe(token)
     pass(60_000)
     await expire()
     expect(await open(t, token)).not.toBeNull()
 
-    pass(TRADE_OFFER_LIFETIME_MS)
+    jest.useFakeTimers({ now: renewed.expiresAt })
     await expire()
     expect(await open(t, token)).toBeNull()
   })
