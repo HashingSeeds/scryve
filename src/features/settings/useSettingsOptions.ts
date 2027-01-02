@@ -5,6 +5,7 @@ import { useAuthAccess } from "@/features/auth/AuthContext"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { useOtherStores } from "@/features/collection/otherStores"
 import { useDownloadsOnMobileData } from "@/features/downloads/mobileData"
+import { useDownloadedMegabytes } from "@/features/downloads/useDownloadedMegabytes"
 import { pushSupported } from "@/features/notifications/device"
 import { usePushPref } from "@/features/notifications/prefs"
 import { rulesSearchFiles } from "@/features/rules/rulesSearchFiles"
@@ -22,16 +23,26 @@ export function useSettingsOptions(): SettingsOptions {
   const renewalReminders = usePushPref("renewalReminders")
   const { choice: otherStores } = useOtherStores()
   const mobileData = useDownloadsOnMobileData()
+  const megabytes = useDownloadedMegabytes()
   return useMemo(
     () => ({
       appIcon: supportsAlternateIcons,
       blockedPlayers: hasCloudSession,
-      mobileData: rulesSearchFiles.supported ? mobileData : undefined,
+      mobileData: rulesSearchFiles.supported ? { on: mobileData, megabytes } : undefined,
       otherStores,
       notifications: notifies
         ? { feedbackReplies, renewalReminders: renews ? renewalReminders : undefined }
         : undefined,
     }),
-    [feedbackReplies, hasCloudSession, mobileData, notifies, otherStores, renewalReminders, renews],
+    [
+      feedbackReplies,
+      hasCloudSession,
+      megabytes,
+      mobileData,
+      notifies,
+      otherStores,
+      renewalReminders,
+      renews,
+    ],
   )
 }

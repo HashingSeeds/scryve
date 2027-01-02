@@ -129,6 +129,7 @@ import { useOtherStores } from "./otherStores"
 import { OtherStoresPrompt } from "./OtherStoresPrompt"
 import { NO_STORE_PICKS, type StorePicks } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
+import { WhenTabActive } from "./tabActive"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
 import type { OwnedCards } from "./useOwnedCards"
 import { api } from "../../../convex/_generated/api"
@@ -197,8 +198,6 @@ type CollectionProps = {
   canSharePullList?: boolean
   onRequestSignIn?: (reason: string) => void
   onOpenPullList?: (token: string) => void
-  /** why: tabs stay mounted behind other screens, and the collection prompt is a native modal that would show over them. */
-  active: boolean
   scanning: boolean
   onScan: (place?: ScanPlace) => void
 }
@@ -226,6 +225,11 @@ export function CardsCollection(props: CollectionProps) {
   )
 }
 
+function CloseOnBack({ onClose }: { onClose: () => void }) {
+  useCloseOnBack(true, onClose)
+  return null
+}
+
 function CollectionView({
   surface = "myCards",
   game,
@@ -243,7 +247,6 @@ function CollectionView({
   canSharePullList = false,
   onRequestSignIn,
   onOpenPullList,
-  active,
   scanning,
   onScan,
   filtersOpen,
@@ -304,10 +307,8 @@ function CollectionView({
   const [placeSelection, setPlaceSelection] = useState<ReadonlyMap<string, PlaceItem>>()
   const [placeMenu, setPlaceMenu] = useState<PlaceMenu>()
   const [deleting, setDeleting] = useState<{ items: PlaceItem[]; busy?: boolean; error?: string }>()
-  useCloseOnBack(active && placeSelection !== undefined, () => setPlaceSelection(undefined))
   const [cardMenu, setCardMenu] = useState<{ entry: StoredCollectionEntry; x: number; y: number }>()
   const [removing, setRemoving] = useState<{ ids: readonly string[]; copies: number }>()
-  useCloseOnBack(active && selection !== undefined, () => setSelection(undefined))
   const [menu, setMenu] = useState<Menu>()
   const afterSheet = useRef<() => void>(undefined)
   const [dialog, setDialog] = useState<Dialog>()
@@ -1499,7 +1500,11 @@ function CollectionView({
 
   return (
     <View style={$flex1}>
-      {active && !scanning ? <CollectionClaimPrompt /> : null}
+      <WhenTabActive>
+        {scanning ? null : <CollectionClaimPrompt />}
+        {placeSelection ? <CloseOnBack onClose={() => setPlaceSelection(undefined)} /> : null}
+        {selection ? <CloseOnBack onClose={() => setSelection(undefined)} /> : null}
+      </WhenTabActive>
       <CardSearch
         game={concreteGame}
         format={activeFormat}

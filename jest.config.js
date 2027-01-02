@@ -1,3 +1,4 @@
+const { spawnSync } = require("node:child_process")
 const os = require("node:os")
 
 const modulePathIgnorePatterns = ["<rootDir>/\\.delta/", "<rootDir>/\\.agents-work/"]
@@ -7,14 +8,18 @@ const nodeTestDirectories = ["<rootDir>/convex/", "<rootDir>/src/features/sync/"
 // why: test:ygo-worker runs the worker tests by path; the full suite skips them so CI runs them once.
 const workerTestsRequested = process.argv.some((arg) => arg.includes("workers/ygo-image-mirror"))
 
+// why: several worktrees test at once on one Linux machine. Where the heavy-job command exists, it waits for this run's turn and caps its memory; elsewhere the spawn fails and nothing changes.
+if (!process.argv.some((arg) => arg.startsWith("--watch"))) {
+  spawnSync("heavy-job", ["--pid", String(process.pid)], { stdio: ["ignore", "ignore", "inherit"] })
+}
+
 // why: Jest's default of one worker per core (~700 MB each) OOM-killed agents on a 16 GB machine.
 const workerMemoryBytes = 1.5 * 2 ** 30
+// why: under a memory cap, availableMemory() counts only the cap and not what the machine has left.
+const availableMemory = Math.min(process.availableMemory(), os.freemem())
 const maxWorkers = Math.max(
   1,
-  Math.min(
-    os.availableParallelism() - 1,
-    Math.floor(process.availableMemory() / workerMemoryBytes),
-  ),
+  Math.min(os.availableParallelism() - 1, Math.floor(availableMemory / workerMemoryBytes)),
 )
 
 /**

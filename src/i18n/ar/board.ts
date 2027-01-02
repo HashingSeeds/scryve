@@ -690,7 +690,6 @@ export default {
     scanCard: "امسح بطاقة ضوئيًا",
     collection: "المقتنيات",
     fullRules: "القواعد الكاملة",
-    on: "مفعّل",
     off: "متوقف",
     players: "اللاعبون",
     startingCounter: "القيمة الابتدائية: {{counter}}",
