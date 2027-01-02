@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react"
+import { Platform } from "react-native"
 import { Directory, File } from "expo-file-system"
 
 import { load, onStorageClear, save } from "@/utils/storage"
@@ -93,10 +94,14 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
   async function fetchLatest(games: readonly string[], signal?: AbortSignal) {
     const response = await fetch(`${HOST}${gameFilesManifestPath(published)}`, { signal })
     if (!response.ok) throw new Error(`Game files are unavailable (${response.status})`)
-    const latest = decodeGameFilesManifest(await response.json())
+    const { coreMl, ...latest } = decodeGameFilesManifest(await response.json())
     const used = Object.entries(latest.games).filter(([game]) => games.includes(game))
     if (used.length === 0) return undefined
-    const manifest = { ...latest, games: Object.fromEntries(used) }
+    const manifest: GameFilesManifest = {
+      ...latest,
+      ...(coreMl && Platform.OS === "ios" ? { coreMl } : {}),
+      games: Object.fromEntries(used),
+    }
     const missing = gameFilesIn(manifest).filter((file) => !isDownloaded(file))
     return {
       manifest,
@@ -104,6 +109,11 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
       games: Object.keys(manifest.games),
       total: missing.reduce((sum, { bytes }) => sum + bytes, 0),
     }
+  }
+
+  function finish(manifest: GameFilesManifest) {
+    remember({ ...saved, installed: manifest })
+    clearFolder(gameFilesIn(manifest))
   }
 
   async function install(played: readonly string[], signal: AbortSignal) {
@@ -123,6 +133,9 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
     }
     if (total > 0) progress(0)
     for (const file of missing) {
+      if (file.id === manifest.coreMl?.id) {
+        finish({ ...manifest, coreMl: undefined })
+      }
       // why: a cancelled download can still be writing when the next one starts, so each gets its own file.
       const partial = new File(folder!, `${file.id}-${++attempts}.part`)
       try {
@@ -144,8 +157,7 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
       }
     }
     signal.throwIfAborted()
-    remember({ ...saved, installed: manifest })
-    clearFolder(gameFilesIn(manifest))
+    finish(manifest)
   }
 
   function addGames(games: readonly string[]) {
@@ -240,9 +252,15 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
     measureWaiting,
     download: currentDownload,
     useDownload: () => useSyncExternalStore(subscribe, currentDownload),
-    uris({ model, games }: GameFilesManifest, game: string) {
+    uris({ model, coreMl, games }: GameFilesManifest, game: string) {
       const file = games[game]
-      return file && { model: fileFor(model).uri, file: fileFor(file).uri }
+      return (
+        file && {
+          model: fileFor(model).uri,
+          ...(coreMl ? { coreMl: fileFor(coreMl).uri } : {}),
+          file: fileFor(file).uri,
+        }
+      )
     },
   }
 }

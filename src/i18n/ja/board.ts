@@ -586,7 +586,6 @@ export default {
     scanCard: "カードをスキャン",
     collection: "コレクション",
     fullRules: "総合ルール",
-    on: "オン",
     off: "オフ",
     players: "プレイヤー数",
     startingCounter: "初期{{counter}}",

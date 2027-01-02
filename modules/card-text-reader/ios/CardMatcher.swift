@@ -1,7 +1,6 @@
 import Accelerate
 import CoreImage
 import ExpoModulesCore
-import TensorFlowLiteC
 
 /// Every printing's picture as 256 signed bytes, read straight from the file scripts/scan-model/cards.py writes, which describes the layout.
 final class CardPictures {
@@ -12,6 +11,8 @@ final class CardPictures {
   private let rowCount: Int
   private let idsAt: Int
   private let rowsAt: Int
+  private var rowLengths: [Float] = []
+  private var rowOwners: [Int32] = []
 
   init?(_ url: URL) {
     guard let bytes = try? Data(contentsOf: url, options: .alwaysMapped), bytes.count >= 8 else {
@@ -25,6 +26,18 @@ final class CardPictures {
     guard count > 0, bytes.count > idsAt else { return nil }
     rowsAt = idsAt + Self.int(bytes, count + 2)
     guard bytes.count == rowsAt + rowCount * Self.size else { return nil }
+    rowLengths.reserveCapacity(rowCount)
+    eachBlock(0..<rowCount) { rows, values in
+      for row in 0..<rows.count {
+        var squares: Float = 0
+        vDSP_svesq(values + row * Self.size, 1, &squares, vDSP_Length(Self.size))
+        rowLengths.append(sqrt(squares))
+      }
+    }
+    rowOwners = [Int32](repeating: -1, count: rowCount)
+    for index in 0..<count where rowOwners[row(at: index)] < 0 {
+      rowOwners[row(at: index)] = Int32(index)
+    }
   }
 
   private static func int(_ bytes: Data, _ index: Int) -> Int {
@@ -50,20 +63,30 @@ final class CardPictures {
     return nil
   }
 
-  private func score(_ rows: some Sequence<Int>, _ picture: [Int8], _ found: (Int, Float) -> Void) {
+  private func eachBlock(_ rows: Range<Int>, _ body: (Range<Int>, UnsafePointer<Float>) -> Void) {
+    let most = min(rows.count, 512)
+    var values = [Float](repeating: 0, count: most * Self.size)
+    bytes.withUnsafeBytes { raw in
+      let start = raw.baseAddress!.advanced(by: rowsAt).assumingMemoryBound(to: Int8.self)
+      for from in stride(from: rows.lowerBound, to: rows.upperBound, by: 512) {
+        let block = from..<min(from + most, rows.upperBound)
+        vDSP_vflt8(start + from * Self.size, 1, &values, 1, vDSP_Length(block.count * Self.size))
+        body(block, values)
+      }
+    }
+  }
+
+  private func score(_ rows: Range<Int>, _ picture: [Int8], _ found: (Int, Float) -> Void) {
     var query = [Float](repeating: 0, count: Self.size)
     vDSP_vflt8(picture, 1, &query, 1, vDSP_Length(Self.size))
     let length = max(sqrt(vDSP.sumOfSquares(query)), .leastNormalMagnitude)
-    var values = [Float](repeating: 0, count: Self.size)
-    bytes.withUnsafeBytes { raw in
-      let start = raw.baseAddress!.advanced(by: rowsAt).assumingMemoryBound(to: Int8.self)
-      for row in rows {
-        var dot: Float = 0
-        var squares: Float = 0
-        vDSP_vflt8(start + row * Self.size, 1, &values, 1, vDSP_Length(Self.size))
-        vDSP_dotpr(values, 1, query, 1, &dot, vDSP_Length(Self.size))
-        vDSP_svesq(values, 1, &squares, vDSP_Length(Self.size))
-        found(row, squares > 0 ? dot / (sqrt(squares) * length) : 0)
+    var dots = [Float](repeating: 0, count: min(rows.count, 512))
+    eachBlock(rows) { block, values in
+      vDSP_mmul(
+        values, 1, query, 1, &dots, 1, vDSP_Length(block.count), 1, vDSP_Length(Self.size))
+      for (place, row) in block.enumerated() {
+        let rowLength = rowLengths[row]
+        found(row, rowLength > 0 ? dots[place] / (rowLength * length) : 0)
       }
     }
   }
@@ -72,7 +95,7 @@ final class CardPictures {
     ids.map { id in
       guard let row = row(of: id) else { return nil }
       var result: Double?
-      score(CollectionOfOne(row), picture) { result = Double($1) }
+      score(row..<row + 1, picture) { result = Double($1) }
       return result
     }
   }
@@ -85,9 +108,11 @@ final class CardPictures {
       if best.count > limit { best.removeLast() }
     }
     return best.compactMap { found in
-      (0..<count).first { row(at: $0) == found.row }.map {
-        ["id": String(decoding: bytes[idRange($0)], as: UTF8.self), "score": Double(found.score)]
-      }
+      let owner = Int(rowOwners[found.row])
+      guard owner >= 0 else { return nil }
+      return [
+        "id": String(decoding: bytes[idRange(owner)], as: UTF8.self), "score": Double(found.score),
+      ]
     }
   }
 }
@@ -109,42 +134,38 @@ enum CardPicturesFile {
 final class CardMatcher {
   struct Files: Equatable {
     let model: URL
+    let coreMl: URL?
     let cards: URL
-    let colorColumns: Int
-    let colorRows: Int
+    var colorColumns: Int
+    var colorRows: Int
   }
 
   static let width = 320
   static let height = 448
   private static let nearestCount = 8
 
-  let files: Files
-  private let interpreter: OpaquePointer
+  private(set) var files: Files
+  private let model: PictureModel
+  private var neural: NeuralPictureModel?
   private let context = CIContext(options: [.cacheIntermediates: false])
 
   init?(_ files: Files) {
-    guard let model = TfLiteModelCreateFromFile(files.model.path) else { return nil }
-    let options = TfLiteInterpreterOptionsCreate()
-    TfLiteInterpreterOptionsSetNumThreads(options, 2)
-    let created = TfLiteInterpreterCreate(model, options)
-    TfLiteInterpreterOptionsDelete(options)
-    TfLiteModelDelete(model)
-    guard let created else { return nil }
-    guard
-      TfLiteInterpreterAllocateTensors(created) == kTfLiteOk,
-      TfLiteTensorByteSize(TfLiteInterpreterGetInputTensor(created, 0))
-        == Self.width * Self.height * 3 * MemoryLayout<Float>.stride,
-      TfLiteTensorByteSize(TfLiteInterpreterGetOutputTensor(created, 0))
-        == CardPictures.size * MemoryLayout<Float>.stride
-    else {
-      TfLiteInterpreterDelete(created)
-      return nil
-    }
+    guard let model = PictureModel(files.model) else { return nil }
     self.files = files
-    interpreter = created
+    self.model = model
   }
 
-  deinit { TfLiteInterpreterDelete(interpreter) }
+  /// Changes only the color grid, keeping the loaded models. False when `files` names other models.
+  func adopt(_ files: Files) -> Bool {
+    var wanted = files
+    wanted.colorColumns = self.files.colorColumns
+    wanted.colorRows = self.files.colorRows
+    guard wanted == self.files else { return false }
+    self.files = files
+    return true
+  }
+
+  func use(_ neural: NeuralPictureModel) { self.neural = neural }
 
   /// Corners are Vision's normalized top left, top right, bottom right, bottom left.
   func read(
@@ -172,15 +193,9 @@ final class CardMatcher {
   }
 
   private func numbers(_ pixels: [Float]) -> [Int8]? {
-    let input = TfLiteInterpreterGetInputTensor(interpreter, 0)
-    var values = [Float](repeating: 0, count: CardPictures.size)
-    guard
-      TfLiteTensorCopyFromBuffer(input, pixels, pixels.count * MemoryLayout<Float>.stride) == kTfLiteOk,
-      TfLiteInterpreterInvoke(interpreter) == kTfLiteOk,
-      TfLiteTensorCopyToBuffer(
-        TfLiteInterpreterGetOutputTensor(interpreter, 0), &values,
-        values.count * MemoryLayout<Float>.stride) == kTfLiteOk
-    else { return nil }
+    let fast = neural?.run(pixels)
+    if fast == nil { neural = nil }
+    guard let values = fast ?? model.run(pixels) else { return nil }
     let largest = vDSP.maximumMagnitude(values)
     guard largest > 0, largest.isFinite else { return nil }
     return values.map { Int8(($0 / largest * 127).rounded()) }

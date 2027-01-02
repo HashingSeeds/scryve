@@ -487,6 +487,11 @@ export default {
     allOf: "{{section}}のすべて",
     ruling: "ルーリング",
     rulingsCount_other: "ルーリング{{count}}件",
+    smarter: {
+      downloading: "高精度検索：{{share, percent}}",
+      needsWifi: "高精度検索にはWi-Fiが必要です",
+      ready: "高精度検索の準備完了",
+    },
     noResults: "一致するルールはありません。",
     notFound: "このルールは、このバージョンのルールにはありません。",
   },

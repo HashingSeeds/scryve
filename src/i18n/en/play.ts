@@ -637,6 +637,14 @@ const play = {
     // Trailing count on a card row in rules search showing how many official card rulings are available offline.
     rulingsCount_one: "{{count}} ruling",
     rulingsCount_other: "{{count}} rulings",
+    // One line under the search field while the phone downloads files that help rules search understand a question. Search already works without them, so nothing here says to wait.
+    smarter: {
+      // {{share}} is how much has downloaded, such as 42%.
+      downloading: "Better search: {{share, percent}}",
+      // Shown on mobile data, next to the button "Use mobile data".
+      needsWifi: "Better search needs Wi-Fi",
+      ready: "Better search ready",
+    },
     noResults: "No rules match.",
     notFound: "This rule isn't in this version of the rules.",
   },
