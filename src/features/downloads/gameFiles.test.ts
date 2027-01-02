@@ -136,7 +136,13 @@ it.each([
 })
 
 it("works without the Core ML model until it arrives", async () => {
-  manifest = { ...first, coreMl: { id: id("d"), bytes: 200 } }
+  openOnWifi("mtg")
+  await settle()
+  manifest = {
+    ...first,
+    coreMl: { id: id("d"), bytes: 200 },
+    games: { mtg: { id: id("e"), bytes: 20 } },
+  }
   const complete = mockDownload
   mockDownload = async (url, options) => {
     if (letterIn(url) === "d") throw new Error("offline")
@@ -144,7 +150,8 @@ it("works without the Core ML model until it arrives", async () => {
   }
   const app = openOnWifi("mtg")
   await settle()
-  expect(app.uris(app.installed()!, "mtg")).toEqual({ model: uri("a"), file: uri("b") })
+  expect(app.uris(app.installed()!, "mtg")).toEqual({ model: uri("a"), file: uri("e") })
+  expect([...mockFiles.keys()].sort()).toEqual([uri("a"), uri("e")])
   mockDownload = complete
   app.sync()
   await settle()

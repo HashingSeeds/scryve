@@ -111,6 +111,11 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
     }
   }
 
+  function finish(manifest: GameFilesManifest) {
+    remember({ ...saved, installed: manifest })
+    clearFolder(gameFilesIn(manifest))
+  }
+
   async function install(played: readonly string[], signal: AbortSignal) {
     const latest = await fetchLatest(played, signal)
     if (!latest) return
@@ -130,7 +135,7 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
     for (const file of missing) {
       // why: everything works without the Core ML model, so a new install doesn't wait for it.
       if (file.id === manifest.coreMl?.id) {
-        remember({ ...saved, installed: { ...manifest, coreMl: undefined } })
+        finish({ ...manifest, coreMl: undefined })
       }
       // why: a cancelled download can still be writing when the next one starts, so each gets its own file.
       const partial = new File(folder!, `${file.id}-${++attempts}.part`)
@@ -153,8 +158,7 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
       }
     }
     signal.throwIfAborted()
-    remember({ ...saved, installed: manifest })
-    clearFolder(gameFilesIn(manifest))
+    finish(manifest)
   }
 
   function addGames(games: readonly string[]) {
