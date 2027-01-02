@@ -256,6 +256,76 @@ export const MAGIC_CARD_FILTERS = [
 
 export type MagicCardFilterId = (typeof MAGIC_CARD_FILTERS)[number]["id"]
 
+export const YGO_CARD_FILTERS = [
+  {
+    id: "category",
+    label: "Category",
+    match: "any",
+    options: ["Monster", "Spell", "Trap"],
+  },
+  {
+    id: "kind",
+    label: "Monster card",
+    match: "all",
+    options: [
+      "Normal",
+      "Effect",
+      "Ritual",
+      "Fusion",
+      "Synchro",
+      "Xyz",
+      "Pendulum",
+      "Link",
+      "Tuner",
+      "Flip",
+      "Gemini",
+      "Spirit",
+      "Toon",
+      "Union",
+    ],
+  },
+  {
+    id: "attribute",
+    label: "Attribute",
+    match: "any",
+    options: ["DARK", "LIGHT", "EARTH", "WATER", "FIRE", "WIND", "DIVINE"],
+  },
+  { id: "type", label: "Type", match: "any", options: "cards" },
+  {
+    id: "level",
+    label: "Level/Rank",
+    options: "range",
+    steps: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  },
+  { id: "link", label: "Link Rating", options: "range", steps: [1, 2, 3, 4, 5, 6] },
+  { id: "scale", label: "Pendulum Scale", options: "range" },
+  {
+    id: "atk",
+    label: "ATK",
+    options: "range",
+    steps: [0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000],
+  },
+  {
+    id: "def",
+    label: "DEF",
+    options: "range",
+    steps: [0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000],
+  },
+  {
+    id: "icon",
+    label: "Spell/Trap icon",
+    match: "any",
+    options: ["Normal", "Quick-Play", "Continuous", "Equip", "Field", "Ritual", "Counter"],
+  },
+  { id: "archetype", label: "Archetype", match: "any", options: "cards" },
+  {
+    id: "banlist",
+    label: "TCG banlist",
+    match: "any",
+    options: ["Forbidden", "Limited", "Semi-Limited"],
+  },
+] as const satisfies readonly CardFilterDefinition[]
+
 export const LORCANA_CARD_FILTERS = [
   {
     id: "ink",
@@ -277,6 +347,49 @@ export const LORCANA_CARD_FILTERS = [
   { id: "lore", label: "Lore", options: "range" },
   { id: "keyword", label: "Keywords", match: "all", options: "cards" },
   { id: "classification", label: "Classification", match: "all", options: "cards" },
+] as const satisfies readonly CardFilterDefinition[]
+
+const POKEMON_ENERGY_TYPES = [
+  "Grass",
+  "Fire",
+  "Water",
+  "Lightning",
+  "Psychic",
+  "Fighting",
+  "Darkness",
+  "Metal",
+  "Fairy",
+  "Dragon",
+  "Colorless",
+] as const
+
+export const POKEMON_CARD_FILTERS = [
+  { id: "category", label: "Category", match: "any", options: ["Pokemon", "Trainer", "Energy"] },
+  { id: "format", label: "Legal in", match: "all", options: ["standard", "expanded"] },
+  { id: "type", label: "Type", match: "any", options: POKEMON_ENERGY_TYPES },
+  { id: "stage", label: "Stage", match: "any", options: ["Basic", "Stage1", "Stage2"] },
+  { id: "mechanic", label: "Special Pokémon", match: "any", options: "cards" },
+  {
+    id: "trainer",
+    label: "Trainer card",
+    match: "any",
+    options: ["Item", "Supporter", "Stadium", "Tool"],
+  },
+  { id: "energy", label: "Energy card", match: "any", options: ["Normal", "Special"] },
+  {
+    id: "hp",
+    label: "HP",
+    options: "range",
+    steps: [30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330],
+  },
+  { id: "weakness", label: "Weakness", match: "any", options: POKEMON_ENERGY_TYPES },
+  { id: "retreat", label: "Retreat cost", options: "range", steps: [0, 1, 2, 3, 4, 5] },
+  {
+    id: "regulation",
+    label: "Regulation mark",
+    match: "any",
+    options: ["D", "E", "F", "G", "H", "I", "J"],
+  },
 ] as const satisfies readonly CardFilterDefinition[]
 
 export const FAB_CLASSES = [
@@ -370,6 +483,41 @@ export const ONEPIECE_CARD_FILTERS = [
   },
   { id: "type", label: "Type", match: "all", options: "cards" },
   { id: "keyword", label: "Keywords", match: "all", options: "cards" },
+] as const satisfies readonly CardFilterDefinition[]
+
+export const GUNDAM_CARD_FILTERS = [
+  {
+    id: "color",
+    label: "Color",
+    match: "any",
+    options: ["Blue", "Green", "Red", "White", "Purple"],
+  },
+  {
+    id: "category",
+    label: "Category",
+    match: "any",
+    options: ["Unit", "Pilot", "Command", "Base", "Resource"],
+  },
+  { id: "lv", label: "Lv.", options: "range" },
+  { id: "cost", label: "Cost", options: "range" },
+  { id: "ap", label: "AP", options: "range" },
+  { id: "hitPoints", label: "HP", options: "range" },
+  { id: "zone", label: "Zone", match: "all", options: ["Space", "Earth"] },
+  { id: "trait", label: "Trait", match: "all", options: "cards" },
+  {
+    id: "keyword",
+    label: "Keywords",
+    match: "all",
+    options: [
+      "Blocker",
+      "Breach",
+      "First Strike",
+      "High-Maneuver",
+      "Repair",
+      "Support",
+      "Suppression",
+    ],
+  },
 ] as const satisfies readonly CardFilterDefinition[]
 
 export type DeckAnalysisModel = "mtg" | "pokemon" | "ygo" | "lorcana" | "fab" | "onepiece"
@@ -687,6 +835,7 @@ export const SYSTEMS = {
       sampleHand: { mulligan: "none" },
     },
     resultTracking: true,
+    cardFilters: YGO_CARD_FILTERS,
     integration: {
       identityNamespace: "ygoprodeck-card",
       capabilities: {
@@ -746,6 +895,7 @@ export const SYSTEMS = {
       sampleHand: { mulligan: "pokemonBasic", sidePile: "prizes" },
     },
     resultTracking: true,
+    cardFilters: POKEMON_CARD_FILTERS,
     integration: {
       identityNamespace: "tcgdex-card",
       capabilities: {
@@ -1168,6 +1318,7 @@ export const SYSTEMS = {
     roundClock: { minutes: 50, endOfRoundTurns: 3 },
     deckAnalysis: false,
     resultTracking: true,
+    cardFilters: GUNDAM_CARD_FILTERS,
     integration: {
       identityNamespace: "gundam-card",
       capabilities: {

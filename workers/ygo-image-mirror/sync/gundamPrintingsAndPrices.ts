@@ -54,7 +54,7 @@ type SyncOptions = {
   report?: (entry: Record<string, unknown>) => void
 }
 
-function printingName(productName: string, code: string, setName: string) {
+export function printingName(productName: string, code: string, setName: string) {
   const tags: string[] = []
   const isToken = code.startsWith("T-")
   const name = (isToken ? productName.replace(/\s+Token(?=\s*(?:\(|$))/, "") : productName)

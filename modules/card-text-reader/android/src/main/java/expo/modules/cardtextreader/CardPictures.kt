@@ -8,6 +8,7 @@ import java.nio.channels.FileChannel
 import kotlin.math.sqrt
 
 internal const val PICTURE_SIZE = 256
+private const val ROWS_AT_ONCE = 64
 
 internal data class NearestPicture(val id: String, val score: Double)
 
@@ -20,6 +21,19 @@ internal class CardPictures private constructor(private val bytes: ByteBuffer) {
   private val rowCount = bytes.getInt(4)
   private val idsAt = (2 * count + 3) * 4
   private val rowsAt = idsAt + bytes.getInt((count + 2) * 4)
+  private val rowLengths = FloatArray(rowCount)
+  private val firstIndexes = IntArray(rowCount)
+
+  init {
+    val values = ByteArray(PICTURE_SIZE)
+    val at = bytes.duplicate()
+    at.position(rowsAt)
+    for (row in 0 until rowCount) {
+      at.get(values)
+      rowLengths[row] = sqrt(dot(values, 0, values).toFloat())
+    }
+    for (index in count - 1 downTo 0) firstIndexes[rowAt(index)] = index
+  }
 
   private fun idStart(index: Int) = idsAt + bytes.getInt((index + 2) * 4)
 
@@ -48,17 +62,16 @@ internal class CardPictures private constructor(private val bytes: ByteBuffer) {
     return length - wanted.size
   }
 
-  private fun score(row: Int, picture: ByteArray, length: Float, values: ByteArray, at: ByteBuffer): Float {
-    at.position(rowsAt + row * PICTURE_SIZE)
-    at.get(values, 0, PICTURE_SIZE)
-    var dot = 0
-    var squares = 0
-    for (i in 0 until PICTURE_SIZE) {
-      val value = values[i].toInt()
-      dot += value * picture[i]
-      squares += value * value
-    }
-    return if (squares > 0) dot / (sqrt(squares.toFloat()) * length) else 0f
+  private fun score(row: Int, values: ByteArray, from: Int, picture: ByteArray, length: Float): Float {
+    val rowLength = rowLengths[row]
+    return if (rowLength > 0) dot(values, from, picture) / (rowLength * length) else 0f
+  }
+
+  /** why: a more complex loop stops Android from multiplying many bytes at once, and no test notices the slowdown. */
+  private fun dot(values: ByteArray, from: Int, picture: ByteArray): Int {
+    var sum = 0
+    for (i in 0 until PICTURE_SIZE) sum += values[from + i] * picture[i]
+    return sum
   }
 
   private fun lengthOf(picture: ByteArray) =
@@ -68,17 +81,26 @@ internal class CardPictures private constructor(private val bytes: ByteBuffer) {
     val length = lengthOf(picture)
     val values = ByteArray(PICTURE_SIZE)
     val at = bytes.duplicate()
-    return ids.map { id -> rowOf(id)?.let { score(it, picture, length, values, at).toDouble() } }
+    return ids.map { id ->
+      rowOf(id)?.let { row ->
+        at.position(rowsAt + row * PICTURE_SIZE)
+        at.get(values)
+        score(row, values, 0, picture, length).toDouble()
+      }
+    }
   }
 
   fun nearest(picture: ByteArray, limit: Int): List<NearestPicture> {
     val length = lengthOf(picture)
-    val values = ByteArray(PICTURE_SIZE)
+    val values = ByteArray(ROWS_AT_ONCE * PICTURE_SIZE)
     val at = bytes.duplicate()
+    at.position(rowsAt)
     val rows = IntArray(limit)
     val scores = FloatArray(limit) { Float.NEGATIVE_INFINITY }
     for (row in 0 until rowCount) {
-      val score = score(row, picture, length, values, at)
+      val from = row % ROWS_AT_ONCE * PICTURE_SIZE
+      if (from == 0) at.get(values, 0, minOf(values.size, at.remaining()))
+      val score = score(row, values, from, picture, length)
       if (score <= scores[limit - 1]) continue
       var place = limit - 1
       while (place > 0 && score > scores[place - 1]) {
@@ -90,8 +112,7 @@ internal class CardPictures private constructor(private val bytes: ByteBuffer) {
       rows[place] = row
     }
     return (0 until minOf(limit, rowCount)).map { place ->
-      val index = (0 until count).first { rowAt(it) == rows[place] }
-      NearestPicture(idOf(index), scores[place].toDouble())
+      NearestPicture(idOf(firstIndexes[rows[place]]), scores[place].toDouble())
     }
   }
 

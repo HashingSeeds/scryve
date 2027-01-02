@@ -83,6 +83,57 @@ const systems = {
   },
   // Choices in the card filter dialog, under the filter they belong to.
   cardFilterOption: {
+    // Yu-Gi-Oh! card terms, as Konami prints them on cards in your language.
+    ygo: {
+      category: {
+        Monster: "Monster",
+        Spell: "Spell",
+        Trap: "Trap",
+      },
+      // Kinds of monster card. Normal is a monster with no effect.
+      kind: {
+        Normal: "Normal",
+        Effect: "Effect",
+        Ritual: "Ritual",
+        Fusion: "Fusion",
+        Synchro: "Synchro",
+        Xyz: "Xyz",
+        Pendulum: "Pendulum",
+        Link: "Link",
+        Tuner: "Tuner",
+        Flip: "Flip",
+        Gemini: "Gemini",
+        Spirit: "Spirit",
+        Toon: "Toon",
+        Union: "Union",
+      },
+      // ja: Konami's official terms, one kanji each: 闇, 光, 地, 水, 炎, 風, 神.
+      attribute: {
+        DARK: "DARK",
+        LIGHT: "LIGHT",
+        EARTH: "EARTH",
+        WATER: "WATER",
+        FIRE: "FIRE",
+        WIND: "WIND",
+        DIVINE: "DIVINE",
+      },
+      // Kinds of Spell and Trap card, shown as an icon on the card. Normal is a plain Spell or Trap with no icon.
+      icon: {
+        "Normal": "Normal",
+        "Quick-Play": "Quick-Play",
+        "Continuous": "Continuous",
+        "Equip": "Equip",
+        "Field": "Field",
+        "Ritual": "Ritual",
+        "Counter": "Counter",
+      },
+      // How many copies the official Forbidden and Limited list allows: none, one, or two.
+      banlist: {
+        "Forbidden": "Forbidden",
+        "Limited": "Limited",
+        "Semi-Limited": "Semi-Limited",
+      },
+    },
     lorcana: {
       // The six Disney Lorcana ink colors, as Ravensburger names them on cards in your language.
       // fr: Ravensburger's official names: Ambre, Améthyste, Émeraude, Rubis, Saphir, Acier.
@@ -98,6 +149,58 @@ const systems = {
       inkwell: {
         inkable: "Inkable",
         uninkable: "Uninkable",
+      },
+    },
+    // Pokémon TCG card terms, as printed on cards in your language.
+    pokemon: {
+      category: {
+        Pokemon: "Pokémon",
+        Trainer: "Trainer",
+        Energy: "Energy",
+      },
+      // Energy types, which are also Pokémon types.
+      type: {
+        Grass: "Grass",
+        Fire: "Fire",
+        Water: "Water",
+        Lightning: "Lightning",
+        Psychic: "Psychic",
+        Fighting: "Fighting",
+        Darkness: "Darkness",
+        Metal: "Metal",
+        Fairy: "Fairy",
+        Dragon: "Dragon",
+        Colorless: "Colorless",
+      },
+      stage: {
+        Basic: "Basic",
+        Stage1: "Stage {{number}}",
+        Stage2: "Stage {{number}}",
+      },
+      trainer: {
+        Item: "Item",
+        Supporter: "Supporter",
+        Stadium: "Stadium",
+        Tool: "Pokémon Tool",
+      },
+      // Basic Energy and Special Energy cards.
+      energy: {
+        Normal: "Basic",
+        Special: "Special",
+      },
+      // The energy type a Pokémon is weak to.
+      weakness: {
+        Grass: "Grass",
+        Fire: "Fire",
+        Water: "Water",
+        Lightning: "Lightning",
+        Psychic: "Psychic",
+        Fighting: "Fighting",
+        Darkness: "Darkness",
+        Metal: "Metal",
+        Fairy: "Fairy",
+        Dragon: "Dragon",
+        Colorless: "Colorless",
       },
     },
     fab: {
@@ -172,6 +275,43 @@ const systems = {
         Ranged: "Ranged",
         Special: "Special",
         Wisdom: "Wisdom",
+      },
+    },
+    // Gundam Card Game terms, as Bandai prints them on cards in your language.
+    gundam: {
+      color: {
+        Blue: "Blue",
+        Green: "Green",
+        Red: "Red",
+        White: "White",
+        Purple: "Purple",
+      },
+      // Card types. A Unit is a mobile suit, a Pilot pairs with it, and a Base is a place card.
+      category: {
+        Unit: "Unit",
+        Pilot: "Pilot",
+        Command: "Command",
+        Base: "Base",
+        Resource: "Resource",
+      },
+      // Where a Unit can fight.
+      zone: {
+        Space: "Space",
+        Earth: "Earth",
+      },
+      // Keyword effects, printed on cards as <Blocker> or <Breach 3>.
+      // es: This game has no cards in your language, so keep the English keyword.
+      // fr: This game has no cards in your language, so keep the English keyword.
+      // ar: This game has no cards in your language, so keep the English keyword.
+      // hi: This game has no cards in your language, so keep the English keyword.
+      keyword: {
+        "Blocker": "Blocker",
+        "Breach": "Breach",
+        "First Strike": "First Strike",
+        "High-Maneuver": "High-Maneuver",
+        "Repair": "Repair",
+        "Support": "Support",
+        "Suppression": "Suppression",
       },
     },
   },
@@ -341,6 +481,24 @@ const systems = {
     price: "Price",
     power: "Power",
     toughness: "Toughness",
+    // Headings in Yu-Gi-Oh! filters. "Monster card" heads the kinds of monster card: Effect, Fusion, Tuner.
+    kind: "Monster card",
+    // A Yu-Gi-Oh! monster's Level, or an Xyz monster's Rank.
+    level: "Level/Rank",
+    // A Yu-Gi-Oh! Link monster's Link Rating.
+    link: "Link Rating",
+    // A Yu-Gi-Oh! Pendulum monster's scale number.
+    scale: "Pendulum Scale",
+    // A Yu-Gi-Oh! monster's attack points, as printed on the card.
+    atk: "ATK",
+    // A Yu-Gi-Oh! monster's defense points, as printed on the card.
+    def: "DEF",
+    // Heading over kinds of Yu-Gi-Oh! Spell and Trap cards: Quick-Play, Continuous, Counter.
+    icon: "Spell/Trap icon",
+    // Heading over Yu-Gi-Oh! archetypes, groups of cards that share a name: Blue-Eyes, Elemental HERO.
+    archetype: "Archetype",
+    // Heading over Forbidden, Limited and Semi-Limited on Konami's list for the Western card game (TCG).
+    banlist: "TCG banlist",
     // Heading over the six Disney Lorcana ink colors.
     ink: "Ink",
     // Heading over whether a Disney Lorcana card can go into the inkwell.
@@ -352,6 +510,21 @@ const systems = {
     lore: "Lore",
     // Heading over Disney Lorcana character classifications: Hero, Princess, Floodborn.
     classification: "Classification",
+    // Headings in Pokémon TCG filters. A Pokémon's stage: Basic, Stage 1 or Stage 2.
+    stage: "Stage",
+    // Heading over kinds of Pokémon with special rules: Pokémon ex, V, VMAX, GX.
+    mechanic: "Special Pokémon",
+    // Heading over kinds of Trainer card: Item, Supporter, Stadium.
+    trainer: "Trainer card",
+    // Heading over kinds of Energy card: Basic and Special.
+    energy: "Energy card",
+    hp: "HP",
+    // A Pokémon's weakness: the energy type that deals it more damage.
+    weakness: "Weakness",
+    // How much Energy a Pokémon discards to retreat.
+    retreat: "Retreat cost",
+    // The letter printed at the bottom of a card that decides which formats allow it.
+    regulation: "Regulation mark",
     // Heading over a Flesh and Blood card's pitch colors: Red, Yellow, Blue.
     pitch: "Pitch",
     // Heading over Flesh and Blood hero classes: Guardian, Ninja, Wizard.
@@ -379,6 +552,16 @@ const systems = {
     counter: "Counter",
     // Slash, Strike, Ranged, Special or Wisdom.
     attribute: "Attribute",
+    // Headings in Gundam Card Game filters. Level, as the card prints it.
+    lv: "Lv.",
+    // Attack power. Cards print "AP" in every language, so keep it.
+    ap: "AP",
+    // Hit points. Cards print "HP" in every language, so keep it.
+    hitPoints: "HP",
+    // Space or Earth.
+    zone: "Zone",
+    // Heading over traits: Zeon, Earth Federation, Newtype.
+    trait: "Trait",
   },
   formatBlurb: {
     mtg: {

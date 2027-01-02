@@ -197,7 +197,10 @@ export function cardFilterOptionLabel(game: string, filterId: string, option: st
     hasOwnKey(labels[game], filterId) &&
     hasOwnKey(labels[game][filterId], option)
   )
-    return translate(`systems:cardFilterOption.${game}.${filterId}.${option}`)
+    return translate(`systems:cardFilterOption.${game}.${filterId}.${option}`, {
+      // why: only an option such as Pokémon's Stage1 carries a number, which its label shows in the reader's own digits.
+      number: formatNumber(Number(/\d+$/.exec(option)?.[0] ?? 0)),
+    })
   if (filterId === "counter") return formatNumber(Number(option))
   return hasOwnKey(systems.cardType, option) ? translate(`systems:cardType.${option}`) : option
 }
