@@ -20,6 +20,7 @@ import {
   SectionHeader,
   TrailingNumber,
 } from "@/components/NumberLane"
+import { PortalHost, usePortalHost, type PortalHandle } from "@/components/Portal"
 import { PressMenu } from "@/components/PressMenu"
 import { SelectBox } from "@/components/SelectBox"
 import { SelectField } from "@/components/SelectField"
@@ -203,7 +204,25 @@ type CollectionProps = {
 
 export function CardsCollection(props: CollectionProps) {
   const { surface = "myCards", game } = props
-  return <CollectionView key={`${surface}:${game}`} {...props} surface={surface} />
+  // why: picking a system in the Filters dialog remounts the view, so what the dialog shows is kept here.
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [sort, setSort] = useState<SortMode>("value")
+  const filtersHost = usePortalHost()
+  return (
+    <>
+      <CollectionView
+        key={`${surface}:${game}`}
+        {...props}
+        surface={surface}
+        filtersOpen={filtersOpen}
+        onFiltersOpen={setFiltersOpen}
+        filtersHost={filtersHost}
+        sort={sort}
+        setSort={setSort}
+      />
+      <PortalHost host={filtersHost} />
+    </>
+  )
 }
 
 function CloseOnBack({ onClose }: { onClose: () => void }) {
@@ -230,7 +249,18 @@ function CollectionView({
   onOpenPullList,
   scanning,
   onScan,
-}: CollectionProps) {
+  filtersOpen,
+  onFiltersOpen,
+  filtersHost,
+  sort,
+  setSort,
+}: CollectionProps & {
+  filtersOpen: boolean
+  onFiltersOpen: (open: boolean) => void
+  filtersHost: PortalHandle
+  sort: SortMode
+  setSort: (sort: SortMode) => void
+}) {
   const { themed, theme } = useAppTheme()
   const convex = useConvex()
   const isSearch = surface === "search"
@@ -279,7 +309,6 @@ function CollectionView({
   const [deleting, setDeleting] = useState<{ items: PlaceItem[]; busy?: boolean; error?: string }>()
   const [cardMenu, setCardMenu] = useState<{ entry: StoredCollectionEntry; x: number; y: number }>()
   const [removing, setRemoving] = useState<{ ids: readonly string[]; copies: number }>()
-  const [sort, setSort] = useState<SortMode>("value")
   const [menu, setMenu] = useState<Menu>()
   const afterSheet = useRef<() => void>(undefined)
   const [dialog, setDialog] = useState<Dialog>()
@@ -1385,6 +1414,9 @@ function CollectionView({
     ownedOnlySearch: isAll,
     hideGameFilters: isAll,
     filterExtras,
+    filtersOpen,
+    onFiltersOpen,
+    filtersHost,
     extraFilterCount: Number(sort !== "value"),
     onClearFilters: () => setSort("value"),
     tabs,
