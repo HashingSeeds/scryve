@@ -349,6 +349,49 @@ export const LORCANA_CARD_FILTERS = [
   { id: "classification", label: "Classification", match: "all", options: "cards" },
 ] as const satisfies readonly CardFilterDefinition[]
 
+const POKEMON_ENERGY_TYPES = [
+  "Grass",
+  "Fire",
+  "Water",
+  "Lightning",
+  "Psychic",
+  "Fighting",
+  "Darkness",
+  "Metal",
+  "Fairy",
+  "Dragon",
+  "Colorless",
+] as const
+
+export const POKEMON_CARD_FILTERS = [
+  { id: "category", label: "Category", match: "any", options: ["Pokemon", "Trainer", "Energy"] },
+  { id: "format", label: "Legal in", match: "all", options: ["standard", "expanded"] },
+  { id: "type", label: "Type", match: "any", options: POKEMON_ENERGY_TYPES },
+  { id: "stage", label: "Stage", match: "any", options: ["Basic", "Stage1", "Stage2"] },
+  { id: "mechanic", label: "Special Pokémon", match: "any", options: "cards" },
+  {
+    id: "trainer",
+    label: "Trainer card",
+    match: "any",
+    options: ["Item", "Supporter", "Stadium", "Tool"],
+  },
+  { id: "energy", label: "Energy card", match: "any", options: ["Normal", "Special"] },
+  {
+    id: "hp",
+    label: "HP",
+    options: "range",
+    steps: [30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330],
+  },
+  { id: "weakness", label: "Weakness", match: "any", options: POKEMON_ENERGY_TYPES },
+  { id: "retreat", label: "Retreat cost", options: "range", steps: [0, 1, 2, 3, 4, 5] },
+  {
+    id: "regulation",
+    label: "Regulation mark",
+    match: "any",
+    options: ["D", "E", "F", "G", "H", "I", "J"],
+  },
+] as const satisfies readonly CardFilterDefinition[]
+
 export const FAB_CLASSES = [
   "Adjudicator",
   "Assassin",
@@ -791,6 +834,7 @@ export const SYSTEMS = {
       sampleHand: { mulligan: "pokemonBasic", sidePile: "prizes" },
     },
     resultTracking: true,
+    cardFilters: POKEMON_CARD_FILTERS,
     integration: {
       identityNamespace: "tcgdex-card",
       capabilities: {

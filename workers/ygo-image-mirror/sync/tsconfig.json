@@ -23,6 +23,8 @@
     "onePiecePrintingsAndPrices.test.ts",
     "gundamPrintingsAndPrices.ts",
     "gundamPrintingsAndPrices.test.ts",
+    "pokemonCards.ts",
+    "pokemonCards.test.ts",
     "buildReplayCatalog.ts"
   ]
 }

@@ -54,6 +54,25 @@ it("reads Flesh and Blood pitch by color or value, any picked class, and a keywo
   expect(cardOptions(facetSource("fab")!, [red], "keyword", [])).toEqual(["Go again", "Ward"])
 })
 
+it("reads a Pokémon by either type, its weakness, its stage as players write it, and its format", () => {
+  const dualType = card(
+    {
+      types: "Fire, Water",
+      stage: "Stage1",
+      hp: "180",
+      mechanics: "TAG TEAM, GX",
+      weaknesses: "Lightning",
+      retreat: "0",
+    },
+    { category: "Pokemon", legalFormats: ["expanded"] },
+  )
+  expect(finds("pokemon", "cat:pokémon t:water stage:1 is:gx", dualType)).toBe(true)
+  expect(finds("pokemon", "weak:lightning retreat=0 hp>=150 f:expanded", dualType)).toBe(true)
+  expect(finds("pokemon", "f:standard", dualType)).toBe(false)
+  const energy = card({ energyType: "Normal" }, { category: "Energy" })
+  expect(finds("pokemon", "energy:basic", energy)).toBe(true)
+})
+
 it("reads One Piece power in thousands, either color of a two-color leader, and a multi-word type", () => {
   const leader = card(
     { color: "Red, Green", power: "5000", types: "Supernovas, Straw Hat Crew" },
