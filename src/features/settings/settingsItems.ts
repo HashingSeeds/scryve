@@ -5,11 +5,12 @@ import type { OtherStoresChoice } from "@/features/collection/otherStores"
 import { affiliateLinksEnabled } from "@/features/collection/storeLinks"
 import type { LaunchDestination, LocalSettings } from "@/features/game/localPersistence"
 import { counterLabel, playFormatLabel, playSystemShortLabel } from "@/features/game/playSystems"
+import { RENEWAL_REMINDER_DAYS } from "@/features/notifications/prefs"
 import { readAppInfo } from "@/features/updates/appInfo"
 import type { TxKeyPath } from "@/i18n"
 import { formatNumber, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
-import { analyticsEnabled } from "@/utils/analytics"
+import { analyticsConfigured, analyticsEnabled } from "@/utils/analytics"
 
 export type SettingsItemId =
   | "game"
@@ -30,17 +31,25 @@ export type SettingsItemId =
   | "version"
   | "syncStats"
 
-export interface SettingsItem {
-  id: SettingsItemId
-  title: string
-  value?: string
-  keywords?: string
-}
+export type SettingsSwitchId =
+  | "haptics"
+  | "turns"
+  | "mobileData"
+  | "feedbackReplies"
+  | "renewalReminders"
+  | "shareUsage"
+  | "storeLinks"
+  | "syncStats"
+
+export type SettingsItem = { title: string; keywords?: string } & (
+  | { id: SettingsItemId; value?: string; on?: undefined }
+  | { id: SettingsSwitchId; on: boolean; helper?: string }
+)
 
 export interface SettingsOptions {
   appIcon: boolean
   blockedPlayers: boolean
-  mobileData?: boolean
+  mobileData?: { on: boolean; megabytes: number }
   otherStores: OtherStoresChoice
   notifications?: { feedbackReplies: boolean; renewalReminders?: boolean }
 }
@@ -62,13 +71,15 @@ export function versionSummary() {
   return Application.nativeBuildVersion ? `${version} (${build})` : version
 }
 
-const onOff = (on: boolean) => translate(on ? "board:search.on" : "board:search.off")
-
-/** why: every setting the Settings screen shows, in its order, so search lists them and opens Settings at one. */
+/** why: every setting the Settings screen shows, in its order, so search lists them, flips a switch in place, and opens Settings at any other. */
 export function settingsItems(
   settings: LocalSettings,
   options: SettingsOptions,
-  shared = { sharing: analyticsEnabled(), storeLinks: affiliateLinksEnabled() },
+  shared = {
+    sharing: analyticsEnabled(),
+    canShare: analyticsConfigured(),
+    storeLinks: affiliateLinksEnabled(),
+  },
 ): SettingsItem[] {
   const { notifications } = options
   const items: (SettingsItem | false | undefined)[] = [
@@ -93,17 +104,21 @@ export function settingsItems(
     Platform.OS !== "web" && {
       id: "haptics",
       title: translate("account:settings.haptics.label"),
-      value: onOff(settings.hapticsEnabled),
+      on: settings.hapticsEnabled,
     },
     {
       id: "turns",
       title: translate("account:settings.turns.label"),
-      value: onOff(settings.turnTab === true),
+      helper: translate("account:settings.turns.helper"),
+      on: settings.turnTab === true,
     },
-    options.mobileData !== undefined && {
+    options.mobileData && {
       id: "mobileData",
       title: translate("account:settings.mobileData.label"),
-      value: onOff(options.mobileData),
+      helper: translate("account:settings.mobileData.helper", {
+        megabytes: formatNumber(options.mobileData.megabytes),
+      }),
+      on: options.mobileData.on,
     },
     {
       id: "theme",
@@ -120,18 +135,34 @@ export function settingsItems(
     notifications && {
       id: "feedbackReplies",
       title: translate("account:settings.notifications.feedbackReplies"),
-      value: onOff(notifications.feedbackReplies),
+      helper: translate("account:settings.notifications.feedbackRepliesHelper"),
+      on: notifications.feedbackReplies,
     },
     notifications?.renewalReminders !== undefined && {
       id: "renewalReminders",
       title: translate("account:settings.notifications.renewalReminders"),
-      value: onOff(notifications.renewalReminders),
+      helper: translate("account:settings.notifications.renewalRemindersHelper", {
+        count: RENEWAL_REMINDER_DAYS,
+      }),
+      on: notifications.renewalReminders,
     },
-    { id: "shareUsage", title: translate("account:shareUsage"), value: onOff(shared.sharing) },
+    shared.canShare || shared.sharing
+      ? {
+          id: "shareUsage",
+          title: translate("account:shareUsage"),
+          helper: translate("account:settings.privacy.shareUsageHelper"),
+          on: shared.sharing,
+        }
+      : {
+          id: "shareUsage",
+          title: translate("account:shareUsage"),
+          value: translate("board:search.off"),
+        },
     {
       id: "storeLinks",
       title: translate("account:settings.privacy.storeLinks"),
-      value: onOff(shared.storeLinks),
+      helper: translate("account:settings.privacy.storeLinksHelper"),
+      on: shared.storeLinks,
     },
     options.blockedPlayers && {
       id: "blockedPlayers",
@@ -146,7 +177,8 @@ export function settingsItems(
     {
       id: "syncStats",
       title: translate("account:settings.syncStats.label"),
-      value: onOff(settings.syncStats ?? false),
+      helper: translate("account:settings.syncStats.helper"),
+      on: settings.syncStats ?? false,
     },
   ]
   return items.filter((item) => item !== false && item !== undefined)

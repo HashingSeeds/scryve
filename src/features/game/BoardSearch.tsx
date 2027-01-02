@@ -27,6 +27,7 @@ import { CardFocusDialog } from "@/components/CardFocusDialog"
 import { PressableIcon, Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import { TextField, type TextFieldAccessoryProps } from "@/components/TextField"
+import { SwitchInput } from "@/components/Toggle/Switch"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { supportsCardScanning } from "@/features/collection/systemCapabilities"
 import { useGuestDecks } from "@/features/decks/guestDeck"
@@ -34,6 +35,8 @@ import type { MyDecks } from "@/features/decks/LocalDeckChoicesSource"
 import { useCardSearchAnalytics } from "@/features/decks/useCardSearchAnalytics"
 import { useMagicCards } from "@/features/decks/useMagicCards"
 import { useEventsEntry } from "@/features/events/openEvents"
+import type { FeedbackSummary } from "@/features/feedback/FeedbackSummarySource"
+import { openSupport } from "@/features/feedback/supportItems"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { openCards } from "@/features/library/openCards"
 import { useCardRulingsSearch } from "@/features/rules/cardRulings"
@@ -47,6 +50,7 @@ import { useLocalCardSearch } from "@/features/rules/localCards"
 import { downloadRules, loadStoredRules } from "@/features/rules/rulesSource"
 import { useRuleSearch } from "@/features/rules/useRuleSearch"
 import { useRulesSearchAnalytics } from "@/features/rules/useRulesSearchAnalytics"
+import { setSettingsSwitch } from "@/features/settings/setSettingsSwitch"
 import {
   type OpenSettings,
   type SettingsItem,
@@ -68,6 +72,7 @@ import {
   type BoardSearchRow,
   type BoardSearchTab,
   type BoardSearchTarget,
+  WHOLE_TEXT,
 } from "./boardSearchRows"
 import { isLocalCardGame, type LocalCard } from "../../../convex/lib/localCards"
 import type { SystemId } from "../../../convex/lib/systems"
@@ -77,7 +82,13 @@ export type BoardSearchGo = Partial<
   Record<Exclude<BoardScreen, "events" | "settings">, () => void> & { settings: OpenSettings }
 >
 
-const TABS = ["all", "cards", "rules", "settings"] as const satisfies readonly BoardSearchTab[]
+const TABS = [
+  "all",
+  "cards",
+  "rules",
+  "support",
+  "settings",
+] as const satisfies readonly BoardSearchTab[]
 const SCREENS = [
   "history",
   "account",
@@ -95,6 +106,7 @@ const FIELD_HEIGHT = 46
 const HEADER_MAX_FONT_SCALE = 1.2
 // why: the tabs draw at 40pt, so the slop keeps a 44pt target.
 const TAB_SLOP = { top: 2, bottom: 2, left: 8, right: 8 }
+const GEAR_SLOP = { top: 2, bottom: 2, left: 12, right: 12 }
 const ROW_GLYPH = 20
 const DIM_MS = 180
 const PANEL_EXIT_MS = 160
@@ -172,6 +184,11 @@ export function BoardSearch({
     onSearchingChange(nextFocused || nextQuery.trim() !== "")
   }
   useEffect(() => () => onSearchingChange(false), [onSearchingChange])
+
+  const placeholder =
+    tab === "support"
+      ? translate("feedback:support.search")
+      : translate(`board:search.placeholder.${tab}`)
 
   const showsRows = hasQuery || focused
   const leave = (run: (() => void) | undefined) => {
@@ -272,8 +289,8 @@ export function BoardSearch({
               <TextField
                 ref={field}
                 testID="board-search-field"
-                accessibilityLabel={translate(`board:search.placeholder.${tab}`)}
-                placeholder={translate(`board:search.placeholder.${tab}`)}
+                accessibilityLabel={placeholder}
+                placeholder={placeholder}
                 placeholderTextColor={colors.board.muted}
                 maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
                 value={query}
@@ -339,7 +356,13 @@ export function BoardSearch({
             </View>
             <View style={themed($tabs)}>
               {TABS.filter((each) =>
-                each === "cards" ? hasCards : each === "rules" ? rules : true,
+                each === "cards"
+                  ? hasCards
+                  : each === "rules"
+                    ? rules
+                    : each === "support"
+                      ? go.support
+                      : true,
               ).map((each) => (
                 <Tab
                   key={each}
@@ -475,6 +498,8 @@ function BoardSearchResults({
   const deckNames = useDeckNames(mine)
   const events = useEventsEntry()
   const [settings, setSettings] = useState<SettingsItem[]>([])
+  const [settingsFlips, setSettingsFlips] = useState(0)
+  const [feedback, setFeedback] = useState<FeedbackSummary>()
   const goTo = (screen: BoardScreen) => (screen === "events" ? events : go[screen])
   const listsSettings = Boolean(go.settings) && wants("settings")
   const linkRules = rules && (rules.kind === "link" || !RULES_TEXT_IN_APP)
@@ -490,6 +515,7 @@ function BoardSearchResults({
       label: screenLabels[screen],
     })),
     settings: listsSettings ? settings : [],
+    feedback,
     scan: canScan(system),
   })
   // why: told only while the box holds a real query, so an idle menu opening adds no capture work.
@@ -561,6 +587,11 @@ function BoardSearchResults({
         const { settings } = go
         return leave(settings && (() => settings(target.item)))
       }
+      case "switch":
+        setSettingsSwitch(target.item, target.on)
+        return setSettingsFlips((count) => count + 1)
+      case "support":
+        return leave(() => openSupport(target.open))
       case "scan":
         return leave(() => openCards(system, "scan"))
       case "collection":
@@ -576,7 +607,8 @@ function BoardSearchResults({
       {ownerId && typed && tab === "all" ? (
         <AccountDecks ownerId={ownerId} onChange={setMine} />
       ) : null}
-      {listsSettings ? <SettingsSource onChange={setSettings} /> : null}
+      {listsSettings ? <SettingsSource flips={settingsFlips} onChange={setSettings} /> : null}
+      {tab === "support" ? <SupportSource onChange={setFeedback} /> : null}
       {rows.length ? (
         <ScrollView
           testID="board-search-results"
@@ -611,29 +643,37 @@ function Tab({
   const {
     theme: { colors },
   } = useAppTheme()
-  const label = translate(`board:search.tab.${tab}`)
+  const label =
+    tab === "support" ? translate("common:appMenu.support") : translate(`board:search.tab.${tab}`)
+  const color = selected ? colors.board.text : colors.board.muted
   return (
     <Pressable
       testID={`board-search-tab-${tab}`}
       accessibilityRole="tab"
       accessibilityLabel={label}
       accessibilityState={{ selected }}
-      hitSlop={TAB_SLOP}
+      hitSlop={tab === "settings" ? GEAR_SLOP : TAB_SLOP}
       style={({ pressed }) => [
         $tab,
+        tab === "support" && $supportTab,
+        tab === "settings" && $settingsTab,
         { borderBottomColor: selected ? colors.board.accent : colors.transparent },
         pressed && $pressed,
       ]}
       onPress={onPress}
     >
-      <Text
-        text={label}
-        size="xs"
-        weight="semiBold"
-        numberOfLines={1}
-        maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
-        style={{ color: selected ? colors.board.text : colors.board.muted }}
-      />
+      {tab === "settings" ? (
+        <Icon icon="settings" size={ROW_GLYPH} color={color} />
+      ) : (
+        <Text
+          text={label}
+          size="xs"
+          weight="semiBold"
+          numberOfLines={1}
+          maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
+          style={{ color }}
+        />
+      )}
     </Pressable>
   )
 }
@@ -649,8 +689,9 @@ function ResultRow({
     themed,
     theme: { colors },
   } = useAppTheme()
+  const $row = [themed($resultRow), row.detailLines === WHOLE_TEXT && themed($wholeTextRow)]
   const accent = target?.kind === "scan"
-  const leads = Boolean(row.icon) || target?.kind === "setting"
+  const leads = Boolean(row.icon) || target?.kind === "setting" || target?.kind === "support"
   const body = (
     <>
       {row.tag ? (
@@ -710,27 +751,40 @@ function ResultRow({
           />
         ) : null}
       </View>
+      {row.on === undefined ? null : (
+        <SwitchInput
+          on={row.on}
+          status={undefined}
+          disabled={false}
+          // why: the panel is dark in both themes, where the light theme's off switch would outshine an on one.
+          outerStyle={{ backgroundColor: colors.board.border }}
+          innerStyle={{ backgroundColor: row.on ? colors.board.accent : colors.board.text }}
+          detailStyle={{ backgroundColor: colors.board.field }}
+        />
+      )}
       {leads ? <Icon icon="caretRight" size={16} color={colors.board.muted} /> : null}
     </>
   )
   if (!target)
     return (
-      <View testID={`board-search-row-${row.key}`} style={themed($resultRow)}>
+      <View testID={`board-search-row-${row.key}`} style={$row}>
         {body}
       </View>
     )
   return (
     <Pressable
       testID={`board-search-row-${row.key}`}
-      accessibilityRole="button"
+      accessibilityRole={row.on === undefined ? "button" : "switch"}
+      aria-checked={row.on}
       accessibilityLabel={joinParts([
         row.tag && translate(`board:search.tag.${row.tag}`),
         row.title,
         row.detail,
         row.value,
       ])}
-      style={({ pressed }) => [themed($resultRow), pressed && $pressed]}
+      style={({ pressed }) => [$row, pressed && $pressed]}
       onPress={() => onOpen(target)}
+      {...KEEP_FOCUS}
     >
       {body}
     </Pressable>
@@ -745,15 +799,27 @@ function AccountDecks(props: { ownerId: string; onChange: (decks: MyDecks) => vo
 }
 
 /** why: lazy, because which settings show depends on the account, which reaches Clerk too, and only a settings list needs it. */
-function SettingsSource({ onChange }: { onChange: (items: SettingsItem[]) => void }) {
+function SettingsSource({
+  flips,
+  onChange,
+}: {
+  flips: number
+  onChange: (items: SettingsItem[]) => void
+}) {
   const { useSettingsOptions } =
     require("@/features/settings/useSettingsOptions") as typeof import("@/features/settings/useSettingsOptions")
   const options = useSettingsOptions()
   useEffect(
     () => onChange(settingsItems(localGameRepository.loadSettings(), options)),
-    [onChange, options],
+    [flips, onChange, options],
   )
   return null
+}
+
+function SupportSource(props: { onChange: (summary: FeedbackSummary) => void }) {
+  const { FeedbackSummarySource } =
+    require("@/features/feedback/FeedbackSummarySource") as typeof import("@/features/feedback/FeedbackSummarySource")
+  return <FeedbackSummarySource {...props} />
 }
 
 function screenLabelsFor(accountEntry: AccountEntry): Record<BoardScreen, string> {
@@ -887,17 +953,19 @@ const $field: ViewStyle = {
 const $input: ThemedStyle<TextStyle> = ({ colors }) => ({ minWidth: 0, color: colors.board.text })
 const $tabs: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
-  gap: spacing.md,
+  gap: spacing.sm,
   paddingHorizontal: spacing.sm,
   borderTopWidth: 1,
   borderTopColor: colors.board.divider,
 })
 const $tab: ViewStyle = {
   height: TAB_HEIGHT,
-  flexShrink: 1,
   justifyContent: "center",
   borderBottomWidth: 2,
 }
+// why: the one label that gives way when a long language runs out of room, so the gear never leaves the strip.
+const $supportTab: ViewStyle = { flexShrink: 1 }
+const $settingsTab: ViewStyle = { marginStart: "auto" }
 const $resultRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
@@ -908,6 +976,7 @@ const $resultRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderTopWidth: 1,
   borderTopColor: colors.board.divider,
 })
+const $wholeTextRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({ paddingVertical: spacing.xs })
 const $tag: ThemedStyle<TextStyle> = ({ colors }) => ({ width: 50, color: colors.board.muted })
 const $rowText: ViewStyle = { flex: 1, minWidth: 0 }
 const $titleRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({

@@ -331,6 +331,26 @@ describe("applyLiveRulesPointers", () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
+  it("keeps a compressed download whose weak ETag names the version Convex announced", async () => {
+    const FAB = GAME_RULES.fab
+    const fabText = "1 Game Concepts\n1.0 General\n1.0.1 First.\n1 Glossary\n1.-1.3 Ability\nText."
+    const store = memoryStore()
+    const fetcher = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      text: async () => fabText,
+      headers: new Headers({ ETag: 'W/"fab-v1"' }),
+    }))
+    await downloadRules(FAB, store, fetcher)
+    applyLiveRulesPointers(
+      [{ source: FAB, pointer: { url: FAB.url, version: '"fab-v1"' } }],
+      store,
+      fetcher,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
   it("starts a new fetch when a live update lands mid-download and ignores stale completion", async () => {
     const store = memoryStore()
     const olderUrl = MAGIC.url
