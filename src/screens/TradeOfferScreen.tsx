@@ -178,7 +178,7 @@ export function TradeOfferScreen({
   }
 
   const edited = editing === undefined ? undefined : lines[editing]
-  const tooManyWants = wantCount > MAX_TRADE_OFFER_WANTS
+  const tooManyWants = lines.length > MAX_TRADE_OFFER_WANTS
 
   return (
     <Screen
@@ -226,7 +226,7 @@ export function TradeOfferScreen({
             {catalog.printingsSyncing && lines.some(({ kind }) => kind === "unknown") ? (
               <Text size="xs" tone="dim" tx="decks:tradeOffer.loadingCards" />
             ) : null}
-            {lines.map((line, index) => (
+            {lines.slice(0, MAX_TRADE_OFFER_WANTS).map((line, index) => (
               <WantRow
                 key={`${index}:${line.kind === "card" ? line.want.name : line.text}`}
                 game={game}

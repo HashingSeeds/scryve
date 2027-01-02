@@ -141,6 +141,48 @@ describe("trade offers on this device", () => {
     ).toEqual(["nonfoil", "foil"])
   })
 
+  it("fills two wants whose limits cross", () => {
+    own("Sol Ring", { setCode: "cmr", finish: "foil" })
+    own("Sol Ring", { setCode: "cmr", finish: "nonfoil" })
+    const want = (change: object) => ({
+      name: "Sol Ring",
+      cardId: "Sol Ring",
+      quantity: 1,
+      ...change,
+    })
+    expect(
+      yourPicks("mtg", [want({ setCode: "cmr" }), want({ finish: "foil" })], true).map(
+        ({ owned, finish }) => [owned, finish],
+      ),
+    ).toEqual([
+      [true, "nonfoil"],
+      [true, "foil"],
+    ])
+  })
+
+  it("matches a copy saved under its Japanese name", () => {
+    own("太陽の指輪", { cardId: "sol-ring", language: "ja" })
+    expect(
+      yourPicks("mtg", [{ name: "Sol Ring", cardId: "sol-ring", quantity: 1 }], true),
+    ).toMatchObject([{ owned: true, language: "ja" }])
+  })
+
+  it("never states a printing the player hasn't confirmed", () => {
+    own("Sol Ring", { printingId: "guess", printingUnconfirmed: true })
+    own("Sol Ring", { printingId: "guess" })
+    expect(
+      offeredCards("mtg", [UNSORTED])
+        .map(({ setCode, quantity }) => [setCode, quantity])
+        .sort(),
+    ).toEqual([
+      ["", 1],
+      ["clb", 1],
+    ])
+    const want = { name: "Sol Ring", cardId: "Sol Ring", quantity: 2 }
+    expect(yourPicks("mtg", [{ ...want, setCode: "clb" }], true)).toMatchObject([{ quantity: 1 }])
+    expect(yourPicks("mtg", [want], true).map(({ quantity }) => quantity)).toEqual([1, 1])
+  })
+
   it("matches games that give each printing its own card ID by name", () => {
     const printing = (printingId: string): CatalogPrinting => ({
       game: "pokemon",

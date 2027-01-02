@@ -1,6 +1,7 @@
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import type { CardFinish } from "../../../convex/lib/cardPricing"
+import { MAX_TRADE_OFFER_QUANTITY } from "../../../convex/lib/tradeOffers"
 
 export interface TradeWant {
   name: string
@@ -22,7 +23,6 @@ const ANY_PRINTING =
 const SET = /\s+(?:\(([a-z0-9.-]{2,8})\)|([a-z0-9.-]{2,8}))(?:\s+#?[a-z]*\d+[a-z★]?)?$/i
 const JOINT = /(\s*[,;&]\s*(?:and\s+)?|\s+and\s+)/i
 const MAX_JOINED_PARTS = 4
-const MAX_QUANTITY = 99
 
 const FINISHES: readonly (readonly [CardFinish, string, RegExp])[] = [
   ["nonfoil", "nonfoil", /[\s(*]+non[- ]?foil[)*]*$/i],
@@ -58,12 +58,12 @@ function readDetails(text: string, find: FindPrintings): WantLine | undefined {
 function readCard(text: string, find: FindPrintings): WantLine | undefined {
   const asked = text.replace(LEAD_IN, "").trim()
   if (asked.length < 2) return undefined
-  const whole = readDetails(asked, find)
+  const whole = readDetails(text, find) ?? readDetails(asked, find)
   if (whole) return whole
   const counted = QUANTITY.exec(asked)
   const card = counted && readDetails(counted[2], find)
   if (card?.kind !== "card") return undefined
-  const quantity = Math.min(MAX_QUANTITY, Math.max(1, Number(counted?.[1])))
+  const quantity = Math.min(MAX_TRADE_OFFER_QUANTITY, Math.max(1, Number(counted?.[1])))
   return { ...card, want: { ...card.want, quantity } }
 }
 

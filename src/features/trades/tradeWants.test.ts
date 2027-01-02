@@ -9,6 +9,7 @@ const CARDS: Record<string, string[]> = {
   "Sword of Fire and Ice": ["2xm"],
   "Jace, the Mind Sculptor": ["wwk"],
   "Foil": ["ulg"],
+  "Need for Speed": ["tmp"],
 }
 
 function find(name: string) {
@@ -52,6 +53,17 @@ describe("trade wants", () => {
       { name: "Sol Ring", quantity: 2, setCode: "cmr", finish: "foil" },
       { name: "Foil", quantity: 1 },
     ])
+  })
+
+  it("keeps a name that starts like a request", () => {
+    expect(read("need for speed, i need sol ring")).toMatchObject([
+      { name: "Need for Speed" },
+      { name: "Sol Ring" },
+    ])
+  })
+
+  it("keeps large quantities", () => {
+    expect(read("999 sol ring")).toMatchObject([{ quantity: 999 }])
   })
 
   it("leaves what it can't match for the player to search", () => {

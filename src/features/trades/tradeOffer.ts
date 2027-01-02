@@ -8,6 +8,7 @@ import {
   findCollectionEntries,
   listBinders,
   listCollectionEntries,
+  type StoredCollectionEntry,
 } from "@/features/collection/collectionStore"
 import { collectionTotals } from "@/features/collection/collectionView"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
@@ -87,6 +88,15 @@ export function tradePlaces(game: string): TradePlace[] {
 export const chosenPlaces = (places: readonly TradePlace[], draft: TradeDraft) =>
   places.filter(({ id, name }) => (draft.places ? draft.places.includes(id) : /trade/i.test(name)))
 
+const statedPrinting = (entry: StoredCollectionEntry) =>
+  entry.printingUnconfirmed
+    ? { printingId: "", setCode: "", collectorNumber: "" }
+    : {
+        printingId: entry.printingId,
+        setCode: entry.setCode,
+        collectorNumber: entry.collectorNumber,
+      }
+
 export function offeredCards(game: string, places: readonly string[]) {
   const known = binderIds()
   const merged = new Map<string, TradeOfferCard>()
@@ -96,7 +106,8 @@ export function offeredCards(game: string, places: readonly string[]) {
   for (const entry of stored.flatMap(({ binderId }) =>
     listCollectionEntries({ game, binderId: binderId ?? null }),
   )) {
-    const key = copyKey(entry).join(":")
+    const printing = statedPrinting(entry)
+    const key = copyKey({ ...entry, ...printing }).join(":")
     const same = merged.get(key)
     if (same) {
       same.quantity = Math.min(MAX_TRADE_OFFER_QUANTITY, same.quantity + entry.quantity)
@@ -107,9 +118,7 @@ export function offeredCards(game: string, places: readonly string[]) {
     merged.set(key, {
       name: entry.name,
       cardId: entry.cardId,
-      printingId: entry.printingId,
-      setCode: entry.setCode,
-      collectorNumber: entry.collectorNumber,
+      ...printing,
       finish: entry.finish,
       condition: entry.condition,
       language: entry.language,
@@ -194,7 +203,7 @@ function withKeys<T>(rows: readonly T[], keyOf: (row: T) => readonly (string | u
 
 const copyKey = (
   copy: Pick<TradePick, "cardId" | "printingId" | "setCode" | "finish" | "condition" | "language">,
-) => [copy.printingId ?? copy.cardId, copy.setCode, copy.finish, copy.condition, copy.language]
+) => [copy.printingId || copy.cardId, copy.setCode, copy.finish, copy.condition, copy.language]
 
 export function yourPicks(
   game: string,
@@ -208,23 +217,28 @@ export function yourPicks(
     )
   const builtDecks = new Set(listBinders("deck").map(({ id }) => id))
   const remaining = new Map<string, number>()
-  const allocate = (want: TradeOfferWant): Omit<TradePick, "key">[] => {
+  const fits = (want: TradeOfferWant, entry: StoredCollectionEntry) =>
+    (!want.setCode || statedPrinting(entry).setCode.toLowerCase() === want.setCode) &&
+    (!want.finish || entry.finish === want.finish)
+  const picks = wants.flatMap((want): Omit<TradePick, "key">[] => {
     const cardIds = new Set([
       want.cardId,
       ...listCardPrintings(game, { name: want.name }).map(({ cardId }) => cardId),
     ])
     const copies = findCollectionEntries(game, "cardId", [...cardIds])
-      .filter(
-        (entry) =>
-          (!want.setCode || entry.setCode.toLowerCase() === want.setCode) &&
-          (!want.finish || entry.finish === want.finish),
-      )
+      .filter((entry) => fits(want, entry))
       .map((entry) => ({
         entry,
         inDeck: entry.binderId !== undefined && builtDecks.has(entry.binderId),
+        wantedBy: wants.filter((other) => other.name === want.name && fits(other, entry)).length,
         priceCents: unitRetailCents(game, entry),
       }))
-      .sort((a, b) => Number(a.inDeck) - Number(b.inDeck) || a.priceCents - b.priceCents)
+      .sort(
+        (a, b) =>
+          Number(a.inDeck) - Number(b.inDeck) ||
+          a.wantedBy - b.wantedBy ||
+          a.priceCents - b.priceCents,
+      )
     let needed = want.quantity
     const offered: Omit<TradePick, "key">[] = []
     for (const { entry, inDeck, priceCents } of copies) {
@@ -236,9 +250,7 @@ export function yourPicks(
       offered.push({
         name: entry.name,
         cardId: entry.cardId,
-        printingId: entry.printingId,
-        setCode: entry.setCode,
-        collectorNumber: entry.collectorNumber,
+        ...statedPrinting(entry),
         finish: entry.finish,
         condition: entry.condition,
         language: entry.language,
@@ -250,14 +262,8 @@ export function yourPicks(
       })
     }
     return offered.length ? offered : [{ ...want, owned: false, suggested: 0 }]
-  }
-  const strictness = (want: TradeOfferWant) => Number(!!want.setCode) + Number(!!want.finish)
-  const strictestFirst = [...wants].sort((a, b) => strictness(b) - strictness(a))
-  const allocated = new Map(strictestFirst.map((want) => [want, allocate(want)]))
-  return withKeys(
-    wants.flatMap((want) => allocated.get(want) ?? []),
-    copyKey,
-  )
+  })
+  return withKeys(picks, copyKey)
 }
 
 export function theirPicks(
