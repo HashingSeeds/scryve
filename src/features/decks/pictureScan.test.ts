@@ -40,6 +40,12 @@ const PRINTINGS = [
   printing("Sol Ring", "plst", "CMD-261"),
   printing("Mind Stone", "ddd", "4"),
   printing("Mind Rock", "eee", "5"),
+  printing("Eject the Warp Core", "fff", "105"),
+  printing("Warp Core", "fff", "274"),
+  printing("Blood Crypt", "ggg", "7"),
+  printing("Blood Crypt // Blood Crypt", "sld", "8"),
+  printing("Boss's Orders", "hhh", "9"),
+  printing("Boss's Orders (Giovanni)", "hhh", "10"),
 ]
 const context: ScanSessionContext = {
   game: "mtg",
@@ -88,7 +94,7 @@ function scan(frames: Frame[], ctx = context) {
     const read = readScanFrame({
       game: "mtg",
       profile: "magic",
-      nameIndex: cardNameIndex(["Sol Ring", "Mind Stone", "Mind Rock"]),
+      nameIndex: cardNameIndex([...new Set(PRINTINGS.map(({ name }) => name))]),
       photo,
       framing: {
         view: { width: 630, height: 880 },
@@ -175,6 +181,25 @@ it("believes a sure picture over a roughly read name", () => {
   const picture = looksLike({ "ddd-4": 0.8, "eee-5": 0.4 })
   const { adds } = scan(Array(3).fill({ top: ["Mind Rocke"], picture }))
   expect(adds).toMatchObject([{ name: "Mind Stone" }])
+})
+
+it("believes a sure picture over a title that is only part of its card's name", () => {
+  const picture = looksLike({ "fff-105": 0.7, "fff-274": 0.4 })
+  const whole = { top: ["Eject the Warp Core"], bottom: ["C 0105", "FFF • EN"], picture }
+  const cut = { top: ["Warp Core"], bottom: ["FFF • EN"], picture }
+  expect(scan([whole, cut, cut, whole]).adds).toMatchObject([{ name: "Eject the Warp Core" }])
+  const shown = looksLike({ "fff-274": 0.7, "fff-105": 0.4 })
+  expect(scan([{ ...cut, picture: shown }]).adds).toMatchObject([{ name: "Warp Core" }])
+})
+
+it.each([
+  ["Blood Crypt", "sld-8"],
+  ["Boss's Orders", "hhh-10"],
+])("keeps the whole title %s when the catalog's name only adds to it", (title, id) => {
+  const picture = looksLike({ [id]: 0.7, "ddd-4": 0.4 })
+  const bare = { top: [title] }
+  const pictured = { ...bare, picture }
+  expect(scan([bare, pictured, pictured, bare]).adds).toHaveLength(1)
 })
 
 it("keeps a roughly read name that the printed code confirms", () => {

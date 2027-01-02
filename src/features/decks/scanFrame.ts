@@ -151,6 +151,13 @@ function printsCode(printing: CatalogPrinting, hint: CollectorHint) {
   )
 }
 
+function isPartOfName(name: string, longer: string) {
+  // why: the catalog adds these to the printed title, as in "Blood Crypt // Blood Crypt", "Boss's Orders [Ghetsis]" and "Boss's Orders (Giovanni)".
+  if (/\/\/|[[(]/.test(longer)) return false
+  const [part, whole] = [normalizePrintingName(name), normalizePrintingName(longer)]
+  return part !== whole && ` ${whole} `.includes(` ${part} `)
+}
+
 export function readScanFrame(input: {
   game: string
   profile: CollectorScanProfile
@@ -254,10 +261,13 @@ export function readScanFrame(input: {
       .findPrintingsByName(game, normalizePrintingName(textRead.name))
       .some((printing) => printsCode(printing, printedCode))
   // why: a sure picture also outranks a name matched only roughly, where one misread letter can name another card. Tokens share pictures with the cards that make them, so only text names one.
+  const sureName =
+    codeConfirmsName || outsideCatalog || frameHint.isToken ? undefined : input.pictureName?.()
+  // why: glare or a moving card can hide part of a title, and what is left can be another card's whole name ("Warp Core" of "Eject the Warp Core").
   const pictureName =
-    textRead?.similarity === 1 || codeConfirmsName || outsideCatalog || frameHint.isToken
+    textRead?.similarity === 1 && !(sureName && isPartOfName(textRead.name, sureName))
       ? undefined
-      : input.pictureName?.()
+      : sureName
   // why: below the fast gate, so a card only its picture named still needs a second frame that agrees.
   const pictureRead =
     pictureName && tokenPrintedName(pictureName) === undefined
