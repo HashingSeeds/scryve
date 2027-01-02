@@ -81,73 +81,79 @@ const systems = {
   },
   // Choices in the card filter dialog, under the filter they belong to.
   cardFilterOption: {
-    // The six Disney Lorcana ink colors, as Ravensburger names them on cards in your language.
-    // fr: Ravensburger's official names: Ambre, Améthyste, Émeraude, Rubis, Saphir, Acier.
-    ink: {
-      Amber: "Amber",
-      Amethyst: "Amethyst",
-      Emerald: "Emerald",
-      Ruby: "Ruby",
-      Sapphire: "Sapphire",
-      Steel: "Steel",
+    lorcana: {
+      // The six Disney Lorcana ink colors, as Ravensburger names them on cards in your language.
+      // fr: Ravensburger's official names: Ambre, Améthyste, Émeraude, Rubis, Saphir, Acier.
+      ink: {
+        Amber: "Amber",
+        Amethyst: "Amethyst",
+        Emerald: "Emerald",
+        Ruby: "Ruby",
+        Sapphire: "Sapphire",
+        Steel: "Steel",
+      },
+      // A Disney Lorcana card that can, or can't, be put into the inkwell to pay for other cards.
+      inkwell: {
+        inkable: "Inkable",
+        uninkable: "Uninkable",
+      },
     },
-    // A Disney Lorcana card that can, or can't, be put into the inkwell to pay for other cards.
-    inkwell: {
-      inkable: "Inkable",
-      uninkable: "Uninkable",
+    fab: {
+      // The color strip on a Flesh and Blood card: red pitches for 1 resource, yellow for 2, blue for 3.
+      pitch: {
+        Red: "Red",
+        Yellow: "Yellow",
+        Blue: "Blue",
+      },
+      // Flesh and Blood hero classes, as printed on cards in your language. Generic cards go in any deck.
+      class: {
+        Generic: "Generic",
+        Adjudicator: "Adjudicator",
+        Assassin: "Assassin",
+        Bard: "Bard",
+        Brute: "Brute",
+        Guardian: "Guardian",
+        Illusionist: "Illusionist",
+        Mechanologist: "Mechanologist",
+        Merchant: "Merchant",
+        Necromancer: "Necromancer",
+        Ninja: "Ninja",
+        Pirate: "Pirate",
+        Ranger: "Ranger",
+        Runeblade: "Runeblade",
+        Shapeshifter: "Shapeshifter",
+        Thief: "Thief",
+        Warrior: "Warrior",
+        Wizard: "Wizard",
+      },
     },
-    // The color strip on a Flesh and Blood card: red pitches for 1 resource, yellow for 2, blue for 3.
-    pitch: {
-      Red: "Red",
-      Yellow: "Yellow",
-      Blue: "Blue",
-    },
-    // Flesh and Blood hero classes, as printed on cards in your language. Generic cards go in any deck.
-    class: {
-      Generic: "Generic",
-      Adjudicator: "Adjudicator",
-      Assassin: "Assassin",
-      Bard: "Bard",
-      Brute: "Brute",
-      Guardian: "Guardian",
-      Illusionist: "Illusionist",
-      Mechanologist: "Mechanologist",
-      Merchant: "Merchant",
-      Necromancer: "Necromancer",
-      Ninja: "Ninja",
-      Pirate: "Pirate",
-      Ranger: "Ranger",
-      Runeblade: "Runeblade",
-      Shapeshifter: "Shapeshifter",
-      Thief: "Thief",
-      Warrior: "Warrior",
-      Wizard: "Wizard",
-    },
-    // One Piece Card Game card colors.
-    color: {
-      Red: "Red",
-      Green: "Green",
-      Blue: "Blue",
-      Purple: "Purple",
-      Black: "Black",
-      Yellow: "Yellow",
-    },
-    // One Piece Card Game card categories, as printed on cards in your language. Stage is a place card, such as a ship or an island.
-    // ja: Bandai's official terms: リーダー, キャラクター, イベント, ステージ.
-    category: {
-      Leader: "Leader",
-      Character: "Character",
-      Event: "Event",
-      Stage: "Stage",
-    },
-    // One Piece Card Game attributes: how a character fights.
-    // ja: Bandai's official terms, one kanji each: 斬, 打, 射, 特, 知.
-    attribute: {
-      Slash: "Slash",
-      Strike: "Strike",
-      Ranged: "Ranged",
-      Special: "Special",
-      Wisdom: "Wisdom",
+    onepiece: {
+      // One Piece Card Game card colors.
+      color: {
+        Red: "Red",
+        Green: "Green",
+        Blue: "Blue",
+        Purple: "Purple",
+        Black: "Black",
+        Yellow: "Yellow",
+      },
+      // One Piece Card Game card categories, as printed on cards in your language. Stage is a place card, such as a ship or an island.
+      // ja: Bandai's official terms: リーダー, キャラクター, イベント, ステージ.
+      category: {
+        Leader: "Leader",
+        Character: "Character",
+        Event: "Event",
+        Stage: "Stage",
+      },
+      // One Piece Card Game attributes: how a character fights.
+      // ja: Bandai's official terms, one kanji each: 斬, 打, 射, 特, 知.
+      attribute: {
+        Slash: "Slash",
+        Strike: "Strike",
+        Ranged: "Ranged",
+        Special: "Special",
+        Wisdom: "Wisdom",
+      },
     },
   },
   // Magic card rarities, as printed on cards and used in search filters.

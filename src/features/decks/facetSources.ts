@@ -1,17 +1,12 @@
-import {
-  isScryfallGame,
-  supportsLocalCatalog,
-  type LocalFacetCard,
-} from "@/features/rules/localCards"
-
 import type { CardSource, FilterField } from "./cardFilters"
 import { stat } from "./cardSources"
-import type { LocalCardGame } from "../../../convex/lib/localCards"
-import type {
-  FabCardFilterId,
-  LorcanaCardFilterId,
-  OnePieceCardFilterId,
-} from "../../../convex/lib/systems"
+import type { FacetCardGame, LocalFacetCard } from "../../../convex/lib/localCards"
+import type { SYSTEMS } from "../../../convex/lib/systems"
+
+type FilterFields<Game extends FacetCardGame> = Record<
+  (typeof SYSTEMS)[Game]["cardFilters"][number]["id"],
+  FilterField<LocalFacetCard>
+>
 
 const list = (facet: string, separator = ", ") => ({
   read: ({ facets }: LocalFacetCard) => facets.get(facet)?.split(separator),
@@ -46,7 +41,7 @@ const LORCANA_FIELDS = {
     read: ({ category, facets }) =>
       category === "Character" ? facets.get("subtypes")?.split(" • ") : undefined,
   },
-} satisfies Record<LorcanaCardFilterId, FilterField<LocalFacetCard>>
+} satisfies FilterFields<"lorcana">
 
 const FAB_FIELDS = {
   pitch: { keys: ["pitch"], aliases: { 1: "red", 2: "yellow", 3: "blue" }, ...list("color") },
@@ -65,7 +60,7 @@ const FAB_FIELDS = {
         ?.split(", ")
         .map((keyword) => keyword.replace(/ (?:\d+|X)$/, "")),
   },
-} satisfies Record<FabCardFilterId, FilterField<LocalFacetCard>>
+} satisfies FilterFields<"fab">
 
 const ONEPIECE_FIELDS = {
   color: { keys: ["c", "color"], ...list("color") },
@@ -79,19 +74,11 @@ const ONEPIECE_FIELDS = {
   attribute: { keys: ["attr", "attribute"], ...list("attributes") },
   type: { keys: ["t", "type"], ...list("types") },
   keyword: { keys: ["kw", "keyword"], ...list("keywords") },
-} satisfies Record<OnePieceCardFilterId, FilterField<LocalFacetCard>>
+} satisfies FilterFields<"onepiece">
 
-const FACET_SOURCES: Partial<Record<LocalCardGame, CardSource<LocalFacetCard>>> = {
+/** why: free of React Native, so the card file build can check each filter against real cards. */
+export const FACET_SOURCES = {
   lorcana: new Map(Object.entries(LORCANA_FIELDS)),
   fab: new Map(Object.entries(FAB_FIELDS)),
   onepiece: new Map(Object.entries(ONEPIECE_FIELDS)),
-}
-
-/** why: games other than Magic filter on the offline card file, which web doesn't keep. */
-export function facetSource(game: string) {
-  return supportsLocalCatalog(game) ? FACET_SOURCES[game] : undefined
-}
-
-export function hasCardFilters(game: string) {
-  return isScryfallGame(game) || facetSource(game) !== undefined
-}
+} satisfies Record<FacetCardGame, CardSource<LocalFacetCard>>

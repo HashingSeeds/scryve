@@ -12,14 +12,16 @@ import type { CatalogCard } from "../../../convex/lib/games/cards"
 import {
   decodeLocalCard,
   isLocalCardGame,
+  type FacetCardGame,
   type KeywordReminder,
   type LocalCard,
   type LocalCardGame,
+  type LocalFacetCard,
   localCardsKeywordReminders,
   localCardsUrl,
   localCardsVersion,
   localCardToCatalogCard,
-  parseLocalFacets,
+  localFacetCard,
 } from "../../../convex/lib/localCards"
 import { buildMagicKeywordReminders, textSearchKey } from "../../../convex/lib/magicDataset"
 import { systemDefinition } from "../../../convex/lib/systems"
@@ -272,7 +274,7 @@ export function useLocalCardSearch(game: string, query: string, limit = SEARCH_L
   }, [game, query, imported, limit])
 }
 
-export function supportsLocalCatalog(game: string): game is LocalCardGame {
+export function supportsLocalCatalog(game: string): game is FacetCardGame {
   return (
     RULES_TEXT_IN_APP &&
     isLocalCardGame(game) &&
@@ -311,16 +313,6 @@ export function useLocalCatalogReady(game: string): boolean {
   return useLocalCatalogStatus(game) === "ready"
 }
 
-const LEGALITY = "legality:"
-
-export type LocalFacetCard = {
-  cardId: string
-  nameKey: string
-  category?: string
-  facets: ReadonlyMap<string, string>
-  legalFormats: readonly string[]
-}
-
 export type LocalFacetCards = {
   game: string
   cards: readonly LocalFacetCard[]
@@ -335,20 +327,12 @@ async function readFacetCards(game: LocalCardGame): Promise<LocalFacetCards> {
   const byName = new Map<string, LocalFacetCard[]>()
   for (const [index, { cardId, nameKey, category, facets: json }] of rows.entries()) {
     if (index && index % FACET_SLICE_CARDS === 0) await nextSlice()
-    const facets = new Map(
-      parseLocalFacets(json ?? undefined).map(({ key, value }) => [key, value] as const),
-    )
-    const card: LocalFacetCard = {
+    const card = localFacetCard({
       cardId,
       nameKey,
       category: category ?? undefined,
-      facets,
-      legalFormats: [...facets].flatMap(([key, status]) =>
-        key.startsWith(LEGALITY) && (status === "legal" || status === "restricted")
-          ? [key.slice(LEGALITY.length)]
-          : [],
-      ),
-    }
+      facets: json ?? undefined,
+    })
     cards.push(card)
     const named = byName.get(nameKey)
     if (named) named.push(card)
