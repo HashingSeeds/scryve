@@ -2,7 +2,7 @@ import { makeConvexTest, type ConvexTestHarness } from "../test/convexTest"
 import { api, internal } from "./_generated/api"
 import type { Id } from "./_generated/dataModel"
 import { deleteAccountFeedback } from "./feedback"
-import { feedbackCard } from "./lib/feedback"
+import { feedbackCard, rakazoItem } from "./lib/feedback"
 
 const ME = "a".repeat(64)
 const OTHER = "b".repeat(64)
@@ -603,6 +603,21 @@ describe("feedback", () => {
     expect(thread?.request.unread).toBe(true)
   })
 
+  it("gives installed apps and Rakazo a kind when the player chose none", async () => {
+    const t = makeConvexTest()
+    const requestId = await t.mutation(api.feedback.submit, {
+      key: ME,
+      body: "Timer drifts",
+      includeAccount: false,
+    })
+    expect(await t.query(api.feedback.mine, { key: ME })).toMatchObject([{ kind: "feature" }])
+    const request = (await t.run((ctx) => ctx.db.get(requestId)))!
+    expect(rakazoItem({ request, messages: [] })).toMatchObject({
+      kind: "feature",
+      title: "Message: Timer drifts",
+    })
+  })
+
   it("tells automated updates apart from written replies", async () => {
     const t = makeConvexTest()
     const requestId = await t.mutation(api.feedback.submit, {
@@ -625,7 +640,6 @@ describe("feedback", () => {
       issues: [12],
     })
     expect(await status()).toBe("fixed")
-    // why: threads from before these fields only have their messages to go by.
     await t.run(async (ctx) => {
       await ctx.db.patch(requestId, { repliedLast: undefined })
       await ctx.db.insert("feedbackMessages", {

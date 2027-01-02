@@ -120,7 +120,6 @@ async function ownItem(ctx: QueryCtx, request: Doc<"feedbackRequests">) {
   const repliedLast = request.repliedLast ?? (await newestIsWrittenReply(ctx, request._id))
   return {
     _id: request._id,
-    // why: installed apps label every request with its kind, so they see an unlabeled one as a feature.
     kind: request.kind ?? "feature",
     body: request.body,
     status: feedbackStatus(request, repliedLast),

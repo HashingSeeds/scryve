@@ -128,7 +128,6 @@ const KIND_COPY = {
 
 const kindCopy = (request: Doc<"feedbackRequests">) => KIND_COPY[request.kind ?? "message"]
 
-/** why: automated messages sent before `auto` existed are only recognizable by their text. */
 export function messageAuto(message: Doc<"feedbackMessages">): FeedbackAuto | undefined {
   if (message.auto || message.from === "player") return message.auto
   const copies = [KIND_COPY.bug, KIND_COPY.feature]
@@ -220,7 +219,6 @@ export function rakazoItem({ request, messages, account }: FeedbackCardInput) {
   return {
     requestId: request._id,
     turn: playerTurn(messages),
-    // why: Rakazo has always been sent a kind; the title says when the player gave none.
     kind: request.kind ?? "feature",
     title,
     from: account ?? "Anonymous",
