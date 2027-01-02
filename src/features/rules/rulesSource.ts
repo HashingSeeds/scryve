@@ -99,7 +99,6 @@ function effectivePointer(source: RemoteTextRules, store: RulesStore) {
   return { url: live?.url ?? source.url, version: live?.version }
 }
 
-// why: a compressed download marks its ETag weak (W/"x") and the server's uncompressed check doesn't ("x"), though both name the same file.
 const sameVersion = (a: string | undefined, b: string | undefined) =>
   a?.replace(/^W\//, "") === b?.replace(/^W\//, "")
 

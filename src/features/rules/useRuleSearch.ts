@@ -91,6 +91,5 @@ export function useRuleSearch(
       clearTimeout(timer)
     }
   }, [byWords, game, installed, query, rules, source])
-  // why: reopening the app can reload the same rules or files, and word matches would flash until they're ranked again.
   return ranked && ranked.source === source && ranked.query === query ? ranked.results : byWords
 }
