@@ -1,12 +1,15 @@
 import {
   compact,
   facet,
+  fetchDatasetJson,
   finiteNumber,
   hasJapaneseScript,
   normalizeCardName,
   objectRecord,
   rankByName,
+  stringList,
   stringValue,
+  type BulkDataset,
   type CardCatalog,
   type NormalizedCard,
 } from "./cards"
@@ -210,3 +213,55 @@ export const YGOPRODECK_CATALOG = {
   imageUrl: (card) => ygoImageUrl(card.printingId, card.providerCardId, card.cardId),
   seeded: RUSH_CARDS,
 } satisfies CardCatalog
+
+const SPELL_TRAP = /^(Spell|Trap) Card$/
+
+/** why: the filters read more of a card than Convex caches, so only the card file carries these. */
+function filterFacets(card: Record<string, unknown>) {
+  const spellOrTrap = SPELL_TRAP.exec(stringValue(card.type) ?? "")?.[1]
+  const race = stringValue(card.race)
+  const kinds = stringList(card.typeline).filter((kind) => kind && kind !== race)
+  const stat = (value: unknown) => {
+    const number = finiteNumber(value)
+    // why: YGOPRODeck writes a "?" stat as -1.
+    return number !== undefined && number >= 0 ? number : undefined
+  }
+  return compact([
+    facet("cardType", spellOrTrap ?? (kinds.length ? "Monster" : undefined)),
+    facet("kinds", kinds.join(", ")),
+    facet("icon", spellOrTrap && race),
+    facet("race", kinds.length ? race : undefined),
+    facet("linkRating", card.linkval),
+    facet("scale", card.scale),
+    facet("atk", stat(card.atk)),
+    facet("def", stat(card.def)),
+    facet("banlist", objectRecord(card.banlist_info)?.ban_tcg),
+  ])
+}
+
+/** why: every card in one request, for the card file the phone filters on. Rush Duel cards are left out: their Japanese names would answer a Japanese search for the main game's cards. */
+export const YGOPRODECK_DATASET = {
+  fetch: async () => {
+    const [database] = records({ data: await fetchDatasetJson(`${BASE_URL}/checkDBVer.php`) })
+    const version = stringValue(objectRecord(database)?.database_version)
+    if (!version) throw new Error("YGOPRODeck database version is missing")
+    const payload = await fetchDatasetJson(`${BASE_URL}/cardinfo.php`)
+    return {
+      version,
+      load: () => {
+        const extra = new Map(
+          records(payload).flatMap((candidate) => {
+            const card = objectRecord(candidate)
+            return card ? [[String(card.id), filterFacets(card)] as const] : []
+          }),
+        )
+        return normalizeYgoCards(payload, DEFAULT_IMAGE_BASE_URL).map(
+          ({ game: _game, ...card }) => ({
+            ...card,
+            facets: [...card.facets, ...(extra.get(card.cardId) ?? [])],
+          }),
+        )
+      },
+    }
+  },
+} satisfies BulkDataset
