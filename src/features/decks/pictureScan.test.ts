@@ -44,6 +44,8 @@ const PRINTINGS = [
   printing("Warp Core", "fff", "274"),
   printing("Blood Crypt", "ggg", "7"),
   printing("Blood Crypt // Blood Crypt", "sld", "8"),
+  printing("Boss's Orders", "hhh", "9"),
+  printing("Boss's Orders (Giovanni)", "hhh", "10"),
 ]
 const context: ScanSessionContext = {
   game: "mtg",
@@ -190,9 +192,12 @@ it("believes a sure picture over a title that is only part of its card's name", 
   expect(scan([{ ...cut, picture: shown }]).adds).toMatchObject([{ name: "Warp Core" }])
 })
 
-it("keeps a whole title when the picture's name only repeats it", () => {
-  const picture = looksLike({ "sld-8": 0.7, "ddd-4": 0.4 })
-  const bare = { top: ["Blood Crypt"] }
+it.each([
+  ["Blood Crypt", "sld-8"],
+  ["Boss's Orders", "hhh-10"],
+])("keeps the whole title %s when the catalog's name only adds to it", (title, id) => {
+  const picture = looksLike({ [id]: 0.7, "ddd-4": 0.4 })
+  const bare = { top: [title] }
   const pictured = { ...bare, picture }
   expect(scan([bare, pictured, pictured, bare]).adds).toHaveLength(1)
 })

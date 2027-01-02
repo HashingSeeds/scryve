@@ -152,8 +152,8 @@ function printsCode(printing: CatalogPrinting, hint: CollectorHint) {
 }
 
 function isPartOfName(name: string, longer: string) {
-  // why: the catalog adds these to the printed title, as in "Blood Crypt // Blood Crypt" and "Boss's Orders [Ghetsis]".
-  if (/\/\/|\[/.test(longer)) return false
+  // why: the catalog adds these to the printed title, as in "Blood Crypt // Blood Crypt", "Boss's Orders [Ghetsis]" and "Boss's Orders (Giovanni)".
+  if (/\/\/|[[(]/.test(longer)) return false
   const [part, whole] = [normalizePrintingName(name), normalizePrintingName(longer)]
   return part !== whole && ` ${whole} `.includes(` ${part} `)
 }
