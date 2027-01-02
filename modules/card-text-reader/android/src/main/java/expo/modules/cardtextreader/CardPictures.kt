@@ -67,7 +67,7 @@ internal class CardPictures private constructor(private val bytes: ByteBuffer) {
     return if (rowLength > 0) dot(values, from, picture) / (rowLength * length) else 0f
   }
 
-  /** why: a loop this plain lets Android compile it to multiply many bytes at once. */
+  /** why: a more complex loop stops Android from multiplying many bytes at once, and no test notices the slowdown. */
   private fun dot(values: ByteArray, from: Int, picture: ByteArray): Int {
     var sum = 0
     for (i in 0 until PICTURE_SIZE) sum += values[from + i] * picture[i]

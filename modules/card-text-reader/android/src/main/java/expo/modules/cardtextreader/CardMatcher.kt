@@ -16,7 +16,7 @@ import org.tensorflow.lite.nnapi.NnApiDelegate
 internal const val MATCH_WIDTH = 320
 internal const val MATCH_HEIGHT = 448
 private const val NEAREST_COUNT = 8
-// why: on real cards a Pixel 6a's chip stays above 0.9999 of the CPU, and two different cards reach 0.94.
+// why: two different cards can reach 0.94, so a looser limit would let a chip that answers wrong through.
 private const val MIN_CHIP_AGREEMENT = 0.999
 
 internal data class ScanModelFiles(
@@ -57,13 +57,11 @@ private class PictureModel(file: File, val chip: NnApiDelegate? = null) {
   }
 }
 
-/** why: a phone's chip driver can fail, answer wrong or be slower than the CPU, so a test picture goes through both first. */
 private fun openOnChip(file: File, cache: File): PictureModel? {
   val options = NnApiDelegate.Options()
     .setUseNnapiCpu(false)
     .setAllowFp16(true)
     .setExecutionPreference(NnApiDelegate.Options.EXECUTION_PREFERENCE_SUSTAINED_SPEED)
-    // why: preparing the model for the chip takes over a second, and reopening the prepared one doesn't.
     .setCacheDir(cache.path)
     .setModelToken(file.name)
   val chip = runCatching { PictureModel(file, NnApiDelegate(options)) }.getOrNull() ?: return null
@@ -95,7 +93,6 @@ private fun cosine(a: FloatArray, b: FloatArray): Double {
 /** Turns the outlined card into numbers that sit near its catalog picture's numbers. */
 internal class CardMatcher(private val files: ScanModelFiles, chipCache: File) {
   private var model = PictureModel(files.model)
-  // why: the first time takes about two seconds, so the CPU reads cards until the chip is ready.
   private var openingChip: FutureTask<PictureModel?>? =
     FutureTask { openOnChip(files.model, chipCache) }.also { Thread(it, "scan-chip").start() }
   private val pixels = FloatArray(MATCH_WIDTH * MATCH_HEIGHT * 3)

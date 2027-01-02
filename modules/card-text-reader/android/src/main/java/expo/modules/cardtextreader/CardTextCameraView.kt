@@ -51,8 +51,7 @@ private fun msBetweenReads(heat: String) = when (heat) {
   "serious" -> 280L
   else -> 450L
 }
-// why: a fast phone would spend the time it saves on more reads and stay as hot. This counts from start to
-// start, so a phone whose reads already take longer never waits.
+// why: without a gap, fast phones spend the saved time on more reads and run hotter, which only a device run shows.
 private const val MS_BETWEEN_CARD_READS = 270L
 private val ANALYSIS_SIZE = Size(1280, 960)
 private const val DETECTION_SHORT_SIDE = 200
