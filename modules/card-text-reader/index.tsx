@@ -114,7 +114,7 @@ export type ScanModel = {
   colorRows?: number
 }
 
-// why: Android only; iPhones find the card with Apple's own finder.
+// why: until it loads, and on binaries from before it, the phone's older card finder is used.
 export type EdgeModel = {
   model: string
   reach: number

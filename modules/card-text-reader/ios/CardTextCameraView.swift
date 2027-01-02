@@ -123,6 +123,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   private var readsPicture = true
   private var readEvery: TimeInterval = 0
   private var sameCard: SameCardReference?
+  private var edgeModelFile: CardEdgeModel.File?
+  private var edgeModel: CardEdgeModel?
   private var matcherReady = false
   private var colorColumns = 0
   private var colorRows = 0
@@ -640,6 +642,14 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     }
   }
 
+  func setEdgeModel(_ file: CardEdgeModel.File?) {
+    frames.async { [weak self] in
+      guard let self, self.edgeModelFile != file else { return }
+      self.edgeModelFile = file
+      self.edgeModel = file.flatMap(CardEdgeModel.init)
+    }
+  }
+
   func setReadsPicture(_ enabled: Bool) {
     frames.async { [weak self] in self?.readsPicture = enabled }
   }
@@ -680,6 +690,12 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   }
 
   private func detect(_ buffer: CVPixelBuffer, aspect: CGFloat) -> (CardQuad?, [[String: Any]]) {
+    if let edgeModel, let guide = guideInPicture() {
+      guard let quad = edgeModel.find(buffer, guide: guide).map(inVision) else { return (nil, []) }
+      return (
+        rejection(quad, aspect: aspect) == nil ? quad : nil, [describe(quad, aspect: aspect)]
+      )
+    }
     let request = VNDetectRectanglesRequest()
     // why: MTG cards are 63x88 (0.716); the range allows for the card being tilted.
     request.minimumAspectRatio = 0.55
@@ -780,6 +796,25 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       self?.outline.path = path
       CATransaction.commit()
     }
+  }
+
+  /// Takes corners in the upright picture's pixels, from its top left.
+  private func inVision(_ corners: [CGPoint]) -> CardQuad {
+    let points = corners.map {
+      CGPoint(x: $0.x / imageSize.width, y: 1 - $0.y / imageSize.height)
+    }
+    return CardQuad(
+      topLeft: points[0], topRight: points[1], bottomRight: points[2], bottomLeft: points[3])
+  }
+
+  /// The guide in the upright picture's pixels, undoing `onScreen`.
+  private func guideInPicture() -> CGRect? {
+    guard let guide, guide.width > 0, viewSize.width > 0, viewSize.height > 0 else { return nil }
+    let scale = max(viewSize.width / imageSize.width, viewSize.height / imageSize.height)
+    return CGRect(
+      x: (guide.minX - (viewSize.width - imageSize.width * scale) / 2) / scale,
+      y: (guide.minY - (viewSize.height - imageSize.height * scale) / 2) / scale,
+      width: guide.width / scale, height: guide.height / scale)
   }
 
   private func onScreen(_ points: [CGPoint]) -> [CGPoint] {

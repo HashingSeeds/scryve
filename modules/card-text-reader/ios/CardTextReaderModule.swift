@@ -7,6 +7,12 @@ struct ScanModelRecord: Record {
   @Field var colorRows = 0
 }
 
+struct EdgeModelRecord: Record {
+  @Field var model: URL = URL(fileURLWithPath: "/")
+  @Field var reach: Double = 0
+  @Field var minScore: Double = 1
+}
+
 public class CardTextReaderModule: Module {
   // why: a generator kept alive and prepared plays at once; one made per tap can lag or drop
   // while the camera and text reading keep the phone busy.
@@ -162,6 +168,12 @@ public class CardTextReaderModule: Module {
         view.setScanModel(model.map {
           CardMatcher.Files(
             model: $0.model, cards: $0.cards, colorColumns: $0.colorColumns, colorRows: $0.colorRows)
+        })
+      }
+
+      Prop("edgeModel") { (view: CardTextCameraView, model: EdgeModelRecord?) in
+        view.setEdgeModel(model.map {
+          CardEdgeModel.File(model: $0.model, reach: $0.reach, minScore: Float($0.minScore))
         })
       }
 

@@ -35,6 +35,10 @@ module.exports = {
       setupFiles: ["<rootDir>/test/jestSetup.ts"],
       // why: Reanimated 4.6+ splits files into .native/.web variants and only the web ones run under Jest.
       resolver: "react-native-reanimated/jest/resolver",
+      // why: the preset stubs pictures and fonts, but not model files.
+      transform: {
+        "^.+\\.tflite$": require.resolve("@react-native/jest-preset/jest/assetFileTransformer.js"),
+      },
       // why: scripts/*.test.cjs run under node --test (test:scripts); Jest 30 matches .cjs by default.
       testPathIgnorePatterns: [
         "/node_modules/",
