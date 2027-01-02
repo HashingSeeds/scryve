@@ -5,7 +5,7 @@ import { openUrl } from "@/utils/openUrl"
 const SUPPORT_EMAIL = "mailto:support@sowinghope.how?subject=Scryve%20Support"
 const FAQS = ["restorePro", "manageSubscription", "gameTrouble", "accountPrivacy"] as const
 
-const WORD_BREAK = /[^\p{L}\p{N}]+/u
+const WORD_BREAK = /[^\p{L}\p{M}\p{N}]+/u
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u
 
 export type SupportTarget =
