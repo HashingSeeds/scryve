@@ -13,11 +13,12 @@ it("leaves a long list as it was when a row re-renders in a hidden tab", () => {
     .mockImplementation((done) => done(0, 0, size.width, size.height, 0, 0))
   const ref = createRef<ListRef>()
   const rows = Array.from({ length: 100 }, (_, index) => ({ id: `${index}`, label: "loading" }))
-  const list = (label: string) => (
+  const list = (label: string, extraData?: string) => (
     <List
       ref={ref}
       testID="list"
       data={rows.with(20, { id: "20", label })}
+      extraData={extraData}
       keyExtractor={(item) => item.id}
       estimatedItemSize={60}
       drawDistance={0}
@@ -49,6 +50,8 @@ it("leaves a long list as it was when a row re-renders in a hidden tab", () => {
   measure.mockClear()
   screen.rerender(list("loaded"))
   expect(screen.getByTestId("row-20").props.accessibilityLabel).toBe("loaded")
+  expect(drawn()).toEqual(shown)
+  screen.rerender(list("loaded", "changed"))
   expect(measure).toHaveBeenCalled()
   expect(drawn()).toEqual(shown)
 

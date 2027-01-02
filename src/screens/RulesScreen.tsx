@@ -26,7 +26,7 @@ import { CardImage } from "@/components/CardImage"
 import { CardSymbolText } from "@/components/CardSymbolText"
 import { Header, HeaderBack } from "@/components/Header"
 import { Icon } from "@/components/Icon"
-import { List } from "@/components/List"
+import { List, type ListRef } from "@/components/List"
 import { RetryableError } from "@/components/RetryableError"
 import { Screen } from "@/components/Screen"
 import { SegmentedControl } from "@/components/SegmentedControl"
@@ -289,8 +289,9 @@ export function RulesScreen({
   const activeEntry = entryKey ?? ruleId ?? "home"
   const searchField = useRef<ComponentRef<typeof TextField>>(null)
   const pendingAutoFocus = useRef(!ruleId && !glossary && !initialQuery)
-  const scrollOffsets = useRef(new Map<string, number>())
-  const savedScrollOffset = scrollOffsets.current.get(activeEntry)
+  const list = useRef<ListRef>(null)
+  // why: a fresh list only guesses the height of rows above the screen, so a pixel offset lands on the wrong rule.
+  const scrollPositions = useRef(new Map<string, { index: number; viewOffset: number }>())
   const section = rules && ruleId ? findRules(rules, ruleId)?.section : undefined
   const anchoredEndSpace = useMemo(
     () => (targetIndex > 0 ? { anchorIndex: targetIndex } : undefined),
@@ -298,10 +299,9 @@ export function RulesScreen({
   )
   const initialScrollIndex = useMemo(
     () =>
-      savedScrollOffset === undefined && targetIndex > 0
-        ? { index: targetIndex, viewPosition: 0 }
-        : undefined,
-    [savedScrollOffset, targetIndex],
+      scrollPositions.current.get(activeEntry) ??
+      (targetIndex > 0 ? { index: targetIndex, viewPosition: 0 } : undefined),
+    [activeEntry, targetIndex],
   )
   useEffect(() => {
     setPeek(undefined)
@@ -833,6 +833,7 @@ export function RulesScreen({
 
   const listNode = rules ? (
     <List
+      ref={list}
       key={activeEntry}
       testID="rules-list"
       style={$flex}
@@ -843,10 +844,15 @@ export function RulesScreen({
       getItemType={(row) => row.kind}
       anchoredEndSpace={anchoredEndSpace}
       initialScrollIndex={initialScrollIndex}
-      initialScrollOffset={savedScrollOffset}
       scrollEventThrottle={100}
-      onScroll={(event) => {
-        scrollOffsets.current.set(activeEntry, event.nativeEvent.contentOffset.y)
+      onScroll={() => {
+        const state = list.current?.getState()
+        if (!state || state.start < 0) return
+        const index = state.start
+        scrollPositions.current.set(activeEntry, {
+          index,
+          viewOffset: state.positionAtIndex(index) - state.scroll,
+        })
       }}
       keyExtractor={(row) => row.key}
       renderItem={renderRow}

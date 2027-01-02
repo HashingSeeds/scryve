@@ -126,7 +126,7 @@
     "@expo/dom-webview": "~58.0.2",
     "@expo/metro-runtime": "~58.0.19",
     "@expo/ui": "~58.0.30",
-    "@legendapp/list": "3.6.0",
+    "@legendapp/list": "4.0.0-next.13",
     "@legendapp/state": "3.0.0-beta.48",
     "@sentry/react-native": "~8.37.0",
     "buffer": "5.7.1",

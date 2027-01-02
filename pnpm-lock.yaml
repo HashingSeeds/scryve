@@ -5,9 +5,6 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@legendapp/list@3.6.0':
-    hash: f5ece39aba460f141ec47f63ad802e6e154dd82cc2b4261aa358fa743618b70d
-    path: js-patches/@legendapp__list@3.6.0.patch
   convex-test@0.0.54:
     hash: 603159f4f117038e3e1e842a4d83225680152d2729d59f809777d4f77693e0c2
     path: js-patches/convex-test@0.0.54.patch
@@ -50,8 +47,8 @@ importers:
         specifier: ~58.0.30
         version: 58.0.30(@babel/core@7.29.7)(expo@58.1.4)(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.14.0(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
       '@legendapp/list':
-        specifier: 3.6.0
-        version: 3.6.0(patch_hash=f5ece39aba460f141ec47f63ad802e6e154dd82cc2b4261aa358fa743618b70d)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
+        specifier: 4.0.0-next.13
+        version: 4.0.0-next.13(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
       '@legendapp/state':
         specifier: 3.0.0-beta.48
         version: 3.0.0-beta.48(expo-sqlite@58.0.19(expo@58.1.4)(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0))(react@19.3.0)
@@ -2341,13 +2338,16 @@ packages:
   '@jridgewell/trace-mapping@0.3.9':
     resolution: {integrity: sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ==}
 
-  '@legendapp/list@3.6.0':
-    resolution: {integrity: sha512-ndGQjSYdA32LWErJYbXEm4+eta+4bo0NxQO7eA3Xcvh0rXSb1mTGPbUtUkpea5w4MYciLKaE+0hoPxlMcaMtrw==}
+  '@legendapp/list@4.0.0-next.13':
+    resolution: {integrity: sha512-Y1T68F6ImkhKL23nV+pKV7QSm1MHQo2241dCzfKhee1jNAQASHq5VPni+pg+24zrspx4Fjfg9ysU7jEPKiNkIw==}
     peerDependencies:
-      react: '*'
+      '@legendapp/list-synchronous-scroll': 0.2.5
+      react: '>=18'
       react-dom: '*'
       react-native: '*'
     peerDependenciesMeta:
+      '@legendapp/list-synchronous-scroll':
+        optional: true
       react-dom:
         optional: true
       react-native:
@@ -10828,10 +10828,9 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@legendapp/list@3.6.0(patch_hash=f5ece39aba460f141ec47f63ad802e6e154dd82cc2b4261aa358fa743618b70d)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)':
+  '@legendapp/list@4.0.0-next.13(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)':
     dependencies:
       react: 19.3.0
-      use-sync-external-store: 1.6.0(react@19.3.0)
     optionalDependencies:
       react-dom: 19.3.0(react@19.3.0)
       react-native: 0.88.2(@babel/core@7.29.7)(@react-native/metro-config@0.88.2(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)

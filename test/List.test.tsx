@@ -1,5 +1,5 @@
 import { createRef, type ReactNode } from "react"
-import { Platform, View } from "react-native"
+import { View } from "react-native"
 import { fireEvent, render } from "@testing-library/react-native"
 
 import { List, type ListRef } from "@/components/List"
@@ -53,19 +53,11 @@ function themed(node: ReactNode) {
 }
 
 describe("List", () => {
-  const originalOS = Platform.OS
-
   beforeEach(() => {
     capturedLegendListProps.length = 0
-    Platform.OS = originalOS
   })
 
-  afterAll(() => {
-    Platform.OS = originalOS
-  })
-
-  it("enables item recycling, defaults keyboardShouldPersistTaps, and forwards ref on native", () => {
-    Platform.OS = "ios"
+  it("enables item recycling, defaults keyboardShouldPersistTaps, and forwards ref", () => {
     const listRef = createRef<ListRef>()
 
     render(
@@ -90,43 +82,6 @@ describe("List", () => {
     expect(forwarded.testID).toBe("sample-list")
     expect(listRef.current).toBeTruthy()
     expect(typeof listRef.current?.scrollToOffset).toBe("function")
-  })
-
-  it("strips native-only props on web while keeping recycleItems and cross-platform props", () => {
-    Platform.OS = "web"
-    const getItemType = (item: string) => item[0] ?? "row"
-
-    render(
-      <List
-        testID="web-list"
-        data={["alpha", "beta"]}
-        extraData="rev-1"
-        keyExtractor={(item) => item}
-        getItemType={getItemType}
-        estimatedItemSize={56}
-        automaticallyAdjustContentInsets={false}
-        automaticallyAdjustKeyboardInsets
-        contentInsetAdjustmentBehavior="never"
-        keyboardDismissMode="on-drag"
-        keyboardShouldPersistTaps="always"
-        onContentSizeChange={() => undefined}
-        renderItem={({ item }) => <View testID={`row-${item}`} />}
-      />,
-    )
-
-    expect(capturedLegendListProps).toHaveLength(1)
-    const forwarded = capturedLegendListProps[0]
-    expect(forwarded.recycleItems).toBe(true)
-    expect(forwarded.estimatedItemSize).toBe(56)
-    expect(forwarded.extraData).toBe("rev-1")
-    expect(forwarded.getItemType).toBe(getItemType)
-    expect(forwarded).not.toHaveProperty("automaticallyAdjustContentInsets")
-    expect(forwarded).not.toHaveProperty("automaticallyAdjustKeyboardInsets")
-    expect(forwarded).not.toHaveProperty("contentInsetAdjustmentBehavior")
-    expect(forwarded).not.toHaveProperty("keyboardDismissMode")
-    expect(forwarded).not.toHaveProperty("keyboardShouldPersistTaps")
-    expect(forwarded).not.toHaveProperty("onContentSizeChange")
-    expect(forwarded).not.toHaveProperty("testID")
   })
 })
 

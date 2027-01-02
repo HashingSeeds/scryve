@@ -9,6 +9,7 @@ import mockFile from "./mockFile"
 jest.doMock("react-native", () => {
   return Object.setPrototypeOf(
     {
+      __esModule: true,
       AccessibilityInfo: {
         ...ReactNative.AccessibilityInfo,
         announceForAccessibility: jest.fn(),
