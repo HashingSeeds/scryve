@@ -137,15 +137,15 @@ final class CardMatcher {
     let model: URL
     let coreMl: URL?
     let cards: URL
-    let colorColumns: Int
-    let colorRows: Int
+    var colorColumns: Int
+    var colorRows: Int
   }
 
   static let width = 320
   static let height = 448
   private static let nearestCount = 8
 
-  let files: Files
+  private(set) var files: Files
   private let model: PictureModel
   private var neural: NeuralPictureModel?
   private let context = CIContext(options: [.cacheIntermediates: false])
@@ -154,6 +154,16 @@ final class CardMatcher {
     guard let model = PictureModel(files.model) else { return nil }
     self.files = files
     self.model = model
+  }
+
+  /// Changes only the color grid, keeping the loaded models. False when `files` names other models.
+  func adopt(_ files: Files) -> Bool {
+    var wanted = files
+    wanted.colorColumns = self.files.colorColumns
+    wanted.colorRows = self.files.colorRows
+    guard wanted == self.files else { return false }
+    self.files = files
+    return true
   }
 
   func use(_ neural: NeuralPictureModel) { self.neural = neural }

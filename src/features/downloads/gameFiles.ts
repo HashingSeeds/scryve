@@ -128,6 +128,10 @@ export function createGameFiles({ key, published, folder, gamesPlayed }: GameFil
     }
     if (total > 0) progress(0)
     for (const file of missing) {
+      // why: everything works without the Core ML model, so a new install doesn't wait for it.
+      if (file.id === manifest.coreMl?.id) {
+        remember({ ...saved, installed: { ...manifest, coreMl: undefined } })
+      }
       // why: a cancelled download can still be writing when the next one starts, so each gets its own file.
       const partial = new File(folder!, `${file.id}-${++attempts}.part`)
       try {

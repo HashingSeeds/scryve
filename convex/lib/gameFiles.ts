@@ -23,8 +23,8 @@ export const gameFilePath = (folder: GameFilesFolder, id: string) => `${folder}/
 
 export const gameFilesIn = ({ model, coreMl, games }: GameFilesManifest) => [
   model,
-  ...(coreMl ? [coreMl] : []),
   ...Object.values(games),
+  ...(coreMl ? [coreMl] : []),
 ]
 
 export function gameFileAt(pathname: string) {

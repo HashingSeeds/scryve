@@ -629,17 +629,10 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     matching.async { [weak self] in
       guard let self, self.matcherFiles != files else { return }
       self.matcherFiles = files
-      self.matcher = files.flatMap(CardMatcher.init)
-      if let files { _ = CardPicturesFile.at(files.cards) }
-      // why: preparing the Neural Engine takes a while, so cards are matched on the CPU until it's ready.
-      if let files, let coreMl = files.coreMl, let matcher = self.matcher {
-        DispatchQueue.global(qos: .utility).async { [weak self, weak matcher] in
-          guard
-            let neural = NeuralPictureModel(coreMl), let exact = PictureModel(files.model),
-            neural.beats(exact)
-          else { return }
-          self?.matching.async { matcher?.use(neural) }
-        }
+      if files.map({ self.matcher?.adopt($0) ?? false }) != true {
+        self.matcher = files.flatMap(CardMatcher.init)
+        if let files { _ = CardPicturesFile.at(files.cards) }
+        self.prepareNeuralModel()
       }
       let ready = self.matcher != nil
       let columns = files?.colorColumns ?? 0
@@ -649,6 +642,19 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         self?.colorColumns = columns
         self?.colorRows = rows
       }
+    }
+  }
+
+  /// why: preparing the Neural Engine takes seconds, so cards are matched on the CPU until it's ready.
+  private func prepareNeuralModel() {
+    guard let matcher, let coreMl = matcher.files.coreMl else { return }
+    let model = matcher.files.model
+    DispatchQueue.global(qos: .utility).async { [weak self, weak matcher] in
+      guard
+        let neural = NeuralPictureModel(coreMl), let exact = PictureModel(model),
+        neural.beats(exact)
+      else { return }
+      self?.matching.async { matcher?.use(neural) }
     }
   }
 
