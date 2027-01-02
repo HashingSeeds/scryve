@@ -984,7 +984,6 @@ const decks = {
     // Replaces that button once the cards are saved.
     savedChecked_one: "Saved {{count}} card to {{place}}",
     savedChecked_other: "Saved {{count}} cards to {{place}}",
-    trade: "Trade",
     importExport: "Import / Export",
     importTitle: "Import or export CSV",
     importPlaceholder: "Paste Moxfield, Archidekt, or CSV list…",
@@ -1972,6 +1971,74 @@ const decks = {
     linkPullList: "Anyone with the link can mark cards as they pull.",
     // Shown on /deck/<token> when a shared deck or store pull list link has been revoked or does not exist.
     linkUnavailable: "This link is no longer available.",
+  },
+  // A trade offer: a list of cards a player wants plus the cards they'd trade away, shared as a link. Trading means swapping cards, never selling.
+  tradeOffer: {
+    // Menu item that starts a trade offer.
+    menu: "Offer a trade",
+    newTitle: "New trade",
+    // Heading over the cards the player wants to get.
+    lookingFor: "Looking for",
+    searchCards: "Search cards",
+    // Shown while the card list is still downloading, so some names can't be matched yet.
+    loadingCards: "Loading cards…",
+    // Under a wanted card when any set's version of it will do.
+    anyPrinting: "Any printing",
+    // Under a wanted card when foil or nonfoil will do.
+    anyFinish: "Any finish",
+    // Under a typed line the app couldn't match to a card. Tapping it opens card search.
+    searchForCard: "Search for this card",
+    tooManyWants: "A trade can list up to {{count}} cards you want.",
+    // Heading over the binders whose cards the player would trade away.
+    forTrade: "For trade",
+    cards_one: "{{count}} card",
+    cards_other: "{{count}} cards",
+    emptyCollection: "Add cards to your collection to offer them here.",
+    // Shown when the picked binders hold more cards than one link can carry.
+    mostValuable: "The link shows your {{count}} most valuable cards.",
+    share: "Share offer",
+    sendLink: "Send link",
+    // Heading over a QR code.
+    scanToOpen: "Scan to open this trade",
+    // {{date}} is a day, such as January 9.
+    expires: "This link works until {{date}}. Share again to update it.",
+    shareMessage: "My trade offer on Scryve: {{url}}",
+    shareFailed: "Could not share this trade.",
+    // Title of someone else's trade offer. {{name}} is a username.
+    ownersTrade: "{{name}}’s trade",
+    sharedTitle: "Trade offer",
+    ownTitle: "Your trade",
+    // Tab with the viewer's own cards that the other player wants.
+    yourCards: "Your cards",
+    // The same tab for a viewer with no collection, who taps the cards they have.
+    haveThese: "Do you have these?",
+    // Tab with the cards the other player would trade away. {{name}} is a username.
+    ownersBinder: "{{name}}’s binder",
+    theirBinder: "Their binder",
+    // On a wanted card the viewer's collection doesn't have.
+    notOwned: "Not owned",
+    // How many copies of a card are picked for the trade.
+    pickedCopies: "{{picked}} of {{quantity}}",
+    noWants: "No cards wanted.",
+    noCards: "No cards here.",
+    // Label over the value of the cards the other player gives. {{name}} is a username.
+    ownerGives: "{{name}} gives",
+    theyGive: "They give",
+    // Shown when the other player's side of the trade is worth more.
+    ownerGivesMore: "{{name}} gives {{delta}} more",
+    theyGiveMore: "They give {{delta}} more",
+    // Button that sends the viewer's picked cards to the other player as a message.
+    sendTo: "Send to {{name}}",
+    sendPicks: "Send picks",
+    // Message to the other player. {{give}} and {{receive}} are lists of card names.
+    picksMessage: "I'd trade {{give}} for your {{receive}}. {{url}}",
+    receiveMessage: "I'm interested in your {{receive}}. {{url}}",
+    giveMessage: "I have {{give}} for you. {{url}}",
+    picksCopied: "Message copied",
+    stopSharing: "Stop sharing",
+    stopTitle: "Stop sharing this trade?",
+    stopBody: "The link will stop working for everyone who has it.",
+    stopFailed: "Could not stop sharing this trade.",
   },
   // Shareable store pull list opened on /deck/<token>: a store employee checks off or scans cards as they pull them, and the owner can add found cards to their collection.
   pullList: {

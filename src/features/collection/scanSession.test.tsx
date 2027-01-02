@@ -84,6 +84,7 @@ jest.mock("@/features/decks/CardSearchScreen", () => ({
 jest.mock("./CollectionClaimPrompt", () => ({
   CollectionClaimPrompt: () => null,
 }))
+jest.mock("expo-router", () => ({ router: {} }))
 jest.mock("./TradeCalculatorModal", () => ({
   TradeCalculatorModal: () => null,
 }))

@@ -36,6 +36,7 @@ import type * as lib_appearance from "../lib/appearance.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_authConfig from "../lib/authConfig.js";
 import type * as lib_billingRateLimits from "../lib/billingRateLimits.js";
+import type * as lib_cardEffects from "../lib/cardEffects.js";
 import type * as lib_cardImageFallback from "../lib/cardImageFallback.js";
 import type * as lib_cardNameCatalog from "../lib/cardNameCatalog.js";
 import type * as lib_cardPricing from "../lib/cardPricing.js";
@@ -67,6 +68,7 @@ import type * as lib_feedback from "../lib/feedback.js";
 import type * as lib_gameEngine from "../lib/gameEngine.js";
 import type * as lib_gameEngineConvex from "../lib/gameEngineConvex.js";
 import type * as lib_gameEngineMemory from "../lib/gameEngineMemory.js";
+import type * as lib_gameFiles from "../lib/gameFiles.js";
 import type * as lib_gameLog from "../lib/gameLog.js";
 import type * as lib_gameRateLimits from "../lib/gameRateLimits.js";
 import type * as lib_gameRecap from "../lib/gameRecap.js";
@@ -122,6 +124,7 @@ import type * as lib_revenueCat from "../lib/revenueCat.js";
 import type * as lib_rulesSources from "../lib/rulesSources.js";
 import type * as lib_scryfall from "../lib/scryfall.js";
 import type * as lib_scryfallCards from "../lib/scryfallCards.js";
+import type * as lib_scryfallImages from "../lib/scryfallImages.js";
 import type * as lib_seatPass from "../lib/seatPass.js";
 import type * as lib_sync from "../lib/sync.js";
 import type * as lib_syncLimits from "../lib/syncLimits.js";
@@ -130,6 +133,7 @@ import type * as lib_systems_index from "../lib/systems/index.js";
 import type * as lib_table from "../lib/table.js";
 import type * as lib_tableModes from "../lib/tableModes.js";
 import type * as lib_teamVariants from "../lib/teamVariants.js";
+import type * as lib_tradeOffers from "../lib/tradeOffers.js";
 import type * as lib_treachery from "../lib/treachery.js";
 import type * as lib_turns from "../lib/turns.js";
 import type * as lib_twoHeadedGiant from "../lib/twoHeadedGiant.js";
@@ -146,6 +150,7 @@ import type * as revenuecat from "../revenuecat.js";
 import type * as rulesSources from "../rulesSources.js";
 import type * as storeReleases from "../storeReleases.js";
 import type * as sync from "../sync.js";
+import type * as tradeOffers from "../tradeOffers.js";
 import type * as users from "../users.js";
 
 import type {
@@ -183,6 +188,7 @@ declare const fullApi: ApiFromModules<{
   "lib/auth": typeof lib_auth;
   "lib/authConfig": typeof lib_authConfig;
   "lib/billingRateLimits": typeof lib_billingRateLimits;
+  "lib/cardEffects": typeof lib_cardEffects;
   "lib/cardImageFallback": typeof lib_cardImageFallback;
   "lib/cardNameCatalog": typeof lib_cardNameCatalog;
   "lib/cardPricing": typeof lib_cardPricing;
@@ -214,6 +220,7 @@ declare const fullApi: ApiFromModules<{
   "lib/gameEngine": typeof lib_gameEngine;
   "lib/gameEngineConvex": typeof lib_gameEngineConvex;
   "lib/gameEngineMemory": typeof lib_gameEngineMemory;
+  "lib/gameFiles": typeof lib_gameFiles;
   "lib/gameLog": typeof lib_gameLog;
   "lib/gameRateLimits": typeof lib_gameRateLimits;
   "lib/gameRecap": typeof lib_gameRecap;
@@ -269,6 +276,7 @@ declare const fullApi: ApiFromModules<{
   "lib/rulesSources": typeof lib_rulesSources;
   "lib/scryfall": typeof lib_scryfall;
   "lib/scryfallCards": typeof lib_scryfallCards;
+  "lib/scryfallImages": typeof lib_scryfallImages;
   "lib/seatPass": typeof lib_seatPass;
   "lib/sync": typeof lib_sync;
   "lib/syncLimits": typeof lib_syncLimits;
@@ -277,6 +285,7 @@ declare const fullApi: ApiFromModules<{
   "lib/table": typeof lib_table;
   "lib/tableModes": typeof lib_tableModes;
   "lib/teamVariants": typeof lib_teamVariants;
+  "lib/tradeOffers": typeof lib_tradeOffers;
   "lib/treachery": typeof lib_treachery;
   "lib/turns": typeof lib_turns;
   "lib/twoHeadedGiant": typeof lib_twoHeadedGiant;
@@ -293,6 +302,7 @@ declare const fullApi: ApiFromModules<{
   rulesSources: typeof rulesSources;
   storeReleases: typeof storeReleases;
   sync: typeof sync;
+  tradeOffers: typeof tradeOffers;
   users: typeof users;
 }>;
 

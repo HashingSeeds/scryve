@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
 import type { TextStyle, TouchableOpacityProps, ViewStyle } from "react-native"
 import { Platform, Pressable, ScrollView, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
+import { router } from "expo-router"
 import { useConvex } from "convex/react"
 import { useMMKVBoolean } from "react-native-mmkv"
 
@@ -171,7 +172,7 @@ type Menu =
       games: ReadonlySet<string>
       from: ReadonlySet<string | undefined>
     }
-  | { kind: "tradeGame" }
+  | { kind: "tradeGame"; open: (game: CollectionGame) => void }
   | { kind: "importExportGame" }
   | { kind: "pullListGame" }
 type Dialog =
@@ -570,16 +571,14 @@ function CollectionView({
       onPress: openImportExport,
     },
     {
+      id: "trade-offer",
+      label: translate("decks:tradeOffer.menu"),
+      onPress: () => openTrade(offerTrade),
+    },
+    {
       id: "trade",
-      label: translate("decks:collection.trade"),
-      onPress: () => {
-        if (scopedGame) {
-          setTradeGame(scopedGame)
-          setTradeOpen(true)
-        } else {
-          setMenu({ kind: "tradeGame" })
-        }
-      },
+      label: translate("decks:collection.tradeTitle"),
+      onPress: () => openTrade(calculateTrade),
     },
     ...(openPlace && totals.entries > 0
       ? [
@@ -629,15 +628,21 @@ function CollectionView({
         ]
       : []),
   ]
-  const tradeGameActions = (): DeckAction[] =>
+  function openTrade(open: (game: CollectionGame) => void) {
+    if (scopedGame) open(scopedGame)
+    else setMenu({ kind: "tradeGame", open })
+  }
+  const offerTrade = (id: CollectionGame) =>
+    router.push({ pathname: "/connected/trade", params: { game: id } })
+  const calculateTrade = (id: CollectionGame) => {
+    setTradeGame(id)
+    setTradeOpen(true)
+  }
+  const tradeGameActions = (open: (game: CollectionGame) => void): DeckAction[] =>
     COLLECTION_GAMES.map((id) => ({
       id: `trade-game-${id}`,
       label: collectionGameLabel(id),
-      onPress: () =>
-        closeMenu(() => {
-          setTradeGame(id)
-          setTradeOpen(true)
-        }),
+      onPress: () => closeMenu(() => open(id)),
     }))
   const importExportGameActions = (): DeckAction[] =>
     COLLECTION_GAMES.map((game) => ({
@@ -1618,7 +1623,7 @@ function CollectionView({
           menu?.kind === "move"
             ? moveActions(menu)
             : menu?.kind === "tradeGame"
-              ? tradeGameActions()
+              ? tradeGameActions(menu.open)
               : menu?.kind === "importExportGame"
                 ? importExportGameActions()
                 : menu?.kind === "pullListGame"

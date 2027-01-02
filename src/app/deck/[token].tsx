@@ -16,6 +16,7 @@ import { openSetupWithDeck } from "@/features/game/gameSetup"
 import { translate } from "@/i18n/translate"
 import { PullListScreen } from "@/screens/PullListScreen"
 import { SharedDeckScreen } from "@/screens/SharedDeckScreen"
+import { SharedTradeScreen } from "@/screens/SharedTradeScreen"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { goBack } from "@/utils/navigation"
@@ -82,6 +83,9 @@ function SharedTokenResolver({ token, access }: { token: string; access: CloudAc
         onOwned={openDeck}
       />
     )
+  }
+  if (resolved.kind === "trade") {
+    return <SharedTradeScreen trade={resolved.trade} onBack={leaveSharedDeck} />
   }
   return (
     <SharedLinkFrame status="unavailable">

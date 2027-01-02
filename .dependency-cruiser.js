@@ -46,6 +46,7 @@ const SRC_SHARED_RULES_ENTRIES = [
   "table.ts",
   "tableModes.ts",
   "teamVariants.ts",
+  "tradeOffers.ts",
   "treachery.ts",
   "turns.ts",
   "twoHeadedGiant.ts",
