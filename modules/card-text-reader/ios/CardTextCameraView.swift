@@ -629,8 +629,11 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     matching.async { [weak self] in
       guard let self, self.matcherFiles != files else { return }
       self.matcherFiles = files
-      self.matcher = files.flatMap(CardMatcher.init)
-      if let files { _ = CardPicturesFile.at(files.cards) }
+      if files.map({ self.matcher?.adopt($0) ?? false }) != true {
+        self.matcher = files.flatMap(CardMatcher.init)
+        if let files { _ = CardPicturesFile.at(files.cards) }
+        self.prepareNeuralModel()
+      }
       let ready = self.matcher != nil
       let columns = files?.colorColumns ?? 0
       let rows = files?.colorRows ?? 0
@@ -639,6 +642,18 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         self?.colorColumns = columns
         self?.colorRows = rows
       }
+    }
+  }
+
+  private func prepareNeuralModel() {
+    guard let matcher, let coreMl = matcher.files.coreMl else { return }
+    let model = matcher.files.model
+    DispatchQueue.global(qos: .utility).async { [weak self, weak matcher] in
+      guard
+        let neural = NeuralPictureModel(coreMl), let exact = PictureModel(model),
+        neural.beats(exact)
+      else { return }
+      self?.matching.async { matcher?.use(neural) }
     }
   }
 
@@ -1077,9 +1092,10 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
           return
         }
         if similarity > sameCardArtDifferentThreshold {
-          let matcher = matching.sync { self.matcher }
-          let fields = matcher?.read(
-            buffer, corners: card.corners, colorsOnly: false, includeNearest: false)
+          let fields = matching.sync {
+            self.matcher?.read(
+              buffer, corners: card.corners, colorsOnly: false, includeNearest: false)
+          }
           if
             let fields,
             let pictureHex = fields["picture"] as? String,
