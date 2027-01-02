@@ -109,6 +109,27 @@ export default {
       Warrior: "Guerrier",
       Wizard: "Sorcier",
     },
+    color: {
+      Red: "Rouge",
+      Green: "Vert",
+      Blue: "Bleu",
+      Purple: "Violet",
+      Black: "Noir",
+      Yellow: "Jaune",
+    },
+    category: {
+      Leader: "Leader",
+      Character: "Personnage",
+      Event: "Événement",
+      Stage: "Lieu",
+    },
+    attribute: {
+      Slash: "Tranchant",
+      Strike: "Frappe",
+      Ranged: "À distance",
+      Special: "Spécial",
+      Wisdom: "Sagesse",
+    },
   },
   cardRarity: {
     common: "Commune",
@@ -255,6 +276,10 @@ export default {
     pitch: "Pitch",
     class: "Classe",
     defense: "Défense",
+    color: "Couleur",
+    category: "Catégorie",
+    counter: "Contre",
+    attribute: "Attribut",
   },
   formatBlurb: {
     mtg: {

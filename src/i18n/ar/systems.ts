@@ -109,6 +109,27 @@ export default {
       Warrior: "محارب",
       Wizard: "ساحر",
     },
+    color: {
+      Red: "أحمر",
+      Green: "أخضر",
+      Blue: "أزرق",
+      Purple: "بنفسجي",
+      Black: "أسود",
+      Yellow: "أصفر",
+    },
+    category: {
+      Leader: "قائد",
+      Character: "شخصية",
+      Event: "حدث",
+      Stage: "ساحة",
+    },
+    attribute: {
+      Slash: "قطع",
+      Strike: "ضرب",
+      Ranged: "بعيد المدى",
+      Special: "خاص",
+      Wisdom: "حكمة",
+    },
   },
   cardRarity: {
     common: "شائع",
@@ -253,6 +274,10 @@ export default {
     pitch: "الشحن",
     class: "الفئة",
     defense: "الدفاع",
+    color: "اللون",
+    category: "الفئة",
+    counter: "التصدي",
+    attribute: "السمة",
   },
   formatBlurb: {
     mtg: {

@@ -109,6 +109,27 @@ export default {
       Warrior: "Guerrero",
       Wizard: "Mago",
     },
+    color: {
+      Red: "Rojo",
+      Green: "Verde",
+      Blue: "Azul",
+      Purple: "Morado",
+      Black: "Negro",
+      Yellow: "Amarillo",
+    },
+    category: {
+      Leader: "Líder",
+      Character: "Personaje",
+      Event: "Evento",
+      Stage: "Escenario",
+    },
+    attribute: {
+      Slash: "Corte",
+      Strike: "Golpe",
+      Ranged: "A distancia",
+      Special: "Especial",
+      Wisdom: "Sabiduría",
+    },
   },
   cardRarity: {
     common: "Común",
@@ -253,6 +274,10 @@ export default {
     pitch: "Pitch",
     class: "Clase",
     defense: "Defensa",
+    color: "Color",
+    category: "Categoría",
+    counter: "Contraataque",
+    attribute: "Atributo",
   },
   formatBlurb: {
     mtg: {

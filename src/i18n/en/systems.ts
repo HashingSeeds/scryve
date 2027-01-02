@@ -123,6 +123,32 @@ const systems = {
       Warrior: "Warrior",
       Wizard: "Wizard",
     },
+    // One Piece Card Game card colors.
+    color: {
+      Red: "Red",
+      Green: "Green",
+      Blue: "Blue",
+      Purple: "Purple",
+      Black: "Black",
+      Yellow: "Yellow",
+    },
+    // One Piece Card Game card categories, as printed on cards in your language. Stage is a place card, such as a ship or an island.
+    // ja: Bandai's official terms: リーダー, キャラクター, イベント, ステージ.
+    category: {
+      Leader: "Leader",
+      Character: "Character",
+      Event: "Event",
+      Stage: "Stage",
+    },
+    // One Piece Card Game attributes: how a character fights.
+    // ja: Bandai's official terms, one kanji each: 斬, 打, 射, 特, 知.
+    attribute: {
+      Slash: "Slash",
+      Strike: "Strike",
+      Ranged: "Ranged",
+      Special: "Special",
+      Wisdom: "Wisdom",
+    },
   },
   // Magic card rarities, as printed on cards and used in search filters.
   cardRarity: {
@@ -307,6 +333,15 @@ const systems = {
     class: "Class",
     // A Flesh and Blood card's defense value.
     defense: "Defense",
+    // Headings in One Piece Card Game filters.
+    color: "Color",
+    // Leader, Character, Event or Stage.
+    category: "Category",
+    // The power a card adds when discarded from hand to defend: 1,000 or 2,000.
+    // ja: Bandai's official term: カウンター.
+    counter: "Counter",
+    // Slash, Strike, Ranged, Special or Wisdom.
+    attribute: "Attribute",
   },
   formatBlurb: {
     mtg: {

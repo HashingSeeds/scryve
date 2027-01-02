@@ -109,6 +109,27 @@ export default {
       Warrior: "워리어",
       Wizard: "위자드",
     },
+    color: {
+      Red: "적색",
+      Green: "녹색",
+      Blue: "청색",
+      Purple: "자색",
+      Black: "흑색",
+      Yellow: "황색",
+    },
+    category: {
+      Leader: "리더",
+      Character: "캐릭터",
+      Event: "이벤트",
+      Stage: "스테이지",
+    },
+    attribute: {
+      Slash: "참격",
+      Strike: "타격",
+      Ranged: "사격",
+      Special: "특수",
+      Wisdom: "지혜",
+    },
   },
   cardRarity: {
     common: "커먼",
@@ -253,6 +274,10 @@ export default {
     pitch: "피치",
     class: "클래스",
     defense: "방어력",
+    color: "색상",
+    category: "종류",
+    counter: "카운터",
+    attribute: "속성",
   },
   formatBlurb: {
     mtg: {
