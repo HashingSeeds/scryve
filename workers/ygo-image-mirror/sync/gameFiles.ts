@@ -25,7 +25,7 @@ export const fileId = (bytes: Buffer) =>
 
 export async function publishGameFiles(
   folder: GameFilesFolder,
-  paths: { model: string; games: Readonly<Record<string, string>> },
+  paths: { model: string; coreMl?: string; games: Readonly<Record<string, string>> },
   options: PublishOptions,
 ) {
   const fetcher = options.fetch ?? fetch
@@ -35,15 +35,17 @@ export async function publishGameFiles(
     return { path, id: fileId(bytes), bytes: bytes.byteLength, gzip: gzipSync(bytes, { level: 9 }) }
   }
   const model = await read(paths.model)
+  const coreMl = paths.coreMl === undefined ? undefined : await read(paths.coreMl)
   const games = await Promise.all(
     Object.entries(paths.games).map(async ([game, path]) => ({ game, file: await read(path) })),
   )
   const entry = ({ id, bytes }: typeof model) => ({ id, bytes })
   const manifest: GameFilesManifest = {
     model: entry(model),
+    ...(coreMl ? { coreMl: entry(coreMl) } : {}),
     games: Object.fromEntries(games.map(({ game, file }) => [game, entry(file)])),
   }
-  const files = [model, ...games.map(({ file }) => file)]
+  const files = [model, ...(coreMl ? [coreMl] : []), ...games.map(({ file }) => file)]
   for (const { path, id, bytes, gzip } of files)
     report({ event: "game_file_built", path, id, bytes, gzipBytes: gzip.byteLength })
   if (options.dryRun) return manifest

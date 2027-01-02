@@ -109,6 +109,7 @@ export type CardCameraCapabilities = {
 
 export type ScanModel = {
   model: string
+  coreMl?: string
   cards: string
   colorColumns?: number
   colorRows?: number

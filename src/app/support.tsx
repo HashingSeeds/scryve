@@ -1,17 +1,12 @@
 import { Platform } from "react-native"
 import { router } from "expo-router"
-import { useQuery } from "convex/react"
 import Head from "expo-router/head"
 
 import { useAuthAccess } from "@/features/auth/AuthContext"
-import { useFeedbackKey } from "@/features/feedback/feedbackKey"
+import { useFeedbackSummary } from "@/features/feedback/FeedbackSummarySource"
+import { openSupport } from "@/features/feedback/supportItems"
 import { translate } from "@/i18n/translate"
 import { SupportScreen, type SupportScreenProps } from "@/screens/SupportScreen"
-import { openUrl } from "@/utils/openUrl"
-
-import { api } from "../../convex/_generated/api"
-
-const SUPPORT_EMAIL = "mailto:support@sowinghope.how?subject=Scryve%20Support"
 
 export default function SupportRoute() {
   const pageTitle = translate("account:support.pageTitle")
@@ -30,15 +25,7 @@ export default function SupportRoute() {
 }
 
 function LiveSupport() {
-  // why: opening Support shouldn't make a feedback key for someone who never sent any.
-  const key = useFeedbackKey({ create: false })
-  const mine = useQuery(api.feedback.mine, key ? { key } : {})
-  return (
-    <Support
-      unread={mine?.filter((item) => item.unread).length ?? 0}
-      hasFeedback={Boolean(mine?.length)}
-    />
-  )
+  return <Support {...useFeedbackSummary()} />
 }
 
 function StaticSupport() {
@@ -50,14 +37,7 @@ function Support(props: Pick<SupportScreenProps, "unread" | "hasFeedback">) {
     <SupportScreen
       {...props}
       onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))}
-      onYourFeedback={() => router.push("/feedback/mine")}
-      onEmailSupport={() => void openUrl(SUPPORT_EMAIL)}
-      onSuggest={({ kind, message }) =>
-        router.push({
-          pathname: "/feedback/new",
-          params: { kind, ...(message ? { message } : {}) },
-        })
-      }
+      onOpen={openSupport}
     />
   )
 }
