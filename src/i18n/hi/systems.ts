@@ -230,6 +230,35 @@ export default {
         Wisdom: "विज़डम",
       },
     },
+    gundam: {
+      color: {
+        Blue: "नीला",
+        Green: "हरा",
+        Red: "लाल",
+        White: "सफ़ेद",
+        Purple: "बैंगनी",
+      },
+      category: {
+        Unit: "यूनिट",
+        Pilot: "पायलट",
+        Command: "कमांड",
+        Base: "बेस",
+        Resource: "रिसोर्स",
+      },
+      zone: {
+        Space: "स्पेस",
+        Earth: "अर्थ",
+      },
+      keyword: {
+        "Blocker": "ब्लॉकर",
+        "Breach": "ब्रीच",
+        "First Strike": "फ़र्स्ट स्ट्राइक",
+        "High-Maneuver": "हाई-मैन्यूवर",
+        "Repair": "रिपेयर",
+        "Support": "सपोर्ट",
+        "Suppression": "सप्रेशन",
+      },
+    },
   },
   cardRarity: {
     common: "कॉमन",
@@ -395,6 +424,11 @@ export default {
     category: "कैटेगरी",
     counter: "काउंटर",
     attribute: "एट्रिब्यूट",
+    lv: "लेवल",
+    ap: "AP",
+    hitPoints: "HP",
+    zone: "ज़ोन",
+    trait: "ट्रेट",
   },
   formatBlurb: {
     mtg: {

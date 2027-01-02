@@ -459,6 +459,41 @@ export const ONEPIECE_CARD_FILTERS = [
   { id: "keyword", label: "Keywords", match: "all", options: "cards" },
 ] as const satisfies readonly CardFilterDefinition[]
 
+export const GUNDAM_CARD_FILTERS = [
+  {
+    id: "color",
+    label: "Color",
+    match: "any",
+    options: ["Blue", "Green", "Red", "White", "Purple"],
+  },
+  {
+    id: "category",
+    label: "Category",
+    match: "any",
+    options: ["Unit", "Pilot", "Command", "Base", "Resource"],
+  },
+  { id: "lv", label: "Lv.", options: "range" },
+  { id: "cost", label: "Cost", options: "range" },
+  { id: "ap", label: "AP", options: "range" },
+  { id: "hitPoints", label: "HP", options: "range" },
+  { id: "zone", label: "Zone", match: "all", options: ["Space", "Earth"] },
+  { id: "trait", label: "Trait", match: "all", options: "cards" },
+  {
+    id: "keyword",
+    label: "Keywords",
+    match: "all",
+    options: [
+      "Blocker",
+      "Breach",
+      "First Strike",
+      "High-Maneuver",
+      "Repair",
+      "Support",
+      "Suppression",
+    ],
+  },
+] as const satisfies readonly CardFilterDefinition[]
+
 export type DeckAnalysisModel = "mtg" | "pokemon" | "ygo" | "lorcana" | "fab" | "onepiece"
 
 export type OpeningHandRule = {
@@ -1256,6 +1291,7 @@ export const SYSTEMS = {
     roundClock: { minutes: 50, endOfRoundTurns: 3 },
     deckAnalysis: false,
     resultTracking: true,
+    cardFilters: GUNDAM_CARD_FILTERS,
     integration: {
       identityNamespace: "gundam-card",
       capabilities: {

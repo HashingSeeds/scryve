@@ -91,3 +91,13 @@ it("reads a dual-ink Lorcana card as both inks, and a Song as its own type", () 
   expect(finds("lorcana", "ink:steel t:action", song)).toBe(true)
   expect(finds("lorcana", "ink:ruby", song)).toBe(false)
 })
+
+it("reads a Gundam Unit by color, either of its traits, where it fights, and a Pilot's added AP", () => {
+  const unit = card(
+    { color: "Blue", level: "4", ap: "5", zone: "Space, Earth", traits: "Zeon, Newtype" },
+    { category: "Unit" },
+  )
+  expect(finds("gundam", "c:blue cat:unit lv<=4 ap>=5 zone:space t:newtype", unit)).toBe(true)
+  expect(finds("gundam", "t:titans", unit)).toBe(false)
+  expect(finds("gundam", "ap=2", card({ ap: "+2" }, { category: "Pilot" }))).toBe(true)
+})

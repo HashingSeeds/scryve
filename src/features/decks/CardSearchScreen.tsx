@@ -488,8 +488,11 @@ export function CardSearch({
   const capabilityReleased = useCapabilityReleases()
   const catalogReleased = capabilityReleased(game, "cardCatalog")
   const localCatalogStatus = useLocalCatalogStatus(game)
+  // why: Gundam has no server catalog to release; its cards come from the printings dataset and its card file.
   const facets =
-    catalogReleased && localCatalogStatus !== "unavailable" && !collection?.hideGameFilters
+    (catalogReleased || game === "gundam") &&
+    localCatalogStatus !== "unavailable" &&
+    !collection?.hideGameFilters
       ? facetSource(game)
       : undefined
   const source = searchesScryfall && !collection?.hideGameFilters ? SCRYFALL_SOURCE : facets
@@ -942,6 +945,8 @@ export function CardSearch({
   const filtersFacets = facets !== undefined && pickedFilters > 0
   // why: the card file holds English names, so a Japanese name goes to the online search and the filters narrow what it finds.
   const searchesFacets = filtersFacets && (offline || !hasJapaneseScript(text))
+  // why: Gundam's filtered results show its printings, which can arrive after the card file.
+  const gundamPrintings = game === "gundam" ? catalogSync.version : undefined
 
   useEffect(() => {
     const answeredByLocalCatalog = Boolean(
@@ -1002,15 +1007,22 @@ export function CardSearch({
     if (searchesFacets) {
       if (!facetCards) return
       const key = textSearchKey(text)
-      const ids = facetCards.cards.flatMap((card) =>
+      const matched = facetCards.cards.flatMap((card) =>
         (key || !text) &&
         card.nameKey.includes(key) &&
         matchesCardFilters(facets, card, cardFilters, picked)
           ? [card.cardId]
           : [],
       )
+      const printings =
+        game === "gundam" ? catalogDb.findPrintingsByCardIdsBatch(game, matched) : undefined
+      const ids = printings
+        ? matched.filter((id) => printings.has(id) && (inCollection || !isGundamTokenCode(id)))
+        : matched
       const pageOf = (page: number) =>
         ids.slice((page - 1) * FACET_PAGE, page * FACET_PAGE).flatMap((id) => {
+          const printing = printings?.get(id)?.[0]
+          if (printings) return printing ? [printingCard("gundam", printing)] : []
           const card = catalogDb.getLocalCard(game, id)
           if (!card || !isLocalCardGame(game)) return []
           const found = localCardToCatalogCard(game, card)
@@ -1278,6 +1290,7 @@ export function CardSearch({
     deviceId,
     priceOrder,
     nameIndex,
+    gundamPrintings,
     scansByName,
     magicCards,
     catalogReleased,

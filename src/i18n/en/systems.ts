@@ -258,6 +258,43 @@ const systems = {
         Wisdom: "Wisdom",
       },
     },
+    // Gundam Card Game terms, as Bandai prints them on cards in your language.
+    gundam: {
+      color: {
+        Blue: "Blue",
+        Green: "Green",
+        Red: "Red",
+        White: "White",
+        Purple: "Purple",
+      },
+      // Card types. A Unit is a mobile suit, a Pilot pairs with it, and a Base is a place card.
+      category: {
+        Unit: "Unit",
+        Pilot: "Pilot",
+        Command: "Command",
+        Base: "Base",
+        Resource: "Resource",
+      },
+      // Where a Unit can fight.
+      zone: {
+        Space: "Space",
+        Earth: "Earth",
+      },
+      // Keyword effects, printed on cards as <Blocker> or <Breach 3>.
+      // es: This game has no cards in your language, so keep the English keyword.
+      // fr: This game has no cards in your language, so keep the English keyword.
+      // ar: This game has no cards in your language, so keep the English keyword.
+      // hi: This game has no cards in your language, so keep the English keyword.
+      keyword: {
+        "Blocker": "Blocker",
+        "Breach": "Breach",
+        "First Strike": "First Strike",
+        "High-Maneuver": "High-Maneuver",
+        "Repair": "Repair",
+        "Support": "Support",
+        "Suppression": "Suppression",
+      },
+    },
   },
   // Magic card rarities, as printed on cards and used in search filters.
   cardRarity: {
@@ -484,6 +521,16 @@ const systems = {
     counter: "Counter",
     // Slash, Strike, Ranged, Special or Wisdom.
     attribute: "Attribute",
+    // Headings in Gundam Card Game filters. Level, as the card prints it.
+    lv: "Lv.",
+    // Attack power. Cards print "AP" in every language, so keep it.
+    ap: "AP",
+    // Hit points. Cards print "HP" in every language, so keep it.
+    hitPoints: "HP",
+    // Space or Earth.
+    zone: "Zone",
+    // Heading over traits: Zeon, Earth Federation, Newtype.
+    trait: "Trait",
   },
   formatBlurb: {
     mtg: {
