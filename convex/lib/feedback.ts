@@ -139,7 +139,10 @@ export function messageAuto(message: Doc<"feedbackMessages">): FeedbackAuto | un
 export const isWrittenReply = (message: Doc<"feedbackMessages">) =>
   message.from === "team" && !messageAuto(message)
 
-export function feedbackStatus(request: Doc<"feedbackRequests">, repliedLast: boolean) {
+export function feedbackStatus(
+  request: Doc<"feedbackRequests">,
+  repliedLast: boolean,
+): "sent" | "tracked" | "replied" | "fixed" {
   if (repliedLast) return "replied"
   if (request.fixedIn && !request.awaitingStore) return "fixed"
   return request.issue ? "tracked" : "sent"

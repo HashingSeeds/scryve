@@ -1,90 +1,53 @@
-import { useState, type ReactNode } from "react"
-import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
-import { Image, Keyboard, Pressable, View } from "react-native"
-import { Trans } from "react-i18next"
-import Svg, { Circle, Path, Rect } from "react-native-svg"
+import { useState } from "react"
+import type { TextStyle, ViewStyle } from "react-native"
+import { Keyboard, Pressable, View } from "react-native"
+import Svg, { Path } from "react-native-svg"
 
-import { PressableIcon } from "@/components/Icon"
-import { SegmentedControl } from "@/components/SegmentedControl"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
-import { Switch } from "@/components/Toggle/Switch"
 import { FeedbackLayout } from "@/features/feedback/FeedbackLayout"
-import type { FeedbackThread } from "@/features/feedback/status"
+import { feedbackStatusLabel, type FeedbackThread } from "@/features/feedback/status"
 import { formatDate, formatTime, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { decorativeSvgProps } from "@/utils/decorativeSvgProps"
 
-export const SUGGEST_KINDS = ["feature", "bug"] as const
-export type SuggestKind = (typeof SUGGEST_KINDS)[number]
-
 export interface FeedbackConversationScreenProps {
-  started: boolean
   thread: FeedbackThread | null | undefined
-  kind: SuggestKind
   draft: string
   outgoing?: string
-  screenshotUris: string[]
-  canAttach: boolean
-  picking: boolean
-  sentScreenshotUris: string[]
-  signedIn: boolean
-  includeAccount: boolean
   online: boolean
   showOffline: boolean
   error?: string
-  onKind: (kind: SuggestKind) => void
+  update?: { label: string; onPress: () => void }
   onDraft: (draft: string) => void
   onSend: () => void
-  onPickScreenshot: () => void
-  onRemoveScreenshot: (index: number) => void
-  onIncludeAccount: (included: boolean) => void
   onLinkAccount: () => void
   onSignIn: () => void
-  onOpenPrivacy: () => void
   onBack: () => void
 }
 
 export function FeedbackConversationScreen({
-  started,
   thread,
-  kind,
   draft,
   outgoing,
-  screenshotUris,
-  canAttach,
-  picking,
-  sentScreenshotUris,
-  signedIn,
-  includeAccount,
   online,
   showOffline,
   error,
-  onKind,
+  update,
   onDraft,
   onSend,
-  onPickScreenshot,
-  onRemoveScreenshot,
-  onIncludeAccount,
   onLinkAccount,
   onSignIn,
-  onOpenPrivacy,
   onBack,
 }: FeedbackConversationScreenProps) {
   const { themed } = useAppTheme()
   const request = thread?.request
   const messages = thread?.messages ?? []
-  const lastFromPlayer = messages.filter((message) => message.from === "player").at(-1)
-  const firstIsLatest = !outgoing && !lastFromPlayer
-  const canSend =
-    Boolean(draft.trim()) &&
-    online &&
-    !picking &&
-    outgoing === undefined &&
-    (!started || Boolean(request))
-  const opened = started || outgoing !== undefined
+  const lastFromPlayer = messages.findLast((message) => message.from === "player")
+  const lastFix = messages.findLast((message) => message.auto === "fixed")
+  const canSend = Boolean(draft.trim()) && online && outgoing === undefined && Boolean(request)
   // why: iOS keeps a multiline field's height when its text changes from outside, so the field is rebuilt when a send clears it or a failed send restores it, keeping the keyboard only if it was up.
   const [field, setField] = useState({ build: 0, typed: draft, focused: false })
   if (draft !== field.typed)
@@ -92,7 +55,7 @@ export function FeedbackConversationScreen({
 
   return (
     <FeedbackLayout
-      title={translate(opened ? "feedback:mine.title" : "feedback:suggest.title")}
+      title={translate("feedback:support.yourFeedback")}
       heading={false}
       chat
       onBack={onBack}
@@ -100,49 +63,13 @@ export function FeedbackConversationScreen({
         thread === null ? undefined : (
           <>
             {error ? <Text text={error} accessibilityRole="alert" size="xs" /> : null}
-            {screenshotUris.length > 0 ? (
-              <View style={themed($attachments)}>
-                {screenshotUris.map((uri, index) => (
-                  <View key={uri}>
-                    <Image
-                      source={{ uri }}
-                      style={themed($thumbnail)}
-                      accessibilityLabel={translate("feedback:suggest.selectedScreenshot")}
-                    />
-                    <PressableIcon
-                      icon="x"
-                      size={12}
-                      accessibilityRole="button"
-                      accessibilityLabel={translate("feedback:suggest.removeScreenshot")}
-                      hitSlop={10}
-                      disabled={picking}
-                      containerStyle={themed($remove)}
-                      onPress={() => onRemoveScreenshot(index)}
-                    />
-                  </View>
-                ))}
-              </View>
-            ) : null}
             <View style={themed($composer)}>
-              {opened ? null : (
-                <ComposerButton
-                  label={translate("feedback:suggest.addScreenshot")}
-                  disabled={!canAttach || picking}
-                  onPress={onPickScreenshot}
-                >
-                  <AttachGlyph />
-                </ComposerButton>
-              )}
               <TextField
                 key={field.build}
                 autoFocus={field.focused}
                 dismissButton={false}
-                testID="feedback-composer"
-                placeholderTx={
-                  opened
-                    ? "feedback:thread.replyPlaceholder"
-                    : `feedback:suggest.bodyPlaceholder.${kind}`
-                }
+                testID="feedback-reply"
+                placeholderTx="feedback:thread.reply"
                 multiline
                 maxLength={2000}
                 value={draft}
@@ -154,105 +81,87 @@ export function FeedbackConversationScreen({
                 inputWrapperStyle={$inputWrapper}
                 style={$input}
               />
-              <ComposerButton
-                label={translate("feedback:thread.send")}
-                disabled={!canSend}
-                filled
-                onPress={onSend}
-              >
-                <SendGlyph />
-              </ComposerButton>
+              <SendButton disabled={!canSend} onPress={onSend} />
             </View>
           </>
         )
       }
     >
       {thread === null ? <Text tx="feedback:thread.missing" tone="dim" /> : null}
-      {opened ? null : (
-        <>
-          <SegmentedControl
-            segments={SUGGEST_KINDS.map((id) => ({
-              id,
-              label: translate(`feedback:suggest.${id}`),
-            }))}
-            selectedId={kind}
-            accessibilityLabel={translate("feedback:suggest.kind")}
-            onSelect={(id) => {
-              const next = SUGGEST_KINDS.find((candidate) => candidate === id)
-              if (next) onKind(next)
-            }}
-          />
-          {signedIn ? (
-            <Switch
-              testID="feedback-include-account"
-              labelTx="feedback:suggest.includeAccount"
-              helperTx="feedback:suggest.includeAccountHelper"
-              value={includeAccount}
-              onValueChange={onIncludeAccount}
-            />
-          ) : null}
-          <View style={themed($prompt)}>
-            <Text tx={`feedback:suggest.prompt.${kind}`} preset="subheading" style={$centered} />
-            <Text size="xs" tone="dim" style={$centered}>
-              <Trans
-                i18nKey="feedback:suggest.notice"
-                components={{
-                  privacy: (
-                    <Text
-                      size="xs"
-                      accessibilityRole="link"
-                      style={themed($link)}
-                      onPress={onOpenPrivacy}
-                    />
-                  ),
-                }}
-              />
-            </Text>
-            {showOffline ? <OfflineNote /> : null}
-          </View>
-        </>
-      )}
-      {request || outgoing !== undefined ? (
-        <Text
-          tx={`feedback:suggest.${request?.kind ?? kind}`}
-          size="xxs"
-          weight="bold"
-          tone="dim"
-        />
-      ) : null}
       {request ? (
         <>
           <Message
             from="player"
             body={request.body}
             at={request.createdAt}
-            status={firstIsLatest ? "sent" : undefined}
-            screenshotUris={sentScreenshotUris}
+            status={!outgoing && !lastFromPlayer ? "sent" : undefined}
           />
-          {messages.map((message) => (
-            <Message
-              key={message._id}
-              from={message.from}
-              body={message.body}
-              at={message.createdAt}
-              status={!outgoing && message === lastFromPlayer ? "sent" : undefined}
-            />
-          ))}
+          {messages.map((message) =>
+            message.auto ? (
+              <AutomatedUpdate
+                key={message._id}
+                auto={message.auto}
+                kind={request.kind}
+                at={message.createdAt}
+                update={message === lastFix ? update : undefined}
+              />
+            ) : (
+              <Message
+                key={message._id}
+                from={message.from}
+                body={message.body}
+                at={message.createdAt}
+                status={!outgoing && message === lastFromPlayer ? "sent" : undefined}
+              />
+            ),
+          )}
         </>
       ) : null}
-      {outgoing !== undefined ? (
-        <Message
-          from="player"
-          body={outgoing}
-          status="sending"
-          screenshotUris={request ? [] : sentScreenshotUris}
-        />
-      ) : null}
+      {outgoing !== undefined ? <Message from="player" body={outgoing} status="sending" /> : null}
       {request && !outgoing ? (
         <AccountStatus request={request} onLinkAccount={onLinkAccount} onSignIn={onSignIn} />
       ) : null}
-      {opened && showOffline ? <OfflineNote /> : null}
+      {showOffline ? <OfflineNote /> : null}
     </FeedbackLayout>
+  )
+}
+
+function AutomatedUpdate({
+  auto,
+  kind,
+  at,
+  update,
+}: {
+  auto: "tracked" | "fixed"
+  kind: FeedbackThread["request"]["kind"]
+  at: number
+  update?: FeedbackConversationScreenProps["update"]
+}) {
+  const { themed } = useAppTheme()
+  return (
+    <View style={themed($update)}>
+      <View style={$grow}>
+        <Text
+          text={feedbackStatusLabel({ kind, status: auto })}
+          weight="medium"
+          style={auto === "fixed" ? themed($fixed) : undefined}
+        />
+        <Text
+          text={auto === "tracked" ? translate("feedback:thread.trackedHint") : messageTime(at)}
+          size="xs"
+          tone="dim"
+        />
+      </View>
+      {update ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={update.onPress}
+          style={({ pressed }) => [$updateButton, pressed && $pressed]}
+        >
+          <Text text={update.label} size="xs" weight="bold" style={themed($team)} />
+        </Pressable>
+      ) : null}
+    </View>
   )
 }
 
@@ -267,35 +176,21 @@ function Message({
   body,
   at,
   status,
-  screenshotUris = [],
 }: {
   from: "player" | "team"
   body: string
   at?: number
   status?: "sending" | "sent"
-  screenshotUris?: string[]
 }) {
   const { themed } = useAppTheme()
   const mine = from === "player"
   const meta = joinParts([
-    translate(mine ? "feedback:thread.you" : "feedback:thread.team"),
+    translate(mine ? "feedback:thread.you" : "feedback:thread.matt"),
     at === undefined ? undefined : messageTime(at),
     status ? translate(`feedback:thread.${status}`) : undefined,
   ])
   return (
     <View style={[themed($message), mine ? themed($mine) : themed($theirs)]}>
-      {screenshotUris.length > 0 ? (
-        <View style={themed($attachments)}>
-          {screenshotUris.map((uri) => (
-            <Image
-              key={uri}
-              source={{ uri }}
-              style={themed($sentScreenshot)}
-              accessibilityLabel={translate("feedback:suggest.selectedScreenshot")}
-            />
-          ))}
-        </View>
-      ) : null}
       <Text text={body} />
       <Text text={meta} size="xxs" style={themed(mine ? $muted : $team)} />
     </View>
@@ -334,72 +229,34 @@ function messageTime(at: number) {
   return formatDate(at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
 }
 
-function ComposerButton({
-  label,
-  disabled = false,
-  filled = false,
-  onPress,
-  children,
-}: {
-  label: string
-  disabled?: boolean
-  filled?: boolean
-  onPress: () => void
-  children: ReactNode
-}) {
-  const { themed } = useAppTheme()
+function SendButton({ disabled, onPress }: { disabled: boolean; onPress: () => void }) {
+  const { theme, themed } = useAppTheme()
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={translate("feedback:thread.send")}
       accessibilityState={{ disabled }}
       disabled={disabled}
       hitSlop={6}
       onPress={onPress}
-      style={({ pressed }) => [
-        themed($composerButton),
-        filled && themed($filled),
-        disabled && $disabled,
-        pressed && $pressed,
-      ]}
+      style={({ pressed }) => [themed($sendButton), disabled && $disabled, pressed && $pressed]}
     >
-      {children}
+      <Svg
+        width={20}
+        height={20}
+        viewBox="0 0 24 24"
+        {...decorativeSvgProps({ accessible: false })}
+      >
+        <Path
+          d="M12 19V5M5 12l7-7 7 7"
+          stroke={theme.colors.background}
+          strokeWidth={2.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+      </Svg>
     </Pressable>
-  )
-}
-
-function SendGlyph() {
-  const { theme } = useAppTheme()
-  return (
-    <Svg width={20} height={20} viewBox="0 0 24 24" {...decorativeSvgProps({ accessible: false })}>
-      <Path
-        d="M12 19V5M5 12l7-7 7 7"
-        stroke={theme.colors.background}
-        strokeWidth={2.5}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
-    </Svg>
-  )
-}
-
-function AttachGlyph() {
-  const { theme } = useAppTheme()
-  const stroke = theme.colors.text
-  return (
-    <Svg width={22} height={22} viewBox="0 0 24 24" {...decorativeSvgProps({ accessible: false })}>
-      <Rect x={3} y={4} width={18} height={16} rx={2} stroke={stroke} strokeWidth={2} fill="none" />
-      <Circle cx={9} cy={10} r={1.75} fill={stroke} />
-      <Path
-        d="M21 16l-5-5-9 9"
-        stroke={stroke}
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
-    </Svg>
   )
 }
 
@@ -416,47 +273,25 @@ const $composer: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 const $inputWrapper: ViewStyle = { minHeight: COMPOSER_BUTTON_SIZE }
 /** why: iOS draws multiline text at the top of its input, so the input hugs its lines (no minimum height) and centers instead. */
 const $input: TextStyle = { alignSelf: "center", minHeight: 0, maxHeight: 120 }
-const $composerButton: ThemedStyle<ViewStyle> = () => ({
+const $sendButton: ThemedStyle<ViewStyle> = ({ colors }) => ({
   width: COMPOSER_BUTTON_SIZE,
   height: COMPOSER_BUTTON_SIZE,
   borderRadius: COMPOSER_BUTTON_SIZE / 2,
   alignItems: "center",
   justifyContent: "center",
+  backgroundColor: colors.text,
 })
-const $filled: ThemedStyle<ViewStyle> = ({ colors }) => ({ backgroundColor: colors.text })
-const $attachments: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+const $update: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
-  flexWrap: "wrap",
-  gap: spacing.xs,
-})
-const $thumbnail: ThemedStyle<ImageStyle> = ({ colors, radius }) => ({
-  width: 56,
-  height: 56,
-  borderRadius: radius.sm,
-  borderWidth: 1,
-  borderColor: colors.border,
-  backgroundColor: colors.surfaceRaised,
-})
-const $remove: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  position: "absolute",
-  top: -6,
-  end: -6,
-  width: 20,
-  height: 20,
-  borderRadius: 10,
   alignItems: "center",
-  justifyContent: "center",
-  backgroundColor: colors.surfaceRaised,
-  borderWidth: 1,
-  borderColor: colors.background,
+  gap: spacing.sm,
+  paddingVertical: spacing.sm,
+  borderTopWidth: 1,
+  borderBottomWidth: 1,
+  borderColor: colors.separator,
 })
-const $sentScreenshot: ThemedStyle<ImageStyle> = ({ colors, radius }) => ({
-  width: 72,
-  height: 128,
-  borderRadius: radius.sm,
-  resizeMode: "cover",
-  backgroundColor: colors.surface,
-})
+const $updateButton: ViewStyle = { minHeight: 44, justifyContent: "center" }
+const $fixed: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.success })
 const $message: ThemedStyle<ViewStyle> = ({ spacing, radius }) => ({
   maxWidth: "85%",
   gap: spacing.xxs,
@@ -475,11 +310,6 @@ const $theirs: ThemedStyle<ViewStyle> = ({ colors }) => ({
 })
 const $team: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.tint })
 const $muted: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.textDim })
-const $prompt: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flex: 1,
-  justifyContent: "center",
-  gap: spacing.xs,
-})
 const $centered: TextStyle = { textAlign: "center" }
 const $link: ThemedStyle<TextStyle> = ({ colors }) => ({
   color: colors.tint,

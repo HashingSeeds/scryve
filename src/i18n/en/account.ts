@@ -185,31 +185,6 @@ const account = {
     pageDescription:
       "Find answers to common questions, suggest a feature, report a bug, or contact support.",
     title: "Support",
-    faq: {
-      heading: "Frequently asked questions",
-      restorePro: {
-        question: "Restore Scryve Pro",
-        // ja: Quote the button name: 「購入を復元」をタップ.
-        // hi: Quote the button name: “रिस्टोर परचेज़ेज़” पर टैप करें.
-        answer:
-          "Open Scryve, go to your account, choose Scryve Pro, and tap Restore Purchases. Use the same Apple or Google account that made the original purchase.",
-      },
-      manageSubscription: {
-        question: "Manage or cancel a subscription",
-        answer:
-          "Subscriptions are managed by the store where you purchased them. On iPhone or iPad, open Settings, tap your name, then Subscriptions. On Android, open Google Play, tap your profile, then Payments & subscriptions.",
-      },
-      gameTrouble: {
-        question: "Having trouble with a game?",
-        answer:
-          "Restart Scryve and try again. If the problem continues, report it here with a short description of what happened.",
-      },
-      accountPrivacy: {
-        question: "Account or privacy questions",
-        answer:
-          "You can manage your account from Scryve’s account screen. Email support if you need help accessing or deleting your account.",
-      },
-    },
   },
   profile: {
     title: "Account",

@@ -35,7 +35,7 @@ import type { MyDecks } from "@/features/decks/LocalDeckChoicesSource"
 import { useCardSearchAnalytics } from "@/features/decks/useCardSearchAnalytics"
 import { useMagicCards } from "@/features/decks/useMagicCards"
 import { useEventsEntry } from "@/features/events/openEvents"
-import type { FeedbackSummary } from "@/features/feedback/FeedbackSummarySource"
+import type { FeedbackOwnItem } from "@/features/feedback/status"
 import { openSupport } from "@/features/feedback/supportItems"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { openCards } from "@/features/library/openCards"
@@ -187,7 +187,7 @@ export function BoardSearch({
 
   const placeholder =
     tab === "support"
-      ? translate("feedback:support.search")
+      ? translate("feedback:support.placeholder")
       : translate(`board:search.placeholder.${tab}`)
 
   const showsRows = hasQuery || focused
@@ -499,7 +499,7 @@ function BoardSearchResults({
   const events = useEventsEntry()
   const [settings, setSettings] = useState<SettingsItem[]>([])
   const [settingsFlips, setSettingsFlips] = useState(0)
-  const [feedback, setFeedback] = useState<FeedbackSummary>()
+  const [feedback, setFeedback] = useState<FeedbackOwnItem[]>([])
   const goTo = (screen: BoardScreen) => (screen === "events" ? events : go[screen])
   const listsSettings = Boolean(go.settings) && wants("settings")
   const linkRules = rules && (rules.kind === "link" || !RULES_TEXT_IN_APP)
@@ -816,10 +816,10 @@ function SettingsSource({
   return null
 }
 
-function SupportSource(props: { onChange: (summary: FeedbackSummary) => void }) {
-  const { FeedbackSummarySource } =
-    require("@/features/feedback/FeedbackSummarySource") as typeof import("@/features/feedback/FeedbackSummarySource")
-  return <FeedbackSummarySource {...props} />
+function SupportSource(props: { onChange: (items: FeedbackOwnItem[]) => void }) {
+  const { MyFeedbackSource } =
+    require("@/features/feedback/MyFeedbackSource") as typeof import("@/features/feedback/MyFeedbackSource")
+  return <MyFeedbackSource {...props} />
 }
 
 function screenLabelsFor(accountEntry: AccountEntry): Record<BoardScreen, string> {

@@ -10,7 +10,7 @@ export function FeedbackUnavailable() {
       safeAreaEdges={["bottom"]}
       contentInset="standard"
       header={{
-        titleTx: "feedback:mine.title",
+        titleTx: "feedback:support.yourFeedback",
         onBack: () => (router.canGoBack() ? router.back() : router.replace("/")),
       }}
     >

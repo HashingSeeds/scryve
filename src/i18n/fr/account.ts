@@ -164,29 +164,6 @@ export default {
     pageDescription:
       "Trouvez des réponses aux questions courantes, suggérez une fonctionnalité, signalez un bug ou contactez l’assistance.",
     title: "Assistance",
-    faq: {
-      heading: "Questions fréquentes",
-      restorePro: {
-        question: "Restaurer Scryve Pro",
-        answer:
-          "Ouvrez Scryve, allez dans votre compte, choisissez Scryve Pro, puis touchez Restaurer les achats. Utilisez le même compte Apple ou Google que celui qui a effectué l’achat initial.",
-      },
-      manageSubscription: {
-        question: "Gérer ou résilier un abonnement",
-        answer:
-          "Les abonnements sont gérés par la boutique où ils ont été souscrits. Sur iPhone ou iPad, ouvrez Réglages, touchez votre nom, puis Abonnements. Sur Android, ouvrez Google Play, touchez votre profil, puis Paiements et abonnements.",
-      },
-      gameTrouble: {
-        question: "Un problème avec une partie ?",
-        answer:
-          "Redémarrez Scryve et réessayez. Si le problème persiste, signalez-le ici avec une courte description de ce qui s’est passé.",
-      },
-      accountPrivacy: {
-        question: "Questions sur le compte ou la confidentialité",
-        answer:
-          "Vous pouvez gérer votre compte depuis l’écran du compte de Scryve. Écrivez à l’assistance si vous avez besoin d’aide pour accéder à votre compte ou le supprimer.",
-      },
-    },
   },
   profile: {
     title: "Compte",

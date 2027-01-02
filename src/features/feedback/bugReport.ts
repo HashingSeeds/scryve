@@ -56,11 +56,9 @@ async function readScreenshot(asset: ImagePicker.ImagePickerAsset): Promise<BugS
 }
 
 export function captureBugReport({
-  kind,
   body,
   screenshots,
 }: {
-  kind: "feature" | "bug"
   body: string
   screenshots: BugScreenshot[]
 }) {
@@ -69,7 +67,6 @@ export function captureBugReport({
     {
       message: body,
       tags: {
-        kind,
         platform: Platform.OS,
         appVersion: appVersion() ?? "unknown",
         build: Application.nativeBuildVersion ?? "unknown",

@@ -163,29 +163,6 @@ export default {
     pageDescription:
       "Encuentra respuestas a preguntas frecuentes, sugiere una función, informa de un error o contacta con el soporte.",
     title: "Soporte",
-    faq: {
-      heading: "Preguntas frecuentes",
-      restorePro: {
-        question: "Restaurar Scryve Pro",
-        answer:
-          "Abre Scryve, ve a tu cuenta, elige Scryve Pro y toca Restaurar compras. Usa la misma cuenta de Apple o Google con la que hiciste la compra original.",
-      },
-      manageSubscription: {
-        question: "Gestionar o cancelar una suscripción",
-        answer:
-          "Las suscripciones se gestionan en la tienda donde las contrataste. En iPhone o iPad, abre Ajustes, toca tu nombre y luego Suscripciones. En Android, abre Google Play, toca tu perfil y luego Pagos y suscripciones.",
-      },
-      gameTrouble: {
-        question: "¿Tienes problemas con una partida?",
-        answer:
-          "Reinicia Scryve e inténtalo de nuevo. Si el problema continúa, repórtalo aquí con una breve descripción de lo que pasó.",
-      },
-      accountPrivacy: {
-        question: "Preguntas sobre la cuenta o la privacidad",
-        answer:
-          "Puedes gestionar tu cuenta desde la pantalla de cuenta de Scryve. Escribe al soporte si necesitas ayuda para acceder a tu cuenta o eliminarla.",
-      },
-    },
   },
   profile: {
     title: "Cuenta",

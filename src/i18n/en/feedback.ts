@@ -13,54 +13,79 @@ const feedback = {
     later: "Not now",
   },
   support: {
-    search: "Search help",
+    // Placeholder in the one box where a player writes to the developer, and in the game menu's search while its Support tab is open.
+    placeholder: "Ask, report, or suggest anything",
+    // The first row under the game menu's Support tab. Leaves the game board for the Support screen.
+    open: "Open Support",
+    // Opens Support with what the player typed in search already in the box. {{query}} is that text.
+    sendQuery: "Send “{{query}}”",
     yourFeedback: "Your feedback",
-    // Count of feedback threads with a reply the player hasn't opened.
-    newCount_one: "{{count}} new",
-    newCount_other: "{{count}} new",
-    email: "Email support",
-    emailDetail: "Account or billing questions",
-    suggestFeature: "Suggest a feature",
-    reportBug: "Report a bug",
-    // {{query}} is what the player typed in search.
-    noMatch: "No answers for “{{query}}”.",
-    ask: "Ask us about “{{query}}”",
+    showAll_one: "Show {{count}} message",
+    showAll_other: "Show all {{count}} messages",
+    // Heading above rows that solve a common problem when tapped, such as Restore purchases.
+    fixes: "Quick fixes",
+  },
+  // Rows on Support that do the job when tapped. words: what a player might type when they need it, including different forms of a word, which aren't matched otherwise. Lowercase, separated by spaces, at least 4 letters each where the language allows. Leave out words common in other questions. Not shown.
+  fixes: {
+    restore: {
+      title: "Restore purchases",
+      words: "restore restored purchase purchased purchases paid bought",
+      working: "Checking the store…",
+      done: "Scryve Pro is back.",
+      none: "No Scryve Pro purchase on this store account.",
+    },
+    manage: {
+      title: "Manage or cancel subscription",
+      words:
+        "cancel cancelled canceled subscription subscribed refund refunded renew renewal billing",
+    },
+    deleteAccount: {
+      title: "Delete account",
+      words: "delete deleting deletion",
+    },
+    // Opens an email to the developer.
+    signIn: {
+      title: "Trouble signing in",
+      words: "signin signing login password locked",
+    },
+  },
+  // Where a message the player sent stands. One or two words, at the end of a row.
+  status: {
+    sent: "Sent",
+    // The developer is keeping track of the bug or idea.
+    tracked: "Tracked",
+    // Matt is the developer's name.
+    replied: "Matt replied",
+    // A bug is fixed.
+    fixed: "Fixed",
+    // A requested feature, or another request, is finished.
+    done: "Done",
   },
   // Shown in a feedback conversation after the app has had no connection to Scryve's servers for a few seconds.
   offline: "Offline. Your draft stays here until you're back.",
-  suggest: {
-    title: "Send feedback",
-    kind: "What is it?",
-    feature: "Feature",
-    bug: "Bug",
-    // Centered above the empty composer, before anything is sent.
-    prompt: {
-      feature: "What would you like to see?",
-      // fr: Short and plain: "Quel est le problème ?"
-      bug: "What went wrong?",
-    },
-    // Placeholders in a narrow composer next to two buttons. Keep each to one short line.
-    bodyPlaceholder: {
-      feature: "When would you use it?",
-      bug: "What did you expect?",
-    },
+  compose: {
     addScreenshot: "Add screenshot",
     removeScreenshot: "Remove screenshot",
     selectedScreenshot: "Selected screenshot",
     screenshotFailed: "Couldn't add that screenshot. Try another image.",
-    // One line above the composer. <privacy> links to the Privacy Policy.
-    // fr: "it" is the message: "Une IA peut nous aider à le lire."
-    notice: "Any language works. AI may help us read it. <privacy>Privacy</privacy>",
+    // Beside attached screenshots. Sentry is a company's name.
+    screenshotNotice: "Sentry stores your screenshots and message for us.",
+    // Under the Send button. <privacy> links to the Privacy Policy.
+    notice:
+      "Sends your app version and device type too. Any language works. AI may help us read it. <privacy>Privacy</privacy>",
     includeAccount: "Include my account",
-    includeAccountHelper: "Replies sync to your devices, and we see your username.",
-    sendFailed: "Couldn't send. Try again.",
+    // Above the Include my account switch, when the message is about a payment or an account.
+    accountAsk: "We may need your account to help with this.",
+    // What a player might type about a payment or their account, beyond the words under fixes. Same rules as those, except "pro", the paid plan's name. Not shown.
+    accountWords: "account accounts payment payments charged charges receipt invoice pro",
+    // Under the message, explaining the Include my account switch.
+    includeAccountHelper:
+      "With your account included, replies sync to your devices and we see your username.",
     // Shown when a player sent too much feedback in a short time.
     rateLimited_one: "Too many sends. Try again in {{count}} minute.",
     rateLimited_other: "Too many sends. Try again in {{count}} minutes.",
   },
   mine: {
-    title: "Your feedback",
-    empty: "Nothing sent from this device yet.",
     // Marks a thread with a reply the player hasn't opened.
     unread: "New",
     deleteAll: "Delete my feedback",
@@ -75,8 +100,12 @@ const feedback = {
   thread: {
     missing: "This feedback is gone.",
     you: "You",
-    team: "Scryve",
-    replyPlaceholder: "Add a detail or answer a question",
+    // The developer's name, under a reply he wrote.
+    matt: "Matt",
+    // Placeholder in the box for writing back.
+    reply: "Reply",
+    // Under "Tracked" in a conversation.
+    trackedHint: "You'll hear here when it's done.",
     send: "Send",
     // Under the player's latest message while it is on its way, then once the server has it.
     sending: "Sending…",
