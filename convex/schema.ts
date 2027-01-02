@@ -8,6 +8,7 @@ import { feedbackFix, feedbackKind } from "./lib/feedback"
 import { gameRecapValidator } from "./lib/gameRecap"
 import { lifeEditingValidator } from "./lib/gameRules"
 import { playerGridLayoutValidator } from "./lib/layouts"
+import { cardPriceQuoteValidator } from "./lib/mtgCardPrices"
 import {
   firstChoiceReasonValidator,
   firstPlayerModeValidator,
@@ -878,12 +879,14 @@ export default defineSchema({
     updatedAt: v.number(),
   }),
 
-  cardPrices: defineTable({
-    scryfallId: v.string(),
-    usdCents: v.optional(v.number()),
-    usdFoilCents: v.optional(v.number()),
-    fetchedAt: v.number(),
-  }).index("by_scryfall_id", ["scryfallId"]),
+  mtgCardPrices: defineTable({
+    version: v.string(),
+    asOf: v.number(),
+    name: v.string(),
+    nameKey: v.string(),
+    nonfoil: v.optional(cardPriceQuoteValidator),
+    foil: v.optional(cardPriceQuoteValidator),
+  }).index("by_name_key", ["nameKey"]),
 
   scryfallImageFallbacks: defineTable({
     oracleId: v.string(),

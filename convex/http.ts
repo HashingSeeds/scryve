@@ -295,8 +295,11 @@ const protectedResourceMetadataHandler = httpAction(async (_ctx, request) => {
   })
 })
 
-function tcgplayerLink(name: string) {
-  const base = `https://www.tcgplayer.com/search/magic/product?productLineName=magic&q=${encodeURIComponent(name)}`
+function tcgplayerLink(name: string, productId?: number) {
+  const base =
+    productId === undefined
+      ? `https://www.tcgplayer.com/search/magic/product?productLineName=magic&q=${encodeURIComponent(name)}`
+      : `https://www.tcgplayer.com/product/${productId}`
   const template = env.EXPO_PUBLIC_TCGPLAYER_AFFILIATE_URL?.trim()
   if (!template) return { url: base, affiliate: false }
   const url = template.includes("{url}")
@@ -579,34 +582,33 @@ const deckMcpHandler = httpAction(async (ctx, request) => {
         }
       }
       case "price_cards": {
-        const { cards } = await ctx.runAction(api.cards.byNames, { names: call.names })
-        const byName = new Map(cards.map((card) => [card.name.trim().toLowerCase(), card]))
-        const missing = call.names.filter((name) => !byName.has(name.toLowerCase()))
+        const result = await ctx.runAction(api.cardPrices.priceCards, { names: call.names })
+        const missing = result.cards.filter((card) => !card.found).map((card) => card.name)
         if (missing.length > 0)
           throw new ConvexError({
             code: "unknown_card",
             message: `Unknown card${missing.length === 1 ? "" : "s"} in mtg: ${missing.join(", ")}. Check names with search_cards.`,
           })
-        const refs = call.names.map((name) => byName.get(name.toLowerCase())!)
-        const prices = await ctx.runAction(api.cardPrices.priceCards, {
-          scryfallIds: [...new Set(refs.map((card) => card.scryfallId))],
-        })
-        const priceById = new Map(prices.map((price) => [price.scryfallId, price]))
         return {
           currency: "USD",
-          priceSource: "scryfall",
-          cards: refs.map((card) => {
-            const price = priceById.get(card.scryfallId)
-            const link = tcgplayerLink(card.name)
+          priceSource: "tcgplayer",
+          priceBasis: "lowest near-mint price across printings, from Scryve's TCGPlayer price pack",
+          cards: result.cards.map((card) => {
+            const productId = card.nonfoil ? card.nonfoil.tcgplayerId : card.foil?.tcgplayerId
+            const link = tcgplayerLink(card.name, productId)
+            const printing = (quote: NonNullable<typeof card.nonfoil>) => ({
+              scryfallId: quote.scryfallId,
+              setCode: quote.setCode ?? null,
+              collectorNumber: quote.collectorNumber ?? null,
+              tcgplayerId: quote.tcgplayerId ?? null,
+            })
             return {
               name: card.name,
-              scryfallId: card.scryfallId,
-              usd: price?.usdCents === undefined ? null : price.usdCents / 100,
-              usdFoil: price?.usdFoilCents === undefined ? null : price.usdFoilCents / 100,
-              priceAsOf:
-                price?.fetchedAt === undefined || price.fetchedAt === null
-                  ? null
-                  : new Date(price.fetchedAt).toISOString(),
+              usd: card.nonfoil ? card.nonfoil.cents / 100 : null,
+              usdFoil: card.foil ? card.foil.cents / 100 : null,
+              priceAsOf: card.asOf === undefined ? null : new Date(card.asOf).toISOString(),
+              nonfoilPrinting: card.nonfoil ? printing(card.nonfoil) : null,
+              foilPrinting: card.foil ? printing(card.foil) : null,
               tcgplayerUrl: link.url,
               tcgplayerAffiliate: link.affiliate,
             }

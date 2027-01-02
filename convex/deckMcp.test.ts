@@ -580,17 +580,42 @@ describe("owned upgrade search", () => {
 })
 
 describe("card pricing", () => {
-  const solRing = {
-    scryfallId: "11111111-1111-4111-8111-111111111111",
-    oracleId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-    name: "Sol Ring",
-    setName: "Commander Masters",
-  }
-  const lightningBolt = {
-    scryfallId: "22222222-2222-4222-8222-222222222222",
-    oracleId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-    name: "Lightning Bolt",
-    setName: "Masters 25",
+  const asOf = Date.UTC(2027, 0, 2, 12, 0, 0)
+
+  async function seedPrices(t: ConvexTestHarness) {
+    await t.mutation(internal.mtgCardPrices.writeDatasetBatch, {
+      version: "v1",
+      asOf,
+      offset: 0,
+      cards: [
+        {
+          name: "Sol Ring",
+          nonfoil: {
+            cents: 325,
+            scryfallId: "11111111-1111-4111-8111-111111111111",
+            setCode: "cmm",
+            collectorNumber: "123",
+            tcgplayerId: 555,
+          },
+          foil: {
+            cents: 1200,
+            scryfallId: "11111111-1111-4111-8111-111111111112",
+            setCode: "cmm",
+            collectorNumber: "124",
+            tcgplayerId: 556,
+          },
+        },
+        {
+          name: "Lightning Bolt",
+          nonfoil: {
+            cents: 250,
+            scryfallId: "22222222-2222-4222-8222-222222222222",
+            setCode: "lea",
+            collectorNumber: "161",
+          },
+        },
+      ],
+    })
   }
 
   afterEach(() => {
@@ -598,78 +623,70 @@ describe("card pricing", () => {
     delete process.env[AFFILIATE_ENV]
   })
 
-  it("prices cards from Scryfall, caches them, and builds affiliate links", async () => {
+  it("returns TCGPlayer prices from the app pack with printing details and product links", async () => {
     process.env[AFFILIATE_ENV] = "https://partner.example/click"
-    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (input) => {
-      const url = typeof input === "string" ? input : input.toString()
-      if (!url.endsWith("/cards/collection")) throw new Error(`unexpected fetch ${url}`)
-      return new Response(
-        JSON.stringify({
-          data: [
-            { id: solRing.scryfallId, prices: { usd: "3.25", usd_foil: "12.00" } },
-            { id: lightningBolt.scryfallId, prices: { usd: null, usd_foil: null } },
-          ],
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      )
-    })
     const t = makeConvexTest()
     const actor = await signedIn(t, "user_prices")
-    await t.mutation(internal.cards.cache, solRing)
-    await t.mutation(internal.cards.cache, lightningBolt)
+    await seedPrices(t)
 
-    const first = await callTool(actor, "price_cards", { names: ["Sol Ring", "Lightning Bolt"] })
-    expect(first.isError).toBeFalsy()
-    const payload = JSON.parse(first.content[0].text)
+    const result = await callTool(actor, "price_cards", {
+      names: ["sol ring", "Lightning Bolt"],
+    })
+    expect(result.isError).toBeFalsy()
+    const payload = JSON.parse(result.content[0].text)
     expect(payload.currency).toBe("USD")
-    expect(payload.priceSource).toBe("scryfall")
-    const base = `https://www.tcgplayer.com/search/magic/product?productLineName=magic&q=${encodeURIComponent("Sol Ring")}`
+    expect(payload.priceSource).toBe("tcgplayer")
+    expect(payload.priceBasis).toContain("lowest near-mint")
     expect(payload.cards).toEqual([
       {
         name: "Sol Ring",
-        scryfallId: solRing.scryfallId,
         usd: 3.25,
         usdFoil: 12,
-        priceAsOf: expect.any(String),
-        tcgplayerUrl: `https://partner.example/click?u=${encodeURIComponent(base)}`,
+        priceAsOf: new Date(asOf).toISOString(),
+        nonfoilPrinting: {
+          scryfallId: "11111111-1111-4111-8111-111111111111",
+          setCode: "cmm",
+          collectorNumber: "123",
+          tcgplayerId: 555,
+        },
+        foilPrinting: {
+          scryfallId: "11111111-1111-4111-8111-111111111112",
+          setCode: "cmm",
+          collectorNumber: "124",
+          tcgplayerId: 556,
+        },
+        tcgplayerUrl: `https://partner.example/click?u=${encodeURIComponent("https://www.tcgplayer.com/product/555")}`,
         tcgplayerAffiliate: true,
       },
       {
         name: "Lightning Bolt",
-        scryfallId: lightningBolt.scryfallId,
-        usd: null,
+        usd: 2.5,
         usdFoil: null,
-        priceAsOf: expect.any(String),
+        priceAsOf: new Date(asOf).toISOString(),
+        nonfoilPrinting: {
+          scryfallId: "22222222-2222-4222-8222-222222222222",
+          setCode: "lea",
+          collectorNumber: "161",
+          tcgplayerId: null,
+        },
+        foilPrinting: null,
         tcgplayerUrl: `https://partner.example/click?u=${encodeURIComponent(`https://www.tcgplayer.com/search/magic/product?productLineName=magic&q=${encodeURIComponent("Lightning Bolt")}`)}`,
         tcgplayerAffiliate: true,
       },
     ])
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
 
-    fetchSpy.mockRejectedValue(new Error("unexpected second fetch"))
     delete process.env[AFFILIATE_ENV]
-    const second = await callTool(actor, "price_cards", { names: ["Sol Ring"] })
-    const cached = JSON.parse(second.content[0].text)
-    expect(cached.cards).toEqual([
-      {
-        name: "Sol Ring",
-        scryfallId: solRing.scryfallId,
-        usd: 3.25,
-        usdFoil: 12,
-        priceAsOf: expect.any(String),
-        tcgplayerUrl: base,
-        tcgplayerAffiliate: false,
-      },
-    ])
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    const plain = await callTool(actor, "price_cards", { names: ["Sol Ring"] })
+    expect(JSON.parse(plain.content[0].text).cards[0]).toMatchObject({
+      tcgplayerUrl: "https://www.tcgplayer.com/product/555",
+      tcgplayerAffiliate: false,
+    })
   })
 
-  it("reports unknown card names without fetching prices", async () => {
-    jest
-      .spyOn(global, "fetch")
-      .mockImplementation(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }))
+  it("reports unknown card names", async () => {
     const t = makeConvexTest()
     const actor = await signedIn(t, "user_prices_unknown")
+    await seedPrices(t)
     const result = await callTool(actor, "price_cards", { names: ["Nonexistent Card"] })
     expect(result.isError).toBe(true)
     expect(result.content[0].text).toContain("Unknown card in mtg: Nonexistent Card")

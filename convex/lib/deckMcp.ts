@@ -128,7 +128,7 @@ export const DECK_MCP_TOOLS = [
   {
     name: "price_cards",
     description:
-      "Look up current USD market prices (nonfoil and foil) for up to 25 Magic cards from Scryfall, with TCGPlayer search links. Prices are Scryfall estimates and can differ from the price shown in the Scryve app.",
+      "Look up TCGPlayer market prices (USD, lowest near-mint nonfoil and foil across printings) for up to 25 Magic cards, using the same price pack as the Scryve app, with TCGPlayer product links.",
     annotations: { title: "Price cards", readOnlyHint: true },
     inputSchema: {
       type: "object",

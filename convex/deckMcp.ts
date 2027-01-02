@@ -1,7 +1,7 @@
 import { paginationOptsValidator } from "convex/server"
 import { ConvexError, v } from "convex/values"
 
-import { internalMutation, internalQuery } from "./_generated/server"
+import { internalQuery } from "./_generated/server"
 import type { QueryCtx } from "./_generated/server"
 import { requireUser } from "./lib/auth"
 import { hasFeature, PREMIUM_FEATURES } from "./lib/entitlements"
@@ -96,61 +96,5 @@ export const cardIndexMetadata = internalQuery({
       })
     }
     return found
-  },
-})
-
-export const cachedPrices = internalQuery({
-  args: { scryfallIds: v.array(v.string()) },
-  handler: async (ctx, args) => {
-    const found: {
-      scryfallId: string
-      usdCents?: number
-      usdFoilCents?: number
-      fetchedAt: number
-    }[] = []
-    for (const scryfallId of args.scryfallIds) {
-      const price = await ctx.db
-        .query("cardPrices")
-        .withIndex("by_scryfall_id", (q) => q.eq("scryfallId", scryfallId))
-        .first()
-      if (!price) continue
-      found.push({
-        scryfallId: price.scryfallId,
-        ...(price.usdCents === undefined ? {} : { usdCents: price.usdCents }),
-        ...(price.usdFoilCents === undefined ? {} : { usdFoilCents: price.usdFoilCents }),
-        fetchedAt: price.fetchedAt,
-      })
-    }
-    return found
-  },
-})
-
-export const cachePrices = internalMutation({
-  args: {
-    prices: v.array(
-      v.object({
-        scryfallId: v.string(),
-        usdCents: v.optional(v.number()),
-        usdFoilCents: v.optional(v.number()),
-        fetchedAt: v.number(),
-      }),
-    ),
-  },
-  handler: async (ctx, args) => {
-    for (const price of args.prices) {
-      const existing = await ctx.db
-        .query("cardPrices")
-        .withIndex("by_scryfall_id", (q) => q.eq("scryfallId", price.scryfallId))
-        .first()
-      const value = {
-        scryfallId: price.scryfallId,
-        ...(price.usdCents === undefined ? {} : { usdCents: price.usdCents }),
-        ...(price.usdFoilCents === undefined ? {} : { usdFoilCents: price.usdFoilCents }),
-        fetchedAt: price.fetchedAt,
-      }
-      if (existing) await ctx.db.replace(existing._id, value)
-      else await ctx.db.insert("cardPrices", value)
-    }
-    return null
   },
 })

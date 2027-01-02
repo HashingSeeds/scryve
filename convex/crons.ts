@@ -84,5 +84,6 @@ crons.interval(
   internal.magicCardIndexSync.syncScheduled,
   {},
 )
+crons.interval("sync mtg card prices", { hours: 6 }, internal.mtgCardPricesSync.syncScheduled, {})
 
 export default crons
