@@ -632,9 +632,12 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       self.matcher = files.flatMap(CardMatcher.init)
       if let files { _ = CardPicturesFile.at(files.cards) }
       // why: preparing the Neural Engine takes a while, so cards are matched on the CPU until it's ready.
-      if let files, let matcher = self.matcher {
+      if let files, let coreMl = files.coreMl, let matcher = self.matcher {
         DispatchQueue.global(qos: .utility).async { [weak self, weak matcher] in
-          guard let neural = PictureModel.neural(files.model) else { return }
+          guard
+            let neural = NeuralPictureModel(coreMl), let exact = PictureModel(files.model),
+            neural.beats(exact)
+          else { return }
           self?.matching.async { matcher?.use(neural) }
         }
       }

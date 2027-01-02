@@ -135,6 +135,7 @@ enum CardPicturesFile {
 final class CardMatcher {
   struct Files: Equatable {
     let model: URL
+    let coreMl: URL?
     let cards: URL
     let colorColumns: Int
     let colorRows: Int
@@ -145,7 +146,8 @@ final class CardMatcher {
   private static let nearestCount = 8
 
   let files: Files
-  private var model: PictureModel
+  private let model: PictureModel
+  private var neural: NeuralPictureModel?
   private let context = CIContext(options: [.cacheIntermediates: false])
 
   init?(_ files: Files) {
@@ -154,7 +156,7 @@ final class CardMatcher {
     self.model = model
   }
 
-  func use(_ model: PictureModel) { self.model = model }
+  func use(_ neural: NeuralPictureModel) { self.neural = neural }
 
   /// Corners are Vision's normalized top left, top right, bottom right, bottom left.
   func read(
@@ -182,12 +184,9 @@ final class CardMatcher {
   }
 
   private func numbers(_ pixels: [Float]) -> [Int8]? {
-    var answer = model.run(pixels)
-    if answer == nil, model.onNeuralEngine, let onCpu = PictureModel(files.model) {
-      model = onCpu
-      answer = onCpu.run(pixels)
-    }
-    guard let values = answer else { return nil }
+    let fast = neural?.run(pixels)
+    if fast == nil { neural = nil }
+    guard let values = fast ?? model.run(pixels) else { return nil }
     let largest = vDSP.maximumMagnitude(values)
     guard largest > 0, largest.isFinite else { return nil }
     return values.map { Int8(($0 / largest * 127).rounded()) }

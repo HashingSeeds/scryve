@@ -11,6 +11,7 @@ export type GameFile = { id: string; bytes: number }
 /** why: the model and every game's file are listed together, so an app that holds a whole manifest never pairs a model with a file made by another. */
 export type GameFilesManifest = {
   model: GameFile
+  coreMl?: GameFile
   games: Readonly<Record<string, GameFile>>
 }
 
@@ -20,7 +21,11 @@ export const gameFilesManifestPath = (folder: GameFilesFolder) => `${folder}/man
 
 export const gameFilePath = (folder: GameFilesFolder, id: string) => `${folder}/${id}.bin`
 
-export const gameFilesIn = ({ model, games }: GameFilesManifest) => [model, ...Object.values(games)]
+export const gameFilesIn = ({ model, coreMl, games }: GameFilesManifest) => [
+  model,
+  ...(coreMl ? [coreMl] : []),
+  ...Object.values(games),
+]
 
 export function gameFileAt(pathname: string) {
   for (const folder of Object.values(GAME_FILE_FOLDERS)) {
@@ -42,9 +47,10 @@ function decodeFile(value: unknown): GameFile {
 }
 
 export function decodeGameFilesManifest(value: unknown): GameFilesManifest {
-  const { model, games } = Object(value) as Record<string, unknown>
+  const { model, coreMl, games } = Object(value) as Record<string, unknown>
   return {
     model: decodeFile(model),
+    ...(coreMl === undefined ? {} : { coreMl: decodeFile(coreMl) }),
     games: Object.fromEntries(
       Object.entries(Object(games) as object).map(([game, file]) => [game, decodeFile(file)]),
     ),

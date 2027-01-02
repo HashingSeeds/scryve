@@ -119,6 +119,22 @@ it("downloads the model and only the games played, and keeps them after a restar
   expect(app.installed()).toEqual(first)
 })
 
+it.each([
+  ["ios", ["d"], { model: uri("a"), coreMl: uri("d"), file: uri("b") }],
+  ["android", [], { model: uri("a"), file: uri("b") }],
+])("adds a newly published Core ML model only on iPhones (%s)", async (os, wanted, uris) => {
+  openOnWifi("mtg")
+  await settle()
+  manifest = { ...first, coreMl: { id: id("d"), bytes: 200 } }
+  requested = []
+  const app = open()
+  ;(require("react-native") as { Platform: { OS: string } }).Platform.OS = os
+  app.allow(true)
+  await settle()
+  expect(requested).toEqual(wanted)
+  expect(app.uris(app.installed()!, "mtg")).toEqual(uris)
+})
+
 it("waits for a new player to say what they play, then downloads that game", async () => {
   const app = openOnWifi()
   await settle()
