@@ -54,6 +54,7 @@ import {
 } from "@/features/collection/toBuyStore"
 import { CardSearch, type CardSearchCollection } from "@/features/decks/CardSearchScreen"
 import { cardDetailsKey } from "@/features/decks/deckCards"
+import { hasCardFilters } from "@/features/decks/facetSources"
 import { MyDecksSection } from "@/features/decks/MyDecksSection"
 import {
   buildToBuyPullListItems,
@@ -132,7 +133,6 @@ import { TradeCalculatorModal } from "./TradeCalculatorModal"
 import type { OwnedCards } from "./useOwnedCards"
 import { api } from "../../../convex/_generated/api"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
-import { systemDefinition } from "../../../convex/lib/systems"
 import { canReadCardText } from "../../../modules/card-text-reader"
 
 export type CollectionSurface = "myCards" | "search"
@@ -1314,7 +1314,7 @@ function CollectionView({
               if (next) onGameChange(next)
             }}
           />
-          {isAll && owned.places.some(({ game: id }) => systemDefinition(id)?.cardFilters) ? (
+          {isAll && owned.places.some(({ game: id }) => hasCardFilters(id)) ? (
             <Text size="xs" tone="dim" tx="decks:collection.moreFilters" />
           ) : null}
         </View>

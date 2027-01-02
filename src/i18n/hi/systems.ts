@@ -65,6 +65,25 @@ export default {
     Planeswalker: "प्लेन्सवॉकर",
     Land: "लैंड",
     Battle: "बैटल",
+    Character: "कैरेक्टर",
+    Action: "ऐक्शन",
+    Song: "सॉन्ग",
+    Item: "आइटम",
+    Location: "लोकेशन",
+  },
+  cardFilterOption: {
+    ink: {
+      Amber: "ऐंबर",
+      Amethyst: "ऐमेथिस्ट",
+      Emerald: "एमरल्ड",
+      Ruby: "रूबी",
+      Sapphire: "सैफ़ायर",
+      Steel: "स्टील",
+    },
+    inkwell: {
+      inkable: "इंकेबल",
+      uninkable: "अनइंकेबल",
+    },
   },
   cardRarity: {
     common: "कॉमन",
@@ -200,6 +219,12 @@ export default {
     price: "कीमत",
     power: "पावर",
     toughness: "टफ़नेस",
+    ink: "इंक",
+    inkwell: "इंकवेल",
+    strength: "स्ट्रेंथ",
+    willpower: "विलपावर",
+    lore: "लोर",
+    classification: "क्लासिफ़िकेशन",
   },
   formatBlurb: {
     mtg: {

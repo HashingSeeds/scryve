@@ -53,6 +53,10 @@ function wrapDatabase(db: NodeSqliteDatabase) {
       const rows = db.prepare(source).all(...normalizeParams(args))
       return rows.map((row: unknown) => plainRow<T>(row) as T)
     },
+    async getAllAsync<T>(source: string, ...args: unknown[]) {
+      const rows = db.prepare(source).all(...normalizeParams(args))
+      return rows.map((row: unknown) => plainRow<T>(row) as T)
+    },
     isInTransactionSync() {
       return inTransaction
     },

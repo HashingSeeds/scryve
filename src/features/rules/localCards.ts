@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react"
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 
 import { catalogDb } from "@/storage/catalogDb"
 import type { LocalCardRow } from "@/storage/catalogDbTypes"
+import { registerMemoryPressureCleaner } from "@/utils/memoryPressure"
 
 import { ensureCardRulings, notifyLocalCardsImported } from "./cardRulings"
 import { normalizeRuleNumber } from "./comprehensiveRules"
@@ -18,15 +19,17 @@ import {
   localCardsUrl,
   localCardsVersion,
   localCardToCatalogCard,
+  parseLocalFacets,
 } from "../../../convex/lib/localCards"
 import { buildMagicKeywordReminders, textSearchKey } from "../../../convex/lib/magicDataset"
 import { systemDefinition } from "../../../convex/lib/systems"
 
 const DAY_MS = 86_400_000
-const isScryfallGame = (game: string) =>
+export const isScryfallGame = (game: string) =>
   systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
 const maxAgeMs = (game: LocalCardGame) => (isScryfallGame(game) ? DAY_MS : 7 * DAY_MS)
 const PARSE_SLICE_LINES = 2000
+const FACET_SLICE_CARDS = 500
 const BOARD_SETTLE_MS = 1000
 const SEARCH_LIMIT = 3
 
@@ -269,7 +272,7 @@ export function useLocalCardSearch(game: string, query: string, limit = SEARCH_L
   }, [game, query, imported, limit])
 }
 
-function supportsLocalCatalog(game: string): game is LocalCardGame {
+export function supportsLocalCatalog(game: string): game is LocalCardGame {
   return (
     RULES_TEXT_IN_APP &&
     isLocalCardGame(game) &&
@@ -291,6 +294,85 @@ export function useLocalCatalogReady(game: string): boolean {
     void imported
     return supported && catalogDb.getMeta(richKey(game)) === "1"
   }, [supported, game, imported])
+}
+
+const LEGALITY = "legality:"
+
+export type LocalFacetCard = {
+  cardId: string
+  nameKey: string
+  category?: string
+  facets: ReadonlyMap<string, string>
+  legalFormats: readonly string[]
+}
+
+export type LocalFacetCards = {
+  game: string
+  cards: readonly LocalFacetCard[]
+  byId: ReadonlyMap<string, LocalFacetCard>
+  /** why: One Piece prints one name on many different cards. */
+  byName: ReadonlyMap<string, readonly LocalFacetCard[]>
+}
+
+async function readFacetCards(game: LocalCardGame): Promise<LocalFacetCards> {
+  const rows = await catalogDb.listLocalCardFacets(game)
+  const cards: LocalFacetCard[] = []
+  const byName = new Map<string, LocalFacetCard[]>()
+  for (const [index, { cardId, nameKey, category, facets: json }] of rows.entries()) {
+    if (index && index % FACET_SLICE_CARDS === 0) await nextSlice()
+    const facets = new Map(
+      parseLocalFacets(json ?? undefined).map(({ key, value }) => [key, value] as const),
+    )
+    const card: LocalFacetCard = {
+      cardId,
+      nameKey,
+      category: category ?? undefined,
+      facets,
+      legalFormats: [...facets].flatMap(([key, status]) =>
+        key.startsWith(LEGALITY) && (status === "legal" || status === "restricted")
+          ? [key.slice(LEGALITY.length)]
+          : [],
+      ),
+    }
+    cards.push(card)
+    const named = byName.get(nameKey)
+    if (named) named.push(card)
+    else byName.set(nameKey, [card])
+  }
+  return { game, cards, byId: new Map(cards.map((card) => [card.cardId, card])), byName }
+}
+
+let facetCards: { key: string; cards: Promise<LocalFacetCards> } | undefined
+registerMemoryPressureCleaner(() => {
+  facetCards = undefined
+})
+
+function loadFacetCards(game: LocalCardGame) {
+  const key = `${game}:${imports}`
+  if (facetCards?.key !== key) facetCards = { key, cards: readFacetCards(game) }
+  return facetCards.cards
+}
+
+/** why: parsing every card's facets takes a phone a moment, so they load only once a filter needs them. */
+export function useLocalFacetCards(game: string, wanted: boolean): LocalFacetCards | undefined {
+  const imported = useSyncExternalStore(subscribeToImports, () => imports)
+  const [loaded, setLoaded] = useState<LocalFacetCards>()
+  useEffect(() => {
+    if (!wanted || !supportsLocalCatalog(game)) return
+    let active = true
+    loadFacetCards(game).then(
+      (cards) => {
+        if (active) setLoaded(cards)
+      },
+      () => {
+        facetCards = undefined
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [game, wanted, imported])
+  return loaded?.game === game ? loaded : undefined
 }
 
 export function useLocalCatalogSearch(

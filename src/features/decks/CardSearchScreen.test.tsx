@@ -11,6 +11,7 @@ import { ThemeProvider } from "@/theme/context"
 
 import type { CardScanner } from "./CardScanner"
 import { CardSearch, type CardSearchCollection } from "./CardSearchScreen"
+import { textSearchKey } from "../../../convex/lib/magicDataset"
 
 const mockSearch = jest.fn()
 jest.mock("convex/react", () => ({
@@ -91,14 +92,17 @@ const page = (cards: readonly { name: string; scryfallId: string }[]) => ({
   hasMore: false,
 })
 
-async function search(query: string) {
+async function search(query: string, game = "mtg") {
   const view = render(
     <ThemeProvider initialContext="dark">
       <CardSearch
-        game="mtg"
-        format="commander"
+        game={game}
+        format={game === "mtg" ? "commander" : "core"}
         presentation="screen"
-        collection={collection}
+        collection={{
+          ...collection,
+          owned: { view: "all", places: [{ game }], sort: "name" },
+        }}
         onClose={jest.fn()}
       />
     </ThemeProvider>,
@@ -330,4 +334,62 @@ describe("scanning into a deck", () => {
     await scanExact()
     expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ printingId: "sdk-1" }))
   })
+})
+
+const facet = (values: Record<string, string>) =>
+  JSON.stringify(Object.entries(values).map(([key, value]) => ({ key, value })))
+
+it("filters a Lorcana collection and its catalog by the card file's own stats, off the network", async () => {
+  const cards = [
+    { cardId: "1", name: "Elsa - Snow Queen", facets: facet({ color: "Amethyst", cost: "4" }) },
+    { cardId: "2", name: "Genie - On the Job", facets: facet({ color: "Amethyst", cost: "6" }) },
+    { cardId: "3", name: "Mixed - Inks", facets: facet({ color: "Amber-Amethyst", cost: "3" }) },
+    { cardId: "4", name: "Hades - Lord", facets: facet({ color: "Steel", cost: "4" }) },
+  ].map((card) => ({ ...card, category: "Character", identityNamespace: "lorcanajson-card" }))
+  jest.useRealTimers()
+  await catalogDb.replaceLocalCardsAsync(
+    "lorcana",
+    cards.map((card) => ({
+      cardId: card.cardId,
+      nameKey: textSearchKey(card.name),
+      json: JSON.stringify(card),
+    })),
+    "v1",
+  )
+  jest.useFakeTimers()
+  catalogDb.setMeta("localCards:lorcana:rich", "1")
+  catalogDb.setMeta("localCards:lorcana:checkedAt", String(Date.now()))
+  localCardDb.upsertCollectionEntries(
+    [
+      { cardId: "1", name: "Elsa - Snow Queen" },
+      { cardId: "4", name: "Hades - Lord" },
+      // why: an import knows only the name.
+      { cardId: "name:mixed", name: "Mixed - Inks" },
+    ].map((card, i) => ({
+      ...card,
+      id: `entry-${i}`,
+      game: "lorcana",
+      printingId: `p-${i}`,
+      setCode: "1",
+      collectorNumber: String(i),
+      finish: "nonfoil" as const,
+      condition: "NM" as const,
+      language: "en",
+      quantity: 1,
+      createdAt: i,
+      updatedAt: i,
+    })),
+  )
+  mockSearch.mockClear()
+  const view = await search("ink:amethyst cost<=4", "lorcana")
+  expect(view.getByText("owned Elsa - Snow Queen")).toBeTruthy()
+  expect(view.getByText("owned Mixed - Inks")).toBeTruthy()
+  expect(view.queryByText("owned Hades - Lord")).toBeNull()
+
+  fireEvent.changeText(view.getByTestId("card-search-input"), "ink:amethyst")
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1_000)
+  })
+  expect(view.getByText("Genie - On the Job")).toBeTruthy()
+  expect(mockSearch).not.toHaveBeenCalled()
 })

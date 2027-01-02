@@ -65,6 +65,25 @@ export default {
     Planeswalker: "بلانزووكر",
     Land: "أرض",
     Battle: "معركة",
+    Character: "شخصية",
+    Action: "فعل",
+    Song: "أغنية",
+    Item: "أداة",
+    Location: "موقع",
+  },
+  cardFilterOption: {
+    ink: {
+      Amber: "كهرمان",
+      Amethyst: "جمشت",
+      Emerald: "زمرد",
+      Ruby: "ياقوت",
+      Sapphire: "ياقوت أزرق",
+      Steel: "فولاذ",
+    },
+    inkwell: {
+      inkable: "قابل للتحبير",
+      uninkable: "غير قابل للتحبير",
+    },
   },
   cardRarity: {
     common: "شائع",
@@ -200,6 +219,12 @@ export default {
     price: "السعر",
     power: "القوة",
     toughness: "الصلابة",
+    ink: "الحبر",
+    inkwell: "المحبرة",
+    strength: "القوة",
+    willpower: "الإرادة",
+    lore: "الأسطورة",
+    classification: "التصنيف",
   },
   formatBlurb: {
     mtg: {

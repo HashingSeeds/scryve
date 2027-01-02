@@ -254,6 +254,31 @@ export const MAGIC_CARD_FILTERS = [
 
 export type MagicCardFilterId = (typeof MAGIC_CARD_FILTERS)[number]["id"]
 
+export const LORCANA_CARD_FILTERS = [
+  {
+    id: "ink",
+    label: "Ink",
+    match: "any",
+    options: ["Amber", "Amethyst", "Emerald", "Ruby", "Sapphire", "Steel"],
+  },
+  { id: "inkwell", label: "Inkwell", match: "any", options: ["inkable", "uninkable"] },
+  { id: "format", label: "Legal in", match: "all", options: ["core", "infinity"] },
+  {
+    id: "type",
+    label: "Type",
+    match: "any",
+    options: ["Character", "Action", "Song", "Item", "Location"],
+  },
+  { id: "cost", label: "Cost", options: "range" },
+  { id: "strength", label: "Strength", options: "range" },
+  { id: "willpower", label: "Willpower", options: "range" },
+  { id: "lore", label: "Lore", options: "range" },
+  { id: "keyword", label: "Keywords", match: "all", options: "cards" },
+  { id: "classification", label: "Classification", match: "all", options: "cards" },
+] as const satisfies readonly CardFilterDefinition[]
+
+export type LorcanaCardFilterId = (typeof LORCANA_CARD_FILTERS)[number]["id"]
+
 export type DeckAnalysisModel = "mtg" | "pokemon" | "ygo" | "lorcana" | "fab" | "onepiece"
 
 export type OpeningHandRule = {
@@ -705,6 +730,7 @@ export const SYSTEMS = {
       sampleHand: { mulligan: "selective", maxMulligans: 1 },
     },
     resultTracking: true,
+    cardFilters: LORCANA_CARD_FILTERS,
     integration: {
       identityNamespace: "lorcanajson-card",
       capabilities: {

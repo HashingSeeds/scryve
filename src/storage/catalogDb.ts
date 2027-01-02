@@ -7,6 +7,7 @@ import type {
   CatalogPrinting,
   CatalogSet,
   CatalogStoreCondition,
+  LocalCardFacetRow,
 } from "./catalogDbTypes"
 import { tokenPrintedName } from "../../convex/lib/cardPricing"
 import { decodeCardRulingsEntry } from "../../convex/lib/cardRulings"
@@ -1072,6 +1073,16 @@ const nativeCatalogDb: CatalogDb = {
         [game],
       )
       .map((row) => row.name)
+  },
+
+  listLocalCardFacets(game) {
+    return openCatalogNativeDb().getAllAsync<LocalCardFacetRow>(
+      `SELECT card_id AS cardId, name_key AS nameKey,
+              json_extract(json, '$.category') AS category,
+              json_extract(json, '$.facets') AS facets
+         FROM local_cards WHERE game = ? ORDER BY name_key, card_id`,
+      [game],
+    )
   },
 
   findLocalCardsByNames(game, nameKeys) {

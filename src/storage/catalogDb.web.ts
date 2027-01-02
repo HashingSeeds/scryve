@@ -314,6 +314,7 @@ export const catalogDb: CatalogDb = {
   getLocalCard: () => undefined,
   findLocalCardByName: () => undefined,
   listLocalCardNames: () => [],
+  listLocalCardFacets: async () => [],
   findLocalCardsByNames: () => [],
   findLocalCardsByNamePrefix: () => [],
   searchLocalCards: () => [],
