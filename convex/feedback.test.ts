@@ -603,6 +603,46 @@ describe("feedback", () => {
     expect(thread?.request.unread).toBe(true)
   })
 
+  it("tells automated updates apart from written replies", async () => {
+    const t = makeConvexTest()
+    const requestId = await t.mutation(api.feedback.submit, {
+      key: ME,
+      body: "Timer drifts",
+      includeAccount: false,
+      platform: "web",
+    })
+    const status = async () => (await t.query(api.feedback.mine, { key: ME }))[0]?.status
+    expect(await status()).toBe("sent")
+    await apollo(t, requestId, "link_issue", "12")
+    expect(await status()).toBe("tracked")
+    await apollo(t, requestId, "reply", "Which phone?")
+    expect(await status()).toBe("replied")
+    await t.mutation(api.feedback.reply, { key: ME, requestId, body: "Pixel" })
+    expect(await status()).toBe("tracked")
+    await t.mutation(internal.feedback.shipFixes, {
+      commit: "c".repeat(40),
+      runtimes: {},
+      issues: [12],
+    })
+    expect(await status()).toBe("fixed")
+    // why: threads from before messages were marked only have the automated text to go by.
+    await t.run((ctx) =>
+      ctx.db.insert("feedbackMessages", {
+        requestId,
+        from: "team",
+        body: "We fixed this bug 🐞 😁 Restart Scryve to update.",
+      }),
+    )
+    const thread = await t.query(api.feedback.thread, { key: ME, requestId })
+    expect(thread?.messages.map(({ auto }) => auto)).toEqual([
+      "tracked",
+      undefined,
+      undefined,
+      "fixed",
+      "fixed",
+    ])
+  })
+
   it("marks only unfixed requests linked to a shipped issue as fixed", async () => {
     const t = makeConvexTest()
     const [fixed, linked, other, unlinked] = [

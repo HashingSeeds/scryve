@@ -7,6 +7,9 @@ export const FEEDBACK_KINDS = ["feature", "bug"] as const
 export const feedbackKind = v.union(...FEEDBACK_KINDS.map((kind) => v.literal(kind)))
 export type FeedbackKind = Infer<typeof feedbackKind>
 
+export const feedbackAuto = v.union(v.literal("tracked"), v.literal("fixed"))
+type FeedbackAuto = Infer<typeof feedbackAuto>
+
 export const FEEDBACK_LIMITS = {
   body: 2000,
   message: 2000,
@@ -99,11 +102,52 @@ export function fixReach(
   return request.runtimeVersion ? "store" : "unknown"
 }
 
+const KIND_COPY = {
+  bug: {
+    label: "Bug",
+    push: "New bug report",
+    issue: { title: "Bug: ", labels: "bug" },
+    tracked: "We're tracking this bug. We'll tell you here when the fix is out.",
+    fixed: "We fixed this bug 🐞 😁",
+  },
+  feature: {
+    label: "Idea",
+    push: "New idea",
+    issue: { title: "Idea: ", labels: "enhancement" },
+    tracked: "We're tracking this idea. We'll tell you here when it ships.",
+    fixed: "We added this feature! 🎉",
+  },
+  message: {
+    label: "Message",
+    push: "New message",
+    issue: {},
+    tracked: "We're tracking this. We'll tell you here when it's done.",
+    fixed: "This is done! 🎉",
+  },
+} as const
+
+const kindCopy = (request: Doc<"feedbackRequests">) => KIND_COPY[request.kind ?? "message"]
+
+/** why: automated messages sent before `auto` existed are only recognizable by their text. */
+export function messageAuto(message: Doc<"feedbackMessages">): FeedbackAuto | undefined {
+  if (message.auto || message.from === "player") return message.auto
+  const copies = [KIND_COPY.bug, KIND_COPY.feature]
+  if (copies.some(({ tracked }) => message.body === tracked)) return "tracked"
+  if (copies.some(({ fixed }) => message.body.startsWith(fixed))) return "fixed"
+  return undefined
+}
+
+export function feedbackStatus(request: Doc<"feedbackRequests">) {
+  if (request.repliedLast) return "replied"
+  if (request.fixedIn && !request.awaitingStore) return "fixed"
+  return request.issue ? "tracked" : "sent"
+}
+
 export function fixedReply(
   request: Doc<"feedbackRequests">,
   reach: Exclude<ReturnType<typeof fixReach>, "waiting">,
 ) {
-  const news = request.kind === "bug" ? "We fixed this bug 🐞 😁" : "We added this feature! 🎉"
+  const news = kindCopy(request).fixed
   const store =
     request.platform === "ios"
       ? "the App Store"
@@ -116,9 +160,7 @@ export function fixedReply(
 }
 
 export function trackedReply(request: Doc<"feedbackRequests">) {
-  return request.kind === "bug"
-    ? "We're tracking this bug. We'll tell you here when the fix is out."
-    : "We're tracking this idea. We'll tell you here when it ships."
+  return kindCopy(request).tracked
 }
 
 function fixedMeta(request: Doc<"feedbackRequests">, fix: FeedbackFix) {
@@ -141,8 +183,7 @@ function newIssueUrl(request: Doc<"feedbackRequests">, app: string | undefined) 
     ...(request.sentryEventId ? [`Sentry: ${sentryUrl(request.sentryEventId)}`] : []),
     `Feedback: ${request._id}`,
   ].join("\n")
-  const [title, labels] = request.kind === "bug" ? ["Bug: ", "bug"] : ["Idea: ", "enhancement"]
-  return `${ISSUES_URL}new?${new URLSearchParams({ title, body, labels })}`
+  return `${ISSUES_URL}new?${new URLSearchParams({ ...kindCopy(request).issue, body })}`
 }
 
 function sentryUrl(eventId: string) {
@@ -150,10 +191,7 @@ function sentryUrl(eventId: string) {
 }
 
 function feedbackTitle(request: Doc<"feedbackRequests">) {
-  return clip(
-    `${request.kind === "bug" ? "Bug" : "Idea"}: ${request.body.split("\n")[0] ?? ""}`,
-    120,
-  )
+  return clip(`${kindCopy(request).label}: ${request.body.split("\n")[0] ?? ""}`, 120)
 }
 
 function appLabel(request: Doc<"feedbackRequests">) {
@@ -179,7 +217,7 @@ export function rakazoItem({ request, messages, account }: FeedbackCardInput) {
   return {
     requestId: request._id,
     turn: playerTurn(messages),
-    kind: request.kind,
+    ...(request.kind ? { kind: request.kind } : {}),
     title,
     from: account ?? "Anonymous",
     ...(app ? { app } : {}),
@@ -223,7 +261,7 @@ export function feedbackCard({ request, messages, account }: FeedbackCardInput) 
           ? "Fix waiting on the store"
           : "Fix shipped, player told"
         : turn === "request"
-          ? `New ${request.kind === "bug" ? "bug report" : "idea"}`
+          ? kindCopy(request).push
           : "Player replied",
     title,
     body,

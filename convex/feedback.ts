@@ -24,9 +24,11 @@ import {
   feedbackCard,
   feedbackFix,
   feedbackKind,
+  feedbackStatus,
   fixReach,
   fixedReply,
   isStorePlatform,
+  messageAuto,
   playerTurn,
   rakazoItem,
   senderHash,
@@ -107,8 +109,10 @@ async function postCard(ctx: MutationCtx, requestId: Id<"feedbackRequests">, reo
 function ownItem(request: Doc<"feedbackRequests">) {
   return {
     _id: request._id,
-    kind: request.kind,
+    // why: installed apps label every request with its kind, so they see an unlabeled one as a feature.
+    kind: request.kind ?? "feature",
     body: request.body,
+    status: feedbackStatus(request),
     unread: request.unread,
     linked: request.userId !== undefined,
     createdAt: request._creationTime,
@@ -163,11 +167,12 @@ async function threadFor(ctx: QueryCtx, who: Viewer, request: Doc<"feedbackReque
       linkedElsewhere:
         !!who.user && request.userId !== undefined && request.userId !== who.user._id,
     },
-    messages: messages.map(({ _id, _creationTime, from, body }) => ({
-      _id,
-      createdAt: _creationTime,
-      from,
-      body,
+    messages: messages.map((message) => ({
+      _id: message._id,
+      createdAt: message._creationTime,
+      from: message.from,
+      body: message.body,
+      auto: messageAuto(message),
     })),
   }
 }
@@ -183,7 +188,7 @@ export const thread = query({
 export const submit = mutation({
   args: {
     key: v.string(),
-    kind: feedbackKind,
+    kind: v.optional(feedbackKind),
     body: v.string(),
     includeAccount: v.boolean(),
     appVersion: v.optional(v.string()),
@@ -239,7 +244,11 @@ export const reply = mutation({
       from: "player",
       body: cleanText(body, FEEDBACK_LIMITS.message, "Message"),
     })
-    await ctx.db.patch(requestId, { updatedAt: Date.now(), rakazoPending: true })
+    await ctx.db.patch(requestId, {
+      updatedAt: Date.now(),
+      rakazoPending: true,
+      repliedLast: undefined,
+    })
     await postCard(ctx, requestId, true)
     return null
   },
@@ -457,7 +466,8 @@ async function answer(
     if (issue === 0) return false
     if (issue === request.issue) return true
     const linked = { issue, fixedIn: undefined, awaitingStore: undefined }
-    if (request.issue === undefined) await tellPlayer(ctx, request, trackedReply(request), linked)
+    if (request.issue === undefined)
+      await tellPlayer(ctx, request, trackedReply(request), { auto: "tracked", patch: linked })
     else {
       await ctx.db.patch(request._id, linked)
       await postCard(ctx, request._id)
@@ -472,10 +482,21 @@ async function tellPlayer(
   ctx: MutationCtx,
   request: Doc<"feedbackRequests">,
   body: string,
-  patch: Partial<WithoutSystemFields<Doc<"feedbackRequests">>> = {},
+  {
+    auto,
+    patch,
+  }: {
+    auto?: Doc<"feedbackMessages">["auto"]
+    patch?: Partial<WithoutSystemFields<Doc<"feedbackRequests">>>
+  } = {},
 ) {
-  await ctx.db.insert("feedbackMessages", { requestId: request._id, from: "team", body })
-  await ctx.db.patch(request._id, { ...patch, unread: true, updatedAt: Date.now() })
+  await ctx.db.insert("feedbackMessages", { requestId: request._id, from: "team", body, auto })
+  await ctx.db.patch(request._id, {
+    ...patch,
+    repliedLast: auto ? undefined : true,
+    unread: true,
+    updatedAt: Date.now(),
+  })
   await postCard(ctx, request._id)
   await notifyFeedbackReply(ctx, request, body)
 }
@@ -573,8 +594,8 @@ async function tellFix(ctx: MutationCtx, request: Doc<"feedbackRequests">) {
     return
   }
   await tellPlayer(ctx, request, fixedReply(request, reach), {
-    fixedIn: fix,
-    awaitingStore: undefined,
+    auto: "fixed",
+    patch: { fixedIn: fix, awaitingStore: undefined },
   })
 }
 
