@@ -81,6 +81,57 @@ const systems = {
   },
   // Choices in the card filter dialog, under the filter they belong to.
   cardFilterOption: {
+    // Yu-Gi-Oh! card terms, as Konami prints them on cards in your language.
+    ygo: {
+      category: {
+        Monster: "Monster",
+        Spell: "Spell",
+        Trap: "Trap",
+      },
+      // Kinds of monster card. Normal is a monster with no effect.
+      kind: {
+        Normal: "Normal",
+        Effect: "Effect",
+        Ritual: "Ritual",
+        Fusion: "Fusion",
+        Synchro: "Synchro",
+        Xyz: "Xyz",
+        Pendulum: "Pendulum",
+        Link: "Link",
+        Tuner: "Tuner",
+        Flip: "Flip",
+        Gemini: "Gemini",
+        Spirit: "Spirit",
+        Toon: "Toon",
+        Union: "Union",
+      },
+      // ja: Konami's official terms, one kanji each: 闇, 光, 地, 水, 炎, 風, 神.
+      attribute: {
+        DARK: "DARK",
+        LIGHT: "LIGHT",
+        EARTH: "EARTH",
+        WATER: "WATER",
+        FIRE: "FIRE",
+        WIND: "WIND",
+        DIVINE: "DIVINE",
+      },
+      // Kinds of Spell and Trap card, shown as an icon on the card. Normal is a plain Spell or Trap with no icon.
+      icon: {
+        "Normal": "Normal",
+        "Quick-Play": "Quick-Play",
+        "Continuous": "Continuous",
+        "Equip": "Equip",
+        "Field": "Field",
+        "Ritual": "Ritual",
+        "Counter": "Counter",
+      },
+      // How many copies the official Forbidden and Limited list allows: none, one, or two.
+      banlist: {
+        "Forbidden": "Forbidden",
+        "Limited": "Limited",
+        "Semi-Limited": "Semi-Limited",
+      },
+    },
     lorcana: {
       // The six Disney Lorcana ink colors, as Ravensburger names them on cards in your language.
       // fr: Ravensburger's official names: Ambre, Améthyste, Émeraude, Rubis, Saphir, Acier.
@@ -322,6 +373,24 @@ const systems = {
     price: "Price",
     power: "Power",
     toughness: "Toughness",
+    // Headings in Yu-Gi-Oh! filters. "Monster card" heads the kinds of monster card: Effect, Fusion, Tuner.
+    kind: "Monster card",
+    // A Yu-Gi-Oh! monster's Level, or an Xyz monster's Rank.
+    level: "Level/Rank",
+    // A Yu-Gi-Oh! Link monster's Link Rating.
+    link: "Link Rating",
+    // A Yu-Gi-Oh! Pendulum monster's scale number.
+    scale: "Pendulum Scale",
+    // A Yu-Gi-Oh! monster's attack points, as printed on the card.
+    atk: "ATK",
+    // A Yu-Gi-Oh! monster's defense points, as printed on the card.
+    def: "DEF",
+    // Heading over kinds of Yu-Gi-Oh! Spell and Trap cards: Quick-Play, Continuous, Counter.
+    icon: "Spell/Trap icon",
+    // Heading over Yu-Gi-Oh! archetypes, groups of cards that share a name: Blue-Eyes, Elemental HERO.
+    archetype: "Archetype",
+    // Heading over Forbidden, Limited and Semi-Limited on Konami's list for the Western card game (TCG).
+    banlist: "TCG banlist",
     // Heading over the six Disney Lorcana ink colors.
     ink: "Ink",
     // Heading over whether a Disney Lorcana card can go into the inkwell.

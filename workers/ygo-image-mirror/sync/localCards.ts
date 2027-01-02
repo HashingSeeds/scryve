@@ -7,6 +7,7 @@ import type { BulkDataset } from "../../../convex/lib/games/cards"
 import { FAB_CUBE_DATASET } from "../../../convex/lib/games/fleshAndBlood"
 import { LORCANA_JSON_DATASET } from "../../../convex/lib/games/lorcana"
 import { PUNK_RECORDS_DATASET } from "../../../convex/lib/games/onePiece"
+import { YGOPRODECK_DATASET } from "../../../convex/lib/games/yugioh"
 import {
   datasetLocalCard,
   encodeLocalCards,
@@ -40,6 +41,7 @@ function bulkSource(dataset: BulkDataset, minCards: number): Source {
 
 /** why: Magic's file comes out of the Scryfall pass in mtgDataset.ts; other games build here from the loader Convex already uses. */
 const SOURCES = {
+  ygo: bulkSource(YGOPRODECK_DATASET, 13_000),
   fab: bulkSource(FAB_CUBE_DATASET, 4_000),
   lorcana: bulkSource(LORCANA_JSON_DATASET, 1_500),
   onepiece: bulkSource(PUNK_RECORDS_DATASET, 1_500),
