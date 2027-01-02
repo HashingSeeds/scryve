@@ -26,7 +26,10 @@ jest.mock("../../modules/card-text-reader", () => ({
     return <View testID="camera" />
   },
 }))
-jest.mock("@/features/decks/useMagicCards", () => ({ useMagicCards: () => undefined }))
+jest.mock("@/features/decks/useMagicCards", () => ({
+  useMagicCards: () => undefined,
+  useMagicCardsFailed: () => false,
+}))
 jest.mock("@/components/Header", () => ({
   ...jest.requireActual("@/components/Header"),
   Header: () => {

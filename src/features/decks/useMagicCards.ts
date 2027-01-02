@@ -67,6 +67,7 @@ export async function fetchMagicCards(
 
 let loading: Promise<MagicCards> | undefined
 let loaded: MagicCards | undefined
+let failed = false
 // why: a clear during a load drops that load, so the bump lets enabled hooks start a replacement.
 let cleared = 0
 const listeners = new Set<() => void>()
@@ -105,8 +106,12 @@ function loadMagicCards() {
   }
   const pending = fetchMagicCards(fetch, show)
   loading = pending
+  failed = false
   void pending.then(show, () => {
-    if (loading === pending) loading = undefined
+    if (loading !== pending) return
+    loading = undefined
+    failed = loaded === undefined
+    notifyListeners()
   })
   return pending
 }
@@ -125,4 +130,9 @@ export function useMagicCards(game: string) {
   }, [cards, scryfallCatalog, clears])
 
   return cards
+}
+
+/** why: a screen can offer what needs the card file while it loads, and stop once it can't load. */
+export function useMagicCardsFailed() {
+  return useSyncExternalStore(subscribeMagicCards, () => failed)
 }

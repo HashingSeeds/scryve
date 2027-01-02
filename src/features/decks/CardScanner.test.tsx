@@ -9,6 +9,7 @@ import * as analytics from "@/utils/analytics"
 import { cardNameIndex } from "./cardNameMatch"
 import { CardScanner } from "./CardScanner"
 import { FACE_SIGNATURE_COLS, FACE_SIGNATURE_ROWS } from "./faceSignature"
+import { useMagicCardsFailed } from "./useMagicCards"
 import type { CardPhotoText, CardTextCamera } from "../../../modules/card-text-reader"
 
 jest.mock("convex/react", () => ({
@@ -861,6 +862,21 @@ describe("looking for cards from a set", () => {
     expect(view.queryByTestId("card-scan-looking-for-page")).toBeNull()
     fireEvent.press(view.getByTestId("card-scan-settings"))
     expect(view.getByText("Looking for: 2")).toBeTruthy()
+  })
+
+  it("scans on when the card file fails to load after a pick that needs it", async () => {
+    const { view, onScanPrinting } = await lookForFoundations()
+    fireEvent.press(view.getByTestId("card-scan-settings"))
+    fireEvent.press(view.getByTestId("card-scan-looking-for"))
+    fireEvent.press(view.getByTestId("card-filter-type-Creature"))
+    fireEvent.press(view.getByTestId("card-scan-looking-for-done"))
+    for (const frame of [sol, sol]) await sendFrame(frame)
+    expect(onScanPrinting).not.toHaveBeenCalled()
+
+    jest.mocked(useMagicCardsFailed).mockReturnValue(true)
+    for (const frame of [sol, sol, sol]) await sendFrame(frame)
+    jest.mocked(useMagicCardsFailed).mockReturnValue(false)
+    expect(onScanPrinting).toHaveBeenCalledWith(expect.objectContaining({ name: "Sol Ring" }))
   })
 
   it("shows no price control once anything is picked, even after clearing", async () => {

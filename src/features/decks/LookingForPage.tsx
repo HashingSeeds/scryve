@@ -17,7 +17,7 @@ import { CardFilterGroup } from "./CardFilterGroup"
 import { pickedCount, type CardFilterState } from "./cardFilters"
 import { filterOptions } from "./localMagicSearch"
 import { LOOKING_FOR_FILTERS, PRINTING_LOOKING_FOR_FILTERS, setOption } from "./lookingFor"
-import { useMagicCards } from "./useMagicCards"
+import { useMagicCards, useMagicCardsFailed } from "./useMagicCards"
 
 const NO_OPTIONS: readonly string[] = []
 
@@ -38,8 +38,6 @@ export function LookingForPage({
   const magicCards = useMagicCards(game)
   const { top } = useSafeAreaInsets()
   const stable = useStableCallbacks()
-  const close = () => onClose(picked)
-  closeRef.current = close
   const { themed } = useAppTheme()
   const { version } = useCatalogSync(game, false)
   const sets = useMemo(() => {
@@ -55,7 +53,13 @@ export function LookingForPage({
       .sort((a, b) => year(b.setCode) - year(a.setCode) || b.printings - a.printings)
       .map(setOption)
   }, [game, version])
-  const filters = magicCards ? LOOKING_FOR_FILTERS : PRINTING_LOOKING_FOR_FILTERS
+  // why: the card file takes a moment to load, so its filters show at once instead of popping in. Without a file, a pick that needs one would stall the scanner.
+  const cardFileFailed = useMagicCardsFailed()
+  const filters = (cardFileFailed ? PRINTING_LOOKING_FOR_FILTERS : LOOKING_FOR_FILTERS).filter(
+    ({ id }) => id !== "set" || sets.length > 0 || picked.set?.length,
+  )
+  const close = () => onClose(picked)
+  closeRef.current = close
   return (
     <View
       testID="card-scan-looking-for-page"

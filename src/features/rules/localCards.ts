@@ -284,16 +284,31 @@ export function hasRichLocalCatalog(game: string): boolean {
   return supportsLocalCatalog(game) && catalogDb.getMeta(richKey(game)) === "1"
 }
 
-export function useLocalCatalogReady(game: string): boolean {
+/** why: "loading" lets a screen show a game's filters while its card file downloads the first time, instead of popping them in. */
+export function useLocalCatalogStatus(game: string): "ready" | "loading" | "unavailable" {
   const imported = useSyncExternalStore(subscribeToImports, () => imports)
   const supported = supportsLocalCatalog(game)
+  const [failed, setFailed] = useState<string>()
   useEffect(() => {
-    if (supported) ensureLocalCards(game).catch(() => {})
+    if (!supported) return
+    let active = true
+    ensureLocalCards(game).catch(() => {
+      if (active) setFailed(game)
+    })
+    return () => {
+      active = false
+    }
   }, [supported, game])
   return useMemo(() => {
     void imported
-    return supported && catalogDb.getMeta(richKey(game)) === "1"
-  }, [supported, game, imported])
+    const rich = supported ? catalogDb.getMeta(richKey(game)) : "0"
+    if (rich === undefined) return failed === game ? "unavailable" : "loading"
+    return rich === "1" ? "ready" : "unavailable"
+  }, [supported, game, imported, failed])
+}
+
+export function useLocalCatalogReady(game: string): boolean {
+  return useLocalCatalogStatus(game) === "ready"
 }
 
 const LEGALITY = "legality:"

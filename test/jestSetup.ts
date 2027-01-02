@@ -365,6 +365,7 @@ jest.mock("expo-network", () => ({
 
 jest.mock("@/features/decks/useMagicCards", () => ({
   useMagicCards: () => undefined,
+  useMagicCardsFailed: jest.fn(() => false),
   loadedMagicCards: () => undefined,
 }))
 

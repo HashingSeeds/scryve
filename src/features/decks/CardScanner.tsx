@@ -140,7 +140,7 @@ import {
   stepCjkOcrProbe,
   stepLanguageMismatchHint,
 } from "./languageMismatchHint"
-import { isLookedFor, LOOKING_FOR_FILTERS, needsCardFile } from "./lookingFor"
+import { isLookedFor, LOOKING_FOR_FILTERS, needsCardFile, printingPicks } from "./lookingFor"
 import { LookingForPage } from "./LookingForPage"
 import { addPictureRead, newPictureReads } from "./pictureReads"
 import { createScanAnalyticsController, type ScanAnalyticsSnapshot } from "./scanAnalytics"
@@ -208,7 +208,7 @@ import {
   type VisualPick,
 } from "./scanSession"
 import { cardNamesDownloaded, useCatalogNameIndex } from "./useCardNameIndex"
-import { useMagicCards } from "./useMagicCards"
+import { useMagicCards, useMagicCardsFailed } from "./useMagicCards"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import { localizedCatalogGame } from "../../../convex/lib/catalogManifest"
 import {
@@ -742,7 +742,10 @@ function ScanSession({
     defaultShowPrices ? "decks.scannerShowPrices.collection.v1" : "decks.scannerShowPrices.deck.v1",
     storage,
   )
-  const [picks, setPicks] = useState<CardFilterState>({})
+  const [chosenPicks, setPicks] = useState<CardFilterState>({})
+  // why: a pick made before the card file failed to load would leave the scanner waiting for it forever.
+  const usablePicks = useMagicCardsFailed() ? printingPicks : (chosen: CardFilterState) => chosen
+  const picks = usablePicks(chosenPicks)
   const picked = pickedCount(LOOKING_FOR_FILTERS, picks)
   const looking = picked > 0
   const showPrices =
@@ -4415,7 +4418,7 @@ function ScanSession({
           onClose={(next) => {
             setChoosingPicks(false)
             setPicks(next)
-            if (pickedCount(LOOKING_FOR_FILTERS, next) === 0) return
+            if (pickedCount(LOOKING_FOR_FILTERS, usablePicks(next)) === 0) return
             forgetSetLockRejections()
             onHidePrices()
           }}
