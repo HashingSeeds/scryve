@@ -176,9 +176,16 @@ export function httpsUrl(value: unknown) {
 export async function fetchDatasetJson(
   url: string,
   headers?: Record<string, string>,
+  graphqlQuery?: string,
 ): Promise<unknown> {
   const response = await fetch(url, {
-    headers: { "Accept": "application/json", "User-Agent": SCRYVE_USER_AGENT, ...headers },
+    headers: {
+      "Accept": "application/json",
+      "User-Agent": SCRYVE_USER_AGENT,
+      ...(graphqlQuery ? { "Content-Type": "application/json" } : {}),
+      ...headers,
+    },
+    ...(graphqlQuery ? { method: "POST", body: JSON.stringify({ query: graphqlQuery }) } : {}),
     signal: AbortSignal.timeout(DATASET_REQUEST_TIMEOUT_MS),
   })
   if (!response.ok) throw Object.assign(new Error(`Dataset fetch failed: ${url}`), { response })

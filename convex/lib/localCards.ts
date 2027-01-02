@@ -136,8 +136,10 @@ export function localCardToCatalogCard(game: LocalCardGame, card: LocalCard): Ca
 
 export const LOCAL_CARD_GAMES = [
   "mtg",
+  "ygo",
   "fab",
   "lorcana",
+  "pokemon",
   "onepiece",
   "gundam",
 ] as const satisfies readonly SystemId[]
